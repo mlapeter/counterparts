@@ -363,15 +363,18 @@ export class KeySealed extends Error {
   }
 }
 
-/** One `litestream <args>` run, to its exit: the restore command's seam (a stand-in binary in tests). */
-export type LitestreamRun = (args: string[]) => Promise<{ code: number; stderr: string }>;
+/** One `litestream <args>` run, to its exit, or killed after `timeoutMs` (code 1): the restore command's seam (a stand-in binary in tests). */
+export type LitestreamRun = (args: string[], opts?: { readonly timeoutMs?: number }) => Promise<{ code: number; stderr: string }>;
+
+/** How long one restore that proves a control re-key may take: a small database's takes seconds, and one past this counts as not proven. */
+export const REKEY_RESTORE_MS = 5 * 60_000;
 
 /** The real runner: the binary, with only the given environment (the R2 credentials and PATH). */
 export function litestreamRunner(binary: string, env: Record<string, string>): LitestreamRun {
-  return (args) =>
+  return (args, opts = {}) =>
     new Promise((done) => {
       let stderr = "";
-      const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"], env });
+      const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"], env, ...(opts.timeoutMs === undefined ? {} : { timeout: opts.timeoutMs, killSignal: "SIGKILL" as const }) });
       child.stderr.on("data", (d: Buffer) => {
         stderr = (stderr + d.toString("utf8")).slice(-4000);
       });
@@ -597,8 +600,18 @@ export class Backups {
    * every live store, so a step that failed once is finished later.
    */
   async ensureStore(storeId: string, opts: { reload?: boolean } = {}): Promise<void> {
-    await this.ensureStoreFrom(storeId, opts, () => this.bucketKey(storeId));
+    this.ensuring.add(storeId);
+    try {
+      await this.ensureStoreFrom(storeId, opts, () => this.bucketKey(storeId));
+    } finally {
+      this.ensuring.delete(storeId);
+    }
   }
+
+  /** Stores whose set-up is under way (`ensureStore`): `finishSetups` leaves them to it. */
+  private readonly ensuring = new Set<string>();
+  /** One pass of `finishSetups` at a time: a slow bucket can outlast the timer. */
+  private finishing = false;
 
   /**
    * `ensureStore`, with the bucket's key objects read by `remoteKey` (`ensureAll` hands in the GET it made ahead,
@@ -681,6 +694,45 @@ export class Backups {
     // bucket's checks: a key the bucket says is another one's never gets its file written.
     if (!(await this.keyFileCurrent(storeId))) await this.writeKeyFile(storeId);
     if (opts.reload !== false) await this.reload();
+  }
+
+  /**
+   * SET-UPS LEFT UNFINISHED, FINISHED: every live store with a key and no key file (`config` leaves it out: it is not
+   * backed up) gets `ensureStore`'s steps again, with all its checks, unless its set-up is under way or it is paused.
+   * One that fails doesn't stop the others. Then `refresh`: a store that has its file and isn't in the configuration
+   * (a step after the file failed) goes in too. The ids finished and failed.
+   */
+  async finishSetups(): Promise<{ finished: string[]; failed: string[] }> {
+    const finished: string[] = [];
+    const failed: string[] = [];
+    if (!this.released || this.held || this.finishing) return { finished, failed };
+    this.finishing = true;
+    try {
+      await this.finishEach(finished, failed);
+      await this.refresh();
+    } finally {
+      this.finishing = false;
+    }
+    return { finished, failed };
+  }
+
+  private async finishEach(finished: string[], failed: string[]): Promise<void> {
+    for (const id of this.opts.liveStores()) {
+      if (this.opts.keys.wrapped(id) === null || existsSync(this.keyFile(id)) || this.ensuring.has(id) || this.paused.has(id)) continue;
+      try {
+        await this.ensureStoreFrom(id, { reload: false }, async () => {
+          const remote = await this.bucketKey(id);
+          // Its account was deleted while the bucket answered: never a new key for it.
+          if (this.opts.keys.wrapped(id) === null) throw new StoreKeyMissing();
+          return remote;
+        });
+        finished.push(id);
+      } catch {
+        if (this.opts.keys.wrapped(id) !== null) failed.push(id);
+        // Deleted while its key object was on its way: the delete looked before it landed, so it goes here.
+        else await this.opts.objects.delete(keyObject(id)).catch(() => undefined);
+      }
+    }
   }
 
   /**
@@ -900,7 +952,7 @@ export class Backups {
    * whole time (`bucketProven`, `control-key-in-bucket`). A start while step 1-4
    * is unfinished refuses (`CONTROL_REKEY_PENDING`). Returns what it did.
    */
-  async rekeyControl(o: { sidecar: (configPath: string) => Sidecar; run: LitestreamRun; proveMs?: number }): Promise<"done" | "not-due"> {
+  async rekeyControl(o: { sidecar: (configPath: string) => Sidecar; run: LitestreamRun; proveMs?: number; restoreMs?: number }): Promise<"done" | "not-due"> {
     if (!this.controlRekeyDue()) return "not-due";
     const paths = this.dbPaths(CONTROL_KEY_ID);
     for (const p of paths) if (!existsSync(p)) throw new Error("a control re-key needs both control databases on this volume: restore them first");
@@ -927,7 +979,7 @@ export class Backups {
     await this.writeKeyFile(CONTROL_NEXT_ID);
     writeFileSync(yml, this.rekeyConfig(base), { mode: 0o600 });
     try {
-      if (!(await this.rekeyProven(base, yml, o.run))) {
+      if (!(await this.rekeyProven(base, yml, o.run, o.restoreMs))) {
         // Whatever is at the new base is unproven: it goes, and Litestream starts a fresh snapshot there.
         for (const db of CONTROL_DATABASES) await this.opts.objects.deletePrefix(`${base}${db}/`);
         for (const p of paths) rmSync(join(dirname(p), `.${basename(p)}-litestream`), { recursive: true, force: true });
@@ -943,7 +995,7 @@ export class Backups {
           const until = Date.now() + (o.proveMs ?? 120_000);
           while (!proven && Date.now() < until) {
             await new Promise((r) => setTimeout(r, 1000));
-            proven = await this.rekeyProven(base, yml, o.run);
+            proven = await this.rekeyProven(base, yml, o.run, o.restoreMs);
           }
         } finally {
           await sidecar.stop();
@@ -998,18 +1050,19 @@ export class Backups {
   }
 
   /** The control databases restored from `base` (the re-key's config) equal the files here: the new snapshot is proven. */
-  private async rekeyProven(base: string, yml: string, run: LitestreamRun): Promise<boolean> {
+  private async rekeyProven(base: string, yml: string, run: LitestreamRun, restoreMs = REKEY_RESTORE_MS): Promise<boolean> {
     for (const db of CONTROL_DATABASES) if ((await this.opts.objects.list(`${base}${db}/`)).length === 0) return false;
     const server = this.rekeyServer();
     for (const rel of server) if ((await this.opts.objects.list(serverDatabasePrefix(base, rel))).length === 0) return false;
     for (const path of [...this.dbPaths(CONTROL_KEY_ID), ...server.map((rel) => this.serverPath(rel))]) {
       const out = `${path}.rekey-proof`;
       const clean = (): void => {
-        for (const f of [out, `${out}-wal`, `${out}-shm`]) rmSync(f, { force: true });
+        // Litestream restores into `<out>.tmp` first, and one stopped at its limit doesn't remove it.
+        for (const f of [out, `${out}.tmp`]) for (const end of ["", "-wal", "-shm"]) rmSync(`${f}${end}`, { force: true });
       };
       clean();
       try {
-        const r = await run(["restore", "-config", yml, "-o", out, "-if-replica-exists", path]);
+        const r = await run(["restore", "-config", yml, "-o", out, "-if-replica-exists", path], { timeoutMs: restoreMs });
         if (r.code !== 0 || !existsSync(out)) return false;
         if (databaseDigest(out) !== databaseDigest(path)) return false;
       } catch {
@@ -1393,6 +1446,10 @@ export class Backups {
       // missing file at its replica's prefix. A store never opened yet stays in,
       // so its first database is replicated from the start.
       if (id !== restoring && this.opts.openedBefore?.(id) === true && !existsSync(join(dir, "store", DATABASE_FILE))) continue;
+      // A key with no key file yet: its set-up is under way, or stopped at the upload (`ensureStoreFrom` writes the file
+      // last). Left out: Litestream stops on ONE missing key file, and every backup with it. `finishSetups`
+      // (every ten minutes) finishes it and lists it; so do its first open and a start.
+      if (!existsSync(this.keyFile(id))) continue;
       // A store whose database is being replaced (UP1, `pauseStore`) is out of the configuration until it's back.
       if (this.paused.has(id)) continue;
       // Its own state beside the store, never in it (`tenants.ts#LITESTREAM_META`).
@@ -1543,6 +1600,8 @@ export class Backups {
   async reload(): Promise<void> {
     writeFileSync(this.configPath, this.config(), { mode: 0o600 });
     if (!this.held) await this.opts.sidecar?.reload();
+    // Held again by a shutdown (`App.close`): nothing starts, and a delete still waits for the old child's exit before it clears the bucket.
+    else if (this.released) await this.opts.sidecar?.stop();
   }
 
   /** What of a store is still in the bucket: its key object and its replica objects (a count). */

@@ -251,6 +251,14 @@ export function remoteHostOf(clientName: string | null | undefined): string | nu
   return typeof clientName === "string" && Object.hasOwn(REMOTE_CLIENT_HOSTS, clientName) ? (REMOTE_CLIENT_HOSTS[clientName] as string) : null;
 }
 
+/**
+ * The AI a call on the remote door came from: the door's word (the sign-in's client) first, then the connection's
+ * client name; null when neither says. One rule for what a result says and for the door's log line of it.
+ */
+export function remoteAiOf(signIn: string | null | undefined, clientName: string | null | undefined): string | null {
+  return typeof signIn === "string" && signIn.length > 0 ? signIn : remoteHostOf(clientName);
+}
+
 /** The store meta key set once at the first `initialize` from such a client (GW1): it survives a deploy. */
 export const NO_NIGHT_CHAIN_SEEN_KEY = "adapter.hosts.noNightChainSeen";
 

@@ -486,6 +486,12 @@ export interface AdapterConfig {
    */
   readonly sameLinks?: "on" | "off";
   /**
+   * PERSON CARDS OFF ON THIS HOST (2026-12-31; `StoreOptions.personCards`): `"personCards": "off"` and the store's
+   * two card switches read as unset to everything this configuration opens, whatever the store holds. Hosted
+   * writes it here for its worker; it has no person cards. Only `"off"` is read. Absent: the store decides.
+   */
+  readonly personCards?: "off";
+  /**
    * SESSION ARMS (2026-11-30, `core/recall/arms.ts`): `"sessionArms": true`
    * opts this store into measured recall changes — each armed change runs its
    * old path in about half the sessions, and the `recall.decision` row says
@@ -601,6 +607,7 @@ export function loadConfig(raw: unknown): LoadedConfig {
     shares?: "on" | "off";
     sharesPerWeek?: number;
     sameLinks?: "on" | "off";
+    personCards?: "off";
     sessionArms?: true;
     lookBack?: true;
     writer?: { tier: "small" };
@@ -808,6 +815,7 @@ export function loadConfig(raw: unknown): LoadedConfig {
   if (shares === "off" || shares === "on") out.shares = shares;
   const sameLinks = rec["sameLinks"];
   if (sameLinks === "off" || sameLinks === "on") out.sameLinks = sameLinks;
+  if (rec["personCards"] === "off") out.personCards = "off";
   const sharesPerWeek = rec["sharesPerWeek"];
   if (typeof sharesPerWeek === "number" && Number.isFinite(sharesPerWeek) && sharesPerWeek >= 0) out.sharesPerWeek = Math.floor(sharesPerWeek);
   // SESSION ARMS (2026-11-30): lenient and quiet; only `true` opts in.
@@ -1213,6 +1221,11 @@ export function shareOptions(config: AdapterConfig): { shares?: "on" | "off"; sh
 /** The configuration's "same as" links setting (S2), as `Counterpart.open` and `openServer` take it: only what the file set. */
 export function sameLinksOption(config: AdapterConfig): { sameLinks?: "on" | "off" } {
   return config.sameLinks === undefined ? {} : { sameLinks: config.sameLinks };
+}
+
+/** The configuration's "person cards off on this host", as `Counterpart.open` and `openServer` take it: only what the file set. */
+export function personCardsOption(config: AdapterConfig): { personCards?: "off" } {
+  return config.personCards === "off" ? { personCards: "off" } : {};
 }
 
 /** The configuration's look-back (A, 2026-12-04), as `Counterpart.open` and `openServer` take it: only what the file set. */

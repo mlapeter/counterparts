@@ -27,12 +27,13 @@ import { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import type { CimdFetch } from "./egress.js";
 import { createOAuth } from "./oauth.js";
-import type { OAuth } from "./oauth.js";
+import type { ConnectionEvent, OAuth } from "./oauth.js";
 import { accountPages } from "./pages.js";
 import { dashboardRoute } from "./dashboard.js";
 import { faviconRoute } from "./favicon.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { createHostedServer } from "./server.js";
+import { likeOf, OUR_ADDRESSES } from "./funnel.js";
 import { hooksDoor } from "./hooks-door.js";
 import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
@@ -53,6 +54,7 @@ import { vacuumInto } from "../../src/core/store/pre-migration.js";
 import { zipDirectory } from "./zip.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
+import { LinkCounts } from "./link-counts.js";
 import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
 import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
@@ -150,9 +152,19 @@ export interface AppOptions {
    * wait (when that count changes). UP1's move-in by `storeTag`, with a
    * `detail`: a refusal's word, a failure's `stage=<step> error=<class>`.
    * `/readyz`'s fresh look (`readyz.look.failed`): the check's name, and the
-   * error's code as `detail`.
+   * error's code as `detail`. `hooks.setting-unreadable`: by `storeTag`, a store's memory setting the hook wake
+   * couldn't read (`hooks-door.ts`). A connection that ends at the token doors or a refresh refused
+   * (`oauth.ts#ConnectionEvent`): `none`, and `client=<word>` with a refusal's error word. A connect refused
+   * (`oauth.refused`): `none`, and `step= client= reason= n=`, fixed words (`oauth-refusals.ts`);
+   * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
+   * sign-in was recognised, its name and whose results it gets.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  /**
+   * Our own and test addresses (globs, `funnel.ts#patternsFrom`), left out of the daily totals of sign-in links
+   * (`link-counts.ts`). Absent: the built-in ones.
+   */
+  readonly ourAddresses?: readonly string[];
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -584,6 +596,7 @@ export function createApp(opts: AppOptions): App {
   const pluginOffered = (personId: string): boolean => opts.hooksDoor === true && opts.hooksPluginDownload === true && cloudPluginPresent() && pluginFor(personId);
   // DEMO D2: the demo is made after the pages (it needs the delete path); the pages reach it through this.
   let demoRef: Demo | null = null;
+  const linkCounts = new LinkCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") });
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -598,9 +611,12 @@ export function createApp(opts: AppOptions): App {
     // ACC2: the app a pending sign-in is for, for "Use a different email"'s sign-in line.
     pendingLabel: (uid: string): Promise<string | null> => oauth?.pendingLabel(uid) ?? Promise.resolve(null),
     pendingClaudeAi: (uid: string): Promise<boolean> => oauth?.pendingClaudeAi(uid) ?? Promise.resolve(false),
+    onConnectSignInRefused: (uid, reason) => oauth?.signInRefused(uid, reason),
+    onConnectCodeUsed: (uid) => oauth?.signedInByCode(uid),
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
+    linkCounts,
     // EM1: the welcome, once, after the sign-up's first sign-in. The send is not awaited; DIR3's one local read
     // first (`pages.ts#signIn`: is the pending sign-in a claude.ai connect?) is, so the page waits on that read only.
     ...(onboard === null ? {} : { onWelcome: (personId: string, how: { readonly claudeAiConnect: boolean }) => void onboard.welcome(personId, how) }),
@@ -673,6 +689,7 @@ export function createApp(opts: AppOptions): App {
     pages,
     pluginOffered,
     ...(opts.arrivalPage === undefined ? {} : { arrivalPage: opts.arrivalPage }),
+    arrivalCounts: linkCounts,
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),
@@ -692,6 +709,7 @@ export function createApp(opts: AppOptions): App {
       }
       errors.count(oauthKind(event, code) ?? "other");
     },
+    onConnection: (event, detail) => opts.onEvent?.(event, "none", detail),
   });
   // PLG1: the hooks door is made after the tenants; until then a close has nothing of it to drop.
   let hooksForget: (storeId: string) => void = () => undefined;
@@ -1272,6 +1290,7 @@ export function createApp(opts: AppOptions): App {
           // A wake answered is a use of the memory, as `/mcp`'s tool call is (the onboarding nudge reads it).
           onAnswered: (personId) => seen(personId),
           onError,
+          onSettingUnreadable: (store) => opts.onEvent?.("hooks.setting-unreadable", store),
           // PL2: each wake request's one log line.
           ...(opts.onHooks === undefined ? {} : { onWakeDone: (e) => opts.onHooks?.({ what: "hooks.wake", ...e, at: (opts.now ?? Date.now)() }) }),
         })
@@ -1507,6 +1526,18 @@ export function createApp(opts: AppOptions): App {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
           void finishDueHolds();
+          // A new store whose backup set-up failed isn't backed up until this finishes it (`Backups.finishSetups`).
+          void backups?.finishSetups().then(({ finished, failed }) => {
+            for (const [ids, name] of [[finished, "backup.ensure.finished"], [failed, "backup.ensure.failed"]] as const)
+              for (const id of ids) {
+                if (name === "backup.ensure.finished") accounts.audit(accounts.personOfStore(id), id, name, null);
+                try {
+                  opts.onEvent?.(name, storeTag(id));
+                } catch {
+                  /* a log, not a gate */
+                }
+              }
+          }).catch(() => undefined);
           // A host database made since the last tick (`Backups.refresh`): reloads only when the configuration changed.
           if (backups !== null && (backups.tenantDatabases.length > 0 || backups.serverDatabases.length > 0)) void backups.refresh().catch(() => {
               try {
@@ -1571,6 +1602,8 @@ export function createApp(opts: AppOptions): App {
       if (uploadsTimer !== null) clearInterval(uploadsTimer);
       uploadsTimer = null;
       await tenants.closeAll();
+      // A retry still waiting on the bucket must not start the sidecar again (`Backups.reload`).
+      backups?.hold();
       await opts.backup?.sidecar?.stop();
       demo?.close();
       o.close();

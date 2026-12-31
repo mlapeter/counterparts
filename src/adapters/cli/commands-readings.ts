@@ -40,6 +40,7 @@ import {
   Store,
   StoreError,
   isStoreError,
+  earlierHandoffOf,
   explicitDirSetting,
   paths,
   storeExists,
@@ -682,6 +683,7 @@ export function statusCommand(
       const row = store.row(id);
       if (row === undefined || denied.has(id)) continue;
       if (row.archived === 1) {
+        if (earlierHandoffOf(row) !== null) continue;
         archived += 1;
         continue;
       }

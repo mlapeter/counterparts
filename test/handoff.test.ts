@@ -2050,7 +2050,7 @@ describe("what was planned here since the handoff (2026-10-09)", () => {
     const plain = handoffs(s).plansSince(HERE, h0);
     expect(plain.items.map((p) => p.id)).toEqual([secret, open, other]);
     expect(plain.items.map((p) => p.word)).toEqual(["proposed", "open", "asked"]);
-    expect(plain.items[1]?.title).toBe("Open thread");
+    expect(plain.items[1]?.title).toBe("Open thread …");
     expect(plain.more).toBe(1);
     for (const id of [sameAnswer, done, elsewhere, dreamed, before]) expect(named(handoffs(s))).not.toContain(id);
     // What a later memory settled over is not named.

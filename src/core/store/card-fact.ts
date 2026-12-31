@@ -4,6 +4,13 @@
  */
 import type { MemoryRow } from "./index.js";
 
+/**
+ * PERSON CARDS' TWO SWITCHES, by their settings' names (`../person-card.ts#CARDS_WRITING_KEY`, `CARDS_SHOW_KEY`):
+ * does a night write cards, and are they shown. A store opened with `personCards: "off"` reads both as unset
+ * (`Store#getMeta`), so every reader of either finds them off there, whatever the store holds.
+ */
+export const PERSON_CARD_SWITCHES: readonly string[] = ["dream.cards", "people.cards.show"];
+
 /** What a card fact's own row says of itself, or null when the row is not one. */
 export function cardFactOf(row: Pick<MemoryRow, "meta"> | undefined | null): { person: string; run: string; at: Record<string, string | number>; sources: string[]; who: boolean } | null {
   if (row === undefined || row === null || !row.meta.includes('"card"')) return null;

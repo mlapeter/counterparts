@@ -219,7 +219,7 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
   return { access: tokens.access_token, refresh: tokens.refresh_token!, browser, clientId: client.client_id, scope: tokens.scope, idToken: tokens.id_token };
 }
 
-/** DIR1: where the page after Allow's "Done, take me back to Claude" goes, or null when the answer isn't that page. */
+/** DIR1: where the page after Allow's "Connect and go back to Claude" goes, or null when the answer isn't that page. */
 export function arrivalTarget(html: string): string | null {
   if (!html.includes(ARRIVAL_WORDS.heading)) return null;
   const m = /<a class="cp-button cp-arrival-done" href="([^"]+)">/.exec(html);

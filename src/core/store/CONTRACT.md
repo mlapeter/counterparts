@@ -332,6 +332,9 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     no durable row. The authored door's `gate.deposit` row does hold a hash of the saved text, of
     its own making; an erase clears it (G7, `operational.ts#clearDepositHashes`). If another
     durable row ever carries one, look again.*
+    *An earlier version of a handoff (`meta.earlierOf`, 2026-12-26) is denied while its handoff
+    is, by `deniedIds()` and every read by id; its tombstone keeps that one id, an address, so
+    what counts removals counts it with its handoff.*
 11. **[M] Every top-level path in the data directory is classified**: in the backup set, or
     on an explicit documented exclusion list. Adding a directory breaks the build until it
     is classified (scar §2.11 — v1 silently omitted the canonical episode journal from

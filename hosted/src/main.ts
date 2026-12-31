@@ -130,7 +130,7 @@ import { RESIDENT_CALL_TIMEOUT_MS, residentCommand, residentStoreHooks } from ".
 import { RESIDENT_ORIGIN } from "./resident-chat.js";
 import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentsOptions } from "./residents.js";
-import { funnelCommand } from "./funnel.js";
+import { funnelCommand, patternsFrom } from "./funnel.js";
 import { demoDigestCommand } from "./demo-counts.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
@@ -550,7 +550,7 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
     const moveIn = new MoveIn({ dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
     const size = statSync(file).size;
     // A failure says where (`stage=wal error=busy`), as the server's log line does.
-    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
+    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories${r.cards === undefined ? "" : `; ${String(r.cards)} person cards left behind`}` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
     const pre = await moveIn.precheck(personId, size);
     if (pre !== null) return { text: said(pre), ok: false };
     const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size);
@@ -742,7 +742,7 @@ export function serverVersion(env: Record<string, string | undefined>): string {
 export function eventLine(name: string, store: string, detail?: string): string {
   // UP1: a move-in, by `storeTag` (`none` before a store is known). The detail is ours: a refusal's check
   // (`too-big`, `staged-500 child`), a failure's `stage=<step> error=<class>` (a code or an error's name).
-  const said = detail === undefined || !/^[\w .:=-]{1,120}$/.test(detail) ? "" : ` ${detail}`;
+  const said = detail === undefined || !/^[\w .:=-]{1,160}$/.test(detail) ? "" : ` ${detail}`;
   if (name === "store.import.failed") return `[hosted] ${name} storeTag=${store}${said}: a move-in (UP1) failed at this step and answered 500, the person's online memory as it was; but stage=resume is the store's return to the sidecar after the files moved (the answer stood; its backup restarts at the next start). The audit has it\n`;
   // `/readyz`'s fresh look at a database file: which check (`control`, `keys`) and the error's code, nothing else.
   if (name === "readyz.look.failed") return `[hosted] error ${name} check=${store}${said}\n`;
@@ -753,6 +753,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // DEMO D1: the demo's own, names only (never a visitor, an address or words).
   if (name === "demo.cap") return `[hosted] ${name}: the /try/ demo reached today's spend cap and rests until 00:00 UTC (main.ts demo)\n`;
   if (name === "demo.alert.failed") return `[hosted] ${name}: the demo's cap email to HOSTED_ALERT_EMAIL didn't send; the next cap hit tries again\n`;
+  if (name === "demo.retry") return `[hosted] ${name}${said}: a /try/ model call lost its connection before any answer and was made once more\n`;
   if (name === "demo.disk-low") return `[hosted] ${name}: the /try/ demo refused a new visitor, the data volume has under 1 GB free\n`;
   if (name === "demo.erased" || name === "demo.erase.failed") return `[hosted] ${name}\n`;
   // CRISIS-DOWN (12-19): the demo's crisis check, codes only (`reason=`, an error's class, counts and minutes). Each
@@ -763,12 +764,22 @@ export function eventLine(name: string, store: string, detail?: string): string 
   if (name === "demo.crisis.alert.failed") return `[hosted] error ${name}: the crisis check's down email to HOSTED_ALERT_EMAIL didn't send; the streak's next failure tries again\n`;
   // GAUNTLET-R4 E: a /mcp call answered 401 — this process's count, why, and the client's name (`server.ts#clientWord`); never a token.
   if (name === "door.unauthorized") return `[hosted] ${name}${said}: a /mcp call was answered 401 (no token, or one that didn't check); n counts this process's since it started\n`;
+  // A client connecting (`server.ts#noteClient`): beside the `mcp` line, which has its version but not how the sign-in was recognised.
+  if (name === "mcp.client") return `[hosted] ${name} store=${store}${said}\n`;
+  // A connection's end at the token doors, and a refresh refused: the app's word and the OAuth error's (`oauth.ts#ConnectionEvent`).
+  if (name === "oauth.refresh.reused") return `[hosted] ${name}${said}: a refresh token was used a second time, so its connection ended; the app has to connect again\n`;
+  if (name === "oauth.revoked") return `[hosted] ${name}${said}: an app cancelled its own token\n`;
+  if (name === "oauth.refresh.refused") return `[hosted] ${name}${said}: the token door refused a refresh; n counts this process's since it started, apps it knows and unknown ones apart (said at 1, 10, 100, then every 1,000th)\n`;
+  if (name === "oauth.refused") return `[hosted] ${name}${said}: connecting an AI was refused, or stopped, at this step; n counts this step, app and reason within an hour (the first 5 said, then 10, 100 and every 1,000th). docs/hosted/RUNBOOK.md, Errors, has the reasons\n`;
+  if (name === "oauth.recovered") return `[hosted] ${name}${said}: a connect whose emailed link was opened elsewhere was finished with the code where it started; pairs with oauth.refused reason=link-elsewhere\n`;
+  if (name === "hooks.setting-unreadable") return `[hosted] error ${name} storeTag=${store}: this store's memory setting (scopes.json) is there and can't be read, so a hook wake carried no memories and said so. Its person can't repair the file. Said once until it reads again\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;
   // `storeTag=` is `storeTag` (SHA-256, the restore CLI's tag); `store=` is server.ts's per-process HMAC tag.
   // AR1: counts and codes only; the second argument is never an id here.
   if (name === "retention.failed") return `[hosted] ${name} code=${store}: a deleted account past its 365 days couldn't be forgotten this pass (r2: the bucket didn't answer; leftover: something of its store is still in the bucket; forget: its rows didn't go). It waits and is tried again\n`;
   if (name === "retention.waiting") return `[hosted] ${name} n=${store}: deleted accounts past their 365 days are waiting to be forgotten (uploads not proven landing yet, or the bucket not clean). A stale-uploads line is the thing to fix\n`;
-  if (name === "backup.ensure.failed") return `[hosted] ${name} storeTag=${store}: this store is NOT backed up yet (its key or its place in litestream.yml failed; the audit has it). The next restart retries it, and gives it a key if the bucket holds nothing of it\n`;
+  if (name === "backup.ensure.failed") return `[hosted] ${name} storeTag=${store}: this store is NOT backed up yet (its key or its place in litestream.yml failed; the audit has it). It is tried again every ten minutes once it has a key, and at the next restart, which retries it, and gives it a key if the bucket holds nothing of it\n`;
+  if (name === "backup.ensure.finished") return `[hosted] ${name} storeTag=${store}: a store whose backup set-up had failed is backed up now\n`;
   if (name === "removal.overdue") return `[hosted] ${name} storeTag=${store}: a memory deleted in chat is overdue: more than 48 h past its erase, or claimed by an erase that didn't finish (it keeps failing, or the timer never reached it). It stays hidden; the audit has removal.failed. Said once per hold\n`;
   if (name === "mail.welcome.failed" || name === "mail.nudge.failed") return `[hosted] ${name} storeTag=${store}: a new account's ${name === "mail.welcome.failed" ? "welcome" : "day-two nudge"} (EM1) didn't send. It is not tried again (each goes at most once). The audit has it\n`;
   if (name === "delete.mail.failed") return `[hosted] ${name} storeTag=${store}: a delete's email (R9) didn't send. The delete stands; the person saw its page. The audit has it\n`;
@@ -781,6 +792,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   if (name === "export.readable") return `[hosted] ${name} storeTag=${store}: a person downloaded their memory as readable files (OWN1)\n`;
   if (name === "export.readable.failed") return `[hosted] ${name} storeTag=${store}: a readable download (OWN1) failed; nothing was sent and its scratch copy is removed. The person can try again\n`;
   if (name === "backup.refresh.failed") return `[hosted] ${name}: regenerating litestream.yml for the products' databases failed this tick; the next tick tries again\n`;
+  if (name === "links.count.failed") return `[hosted] ${name}: a sign-in link asked for or used couldn't be added to the daily totals (funnel's "sign-in emails"); the sign-in went on. Said once until a restart, so the totals may be short from here\n`;
   if (name.startsWith("backup.keyless.")) {
     const reason = name.slice("backup.keyless.".length) as KeylessReason;
     return `[hosted] backup.keyless storeTag=${store} reason=${reason}: this store is NOT backed up, and no key was made: ${KEYLESS_WORDS[reason]}\n`;
@@ -1858,6 +1870,8 @@ async function main(): Promise<void> {
     // DIR1: exact browser origins `/mcp` answers (MCP Inspector's web page while testing); unset: none.
     ...(allowedOrigins.length === 0 ? {} : { allowedOrigins }),
     onEvent: (name, store, detail) => process.stderr.write(eventLine(name, store, detail)),
+    // Our own addresses, left out of the daily totals of sign-in links as `funnel` leaves them out (link-counts.ts).
+    ourAddresses: patternsFrom(env).all,
     // EM1 (Mike, 2026-12-02): a new account's welcome and one day-two nudge if nothing connected; accounts made from now on only.
     // EM2: only with COOKIE_KEYS, whose keys seal the emails' "stop these emails" links (createApp refuses otherwise): without them the key is
     // random per process, and a link would stop working at the next restart (the line below says so).

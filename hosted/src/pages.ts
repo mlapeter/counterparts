@@ -42,6 +42,7 @@ import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
 import type { HooksKeyView, IssueResult } from "./hooks-keys.js";
 import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
+import type { LinkCounts } from "./link-counts.js";
 import { QUOTA_CONTACT } from "./limits.js";
 import { DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_MAIL_WORDS, DEMO_KEEP_SENT_WORDS, DEMO_KEEP_WORDS } from "./demo.js";
 import type { KeepOutcome } from "./demo.js";
@@ -50,6 +51,7 @@ import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import type { CookieNames } from "./web.js";
+import type { Reason } from "./oauth-refusals.js";
 import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
@@ -87,6 +89,8 @@ export interface PagesOptions {
   readonly onSignup?: (personId: string, storeId: string) => Promise<void>;
   /** A sign-up made a person (AL1: the spots alert's check). Not awaited; a throw is swallowed. */
   readonly onCreated?: (personId: string) => void;
+  /** The daily totals of links asked for and used (`link-counts.ts`). None of it throws or changes an answer. */
+  readonly linkCounts?: Pick<LinkCounts, "asked" | "mailFailed" | "used">;
   /**
    * DEMO D2, "KEEP THIS ONE": the /try/ demo's side of a sign-up (`demo.ts`). This sign-in page is the way in, as it
    * is for everyone; the demo only ties a link it sends to the visitor who asked to keep their demo, and moves that
@@ -130,6 +134,10 @@ export interface PagesOptions {
   readonly pendingLabel?: (uid: string) => Promise<string | null>;
   /** DIR3: is a pending OAuth sign-in a claude.ai connect (`oauth.ts#pendingClaudeAi`)? For the welcome's directory lines. */
   readonly pendingClaudeAi?: (uid: string) => Promise<boolean>;
+  /** A sign-in in the middle of a connect (`next` is its Allow page, by uid) was refused, or finished in another browser: for the log (`oauth.ts#signInRefused`). */
+  readonly onConnectSignInRefused?: (uid: string, reason: Reason) => void;
+  /** The same connect's sign-in was finished by the email's code, where it started: for the log (`oauth.ts#signedInByCode`). */
+  readonly onConnectCodeUsed?: (uid: string) => void;
   /** Origins a browser may read `/spots` from (SU1). Default `SPOTS_ORIGINS`: the site only. */
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
@@ -267,6 +275,9 @@ const CODE_OR_LINK_WORDS = "Click the link in the email we sent you, or type its
 const addressHtml = (email: string): string => `<strong>${escapeHtml(email)}</strong>`;
 const sentLead = (email: string): string =>
   email.length === 0 ? `<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>` : `<p>Click the link in the email we sent to ${addressHtml(email)}, or type its 6-digit code here.</p>`;
+/** The same while connecting an AI, whose email puts the code first too (`email.ts#signInMail`, `connecting`). */
+const sentConnectLead = (email: string): string =>
+  `<p>Type the 6-digit code from the email we sent ${email.length === 0 ? "you" : `to ${addressHtml(email)}`}, or open its link in this same app or window.</p>`;
 /** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
 const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
 /**
@@ -291,6 +302,12 @@ const tooManyLead = (email: string, resend: boolean): string =>
   `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. ${resend ? "Use the newest one you have, or try again in an hour." : "Try again in an hour."}</p>`;
 /** The check-your-email page's fold (WARM2): where the code works, and where the link does. */
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
+/** The same while connecting an AI, which can only finish here (`CONNECT_ELSEWHERE_WORDS`). */
+const SENT_WORDS_CONNECT = "If that address can sign in or sign up, a link is on its way. It works once, for 15 minutes.";
+const SENT_WORDS_BUSY_CONNECT = "If that address has an account, a link is on its way. It works once, for 15 minutes.";
+const CODE_HERE_CONNECT_WORDS = "If the link opens somewhere else, come back here and type the code.";
+/** The same with no code box (Send again while busy). */
+const LINK_HERE_CONNECT_WORDS = "Open the link in this same app or window.";
 /** CALM1 (2026-12-18): the sign-in email can land in spam; said in view under the lead, on every check-your-email page. */
 export const SPAM_FOLDER_WORDS = "If it isn't there in a minute, check your spam folder.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
@@ -334,14 +351,14 @@ export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it
  * THE SETUP STEPS (leak 4 of the 11-25 funnel walk): a new account's /account opens with them, so nobody signs
  * up, adds the connector and sees nothing happen. Their facts follow counterparts-site features/claude-ai/
  * SetupPage.tsx and content.ts (SU2, 2026-12-02: claude.ai/plugins, every tool on Always allow except Delete a
- * memory, the older Customize > Connectors menu as a fallback) and the instruction block below: the site's v2
- * claude.ai block, word for word (EXP1, 2026-12-06, from site main 101968c; point 5 says to check Counterparts as
- * well as the built-in memory, and no line asks to keep tool notices back, which could swallow a night question). WARM2 (Mike, 12-03) made them a small wizard: one step
+ * memory, the older Customize > Connectors menu as a fallback) and the instruction block below: the site's v3
+ * claude.ai block, word for word (2026-12-23: one paragraph, in place of v2's five points; ChatGPT's block is its own
+ * and stays as it was). WARM2 (Mike, 12-03) made them a small wizard: one step
  * at a time, each one or two lines with what to do, and the reasons and edge cases in a "Why?" or "Details" fold
  * beside it. The facts are still a SECOND COPY of the site's: when the site's steps or its instruction block
  * change, change these too (and the other way round). TRY3 (2026-12-16, Mike: emotion is one of the most important
- * parts) changed point 3 here FIRST, in both blocks: it asks for how I seem to feel, a word with a level. The site's
- * copies (counterparts-site features/claude-ai/content.ts INSTRUCTIONS, features/start/GetStarted.tsx) follow.
+ * parts): both blocks ask for how I seem to feel. The site's copies are counterparts-site
+ * features/claude-ai/content.ts INSTRUCTIONS and features/start/GetStarted.tsx.
  */
 const CONNECTOR_NAME = "Counterparts";
 /** DIR1 (12-20): the listing's name in Claude's connectors directory (published 12-19), and its page there (ROADMAP opened it 12-20). */
@@ -351,12 +368,11 @@ export const DIRECTORY_LISTING_URL = "https://claude.ai/directory/counterparts-m
 export const BY_ADDRESS_FOLD = "Can’t connect from the directory? Add it by address";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
 const DELETE_TOOL = "Delete a memory";
-export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.
-1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
-2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me each time.
-4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
-5. Use your built-in memory too. When I say "my memory" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.`;
+/** The setup text's sentence about nightly sorting, word for word as in SETUP_INSTRUCTIONS below. */
+export const SORTING_SENTENCE = "When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away.";
+/** On the connected page, for people who pasted claude.ai's setup text before it had this sentence (12-23). */
+export const SORTING_SENTENCE_WORDS = `Pasted the setup text into Claude before? If you've set nightly sorting to run by itself, check that your Counterparts instructions in Claude's settings have this sentence, and add it if not: ${SORTING_SENTENCE}`;
+export const SETUP_INSTRUCTIONS = `I use the Counterparts connector as my long-term memory. At the start of each chat, call its wake tool and look up anything that helps. When I tell you something lasting about me, my plans or how I like things, save it, with how I seem to feel, unless I call it private or it's someone else's secret. When I say goodbye, save a short chapter. When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away. Memory comes first, your full answer last. Let it show that you know me. No need to narrate checking or saving, but tell me whenever I ask. When I ask what you remember, say which part is from Counterparts. Keep our first meeting for when I just say hi.`;
 
 /**
  * A box of text to copy with its Copy button on it (WARM2; before it the site's CopyBlock, the button under the
@@ -386,14 +402,16 @@ interface Step {
 /**
  * One AI's steps as the wizard (WARM2, 3a). With no script every step shows, as a numbered list. `after` (HTML, already
  * escaped) follows the list: WALK6's optional plugin step, shown with the script only once the last step is reached.
+ * `ask` (the setup page only, where nothing is connected): the step with the Allow holds the message its "Done, next"
+ * shows when no connection is seen (`CONNECTED_CHECK_SCRIPT`).
  */
-function wizardHtml(id: string, title: string, steps: readonly Step[], after = "", from = 0): string {
+function wizardHtml(id: SetupHost, title: string, steps: readonly Step[], after = "", from = 0, ask = false): string {
   const items = steps
     .map(
       (st, i) => `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(i + 1)}</span> ${escapeHtml(st.title)}</h3>
-<div class="cp-step-b">${st.body}
+<div class="cp-step-b">${st.body}${st.finish !== undefined && (ask || from > 0) ? `\n<p>${FIRST_REPLY_WORDS}</p>` : ""}
 ${st.fold ?? ""}
-${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}</div></li>`,
+${ask && i === STEPS_AFTER_ALLOW[id] - 1 ? notSeenHtml(id) : ""}${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}</div></li>`,
     )
     .join("\n");
   // FIN1: `from` is the step it opens on (the ones before it are done, with a tick); only the connected-no-call page sets it.
@@ -404,6 +422,22 @@ ${items}
 </ol>
 ${after}</section>`;
 }
+
+/**
+ * In the step with the Allow, above its button. The script moves the focus to the message when it shows it, so a screen
+ * reader says it, and Tab goes on to "Go on anyway".
+ */
+const notSeenHtml = (id: SetupHost): string => `<div class="cp-notyet" hidden><p tabindex="-1"><strong>We don&rsquo;t see ${HOST_NAMES[id]} connected yet. Did you click Allow?</strong></p>
+<button type="button" class="cp-anyway">Go on anyway</button></div>
+`;
+const HOST_NAMES: Readonly<Record<SetupHost, string>> = { setup: "claude.ai", chatgpt: "ChatGPT", gemini: "Gemini" };
+/**
+ * Under "Say hi", what a working first chat looks like. An account's first wake, from any AI, carries the meeting's offer,
+ * which introduces Counterparts (`onboarding.ts#offerLine`); once only, and not when the person needs help first. So "in
+ * your first chat" and "may": someone who comes back after disconnecting reads this page too. Not in the "Connect
+ * another AI" fold, where the offer is likely spent.
+ */
+export const FIRST_REPLY_WORDS = "In your first chat, the reply should mention Counterparts, and may offer a short first meeting; if it does neither, go back and check from step 1.";
 
 /** Where "Say hi" opens: a new chat. */
 const CLAUDE_NEW_CHAT = "https://claude.ai/new";
@@ -417,6 +451,11 @@ const CHATGPT_NEW_CHAT = "https://chatgpt.com/";
 const OUT = ` target="_blank" rel="noopener"`;
 /** The line under the step that sends the person away to Allow: this page stays open for the rest. */
 const COME_BACK = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, come back here for the next steps.</p>`;
+/**
+ * claude.ai's own (12-28): there one more press finishes the connect, on the page after Allow (`oauth.ts#ARRIVAL_WORDS.button`;
+ * a test holds the two names equal). Someone who comes back here before it isn't connected. "If you see": with setup finished, that page isn't shown. ChatGPT and Gemini finish at Allow.
+ */
+const COME_BACK_CLAUDE = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, if you see <strong>Connect and go back to Claude</strong>, press it to finish. Then come back here for the next steps.</p>`;
 
 /** The claude.ai steps' names, as the wizard shows them (the tests read them from here). */
 export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
@@ -446,7 +485,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
 } as const;
 
 /** The claude.ai steps. `mcp` is this server's connector address. */
-function setupStepsHtml(mcp: string, optionalStep = "", from = 0): string {
+function setupStepsHtml(mcp: string, optionalStep = "", from = 0, ask = false): string {
   return wizardHtml("setup", "In claude.ai", [
     {
       title: CLAUDE_STEP_TITLES[0],
@@ -456,7 +495,7 @@ function setupStepsHtml(mcp: string, optionalStep = "", from = 0): string {
       // DIR1 walk (12-20): the listing's top button is "Add" (a row's is "Connect"); it is listed as "Counterparts Memory".
       body: `<p>Open <a href="${DIRECTORY_LISTING_URL}"${OUT}>${DIRECTORY_NAME} in Claude&rsquo;s directory</a> and click <strong>Add</strong>.</p>
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>${DIRECTORY_NAME}</strong> under <strong>Your plugins</strong>.</p>
-${COME_BACK}
+${COME_BACK_CLAUDE}
 <p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>
 <p class="muted">Already connected it from the directory? Skip to step 2. Add it only once: a second copy doubles every tool.</p>`,
       fold: why(
@@ -472,11 +511,12 @@ ${copyBox("cp-mcp", mcp, "connector address")}
     { title: CLAUDE_STEP_TITLES[2], ...CLAUDE_INSTRUCTIONS_STEP },
     {
       title: CLAUDE_STEP_TITLES[3],
-      body: `<p>Start a new chat and say hi.</p>`,
-      fold: why(`<p class="muted">The first time, Counterparts suggests a short first meeting. After that you don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
+      // v3 (12-23): the block keeps the first meeting for a plain "hi", so a first message with a question won't get it.
+      body: `<p>Open a new chat and just say hi, so Claude can suggest a short first meeting; after that, just talk.</p>`,
+      fold: why(`<p class="muted">You don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
       finish: `<a class="cp-button" href="${CLAUDE_NEW_CHAT}">Open Claude and say hi</a>`,
     },
-  ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`, from);
+  ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`, from, ask);
 }
 
 /*
@@ -525,7 +565,7 @@ export const CHATGPT_ALLOW_STEP = {
   why: "Otherwise ChatGPT may stop to ask again and again. ChatGPT may ask before an app saves something, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Always allow covers all of Counterparts&rsquo; tools, Delete a memory too, so ChatGPT shows no card before deleting a memory, though it may ask you in the chat. A deleted memory can be brought back for 24 hours. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
 } as const;
 
-function chatgptStepsHtml(mcp: string, from = 0): string {
+function chatgptStepsHtml(mcp: string, from = 0, ask = false): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
       title: "Add the connector",
@@ -537,7 +577,7 @@ function chatgptStepsHtml(mcp: string, from = 0): string {
       body: `<p><strong>Do this on a computer</strong>, at chatgpt.com, not in the mobile app. On your phone now? You&rsquo;re signed up. Open <strong>${escapeHtml(new URL(mcp).host)}/account#chatgpt</strong> on your computer and sign in with the same email.</p>
 <p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
-<p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
+<p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it). <a href="${SITE_URL}/chatgpt/#setup"${OUT}>See what this looks like</a></p>
 <p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, sign in with your email if it asks, then click <strong>Allow</strong>.</p>
 <p><strong>ChatGPT won&rsquo;t let you add it?</strong> It worked on both Free and Plus when we tested it in December 2026. Write to <a href="mailto:${QUOTA_CONTACT}">${QUOTA_CONTACT}</a> and tell us which plan you&rsquo;re on. You can still try the demo at <a href="${SITE_URL}/try/"${OUT}>counterparts.ai/try</a>.</p>
 ${COME_BACK}`,
@@ -574,7 +614,7 @@ ${copyBox("cp-instructions-chatgpt", CHATGPT_INSTRUCTIONS, "instructions for Cha
       body: `<p>Start a new chat and say hi.</p>`,
       finish: `<a class="cp-button" href="${CHATGPT_NEW_CHAT}">Open ChatGPT and say hi</a>`,
     },
-  ], "", from);
+  ], "", from, ask);
 }
 
 /** Where Gemini's "Say hi" opens (the dashboard's home names the same address, `start.js`). */
@@ -592,7 +632,7 @@ const GEMINI_NEW_CHAT = "https://gemini.google.com/";
  */
 /** Where Gemini's tool permissions are set (EXP1). */
 const GEMINI_CONNECTORS = "https://gemini.google.com/customize/connectors";
-function geminiStepsHtml(mcp: string, from = 0): string {
+function geminiStepsHtml(mcp: string, from = 0, ask = false): string {
   return wizardHtml("gemini", "In Gemini (beta)", [
     {
       title: "Open Connectors",
@@ -624,7 +664,7 @@ ${COME_BACK}`,
       fold: why(`<p class="muted">Gemini doesn&rsquo;t reach for ${CONNECTOR_NAME} on its own yet, so mention <strong>@${CONNECTOR_NAME}</strong> when you want your memory in a chat.</p>`),
       finish: `<a class="cp-button" href="${GEMINI_NEW_CHAT}">Open Gemini and say hi</a>`,
     },
-  ], "", from);
+  ], "", from, ask);
 }
 
 /**
@@ -649,9 +689,9 @@ const CHOICE_LINKS: Record<SetupHost, string> = {
 /** The tabs for these AIs (FIN1: the "Connect another AI" fold lists the others only), in the tabs' order. */
 const choiceHtml = (hosts: readonly SetupHost[] = SETUP_HOSTS): string => `<nav class="cp-tabs" id="connect" aria-label="Which AI do you use?">${hosts.map((h) => CHOICE_LINKS[h]).join("")}</nav>`;
 const CHOICE_HTML = choiceHtml();
-/** These AIs' steps, in the tabs' order (default: all three). */
-const connectSteps = (mcp: string, optionalStep = "", hosts: readonly SetupHost[] = SETUP_HOSTS): string =>
-  hosts.map((h) => (h === "setup" ? setupStepsHtml(mcp, optionalStep) : h === "chatgpt" ? chatgptStepsHtml(mcp) : geminiStepsHtml(mcp))).join("\n");
+/** These AIs' steps, in the tabs' order (default: all three). `ask`: the setup page's (`wizardHtml`). */
+const connectSteps = (mcp: string, optionalStep = "", hosts: readonly SetupHost[] = SETUP_HOSTS, ask = false): string =>
+  hosts.map((h) => (h === "setup" ? setupStepsHtml(mcp, optionalStep, 0, ask) : h === "chatgpt" ? chatgptStepsHtml(mcp, 0, ask) : geminiStepsHtml(mcp, 0, ask))).join("\n");
 /**
  * WALK6: (runs before the wizard's script, so a "Downloaded" line it shows also keeps the optional step in view.)
  * The plugin's Download is a form post that answers with a file, so the page itself doesn't move and the key it
@@ -678,7 +718,8 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * so a reload opens where the person was; the tab already rides in the hash. The connected page's "Connect another
  * AI" wizards start at step 1 and clear the kept step: once an AI is connected it has done its job.
  * WALK4 (3, the 12-03 walk5): what is kept is the furthest step reached, apart from the open one, so opening a done
- * step again (to copy the address again) keeps the later ticks, and its "Done, next" goes back to the furthest step.
+ * step again (to copy the address again) keeps the later ticks, and its "Done, next" goes back to the furthest step
+ * (12-27: on the setup page, the step with the Allow asks again first; "Go on anyway" goes back there too).
  * Still per browser: a phone and a laptop each keep their own. Any wizard's id in the hash picks its tab.
  * ONB 4 (12-16, walk7 #7, walk8 #11): the kept step is per account too: its key is `cp-wiz-<id>:<who>`, `who` a short
  * hash of the person's id (`wizardKey`), so a second account in the same browser starts at step 1 (signing out
@@ -687,8 +728,12 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * FIN1 (12-11): a wizard with `data-from="N"` opens on step N at least, the steps before it done (the connected page
  * while no tool call has come: the AI is connected, its steps after Allow are left). The tabs act on the wizards their
  * links name only, so that wizard stands beside the "Connect another AI" fold's tabs without being hidden by them.
+ * NO TICK FOR AN ALLOW NOBODY SAW (12-27): on the setup page the step with the Allow (the one holding `.cp-notyet`) is
+ * passed without a tick (`cp-unseen`): its line stays, with its number. Nothing extra is kept for this: the server draws
+ * that page only while nothing is connected, so there the step is never done, whatever is kept, an older page's value
+ * too; once a connection is seen, FIN1's page draws it with its tick. The kept number is still the furthest step reached.
  */
-export const wizardScript = (who: string): string => `(function(){var who=${JSON.stringify(who)},ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var b="cp-wiz-"+w.id,k=b+":"+who,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{for(var i=localStorage.length-1;i>=0;i--){var o=localStorage.key(i);if(o===b||(o&&o.indexOf(b+":")===0&&o!==k))localStorage.removeItem(o)}if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
+export const wizardScript = (who: string): string => `(function(){var who=${JSON.stringify(who)},ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var b="cp-wiz-"+w.id,k=b+":"+who,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{for(var i=localStorage.length-1;i>=0;i--){var o=localStorage.key(i);if(o===b||(o&&o.indexOf(b+":")===0&&o!==k))localStorage.removeItem(o)}if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);e.classList.toggle("cp-unseen",done&&!!e.querySelector(".cp-notyet"));var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
 
 /**
  * GAUNTLET-R1 (item 2, 12-19): THE SETUP PAGE NOTICES THE CONNECTION. The person opens ChatGPT (or claude.ai, Gemini)
@@ -698,8 +743,17 @@ export const wizardScript = (who: string): string => `(function(){var who=${JSON
  * most), the page asks /account/connected; at the first yes it reloads once, and the server draws FIN1's page
  * ("Connected to ChatGPT ✓", the steps after Allow). The kept step and the tab ride through the reload (localStorage
  * and the hash). Only on the setup page (nothing live); a failed ask changes nothing.
+ * 12-27: "DONE, NEXT" WAITS FOR THE ANSWER on the step with the Allow (step 1; Gemini's step 4). It opened the next step
+ * whatever the answer, so someone with nothing connected got a tick on every step and "say hi". Now a no keeps them on
+ * the step, with a message and "Go on anyway"; a yes reloads, as above; no answer in 2 seconds, or a failed one, lets
+ * them go on (without the tick: `wizardScript`). The press is caught before the wizard hears it and pressed again to go
+ * on. A press while one waits is ignored, and so is any within 0.7 s of the message, so a double press doesn't ask twice.
+ * The message opens above the button and the page scrolls by as much, so the button stays under the pointer: another
+ * press there asks again, and never lands on "Go on anyway". A press while a timed ask is out takes that one's answer.
+ * Not in the "Connect another AI" fold or on FIN1's page: the answer is about the person, not one AI, and there it is
+ * always yes.
  */
-export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)return;var busy=false,done=false,t0=Date.now();function ask(){if(busy||done||document.visibilityState==="hidden")return;busy=true;var x=new XMLHttpRequest();x.open("GET","/account/connected");x.setRequestHeader("Cache-Control","no-store");x.onload=function(){busy=false;var j=null;try{j=x.status===200?JSON.parse(x.responseText):null}catch(e){}if(j&&j.connected===true&&!done){done=true;location.reload()}};x.onerror=function(){busy=false};x.send()}document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);document.addEventListener("click",function(e){if(e.target&&e.target.closest&&e.target.closest(".cp-next"))ask()});var w=setInterval(function(){if(Date.now()-t0>1800000){clearInterval(w);return}ask()},5000)})()`;
+export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)return;var busy=false,done=false,t0=Date.now(),want=null,shown=0,pass=false;function tell(no){var f=want;want=null;if(f)f(no)}function ask(){if(busy||done||document.visibilityState==="hidden")return;busy=true;var x=new XMLHttpRequest();x.open("GET","/account/connected");x.timeout=10000;x.setRequestHeader("Cache-Control","no-store");x.onloadend=function(){busy=false;var j=null;try{j=x.status===200?JSON.parse(x.responseText):null}catch(e){}if(done)return;if(j&&j.connected===true){done=true;want=null;location.reload()}else tell(!!j&&j.connected===false)};x.send()}document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);document.addEventListener("click",function(e){var b=!pass&&e.target&&e.target.closest&&e.target.closest(".cp-next,.cp-anyway");if(!b)return;var s=b.closest(".cp-step"),n=s.querySelector(".cp-next"),m=s.querySelector(".cp-notyet");if(!m){ask();return}e.stopPropagation();if(want||Date.now()-shown<700)return;function hide(v){var y=n.getBoundingClientRect().top;m.hidden=v;window.scrollBy(0,n.getBoundingClientRect().top-y)}function on(){hide(true);pass=true;n.click();pass=false}if(b.className==="cp-anyway"){on();return}var f=want=function(no){if(!no){on();return}if(m.hidden)hide(false);shown=Date.now();var t=m.querySelector("p");t.blur();t.focus({preventScroll:true});m.scrollIntoView({block:"nearest"})};setTimeout(function(){if(want===f)tell(false)},2000);ask()},true);var w=setInterval(function(){if(Date.now()-t0>1800000){clearInterval(w);return}ask()},5000)})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -739,6 +793,19 @@ export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again 
  */
 export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.querySelector('form[action="/login/link"]');if(!f)return;var b=f.querySelector("button");if(b){b.hidden=true;setTimeout(function(){b.hidden=false},15000)}window.addEventListener("pageshow",function(e){if(e.persisted&&b)b.hidden=false});f.submit()})()`;
 export const ONE_MORE_CLICK_WORDS = "Opening the link doesn't make your account; pressing this button does, so an email scanner that opens links can't sign you up.";
+
+/**
+ * A CONNECT'S LINK OPENED SOMEWHERE ELSE (12-26): often the email app's own browser on a phone. The connect can only
+ * finish where it started (the Allow page's cookie is there), and the email's code works only there; opening the link
+ * spends neither. So this page has no sign-in button, whose press would use up the code, and "browser" isn't said.
+ */
+export const CONNECT_ELSEWHERE_WORDS = {
+  heading: "Go back to where you started",
+  lead: "To finish connecting your AI, return to the app or window where you started. Type the 6-digit code from our newest email there.",
+  gone: "Can't find it? Start connecting again from your AI.",
+  notYou: "Didn't ask for this? Close this page. Nothing has changed.",
+  account: "Open your account here instead",
+} as const;
 
 /*
  * NO "FULL" (WARM2, Mike 12-03): sign-up never closes, so no page or email says hosted is full or sends anyone to
@@ -793,6 +860,7 @@ const BETA_NOTE_PARAGRAPHS: readonly string[] = [
   "We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats.",
   "Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.",
   "Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory.",
+  "When your AI saves a memory, it may note who the memory is about, and we keep a short record for each name. Those records are in your download and are erased when you delete your account. Deleting a single memory does not yet delete the record of a person it named; ask your AI to delete that record too.",
   "You can delete a single memory by asking your AI, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
 ];
 /**
@@ -913,6 +981,9 @@ export const LAST_SEEN_SINCE = Date.UTC(2026, 10, 24);
 
 /** GAUNTLET-R1: the plugin block's fold for an account with no claude.ai connection. */
 export const PLUGIN_FOLD_WORDS = "Use claude.ai too? Add the Counterparts plugin there";
+/** Signed in here from a connect's go-back page ("Open your account here instead"): that used up the code, so the connect starts over. */
+export const CONNECT_LEFT_FROM = "connect";
+export const CONNECT_LEFT_WORDS = "Still connecting an AI? Go back to it and start connecting again.";
 /** GAUNTLET-R1: the query a plain sign-up by someone already signed in lands with (`/account` or the dashboard). */
 export const ALREADY_SIGNED_IN_FROM = "signed-in";
 /** The words /account shows for it, before the "Signed in as" line it already has. */
@@ -1131,6 +1202,7 @@ ${
     const nonce = randomBytes(16).toString("base64");
     const token = escapeHtml(csrf.token(box.browser));
     const from = box.from ?? NO_ATTRIBUTION;
+    const connect = box.next.startsWith("/oauth/");
     // A live invite code the ask carried rides on Send again (review of #923). Anything else typed in that box, which
     // may be a real password, is never written back into the page: it gets `codeMissedHtml` instead. Wrong address?
     // opens the form with the code's box (`invite=1`) either way, rather than put the code in a URL.
@@ -1168,14 +1240,14 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
 `
         : ""
     }${resend}
-${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
+${why(`<p class="muted">${escapeHtml(!connect ? details : details === SENT_WORDS_OPEN ? SENT_WORDS_CONNECT : details === SENT_WORDS_BUSY ? SENT_WORDS_BUSY_CONNECT : details)}</p>\n<p class="muted">${escapeHtml(!connect ? CODE_HERE_WORDS : codeBox ? CODE_HERE_CONNECT_WORDS : LINK_HERE_CONNECT_WORDS)}</p>`, "Details")}`;
     page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}${missed}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
   };
 
   /**
    * WHERE A SIGN-IN LANDS (WARM2, 06): someone with a connected AI goes to the dashboard, the page they come back
    * for; the account page is its settings, one link away. Only for the bare default (`/account`): a section of it
-   * (`#setup`, from an email), `?from=elsewhere`, an Allow page and the dashboard itself go where they asked.
+   * (`#setup`, from an email), an Allow page and the dashboard itself go where they asked.
    * Nothing connected yet: the account page, whose setup steps are their next step.
    */
   /**
@@ -1190,6 +1262,26 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
     if (current === null || current !== opts.accounts.usedLinkPerson(token)) return false;
     redirect(res, await landing(current, safeNext(rawNext)));
     return true;
+  };
+  /** Say why a sign-in stopped, only when it was part of connecting an AI. `next` is what the form or link carried. */
+  const connectRefused = (next: string | null | undefined, reason: Reason): void => {
+    const uid = /^\/oauth\/allow\/([A-Za-z0-9_-]{8,64})$/.exec(safeNext(next))?.[1];
+    if (uid !== undefined) opts.onConnectSignInRefused?.(uid, reason);
+  };
+  /** The page for a connect's link opened where the connect didn't start (`CONNECT_ELSEWHERE_WORDS`). Signs no one in, spends nothing. */
+  const connectElsewhere = (req: IncomingMessage, res: ServerResponse, token: string, email: string, next: string): void => {
+    connectRefused(next, "link-elsewhere");
+    const w = CONNECT_ELSEWHERE_WORDS;
+    const current = personOf(req);
+    // Someone who does want in here gets the link's ordinary page, its question and its button (whose press uses up the
+    // code, as ever), or their account if this is already theirs.
+    const account = current !== null && opts.accounts.person(current)?.email === email ? "/account" : `/login/link?${new URLSearchParams({ token, next: `/account?from=${CONNECT_LEFT_FROM}` }).toString()}`;
+    const nonce = randomBytes(16).toString("base64");
+    page(res, 200, {
+      title: w.heading,
+      nonce,
+      body: `${foxHtml(nonce)}\n<h1>${escapeHtml(w.heading)}</h1>\n<p>${escapeHtml(w.lead)}</p>\n<p>${escapeHtml(w.gone)}</p>\n<p class="muted">${escapeHtml(w.notYou)}</p>\n<p class="muted"><a href="${escapeHtml(account)}">${escapeHtml(w.account)}</a></p>`,
+    });
   };
   const landing = async (personId: string, next: string): Promise<string> => {
     if (next !== "/account" || opts.connections === undefined) return next;
@@ -1370,6 +1462,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" });
+        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const next = safeNext(form.get("next"));
@@ -1428,8 +1521,9 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         // or the page would say who has an account by how long it took.
         // Styled HTML with its plain text beside it (OB1); the link, code and expiry are the same in both.
         void opts.mailer
-          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
+          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, connecting: next.startsWith("/oauth/"), ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
           .catch(() => {
+            opts.linkCounts?.mailFailed(asked.linkId);
             // The page says the same thing either way; the failure is the operator's to see.
             try {
               opts.accounts.audit(null, null, "mail.failed", null);
@@ -1437,6 +1531,8 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
               /* a late failure on a closed or busy database is not an unhandled rejection */
             }
           });
+        // Counted once this answer is out (`LinkCounts#asked`), so it can't be read from the answer's time.
+        opts.linkCounts?.asked(asked.linkId, next.startsWith("/oauth/"));
       }
       // The box carries the address as typed and normalized, sent or not (a refused ask's box can never sign in).
       const box = { browser: browser!, email: email.slice(0, 320), next, from, invite: form.get("invite") ?? "" };
@@ -1449,7 +1545,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const keepLine = keepFor === null ? "" : `\n<p><strong>${escapeHtml(DEMO_KEEP_SENT_WORDS)}</strong></p>`;
       if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY, true, false);
       else if (busy) sentPage(res, busyLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY);
-      else sentPage(res, (form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email)) + keepLine, box);
+      else sentPage(res, (form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : next.startsWith("/oauth/") ? sentConnectLead(box.email) : sentLead(box.email)) + keepLine, box);
       return true;
     }
     if (p === "/login/code" && req.method === "POST") {
@@ -1458,6 +1554,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" });
+        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const next = safeNext(form.get("next"));
@@ -1468,9 +1565,12 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         ? opts.accounts.useCode({ browser: browser!, email, code: form.get("code"), addressAllowed: () => codeAddressAllowed(email) })
         : ({ ok: false, reason: "wrong" } as const);
       if (!used.ok) {
+        connectRefused(next, used.reason === "suspended" ? "account-suspended" : "code-wrong");
         sentPage(res, wrongLead(email), { browser: browser!, email, next }, 400);
         return true;
       }
+      opts.linkCounts?.used(used.linkId, "code", next.startsWith("/oauth/"));
+      if (next.startsWith("/oauth/allow/")) opts.onConnectCodeUsed?.(next.slice("/oauth/allow/".length));
       await signIn(req, res, used, next);
       return true;
     }
@@ -1483,10 +1583,15 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const seen = token.length < 16 || token.length > 128 ? ({ ok: false, reason: "unknown" } as const) : opts.accounts.peekLink({ token, browser });
       if (!seen.ok) {
         if (await spentByThem(req, res, seen.reason, token, url.searchParams.get("next"))) return true;
+        connectRefused(url.searchParams.get("next"), `link-${seen.reason}`);
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
       const next = safeNext(url.searchParams.get("next"));
+      if (!seen.sameBrowser && next.startsWith("/oauth/")) {
+        connectElsewhere(req, res, token, seen.email, next);
+        return true;
+      }
       const nonce = randomBytes(16).toString("base64");
       // The press ends any session this browser carries (one browser, one session): if it is someone
       // else's, say so before the press (review of #860: a forwarded link is a login CSRF otherwise).
@@ -1538,22 +1643,26 @@ ${switching}${form}`,
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This page expired or came from somewhere else. Open the link in your email again.", { href: "/login", text: "Ask for a new link" });
+        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const token = form.get("token") ?? "";
       const known = token.length >= 16 && token.length <= 128;
-      const seen = known ? opts.accounts.peekLink({ token, browser: browser! }) : null;
+      const next = safeNext(form.get("next"));
+      const seen = known && next.startsWith("/oauth/") ? opts.accounts.peekLink({ token, browser: browser! }) : null;
+      if (seen?.ok === true && !seen.sameBrowser) {
+        // The GET shows no button for this; a page left open from before it did, or a made-up form.
+        connectElsewhere(req, res, token, seen.email, next);
+        return true;
+      }
       const used = known ? opts.accounts.useLink({ token, browser: browser! }) : ({ ok: false, reason: "unknown" } as const);
       if (!used.ok) {
         if (await spentByThem(req, res, used.reason, token, form.get("next") ?? null)) return true;
+        connectRefused(form.get("next"), used.reason === "suspended" ? "account-suspended" : `link-${used.reason}`);
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
-      // An OAuth connect's Allow page lives in the browser that started it (the provider's own
-      // cookie): finished in another browser, the link lands on the account page instead.
-      const asked = safeNext(form.get("next"));
-      // `?from=elsewhere` has the account page say why (review of #860: or a new person re-adds the connector).
-      const next = seen?.ok === true && !seen.sameBrowser && asked.startsWith("/oauth/") ? "/account?from=elsewhere" : asked;
+      opts.linkCounts?.used(used.linkId, "link", next.startsWith("/oauth/"));
       await signIn(req, res, used, next);
       return true;
     }
@@ -1607,7 +1716,6 @@ ${switching}${form}`,
       // The plugin's optional step lives in the claude.ai wizard, which is on this page in view only for the setup page and
       // for someone whose first AI is claude.ai; for ChatGPT or Gemini first it is the connected page's own block, in settings.
       const pluginInWizard = setUp || unfinished?.host === "setup";
-      const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
@@ -1619,11 +1727,11 @@ ${switching}${form}`,
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
       const demoFrom = /^demo-(moved|left|elsewhere|gone|failed|cancelled)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
       const alreadyIn = url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM;
-      const elsewhereLine = elsewhere
-        ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n`
-        : demoFrom !== undefined
+      const fromLine = demoFrom !== undefined
           ? `<p><strong>${escapeHtml(DEMO_KEEP_WORDS[demoFrom])}</strong></p>\n`
-          : alreadyIn
+          : url.searchParams.get("from") === CONNECT_LEFT_FROM
+            ? `<p><strong>${escapeHtml(CONNECT_LEFT_WORDS)}</strong></p>\n`
+            : alreadyIn
             ? // The setup pages keep "Signed in as" and Sign out in the closed "Your account" fold, so the line names the
               // email itself; the connected page shows them right under it.
               `<p><strong>${escapeHtml(ALREADY_SIGNED_IN_WORDS)}</strong>${steps ? ` Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>; to use another email, sign out under <a href="#your-account">Your account</a>.` : ""}</p>\n`
@@ -1763,7 +1871,7 @@ ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdqu
         unfinished === null
           ? ""
           : `<h1>Finish setting up</h1>
-${elsewhereLine}<p><strong>Connected to ${escapeHtml(unfinished.client)} &#10003;</strong> ${escapeHtml(FINISH_SETUP_BANNER)}.</p>
+${fromLine}<p><strong>Connected to ${escapeHtml(unfinished.client)} &#10003;</strong> ${escapeHtml(FINISH_SETUP_BANNER)}.</p>
 ${
   unfinished.host === "setup"
     ? setupStepsHtml(mcp, pluginStep, STEPS_AFTER_ALLOW.setup)
@@ -1789,18 +1897,18 @@ ${privacy}
         : setUp
         ? `${sceneHtml(nonce, "nap")}
 <h1>Connect your AI</h1>
-${elsewhereLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
+${fromLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
-${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "")}
+${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "", SETUP_HOSTS, true)}
 ${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
 ${who}${settings}
 ${privacy}
 </details>
 <script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD};${CONNECTED_CHECK_SCRIPT}</script>`
         : `<h1>Your account</h1>
-${elsewhereLine}${who}<h2>Connected AIs</h2>
+${fromLine}${who}<h2>Connected AIs</h2>
 ${rowsHtml}
-<details id="connect-another"><summary>Connect another AI</summary>
+${hasClaudeAi ? `<p class="muted">${escapeHtml(SORTING_SENTENCE_WORDS)}</p>\n` : ""}<details id="connect-another"><summary>Connect another AI</summary>
 ${CHOICE_HTML}
 ${connectSteps(mcp)}
 </details>
@@ -2000,7 +2108,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       if (pre !== null) return answer(pre.ok ? 500 : pre.status, { ok: false, words: pre.ok ? MOVE_IN_WORDS.failed : pre.words }, true);
       const done = await door.take(personId, req as AsyncIterable<Buffer>, declared!);
       if (!done.ok) return answer(done.status, { ok: false, words: done.words }, true);
-      return answer(200, { ok: true, memories: done.memories, words: MOVE_IN_WORDS.done(done.memories) }, false);
+      return answer(200, { ok: true, memories: done.memories, words: MOVE_IN_WORDS.done(done.memories, done.cards, done.cardFacts) }, false);
     }
     if ((p === "/account/export" || p === "/account/export-readable") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);

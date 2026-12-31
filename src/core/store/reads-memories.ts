@@ -1,5 +1,5 @@
 /** `Store`'s reads of memories — a row, its copies and versions, the candidates and lists its readers ask for, the nearest neighbours, the claims era (bodies moved out of `store/index.ts`, 2026-10-11; the class keeps a delegate, and its doc comment, for each). */
-import { addDays, calendarOverlaps, compareCalendarDates, isDay, parseCalendarDate } from "../time.js";
+import { addDays, aheadKey, calendarOverlaps, compareCalendarDates, isDay, parseCalendarDate } from "../time.js";
 import { LATER_FEELING_SOURCES } from "./feelings.js";
 import { TUNABLES as PHYSICS_TUNABLES } from "../physics/index.js";
 import { StoreError } from "./errors.js";
@@ -10,6 +10,8 @@ import {
   rowToPhysics,
   OCCURRENCE_OF_META,
   RECURRING_META,
+  EARLIER_OF_META,
+  earlierHandoffOf,
   CLAIMS_ERA_RECORDED_KEY,
   ERA_WRITTEN_AT_META,
   reachExempt,
@@ -408,6 +410,29 @@ export function datedMemories(store: Store, from: string, to: string, opts: { ar
     .map((r) => ({ id: r.id, eventDate: r.event_date }));
 }
 
+/** The SQL `datedAhead` runs (exported so a test can EXPLAIN exactly it). Binds the date, the skipped ids as JSON, the limit. */
+export function datedAheadSql(where: "after" | "on"): string {
+  return `SELECT id, event_date FROM memories
+        WHERE event_date IS NOT NULL AND event_date ${where === "after" ? `> ? AND event_date <= '9999-12-31~'` : "= ?"} AND ${LIVE_BY_DATE} AND superseded_by IS NULL
+          AND meta NOT LIKE '%"${RECURRING_META}":"%' AND id NOT IN (SELECT value FROM json_each(?))
+        ORDER BY event_date, id LIMIT ?`;
+}
+
+/**
+ * THE NEAREST LIVE ONE-OFFS DATED AFTER `at`, ids and dates alone (2026-12-22, `Prospective#ahead`): at most `limit`,
+ * soonest first, off the date index, so the cost is the limit's and not the store's. The month `at` is in comes by its
+ * last day (`time.ts#aheadKey`). A repeat is `recurringMemories`'. Less `skip`, and what is held or removed.
+ */
+export function datedAhead(store: Store, at: string, limit: number, skip: Iterable<string> = []): DatedMemory[] {
+  const out = JSON.stringify([...new Set([...store.deniedIds(), ...skip])]);
+  const read = (where: "after" | "on", date: string) => store["ops"].all<{ id: string; event_date: string }>(datedAheadSql(where), date, out, limit);
+  return [...read("on", at.slice(0, "YYYY-MM".length)), ...read("after", at)]
+    .map((r) => ({ id: r.id, eventDate: r.event_date, key: aheadKey(r.event_date, at) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.id < b.id ? -1 : 1))
+    .slice(0, limit)
+    .map(({ id, eventDate }) => ({ id, eventDate }));
+}
+
 /**
  * The LIVE dated one-offs a move wrote for `reminder`'s occurrences
  * (`OCCURRENCE_OF_META`), by the occurrence each stands in for. A loose text
@@ -429,6 +454,19 @@ export function occurrenceMoves(store: Store, reminder: string): { id: string; e
     }
   }
   return out;
+}
+
+/** The earlier versions handoffs left (`EARLIER_OF_META`), newest first: one handoff's, or every one. */
+export function earlierHandoffs(store: Store, of?: string): { id: string; of: string }[] {
+  const rows = store["ops"].all<Pick<MemoryRow, "id" | "type" | "kind" | "archived" | "meta">>(
+    `SELECT id, type, kind, archived, meta FROM memories
+      WHERE type = 'schema' AND kind = 'place' AND archived = 1 AND meta LIKE '%"${EARLIER_OF_META}":"%'
+      ORDER BY rowid DESC`,
+  );
+  return rows.flatMap((r) => {
+    const live = earlierHandoffOf(r);
+    return live === null || (of !== undefined && live !== of) ? [] : [{ id: r.id, of: live }];
+  });
 }
 
 export function recurringMemories(store: Store, opts: { archived?: boolean } = {}): RecurringMemory[] {

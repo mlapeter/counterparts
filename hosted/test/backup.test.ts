@@ -294,6 +294,161 @@ describe("Backups", () => {
     assert.ok(!yml.includes(keys.wrapped(id)!));
     assert.equal(reloads, 2);
   });
+
+  test("a new store whose key upload fails is left out of the config, so everyone else's backups go on; the ten-minute retry puts it in", async () => {
+    const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
+    closers.push(() => keys.close());
+    const objects = memoryObjectStore();
+    const [first, unlucky, later] = [storeId(), storeId(), storeId()];
+    let down: string | null = keyObject(unlucky);
+    const put = objects.put.bind(objects);
+    objects.put = async (key, body) => {
+      if (key === down) throw new Error("R2 answered 503");
+      return put(key, body);
+    };
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar: null, liveStores: () => [first, unlucky, later].filter((id) => keys.wrapped(id) !== null || id === first) });
+    await backups.ensureAll();
+    /** Every key file the config names, and whether it is there: Litestream stops on one that isn't. */
+    const missing = (): string[] => [...readFileSync(backups.configPath, "utf8").matchAll(/sse-customer-key-path: "([^"]+)"/g)].map((m) => m[1]!).filter((f) => !existsSync(f));
+    await assert.rejects(backups.ensureStore(unlucky), /503/);
+    await backups.ensureStore(later);
+    assert.deepEqual(missing(), []);
+    assert.deepEqual([first, unlucky, later].map((id) => backups.inConfig(id)), [true, false, true]);
+    // The ten-minute timer's part: nothing before start-up has released the hold; then it fails quietly, then finishes it.
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] });
+    await backups.release();
+    // A start writes the missing key file itself; put it back as a failure while serving leaves it.
+    rmSync(join(tenantDir(join(tmp.root, "data", "tenants"), unlucky), "litestream.key"));
+    await backups.reload();
+    assert.equal(backups.inConfig(unlucky), false);
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [unlucky] });
+    assert.deepEqual(missing(), []);
+    down = null;
+    assert.deepEqual(await backups.finishSetups(), { finished: [unlucky], failed: [] });
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] }, "nothing left to do");
+    assert.deepEqual(missing(), []);
+    assert.equal(backups.inConfig(unlucky), true);
+    assert.deepEqual(RECOVERY.opener.open(objects.objects.get(keyObject(unlucky))!, unlucky), await keys.dek(unlucky), "the key it was given at first");
+  });
+
+  /** Two live stores; the second's set-up is left with a key and no key file. */
+  async function half(): Promise<{ keys: KeyStore; objects: ReturnType<typeof memoryObjectStore>; backups: Backups; ok: string; stuck: string; keyFile: string; reloads: () => number }> {
+    const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
+    closers.push(() => keys.close());
+    const objects = memoryObjectStore();
+    const [ok, stuck] = [storeId(), storeId()];
+    let n = 0;
+    const sidecar = { reload: () => void (n += 1), stop: async () => undefined };
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar, liveStores: () => [ok, stuck] });
+    await backups.ensureAll();
+    await backups.release();
+    const keyFile = join(tenantDir(join(tmp.root, "data", "tenants"), stuck), "litestream.key");
+    rmSync(keyFile);
+    await backups.reload();
+    return { keys, objects, backups, ok, stuck, keyFile, reloads: () => n };
+  }
+
+  test("an account deleted while its retry's key object is on its way leaves nothing in the bucket", async () => {
+    const { keys, objects, backups, stuck } = await half();
+    objects.objects.delete(keyObject(stuck));
+    const put = objects.put.bind(objects);
+    objects.put = async (key, body) => {
+      keys.delete(stuck); // the whole delete ran, and found no object yet
+      return put(key, body);
+    };
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] });
+    assert.equal(objects.objects.has(keyObject(stuck)), false);
+    assert.equal(backups.inConfig(stuck), false);
+  });
+
+  test("the retry leaves a set-up under way and a paused store alone, runs once at a time, and nothing restarts after a stop", async () => {
+    const { objects, backups, stuck, reloads } = await half();
+    const get = objects.get.bind(objects);
+    let open: () => void = () => undefined;
+    let gate = new Promise<void>((r) => (open = r));
+    objects.get = async (key) => {
+      await gate;
+      return get(key);
+    };
+    const signUp = backups.ensureStore(stuck, { reload: false });
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] }, "its own set-up is under way");
+    open();
+    await signUp;
+    // Its key file is there and it isn't in the configuration (a step after the file failed): the pass lists it.
+    assert.equal(backups.inConfig(stuck), false);
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] });
+    assert.equal(backups.inConfig(stuck), true);
+    const settled = reloads();
+    await backups.finishSetups();
+    assert.equal(reloads(), settled, "nothing to do: the sidecar isn't restarted");
+
+    const keyFile = join(tenantDir(join(tmp.root, "data", "tenants"), stuck), "litestream.key");
+    rmSync(keyFile);
+    await backups.pauseStore(stuck);
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] }, "paused");
+    assert.equal(existsSync(keyFile), false);
+    await backups.resumeStore(stuck);
+    assert.equal(backups.inConfig(stuck), true);
+
+    rmSync(keyFile);
+    gate = new Promise<void>((r) => (open = r));
+    const slow = backups.finishSetups();
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] }, "a pass is running");
+    backups.hold(); // what `App.close` does before it stops the sidecar
+    const stopped = reloads();
+    open();
+    assert.deepEqual(await slow, { finished: [stuck], failed: [] });
+    assert.equal(reloads(), stopped);
+  });
+
+  test("held by a shutdown, a reload still waits for the old Litestream to exit; held at start-up, it doesn't touch it", async () => {
+    const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
+    closers.push(() => keys.close());
+    const id = storeId();
+    const calls: string[] = [];
+    const sidecar = {
+      reload: () => void calls.push("reload"),
+      stop: async () => {
+        await new Promise((r) => setTimeout(r, 10));
+        calls.push("exited");
+      },
+    };
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects: memoryObjectStore(), sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar, liveStores: () => [id] });
+    backups.hold();
+    await backups.reload();
+    assert.deepEqual(calls, []);
+    await backups.release();
+    assert.deepEqual(calls, ["reload"]);
+    backups.hold();
+    await backups.reload();
+    assert.deepEqual(calls, ["reload", "exited"]);
+  });
+
+  test("an account deleted while the ten-minute retry waits on the bucket never gets a new key", async () => {
+    const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
+    closers.push(() => keys.close());
+    const objects = memoryObjectStore();
+    const gone = storeId();
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar: null, liveStores: () => [gone] });
+    await backups.ensureAll();
+    await backups.release();
+    rmSync(join(tenantDir(join(tmp.root, "data", "tenants"), gone), "litestream.key"));
+    objects.objects.delete(keyObject(gone));
+    const get = objects.get.bind(objects);
+    let deleted = false;
+    objects.get = async (key) => {
+      const found = await get(key);
+      if (!deleted && key.includes(gone)) {
+        deleted = true;
+        keys.delete(gone);
+      }
+      return found;
+    };
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] });
+    assert.ok(deleted);
+    assert.equal(keys.wrapped(gone), null);
+    assert.equal(objects.objects.has(keyObject(gone)), false);
+  });
 });
 
 // ── through the app: sign up, export, delete at once ─────────────────────────

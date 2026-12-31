@@ -24,12 +24,12 @@
  */
 import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
-import { REMOVAL_HOLD_MS } from "./store/index.js";
+import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying } from "./store/joined-copies.js";
 import type { Store } from "./store/index.js";
 
 /** Everything a removal (or a hold) can say instead of going ahead. */
-export type RemovalRefusal = "unknown-id" | "not-memory-bearing" | "already-removed" | "is-the-self-page";
+export type RemovalRefusal = "unknown-id" | "not-memory-bearing" | "already-removed" | "is-the-self-page" | "deleted-with-its-handoff";
 
 /** Prose families a removal may target. Everything else is chased, never named. */
 const MEMORY_BEARING = new Set(["memory", "episode", "schema"]);
@@ -93,6 +93,7 @@ export function removalRefusal(store: Store, targetId: string): RemovalRefusal |
   const row = store.row(targetId);
   if (row === undefined) return "unknown-id";
   if (!MEMORY_BEARING.has(row.type)) return "not-memory-bearing";
+  if (heldWithHandoff(store, targetId) !== null) return "deleted-with-its-handoff";
   // Held, or claimed by the sweep that is erasing it: still the removal's to finish.
   if (store.deniedIds().includes(targetId) && store.holdState(targetId) === null) return "already-removed";
   // THE SELF PAGE IS NOT REMOVED, IT IS CLEARED (2026-09-18, S1). Removal
@@ -101,6 +102,23 @@ export function removalRefusal(store: Store, targetId: string): RemovalRefusal |
   // the console's removal module for the history of this rule.
   if (isSelfPageRow(store, targetId)) return "is-the-self-page";
   return null;
+}
+
+/**
+ * THE HANDOFF AN EARLIER VERSION IS ON A HOLD WITH (2026-12-26): it has no hold
+ * of its own, so it is deleted, erased and undone as that handoff is. Null: its
+ * own hold, no hold, or already erased.
+ */
+export function heldWithHandoff(store: Store, id: string): string | null {
+  const row = store.row(id);
+  const of = row === undefined || rowTombstoned(row) ? null : earlierHandoffOf(row);
+  return of !== null && store.holdState(id) === null && store.holdState(of) !== null ? of : null;
+}
+
+/** What an earlier version on its handoff's hold is told as, when it is asked for by itself. */
+export function withItsHandoffWords(store: Store, id: string): string {
+  const of = heldWithHandoff(store, id);
+  return `${id} is an earlier version of the handoff ${of ?? "it belongs to"}, and is deleted together with it. Undoing that handoff's delete brings both back.`;
 }
 
 /** What a hold or an undo names the memory by: its title, or its first line. Never more. */
@@ -174,7 +192,7 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string;
 
 export type ReleaseOutcome =
   | { readonly ok: true; readonly reason: "released"; readonly id: string; /** The joined copies that came back with it. */ readonly copies: readonly string[]; readonly title: string }
-  | { readonly ok: false; readonly reason: "unknown-id" | "not-held" | "already-removed" | "already-erasing"; readonly id: string };
+  | { readonly ok: false; readonly reason: "unknown-id" | "not-held" | "already-removed" | "already-erasing" | "deleted-with-its-handoff"; readonly id: string };
 
 /**
  * UNDO A HOLD before the erase: `released`, and the memory is back as it was —
@@ -190,6 +208,7 @@ export type ReleaseOutcome =
  */
 export function releaseHold(store: Store, id: string, opts: { actor?: string } = {}): ReleaseOutcome {
   if (store.row(id) === undefined && store.removalRecord(id).length === 0) return { ok: false, reason: "unknown-id", id };
+  if (heldWithHandoff(store, id) !== null) return { ok: false, reason: "deleted-with-its-handoff", id };
   // One write (2026-12-23): a sweep landing between the memory's undo and its copy's would erase the copy an undo had
   // just called back.
   return store.removalStep(() => releaseTogether(store, id, opts));

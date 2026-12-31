@@ -160,7 +160,7 @@ describe("the block", () => {
     expect(lines[0]).toContain("Its handoff");
     expect(lines.slice(1, 6)).toEqual(["  One thing.", "  Two things.", "  Three things.", "  Four things.", "  Five things."]);
     expect(lines[6]).toBe(STANDS_OTHERS);
-    expect(lines[7]).toBe("- session bbbb0002, 10-28: An older one that says enough to be a sentence. (sch_000000000002)");
+    expect(lines[7]).toBe("- session bbbb0002, 10-28: An older one that says enough to be a sentence. … (sch_000000000002)");
     expect(widest?.shown.map((h) => h.id)).toEqual(["sch_000000000001", "sch_000000000002"]);
   });
 

@@ -206,6 +206,8 @@ export interface HooksDoorOptions {
   readonly onAnswered?: (personId: string) => void;
   /** Told each error that became a 500, by where and the hashed store; never its message. A throw is swallowed. */
   readonly onError?: (where: ErrorWhere, store: string | null, err: unknown) => void;
+  /** Told when a store's memory setting is there and won't read (the wake says so and carries nothing), by `storeTag`: once until it reads again. A throw is swallowed. */
+  readonly onSettingUnreadable?: (store: string) => void;
   /**
    * PL2: told once per request to the wake path, whatever its outcome: the status sent (`"aborted"` when the
    * request was dropped with none), the account's `storeTag` (`"none"` before a key named one) and the time it
@@ -300,6 +302,18 @@ export function hooksDoor(
   const json = (res: ServerResponse, body: string, extra: Record<string, string> = {}): void => {
     res.writeHead(200, { ...BASE_HEADERS, "Content-Type": "application/json", ...extra });
     res.end(body);
+  };
+  /** Stores whose setting didn't read at their last wake, already told. */
+  const unread = new Set<string>();
+  const noteSetting = (storeId: string, unreadable: boolean): void => {
+    if (!unreadable) return void unread.delete(storeId);
+    if (unread.has(storeId)) return;
+    unread.add(storeId);
+    try {
+      opts.onSettingUnreadable?.(storeTag(storeId));
+    } catch {
+      /* a log, not a gate */
+    }
   };
   const report = (store: string | null, err: unknown): void => {
     try {
@@ -480,6 +494,7 @@ export function hooksDoor(
           // Fitted to the hook's cap (`HOOK_OUTPUT_MAX_BYTES`) less what the answer adds around it.
           const woke = server.hookWake({ fitBytes: HOOK_OUTPUT_MAX_BYTES - hookOutputOverhead(event) });
           const took = mono() - began;
+          noteSetting(caller.storeId, woke.result.structuredContent["reason"] === "folder-setting-unreadable");
           // A moving guess: the last compose weighs half; never above `ESTIMATE_MAX_MS`.
           estimates.set(caller.storeId, Math.min(ESTIMATE_MAX_MS, Math.round(estimates.has(caller.storeId) ? (estimate + took) / 2 : took)));
           if (mono() > deadline) throw new Refusal("deadline"); // its held marks go with it

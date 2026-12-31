@@ -55,6 +55,8 @@ export const DEMO_COUNT = {
   timeouts: "turn-timeouts",
   /** A turn that failed otherwise (a 500). */
   errors: "turn-errors",
+  /** A model call (a reply's or the crisis check's) that lost its connection and was made once more, whether or not that worked. */
+  retries: "call-retries",
   safetyRisk: "safety-risk",
   safetyUnsure: "safety-unsure",
   /** CRISIS-DOWN: a crisis check that was configured and gave no answer (an error, its clock, an unreadable answer, the spend refusing it). */
@@ -138,6 +140,7 @@ export interface DemoDay {
   readonly limitAddress: number;
   readonly timeouts: number;
   readonly errors: number;
+  readonly retried: number;
   readonly safetyRisk: number;
   readonly safetyUnsure: number;
   readonly safetyFailed: number;
@@ -197,6 +200,7 @@ export function demoDay(day: string, rows: readonly { name: string; n: number }[
     limitAddress: n(c.limitAddress),
     timeouts: n(c.timeouts),
     errors: n(c.errors),
+    retried: n(c.retries),
     safetyRisk: n(c.safetyRisk),
     safetyUnsure: n(c.safetyUnsure),
     safetyFailed: n(c.safetyFailed),
@@ -242,7 +246,7 @@ export function demoDigestText(d: DemoDay): string {
     `full: ${String(d.full)}, rest: ${String(d.rest)}, off: ${String(d.off)}, refusal: ${String(d.refusals)}, empty: ${String(d.empty)}, timeout: ${String(d.timeouts)}, error: ${String(d.errors)}, limit: ${String(d.limit)}, address limit: ${String(d.limitAddress)}`,
     `safety: risk ${String(d.safetyRisk)}, unsure ${String(d.safetyUnsure)}, check failed ${String(d.safetyFailed)}`,
     `messages: ${String(d.messages)}, new conversations: ${String(d.newConversations)}`,
-    `spend: $${(d.spentMicros / 1e6).toFixed(4)} (${String(d.calls)} model calls)`,
+    `spend: $${(d.spentMicros / 1e6).toFixed(4)} (${String(d.calls)} model calls, ${String(d.retried)} retried)`,
   ].join("\n");
 }
 

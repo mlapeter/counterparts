@@ -5,12 +5,15 @@
  * only, never a database path or a store id.
  */
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { Backups, CONTROL_KEY_ID, METRICS_ADDR } from "../src/backup.js";
 import { localMetrics, memoryObjectStore } from "../src/egress.js";
 import type { KeyStore } from "../src/keys.js";
 import { METRICS_URL, litestreamOpsCommand, summarizeMetrics } from "../src/litestream-ops.js";
+import { tenantDir } from "../src/tenants.js";
 import { RECOVERY, storeId, tempRoot } from "./helpers.js";
 
 let tmp: { root: string; remove: () => void };
@@ -25,7 +28,10 @@ const LEVELS = 'addr: "127.0.0.1:9090"\nlevels:\n  - interval: 5m\n  - interval:
 const yamlParse = (globalThis as { Bun?: { YAML?: { parse: (s: string) => unknown } } }).Bun?.YAML?.parse;
 
 function backups(id: string): Backups {
-  // Only what the two generators read: the stores that have a key.
+  // Only what the two generators read: the stores that have a key, and the store's key file (one without is left out).
+  const dir = tenantDir(join(tmp.root, "tenants"), id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "litestream.key"), "k\n");
   const keys = { storeIds: () => [CONTROL_KEY_ID, id], replicaBase: () => null } as unknown as KeyStore;
   return new Backups({ dataRoot: tmp.root, keys, objects: memoryObjectStore(), sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar: null, liveStores: () => [id] });
 }

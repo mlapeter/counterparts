@@ -4,7 +4,7 @@
  * Allow, the real `/mcp` calls, the real welcome composer, the real funnel over the control files; mail in memory; a
  * temp root per test):
  *   - the page after Allow: for a claude.ai connect whose account hasn't finished setup, steps 2 and 3 in view (the
- *     account page's own words), no refresh, and "Done, take me back to Claude" finishes the connect; closing it
+ *     account page's own words), no refresh, and "Connect and go back to Claude" finishes the connect; closing it
  *     leaves nothing working; finished accounts, ChatGPT and Claude Code get the usual hand-back;
  *   - /account keeps the steps through a wake and folds them at the first remember that lands, or at "Done";
  *   - the funnel counts sign-ups by where they came from, as counts.
@@ -22,6 +22,7 @@ import type { AppOptions } from "../src/app.js";
 import { funnelCommand } from "../src/funnel.js";
 import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS } from "../src/directory-arrival.js";
 import { WELCOME_CONNECTING, connectingWelcomeMail, welcomeMail } from "../src/email.js";
+import { ARRIVAL_COUNT, LINK_POT } from "../src/link-counts.js";
 import { arrivalPageEnv, hooksEnv } from "../src/main.js";
 import { ARRIVAL_ONCE_SCRIPT, ARRIVAL_WORDS, arrivalOn } from "../src/oauth.js";
 import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, SETUP_DONE_WORDS, SETUP_INSTRUCTIONS } from "../src/pages.js";
@@ -144,10 +145,14 @@ describe("DIR1: the page after Allow", () => {
     const to = arrivalTarget(html);
     assert.ok(to !== null && to.startsWith(`${r.origin}/oauth/authorize/`), `the button goes to the library's resume: ${String(to)}`);
     assert.ok(html.indexOf(ARRIVAL_WORDS.button) > html.indexOf(CLAUDE_PERMISSIONS_STEP.body), "the button comes after the steps");
+    assert.ok(html.includes(`<div class="cp-arrival-bar"><p>${escapeHtml(ARRIVAL_WORDS.oneLeft)}</p>`), "in the bar that stays in view");
     // Nothing works until the button: the grant has no token.
     const personId = r.app.accounts.personByIdentity("email", "wren@example.com")!;
     assert.equal((await r.app.oauth.connections.list(personId)).filter((c) => c.active).length, 0);
+    const totals = (): Record<string, number> => Object.fromEntries(r.app.accounts.dayCounts.since(LINK_POT, "2000-01-01").filter((c) => c.name.startsWith("after-allow")).map((c) => [c.name, c.n]));
+    assert.deepEqual(totals(), { [ARRIVAL_COUNT.shown]: 1 }, "shown, not finished");
     const access = await finish(r, b, p, to!);
+    assert.deepEqual(totals(), { [ARRIVAL_COUNT.shown]: 1, [ARRIVAL_COUNT.finished]: 1 });
     assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(access))).status, 200);
     assert.equal((await r.app.oauth.connections.list(personId)).filter((c) => c.active).length, 1);
     // /account, first visit: the steps unfolded, opened after Allow (FIN1's page), with the Done form.
@@ -167,15 +172,27 @@ describe("DIR1: the page after Allow", () => {
     assert.doesNotMatch(account, /Finish setting up/);
   });
 
-  test("a site sign-up (or /account's) keeps today's path: BACK1's line on the Allow page, the usual hand-back", async () => {
+  test("a site sign-up gets the two steps too (12-28), and its button finishes the connect; with the switch off, BACK1's line and the usual hand-back", async () => {
     const r = await open(ON);
     const b = new Browser(r.origin);
     const p = await signUpInsideConnect(r, b, "site@example.com", "/claude-ai/");
     const allow = await (await b.go(p.allowPath)).text();
-    assert.ok(allow.includes(BACK1_LINE) && !allow.includes(ARRIVAL_WORDS.next));
+    assert.ok(allow.includes(escapeHtml(ARRIVAL_WORDS.next)) && !allow.includes(BACK1_LINE));
     const html = await (await b.form(p.allowPath, { csrf: csrfOf(allow), decision: "allow" })).text();
-    assert.equal(arrivalTarget(html), null);
-    assert.ok(refreshTarget(html) !== null, "the usual refresh");
+    assert.ok(html.includes(CLAUDE_INSTRUCTIONS_STEP.body) && html.includes(CLAUDE_PERMISSIONS_STEP.body));
+    const to = arrivalTarget(html);
+    assert.ok(to !== null, "the button, not the usual refresh");
+    const access = await finish(r, b, p, to!);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(access))).status, 200);
+
+    const off = await open();
+    const c = new Browser(off.origin);
+    const q = await signUpInsideConnect(off, c, "site-off@example.com", "/claude-ai/");
+    const before = await (await c.go(q.allowPath)).text();
+    assert.ok(before.includes(BACK1_LINE) && !before.includes(ARRIVAL_WORDS.next));
+    const back = await (await c.form(q.allowPath, { csrf: csrfOf(before), decision: "allow" })).text();
+    assert.equal(arrivalTarget(back), null);
+    assert.ok(refreshTarget(back) !== null, "the usual refresh");
   });
 
   test("the switch off (the default): a directory sign-up gets today's Allow page (DIR3's pointer), the usual hand-back, and the nudge settled at Allow", async () => {
@@ -421,7 +438,7 @@ describe("DIR1: the funnel counts sign-ups by source", () => {
     // A site sign-up connecting from claude.ai.
     const b2 = new Browser(r.origin);
     const p2 = await signUpInsideConnect(r, b2, "site@example.com", "/claude-ai/");
-    await finish(r, b2, p2, refreshTarget(await (await pressAllow(b2, p2)).text())!);
+    await finish(r, b2, p2, arrivalTarget(await (await pressAllow(b2, p2)).text())!);
     // ChatGPT connect-first.
     await connect(r, { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "gpt@example.com", invite: r.app.accounts.createInvite().code });
     // A plain sign-up that never connects.

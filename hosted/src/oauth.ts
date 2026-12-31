@@ -36,8 +36,11 @@ import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
 import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
-import { OAUTH_EVENTS } from "./errors.js";
-import { resourceMetadataUrl, resourceUrl } from "./server.js";
+import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
+import { DECLINED_DESCRIPTION, ONLY_SCOPE_DESCRIPTION, RefusalLines, STUCK_DESCRIPTION, reasonOf } from "./oauth-refusals.js";
+import type { ClientType, Reason, Step } from "./oauth-refusals.js";
+import type { LinkCounts } from "./link-counts.js";
+import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
@@ -56,10 +59,12 @@ export const ARRIVAL_ONCE_SCRIPT = `(function(){var a=document.querySelector("a.
 /** DIR1: the page after Allow (`arrivalPage`). The steps themselves are the account page's (`pages.ts`). */
 export const ARRIVAL_WORDS = {
   heading: "Two quick things so it works well",
-  lead: "You're almost connected: the button at the bottom finishes it and takes you back to Claude. Copy the instructions now; the second step is done in claude.ai once you're back.",
+  lead: "Copy the instructions now if you can; the second step is done in claude.ai once you're back.",
   later: "Both stay on your account page too, until Claude first keeps something.",
-  button: "Done, take me back to Claude",
-  /** On the Allow page, for someone who didn't come through the site, in place of DIR3's pointer to it. */
+  /** Over the button, which stays in view (12-28, ROADMAP): leaving without it is not connected, and it never waits for the steps. */
+  oneLeft: "One click left: this connects Claude.",
+  button: "Connect and go back to Claude",
+  /** On the Allow page, when the page after it will show the steps, in place of DIR3's pointer or BACK1's line. */
   next: "After you click Allow, we'll show the two quick things left, then send you back to Claude.",
 } as const;
 
@@ -74,9 +79,6 @@ export const INTERACTION_TTL_S = 60 * 60;
  * else a client names (`admin`, a URL) is not stored in the grant; the library ignores it anyway.
  */
 export const DECLINABLE: ReadonlySet<string> = new Set(["openid", "offline_access", "profile", "email", "address", "phone"]);
-
-/** What the app is told when Allow couldn't finish its sign-in (the loop guard, CG2). Plain, for either cause. */
-const STUCK_DESCRIPTION = "the sign-in could not finish after Allow; start connecting again from the app";
 
 export interface OAuthOptions {
   readonly publicOrigin: string;
@@ -95,6 +97,11 @@ export interface OAuthOptions {
    * error. The listener reads its class and `error` code only (`errors.ts`), never its description. A throw is swallowed.
    */
   readonly onError?: (event: string, err: unknown) => void;
+  /**
+   * Told when a connection ends at the token doors, or a refresh or a connect is refused (`ConnectionEvent`), with
+   * `client=<word>` and a refusal's OAuth error word: never a token, a hash of one, or any id. A throw is swallowed.
+   */
+  readonly onConnection?: (event: ConnectionEvent, detail: string) => void;
   /** DIR3: is the claude.ai plugin's download offered to this person (`AppOptions.hooksPluginDownload`)? Absent: no. */
   readonly pluginOffered?: (personId: string) => boolean;
   /**
@@ -104,6 +111,8 @@ export interface OAuthOptions {
    * Allow page, the hand-back and the nudge are as before it.
    */
   readonly arrivalPage?: true | readonly string[];
+  /** Totals: how often that page is shown, and how often the connect then finishes (`link-counts.ts`). */
+  readonly arrivalCounts?: Pick<LinkCounts, "arrivalShown" | "arrivalFinished">;
 }
 
 /**
@@ -117,6 +126,15 @@ export function arrivalOn(setting: true | readonly string[] | undefined, email: 
   const address = email.toLowerCase();
   return setting.some((glob) => new RegExp(`^${glob.trim().toLowerCase().split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(address));
 }
+
+/**
+ * `oauth.refresh.reused`: a refresh token used a second time ended its connection (and that refresh is refused too, its
+ * own line); `oauth.revoked`: an app cancelled its own token at /oauth/revoke; `oauth.refresh.refused`: the token door
+ * refused a refresh, said at `saidAt`'s counts (`n=`). `oauth.refused`: any other refusal of a connect, from registering
+ * to trading the code: its step, the app's type and a reason, each from a fixed list (`oauth-refusals.ts`).
+ * `oauth.recovered`: a connect whose link was opened elsewhere (`link-elsewhere`) was signed in by the code and finished; the same words.
+ */
+export type ConnectionEvent = "oauth.refresh.reused" | "oauth.revoked" | "oauth.refresh.refused" | "oauth.refused" | "oauth.recovered";
 
 export interface OAuth {
   readonly provider: Provider;
@@ -137,6 +155,10 @@ export interface OAuth {
   pendingLabel(uid: string): Promise<string | null>;
   /** DIR3: is a pending sign-in a claude.ai connect (`connectionKind` "claude", not Claude Code)? False when none, or expired. */
   pendingClaudeAi(uid: string): Promise<boolean>;
+  /** The sign-in form or link of a pending connect was refused, or finished in another browser (`pages.ts`): its log line. Never throws. */
+  signInRefused(uid: string, reason: Reason): void;
+  /** A pending connect's sign-in was finished by the email's code (`pages.ts`), for `oauth.recovered`. Never throws. */
+  signedInByCode(uid: string): void;
   close(): void;
 }
 
@@ -269,6 +291,62 @@ export function connectionName(clientId: string, redirectUris: readonly string[]
   if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return KNOWN_CLIENTS[clientId]!;
   if (isGeminiRelay(clientId, redirectUris)) return "Gemini";
   return clientLabel(clientId, redirectUris, clientName);
+}
+
+/** The hosts of the apps in `KNOWN_CLIENTS`: one that registered instead returns to its own. */
+const KNOWN_HOSTS: ReadonlySet<string> = new Set(Object.keys(KNOWN_CLIENTS).map((id) => new URL(id).host));
+
+/** An app as a log line says it: a known one's name, else `other`. Where any other app returns to can be a person's own address. */
+export function appWord(clientId: string, redirectUris: readonly string[]): string {
+  if (connectionKind(clientId, redirectUris) !== undefined) return connectionName(clientId, redirectUris).replace(/ /g, "-");
+  const hosts = new Set(/^https:\/\//i.test(clientId) ? [] : redirectUris.map(returnsTo));
+  const [host] = hosts;
+  return hosts.size === 1 && host !== undefined && KNOWN_HOSTS.has(host) ? host : "other";
+}
+
+/**
+ * HOW A SIGN-IN'S CLIENT WAS RECOGNISED, for the log line a connection leaves (`server.ts`, `mcp.client`): `chatgpt` or
+ * `claude` by its exact address; `registered`, an app that registered itself (Gemini does); else `other`, with the
+ * host of the address it signs in by: letters, digits, `.`, `-` and a port, its last 40 (the end is who owns it).
+ * An address that is a bare IP is said as `ip`.
+ */
+export function signInWord(clientId: string): string {
+  const kind = connectionKind(clientId, []);
+  if (kind !== undefined) return kind;
+  if (!/^https:\/\//i.test(clientId)) return "registered";
+  try {
+    const { host, hostname } = new URL(clientId);
+    const ip = hostname.startsWith("[") || /^[\d.]+$/.test(hostname);
+    return `other host=${ip ? "ip" : host.replace(/[^\w.:-]/g, "").slice(-40)}`;
+  } catch {
+    return "other host=unknown";
+  }
+}
+
+/** The apps known by a host of theirs, for `clientType`. */
+const TYPE_HOSTS: Readonly<Record<string, ClientType>> = { "claude.ai": "claude", "claude.com": "claude", "chatgpt.com": "chatgpt", "cursor.com": "cursor", "www.cursor.com": "cursor", "vscode.dev": "vscode", "insiders.vscode.dev": "vscode" };
+
+/**
+ * An app's type for a refusal's line (`oauth-refusals.ts`): by its document's host, or by where it returns, loopback
+ * left aside when it also returns elsewhere (Cursor and VS Code register both). Never by the name it gives itself.
+ */
+export function clientType(clientId: string, redirectUris: readonly string[]): ClientType {
+  if (clientId === CLAUDE_CODE_CLIENT_ID) return "claude-code";
+  const typeOf = (uri: string): ClientType => {
+    try {
+      const u = new URL(uri);
+      if (u.protocol === "cursor:") return "cursor";
+      return u.protocol === "https:" && Object.hasOwn(TYPE_HOSTS, u.host) ? TYPE_HOSTS[u.host]! : "other";
+    } catch {
+      return "other";
+    }
+  };
+  if (/^https:\/\//i.test(clientId)) return typeOf(clientId);
+  if (isGeminiRelay(clientId, redirectUris)) return "gemini";
+  if (isLoopbackOnly(redirectUris)) return "local";
+  const types = new Set(redirectUris.filter((u) => !isLoopbackOnly([u])).map(typeOf));
+  const [type] = types;
+  return types.size === 1 && type !== undefined ? type : "other";
 }
 
 /** The Allow page's name for Gemini, by Google's relay (EXP1). */
@@ -493,7 +571,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       },
     },
     fetch: opts.fetch ?? cimdFetch,
-    renderError: async (ctx: KoaContextWithOIDC, out: { error: string; error_description?: string }) => {
+    renderError: async (ctx: KoaContextWithOIDC, out: { error: string; error_description?: string }, err?: unknown) => {
       // WARM1: the pages' own frame, look and CSP (web.ts), with a nonce of its own.
       const nonce = randomBytes(16).toString("base64");
       // No form on this page: it posts nowhere (review nit, 12-02).
@@ -501,7 +579,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       ctx.set("X-Frame-Options", "DENY");
       ctx.set("X-Content-Type-Options", "nosniff");
       ctx.type = "html";
-      ctx.body = pageHtml({ title: "Sign-in problem", nonce, body: oauthErrorBody(nonce, out) });
+      ctx.body = pageHtml({ title: "Sign-in problem", nonce, body: oauthErrorBody(nonce, out, (err as { name?: unknown } | undefined)?.name === "SessionNotFound" ? SIGN_IN_OVER : undefined) });
     },
   } as unknown as Configuration;
 
@@ -524,13 +602,132 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   // Idempotent (`skipNudge` touches only a nudge not yet settled). Emitted inside the library: never throw.
   (provider.on as (name: string, listener: (ctx: unknown) => void) => unknown).call(provider, "grant.success", (ctx: unknown) => {
     try {
-      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown } } } }).oidc;
+      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown; grantId?: unknown } } } }).oidc;
       const accountId = oidc?.params?.grant_type === "authorization_code" ? oidc.entities?.AuthorizationCode?.accountId : undefined;
       if (typeof accountId === "string") accounts.skipNudge(accountId);
+      const grantId = typeof accountId === "string" ? oidc?.entities?.AuthorizationCode?.grantId : undefined;
+      if (typeof grantId === "string") opts.arrivalCounts?.arrivalFinished(grantId);
     } catch {
       /* a note, not a gate */
     }
   });
+  // Log only: when a connection ends here, or a refresh is refused (`onConnection`). Read inside the library: never throw.
+  // The app's word is one of ours (`appWord`); an app the library doesn't know is `unknown`, never what its request said.
+  // Refusals are thinned as the door's no-token 401s are (`saidAt`), known apps and unknown ones counted apart (`n=`).
+  if (opts.onConnection !== undefined) {
+    const told = opts.onConnection;
+    type Seen = { oidc?: { route?: string; params?: { grant_type?: unknown }; client?: { clientId: string; redirectUris?: string[]; clientName?: string }; entities?: Record<string, { clientId?: string } | undefined> } };
+    const refused = { known: 0, unknown: 0 };
+    const say = (event: ConnectionEvent, ctx: Seen, error?: unknown): void => {
+      const c = ctx.oidc?.client;
+      const client = c === undefined ? "unknown" : appWord(c.clientId, c.redirectUris ?? []);
+      if (event !== "oauth.refresh.refused") return told(event, `client=${client}`);
+      const n = (refused[c === undefined ? "unknown" : "known"] += 1);
+      if (!saidAt(n)) return;
+      const word = typeof error === "string" && OAUTH_KINDS.has(error) ? error : "other";
+      told(event, `n=${String(n)} client=${client} error=${word}`);
+    };
+    const quietly = (look: () => void): void => {
+      try {
+        look();
+      } catch {
+        /* a log, not a gate */
+      }
+    };
+    const refreshing = (ctx: Seen): boolean => ctx.oidc?.route === "token" && ctx.oidc.params?.grant_type === "refresh_token";
+    const on = (name: string, listener: (ctx: Seen, more: unknown) => void): void => {
+      (provider.on as (name: string, listener: (ctx: Seen, more: unknown) => void) => unknown).call(provider, name, (ctx, more) => quietly(() => listener(ctx, more)));
+    };
+    // The library revokes a grant from a refresh for one reason only: the token was used before.
+    on("grant.revoked", (ctx) => {
+      if (refreshing(ctx)) say("oauth.refresh.reused", ctx);
+    });
+    on("grant.error", (ctx, err) => {
+      if (refreshing(ctx)) say("oauth.refresh.refused", ctx, (err as { error?: unknown } | null)?.error);
+    });
+    // The library has no event for a revocation that worked. Only the app's own token: another's is left alone, unsaid.
+    (provider.use as unknown as (mw: (ctx: Seen & { status?: number }, next: () => Promise<void>) => Promise<void>) => void).call(provider, async (ctx, next) => {
+      await next();
+      quietly(() => {
+        const oidc = ctx.oidc;
+        if (oidc?.route !== "revocation" || ctx.status !== 200) return;
+        const token = oidc.entities?.["RefreshToken"] ?? oidc.entities?.["AccessToken"];
+        if (token !== undefined && token.clientId === oidc.client?.clientId) say("oauth.revoked", ctx);
+      });
+    });
+  }
+  // WHY A CONNECT WAS REFUSED (12-26, `oauth-refusals.ts`): one thinned line, fixed words only. Log only: never a gate.
+  const lines = new RefusalLines((detail) => opts.onConnection?.("oauth.refused", detail));
+  const recovered = new RefusalLines((detail) => opts.onConnection?.("oauth.recovered", detail));
+  /** Waiting sign-ins whose emailed link was opened elsewhere, by uid, and whether the code was then used where it
+   * started: said once each, and again if they finish that way (not by the link: a mail scanner may be what opened it
+   * elsewhere). In memory, the newest 1,000. */
+  const elsewhere = new Map<string, boolean>();
+  /**
+   * Sign-ins answered (Allow, Deny) and handed back, by uid, so one no longer waiting is known to have finished: in
+   * memory, the newest 1,000, never logged. Kept at the hand-back, before any return, so two returns at once can't race it.
+   */
+  const answered = new Map<string, ClientType>();
+  /** An app known by its id alone: a document's URL as sent. Nothing is fetched. */
+  const typeOfId = (id: unknown): ClientType => (typeof id === "string" && /^https:\/\//i.test(id) ? clientType(id, []) : "unknown");
+  /** Which app a waiting sign-in is for, or null when it isn't waiting. Fetches nothing (as `pendingLabel`). */
+  const waitingType = async (uid: string): Promise<ClientType | null> => {
+    const interaction = await provider.Interaction.find(uid);
+    if (interaction === undefined || interaction.exp * 1000 <= Date.now()) return null;
+    const id = String((interaction.params as Record<string, unknown>)["client_id"] ?? "");
+    if (/^https:\/\//i.test(id)) return clientType(id, []);
+    const client = await provider.Client.find(id);
+    return client === undefined ? "unknown" : clientType(client.clientId, client.redirectUris ?? []);
+  };
+  /** A sign-in this browser can't go on with, and the library's error: over, waiting for another browser, or gone. */
+  const lostSignIn = async (step: Step, uid: string, err?: unknown): Promise<void> => {
+    try {
+      const waiting = await waitingType(uid);
+      const known = answered.get(uid);
+      const reason = reasonOf(err);
+      if (waiting === null) lines.refused(step, known ?? "unknown", known === undefined ? "expired-or-finished" : "already-finished");
+      else lines.refused(step, waiting, reason === "other" ? "cookie-missing" : reason);
+    } catch {
+      lines.refused(step, "unknown", "other");
+    }
+  };
+  type Refused = { path?: string; oidc?: { route?: string; params?: Record<string, unknown>; body?: Record<string, unknown>; client?: { clientId: string; redirectUris?: string[] }; entities?: { Interaction?: { uid: string } } } };
+  const typeOfCtx = (ctx: Refused): ClientType => {
+    const c = ctx.oidc?.client;
+    return c === undefined ? typeOfId(ctx.oidc?.params?.["client_id"]) : clientType(c.clientId, c.redirectUris ?? []);
+  };
+  const watch = (name: string, listener: (ctx: Refused, err: unknown) => void): void => {
+    (provider.on as (name: string, listener: (ctx: Refused, err: unknown) => void) => unknown).call(provider, name, (ctx, err) => {
+      try {
+        listener(ctx, err);
+      } catch {
+        /* a log, not a gate */
+      }
+    });
+  };
+  watch("authorization.error", (ctx, err) => {
+    if (ctx.oidc?.route !== "resume") return lines.refused("authorize", typeOfCtx(ctx), reasonOf(err));
+    if ((err as { name?: unknown } | null)?.name === "SessionNotFound") return void lostSignIn("return", /^\/oauth\/authorize\/([A-Za-z0-9_-]{8,64})$/.exec(ctx.path ?? "")?.[1] ?? "", err);
+    lines.refused("return", typeOfCtx(ctx), reasonOf(err));
+  });
+  watch("authorization.success", (ctx) => {
+    const uid = ctx.oidc?.entities?.Interaction?.uid;
+    if (ctx.oidc?.route !== "resume" || uid === undefined) return;
+    const byCode = elsewhere.get(uid);
+    elsewhere.delete(uid);
+    if (byCode === true) recovered.refused("return", typeOfCtx(ctx), "link-elsewhere");
+  });
+  watch("pushed_authorization_request.error", (ctx, err) => lines.refused("authorize", typeOfCtx(ctx), reasonOf(err)));
+  watch("registration_create.error", (ctx, err) => {
+    const uris = ctx.oidc?.body?.["redirect_uris"];
+    const strings = Array.isArray(uris) ? uris.filter((u): u is string => typeof u === "string") : [];
+    lines.refused("register", strings.length === 0 ? "unknown" : clientType("", strings), reasonOf(err));
+  });
+  watch("grant.error", (ctx, err) => {
+    // A refused refresh has its own line (above).
+    if (ctx.oidc?.params?.["grant_type"] !== "refresh_token") lines.refused("token", typeOfCtx(ctx), reasonOf(err));
+  });
+
   // At 1 or more hops koa trusts X-Forwarded-Proto (`ctx.secure`, the cookies'
   // `secure` flag). `maxIpsCount` makes koa's `ctx.ip` pick the same entry as
   // clientIp; the library reads `ctx.ip` only for the device flow, which is off.
@@ -591,6 +788,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    */
   const handBack = async (req: IncomingMessage, res: ServerResponse, result: Parameters<Provider["interactionResult"]>[2], hold?: (to: string, nonce: string) => string): Promise<void> => {
     const to = await provider.interactionResult(req, res, result, { mergeWithLastSubmission: false });
+    try {
+      const uid = to.slice(to.lastIndexOf("/") + 1);
+      const oldest = answered.size >= 1000 ? answered.keys().next().value : undefined;
+      if (oldest !== undefined) answered.delete(oldest);
+      answered.set(uid, (await waitingType(uid)) ?? "unknown");
+    } catch {
+      /* for a log line, not a gate */
+    }
     if (hold !== undefined) {
       // DIR1: the page after Allow (`arrivalPage`): no refresh; its button is the way on.
       const nonce = randomBytes(16).toString("base64");
@@ -620,14 +825,15 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    *   - Claude Code, ChatGPT, Gemini, and anyone whose setup is done get the usual hand-back, unchanged.
    */
   /**
-   * Who gets it: the switch on, a claude.ai connect (not Claude Code), someone who didn't come through the site (the
-   * site's and /account's own steps are open in their tab: BACK1's line stays theirs), and setup not finished.
+   * Who gets it: the switch on, a claude.ai connect (not Claude Code), and setup not finished. Until 12-28 not someone
+   * who signed up through the site, whose steps were taken to be open in another tab. The site's claude.ai buttons now
+   * open Claude's directory in that same tab, so for an account made earlier (by email, or for a ChatGPT that hasn't
+   * saved anything yet: its first save finishes setup, `setupFinished`) they aren't.
    */
   const arrives = (clientId: string, redirectUris: readonly string[], personId: string): boolean =>
     arrivalOn(opts.arrivalPage, accounts.person(personId)?.email ?? null) &&
     connectionKind(clientId, redirectUris) === "claude" &&
     clientId !== CLAUDE_CODE_CLIENT_ID &&
-    !cameThroughSite(accounts.attributionOf(personId)) &&
     !setupFinished(accounts, personId);
 
   const arrivalPage = (to: string, nonce: string): string => {
@@ -640,7 +846,8 @@ ${step(1, CLAUDE_STEP_TITLES[2], CLAUDE_INSTRUCTIONS_STEP)}
 ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
 </ol>
 <p class="muted">${escapeHtml(ARRIVAL_WORDS.later)}</p>
-<p><a class="cp-button cp-arrival-done" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></p>
+<div class="cp-arrival-bar"><p>${escapeHtml(ARRIVAL_WORDS.oneLeft)}</p>
+<a class="cp-button cp-arrival-done" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></div>
 <script nonce="${nonce}">${COPY_SCRIPT};${ARRIVAL_ONCE_SCRIPT}</script>`;
   };
 
@@ -668,8 +875,8 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
   };
 
   /** A sign-in that can't go on (expired, done, another browser's): the app starts a new one. Never a 500, never /account. */
-  const startAgain = (res: ServerResponse, why: string): void => {
-    page(res, 400, { title: "Start again from your AI", body: `<h1>Start again from your AI</h1><p>${escapeHtml(why)} Go back to your AI (claude.ai, ChatGPT or Gemini) and connect Counterparts again.</p>` });
+  const startAgain = (res: ServerResponse, why: string, back = "Go back"): void => {
+    page(res, 400, { title: "Start again from your AI", body: `<h1>Start again from your AI</h1><p>${escapeHtml(why)} ${back} to your AI (claude.ai, ChatGPT or Gemini) and connect Counterparts again.</p>` });
   };
 
   const allowPage = async (req: IncomingMessage, res: ServerResponse, uid: string): Promise<void> => {
@@ -677,11 +884,14 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
     let details: Awaited<ReturnType<Provider["interactionDetails"]>>;
     try {
       details = await provider.interactionDetails(req, res);
-    } catch {
-      startAgain(res, "This sign-in has expired, was already finished, or was started in another browser.");
+    } catch (err) {
+      await lostSignIn("allow", uid, err);
+      startAgain(res, "This sign-in has expired, was already finished, or was started in another browser. If your AI already shows Counterparts as connected, you're done.", "If not, go back");
       return;
     }
+    const asking = String((details.params as Record<string, unknown>)["client_id"] ?? "");
     if (details.uid !== uid) {
+      lines.refused("allow", typeOfId(asking), "another-sign-in");
       startAgain(res, "This sign-in doesn't match the one this browser started.");
       return;
     }
@@ -720,6 +930,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
     const params = details.params as Record<string, unknown>;
     const client = await provider.Client.find(String(params["client_id"]));
     if (client === undefined || person === null) {
+      lines.refused("allow", typeOfId(asking), "client-unknown");
       startAgain(res, "The app that sent you here isn't known.");
       return;
     }
@@ -752,7 +963,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
               : `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n`) +
             (opts.pluginOffered?.(personId) === true ? `<p class="muted">${escapeHtml(DIRECTORY_WORDS.plugin)} <a href="${escapeHtml(pluginStepUrl(origin))}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.pluginLink)}</a></p>\n` : "")
           : "";
-      const comeBack = !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
+      const comeBack = arrivalNext ? pointer : !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
       page(res, 200, {
         title: "Allow access",
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
@@ -771,6 +982,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // POST: the person's answer.
     const form = await readForm(req);
     if (form === null || !sameOrigin(req, origin) || !pages.csrf.check(parseCookies(req).get(pages.cookieNames.browser), form.get("csrf"))) {
+      lines.refused("allow", clientType(client.clientId, client.redirectUris ?? []), "form-expired");
       page(res, 403, { title: "Start again", body: `<h1>Start again</h1><p>This form expired or came from somewhere else.</p>` });
       return;
     }
@@ -797,7 +1009,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     }
     if (form.get("decision") !== "allow") {
       accounts.audit(personId, null, "oauth.denied", null);
-      await handBack(req, res, { error: "access_denied", error_description: "the person declined" });
+      await handBack(req, res, { error: "access_denied", error_description: DECLINED_DESCRIPTION });
       return;
     }
     // A request that still doesn't ask for `memory` can't be given anything: end it with
@@ -808,7 +1020,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // a sign-in pushed by PAR (POST to authorize is not served: the library's enableHttpPostMethods is off).
     const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
     if (!requested.includes(SCOPE)) {
-      await handBack(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` });
+      await handBack(req, res, { error: "access_denied", error_description: `${ONLY_SCOPE_DESCRIPTION} ${SCOPE}` });
       return;
     }
     // DIR1 (12-20): an earlier Allow of this person for this same app that never gave anything out (Allow pressed
@@ -846,6 +1058,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // DIR1: not yet on the page after Allow, which can be closed before the connect finishes; the nudge's sweep checks
     // for a working connection then (`app.ts`, `connected`).
     if (!arrival) accounts.skipNudge(personId);
+    else opts.arrivalCounts?.arrivalShown(personId, grantId);
     await handBack(req, res, { login: { accountId: personId }, consent: { grantId } }, arrival ? arrivalPage : undefined);
   };
 
@@ -1054,11 +1267,13 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
       const starts = p === "/oauth/authorize" || p === "/oauth/par";
       if ((req.method === "POST" && ((p === "/oauth/register" && !registerLimit.take(ip)) || (p === "/oauth/token" && !tokenLimit.take(ip)))) || (starts && !authorizeLimit.take(ip))) {
         req.resume();
+        lines.refused(p === "/oauth/register" ? "register" : p === "/oauth/token" ? "token" : "authorize", typeOfId(url.searchParams.get("client_id")), "rate-limit");
         limited(res);
         return true;
       }
       const readable = req.method !== "POST" ? true : p === "/oauth/token" ? await narrowRefreshScope(req) : p === "/oauth/revoke" ? await preReadClientForm(req, false) : p === "/oauth/register" ? await lenientRegistration(req) : true;
       if (!readable) {
+        if (p !== "/oauth/revoke") lines.refused(p === "/oauth/register" ? "register" : "token", "unknown", "body");
         // The library's own answer to a body it can't read, headers and all (its token CORS: the
         // request's Origin or `*`, `Vary: Origin`, `WWW-Authenticate` exposed; pinned in the CG2 tests).
         // Registration (GM1) answers the same.
@@ -1103,7 +1318,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // redirect URIs, is named by its connection's client name instead, `hosts.ts#REMOTE_CLIENT_HOSTS`).
     const kind = typeof at.clientId === "string" ? connectionKind(at.clientId, []) : undefined;
     const host = kind === "chatgpt" ? "chatgpt" : kind === "claude" ? "claude-ai" : undefined;
-    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }) };
+    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}) };
   };
 
   const connections = {
@@ -1166,6 +1381,20 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
         return false;
       }
     },
+    signInRefused: (uid, reason) => {
+      if (reason === "link-elsewhere") {
+        if (elsewhere.has(uid)) return;
+        const [oldest] = elsewhere.keys();
+        if (elsewhere.size >= 1000 && oldest !== undefined) elsewhere.delete(oldest);
+        elsewhere.set(uid, false);
+      }
+      void waitingType(uid)
+        .catch(() => null)
+        .then((type) => lines.refused("sign-in", type ?? answered.get(uid) ?? "unknown", reason));
+    },
+    signedInByCode: (uid) => {
+      if (elsewhere.has(uid)) elsewhere.set(uid, true);
+    },
     close: () => store.close(),
   };
 }
@@ -1197,11 +1426,21 @@ export const OAUTH_ERROR_WORDS: Readonly<Record<string, string>> = {
 };
 export const OAUTH_ERROR_UNKNOWN_WORDS = `Connecting your AI didn't work. Start connecting again from your AI. If it keeps happening, copy the error below and send it to ${QUOTA_CONTACT}.`;
 
-export function oauthErrorBody(nonce: string, out: { error: string; error_description?: string }): string {
-  const words = Object.prototype.hasOwnProperty.call(OAUTH_ERROR_WORDS, out.error) ? OAUTH_ERROR_WORDS[out.error]! : OAUTH_ERROR_UNKNOWN_WORDS;
+/**
+ * A sign-in opened again after it finished (Back, a reload, "continue" pressed once the app has its answer), after it
+ * expired, or in a browser that didn't start it (12-26): "That connection didn't work" told people who had just
+ * connected that they hadn't. The server can't always tell which, so the page says how the person can.
+ */
+export const SIGN_IN_OVER = {
+  heading: "This sign-in is already finished, or has expired",
+  words: "Check your AI first: if it shows Counterparts as connected, you're done and can close this page. If not, start connecting again from your AI, and stay in the same browser until you're back there.",
+} as const;
+
+export function oauthErrorBody(nonce: string, out: { error: string; error_description?: string }, instead?: { readonly heading: string; readonly words: string }): string {
+  const words = instead !== undefined ? instead.words : Object.prototype.hasOwnProperty.call(OAUTH_ERROR_WORDS, out.error) ? OAUTH_ERROR_WORDS[out.error]! : OAUTH_ERROR_UNKNOWN_WORDS;
   const code = `${out.error}${out.error_description === undefined ? "" : `: ${out.error_description}`}`;
   return `${foxHtml(nonce)}
-<h1>That connection didn't work</h1>
+<h1>${escapeHtml(instead?.heading ?? "That connection didn't work")}</h1>
 <p>${escapeHtml(words)}</p>
 <p><a class="cp-button" href="/account#setup">See the setup steps</a></p>
 <p class="cp-err">Error: <span id="cp-err">${escapeHtml(code)}</span></p>
