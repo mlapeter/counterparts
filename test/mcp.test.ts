@@ -227,13 +227,15 @@ describe("the wire", () => {
     const read = (name: string): Record<string, unknown> =>
       JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), "utf8")) as Record<string, unknown>;
     const published = read("server.json");
-    const other = read("server.local-only.json");
+    // Once one is picked the other file can go, and this is then about server.json alone.
+    const kept = existsSync(new URL("../server.local-only.json", import.meta.url));
+    const other = kept ? read("server.local-only.json") : published;
     for (const listing of [published, other]) {
       // The registry's schema refuses a description over 100 characters.
       expect((listing["description"] as string).length).toBeLessThanOrEqual(100);
       expect(listing["icons"]).toEqual([{ src: "https://counterparts.ai/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] }]);
     }
-    expect(other["remotes"]).toBeUndefined();
+    if (kept) expect(other["remotes"]).toBeUndefined();
     const shared = ({ description: _d, remotes: _r, ...rest }: Record<string, unknown>): Record<string, unknown> => rest;
     expect(shared(other)).toEqual(shared(published));
   });

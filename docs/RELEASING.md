@@ -21,8 +21,9 @@ sets the version in five places, moves one example, and sets the release date in
   `remotes`) and `server.local-only.json` (no `remotes`, its own description). The same test
   holds the second to the first in everything but `description` and `remotes`, so its two
   `"version"`s move here too. To publish the local-only one instead, before the release
-  commit: `cp server.local-only.json server.json`. `mcp-publisher validate <file>` checks
-  either against the registry's schema without publishing;
+  commit: `cp server.local-only.json server.json`. Once one is picked the second file can be
+  deleted (the test then reads `server.json` alone). `mcp-publisher validate <file>` checks
+  either against the registry's rules without publishing;
 - the marketplace entry's `"ref"` in `.claude-plugin/marketplace.json`, as `v<version>`.
   Since 0.3.22 the entry's `url` is the bundle repository,
   `https://github.com/counterparts-ai/counterparts-plugin.git` (3b), so the ref names
