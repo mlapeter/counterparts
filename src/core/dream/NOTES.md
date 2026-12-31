@@ -1859,21 +1859,23 @@ write gates ask `CardChecks#secret` where they asked `confided`: `Night.original
 words, and a fact written in a session. A night's fact from a personal memory gets "Not for public sharing." added
 to its stored text by code (`NOT_PUBLIC_NOTE`); a session's fact is the memory itself and says it in its own words.
 The card's top line about a confidence now speaks of secrets only, for facts; notes and best memories read as before.
-The child's prompt says which of the two `confided` is for, and to list what it can't tell apart.
+The child's prompt says which of the two `confided` is for, and to list what it can't tell apart. A session's
+memory that is personal only by an earlier version, with no note in its own words, is refused: the note would be lost.
 
 **Unsure is a secret:** any other condition in the same memory ("between us", "keep it quiet", "family only", "not
 official yet", a surprise); an id the night lists; an earlier version that was a secret; personal words where
 `heardFrom` finds somebody else's telling. Best memories still refuse both kinds: a title carries no note.
 
 **The word list, where it was plainly wrong** (each beside a secret that still reads as one, `test/confided.test.ts`
-`LOOSENED`): "didn't know for sure until she told us" (the gap between a "not" and a telling no longer crosses
-"until"); "secret" after api, github, repo, actions, env, webhook, signing, oauth, aws, ci, client, before key, gist,
-token, manager, scanning, or as a file's name; a surprise one got ("got a surprise", "a surprise visit from", "such
-a surprise to hear"). And "never public" now reads as "not public" does.
+`LOOSENED`): "didn't know for sure until she told us" (a "not" followed by sure, certain, clear or know and
+then "until" forbids no telling; "we aren't saying anything until she has told them" still does); "secret" after api, github, repo, actions, env, webhook, signing, oauth, aws, ci, client, before key, gist,
+token, manager, scanning, or as a file's name; a surprise one got ("got a surprise today", "had a surprise visit
+from", "such a surprise to hear"). And "never public" now reads as "not public" does: the one place the list
+grew, for every reader of it.
 
 **Going back.** No new key. A build before this one shows such a fact with its note, since the note is the fact's
 text, and its own word list reads both the note and the source as told in confidence, so its card says that at the
-top too. Its night no longer reads the personal memory, and leaves the fact where it is.
+top too. What that build's night does with such a fact was not run.
 
 **Known limits.** A fact with the note can pass 200 bytes and then a session's card passes it over for the next one
 (`CARD_LIMITS.FACT_BYTES`; the dashboard and the full read show it). Topics that are personal by what they are

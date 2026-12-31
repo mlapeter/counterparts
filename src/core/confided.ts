@@ -20,8 +20,8 @@ import { addDays, daysBetween, startOfLocalDay } from "./time.js";
 
 /** Words between a "not" and the telling it forbids: a few, inside one clause. */
 const GAP = "(?:[\\p{L}\\p{N}'-]+ ){0,6}?";
-/** The same, never across "until": "we didn't know for sure until she told us" forbids no telling (2026-12-31). */
-const GAP_NO_UNTIL = "(?:(?!(?:until|till)\\b)[\\p{L}\\p{N}'-]+ ){0,6}?";
+/** "We didn't know for sure until she told us", "nobody was sure until Pell mentioned it": not knowing, till somebody said. No telling is forbidden (2026-12-31). */
+const UNSURE_UNTIL = "(?!(?:[\\p{L}'-]+ ){0,3}?(?:sure|certain|clear|know|known|knew) (?:[\\p{L}'-]+ ){0,3}?(?:until|till)\\b)";
 const OTHER = "(?!(?:me|you|us) to\\b)";
 const NOT = "(?:\\b(?:do|does|would|wo|ca|should|must|have|has|had|are|is|need|did)n't|\\bcan't|\\b(?:not|never|nobody|no one|none|cannot|dont|wont|cant|shouldnt|mustnt|avoid|without(?= tell)|hate|rather))";
 const SHARE = "(?<!\\b(?:its|the|a|his|her|their|my|your|our) )shar(?:e|es|ed|ing)";
@@ -35,7 +35,7 @@ const UNTOLD = "(?:her|him|them|me|us|my|his|our|the (?:kids|children|boys|girls
  */
 const CONDITIONS: readonly RegExp[] = [
   // "don't tell X", "she hasn't told her sister", "I'd rather Pell never found out"
-  new RegExp(`${NOT} ${GAP_NO_UNTIL}${OTHER}${TELL}`, "iu"),
+  new RegExp(`${NOT} ${UNSURE_UNTIL}${GAP}${OTHER}${TELL}`, "iu"),
   // "which I do not want to say to X", "I'd rather not say"
   /(?:n't|\bnot|\bnever) (?:want|wish|like|going|care|ready|dare|plan(?:ning)?) to (?:say|discuss|announce|talk about|speak (?:of|about))\b|\brather not (?:say|discuss|talk)\b/iu,
   // "I don't want X to know", "not something I want X to hear", "don't let X see this"
@@ -60,7 +60,7 @@ const CONDITIONS: readonly RegExp[] = [
   /\bbetween (?:just |only )?(?:us|ourselves|you and (?:me|i)|me and you|the (?:two|three|four) of us)\b|\bjust (?:for |between )?(?:us|you and me)(?: two)?(?=\s*(?:[.,;:!)]|$))|\bfor your (?:ears|eyes)\b|\b(?:ears|eyes) only\b/iu,
   /\b(?:stays?|staying) (?:here|between|with (?:us|you|me)|in this room|private)\b|\bgo(?:es)? no further\b|\bleave (?:this|the) room\b|\blips are sealed\b/iu,
   /(?<!\bno )(?<!\b(?:api|github|repo|repository|actions|env|environment|webhook|signing|oauth|aws|ci|client) )\bsecrets?\b(?!\.\w)(?! (?:meaning|ingredient|sauce|recipe|santa|garden|agent|to |keys?\b|gists?\b|tokens?\b|manager\b|scanning\b))|\bsecret(?:ly|ive)\b|\bsecrecy\b|\bhush\b|\bunder wraps\b|\boff the record\b|\bon the quiet\b|\bon the down ?low\b|\bmum's the word\b|\b(?:keep|stay)(?:ing)? mum\b|\bsw(?:ore|orn|ears?) (?:[\p{L}'-]+ )?to silence\b/iu,
-  /\b(?:plan\p{L}*|is|it's|as|for) (?:\w+ )?(?:a|the|her|his|their|our) surprise\b(?! (?:that|to (?:me|us|him|her|them|hear|see|find|learn|get)|when|how)\b)(?<!\bas a surprise)|\b(?:have|got) (?:\w+ )?(?:a|the|her|his|their|our) surprise (?:for|planned|ready|in store|waiting)\b|\bsurprise (?:party|trip|gift|present|visit|birthday)\b(?! from\b)|\bspoil the surprise\b|\bact surprised\b/iu,
+  /\b(?:plan\p{L}*|is|it's|as|for|have|got) (?:\w+ )?(?:a|the|her|his|their|our) surprise\b(?! (?:that|to (?:me|us|him|her|them|hear|see|find|learn|get)|when|how|today|yesterday|this (?:morning|afternoon|evening|week)|last (?:night|week)|party|trip|gift|present|visit|birthday)\b)(?!:)(?<!\bas a surprise)|(?<!\b(?:got|had|received|getting) (?:a|the|another) )\bsurprise (?:party|trip|gift|present|visit|birthday)\b|\bspoil the surprise\b|\bact surprised\b/iu,
   /\b(?:it|this|that)(?:'s| is| was| has to stay| must stay)(?: \w+)? (?:private|sensitive)\b|\bin private\b|(?:n't|\bnot)(?: yet)? (?:public|common knowledge|official)(?: yet)?\b|\bnever (?:to be |be |made )?public\b/iu,
   // keep it quiet, to yourself, from X
   /\bk(?:eep|ept|eeping)\b[^.!?\n]{0,40}?\bto (?:my|your|him|her|them|our)sel(?:f|ves)\b|\bk(?:eep|ept|eeping) (?:it |this |that |things |them |very |really |the (?:news|whole thing|matter) )*(?:quiet|private|hidden|secret)(?: about)?(?=\s*(?:[.,;:!)]|about|that|for now|until|from|$))/iu,
@@ -117,7 +117,7 @@ const NOT_PUBLIC: readonly RegExp[] = [
   /\bnot for (?:public sharing|sharing|public)\b/giu,
   /(?:n't|\bnot)(?: yet)? public(?: yet)?\b|\bnever (?:to be |be |made )?public\b/giu,
   /\b(?:it|this|that)(?:'s| is| was| has to stay| must stay)(?: \w+)? (?:private|sensitive)\b/giu,
-  new RegExp(`${NOT} ${GAP_NO_UNTIL}\\b(?:shar(?:e|ing)|mention(?:ing)?|repeat(?:ing)?)(?: (?:it|this|that|these|them|any of (?:it|this|that)))? (?:publicly|in public|online)\\b`, "giu"),
+  new RegExp(`${NOT} ${GAP}\\b(?:shar(?:e|ing)|mention(?:ing)?|repeat(?:ing)?)(?: (?:it|this|that|these|them|any of (?:it|this|that)))? (?:publicly|in public|online)\\b`, "giu"),
 ];
 
 /**

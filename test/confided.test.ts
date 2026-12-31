@@ -135,6 +135,8 @@ const LOOSENED: readonly (readonly [string, string])[] = [
   // "not ... until she told us" forbids no telling
   ["I didn't know for sure until she told us.", "I don't know for sure, and don't tell Pell until she asks."],
   ["Nobody was sure until Pell mentioned it at dinner.", "Nobody is to mention it to Pell until dinner."],
+  ["It wasn't known for certain until Wennick told the family.", "We aren't saying anything until Pell has told her parents."],
+  ["We never knew until she told us.", "I won't say anything until she tells Brannoch herself."],
   // a secret that is a key, not a confidence
   ["The API secret goes in the env file.", "Wennick keeps the API change a secret from Pell."],
   ["Rotate the GitHub secrets after the deploy.", "The key under the mat is our secret."],
@@ -145,8 +147,9 @@ const LOOSENED: readonly (readonly [string, string])[] = [
   // surprised, not planning a surprise
   ["Got a surprise visit from Aunt Orla on Sunday.", "We're planning a surprise visit from her old choir."],
   ["I got a surprise today: a letter from Wennick.", "I have got a surprise for Wennick."],
+  ["We had a surprise visit from Orla.", "A surprise visit from her old choir is set for Saturday."],
+  ["I got a surprise yesterday at the market.", "I've got a surprise lined up for Pell."],
   ["It is such a surprise to hear from Pell.", "The trip is a surprise for Pell."],
-  ["The surprise gift from Wennick arrived.", "The surprise gift for Wennick arrived."],
 ];
 
 /** Personal: not for the public, and kept from nobody by name. Each still sounds confided, as before. */

@@ -1056,6 +1056,8 @@ function ownFactRefused(store: Store, checks: CardChecks, row: MemoryRow | undef
   const why = factWordsRefused(raw, saidByOf(row.said_by));
   if (why !== null) return why;
   if (checks.secret(row.id)) return "told in confidence";
+  // Personal by an earlier version only, its own words without the note: on a card the note would be lost.
+  if (checks.notPublic(row.id) && !notPublicOnly(wordsOf(row))) return "told in confidence";
   // Personal, and somebody else's telling: it can't be told from a confidence, so it is one.
   if (checks.notPublic(row.id) && heardFrom(wordsOf(row), person === OWNER_CARD_ID ? [] : nameWords(store.row(person)), new Set(ownerNames(store).flatMap((n) => n.split(/\s+/u)))) !== null) return "told in confidence";
   // Something private that somebody else told has no place on their card (decision 20).

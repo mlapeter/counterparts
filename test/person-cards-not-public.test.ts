@@ -118,7 +118,7 @@ test("unsure stays off: personal words in somebody else's telling, with a secret
   const judged = await remember("Ottoline is learning the oboe. That's private.");
 
   const asked = await night(
-    [{ id: ottoline, kind: "person", facts: [{ text: "Keeps bees behind the harbour.", from: [plain] }, { text: "Moving to the coast.", from: [heard] }, { text: "Leaving the choir.", from: [both] }, { text: "Bought the mill.", from: [newer] }, { text: "Learning the oboe.", from: [judged] }] }],
+    [{ id: ottoline, kind: "person", facts: [{ text: "Keeps bees behind the harbour.", from: [plain] }, { text: "Brannoch says she is moving to the coast.", from: [heard] }, { text: "Leaving the choir.", from: [both] }, { text: "Bought the mill.", from: [newer] }, { text: "Learning the oboe.", from: [judged] }] }],
     [judged],
   );
   expect(asked).not.toContain("choir");
@@ -135,4 +135,20 @@ test("written in a session: a personal memory goes on the card in its own words,
   expect(typeof off["id"]).toBe("string");
   expect(facts(ottoline)).toEqual(["Ottoline is saving for a narrowboat. That's private."]);
   expect(on["id"]).toBe(readPersonCard(w.c.store, ottoline)?.facts[0]?.id);
+
+  // A newer version that drops the note would put it on the card bare: it is saved, and the card says nothing of it.
+  const bare = await door({ text: "Ottoline is saving for a wide-beam boat.", saidBy: "self", kind: "person", [PEOPLE_FIELD]: ["Ottoline"], updates: on["id"] });
+  expect(typeof bare["id"]).toBe("string");
+  expect(facts(ottoline).filter((t) => !t.includes("private"))).toEqual([]);
+}, 120_000);
+
+test("a correction over a night's fact that carries the note doesn't take its place without one", async () => {
+  const ottoline = w.person("Ottoline");
+  setCardsWriting(w.c.store, "on");
+  const plain = await remember("Ottoline keeps bees behind the harbour.");
+  const boat = await remember("Ottoline is saving for a narrowboat. That's private.");
+  await night([{ id: ottoline, kind: "person", facts: [{ text: "Keeps bees behind the harbour.", from: [plain] }, { text: "Putting money by for a narrowboat.", from: [boat] }] }]);
+  const fid = readPersonCard(w.c.store, ottoline)?.facts.find((f) => f.text.includes("narrowboat"))?.id as string;
+  await door({ text: "Ottoline is putting money by for a wide-beam boat.", saidBy: "self", updates: fid });
+  expect(facts(ottoline).filter((t) => t.includes("boat") && !t.endsWith(NOT_PUBLIC_NOTE))).toEqual([]);
 }, 120_000);
