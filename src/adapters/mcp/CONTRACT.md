@@ -917,7 +917,11 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   recency breaks ties only; the order is stable and pages by 10 (`page`).
 - **[M]** A time in the question (`recall/time-ask.ts`) filters, by `occurred_on` or, with
   none, the learned date (the line says which); weeks and months stretch two days each
-  side, "N days ago" one, dates stay exact; matches outside are counted as distinct facts,
+  side, "N days ago" one, dates stay exact, and so does a year ("last year", "this year",
+  "in 2026": 2026-12-31, `time-ask.ts`'s header; a stated year is the person's fence, as a
+  stated month is, with the count outside it and the best few from before it; a year that names a thing, "last
+  year's taxes", "the 2026 budget", opens none; a year written out, "in 1987", is a guess and is lifted when
+  it holds almost nothing, as an event anchor's window is); matches outside are counted as distinct facts,
   after the same folds and without the weak tail. "Last Saturday" (any weekday; "this
   past Saturday" too) is the most recent one strictly before today — asked on a Saturday,
   a week back — and exact; "this Saturday" and "on Saturday" are not read, since either
@@ -1043,8 +1047,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     outside count's weak bar, never a near-duplicate of a result, a repeat, or one with a reminder date on or after the
     window's first day (`beforeWindow`). A memory with no date is dated by the day it was told, so it is there too, never
     an unlabelled result. Never in `matched`; in `ids` when shown; page 1 only; not for a question that is only time. A
-    window that began before today and runs past it ("in December", asked in mid-December) shows it only when it holds
-    no match, and then `FACTS_FROM_BEFORE_SIZE` (3): it may ask about the past. On
+    window that began before today and runs past it ("in December", asked in mid-December; "my goals this year") shows
+    it when it holds no match, or when the question is not about the past (`PAST_ASK`; 2026-12-31), and then
+    `FACTS_FROM_BEFORE_SIZE` (3): it may ask about the past. On
     the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
     A match inside it is weak by the best score anywhere, not the window's own, so something else dated then never
     leads for want of a better one; what that drops is under "also due" when it is due then, else counted as weak.
@@ -1052,7 +1057,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     ("what do I have to do by Friday?", `dueBy`), lists what is due, or planned for a day, from today through it (for
     "before", through the day before it), soonest first. First comes what is overdue and still owed, as "Coming up"
     reads it (due in the last `GRACE_DAYS`, 7, any folder's), with `overdue: true` and `, overdue` on its `due` line;
-    a repeat missed last time shows that day. A memory with no status is planned for its day when that is today, or
+    a repeat missed last time shows that day, with how many days late and its next one (2026-12-31). A memory with no status is planned for its day when that is today, or
     was still ahead when it was told. What was only told or done in that time is not in it; "by today" also takes what
     was told today with no day, planned or left open. "Before my trip on the 14th" takes the trip's day and ends by
     saying so (`time.beforeEvent`). `time.dueBy` marks the answer, and with nothing in it the answer says so. Page 1
@@ -1116,7 +1121,13 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   counted; the self page and handoffs are never results.
 - **[M]** Each result: title and id; `you said / I said / inferred · status · happened <date>
   | due <date> | no event date` (`due` is the reminder date, 2026-11-13: a repeat's
-  occurrence with `, every Tuesday`; beside `happened` only when it is another day; "no
+  occurrence with `, every Tuesday`; a repeat whose last occurrence went by and is still
+  open, by the wake's own rule (`prospective/windows.ts#recurringWindowAt`, not closed as
+  done), is that occurrence, `due Thu 2026-12-31, every December 31, 1 day overdue, next
+  Fri 2027-12-31`, with `overdueDays` and `next` on the item, and after its grace the
+  next one again (2026-12-31); a due date `FACTS_DUE_WHOLE_DAYS` (183) or more from today
+  is written with its year though the year is this one; beside `happened` only when it is
+  another day; "no
   event date" only when it has neither, since a memory with a reminder date read as
   having none); `learned <date> in <dir> · <who> · CURRENT`; earlier versions folded
   (in-place `versions`, and `changed` pairs — an earlier one that matched brings its

@@ -577,7 +577,12 @@ credit at the boundary; reinforcement deltas handed to `physics/`.
     2026, to Nov 9, 2026" is a range (HR2, 2026-12-10), and the forward words ("tomorrow", "next week", "next
     month", "this weekend", "the coming week") are read, exact (2026-11-13; `time-ask.ts`'s
     header lists every form); a window reaching past today also reads reminder dates in
-    facts mode (mcp CONTRACT §6f). Facts answers also list the next
+    facts mode (mcp CONTRACT §6f). Years are read too (2026-12-31, lightly held): "last
+    year", "this year", "next year", "in 2026", a year alone, exact with no stretch, and a
+    month named from today ("last December": the most recent one before the month we are
+    in), stretched as a month is; a four-digit number is a year only where it reads as one
+    (`time-ask.ts#yearAsk`), is marked `guessed`, and none is read from a statement before
+    the question ("Moved in 2019, what's my address now"). Facts answers also list the next
     20 matches as title lines after the page (the title tail, §6f there): listed is not
     shown, and credits nothing. What this guarantee said, for the record:
     **A deliberate question about time leads with the session it means**
