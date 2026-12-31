@@ -27,6 +27,22 @@
  *   - **months**: "last month", "this month" (the 1st to today, as "this
  *     week"), "in September", "early / mid / late October", "the end of
  *     August";
+ *   - **years** (2026-12-31, lightly held): "last year" (the calendar year
+ *     before this one), "this year" (the whole year; asked about the past,
+ *     January 1 to today, as "this month" is: `yearAsked`), "next year", "in
+ *     2026" / "during 2026" / "from 2026" / "back in 2025" / "the year 2026"
+ *     / "my goals for 2027", a year that is the whole question ("2026"),
+ *     "earlier this year", "later this year", and rolling from today "the
+ *     past year", "in the last year", "the past two years", "the next year".
+ *     EXACT, no stretch: New Year's Day is not last year. A bound word bounds
+ *     one ("since last year", "before 2026"). A four-digit number is a year
+ *     only after one of those words (`yearAsk` lists what is refused: a
+ *     price, an amount, an id, "the 2026 budget"). And a month named from
+ *     today (`relativeMonth`): "last December" is the most recent December
+ *     before the month we are in (asked in January 2027, December 2026; asked
+ *     in December 2026, December 2025), "this March", "next March", "October
+ *     last year"; stretched as a month is. Read after every narrower time, so
+ *     "yesterday" or "December 2026" in the same question is the time;
  *   - **ahead** (2026-11-13, the look-ahead fix, lightly held): "tomorrow"
  *     ("tomorrow morning" is the whole day; and "the day after tomorrow"),
  *     "this weekend" (this week's Saturday and
@@ -1163,12 +1179,12 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
     const tail = text.slice(end + join[0].length);
     if (tail.trim().length === 0) break;
     const starts = (probe: string, t: TimeAsk | null): t is TimeAsk => t !== null && probe.toLowerCase().startsWith(t.cue.toLowerCase());
-    let next = readOne(tail, clock);
+    let next = readOne(tail, clock, text);
     let extra = 0;
     if (!starts(tail, next)) {
       if (prep === undefined) break;
       const probe = `${prep} ${tail}`;
-      next = readOne(probe, clock);
+      next = readOne(probe, clock, text);
       if (!starts(probe, next)) break;
       extra = prep.length + 1;
     }
@@ -1341,7 +1357,7 @@ function relativeMonth(text: string, today: string): TimeAsk | null {
  * ("from 2000 to 3500"), or an amount after a word of quantity ("cut it by
  * 2000"). "The 2026 budget" opens no window: it names a thing.
  */
-function yearAsk(text: string, today: string): TimeAsk | null {
+function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
   const ty = Number(today.slice(0, 4));
   // Rolling: back from today, or ahead of it.
   const pastYears = new RegExp(`\\b(?:the\\s+)?(?:past|last)\\s+(${NUMBER_ALT})(?:\\s+of)?\\s+years\\b`, "i").exec(text);
@@ -1360,7 +1376,7 @@ function yearAsk(text: string, today: string): TimeAsk | null {
   if (later !== null) return ask(later[0], { from: today, to: yearDays(ty).to }, 0, without(text, later[0]));
   // The calendar years.
   if (/\blast year\b/i.test(text)) return ask("last year", yearDays(ty - 1), 0, without(text, "last year"));
-  if (/\bthis year\b/i.test(text)) return ask("this year", yearAsked(ty, text, today), 0, without(text, "this year"));
+  if (/\bthis year\b/i.test(text)) return ask("this year", yearAsked(ty, whole, today), 0, without(text, "this year"));
   if (/(?<!\bthe\s)\bnext year\b/i.test(text)) return ask("next year", yearDays(ty + 1), 0, without(text, "next year"));
   // A year written out.
   const re = /\b((?:19|20)\d{2})\b(?![-/:.,]\d)/g;
@@ -1374,7 +1390,7 @@ function yearAsk(text: string, today: string): TimeAsk | null {
     // The whole question is the year.
     if (/^\W*$/.test(before) && /^\W*$/.test(after)) {
       if (y < BARE_YEAR_FIRST) continue;
-      return ask(m[0], yearAsked(y, text, today), 0, "");
+      return ask(m[0], yearAsked(y, whole, today), 0, "");
     }
     if (y < YEAR_FIRST) continue;
     // The first of a span of numbers the range reader did not take ("from 2000 to 3500").
@@ -1392,13 +1408,17 @@ function yearAsk(text: string, today: string): TimeAsk | null {
     const lead = YEAR_LEAD.exec(before) ?? (y >= ty - 1 ? YEAR_LEAD_FOR.exec(before) : null);
     if (lead === null) continue;
     const found = `${lead[0]}${m[0]}`;
-    return ask(found.replace(/\s+/g, " "), yearAsked(y, text, today), 0, without(text, found));
+    return ask(found.replace(/\s+/g, " "), yearAsked(y, whole, today), 0, without(text, found));
   }
   return null;
 }
 
-/** `readTimeAsk` for one time: the first the readers below find. */
-function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | null {
+/**
+ * `readTimeAsk` for one time: the first the readers below find. `whole`: the
+ * question `text` is a piece of (a list's next item), for the one reading that
+ * turns on the question's tense (`yearAsked`).
+ */
+function readOne(text: string, clock: { now: number; zone: string }, whole = text): TimeAsk | null {
   const today = localDate(clock.now, clock.zone);
   const lower = text.toLowerCase().replace(/[’]/g, "'");
 
@@ -1738,7 +1758,7 @@ function readOne(text: string, clock: { now: number; zone: string }): TimeAsk | 
   // After every narrower reader above, so "last week" or "December 2026" in
   // the same question is the time; a named day or a clock with a day
   // ("yesterday", "this morning") still wins too.
-  const year = yearAsk(text, today);
+  const year = yearAsk(text, today, whole);
   if (year !== null) {
     const day = readRecencyAsk(text, clock);
     if (day === null || day.window === null || day.cue === "a clock time") return year;

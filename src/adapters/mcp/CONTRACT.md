@@ -903,7 +903,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   recency breaks ties only; the order is stable and pages by 10 (`page`).
 - **[M]** A time in the question (`recall/time-ask.ts`) filters, by `occurred_on` or, with
   none, the learned date (the line says which); weeks and months stretch two days each
-  side, "N days ago" one, dates stay exact; matches outside are counted as distinct facts,
+  side, "N days ago" one, dates stay exact, and so does a year ("last year", "this year",
+  "in 2026": 2026-12-31, `time-ask.ts`'s header; a stated year is the person's fence, as a
+  stated month is, with the count outside it and the best few from before it); matches outside are counted as distinct facts,
   after the same folds and without the weak tail. "Last Saturday" (any weekday; "this
   past Saturday" too) is the most recent one strictly before today — asked on a Saturday,
   a week back — and exact; "this Saturday" and "on Saturday" are not read, since either
@@ -1038,7 +1040,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     ("what do I have to do by Friday?", `dueBy`), lists what is due, or planned for a day, from today through it (for
     "before", through the day before it), soonest first. First comes what is overdue and still owed, as "Coming up"
     reads it (due in the last `GRACE_DAYS`, 7, any folder's), with `overdue: true` and `, overdue` on its `due` line;
-    a repeat missed last time shows that day. A memory with no status is planned for its day when that is today, or
+    a repeat missed last time shows that day, with how many days late and its next one (2026-12-31). A memory with no status is planned for its day when that is today, or
     was still ahead when it was told. What was only told or done in that time is not in it; "by today" also takes what
     was told today with no day, planned or left open. "Before my trip on the 14th" takes the trip's day and ends by
     saying so (`time.beforeEvent`). `time.dueBy` marks the answer, and with nothing in it the answer says so. Page 1
@@ -1102,7 +1104,13 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   counted; the self page and handoffs are never results.
 - **[M]** Each result: title and id; `you said / I said / inferred · status · happened <date>
   | due <date> | no event date` (`due` is the reminder date, 2026-11-13: a repeat's
-  occurrence with `, every Tuesday`; beside `happened` only when it is another day; "no
+  occurrence with `, every Tuesday`; a repeat whose last occurrence went by and is still
+  open, by the wake's own rule (`prospective/windows.ts#recurringWindowAt`, not closed as
+  done), is that occurrence, `due Thu 2026-12-31, every December 31, 1 day overdue, next
+  Fri 2027-12-31`, with `overdueDays` and `next` on the item, and after its grace the
+  next one again (2026-12-31); a due date `FACTS_DUE_WHOLE_DAYS` (183) or more from today
+  is written with its year though the year is this one; beside `happened` only when it is
+  another day; "no
   event date" only when it has neither, since a memory with a reminder date read as
   having none); `learned <date> in <dir> · <who> · CURRENT`; earlier versions folded
   (in-place `versions`, and `changed` pairs — an earlier one that matched brings its
