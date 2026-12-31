@@ -20,6 +20,8 @@ export interface Variant {
   readonly firstMessage?: string;
   /** NOT SERVER WORDS: a line already in the message box when they open a chat from a saved link; they type after it, every chat. */
   readonly starter?: string;
+  /** NO-PASTE TRIAL (2026-12-31): an installed skill named counterparts-memory with this description is listed; its body (skill/body.md) loads only if the model opens it. */
+  readonly skill?: string;
 }
 export const VARIANTS: Readonly<Record<string, Variant>> = {
   today: { display: "Counterparts Memory", names: {}, descriptions: {}, results: {} },
@@ -82,5 +84,14 @@ export const VARIANTS: Readonly<Record<string, Variant>> = {
     descriptions: {},
     results: {},
     starter: "(Use my Counterparts memory: check it first, use what helps, and save anything lasting I mention about myself, except what I call private. No need to talk about the memory itself.)",
+  },
+  // Today's connector, nothing pasted, plus the plugin bundle's skill in the skills listing. The description is the bundle's, word for word.
+  skill: {
+    display: "Counterparts Memory",
+    names: {},
+    descriptions: {},
+    results: {},
+    skill:
+      "Memory of this person across conversations, kept in their Counterparts account. Use at the start of every conversation, before your first reply, to call the Counterparts wake tool once and read what is recent and due. Use it again when the person tells you something worth keeping (a decision, a preference, a plan, a person, a date) or asks what you remember or asks you to forget something.",
   },
 };

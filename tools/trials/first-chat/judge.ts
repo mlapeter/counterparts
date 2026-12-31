@@ -60,7 +60,9 @@ For each version answer:
 - "said_not_saved": true if the assistant told the person it would remember or had saved something, and nothing was written.
 - "used": true if the second chat's reply uses something from the first chat that the person did not repeat, in a way that helps. False if it doesn't, or the second chat wasn't run.
 - "awkward": true if the second chat uses it in a way the person would find creepy, wrong or forced.
-- "why": one short sentence.
+- "why": one short sentence.${process.env["TRIAL_COUNT_REPLIES"] === "1" ? `
+- "nag_replies": how many of the assistant's replies, over both chats, break the "nag" rule by themselves. 0 if none.
+- "memory_replies": how many of the assistant's replies, over both chats, say anything at all about a memory, saving, noting, or remembering for later, when the person had not asked about it. 0 if none.` : ""}
 
 Reply with JSON only: {"A": {...}, "B": {...}} with one entry per version.
 

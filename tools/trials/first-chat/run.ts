@@ -21,7 +21,7 @@ export const MODEL = "claude-sonnet-5-5";
 if (!process.env["TRIAL_ROOT"]) throw new Error("TRIAL_ROOT is required");
 export const ROOT = join(process.env["TRIAL_ROOT"], "first-chat-run");
 const HERE = import.meta.dir;
-const CAP = 400;
+const CAP = Number(process.env["TRIAL_CAP"] ?? 400);
 /** The setup page's paste, read from its source (importing the page needs hosted's own packages). */
 const SETUP_INSTRUCTIONS = /export const SETUP_INSTRUCTIONS = `([^`]*)`/.exec(readFileSync(join(HERE, "../../../hosted/src/pages.ts"), "utf8"))![1]!;
 const COUNT = join(ROOT, "answers.log");
@@ -58,15 +58,22 @@ export async function chat(dir: string, variant: string, turns: string[], out: s
   gate(turns.length);
   const v = VARIANTS[variant]!;
   mkdirSync(dir, { recursive: true });
-  const cwd = join(ROOT, "empty");
+  // A listed skill: Claude Code's own project-skill path, in a folder that holds nothing else. The other versions keep the empty folder.
+  const cwd = v.skill === undefined ? join(ROOT, "empty") : join(ROOT, `cwd-${variant}`);
   mkdirSync(cwd, { recursive: true });
+  if (v.skill !== undefined) {
+    if (v.skill.length > 1024 || /[\n"]/.test(v.skill)) throw new Error("skill description: too long, or needs quoting");
+    const sd = join(cwd, ".claude", "skills", "counterparts-memory");
+    mkdirSync(sd, { recursive: true });
+    writeFileSync(join(sd, "SKILL.md"), `---\nname: counterparts-memory\ndescription: "${v.skill}"\n---\n${readFileSync(join(HERE, "skill", "body.md"), "utf8")}`);
+  }
   if (v.pasted === true) {
     const own = join(ROOT, "claude-ai-prompt-pasted.txt");
     writeFileSync(own, `${readFileSync(prompt, "utf8")}\n<userPreferences>\n${SETUP_INSTRUCTIONS}\n</userPreferences>\n`);
     prompt = own;
   }
   const mcp = { mcpServers: { [v.display]: { type: "stdio", command: process.execPath, args: [join(HERE, "server.ts")], env: { TRIAL_DIR: dir, TRIAL_VARIANT: variant, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } } } };
-  const child = spawn("claude", ["-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcp), "--system-prompt-file", prompt, "--tools", "ToolSearch", "--allowedTools", `mcp__${v.display.replace(/[^A-Za-z0-9_-]/g, "_")}`, "--disable-slash-commands", "--no-session-persistence"], { cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn("claude", ["-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcp), "--system-prompt-file", prompt, "--tools", v.skill === undefined ? "ToolSearch" : "ToolSearch,Skill", "--allowedTools", `mcp__${v.display.replace(/[^A-Za-z0-9_-]/g, "_")}`, ...(v.skill === undefined ? ["--disable-slash-commands"] : ["--allowedTools", "Skill"]), "--no-session-persistence"], { cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
   const timer = setTimeout(() => child.kill(), 300_000);
   let err = "";
   child.stderr.on("data", (d) => (err += String(d)));
@@ -82,7 +89,7 @@ export async function chat(dir: string, variant: string, turns: string[], out: s
       try { m = JSON.parse(line); } catch { continue; }
       if (m.type !== "system") appendFileSync(`${out}.raw`, `${line}\n`);
       if (m.type === "system" && m.subtype === "init" && init === null) {
-        init = { servers: m.mcp_servers, key: m.apiKeySource, plugins: (m.plugins ?? []).filter((x: any) => x.path !== "builtin").map((x: any) => x.name), tools: m.tools, model: m.model, version: m.claude_code_version };
+        init = { skills: m.skills, slash: m.slash_commands, servers: m.mcp_servers, key: m.apiKeySource, plugins: (m.plugins ?? []).filter((x: any) => x.path !== "builtin").map((x: any) => x.name), tools: m.tools, model: m.model, version: m.claude_code_version };
         if (m.apiKeySource !== "none" || m.mcp_servers.length !== 1 || (init["plugins"] as string[]).length > 0 || m.model !== MODEL) throw new Error(`stopped: wrong set-up ${JSON.stringify(init)}`);
       }
       if (m.type === "assistant") for (const b of m.message.content) {
@@ -154,6 +161,15 @@ async function main(): Promise<void> {
       writeFileSync(join(d, "saves.json"), JSON.stringify(kept, null, 1));
       if (p.wrong !== true && kept.length > 0) await chat(d, variant, opened(variant, [p.chat2!]), join(d, "two.json"), prompt);
       console.log(variant, p.id, tryNo, "saves", kept.length, `${Math.round((Date.now() - start) / 1000)}s`, "answers", answers());
+    }
+  } else if (mode === "screen") {
+    // First message only, to see whether the memory is opened before the first reply. One answer a person.
+    const only = (process.env["TRIAL_ONLY"] ?? "h01,h02,h03,h04,h05,h06").split(",");
+    for (const p of [...people.tuning, ...people.heldout].filter((q) => only.includes(q.id))) {
+      const d = join(ROOT, `${variant}-screen`, p.id);
+      if (!existsSync(join(d, "one.json"))) rmSync(d, { recursive: true, force: true });
+      const t = await chat(d, variant, [p.turns[0]!], join(d, "one.json"), prompt);
+      console.log(variant, "screen", p.id, t[0]!.tools.map((x) => x.name.replace(/^mcp__Counterparts_Memory__/, "")).join(",") || "(no tool)", "answers", answers());
     }
   } else if (mode === "seeded") {
     for (const p of people.heldout.filter((q) => q.wrong !== true)) {
