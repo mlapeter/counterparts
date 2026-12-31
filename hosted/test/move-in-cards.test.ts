@@ -18,17 +18,19 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
-import { CLAUDE_AI_HOST } from "../../src/adapters/hosts.js";
-import { McpServer, openServer } from "../../src/adapters/mcp/index.js";
+import { openServer } from "../../src/adapters/mcp/index.js";
+import type { McpServer } from "../../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../../src/adapters/spawn.js";
-import { CARDS_ASK_KEY, CARDS_NIGHT_PREFIX } from "../../src/core/dream/index.js";
-import { CARDS_SHOW_KEY, CARDS_WRITING_KEY, PERSON_CARD_PREFIX, isCardFact, readPersonCard, setCardsWriting } from "../../src/core/person-card.js";
+import { CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, CARDS_TRIED_KEY } from "../../src/core/dream/index.js";
+import { CARDS_SHOW_KEY, CARDS_WRITING_KEY, PERSON_CARD_PREFIX, isCardFact } from "../../src/core/person-card.js";
 import { openDb } from "../../src/core/store/db.js";
 import { Store } from "../../src/core/store/index.js";
 import { localDate } from "../../src/core/time.js";
 import { MOVE_IN_CARDS_LEFT, MOVE_IN_WORDS } from "../src/move-in.js";
 import { META_KEPT_HERE, ROWS_OF_A_MEMORY } from "../src/move-in-stage.js";
 import { tenantDir } from "../src/tenants.js";
+import { BAKERY, BEES, FACT_ORSOLYA, localWithCards } from "./cards-local.js";
+import type { Local } from "./cards-local.js";
 import { tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
 import type { Browser, Rig } from "./oauth-rig.js";
@@ -51,117 +53,14 @@ afterEach(async () => {
   tmp.remove();
 });
 
-const BAKERY = "Orsolya kneads the rye at the Quillfeather bakery before dawn.";
-const BICYCLE = "Orsolya rides a mustard-yellow bicycle with a wicker basket.";
-const BEES = "Orsolya keeps bees on the allotment roof.";
-const ORGAN = "Benedek tunes the organ at the harbour chapel every autumn.";
-const KITE = "Benedek flies a box kite off the harbour wall.";
-/** The night's own sentences: words no memory has, so a search of the files for them finds only a card's fact. */
-const FACT_ORSOLYA = "A baker by trade, at the Quillfeather.";
-const FACT_BENEDEK = "An organ tuner, by the harbour.";
-const LOOKALIKE = "Orsolya lent me her copy of the tide tables.";
-
-interface Local {
-  readonly file: string;
-  /** Every row a night wrote for a card. */
-  readonly facts: string[];
-  /** Every other memory row, by id, with its words. */
-  readonly kept: Map<string, string>;
-  readonly people: string[];
-  readonly bakery: string;
-  readonly organ: string;
-  /** One person's card as the computer shows it, and a chat's start there. */
-  readonly card: string;
-  readonly start: string;
-  readonly lookalike: string;
-}
-
-/** A local store with person cards on, lived in a little, and `export --move-up`'s file of it. */
-async function localWithCards(): Promise<Local> {
-  const dir = join(tmp.root, "local", "store");
-  const server = openServer({ dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "local", "scopes.json"), lifecycle: { spawner: (_p: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
-  let bakery = "";
-  let organ = "";
-  let card = "";
-  let start = "";
-  let lookalike = "";
-  try {
-    const store = server.counterpart.store;
-    setCardsWriting(store, "on");
-    store.setMeta(CARDS_SHOW_KEY, "named-and-start");
-    const keep = async (args: Json): Promise<Json> => {
-      const r = await server.call("remember", { session: "s1", saidBy: "owner", ...args });
-      assert.equal(r.isError ?? false, false, JSON.stringify(r.structuredContent));
-      return r.structuredContent;
-    };
-    bakery = String((await keep({ text: BAKERY, people: ["Orsolya"] }))["id"]);
-    const bicycle = String((await keep({ text: BICYCLE, people: ["Orsolya"] }))["id"]);
-    organ = String((await keep({ text: ORGAN, people: ["Benedek"] }))["id"]);
-    await keep({ text: KITE, people: ["Benedek"] });
-    const personOf = (memory: string): string => store.subjectLinksOf(memory).find((l) => l.via === "named")?.subjectId ?? "";
-    const [orsolya, benedek] = [personOf(bakery), personOf(organ)];
-    assert.match(orsolya, /^sch_/);
-    assert.match(benedek, /^sch_/);
-
-    // The night's cards step, as a night child is served it.
-    const host = server as unknown as { scope: string; registryDir: string };
-    const child = new McpServer({ counterpart: server.counterpart, session: "s-night", scope: host.scope, registryDir: host.registryDir, env: { COUNTERPARTS_NIGHT_CHILD: "cards", COUNTERPARTS_NIGHT_RUN: "nrn_move_in_cards" } });
-    await child.call("dream", { session: "s-night", phase: "cards" });
-    const wrote = (
-      await child.call("dream", {
-        session: "s-night",
-        phase: "cards",
-        people: [
-          { id: orsolya, kind: "person", facts: [{ text: FACT_ORSOLYA, from: [bakery] }], best: [bicycle] },
-          { id: benedek, kind: "person", facts: [{ text: FACT_BENEDEK, from: [organ] }] },
-        ],
-      })
-    ).structuredContent;
-    assert.equal(wrote["facts"], 2, JSON.stringify(wrote));
-    // One the counterpart puts on her card itself: an ordinary memory, on the card by the card's record alone.
-    const own = await keep({ kind: "person", text: BEES, people: ["Orsolya"] });
-    assert.deepEqual(own["card"], { onCard: true, person: "Orsolya" }, JSON.stringify(own));
-    // Her card, on the computer: the night's fact and the counterpart's own.
-    card = JSON.stringify(readPersonCard(store, orsolya));
-    // And shown at a chat's start, which leaves a line in the log naming the facts by id.
-    server.counterpart.rebrief({ budgetBytes: 9000, at: localDate(Date.now(), store.zone()) });
-    const chat = new McpServer({ counterpart: server.counterpart, session: "s-chat", scope: host.scope, registryDir: host.registryDir, env: {}, host: CLAUDE_AI_HOST });
-    start = String((await chat.call("wake", {})).structuredContent["wake"]);
-    // A memory of the owner's own that only looks marked: a card's fact by one of the engine's two tests, not both.
-    lookalike = store.put({ type: "memory", kind: "person", body: LOOKALIKE, source: "authored", meta: { card: { person: orsolya, run: "none", at: {} } } });
-    // And a memory deleted in chat, waiting out its day: the fact written from it waits with it.
-    await server.call("recall", { session: "s1", ids: [organ] });
-    assert.ok(JSON.stringify((await server.call("remember", { session: "s1", remove: { id: organ } })).structuredContent).includes('"held"'));
-  } finally {
-    server.counterpart.close();
-  }
-  const db = openDb(join(dir, "counterparts.sqlite"));
-  const facts: string[] = [];
-  const kept = new Map<string, string>();
-  const people: string[] = [];
-  try {
-    for (const r of db.all<{ id: string; type: string; kind: string; body: string; meta: string; source: string | null }>("SELECT id, type, kind, body, meta, source FROM memories")) {
-      if (isCardFact(r) && r.source === "dreamed") facts.push(r.id);
-      else kept.set(r.id, r.body);
-      if (r.type === "schema" && r.kind === "person") people.push(r.id);
-    }
-    // The fixture is what it says: switches, records, a night's record, and the held fact's own hold.
-    const meta = new Set(db.all<{ key: string }>("SELECT key FROM meta").map((r) => r.key));
-    assert.ok(meta.has(CARDS_WRITING_KEY) && meta.has(CARDS_SHOW_KEY) && meta.has(CARDS_ASK_KEY));
-    assert.equal([...meta].filter((k) => k.startsWith(PERSON_CARD_PREFIX)).length, 2);
-    assert.ok([...meta].some((k) => k.startsWith(CARDS_NIGHT_PREFIX)));
-    assert.equal(facts.length, 2);
-    assert.equal(people.length, 2);
-    assert.ok((db.get<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE name = 'person.cards.shown' AND instr(payload, ?) > 0", facts[0])?.n ?? 0) > 0, "the log names a fact shown");
-    assert.ok((db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM removal_record WHERE memory_id IN (${facts.map(() => "?").join(", ")})`, ...facts)?.n ?? 0) > 0, "the held fact has its own hold row");
-  } finally {
-    db.close();
-  }
-  const store = Store.open({ dir, observer: true });
+/** That store, and `export --move-up`'s file of it. */
+async function exported(): Promise<Local & { file: string; said: number }> {
+  const local = await localWithCards(tmp.root);
+  const store = Store.open({ dir: local.dir, observer: true });
   try {
     const r = await moveUpExport(store, { file: join(tmp.root, "local", "up", "mine"), version: "0.0.1" });
     assert.equal(r.reason, "");
-    return { file: r.file, facts, kept, people, bakery, organ, card, start, lookalike };
+    return { ...local, file: r.file, said: r.memories };
   } finally {
     store.close();
   }
@@ -198,7 +97,7 @@ const inside = <T>(r: Rig, storeId: string, fn: (s: McpServer) => T | Promise<T>
   (r.app as unknown as { tenants: { withTenant: (id: string, o: object, f: (t: unknown, s: McpServer) => Promise<T>) => Promise<T> } }).tenants.withTenant(storeId, {}, async (_t, s) => fn(s));
 
 test("a memory with person cards moves in without them: no switch, no record, no fact a night wrote, and every memory there", async () => {
-  const local = await localWithCards();
+  const local = await exported();
   assert.ok(local.card.includes(FACT_ORSOLYA) && local.card.includes(BEES), local.card);
   assert.ok(local.start.includes("People close by, from memory") && local.start.includes("A baker by trade, at the Quillfeather"), local.start);
 
@@ -208,15 +107,19 @@ test("a memory with person cards moves in without them: no switch, no record, no
   assert.equal(res.status, 200, JSON.stringify(res.body));
   // The answer says so once, with a count, and that no memory went with them.
   const words = String(res.body["words"]);
-  assert.equal(words, MOVE_IN_WORDS.done(Number(res.body["memories"]), 2));
-  assert.ok(words.includes(" Person cards aren't part of the online memory yet, so the 2 on your computer weren't brought over; the memories they were written from were. "), words);
+  assert.equal(words, MOVE_IN_WORDS.done(Number(res.body["memories"]), 2, 1));
+  // And why the number is lower than the one the computer's export gave: said in the same line.
+  assert.ok(words.includes(" Person cards aren't part of the online memory yet, so the 2 on your computer weren't brought over, which is why the number here is 1 lower than your computer gave (it counted the facts written on them); the memories they were written from were. "), words);
+  // Three facts stayed behind; the computer had counted one (one was retired by its correction, one deleted in chat).
+  assert.equal(local.said - Number(res.body["memories"]), 1, `${String(res.body["memories"])} here, ${String(local.said)} said on the computer`);
+  // With cards that held no fact of a night's, the number is the computer's and nothing is said of it.
   assert.equal(MOVE_IN_CARDS_LEFT(1), "Person cards aren't part of the online memory yet, so the one on your computer wasn't brought over; the memories they were written from were.");
 
   const db = openDb(join(storeDirOf(r, me.storeId), "counterparts.sqlite"));
   try {
     // Neither switch, no card's record, nothing of a night's card run.
     const meta = db.all<{ key: string }>("SELECT key FROM meta").map((x) => x.key);
-    assert.deepEqual(meta.filter((k) => k === CARDS_WRITING_KEY || k === CARDS_SHOW_KEY || k === CARDS_ASK_KEY || k.startsWith(PERSON_CARD_PREFIX) || k.startsWith(CARDS_NIGHT_PREFIX)), []);
+    assert.deepEqual(meta.filter((k) => k === CARDS_WRITING_KEY || k === CARDS_SHOW_KEY || k === CARDS_ASK_KEY || k === CARDS_TRIED_KEY || k.startsWith(PERSON_CARD_PREFIX) || k.startsWith(CARDS_NIGHT_PREFIX)), []);
     // No row a night wrote for a card, by the engine's own test of a row.
     const rows = db.all<{ id: string; body: string; meta: string }>("SELECT id, body, meta FROM memories");
     assert.deepEqual(rows.filter((x) => isCardFact(x)).map((x) => x.id), [local.lookalike], "only the owner's own memory that looks marked");
@@ -225,7 +128,15 @@ test("a memory with person cards moves in without them: no switch, no record, no
     for (const [id, body] of local.kept) assert.equal(here.get(id), body, id);
     assert.equal(here.size, local.kept.size);
     for (const p of local.people) assert.ok(here.has(p), "a person's record");
-    assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM memory_subjects WHERE via = 'named'")?.n, 5, "each memory's link to who it names");
+    assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM memory_subjects WHERE via = 'named'")?.n, 7, "each memory's link to who it names");
+    // The memory that corrected a night's fact came as a memory of its own: it no longer says which memory it
+    // corrects (that one stayed behind), and the rest of what it carries is as it was.
+    const fixed = JSON.parse(rows.find((x) => x.id === local.correction)?.meta ?? "null") as Record<string, unknown>;
+    assert.ok(!("updates" in fixed) && !("updatesMethod" in fixed), JSON.stringify(fixed));
+    assert.equal(fixed["source"], "authored");
+    assert.ok(typeof fixed["origin"] === "object" && fixed["origin"] !== null);
+    // And a memory that corrects one that did come keeps its pointer: only a pointer at a memory left behind goes.
+    assert.equal((JSON.parse(rows.find((x) => x.id === local.amended)?.meta ?? "null") as Record<string, unknown>)["updates"], local.kite);
     // Nothing that went with a fact: its id is in no column of any table, the settings among them.
     for (const t of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((x) => x.name)) {
       for (const c of db.all<{ name: string }>(`PRAGMA table_info("${t}")`).map((x) => x.name)) {
@@ -328,7 +239,7 @@ test("every table that keeps rows by a memory's id is one the move-in knows goes
         assert.ok((ROWS_OF_A_MEMORY[t] ?? []).includes(fk.from), `${t}.${fk.from}`);
       }
     }
-    for (const key of [CARDS_WRITING_KEY, CARDS_SHOW_KEY]) assert.ok(META_KEPT_HERE.includes(key), key);
+    for (const key of [CARDS_WRITING_KEY, CARDS_SHOW_KEY, CARDS_ASK_KEY, CARDS_TRIED_KEY]) assert.ok(META_KEPT_HERE.includes(key), key);
   } finally {
     db.close();
   }

@@ -1216,7 +1216,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `people.cards.show`), a card's record (`person.card.*`), the night's notes of its card runs (`cards.ask`,
       `cards.full.tried`, `cards.night.*`), nor the facts a night wrote for a card (`cardFactOf`) with every row
       that goes with one (`ROWS_OF_A_MEMORY`). The memories they were written from, the people's records and the
-      links to them do; the answer counts the cards left behind and the page says so.
+      links to them do; the answer counts the cards left behind and the page says so, with how many fewer
+      memories it counts than the computer did (the computer counted each such fact). A memory that corrected
+      one of those facts comes as a memory of its own, without its pointer at the fact (`meta.updates`).
+      **And a store that already has them shows none** (2026-12-31): every store is opened with
+      `personCards: "off"` (`tenants.ts`, and the worker's `config.json`), so its two switches read as unset
+      here whatever it holds (`StoreOptions.personCards`): no card at a chat's start, a save for someone's card
+      is an ordinary memory and says so, no night writes one. Nothing in the store is changed or removed. A
+      fact a night wrote, still in such a store, is a row that opens by its id and is listed on the dashboard
+      and in the readable download, as before; a delete of the memory it was written from takes it too
+      (`test/cards-off.test.ts`, `test/cards-delete-hold.test.ts`).
       `gate_session` doesn't travel. Then the rebuilt rows: memory ids and kinds, nights' ids and the core
       vocabularies (type, band, source, subject kind, birth route) checked, then `quick_check`, then the word
       index and vectors built there. An encrypted export is refused (the service would need its passphrase).

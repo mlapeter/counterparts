@@ -595,6 +595,7 @@ export class Counterpart {
       ...(opts.retentionDays === undefined ? {} : { retentionDays: opts.retentionDays }),
       ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),
       ...(opts.timeZone === undefined ? {} : { timeZone: opts.timeZone }),
+      ...(opts.personCards === "off" ? { personCards: "off" as const } : {}),
       onEvent: (e: StoreEvent) => this.relay("store", e),
     });
 

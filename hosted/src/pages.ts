@@ -2107,7 +2107,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       if (pre !== null) return answer(pre.ok ? 500 : pre.status, { ok: false, words: pre.ok ? MOVE_IN_WORDS.failed : pre.words }, true);
       const done = await door.take(personId, req as AsyncIterable<Buffer>, declared!);
       if (!done.ok) return answer(done.status, { ok: false, words: done.words }, true);
-      return answer(200, { ok: true, memories: done.memories, words: MOVE_IN_WORDS.done(done.memories, done.cards) }, false);
+      return answer(200, { ok: true, memories: done.memories, words: MOVE_IN_WORDS.done(done.memories, done.cards, done.cardFacts) }, false);
     }
     if ((p === "/account/export" || p === "/account/export-readable") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);

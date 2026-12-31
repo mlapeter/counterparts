@@ -38,7 +38,10 @@
  * row that goes with one. The memories those facts were written from, the
  * people's own records and each memory's link to them all travel, and so does
  * a memory the counterpart put on a card itself, which is an ordinary memory.
- * The answer counts the cards left behind (`cards`), so the page can say so.
+ * The answer counts the cards left behind (`cards`), so the page can say so,
+ * and how many of those facts the computer's own count took (`cardFacts`), so
+ * the page can say why its number is lower. A memory that corrected such a
+ * fact travels without its pointer at it (`META_OF_A_MEMORY`).
  * The reason for the facts: a server before person cards holds a fact as an
  * ordinary memory, and deleting the memory it was written from leaves it.
  *
@@ -77,7 +80,7 @@ export type StageRefusal = "tooBig" | "encrypted" | "notMemory" | "damaged" | "n
 
 /** What staging answers: the counts it measured, or a refusal with its HTTP status and (for the log) which check. */
 export type StageAnswer =
-  | { readonly ok: true; readonly memories: number; readonly lived: number; readonly bytes: number; /** People whose card was left behind; absent when there were none. */ readonly cards?: number }
+  | { readonly ok: true; readonly memories: number; readonly lived: number; readonly bytes: number; /** People whose card was left behind; absent when there were none. */ readonly cards?: number; /** Of the facts left with them, those the computer's count took (not retired, not deleted or waiting to be). Absent when none. */ readonly cardFacts?: number }
   | { readonly ok: false; readonly status: number; readonly key: StageRefusal; readonly where?: string };
 
 const no = (status: number, key: StageRefusal, where?: string): StageAnswer => (where === undefined ? { ok: false, status, key } : { ok: false, status, key, where });
@@ -299,6 +302,14 @@ export const ROWS_OF_A_MEMORY: Readonly<Record<string, readonly string[]>> = {
 };
 /** A kept row's pointer at another memory: emptied when that memory isn't carried. */
 const POINTERS_AT_A_MEMORY: Readonly<Record<string, readonly string[]>> = { memories: ["superseded_by"], versions: ["successor_id"] };
+/**
+ * And the one such pointer kept in a row's `meta`: the memory a correction says it corrects (`mint.ts`'s `updates`,
+ * with how it was resolved). A memory said over a night's fact is carried, as a memory of its own; what it points
+ * at is not, so the pointer goes. Only a row that names a memory left behind is rewritten, and only those two keys.
+ */
+const META_OF_A_MEMORY: readonly string[] = ["memories", "versions"];
+const withoutUpdatesLeft = (col: string): string =>
+  `CASE WHEN json_valid(${q(col)}) THEN CASE WHEN json_extract(${q(col)}, '$.updates') IN (SELECT id FROM ${LEFT}) THEN json_remove(${q(col)}, '$.updates', '$.updatesMethod') ELSE ${q(col)} END ELSE ${q(col)} END`;
 /** The ids left behind, for the length of the copy. */
 const LEFT = "temp.move_in_left";
 const isLeft = (col: string): string => `${q(col)} IN (SELECT id FROM ${LEFT})`;
@@ -306,7 +317,9 @@ const isLeft = (col: string): string => `${q(col)} IN (SELECT id FROM ${LEFT})`;
 /** What one table's copy selects and leaves out, once some memories aren't carried. */
 function copyWithout(t: string, cols: readonly string[]): { readonly select: string; readonly where: string } {
   const points = POINTERS_AT_A_MEMORY[t] ?? [];
-  const select = cols.map((c) => (points.includes(c) ? `CASE WHEN ${isLeft(c)} THEN NULL ELSE ${q(c)} END` : q(c))).join(", ");
+  const select = cols
+    .map((c) => (points.includes(c) ? `CASE WHEN ${isLeft(c)} THEN NULL ELSE ${q(c)} END` : c === "meta" && META_OF_A_MEMORY.includes(t) ? withoutUpdatesLeft(c) : q(c)))
+    .join(", ");
   const whose = (ROWS_OF_A_MEMORY[t] ?? []).filter((c) => cols.includes(c)).map((c) => `(${q(c)} IS NULL OR NOT ${isLeft(c)})`);
   // The log's line of a card shown names the facts on it in its payload, by id: it goes with them.
   if (t === "events" && cols.includes("payload")) whose.push(`NOT EXISTS (SELECT 1 FROM ${LEFT} AS l WHERE instr(COALESCE(payload, ''), l.id) > 0)`);
@@ -320,7 +333,7 @@ function copyWithout(t: string, cols: readonly string[]): { readonly select: str
  * `cardFactOf`, never its words), and how many people have a card. A card is a record that lists something, or a
  * person a fact is for. Read off the file's rows; a value that won't read counts for nothing.
  */
-function cardsIn(raw: RawDb, meta: ReadonlyMap<string, string | null>, memoryCols: readonly string[]): { readonly facts: string[]; readonly people: number } {
+function cardsIn(raw: RawDb, meta: ReadonlyMap<string, string | null>, memoryCols: readonly string[], removalCols: readonly string[]): { readonly facts: string[]; readonly people: number; readonly live: number } {
   const people = new Set<string>();
   for (const [key, value] of meta) {
     if (!key.startsWith(PERSON_CARD_PREFIX) || value === null) continue;
@@ -332,18 +345,26 @@ function cardsIn(raw: RawDb, meta: ReadonlyMap<string, string | null>, memoryCol
     }
   }
   const facts: string[] = [];
+  let live = 0;
   if (memoryCols.includes("id") && memoryCols.includes("meta")) {
     // Both of the engine's tests of a row (`cardFactOf`, and `NOT_CARD_FACT`'s source): a row only one of them
     // would call a card's fact is carried, so nobody's own memory is left behind for a mark it happens to have.
     const dreamed = memoryCols.includes("source") ? " AND COALESCE(source, '') = 'dreamed'" : " AND 0";
-    for (const r of rows<{ id: unknown; meta: unknown }>(raw, `SELECT id, meta FROM up.memories NOT INDEXED WHERE instr(COALESCE(meta, ''), '"card"') > 0${dreamed}`)) {
+    // Which of them the computer's count took (`today.ts#homeCount`): not retired, and not deleted or waiting to be
+    // (`Store#deniedIds`'s rule, on the file's own rows).
+    const retired = memoryCols.includes("archived") ? "archived" : "0";
+    const denied = ["memory_id", "stage", "seq"].every((c) => removalCols.includes(c))
+      ? ` OR id IN (SELECT memory_id FROM up.removal_record NOT INDEXED WHERE stage IN ('dark', 'chased', 'complete') UNION SELECT memory_id FROM up.removal_record NOT INDEXED GROUP BY memory_id HAVING COALESCE(MAX(CASE WHEN stage = 'held' THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage = 'released' THEN seq END), 0))`
+      : "";
+    for (const r of rows<{ id: unknown; meta: unknown; retired: unknown }>(raw, `SELECT id, meta, (${retired} IS NOT 0${denied}) AS retired FROM up.memories NOT INDEXED WHERE instr(COALESCE(meta, ''), '"card"') > 0${dreamed}`)) {
       const card = typeof r.id === "string" && typeof r.meta === "string" ? cardFactOf({ meta: r.meta }) : null;
       if (card === null) continue;
       facts.push(r.id as string);
+      if (r.retired === 0) live += 1;
       people.add(card.person);
     }
   }
-  return { facts, people: people.size };
+  return { facts, people: people.size, live };
 }
 
 function firstBytes(path: string, n: number): Buffer {
@@ -414,6 +435,7 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
   const raw = openRaw(db);
   let attached = false;
   let cardsLeft = 0;
+  let cardFactsLeft = 0;
   try {
     raw.exec("PRAGMA trusted_schema = OFF");
     raw.exec("PRAGMA cell_size_check = ON");
@@ -465,9 +487,9 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
     if (writer !== null && ours !== null && newerVersion(writer, ours)) return no(422, "newer");
 
     // Person cards stay behind: which rows are a card's facts is read before anything is copied.
-    let cards: { readonly facts: string[]; readonly people: number };
+    let cards: { readonly facts: string[]; readonly people: number; readonly live: number };
     try {
-      cards = cardsIn(raw, meta, copyCols.get("memories") ?? []);
+      cards = cardsIn(raw, meta, copyCols.get("memories") ?? [], copyCols.get("removal_record") ?? []);
       if (cards.facts.length > 0) {
         raw.exec(`CREATE TEMP TABLE ${LEFT.slice("temp.".length)} (id TEXT PRIMARY KEY)`);
         const add = raw.prepare(`INSERT OR IGNORE INTO ${LEFT} (id) VALUES (?)`);
@@ -481,6 +503,7 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
       return no(422, "damaged", "cards");
     }
     cardsLeft = cards.people;
+    cardFactsLeft = cards.live;
 
     // THE COPY: rows only, into this server's tables, in one transaction.
     raw.exec("BEGIN");
@@ -555,5 +578,5 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
   }
   const bytes = statSync(db).size;
   if (bytes > cap) return no(413, "tooBig");
-  return { ok: true, memories, lived, bytes, ...(cardsLeft > 0 ? { cards: cardsLeft } : {}) };
+  return { ok: true, memories, lived, bytes, ...(cardsLeft > 0 ? { cards: cardsLeft } : {}), ...(cardFactsLeft > 0 ? { cardFacts: cardFactsLeft } : {}) };
 }

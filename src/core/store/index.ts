@@ -97,7 +97,7 @@ import {
   settingsInForce,
   withBuild,
 } from "./operational.js";
-import { NOT_CARD_FACT, idsOnCards, isCardFact } from "./card-fact.js";
+import { NOT_CARD_FACT, PERSON_CARD_SWITCHES, idsOnCards, isCardFact } from "./card-fact.js";
 import type { BuildLogLine } from "./operational.js";
 import type {
   ContradictionRow,
@@ -840,6 +840,9 @@ export class Store {
   private readonly onEvent: ((e: StoreEvent) => void) | undefined;
   private readonly ring: StoreEvent[] = [];
 
+  /** Settings read as unset here: person cards' two switches, on a host with no cards (`StoreOptions.personCards`). */
+  private readonly unread: ReadonlySet<string>;
+
   private constructor(opts: StoreOptions) {
     // The guard runs on EVERY path, explicit or defaulted — an explicit `dir`
     // reaching mkdirSync unchecked is how a test once deposited a skeleton
@@ -848,6 +851,7 @@ export class Store {
     this.dir = assertSafeDataDir(opts.dir ?? dataDir());
     this.observer = isObserver(opts);
     this.retentionDays = opts.retentionDays ?? DEFAULT_RETENTION_DAYS;
+    this.unread = new Set(opts.personCards === "off" ? PERSON_CARD_SWITCHES : []);
     this.embed = opts.embed;
     this.wordNormFn = opts.embed?.wordNorm;
     this.nowFn = opts.now ?? Date.now;
@@ -6630,6 +6634,8 @@ export class Store {
   }
 
   getMeta(key: string): string | undefined {
+    // A setting this opener reads as unset, whatever the store holds (`StoreOptions.personCards`).
+    if (this.unread.has(key)) return undefined;
     return this.ops.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", key)?.value;
   }
 
