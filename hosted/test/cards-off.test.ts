@@ -163,8 +163,8 @@ test("a store that arrived with person cards on shows none on hosted, writes non
   const hooksKey = r.app.accounts.hooksKeys.issue(personId, "test");
   assert.ok(hooksKey.ok);
   for (const event of ["SessionStart", "UserPromptSubmit"]) {
-    const res = await fetch(`${r.origin}${HOOKS_WAKE_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...bearer(hooksKey.key) }, body: JSON.stringify({ v: HOOKS_VERSION, event, budgetMs: 5000 }) });
-    const text = await res.text();
+    const res: Response = await fetch(`${r.origin}${HOOKS_WAKE_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...bearer(hooksKey.key) }, body: JSON.stringify({ v: HOOKS_VERSION, event, budgetMs: 5000 }) });
+    const text: string = await res.text();
     assert.equal(res.status, 200, text);
     said.push(`hooks ${event}: ${text}`);
   }
