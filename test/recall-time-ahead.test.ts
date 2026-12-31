@@ -456,9 +456,7 @@ describe("a window still to come reads reminder dates (facts.ts)", () => {
     expect(after).toContain(bank);
   });
 
-  // Changed 2026-12-26 (review of #815 kept the undated as results): they still answer, under a label that says no
-  // date puts them in the week asked, beside what was told of it on a day before.
-  test("forward words do not drop what carries no date: undated plans and decisions still answer, after what is inside, labelled", () => {
+  test("forward words do not drop what carries no date: undated plans and decisions still answer, after what is inside", () => {
     const early = brain(Date.parse("2026-09-10T18:00:00Z"));
     const dinner = early.store.put({ type: "memory", kind: "fact", body: "Dinner with Sam next Thursday at 7 at the Thai place." });
     const launch = early.store.put({ type: "memory", kind: "fact", title: "zqshop launch tomorrow", body: "Decided the zqshop launch goes ahead tomorrow with 11 pieces." });
@@ -468,16 +466,12 @@ describe("a window still to come reads reminder dates (facts.ts)", () => {
     const c = brain();
     seed(c);
     const week = ask(c, "dinner with Sam next week");
-    // In the window by its reminder date; the undated plan and the dinner dated last month follow, told before it.
-    expect(week.memories.map((m) => m.id)).toEqual([dated]);
-    expect(week.time?.outside).toBe(2);
-    expect(week.fromBefore?.ahead).toBe(true);
-    expect(week.fromBefore?.items.map((m) => m.id).sort()).toEqual([dinner, elsewhere].sort());
-    for (const q of ["what did we decide about tomorrow's zqshop launch", "zqshop launch tomorrow"]) {
-      const r = ask(c, q);
-      expect(r.memories).toEqual([]);
-      expect(r.fromBefore?.items.map((m) => m.id)).toEqual([launch]);
-    }
+    // In the window by its reminder date first, then the undated plan; a row dated outside stays outside.
+    expect(week.memories.map((m) => m.id)).toEqual([dated, dinner]);
+    expect(week.time?.outside).toBe(1);
+    expect(elsewhere).toMatch(/^mem_/);
+    expect(ask(c, "what did we decide about tomorrow's zqshop launch").memories.map((m) => m.id)).toEqual([launch]);
+    expect(ask(c, "zqshop launch tomorrow").memories.map((m) => m.id)).toEqual([launch]);
   });
 
   test("a reminder moved out of the window (a settled changed pair) is not listed in it, by either version", () => {

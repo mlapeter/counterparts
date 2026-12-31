@@ -108,7 +108,7 @@ describe("P4(i). a yearless day or month asked forward is the coming one when ne
     expect(said("what do I have planned for January 20?", "2026-12-15")).toBe("2027-01-20..2027-01-20");
   });
 
-  test("through the tool: a plan written with no date is found under the coming day", async () => {
+  test("through the tool: a plan written with no date is found under the coming day (a window still to come keeps the undated)", async () => {
     const c = brain();
     seed(c);
     const plan = c.store.put({ type: "memory", kind: "fact", body: "Signed up for the zqrobotics zqconference starting January 20 in Denver." });
@@ -136,7 +136,7 @@ describe("P4(i), fix round: a window still to come that holds nothing shows the 
     const got = await facts(server(c), "What is the zqconference starting January 20 about?");
     expect(timeLine(got.answer)).toContain("January 20 → 2027-01-20");
     expect(got.answer).toContain("Nothing matched inside the time asked.");
-    expect(got.answer).toContain("told before it, not dated in the time asked (the best 1 of 1):");
+    expect(got.answer).toContain("nothing is dated or due then; the best 1 of 1 told before it (not in the time asked):");
     expect(got.ids).toEqual([plan]);
     const row = JSON.parse(c.store.eventLog({ name: "mcp.recall", order: "desc", limit: 1 })[0]?.payload ?? "{}") as Record<string, unknown>;
     expect(row["time"]).toBe("told-before");
@@ -152,19 +152,14 @@ describe("P4(i), fix round: a window still to come that holds nothing shows the 
     expect(got.ids).not.toContain(due);
   });
 
-  // Changed 2026-12-26: it was "an answer with results is never padded" (review of #1004). One result dated then hid
-  // everything else told of the same thing; now that follows, under its label, never counted as a result.
-  test("an answer with results shows what was told before it too, after them and apart", async () => {
+  test("guard: an answer with results is never padded", async () => {
     const c = brain();
     seed(c);
     const inside = c.store.put({ type: "memory", kind: "fact", body: "Zqconference zqrobotics keynote.", eventDate: "2027-01-20" });
-    const told = c.store.put({ type: "memory", kind: "fact", body: "Signed up for the zqrobotics zqconference.", occurredOn: "2026-12-10" });
+    c.store.put({ type: "memory", kind: "fact", body: "Signed up for the zqrobotics zqconference.", occurredOn: "2026-12-10" });
     const got = await facts(server(c), "What is the zqconference starting January 20 about?");
-    expect(got.answer.split("\n")[0]).toBe("1 match · showing 1");
-    expect(got.ids).toEqual([inside, told]);
-    const label = got.answer.indexOf("told before it, not dated in the time asked (the best 1 of 1):");
-    expect(label).toBeGreaterThan(got.answer.indexOf(inside));
-    expect(got.answer.indexOf(told)).toBeGreaterThan(label);
+    expect(got.ids[0]).toBe(inside);
+    expect(got.answer).not.toContain("told before it");
   });
 });
 

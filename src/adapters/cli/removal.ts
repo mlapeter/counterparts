@@ -33,8 +33,8 @@
  *      The raw-capture buffer under `spans/` is chased here, because it is
  *      `remember/`'s state machine and not this module's to unlink; box 2 (the
  *      row, its BODY and every archived version's body, its edges, its
- *      prospective windows, the gate rows that name it, the hash on its
- *      deposit rows, and its own content pointers; `origin_ref` stays) by `chaseRemoved` on the store's owner-op seam, which
+ *      prospective windows, the gate rows that name it, and every content
+ *      pointer it had) by `chaseRemoved` on the store's owner-op seam, which
  *      appends the `chased` stage inside its own transaction; box 3 by a
  *      rebuild that skips and logs the denied id. *(Until the floor — schema
  *      v6, 2026-09-20 — there was a box 1 to chase here as well: the memory's
@@ -66,14 +66,13 @@ import { strikeSpans } from "../../core/remember/owner-strike-seam.js";
 // directory belongs to `self/`, and the invariant it keeps ("a file exists
 // exactly when a live episode row does") is what makes the chase provable.
 import { journalFilesFor, syncJournalCopy } from "../../core/self/journal-file.js";
-import { forgetErased } from "../../core/dream/index.js";
 import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
 import type { Mentions } from "../../core/self/mentions.js";
 import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
 import { indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
-import { claimHold, dueHolds, nextHoldAt, removalRefusal } from "../../core/removal-hold.js";
+import { claimHold, dueHolds, holdNextAt, removalRefusal } from "../../core/removal-hold.js";
 import type {
   ProseDoc,
   OwnerRemovalOutcome,
@@ -86,8 +85,6 @@ import type {
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
 import { chaseRemoved } from "../../core/store/owner-op-seam.js";
-import { exactCopiesOf, otherWordsOf } from "../../core/store/joined-copies.js";
-import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import { forgetOwedItems } from "../../core/counterpart-wake-shape.js";
 
@@ -130,16 +127,6 @@ export interface RemovalPlan {
    * its words are gone and only its id can find them.
    */
   readonly mentions: Mentions;
-  /**
-   * EXACT COPIES JOINED TO IT (2026-12-23, `store/joined-copies.ts`): the same
-   * sentence, saved again elsewhere and joined by the night. They go with it,
-   * each with a plan of its own for what lies outside the database.
-   */
-  readonly copies: readonly RemovalPlan[];
-  /** Its reminder date, or null. */
-  readonly reminder: string | null;
-  /** Memories that hold its words, or may, and STAY: named by id and why, never taken. */
-  readonly otherWords: readonly OtherWords[];
 }
 
 /**
@@ -212,8 +199,6 @@ export interface PlanOptions {
   /** How many episodes the journal-echo check reads. Injectable so a test can
    *  prove the bound is REPORTED rather than silent. */
   echoScanMax?: number;
-  /** This plan is a joined copy's, inside another's: it looks for no copies of its own. */
-  asCopy?: boolean;
 }
 
 export interface RemovalOptions extends PlanOptions {
@@ -449,46 +434,6 @@ function chaseHashes(store: Store, doc: { meta?: Record<string, unknown> } | nul
   }
 
   return { scope, hashes: [...hashes] };
-}
-
-/**
- * THE HASHES THE CAPTURE FILES KEEP after a removal, as one line for the
- * report, or null when they hold none. They stay on purpose for now: a
- * write-up that comes late, in the same folder, reads them to know these words
- * were already said.
- * Files are named, with nothing out of them.
- */
-function keptHashes(store: Store, row: { origin_scope?: unknown; origin_ref?: unknown } | undefined, hashes: readonly string[], struck: boolean): string | null {
-  const scope = typeof row?.origin_scope === "string" && row.origin_scope.length > 0 ? row.origin_scope : null;
-  if (scope === null) return null;
-  const proposal = typeof row?.origin_ref === "string" && row.origin_ref.length > 0 ? row.origin_ref : null;
-  const own = new Set(hashes);
-  const at = join("spans", keyFor(scope));
-  const holds = (name: string, mine: (r: Record<string, unknown>) => boolean): boolean => {
-    try {
-      return readFileSync(join(store.dir, at, name), "utf8")
-        .split("\n")
-        .some((line) => {
-          if (line.trim().length === 0) return false;
-          try {
-            return mine(JSON.parse(line) as Record<string, unknown>);
-          } catch {
-            return false;
-          }
-        });
-    } catch {
-      return false;
-    }
-  };
-  const isOwn = (h: unknown): boolean => typeof h === "string" && own.has(h);
-  const files = [
-    ...(holds("proposals.jsonl", (r) => proposal !== null && r["id"] === proposal) ? ["proposals.jsonl"] : []),
-    ...(holds("coverage.jsonl", (r) => isOwn(r["spanHash"])) ? ["coverage.jsonl"] : []),
-    // The strike itself adds the hash here.
-    ...(struck || holds("consumed.jsonl", (r) => isOwn(r["hash"])) ? ["consumed.jsonl"] : []),
-  ];
-  if (files.length === 0) return null;
-  return `spans hashes: ${files.join(", ")} under ${at}/ keep${files.length === 1 ? "s" : ""} a hash of this memory's words, not the words, so that a late write-up in the same folder doesn't save them again.`;
 }
 
 /**
@@ -787,9 +732,6 @@ export function planRemoval(
     unchasable: [],
     leftAlone: [],
     mentions: NO_MENTIONS,
-    copies: [],
-    reminder: null,
-    otherWords: [],
   });
 
   // STEP 1, through the seam the console's picker asks through, so the two
@@ -815,9 +757,6 @@ export function planRemoval(
   // graph and the deny-list entry are the rest of the surface, and the span
   // hash is still reachable through `origin_ref` and the coverage marks.
   const chase = chaseHashes(store, doc, row);
-  const copyIds = opts.asCopy === true ? [] : exactCopiesOf(store, targetId);
-  const copies = copyIds.map((c) => planRemoval(store, c, { ...opts, asCopy: true })).filter((p) => p.valid);
-  const otherWords = opts.asCopy === true ? [] : otherWordsOf(store, targetId, copyIds);
   const contamination: string[] = [];
   if (body.trim().length > 0) {
     for (const hit of store.search(body, 20)) {
@@ -833,7 +772,6 @@ export function planRemoval(
   // before anything is chased, because after the chase there is nothing left to
   // search for. Counts and states come out; not one line of what it read.
   const spans = spanResidue(store, targetId, body, chase.hashes, opts);
-  const hashesKept = keptHashes(store, row, chase.hashes, spans.state === "held");
   // THE JOURNAL'S MARKDOWN COPY (F6). Two different questions, and they get
   // two different answers:
   //   - this memory's OWN file — an episode has one; anything else has none —
@@ -858,9 +796,6 @@ export function planRemoval(
     valid: true,
     reason: "ok",
     mentions,
-    copies,
-    reminder: row.event_date,
-    otherWords,
     contamination,
     surfaces: [
       { surface: "prose", count: 1 },
@@ -913,7 +848,6 @@ export function planRemoval(
             `spans echo: ${spans.echoes} line${spans.echoes === 1 ? "" : "s"} of conversation quoting these words — transcript, not this memory's capture. Left on purpose. Nothing prunes the buffer today, so ${spans.echoes === 1 ? "it stays" : "they stay"} there.`,
           ]
         : []),
-      ...(hashesKept === null ? [] : [hashesKept]),
       ...(journalEchoes.ids.length > 0
         ? [
             `journal echo: ${journalEchoes.ids.length} episode${journalEchoes.ids.length === 1 ? "" : "s"} whose chapters quote these words — the counterpart's own account of those days, not this memory. Left on purpose, row and markdown copy alike, so ${journalEchoes.ids.length === 1 ? "that .md under journal/ still holds the words" : "those .md files under journal/ still hold the words"}, and any snapshot or backup already taken holds them too. To take one as well: ${journalEchoes.ids.map((id) => `counterparts remove ${id} --confirm`).join(" · ")}`,
@@ -949,21 +883,19 @@ export function ownerRemoval(
 ): OwnerRemovalOutcome {
   const emit = opts.onEvent ?? ((): void => {});
   const notes: RemovalNote[] = [];
-  const append = (stage: RemovalNote["stage"], addendum?: string, memoryId: string = request.targetId): void => {
-    // A joined copy's record says whose removal took it, by id.
-    const because = memoryId === request.targetId ? request.reason : `${request.reason} [with ${request.targetId}]`;
+  const append = (stage: RemovalNote["stage"], addendum?: string): void => {
     const note: RemovalNote = {
-      memoryId,
+      memoryId: request.targetId,
       stage,
       actor: request.actor,
       // The OWNER's reason stays first and whole; an addendum is appended
       // rather than substituted, because why he removed it is the part of this
       // record that matters longest.
-      reason: addendum === undefined ? because : `${because} [${addendum}]`,
+      reason: addendum === undefined ? request.reason : `${request.reason} [${addendum}]`,
     };
     store.appendRemovalRecord(note);
     notes.push(note);
-    emit("cli.removal.stage", { stage, target: memoryId });
+    emit("cli.removal.stage", { stage, target: request.targetId });
   };
 
   const plan = planRemoval(store, request.targetId, {
@@ -988,100 +920,86 @@ export function ownerRemoval(
     }
   }
 
-  // The memory, then the exact copies joined to it (2026-12-23): one removal.
-  const targets = [plan, ...plan.copies];
-  const copyIds = plan.copies.map((c) => c.targetId);
-
   // 3. REQUESTED — if this throws, nothing has moved and nothing will (§16 G10).
   append("requested");
-  for (const c of copyIds) append("requested", undefined, c);
 
   // Read the body BEFORE `dark`, and keep it local: it is the strike's fallback
   // predicate for a memory whose mint recorded no span hash, and after the chase
   // there is nothing left to match on. It never enters the plan, the report or
   // any record — the seam receives a FUNCTION, not a string (§16 G15).
-  const doomedBodies = new Map<string, string>();
-  /** With its title, for the cue words' chase after the cache rebuild (R3). Never recorded. */
-  let doomedText = "";
+  let doomedBody = "";
+  /** Its title, for the cue words' chase after the cache rebuild (R3). Never recorded. */
+  let doomedTitle = "";
   // Through a hold too (HD1): the sweep's erase of a held memory strikes its
   // span by content when the mint recorded no hash, and sweeps its cue words.
-  for (const t of targets) {
-    const doomed = doomedProse(store, t.targetId);
-    if (doomed === null) continue;
-    doomedBodies.set(t.targetId, doomed.body.trim());
-    doomedText += `${doomed.title ?? ""}\n${doomed.body}\n`;
+  const doomed = doomedProse(store, request.targetId);
+  if (doomed !== null) {
+    doomedBody = doomed.body.trim();
+    doomedTitle = doomed.title ?? "";
   }
   /* null: already gone; the hashes are the chase then, or nothing is */
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
   append("dark");
-  for (const c of copyIds) append("dark", undefined, c);
 
   const chased: string[] = [];
-  const unchased: string[] = [...new Set(targets.flatMap((t) => t.unchasable))];
-  const leftAlone: string[] = [...new Set(targets.flatMap((t) => t.leftAlone))];
+  const unchased: string[] = [...plan.unchasable];
+  const leftAlone: string[] = [...plan.leftAlone];
 
   // 5. CHASE. THE SPAN BUFFER FIRST, because it is the only surface whose key
-  //    the later steps destroy: `chaseRemoved` blanks the row's body, its
-  //    `content_hash` and its `meta`, where `origin.spanHash` is — and those
-  //    address a span. Strike while the addressing still exists. (`origin_ref`
-  //    STAYS on the row, on purpose: it holds a proposal's id, and
-  //    `counterpart-deposit.ts#deletedProposals` reads it so that words said
-  //    again after a delete are kept again.)
+  //    the later steps destroy: `chaseRemoved` blanks the row — its
+  //    `origin_ref`, its body and its `content_hash` — and those are what
+  //    address a span. Strike while the addressing still exists.
   //
   //    It is `remember/`'s own seam, not an `rmSync` from here: `spans/` is that
   //    module's state machine, and a claim renaming the buffer aside underneath
   //    a naive rewrite is the "in neither claim nor buffer" state spec §2 G6
   //    exists to forbid (cli/INTERFACE-GAPS §9).
-  // Each copy was saved in a folder of its own, with a buffer of its own.
-  for (const t of targets) {
-    const doomedBody = doomedBodies.get(t.targetId) ?? "";
-    if (t.spans.state === "held") {
-      try {
-        const buffer = new SpanBuffer({ dir: store.dir, day: () => store.livedDay() });
-        const report = strikeSpans(buffer, {
-          scope: t.spanChase.scope,
-          hashes: t.spanChase.hashes,
-          // EXACT-LINE EQUALITY, never a substring (review F4). A jot whose whole
-          // text is this memory's body IS this memory; a jot that merely contains
-          // the words is a different memory that mentions them, and striking it
-          // is a destruction nobody asked for.
-          ...(t.spanChase.byContent && doomedBody.length > 0
-            ? { predicate: (text: string): boolean => text.trim() === doomedBody }
-            : {}),
-        });
-        if (report.reason === "STRUCK") {
-          chased.push(`spans(${report.struck} line${report.struck === 1 ? "" : "s"} in ${report.files.length} file${report.files.length === 1 ? "" : "s"})`);
-          // What happened to the OTHER two places a span hash lives, said out
-          // loud: the terminal ledger keeps the hash so nothing re-admits the
-          // words, and a claim file mid-arc was rewritten under its worker.
-          if (report.ledgered > 0) {
-            chased.push(`spans ledger(${report.ledgered} hash${report.ledgered === 1 ? "" : "es"} kept in consumed.jsonl so nothing re-captures the words)`);
-          }
-          if (report.touchedClaim) chased.push("spans claim file(rewritten; a restore cannot put it back)");
-          emit("cli.removal.spans", {
-            struck: report.struck,
-            files: report.files.length,
-            ledgered: report.ledgered,
-            byHash: t.spanChase.hashes.length > 0,
-          });
-          if (report.recovered > 0) {
-            chased.push(`spans recovered(${report.recovered} line${report.recovered === 1 ? "" : "s"} folded back out of a crashed strike's aside)`);
-          }
-        } else {
-          // The failure arm gets its OWN sentence. Reusing the plan's line here
-          // printed "the removal strikes them out of it" underneath a strike that
-          // did not happen — the report contradicting itself in the one place it
-          // must not (review, note-only).
-          unchased.push(
-            `spans (${report.reason}) — the strike did not run; ${t.spans.path ?? "the capture buffer"} still holds this memory's words, and ${SPANS_BLIND}`,
-          );
+  if (plan.spans.state === "held") {
+    try {
+      const buffer = new SpanBuffer({ dir: store.dir, day: () => store.livedDay() });
+      const report = strikeSpans(buffer, {
+        scope: plan.spanChase.scope,
+        hashes: plan.spanChase.hashes,
+        // EXACT-LINE EQUALITY, never a substring (review F4). A jot whose whole
+        // text is this memory's body IS this memory; a jot that merely contains
+        // the words is a different memory that mentions them, and striking it
+        // is a destruction nobody asked for.
+        ...(plan.spanChase.byContent && doomedBody.length > 0
+          ? { predicate: (text: string): boolean => text.trim() === doomedBody }
+          : {}),
+      });
+      if (report.reason === "STRUCK") {
+        chased.push(`spans(${report.struck} line${report.struck === 1 ? "" : "s"} in ${report.files.length} file${report.files.length === 1 ? "" : "s"})`);
+        // What happened to the OTHER two places a span hash lives, said out
+        // loud: the terminal ledger keeps the hash so nothing re-admits the
+        // words, and a claim file mid-arc was rewritten under its worker.
+        if (report.ledgered > 0) {
+          chased.push(`spans ledger(${report.ledgered} hash${report.ledgered === 1 ? "" : "es"} kept in consumed.jsonl so nothing re-captures the words)`);
         }
-      } catch {
+        if (report.touchedClaim) chased.push("spans claim file(rewritten; a restore cannot put it back)");
+        emit("cli.removal.spans", {
+          struck: report.struck,
+          files: report.files.length,
+          ledgered: report.ledgered,
+          byHash: plan.spanChase.hashes.length > 0,
+        });
+        if (report.recovered > 0) {
+          chased.push(`spans recovered(${report.recovered} line${report.recovered === 1 ? "" : "s"} folded back out of a crashed strike's aside)`);
+        }
+      } else {
+        // The failure arm gets its OWN sentence. Reusing the plan's line here
+        // printed "the removal strikes them out of it" underneath a strike that
+        // did not happen — the report contradicting itself in the one place it
+        // must not (review, note-only).
         unchased.push(
-          `spans (threw) — the strike did not run; ${t.spans.path ?? "the capture buffer"} still holds this memory's words, and ${SPANS_BLIND}`,
+          `spans (${report.reason}) — the strike did not run; ${plan.spans.path ?? "the capture buffer"} still holds this memory's words, and ${SPANS_BLIND}`,
         );
       }
+    } catch {
+      unchased.push(
+        `spans (threw) — the strike did not run; ${plan.spans.path ?? "the capture buffer"} still holds this memory's words, and ${SPANS_BLIND}`,
+      );
     }
   }
 
@@ -1120,27 +1038,16 @@ export function ownerRemoval(
   if (earlierGone > 0) chased.push(`earlier versions of this handoff(${String(earlierGone)})`);
   if (earlierGone < earlier.length) unchased.push(`earlier versions of this handoff (${String(earlier.length - earlierGone)})`);
   try {
-    // The cards keep no print of it; never in the way of its going.
-    for (const t of targets) {
-      try {
-        forgetErased(store, t.targetId);
-      } catch {
-        // A card is not worth a removal.
-      }
-    }
-    const report = chaseRemoved(store, request.targetId, request.actor, copyIds);
+    const report = chaseRemoved(store, request.targetId, request.actor);
     for (const surface of report.removed) chased.push(`${surface.surface}(${surface.count})`);
     for (const surface of report.neutralized) {
       chased.push(`${surface.surface}(${surface.count}, tombstoned)`);
     }
-    if (copyIds.length > 0) chased.push(`joined copies(${copyIds.length}, erased with it: ${copyIds.join(", ")})`);
-    for (const t of targets) {
-      notes.push({ memoryId: t.targetId, stage: "chased", actor: request.actor });
-      emit("cli.removal.stage", { stage: "chased", target: t.targetId });
-    }
+    notes.push({ memoryId: request.targetId, stage: "chased", actor: request.actor });
+    emit("cli.removal.stage", { stage: "chased", target: request.targetId });
   } catch {
     unchased.push("operational rows");
-    for (const t of targets) append("chased", undefined, t.targetId);
+    append("chased");
   }
 
   // THE JOURNAL'S MARKDOWN COPY (F6), chased after the row and before the
@@ -1187,7 +1094,7 @@ export function ownerRemoval(
     // to another memory (`cue_edges` keeps index terms, and only ones the
     // index held: kept true after the removal). Asked after the rebuild,
     // which is what says the index no longer holds them.
-    const terms = indexTerms(doomedText);
+    const terms = indexTerms(`${doomedTitle}\n${doomedBody}`);
     if (terms.length > 0) {
       try {
         const gone = store.sweepCueEdges({ staleOnOrBefore: -1, terms }, () => false);
@@ -1227,10 +1134,8 @@ export function ownerRemoval(
   // THE SIDEBAR'S STATUS FILE (2026-10-14) holds a few memories' words for the
   // Claude Code sidebar, beside the configuration: deleted when it names this
   // one, and written again without it (`adapters/sidebar-status.ts`).
-  for (const t of targets) {
-    const sidebar = chaseSidebarStatus(store.dir, t.targetId);
-    if (sidebar !== null) (sidebar.chased ? chased : unchased).push(sidebar.line);
-  }
+  const sidebar = chaseSidebarStatus(store.dir, request.targetId);
+  if (sidebar !== null) (sidebar.chased ? chased : unchased).push(sidebar.line);
 
   // THE DURABLE RECORD MUST NOT CLAIM MORE THAN THE CONSOLE (third review's
   // open question). The record's stages carry no surface list, so `complete`
@@ -1238,14 +1143,17 @@ export function ownerRemoval(
   // but a reader coming back to it months later has only that word. So when
   // anything went unchased the count rides on the stage's own `reason`, beside
   // the owner's: the console's sentence is ephemeral and this is not.
-  const addendum = unchased.length === 0 ? undefined : `${unchased.length} surface${unchased.length === 1 ? "" : "s"} unchased — see the console report`;
-  for (const t of targets) append("complete", addendum, t.targetId);
+  append(
+    "complete",
+    unchased.length === 0
+      ? undefined
+      : `${unchased.length} surface${unchased.length === 1 ? "" : "s"} unchased — see the console report`,
+  );
   emit("cli.removal.complete", {
     target: request.targetId,
     chased: chased.length,
     unchased: unchased.length,
     contamination: plan.contamination.length,
-    ...(copyIds.length === 0 ? {} : { copies: copyIds.length }),
   });
 
   return { chased, unchased, leftAlone, notes };
@@ -1259,7 +1167,7 @@ export function ownerRemoval(
  * are already gone and the record is already written, and a failure here is a
  * line in the report, not an exception out of a removal that succeeded.
  */
-export function chaseWriteAheadLog(dir: string, chased: string[], unchased: string[]): void {
+function chaseWriteAheadLog(dir: string, chased: string[], unchased: string[]): void {
   // BOTH DATABASES, and the second one is review B's MAJOR-1.
   //
   // The first draft checkpointed box 2 and called the surface done. Box 3 is
@@ -1457,7 +1365,7 @@ export function sweepHeldRemovals(
     }
   }
   const active = store.holds();
-  const nextAt = nextHoldAt(store);
+  const nextAt = active.length === 0 ? null : Math.min(...active.map(holdNextAt));
   opts.onEvent?.("cli.removal.sweep", { due: due.length, erased: erased.length, failed: failed.length, skipped, waiting: active.length });
   return { due: due.length, erased, failed, skipped, nextAt };
 }

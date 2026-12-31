@@ -141,19 +141,12 @@ export function wakeForChatGpt(text: string): string {
 
 const ID = "(?:mem|epi|sch|drm|rfl)_[0-9a-f]+";
 const WAYS = "(?:words|meaning|subject|session|time)";
-/**
- * `N. <title> · <id> (chapter 1 of 2) · words, meaning · faded: …`: how it matched goes; `faded` stays. A line with no
- * way on it (a plan listed for having no date) is a match's first line all the same: who wrote it is under it.
- */
-const MATCH_LINE = new RegExp(`^((?:\\d+\\.|-) .* · ${ID}(?: \\(chapter \\d+ of \\d+\\))?)(?: · ${WAYS}(?:, ${WAYS})*)?( · faded: weak, below reach)?$`);
+/** `N. <title> · <id> (chapter 1 of 2) · words, meaning · faded: …`: how it matched goes; `faded` stays. */
+const MATCH_LINE = new RegExp(`^((?:\\d+\\.|-) .* · ${ID}(?: \\(chapter \\d+ of \\d+\\))?) · ${WAYS}(?:, ${WAYS})*( · faded: weak, below reach)?$`);
 /** A session named in words (`handoff/index.ts#sessionWords`): its first eight characters. */
 const SESSION = "session [0-9a-zA-Z_.:-]{1,8}(?: on [^·,()]+)?";
-/**
- * The two lines under a match that say who wrote it and when, as `facts.ts#itemLines` prints them. Whatever follows the
- * session on the line stays as it is (`CURRENT`, `earlier — …`, `folded into …`, a label added later): the line is the
- * server's own, and a session named on it is another conversation's whatever the words after it are.
- */
-const LEARNED_LINE = new RegExp(`^( {3}learned .*?) · ((?:a dream launched from )?)${SESSION}((?:(?: \\(| · ).*)?)$`);
+/** The two lines under a match that say who wrote it and when, as `facts.ts#itemLines` prints them. */
+const LEARNED_LINE = new RegExp(`^( {3}learned .*?) · ((?:a dream launched from )?)${SESSION}((?: \\(placed by when it was written\\))?(?: · updated \\S+)? · (?:CURRENT|earlier — now |folded into ).*)$`);
 const JOURNAL_LINE = new RegExp(`^( {3}my journal · written .*?) · ${SESSION}$`);
 /** On the end of a learned line (`facts.ts`): the same words came from another conversation too. */
 const HEARD = new RegExp(`( · also heard via )(?:session \\S+|another session)(, same words · ${ID})`, "g");
@@ -171,9 +164,10 @@ export function answerForChatGpt(answer: string): string {
   const out: string[] = [];
   for (const l of answer.split("\n")) {
     if (/^by words only — (?:recall by meaning is off|the question could not be embedded)$/.test(l)) continue;
-    if (MATCH_LINE.test(l)) {
+    const match = l.replace(MATCH_LINE, "$1$2");
+    if (match !== l) {
       head = true;
-      out.push(l.replace(MATCH_LINE, "$1$2"));
+      out.push(match);
       continue;
     }
     const own = head && /^ {3}(?:learned|my journal · written) /.test(l);

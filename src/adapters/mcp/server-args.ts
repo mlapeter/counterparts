@@ -1,5 +1,4 @@
 /** The MCP tools' argument readers — and, since 2026-11-13, the cleaning that makes `remember` and `session_end` fail open (`normalizeMemoryFields`) — kinds, dimensions, reminders, feelings, traits, facts, tags, `about` — and the echoes that say back what was read (moved out of `server.ts`, 2026-10-11). */
-import { PEOPLE_FIELD } from "../../core/counterpart-types.js";
 import type { DepositResult, SentFacts } from "../../core/counterpart.js";
 import { NONE_WORD, isRecurrence, occurrenceOnOrAfter, parseCalendarDate, readLooseDate, readableDate, readableRecurrence } from "../../core/time.js";
 import { ALIASES, CORE_EMOTIONS, FEELINGS_THESAURUS, FEELINGS_WHEEL, V10_CORES, isCoreEmotion, lookupWord } from "../../core/feelings-wheel.js";
@@ -175,10 +174,6 @@ const DATE_PASSED_NOTE = "That date has already passed — it won't come back as
 /** A plan status not carried onto a close in words (2026-11-19, `carryFacts`): said. */
 const PLAN_DROPPED_NOTE =
   "`unresolved: false` closed it, so the plan status it had was not carried over. If it is still a plan, send status with it.";
-
-/** The date a later update left on the memory it revises (2026-12-26, `carryFacts`): said, with how to keep it. A day, month, range or year. */
-const dateDroppedNote = (was: string): string =>
-  `This is a later update, so the earlier memory's date (${was}) was not carried over. If it does have a date, send it again with updates: this memory's id, how: "corrected" and occurredOn: "${was}", or the day it did happen.`;
 
 /** A one-off reminder still ahead, spent by `unresolved: false` (2026-11-19): said loudly, so a wrong drop can be put back. */
 function droppedAheadNote(date: string, remind: "plain" | "quiet", alsoClosed: boolean): string {
@@ -705,7 +700,6 @@ export function factsEcho(deposit: DepositResult, read: FactsRead): Record<strin
       ...((f?.status ?? null) === null || f === undefined ? {} : { status: f.status }),
       ...(f === undefined || f.inherited.length === 0 ? {} : { carriedOver: [...f.inherited], from: f.from }),
       ...(f?.planDropped === undefined ? {} : { statusNotCarried: f.planDropped, statusNote: PLAN_DROPPED_NOTE }),
-      ...(f?.dateDropped === undefined ? {} : { occurredOnNotCarried: f.dateDropped, occurredOnNote: dateDroppedNote(f.dateDropped) }),
       ...dropped,
       ...(read.notes.length === 0 ? {} : { note: read.notes.join(" ") }),
     },
@@ -738,51 +732,6 @@ export function readTags(rec: Record<string, unknown>): TagsRead {
   const items: unknown[] = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [raw];
   const { kept, dropped } = screenTags(items, [rec["text"], rec["content"]].filter((t) => typeof t === "string").join("\n"));
   return kept.length === 0 ? { dropped: [...dropped] } : { sent: [...kept], dropped: [...dropped] };
-}
-
-/** The people the writer named beside a memory (`PEOPLE_FIELD`), loose first: a string is read as its comma-separated parts, anything else that is not text is left out. Absent, empty or "none": none. */
-export function readPeople(rec: Record<string, unknown>): string[] | undefined {
-  const raw = rec[PEOPLE_FIELD];
-  const items: unknown[] = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [];
-  const names = items.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter((x) => x.length > 0 && x.toLowerCase() !== NONE_WORD);
-  return names.length === 0 ? undefined : names;
-}
-
-/** What became of each person named: said only when one got a record, was re-filed, joined a near name, or was refused; and when the memory was not stored, that nobody was named. */
-export function peopleEcho(deposit: DepositResult, sent: readonly string[] | undefined): Record<string, unknown> {
-  if (!deposit.deposited) return sent === undefined ? {} : { [PEOPLE_FIELD]: { named: false, reason: "memory-not-stored" } };
-  const said = (deposit.people ?? []).filter((p) => p.born || p.refiled || !p.ok || p.joined !== undefined);
-  if (said.length === 0) return {};
-  return {
-    [PEOPLE_FIELD]: said.map((p) => ({
-      name: p.name,
-      ...(!p.ok ? { refused: p.reason } : p.born ? { record: "new" } : p.refiled ? { record: "now a person" } : {}),
-      ...(p.joined === undefined ? {} : { joined: p.joined }),
-      ...(p.near === undefined ? {} : { near: p.near }),
-      // Born of a word the store says too often to be one person's: only a memory that names them here is theirs.
-      ...(p.born && p.namedOnly === true ? { linked: "only where named here" } : {}),
-    })),
-  };
-}
-
-/**
- * What became of a fact written for a person's card (`dream/cards.ts#sayOnCard`): on it, with what it took the place
- * of, or saved as an ordinary memory and why. Nothing when the write was not one.
- */
-export function cardEcho(deposit: DepositResult): Record<string, unknown> {
-  const c = deposit.deposited ? deposit.card : undefined;
-  if (c === undefined) return {};
-  const name = c.name ?? (deposit.people ?? []).find((p) => p.id !== null && p.id === c.person)?.name ?? null;
-  if (!c.on) return { card: { onCard: false, ...(name === null ? {} : { person: name }), ...(c.off === undefined ? { note: `Saved as an ordinary memory, not on a card: ${c.why}.` } : { off: c.off, note: `The fact it changed came off the card, and this did not take its place: ${c.why}.` }) } };
-  return {
-    card: {
-      onCard: true,
-      ...(name === null ? {} : { person: name }),
-      ...(c.started === true ? { started: "their card begins with this" } : {}),
-      ...(c.displaced === undefined ? {} : { displaced: c.displaced, note: "The card was full: this took the place of its lightest fact." }),
-      ...(c.replaced === undefined ? {} : { replaced: c.replaced, note: "This took the place of the fact it changed." }),
-    },
-  };
 }
 
 /** The tags' half of a deposit's answer (v14, lane B): what was recorded — after a revision's carry-over — and what was dropped. Nothing when nothing was sent, dropped or carried. */
@@ -1291,7 +1240,7 @@ export function noneEndedEcho(deposit: DepositResult, ended: NoneEnded): Record<
     out.push({ field: "recurring", was: ended.recurring, note: `The ${ended.recurring} repeat ended. To keep it, send recurring: "${ended.recurring}" with this memory's id.` });
   }
   if (ended.occurredOn !== undefined) {
-    out.push({ field: "occurredOn", was: ended.occurredOn, note: `When it happened (${ended.occurredOn}) was not carried over. To keep it, send it again with updates: this memory's id, how: "corrected" and occurredOn: "${ended.occurredOn}".` });
+    out.push({ field: "occurredOn", was: ended.occurredOn, note: `When it happened (${ended.occurredOn}) was not carried over. To keep it, send occurredOn: "${ended.occurredOn}" with this memory's id.` });
   }
   return { ended: out };
 }

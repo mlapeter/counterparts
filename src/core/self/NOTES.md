@@ -3983,12 +3983,3 @@ and the refresh after the save opens day 1, so it went a day sooner.
   its id. Left out rather than shown with the request beside it: simpler, and recall says both. The phrases are English and a
   list: "Not yet: she wants to say it herself", or another language, gets the mark alone.
 - **With a page, nothing.** The page's words can't be told, without reading them, to say nothing about the person; the lane stays off.
-
-## 2026-12-23 — person cards at the start (PEOPLE-2, off by default)
-
-`core/person-cards-start.ts`. Cards that waited for spare room would almost never show, since a start is nearly always
-full, so they get up to 1,075 bytes of their own: spare room, then other folders' news, then "Still open" down to what
-waits on the owner, anything due and its door. The shaped composer re-renders those two sections after its own passes,
-under the claims it already made, so no other section moves. The older road takes lines out of the finished text
-(`makeRoom`) and solves the tags again (`resealed`). What went is on `person.cards.shown`, and a line that went isn't
-a raise. Test: `test/person-cards-start.test.ts`.

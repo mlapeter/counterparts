@@ -230,13 +230,7 @@ describe("updated, through the doors", () => {
 });
 
 describe("a write-up written days after its words (review of #958)", () => {
-  /**
-   * A stretch lived two days before `now` (the real clock when left out), written
-   * up today through session_end's writeUp. Returns the facts answer's block for
-   * the item, with the day it was lived and today, in the store's zone.
-   */
-  async function writtenUpTwoDaysLater(now?: string): Promise<{ block: string; lived: string; today: string }> {
-    if (now !== undefined) setSystemTime(new Date(now));
+  test("session_end's writeUp: the item says the day its stretch was lived, not the day it was written", async () => {
     const MIN = 60_000;
     const DAY = 86_400_000;
     // The stretch (about 40 minutes) never crosses a midnight, in the test's zone or the
@@ -288,42 +282,10 @@ describe("a write-up written days after its words (review of #958)", () => {
     expect(row?.learned_on).toBe(localDate(Date.now(), zone));
     expect(row?.happened_on).toBe(localDate(lived, zone));
     expect(item?.updated).toBe(localDate(lived, zone));
+    // Learned today, updated the lived day: the facts line says both, as they differ.
     const answer = String((await s.call("recall", { question: "kiln door seal firing", mode: "facts" })).structuredContent["answer"]);
     const block = answer.split(/\n(?=\d+\. )/).find((b) => b.includes(item?.id ?? "?")) ?? "";
-    return { block, lived: localDate(lived, zone), today: localDate(Date.now(), zone) };
-  }
-
-  // A facts line says a day of this year as MM-DD and a day of another year
-  // whole (`facts.ts#shortDate`). The first test ran on the real clock alone and
-  // asked for `updated MM-DD`, so it failed on the first two days of 2027, when
-  // "two days ago" was last year (2026-12-31). The clock is pinned for each
-  // reading now, and the real clock keeps a test of its own that holds on any day.
-  const said = (day: string, today: string): string => (day.slice(0, "YYYY".length) === today.slice(0, "YYYY".length) ? day.slice("YYYY-".length) : day);
-
-  test("session_end's writeUp: the item says the day its stretch was lived, not the day it was written", async () => {
-    // Mid-November: both days in one year, in every zone.
-    const { block, lived, today } = await writtenUpTwoDaysLater("2026-11-20T18:00:00Z");
-    expect([lived.slice(0, 4), today.slice(0, 4)]).toEqual(["2026", "2026"]);
-    // Learned today, updated the lived day: the facts line says both, as they differ.
-    expect(block).toMatch(/learned 11-2[01] [^\n]* · updated 11-1[89] · CURRENT/);
-    expect(block).toContain(`learned ${today.slice(5)} `);
-    expect(block).toContain(` · updated ${lived.slice(5)} · `);
-  });
-
-  test("written up across the year turn: the lived day of last year is said whole, today's short", async () => {
-    // 2027-01-01 18:00 UTC: the 1st in Denver and UTC, the 2nd in Kiritimati; two days back is 2026 in all three.
-    const { block, lived, today } = await writtenUpTwoDaysLater("2027-01-01T18:00:00Z");
-    expect([lived.slice(0, 4), today.slice(0, 4)]).toEqual(["2026", "2027"]);
-    expect(block).toMatch(/learned 01-0[12] [^\n]* · updated 2026-12-3[01] · CURRENT/);
-    expect(block).toContain(`learned ${today.slice(5)} `);
-    expect(block).toContain(` · updated ${lived} · `);
-  });
-
-  test("on the real clock, whatever the day: each date short in today's year, whole in another", async () => {
-    const { block, lived, today } = await writtenUpTwoDaysLater();
-    expect(lived).not.toBe(today);
-    expect(block).toContain(`learned ${said(today, today)} `);
-    expect(block).toContain(` · updated ${said(lived, today)} · `);
+    expect(block).toMatch(/learned [^\n]* · updated \d\d-\d\d/);
   });
 });
 

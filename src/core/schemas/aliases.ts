@@ -20,7 +20,7 @@
  * has `register` / `unregister` and no "sync from body text" path.
  */
 
-import { foldTitleStop, isBareTitle, nameRegex, occursAsName, unpossessed, wordTokens } from "../encode/words.js";
+import { nameRegex, occursAsName, unpossessed, wordTokens } from "../encode/words.js";
 
 /**
  * THE PREFILTER'S TWO SIDES (LT1, 2026-10-30): which words of a text a term's
@@ -74,7 +74,7 @@ interface Registered {
  * (words.ts). Keying any other way would make `lookup` and `matchesIn` disagree.
  */
 export function handleKey(term: string): string {
-  return foldTitleStop(term.trim()).toLowerCase();
+  return term.trim().toLowerCase();
 }
 
 export class AliasIndex {
@@ -242,8 +242,6 @@ export function collision(a: string, b: string): CollisionKind {
   const kb = handleKey(b);
   if (ka.length === 0 || kb.length === 0) return "none";
   if (ka === kb) return "exact";
-  // A title by itself is part of many people's names, and none of them (2026-12-22).
-  if (isBareTitle(a) || isBareTitle(b)) return "none";
   const ta = nameTokens(a);
   const tb = nameTokens(b);
   if (ta.length === 0 || tb.length === 0) return "none";

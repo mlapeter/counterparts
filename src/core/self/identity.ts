@@ -24,14 +24,13 @@ import { TUNABLES as PHYSICS_TUNABLES, strength } from "../physics/index.js";
 import type { ProseDoc, ReadOnlyStore, Store, WakeDisplayRow } from "../store/index.js";
 import type { SelfTunables } from "./tunables.js";
 import { craftBornDay, isCraft, isWorkMemory } from "./work.js";
-import { notCurrent } from "../recall/standing.js";
+import { headOf } from "../recall/standing.js";
 import { sharingAsks } from "../said-line.js";
 import type { SaidSource } from "../said-line.js";
 import { limitsSharing } from "../excerpt.js";
 import { lineOf } from "../fit/index.js";
 import { TUNABLES as SLEEP_TUNABLES } from "../sleep/tunables.js";
 import { isTold } from "../told.js";
-import { isCardFact } from "../store/card-fact.js";
 
 export type LaneName = "identity" | "craft" | "threads" | "hints" | "horizon";
 
@@ -255,7 +254,7 @@ export function openThread(store: Store, id: string): boolean {
   try {
     const row = store.row(id);
     if (row === undefined || row.archived !== 0 || row.type !== "memory" || row.source === "dreamed" || row.band === "identity") return false;
-    if (notCurrent(store, id)) return false;
+    if (headOf(store, id) !== null) return false;
     return store.readProse(id).meta["unresolved"] === true;
   } catch {
     return false;
@@ -405,8 +404,6 @@ export function scanOne(
   // A STARTER MEMORY (S1, `core/told.ts`) is seen only by looking: never a
   // wake lane's, never identity's.
   if (isTold(row)) return null;
-  // Nor a person card's fact: its card is where it is shown (PEOPLE-2).
-  if (isCardFact(row)) return null;
   let doc: ProseDoc;
   let physics: MemoryPhysics;
   try {

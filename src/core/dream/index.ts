@@ -36,9 +36,6 @@
  * Arithmetic and bookkeeping only: nothing here calls a model — the dreamer IS
  * the model, outside this process.
  */
-import { applyCards, askCardFull, askCards, cardHidden, cardsAskBusy, cardsAskDrop, cardPersonNamed, cardsDue, cardsFullDue, sweepCards, undoCardsNight } from "./cards.js";
-import type { CardsAnswer, CardsApplied, CardsUndone } from "./cards.js";
-import { cardsWriting, isCardFact } from "../person-card.js";
 import { SELF_TUNABLES } from "../self/tunables.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
 import { NO_RECORD_RULE, daySummaryFor, pageWriterNight } from "../self/writer.js";
@@ -51,7 +48,7 @@ import { AliasMap, FIT_TUNABLES, clipWire, fidelityOf, fit, leanNumber, lineOf, 
 import type { Fidelity, FitCandidate, Placed } from "../fit/index.js";
 import { belowReach, curveSal, emotionalIntensity, strength } from "../physics/index.js";
 import type { MemoryPhysics } from "../physics/index.js";
-import { SEE_ALSO_NAMES_READ, earlierMarkOf, changedByErased, headOf, notCurrent, isHandoff, isSelfPage, namedIds, recallableRow } from "../recall/index.js";
+import { SEE_ALSO_NAMES_READ, earlierMark, foldedOver, headOf, isHandoff, isSelfPage, namedIds, recallableRow } from "../recall/index.js";
 import { namesOwner, ownerNames } from "../sleep/index.js";
 import {
   CARRIED_BY_MAX_CHARS,
@@ -78,7 +75,7 @@ import {
 import type { AboutMark, AboutSetter, DreamChangeRow, DreamRow, DreamShownRow, FeelingInput, MemoryRow, MemoryStatus, ProseDoc, SaidBy, Store } from "../store/index.js";
 import { TUNABLES as PHYSICS } from "../physics/index.js";
 import { addDays, isDay } from "../time.js";
-import { dateLeftOnOf, DATE_LEFT_ON_META_KEY, DONE_CARRIED_META_KEY, doneCarried, livedOn } from "../types.js";
+import { livedOn } from "../types.js";
 import type { Kind } from "../types.js";
 import { NOTHING_CLOSED, namesClosed, nightFolder } from "./slices.js";
 import { DREAM_MARK, carriesDreamMark } from "./mark.js";
@@ -96,7 +93,6 @@ import { isTold } from "../told.js";
 import {
   FOLD_SOURCE,
   SLOT_SOURCE,
-  THEY_SAID,
   flag as flagContradiction,
   pairStanding,
   provisionalOf,
@@ -105,7 +101,6 @@ import {
   settle as settleContradiction,
   slotExempt,
   supersede as supersedeThroughDoor,
-  theySaid,
   undo as undoContradiction,
   withdrawSlot,
 } from "../reconsolidation.js";
@@ -120,8 +115,6 @@ export type { CoreAsk, CoreDecided } from "./core-ask.js";
 // Wave 2 lane B (2026-10-21): the night's tagging ask, a child of its own.
 export { applyTagsAnswer, askTags, renderTagsBundle, tagNights, tagsBundle, tagsPrompt, undoNightTags, undoTagNight, NIGHT_CARD_KINDS, OWN_TAG_VIAS, SUBJECT_KIND_BY_PREFIX, TAGS_ASK_PREFIX, TAGS_NIGHT_PREFIX } from "./tags.js";
 export type { TagNight, TagsAnswer, TagsApplied, TagsBundle } from "./tags.js";
-export { forgetCards, forgetErased, undoCardsNight, cardsNightLines, cardsUndoneLine, CARDS_TUNABLES, CARD_FACT_REASON, CARD_UNDONE_REASON, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, CARDS_TRIED_KEY, cardFullPrompt, cardsNightOf, cardsPrompt, cardPersonNamed } from "./cards.js";
-export type { CardsAnswer, CardsApplied, CardsUndone } from "./cards.js";
 export { FEELING_WEEKS_TUNABLES, awakeFeelingCounts, feelingWeeks } from "./feeling-weeks.js";
 // The wake's "Last night:" line (2026-10-25, wake polish).
 export { NIGHT_LINE_CHANGES, NIGHT_LINE_HEAD, NIGHT_LINE_READ, NIGHT_LINE_STALE_DAYS, NIGHT_OF_HEAD, nightChangeWords, nightLine, nightOf } from "./night-line.js";
@@ -176,12 +169,10 @@ export type DreamRole = "new" | "neighbour" | "mixing" | "lookback" | "on-mind" 
  */
 export interface DreamItem {
   readonly id: string;
-  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#earlierMarkOf`, 2026-10-11). */
+  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#headOf`, 2026-10-11). */
   readonly standing?: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`): never mine, never a source. */
   readonly reader?: string;
-  /** Marked as the person's words (`reconsolidation.ts#THEY_SAID`, 2026-12-22). Absent: not said to be theirs. */
-  readonly saidBy?: string;
   readonly kind: Kind;
   readonly why: DreamRole;
   readonly fidelity: Exclude<Fidelity, "id">;
@@ -629,7 +620,7 @@ export function nightTokensWords(usage: NightUsage | undefined): string | null {
 /** One child of a headless run (2026-10-11): ids, codes and times only. */
 export interface NightChildRun {
   /** `tags` (2026-10-21, wave 2 lane B): the tagging child, after the reflection. `writer` (2026-10-23, `self.PAGE_SPLIT`): the page writer's own child, first. */
-  readonly child: "writer" | "dream" | "reflection" | "tags" | "cards" | "card";
+  readonly child: "writer" | "dream" | "reflection" | "tags";
   /** Its exit code; null when it was stopped, or never started. */
   readonly code: number | null;
   readonly ms: number;
@@ -758,7 +749,7 @@ function usageOf(raw: unknown): NightUsage | null {
     return { input: r["input"] as number, output: r["output"] as number, cacheRead: r["cacheRead"] as number, cacheCreate: r["cacheCreate"] as number, costUsd: r["costUsd"] as number };
   };
   const per: { [child in NightChildRun["child"]]?: NightTokens | null } = {};
-  for (const child of ["writer", "dream", "reflection", "tags", "cards", "card"] as const) {
+  for (const child of ["writer", "dream", "reflection", "tags"] as const) {
     const t = tokens((raw as Record<string, unknown>)[child]);
     if (t !== undefined) per[child] = t;
   }
@@ -772,7 +763,7 @@ function childRunOf(raw: unknown): NightChildRun[] {
   // `tags` too (2026-10-22): the tagging child (10-21) was dropped here, so a
   // row read back from meta lost it though the run and the event kept it.
   // `writer` too (2026-10-23): the page writer's own child.
-  if (v.child !== "writer" && v.child !== "dream" && v.child !== "reflection" && v.child !== "tags" && v.child !== "cards" && v.child !== "card") return [];
+  if (v.child !== "writer" && v.child !== "dream" && v.child !== "reflection" && v.child !== "tags") return [];
   return [
     {
       child: v.child,
@@ -2240,7 +2231,7 @@ export class Dreams {
         // merge's originals stay live, settled under the merged memory, and
         // would otherwise be merged into a copy of a copy. Merge the one that
         // holds now.
-        const heads = rs.map((r) => headOf(this.store, r.id) ?? (changedByErased(this.store, r.id) ? "erased" : null));
+        const heads = rs.map((r) => headOf(this.store, r.id));
         if (heads.some((h) => h !== null)) {
           return { action, ok: false, reason: "earlier-is-not-merged", detail: `${rs.flatMap((r, i) => (heads[i] === null ? [] : [`${r.id} (now ${String(heads[i])})`])).join(", ")} is an earlier version; merge the one that holds now.` };
         }
@@ -2280,9 +2271,6 @@ export class Dreams {
         const saidBy = saidByOf(best.r.said_by);
         const status = statusOf(best.r.status);
         const occurredOn = occurredOnOf(best.r.occurred_on);
-        // No date of its own: where a later update left it, the best source's first (2026-12-26).
-        const leftOn = occurredOn !== null ? null : ([best.r, ...rs].map(dateLeftOnOf).find((id) => id !== null) ?? null);
-        const left = leftOn === null ? {} : { [DATE_LEFT_ON_META_KEY]: leftOn, ...(doneCarried(best.r) ? { [DONE_CARRIED_META_KEY]: true } : {}) };
         const names = this.namesToKeep(rs, words.text, change.title, day);
         // FILED BY ITS ORIGINALS' FOLDERS (FS1, 2026-11-04), not the launching session's (`nightFolder`).
         const folder = nightFolder(this.store, rs, { about: about?.about ?? null, kind: best.r.kind as Kind });
@@ -2301,7 +2289,7 @@ export class Dreams {
             consolidated: best.p.legacy === true && best.p.consolidated,
           },
           ...(best.r.source !== null ? { source: best.r.source as never } : {}),
-          meta: { dream: dream.id, mergedFrom: ids, ...era, ...left },
+          meta: { dream: dream.id, mergedFrom: ids, ...era },
           origin: { ...(dream.session === null ? {} : { session: dream.session }), ...(folder === null ? {} : { scope: folder }), ref: `dream:${dream.id}` },
           ...(dream.model === null ? {} : { model: dream.model }),
           ...(about === null ? {} : { about: about.about, ...(about.aboutBy === null ? {} : { aboutBy: about.aboutBy }) }),
@@ -2809,14 +2797,12 @@ export class Dreams {
    * settled it since. The journal stays, marked undone. Idempotent: a change
    * already undone is skipped.
    */
-  undo(id: string): { ok: boolean; reason: string; reversed: number; kept: number; cards?: CardsUndone } {
+  undo(id: string): { ok: boolean; reason: string; reversed: number; kept: number } {
     if (this.ctx.observer) return { ok: false, reason: "observer", reversed: 0, kept: 0 };
     const dream = this.store.dream(id);
     if (dream === undefined) return { ok: false, reason: "unknown-dream", reversed: 0, kept: 0 };
     let reversed = 0;
     let kept = 0;
-    // THE SAME NIGHT'S PERSON CARDS go back with it (`cards.ts`), when it wrote any: first, so a failure there leaves the dream as it was.
-    const cards = undoCardsNight(this.store, { dream: id });
     for (const c of [...this.store.dreamChanges(id)].reverse()) {
       if (c.undone === 1) continue;
       const detail = parseDetail(c.detail);
@@ -2830,7 +2816,7 @@ export class Dreams {
           // counted; the rest of the dream is still reversed.
           const merged = c.ref === null ? undefined : this.store.row(c.ref);
           // Since 2026-10-11 (review of #427) "moved on" includes a later memory settled over it: it stays live then.
-          if (merged === undefined || merged.archived === 1 || merged.superseded_by !== null || notCurrent(this.store, merged.id)) {
+          if (merged === undefined || merged.archived === 1 || merged.superseded_by !== null || headOf(this.store, merged.id) !== null) {
             kept += 1;
             continue;
           }
@@ -2876,7 +2862,7 @@ export class Dreams {
           // counted, so its parts are not stood back up beside its successor.
           if (detail["fold"] === true && c.ref !== null) {
             const made = this.store.row(c.ref);
-            if (made === undefined || made.archived === 1 || made.superseded_by !== null || notCurrent(this.store, made.id)) {
+            if (made === undefined || made.archived === 1 || made.superseded_by !== null || headOf(this.store, made.id) !== null) {
               kept += 1;
               continue;
             }
@@ -2953,8 +2939,8 @@ export class Dreams {
     this.store.retractDreamReturns(id);
     this.store.retractDreamNominations(id);
     this.store.updateDream(id, { state: "undone" });
-    this.record(DREAM_UNDONE_EVENT, id, { reversed, kept, ...(cards === null ? {} : { cards: cards.people }) });
-    return { ok: true, reason: kept > 0 ? "undone-except-moved-on" : "undone", reversed, kept, ...(cards === null ? {} : { cards }) };
+    this.record(DREAM_UNDONE_EVENT, id, { reversed, kept });
+    return { ok: true, reason: kept > 0 ? "undone-except-moved-on" : "undone", reversed, kept };
   }
 
   /**
@@ -2995,51 +2981,6 @@ export class Dreams {
     return out;
   }
 
-  // ── person cards (`cards.ts`; off unless the store's `dream.cards` is on) ──
-
-  /** Takes off every card what no longer stands, then says whether there is anyone to ask about. Off: false, and nothing is read or written. */
-  cardsDue(): boolean {
-    return this.ctx.observer ? false : cardsDue(this.ctx);
-  }
-
-  askCards(run: string): ReturnType<typeof askCards> {
-    return askCards(this.ctx, run);
-  }
-
-  applyCards(answer: CardsAnswer, opts: { readonly run: string; readonly session: string; readonly card?: string }): CardsApplied {
-    return applyCards(this.ctx, answer, opts);
-  }
-
-  /** Takes off every card what no longer stands, then says who is read in full tonight (`cards.ts#cardsFullDue`). Off, or an observer: nobody. */
-  cardsFullDue(): ReturnType<typeof cardsFullDue> {
-    if (this.ctx.observer || cardsWriting(this.store) !== "on") return [];
-    sweepCards(this.store);
-    return cardsFullDue(this.ctx);
-  }
-
-  askCardFull(run: string, person: string, opts: { readonly open?: unknown; readonly part?: unknown } = {}): ReturnType<typeof askCardFull> {
-    return askCardFull(this.ctx, run, person, opts);
-  }
-
-  /** Who a name typed at the console means, for `dream --card`: ids, or none. */
-  /** Whether another run's ask is still waiting for its answer (`cards.ts#cardsAskBusy`). */
-  cardsAskBusy(): boolean {
-    return cardsAskBusy(this.ctx.store);
-  }
-
-  cardsAskDrop(run: string): void {
-    cardsAskDrop(this.ctx.store, run);
-  }
-
-  /** Whether the owner's command hides this person's card: nothing is read for it. */
-  cardHidden(person: string): boolean {
-    return cardHidden(this.ctx.store, person);
-  }
-
-  cardPersonNamed(name: string): ReturnType<typeof cardPersonNamed> {
-    return cardPersonNamed(this.ctx, name);
-  }
-
   // ── internals ─────────────────────────────────────────────────────────────
 
   /**
@@ -3057,9 +2998,6 @@ export class Dreams {
     // A STARTER MEMORY (S1, `core/told.ts`) is told, not lived: never in a
     // dream's bundle, and so never a change's source or target.
     if (isTold(row)) return false;
-    // A PERSON CARD'S FACT (`person-card.ts`) stands on its own: never merged,
-    // folded or summarised. The cards step looks after it.
-    if (isCardFact(row) || this.store.onCardIds().has(row.id)) return false;
     if (this.ctx.closed?.().has(row.id) === true) return false;
     return true;
   }
@@ -3609,13 +3547,12 @@ export class Dreams {
     }
     // SETTLED OVER (2026-10-11): marked, not left out — the dream may still
     // link or feel it, and the mark keeps it from gisting the old rule as now.
-    const mark = earlierMarkOf(this.store, row.id);
+    const head = headOf(this.store, row.id);
     const reader = readerWrittenLine(row);
     return {
       id: row.id,
-      ...(mark === null ? {} : { standing: mark }),
+      ...(head === null ? {} : { standing: earlierMark(head, foldedOver(this.store, row.id, head)) }),
       ...(reader === null ? {} : { reader }),
-      ...(theySaid(row) === null ? {} : { saidBy: THEY_SAID }),
       kind: row.kind,
       why,
       fidelity: placed.fidelity === "id" ? "line" : placed.fidelity,
@@ -4135,7 +4072,7 @@ export function renderDream(id: string, bundle: DreamBundle, lead: string, alias
  */
 export const DREAM_LEAN_LEGEND =
   "Short ids: m1… are memories and c1… journals (c2#3 is journal c2's chapter 3), for this dream only. The dream and recall tools take them, and real ids too. In anything you write — the journal, a gist's or a merge's text, a why, how a memory feels — name memories in words: a short id means nothing after tonight.\n" +
-  "A memory line: id · why it is here · kind (left out: fact) · about (left out: none) · strength · lived day and the date learned (lived: when lived on another day) · strongest feeling and how strongly felt (left out: none) · core (left out: not) · they said (marked as the person's words) · earlier, now mX (when a later memory settled over it) · its words. " +
+  "A memory line: id · why it is here · kind (left out: fact) · about (left out: none) · strength · lived day and the date learned (lived: when lived on another day) · strongest feeling and how strongly felt (left out: none) · core (left out: not) · earlier, now mX (when a later memory settled over it) · its words. " +
   "Words shown in part (fidelity line or excerpt) end with the whole length (chars) in parentheses — (1005) is a line of a 1,005-character memory, (excerpt of 5000) an excerpt; no parentheses: whole. " +
   "Read any shown in part with the recall tool, ids: [...] — several at once — before you merge, gist or feel it. " +
   "A journal is a c line and its chapters, each by its summary — or a shorter line, marked (line; N), when the room is short — ending with the chapter's whole length; read a chapter whole with recall, ids: [\"c2#3\"], or a journal's every chapter with ids: [\"c2\"]. \"summary mX\": that summary is memory mX too. " +
@@ -4154,7 +4091,6 @@ export function leanDreamItem(item: DreamItem | string, aliases: AliasMap, year:
   f.push(`d${String(item.day)} ${leanDate(item.learned, year)}${item.lived === undefined ? "" : ` lived ${leanDate(item.lived, year)}`}`);
   if (item.feeling !== null || item.felt > 0) f.push(`${item.feeling ?? "felt"} ${leanNumber(item.felt)}`);
   if (item.core) f.push("core");
-  if (item.saidBy !== undefined) f.push(item.saidBy);
   if (item.reader !== undefined) f.push(item.reader);
   if (item.standing !== undefined) f.push(aliases.inText(item.standing).replace(/^earlier \(now (.+)\)$/, "earlier, now $1"));
   const tail = item.fidelity === "whole" ? "" : item.fidelity === "excerpt" ? ` (excerpt of ${String(item.chars)})` : ` (${String(item.chars)})`;
@@ -4316,7 +4252,7 @@ function foldExemption(store: Store, r: MemoryRow): string | null {
   if ((r.kind === "self" || r.kind === "person") && typeof r.feeling_peak === "number" && r.feeling_peak >= DREAM_TUNABLES.FOLD_FELT_FLOOR) return "felt";
   if (r.event_date !== null) return "dated";
   if (r.source === "dreamed") return "dreamed";
-  if (notCurrent(store, r.id)) return "earlier";
+  if (headOf(store, r.id) !== null) return "earlier";
   return null;
 }
 

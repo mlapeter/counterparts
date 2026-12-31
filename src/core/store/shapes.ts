@@ -58,13 +58,6 @@ export interface StoreOptions extends Stance {
   /** Optional; without it, embeddings are declared un-recomputed at rebuild. */
   embed?: Embedder;
   /**
-   * PERSON CARDS OFF FOR THIS OPENER (2026-12-31), whatever the store's own settings say: its two switches
-   * (`card-fact.ts#PERSON_CARD_SWITCHES`) read as unset, so no night writes a card here and none is shown. Nothing
-   * in the store is changed: the settings, the cards' records and their facts stay as they are, for an opener
-   * that has cards. The hosted service sets it (it has no person cards). Absent: the store's settings decide.
-   */
-  personCards?: "off";
-  /**
    * THE PROVENANCE CLOCK (LAUNCH-STATUS §I7, `NOTES.md` 2026-09-05).
    *
    * The session's wall clock, injected. Everything this store records about
@@ -182,8 +175,7 @@ export interface PutInput {
 }
 
 /** How a subject link was found (`memory_subjects.via`, v12). */
-/** `named` (2026-12-29): the writer said who the memory is about (`Schemas#namePerson`); kept when the words are relinked. */
-export type SubjectLinkVia = "write" | "birth" | "backfill" | "named";
+export type SubjectLinkVia = "write" | "birth" | "backfill";
 
 export interface StoredMemory {
   doc: ProseDoc;

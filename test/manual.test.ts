@@ -380,8 +380,8 @@ describe("recall opens the manual", () => {
     // The cap follows the content, not the other way (11-04, ROADMAP): it was set from
     // #738's size, so a new section raises it rather than trimming reviewed lines.
     // About 2,325 B with "Taking your hosted memory home" (EX1); 2,470 B with "Fields" (trim PR 2,
-    // the long field words the tools no longer serve); 2,566 B with "another app on it" (2026-12-26); a little room above that.
-    expect(Buffer.byteLength(text)).toBeLessThan(2600);
+    // the long field words the tools no longer serve); a little room above that.
+    expect(Buffer.byteLength(text)).toBeLessThan(2550);
     const norm = (x: string): string => x.toLowerCase().replace(/[’]/g, "'");
     // A concrete thing: a code span, a quoted phrase, or a file name.
     const concrete = (line: string): string[] =>
@@ -402,15 +402,10 @@ describe("recall opens the manual", () => {
     }
   }, 30_000);
 
-  test("under observer it opens as anywhere, and a question beside it is read, not refused", () => {
-    const answers = stdio([INIT, call(2, { handle: "manual" }), call(3, { question: "anything", mode: "facts" }), call(4, { handle: "manual zzzz" })], { COUNTERPARTS_OBSERVER: "1" });
+  test("under observer it still opens: it reads no memory", () => {
+    const answers = stdio([INIT, call(2, { handle: "manual" }), call(3, { question: "anything", mode: "facts" })], { COUNTERPARTS_OBSERVER: "1" });
     expect(structured(answers.get(2))["reason"]).toBe("manual");
-    // An observer's recall reads (2026-12-31): the question is answered as a question.
-    expect(structured(answers.get(3))["path"]).toBe("question");
-    expect(structured(answers.get(3))["stoodDown"]).toBeUndefined();
-    expect(String(structured(answers.get(3))["observerRead"])).toContain("observer");
-    // Words that name no section and no memory: the manual's own refusal, as in any session.
-    expect(structured(answers.get(4))["reason"]).toBe("manual-section-unknown");
+    expect(String(structured(answers.get(3))["reason"])).toContain("observer");
   }, 30_000);
 
   test("claude.ai's HTTP door: the hosted section opens, and the tools list names the handle", async () => {

@@ -89,19 +89,6 @@ export const TUNABLES = {
   NIGHT_TAGS_MAX_TURNS: 8,
   NIGHT_TAGS_MS: 5 * 60_000,
   /**
-   * THE PERSON CARDS' CHILD (2026-12-23, `core/dream/cards.ts`): last in the
-   * night, on the night's own model, only where the store's `dream.cards` is
-   * on. One read and one write.
-   */
-  NIGHT_CARDS_MAX_TURNS: 8,
-  NIGHT_CARDS_MS: 10 * 60_000,
-  /**
-   * ONE PERSON'S CARD READ IN FULL (2026-12-29, `core/dream/cards.ts#askCardFull`): a child for each person, before
-   * the one above. A skim and the chosen memories, each in parts, then one write.
-   */
-  NIGHT_CARD_READ_MAX_TURNS: 20,
-  NIGHT_CARD_READ_MS: 15 * 60_000,
-  /**
    * THE PAGE WRITER'S OWN CHILD (2026-10-23, `self.PAGE_SPLIT`): first in the
    * night, on the night's model. One read and one write, a resend past the
    * room and a short version at most; the ceilings are generous for that.
@@ -486,12 +473,6 @@ export interface AdapterConfig {
    */
   readonly sameLinks?: "on" | "off";
   /**
-   * PERSON CARDS OFF ON THIS HOST (2026-12-31; `StoreOptions.personCards`): `"personCards": "off"` and the store's
-   * two card switches read as unset to everything this configuration opens, whatever the store holds. Hosted
-   * writes it here for its worker; it has no person cards. Only `"off"` is read. Absent: the store decides.
-   */
-  readonly personCards?: "off";
-  /**
    * SESSION ARMS (2026-11-30, `core/recall/arms.ts`): `"sessionArms": true`
    * opts this store into measured recall changes — each armed change runs its
    * old path in about half the sessions, and the `recall.decision` row says
@@ -607,7 +588,6 @@ export function loadConfig(raw: unknown): LoadedConfig {
     shares?: "on" | "off";
     sharesPerWeek?: number;
     sameLinks?: "on" | "off";
-    personCards?: "off";
     sessionArms?: true;
     lookBack?: true;
     writer?: { tier: "small" };
@@ -815,7 +795,6 @@ export function loadConfig(raw: unknown): LoadedConfig {
   if (shares === "off" || shares === "on") out.shares = shares;
   const sameLinks = rec["sameLinks"];
   if (sameLinks === "off" || sameLinks === "on") out.sameLinks = sameLinks;
-  if (rec["personCards"] === "off") out.personCards = "off";
   const sharesPerWeek = rec["sharesPerWeek"];
   if (typeof sharesPerWeek === "number" && Number.isFinite(sharesPerWeek) && sharesPerWeek >= 0) out.sharesPerWeek = Math.floor(sharesPerWeek);
   // SESSION ARMS (2026-11-30): lenient and quiet; only `true` opts in.
@@ -1221,11 +1200,6 @@ export function shareOptions(config: AdapterConfig): { shares?: "on" | "off"; sh
 /** The configuration's "same as" links setting (S2), as `Counterpart.open` and `openServer` take it: only what the file set. */
 export function sameLinksOption(config: AdapterConfig): { sameLinks?: "on" | "off" } {
   return config.sameLinks === undefined ? {} : { sameLinks: config.sameLinks };
-}
-
-/** The configuration's "person cards off on this host", as `Counterpart.open` and `openServer` take it: only what the file set. */
-export function personCardsOption(config: AdapterConfig): { personCards?: "off" } {
-  return config.personCards === "off" ? { personCards: "off" } : {};
 }
 
 /** The configuration's look-back (A, 2026-12-04), as `Counterpart.open` and `openServer` take it: only what the file set. */

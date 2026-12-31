@@ -298,17 +298,14 @@ describe("O1. recall \"still open\" lists what Still open carries", () => {
     expect(meaning["reason"]).not.toBe("still-open");
   });
 
-  test("under observer it reads the same list, and writes nothing", async () => {
+  test("under observer it stands down like the rest of recall, and writes nothing", async () => {
     const w = world(at(D2, 9));
     toDay(w, 2);
     await remember(tools(w), { text: "Open: is the rain barrel overflow pointed away from the beds?", unresolved: true });
     const events = w.c.store.eventLog({ limit: 100_000 }).length;
     const res = await tools(w, { observer: true }).call("recall", { handle: "still open" });
-    // An observer's recall reads (2026-12-31): the list comes back, and says what kind of read it was.
-    expect(res.structuredContent["stoodDown"]).toBeUndefined();
-    expect(res.structuredContent["reason"]).toBe("still-open");
-    expect(JSON.stringify(res)).toContain("rain barrel");
-    expect(typeof res.structuredContent["observerRead"]).toBe("string");
+    expect(res.structuredContent["stoodDown"]).toBe(true);
+    expect(JSON.stringify(res)).not.toContain("rain barrel");
     expect(w.c.store.eventLog({ limit: 100_000 }).length).toBe(events);
   });
 

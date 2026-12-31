@@ -25,7 +25,6 @@ import { loadConfig, withEmbedderDefault, zoneBeside } from "../config.js";
 import type { AdapterConfig } from "../config.js";
 import type { CheckoutReading } from "../claude-code/doctor.js";
 import type { ChildPlan, ChildResult } from "../claude-code/child.js";
-import type { Seat, SeatAnswer } from "../../core/counterpart.js";
 import type { Spawner, ProcessLister, Outcome as WireOutcome } from "./wire.js";
 import type { Binary } from "../runtime.js";
 import { upgradeWords } from "../hosts.js";
@@ -147,8 +146,6 @@ export interface RunOptions {
    * running the suite. Real runs never pass it.
    */
   catchUpStart?: (plan: ChildPlan) => Promise<ChildResult>;
-  /** WHO ANSWERS `dream --card`, the same kind of seam: real runs never pass it, and start `claude -p`. With the store's opener, for a test's clock. */
-  cardSeat?: { readonly seat: Seat<SeatAnswer>; readonly open?: () => Counterpart };
 }
 
 export interface Parsed {
@@ -239,12 +236,6 @@ export function parse(argv: readonly string[]): Parsed {
       tags: { type: "string" },
       // `dream`'s: take a night's tagging back (2026-10-22); the run, if any, follows as a positional.
       "undo-tags": { type: "boolean" },
-      // `dream`'s: take a night's person cards back (2026-12-23); the run, if any, follows as a positional.
-      "undo-cards": { type: "boolean" },
-      // `dream`'s: whether the night writes person cards, on or off (2026-12-23).
-      cards: { type: "string" },
-      // `dream`'s: read one person in full now and write their whole card (2026-12-29); the name follows.
-      card: { type: "string" },
       // `dream`'s: put back the twin cards the night archived (2026-10-22); a card id, if any, follows.
       "undo-twins": { type: "boolean" },
       id: { type: "string" },
@@ -271,8 +262,6 @@ export function parse(argv: readonly string[]): Parsed {
       // `catch-up --reowe <run>` (2026-10-11): the run whose empty parts to owe again.
       reowe: { type: "string" },
       budget: { type: "string" },
-      // `probe-oq4`'s one: a day to read from.
-      since: { type: "string" },
       config: { type: "string" },
       // `repair-dates`' three. `dry-run` is a declared boolean rather than a
       // `strict: false` accident so that `--apply --dry-run` is a refusal the

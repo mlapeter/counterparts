@@ -692,10 +692,9 @@ describe("the handle", () => {
     }
   });
 
-  // Review of #392 (coordinator's call): this handle stands down under
-  // observer. Since 2026-12-31 recall's memory reads answer there (mcp CONTRACT
-  // G5); this one reads the folder's own session words, and still does not.
-  test("under observer it stands down, and writes nothing", async () => {
+  // Review of #392 (coordinator's call): recall stands down under observer,
+  // and so does this handle — mcp CONTRACT G5 has no exception.
+  test("under observer it stands down like the rest of recall, and writes nothing", async () => {
     const w = world(at(9));
     new Session(w, A, HERE).add(typed("Observer may not read this."), said("Read only.")).stop(at(9, 5));
     w.set(at(9, 30));

@@ -10,7 +10,6 @@
  * No real `~/.codex`, `~/.claude` or store is named.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Database as ObsDatabase } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -30,7 +29,6 @@ import { CODEX_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { CODEX_INSTRUCTIONS } from "../src/adapters/mcp/server.js";
 import { launchOptions } from "../src/adapters/mcp/bin/serve.js";
-import { readScopes, setScope, writeScopes } from "../src/adapters/scopes.js";
 import { canonicalScope, readSession } from "../src/adapters/sessions.js";
 import type { Spawner } from "../src/adapters/spawn.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -197,77 +195,6 @@ describe("the rollout reader", () => {
 });
 
 // ── the four hooks, through the entry ─────────────────────────────────────
-
-describe("COUNTERPARTS_OBSERVER in the hook's environment (2026-12-31)", () => {
-  /** Every file under the store but SQLite's own side files, with each database's rows counted per table: what a session would move. */
-  function shape(): string {
-    const lines: string[] = [];
-    const walk = (path: string, rel: string): void => {
-      for (const name of readdirSync(path).sort()) {
-        const full = join(path, name);
-        const at = rel === "" ? name : `${rel}/${name}`;
-        if (/-(wal|shm)$/.test(name)) continue;
-        if (existsSync(full) && readdirSafe(full) !== null) walk(full, at);
-        else if (name.endsWith(".sqlite")) {
-          const db = new ObsDatabase(full, { readonly: true });
-          try {
-            for (const t of db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]) {
-              try {
-                lines.push(`${at}#${t.name}: ${String((db.query(`SELECT COUNT(*) AS n FROM "${t.name}"`).get() as { n: number }).n)}`);
-              } catch {
-                /* a virtual table this handle cannot read */
-              }
-            }
-          } finally {
-            db.close();
-          }
-        } else lines.push(`${at}: ${String(readFileSync(full).length)}`);
-      }
-    };
-    walk(store, "");
-    return lines.join("\n");
-  }
-  const readdirSafe = (path: string): string[] | null => {
-    try {
-      return readdirSync(path);
-    } catch {
-      return null;
-    }
-  };
-
-  /** A whole Codex session through the entry, with this in its injected environment. */
-  async function session(id: string, extra: Record<string, string>): Promise<string> {
-    const rollout = writeRollout(id, rolloutLines(id, EXCHANGES));
-    let stderr = "";
-    stderr += (await hook(base("SessionStart", id, rollout, { source: "startup" }), extra)).stderr;
-    stderr += (await hook(base("UserPromptSubmit", id, rollout, { prompt: "Run the lint step on the tokenizer.", turn_id: "t1" }), extra)).stderr;
-    stderr += (await hook(base("Stop", id, rollout, { stop_hook_active: false }), extra)).stderr;
-    return stderr;
-  }
-
-  test("set: the session leaves the store as it was and starts no worker; the same session without it does not", async () => {
-    await hook(base("SessionStart", "cx-earlier", null, { source: "startup" }));
-    const before = shape();
-    spawned = 0;
-    await session("cx-observer", { COUNTERPARTS_OBSERVER: "1" });
-    expect(shape()).toBe(before);
-    expect(spawned).toBe(0);
-    expect(readSession(store, "cx-observer")).toBeNull();
-    // The control: the same events, and the store has moved.
-    await session("cx-ordinary", {});
-    expect(shape()).not.toBe(before);
-    expect(readSession(store, "cx-ordinary")).not.toBeNull();
-  });
-
-  test("a value nobody can read: observer, and one line on the hook's stderr each time", async () => {
-    await hook(base("SessionStart", "cx-earlier", null, { source: "startup" }));
-    const before = shape();
-    const stderr = await session("cx-junk", { COUNTERPARTS_OBSERVER: "maybe" });
-    expect(shape()).toBe(before);
-    expect(stderr).toContain("COUNTERPARTS_OBSERVER is set to 'maybe'");
-    expect(stderr).toContain("standing down to observer stance");
-  });
-});
 
 describe("the hooks", () => {
   test("SessionStart wakes with the identity frame, and the session is Codex's", async () => {
@@ -1538,9 +1465,11 @@ describe("PC1: a pause holds in Codex's capture", () => {
     walk(store);
     return hits;
   };
-  const setMode = (mode: "on" | "paused", dir = project): void => {
-    const file = join(root, "cp", "scopes.json");
-    writeScopes(file, setScope(readScopes(file).registry, dir, mode, { at: new Date().toISOString() }));
+  const setMode = (mode: "on" | "paused"): void => {
+    writeFileSync(
+      join(root, "cp", "scopes.json"),
+      JSON.stringify({ version: 1, scopes: { [project]: { mode, since: new Date().toISOString(), ...(mode === "paused" ? { resumeTo: "on" } : {}) } } }),
+    );
   };
 
   test("typed while paused, captured at the Stop after the resume: refused; on turns kept", async () => {
@@ -1568,78 +1497,6 @@ describe("PC1: a pause holds in Codex's capture", () => {
     expect(grep("ROMEO-ON")).toBeGreaterThan(0);
     expect(grep("SIERRA-ON")).toBeGreaterThan(0);
     expect(grep("SECRET-CX")).toBe(0);
-  });
-
-  test("the same words with no reply between: a paused copy is refused, a second on one is kept", async () => {
-    const entry = (role: "user" | "assistant", said: string, at = Date.now()): Line =>
-      ({ ...(role === "user" ? msg("user", said, ["user.text"], { type: "user" }, 0) : msg("assistant", said, ["unknown"], null, 0)), timestamp: new Date(at).toISOString() });
-    const path = writeRollout("cx-again", rolloutLines("cx-again", []).slice(0, -1).map((l) => ({ ...l, timestamp: new Date().toISOString() })));
-    const add = (...lines: Line[]): void => {
-      writeFileSync(path, `${readFileSync(path, "utf8")}${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
-    };
-    const submit = (id: string) => hook(base("UserPromptSubmit", "cx-again", path, { prompt: "continue", turn_id: id }));
-    setMode("on");
-    await hook(base("SessionStart", "cx-again", path, { source: "startup" }));
-    // Markers kept for an hour already, so the backdated prompt needs one.
-    writeFileSync(join(store, "spans", "prompt-marks-since.json"), `${JSON.stringify({ since: Date.now() - 3_600_000 })}\n`);
-    await submit("t1");
-    add(entry("user", "continue", Date.now() - 60_000));
-    await submit("t2");
-    add(entry("user", "continue"), entry("assistant", "KEPT-SECOND"));
-    setMode("paused");
-    await submit("t3");
-    add(entry("user", "continue"));
-    Bun.sleepSync(5);
-    setMode("on");
-    await submit("t4");
-    add(entry("assistant", "SECRET-LATE"), entry("user", "continue"), entry("assistant", "KEPT-FOURTH"));
-    await hook(base("Stop", "cx-again", path, { turn_id: "t4", stop_hook_active: false }));
-    expect(grep("KEPT-SECOND")).toBeGreaterThan(0);
-    expect(grep("KEPT-FOURTH")).toBeGreaterThan(0);
-    expect(grep("SECRET-LATE")).toBe(0);
-  });
-
-  for (const [name, after, kept] of [["ten minutes", 600_000, false], ["a minute", 60_000, true]] as const) {
-    test(`markers expire: a prompt stamped ${name} after its marker is ${kept ? "kept" : "refused, with its reply"}`, async () => {
-      const stamped = (l: Line, at: number): Line => ({ ...l, timestamp: new Date(at).toISOString() });
-      const path = writeRollout("cx-exp", rolloutLines("cx-exp", []).slice(0, -1).map((l) => stamped(l, Date.now())));
-      setMode("on");
-      await hook(base("SessionStart", "cx-exp", path, { source: "startup" }));
-      await hook(base("UserPromptSubmit", "cx-exp", path, { prompt: "continue", turn_id: "t1" }));
-      if (!kept) {
-        setMode("paused");
-        await hook(base("UserPromptSubmit", "cx-exp", path, { prompt: "continue", turn_id: "t2" }));
-      }
-      const at = Date.now() + after;
-      const lines = [stamped(msg("user", "continue", ["user.text"], { type: "user" }, 0), at), stamped(msg("assistant", "REPLY-CX", ["unknown"], null, 0), at + 1)];
-      writeFileSync(path, `${readFileSync(path, "utf8")}${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
-      setMode("on");
-      await hook(base("Stop", "cx-exp", path, { turn_id: "t2", stop_hook_active: false }));
-      expect(grep("REPLY-CX") > 0).toBe(kept);
-    });
-  }
-
-  test("a subfolder with its own setting, paused and turned on again: its pause is the one read", async () => {
-    const sub = join(project, "sub");
-    mkdirSync(sub, { recursive: true });
-    const line = (role: "user" | "assistant", said: string): Line =>
-      ({ ...(role === "user" ? msg("user", said, ["user.text"], { type: "user" }, 0) : msg("assistant", said, ["unknown"], null, 0)), timestamp: new Date().toISOString() });
-    const path = writeRollout("cx-sub", rolloutLines("cx-sub", []).slice(0, -1).map((l) => ({ ...l, timestamp: new Date().toISOString() })));
-    const add = (...lines: Line[]): void => {
-      writeFileSync(path, `${readFileSync(path, "utf8")}${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
-    };
-    setMode("on");
-    await hook(base("SessionStart", "cx-sub", path, { source: "startup" }));
-    setMode("paused", sub);
-    expect((await hook(base("UserPromptSubmit", "cx-sub", path, { prompt: "continue", turn_id: "t1", cwd: sub }))).outcome).toBe("scope-off");
-    add(line("user", "continue"));
-    Bun.sleepSync(20);
-    setMode("on", sub);
-    await hook(base("UserPromptSubmit", "cx-sub", path, { prompt: "continue", turn_id: "t2", cwd: sub }));
-    add(line("assistant", "SECRET-LATE"), line("user", "continue"), line("assistant", "KEPT-SECOND"));
-    await hook(base("Stop", "cx-sub", path, { turn_id: "t2", stop_hook_active: false, cwd: sub }));
-    expect(grep("SECRET-LATE")).toBe(0);
-    expect(grep("KEPT-SECOND")).toBeGreaterThan(0);
   });
 
   test("PC2b: the first Stop ask after a resume says memory was paused, once", async () => {

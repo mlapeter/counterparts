@@ -237,11 +237,10 @@ export function readHolders(input: {
   readonly lister?: ProcessLister;
 }): Holder[] {
   const out: Holder[] = [];
-  // The record doesn't say which app the chat is in (Claude Code, OpenCode, another), so neither does this.
   for (const sign of readLiveness(input.storeDir, input.now).signs) {
     out.push({
-      what: `an open chat (${sign.what})`,
-      detail: `${sign.where}, last active ${String(Math.round(sign.agoMs / 1000))}s ago`,
+      what: `a Claude Code session (${sign.what})`,
+      detail: `${sign.where}, its hooks ran ${String(Math.round(sign.agoMs / 1000))}s ago`,
       refuse: true,
     });
   }

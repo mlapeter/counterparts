@@ -15,8 +15,8 @@
  * search sees only the session's own folder unless the owner set
  * `transcripts.everywhere`. A short refresh runs first (150 ms, a 100 ms
  * busy wait), and what it could not reach is counted ("N sessions not yet
- * indexed"). Offered only to a Claude Code client, or another local app in a
- * folder, whose entry point handed the server a wiring; Desktop, claude.ai, Codex and hosted never see it.
+ * indexed"). Offered only to a Claude Code client whose entry point handed
+ * the server a wiring; Desktop, claude.ai, Codex and hosted never see it.
  */
 import { clipWire, wireChars } from "../../core/fit/index.js";
 import { localDate, localStamp, startOfLocalDay, addDays, isDay } from "../../core/time.js";
@@ -48,8 +48,6 @@ export const LIST_SESSIONS = 20;
 /** The label every answer carries. */
 export const LOG_TEXT_NOTE =
   "Log text: what was said in past sessions, word for word, not memory. Dated; when it disagrees with a memory, the newer statement wins, whichever side holds it.";
-/** After a search with no match (2026-12-22): the log is one of two doors, and an empty one was read as "it was never said". */
-export const MEMORY_MAY_LINE = "That doesn't mean it was never said: a memory may still have it (recall mode \"facts\").";
 /** The check-before-advising line (§4), where a source exists. */
 export const CHECK_LOG_LINE = "Before reporting the state of open work or recommending a step, check the log since it was last updated (recall mode \"transcripts\").";
 
@@ -172,7 +170,7 @@ interface MemoryCandidate {
 function memoriesOn(store: Store, question: string): MemoryCandidate[] {
   try {
     const out: MemoryCandidate[] = [];
-    for (const hit of store.search(question, 12, undefined, { without: store.cardFactIds() })) {
+    for (const hit of store.search(question, 12)) {
       const row = store.row(hit.id);
       if (row === undefined || row.archived !== 0 || row.source === "told") continue;
       const at = updatedAt(store, hit.id) ?? (typeof row.created_at === "number" ? row.created_at : null);
@@ -353,7 +351,7 @@ function searchAnswer(
   }
   const head =
     hits.length === 0
-      ? `No match in the log (${scopeNote}).${page === 1 ? ` ${MEMORY_MAY_LINE}` : ""}`
+      ? `No match in the log (${scopeNote}).`
       : `${String(lines.length)} match${lines.length === 1 ? "" : "es"} in the log (${scopeNote}), best first${page > 1 ? `, page ${String(page)}` : ""}${more && offset + limit < TRANSCRIPT_HITS_MAX ? `; more → page ${String(page + 1)}` : ""}${cut > 0 ? `; ${String(cut)} left out for room` : ""}. Read around one with handle "log:<session>#<from>-<to>".`;
   return {
     path: "transcripts",

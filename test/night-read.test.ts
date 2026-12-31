@@ -239,17 +239,10 @@ describe("recall opens a night by its id", () => {
     expect(((r["nights"] as ReflectionSummary[])[0] as ReflectionSummary).entry).not.toBeNull();
   });
 
-  test("under observer, recall opens a night as it opens a memory, and the dream is not marked recalled", async () => {
+  test("under observer, recall stands down for a night as for a memory", async () => {
     const n = night();
-    const s = server(true);
-    const res = await s.call("recall", { handle: n.dream });
-    // An observer's recall reads (2026-12-31) and leaves no trace: no row, no wider reach for the dream.
-    expect(payload(res)["stoodDown"]).toBeUndefined();
-    expect(payload(res)["reason"]).toBe("expanded");
-    expect(((payload(res)["nights"] as DreamSummary[])[0] as DreamSummary).id).toBe(n.dream);
-    expect(typeof payload(res)["observerRead"]).toBe("string");
-    expect(s.counterpart.store.eventLog({ name: "dream.recalled", limit: 10 })).toHaveLength(0);
-    expect(s.counterpart.store.eventLog({ name: "mcp.recall", limit: 10 })).toHaveLength(0);
+    const res = await server(true).call("recall", { handle: n.dream });
+    expect(payload(res)["stoodDown"]).toBe(true);
   });
 });
 

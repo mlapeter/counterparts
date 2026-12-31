@@ -50,13 +50,11 @@
  * are load-bearing. Without the credit the merge is a deletion; without the
  * exit the same pair is found again tomorrow and credited again — a uses ratchet
  * and a direct breach of the replay-idempotence guarantee (§5 G3). Archive, not
- * delete: the duplicate keeps its prose and its id, until a person erases the
- * one it was joined to: then an exact copy goes with it (`store/joined-copies.ts`).
+ * delete: the duplicate keeps its prose and its id.
  */
 
 import { dedupVerdict } from "../physics/index.js";
 import type { DedupReason } from "../physics/index.js";
-import { isCardFact } from "../store/card-fact.js";
 import { rowToPhysics } from "../store/operational.js";
 import { isReaderHostRow } from "../store/index.js";
 import { hashText } from "../store/prose.js";
@@ -201,7 +199,6 @@ export function runDedup(ctx: PhaseCtx, source?: DedupCandidateSource): DedupRes
 
   const { store, day } = ctx;
   const denied = new Set(store.deniedIds());
-  const onCards = store.onCardIds?.() ?? new Set<string>();
   const live = new Set<string>();
   // Live rows only, in SQL (2026-10-10, Lane 0 / scale review C3): an archived
   // row was read here only to be passed over.
@@ -231,9 +228,6 @@ export function runDedup(ctx: PhaseCtx, source?: DedupCandidateSource): DedupRes
       countSkip(out, "schema");
       continue;
     }
-    // Nor a fact on a person's card: it may be its source's own sentence, on purpose.
-    // Nor a memory the counterpart wrote on a card in a session: a copy joined to it would take it off the card.
-    if (isCardFact(row) || onCards.has(id)) continue;
     live.add(id);
   }
   const liveIds = [...live];

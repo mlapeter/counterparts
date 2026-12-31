@@ -215,7 +215,7 @@ import type { SelfTunables } from "./tunables.js";
 import { calendarDate } from "./calendar.js";
 import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
-import { openedAskedOff, recordSetDowns, setDownHolds, setDownsTouched } from "./set-down.js";
+import { recordSetDowns, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
 import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
@@ -1120,7 +1120,7 @@ export function namedSetDowns(raw: unknown): SetDownNamed[] {
     // PS1: a practice moved to a skill memory carries its words in `skill`.
     const skill = (e as Record<string, unknown>)["skill"];
     if (typeof line !== "string" || line.trim().length === 0) return [];
-    return [{ line: line.trim(), why: typeof why === "string" ? why.trim() : "", ...(typeof skill === "string" && skill.trim().length > 0 ? { skill: skill.trim() } : {}), ...((e as Record<string, unknown>)["onRequest"] === true ? { onRequest: true } : {}) }];
+    return [{ line: line.trim(), why: typeof why === "string" ? why.trim() : "", ...(typeof skill === "string" && skill.trim().length > 0 ? { skill: skill.trim() } : {}) }];
   });
 }
 
@@ -3112,7 +3112,7 @@ export class Self {
     journal?: WriterJournal;
     /** Day's end's block (2026-10-23, `self.DAYS_END_INPUT`): the memories with their ids, the moment named. */
     daysEnd?: boolean;
-    /** PG1: the set-downs to name, read once by a caller that builds this block more than once. Absent: read here. */
+    /** PG1: the set-downs to offer back, read once by a caller that builds this block more than once. Absent: read here. */
     setDownsBack?: readonly SetDownTouched[];
   }): WriterInput {
     const day = opts.day ?? this.store.livedDay();
@@ -3183,12 +3183,7 @@ export class Self {
     /** Day's end's day summary (2026-10-23, lane D2), and the memory ids it rests on. */
     summary?: string;
     summaryCites?: readonly string[];
-    /** The writer cited a set-down line, may have opened one asked off, or an earlier row found the summary not apart: never marked. */
-    drewOnSetDown?: boolean;
   }): boolean {
-    const summary = (run.summary ?? "").trim();
-    const claimed = summary.length === 0 ? 0 : (this.pageWriterRuns({ about: run.about }).find((r) => r.outcome === "asked")?.at ?? 0);
-    const apart = summary.length > 0 && run.drewOnSetDown !== true && !openedAskedOff(this.store, run.session ?? "", claimed) && setDownHolds(this.store, run.about, summary) === null;
     const day = run.day ?? this.store.livedDay();
     const payload = {
       about: run.about,
@@ -3207,7 +3202,6 @@ export class Self {
       ...(run.session === undefined || run.session.length === 0 ? {} : { session: run.session }),
       ...(run.run === undefined || run.run.length === 0 ? {} : { run: run.run }),
       ...(run.summary === undefined || run.summary.trim().length === 0 ? {} : { summary: run.summary, summaryCites: [...(run.summaryCites ?? [])] }),
-      ...(summary.length === 0 ? {} : { apart: apart ? hashText(summary) : "no" }),
     };
     if (this.observer) {
       this.emit("self.observer.standdown", undefined, { site: "recordPageWriterRun" });
@@ -4930,9 +4924,8 @@ function shownRecord(briefing: BriefingResult, lanes: Lanes, req: BoundaryReques
  * its own settles and through `superseded_by` to the live end. A later pair in
  * which it HOLDS does not re-affirm it (2026-10-11, Group 3 part B: a settle
  * reorders only the pair it names; it re-affirmed it from #311 until then).
- * A `holds` that is archived, or superseded with no live successor, hides
- * nothing, and the `over` stays visible. One ERASED since still hides it
- * (2026-12-23, lightly held): what it had changed is not current again. Never throws — a store that
+ * A `holds` that is archived, removed, or superseded with no live successor
+ * hides nothing, and the `over` stays visible. Never throws — a store that
  * will not answer has settled nothing.
  */
 export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<string> {
@@ -4954,11 +4947,6 @@ export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<s
     const live = (id: string): boolean => {
       const r = store.row(id);
       return r !== undefined && r.archived === 0 && r.superseded_by === null && !(r.body === "" && r.content_hash === "");
-    };
-    // Erased by the person: what it had changed is still not current, and its settle was kept (2026-12-23).
-    const erased = (id: string): boolean => {
-      const r = store.row(id);
-      return r !== undefined && r.archived === 1 && r.body === "" && r.content_hash === "";
     };
     const visiting = new Set<string>();
     // Each memory's live end, once (review of #311: a 400-settle chain walked
@@ -4988,7 +4976,7 @@ export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<s
       const further = n !== undefined && n.role === "over" ? liveEnd(n.holds, depth + 1) : null;
       return further ?? id;
     };
-    for (const [id, n] of newest) if (n.role === "over" && (liveEnd(n.holds) !== null || erased(n.holds))) out.add(id);
+    for (const [id, n] of newest) if (n.role === "over" && liveEnd(n.holds) !== null) out.add(id);
   } catch {
     return new Set();
   }

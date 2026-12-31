@@ -550,7 +550,7 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
     const moveIn = new MoveIn({ dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
     const size = statSync(file).size;
     // A failure says where (`stage=wal error=busy`), as the server's log line does.
-    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories${r.cards === undefined ? "" : `; ${String(r.cards)} person cards left behind`}` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
+    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
     const pre = await moveIn.precheck(personId, size);
     if (pre !== null) return { text: said(pre), ok: false };
     const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size);

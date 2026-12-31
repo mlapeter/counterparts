@@ -237,7 +237,7 @@ function span(w) {
 /** The time a facts question named (`FactsResult.time`), in a line; "" when it named none. */
 export function timeWords(t) {
   if (!t) return "";
-  const outside = t.outside > 0 ? ", " + t.outside + " more outside it (ask again without the time to see " + (t.outside === 1 ? "it" : "them") + ")" : "";
+  const outside = t.outside > 0 ? ", " + t.outside + " more outside it" : "";
   if (t.anchor && t.anchor.date === null) {
     return t.anchor.kind === "event"
       ? "nothing I hold names “" + t.anchor.phrase + "”, so time left nothing out"
@@ -297,8 +297,7 @@ export function factLines(m) {
   if (m.faded) parts.push(esc("faded: weak, below reach"));
   if (!m.current) {
     // A dream fold's part was gathered, not replaced (`facts.ts`, 2026-11-14).
-    if (m.nowErased) parts.push("an earlier version — the newer one was erased");
-    else if (m.folded) parts.push(/^(mem|epi|sch)_/.test(m.now || "") ? "folded into " + withIdMarks(m.now) : "folded into a later memory");
+    if (m.folded) parts.push(/^(mem|epi|sch)_/.test(m.now || "") ? "folded into " + withIdMarks(m.now) : "folded into a later memory");
     else parts.push(/^(mem|epi|sch)_/.test(m.now || "") ? "an earlier version — now " + withIdMarks(m.now) : "an earlier version — a later one holds now");
   }
   for (const s of m.standing || []) parts.push(withIdMarks(s));
@@ -309,7 +308,7 @@ export function factLines(m) {
   if (unnamed > 0 && wrong.length === 0) parts.push(esc(plural(unnamed, "corrected version") + " hidden"));
   const earlier = (m.earlier || []).map((e) =>
     '<div class="mearlier">' + (e.folded ? "part" : "earlier") + ': “' + esc(e.text) + "”" +
-      esc((e.happened || e.learned ? " (" + [e.happened ? e.happened.word + " " + dateOr(e.happened.on) : "", e.learned ? "learned " + dateOr(e.learned) : ""].filter(Boolean).join(", ") + ")" : "") + (e.changed ? (e.folded ? ", folded in " : ", changed ") + dateOr(e.changed) : "")) +
+      esc((e.learned ? " (learned " + dateOr(e.learned) + ")" : "") + (e.changed ? (e.folded ? ", folded in " : ", changed ") + dateOr(e.changed) : "")) +
       (e.id ? " " + withIdMarks(e.id) : "") + "</div>").join("") +
     (m.earlierMore > 0 ? '<div class="mearlier">+' + m.earlierMore + " more earlier</div>" : "") +
     (m.partsMore > 0 ? '<div class="mearlier">+' + m.partsMore + (m.partsMore === 1 ? " more part" : " more parts") + "</div>" : "") +

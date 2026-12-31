@@ -62,7 +62,5 @@ export type { MechanismLight, MechanismsView } from "./views/mechanisms.js";
 export { mechanismPanel } from "./views/mechanism-panel.js";
 export { subjectView, subjectsView, tagView } from "./views/subjects.js";
 export type { BeliefLine, CloudWord, SubjectPage, SubjectsView, TagView } from "./views/subjects.js";
-export { peopleView, topWords } from "./views/people.js";
-export type { PeopleView, PersonCardView, PersonFactLine } from "./views/people.js";
 export type { MechanismPanelView, Picture } from "./views/mechanism-panel.js";
 export { num } from "../layout.js";

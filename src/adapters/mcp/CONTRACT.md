@@ -73,8 +73,7 @@ load-bearing, and this adapter is designed on the assumption that it will be use
   wrong for an aggregation question. [v1] §9.1 G3.
 - **A census surface exists and includes what was removed** — counts and dates, never
   bodies or hashes. [v1] §9.1 G6, scar §2.20.
-- **Observer stands down over the wire.** [v1] test-triage `mcp.test.ts`, scar E7. Every
-  write; `recall` reads there without a trace since 2026-12-31 (§5 G5).
+- **Observer stands down over the wire.** [v1] test-triage `mcp.test.ts`, scar E7.
 
 ## 4. Drops / simplifies
 
@@ -117,7 +116,7 @@ load-bearing, and this adapter is designed on the assumption that it will be use
 
 **Inputs** — MCP tool calls:
 `note(text[, salience, relevance, emotional, predictive, kind, title, updates])`,
-`recall(handle | ids[, part] | question[, mode][, page])`, `status()`, `session_end(session, memories[], handoff?,
+`recall(handle | ids[, part] | question, mode[, page])`, `status()`, `session_end(session, memories[], handoff?,
 writeUp?, part?)` whose
 entries take the same optional dimensions — `handoff` (2026-09-20, E1) is a FIELD on the
 call and never one of the entries: it is this directory's working context, filed by
@@ -267,21 +266,8 @@ actually wrote (chapter), the written self page or the version a write to it pro
    count is unchanged. What `recall` writes is bookkeeping: its durable count row, the
    handle-resolution line, and (2026-10-03) the `asked` gate records that let a QUOTE of
    an answer's words be credited at the boundary — the credit itself is the boundary's.
-5. **[M] Under observer, every write stands down over the wire and says so** (scars E7,
-   §2.4), **and `recall` reads without a trace** (2026-12-31; observer-mode §3, "reads
-   normally" beside "strengthens nothing, deposits nothing"). A question (facts or meaning),
-   `ids`, a handle that is an id or an exact title, and the listing handles (`still open`,
-   `coming up`, `handoffs`, `elsewhere`, `last dream`, `set down`, `deleted`, `manual`)
-   answer as in any session, each with `observerRead` saying nothing was recorded. None of
-   guarantee 4's bookkeeping is written: no count row, no handle-resolution line, no `asked`
-   record or question cues, no seen set, no lookup mark, no dream marked recalled, no
-   oversize row. The server skips each itself, on its own `observer`, because a launch
-   directory's or Desktop's observer has a writable store. The only record is a ring event,
-   `mcp.observer.read` (path and reason, never an id or a word). Lexical only: an observer
-   opens no embedder. Still stood down there: `transcripts`, `log:` and `last exchange`
-   (the folder's own session words, not the memory an observer reads), `status`, `wake`,
-   and every tool that writes. Held by `test/observer-recall.test.ts`: the real stdio
-   server and hooks, the whole data dir compared before and after.
+5. **[M] Under observer, every tool stands down over the wire and says so** (scars E7,
+   §2.4).
 6. **RETIRED 2026-10-21.** Confidential material was returned only in the owner's own
    session (§4 says why it was dropped). The reasons `handle-confidential-withheld` and
    `confidential-withheld` are no longer produced; old event rows keep them.
@@ -474,38 +460,6 @@ actually wrote (chapter), the written self page or the version a write to it pro
     measured, and this makes that not matter. Any other client — Claude Code, Desktop's Code tab off
     the same config entry, an unnamed one — gets the handshake, tools and refusals it
     always got; `wake` is an unknown tool there, and `prompts/*` method-not-found.
-    **Superseded in part (2026-12-26): a client with another name is a third chat host**,
-    `local-app` (`hosts.ts#LOCAL_APP_HOST`): VS Code (`Visual Studio Code`, and
-    `vscode-agent-host` for Copilot's runtime) and any other local app. It is served as
-    Desktop's chat is, with its own words, which name no app, but it has NO place of its own:
-    a chat files under the folder the server was started in, as that app's calls always did.
-    What differs from Desktop's: only names that start `claude-code`, `cursor` or `codex`
-    (their own hooks may wake them), no name, and a server launched `--host codex` keep the
-    old behaviour; VS Code's two names win over an inherited Claude Code marker
-    (`neverClaudeCode`), any other name does not; a call that names no session binds only to a
-    chat THIS server woke; an app and Claude Code sharing a folder never take each other's
-    session (`mayBeMine`), an app never one from another folder; no Code-tab path and no
-    write-up pointer; and with no project open (started in the home folder or above it) the
-    `scope` tool and the meeting's folder question change nothing (`noProjectOpen`), but for
-    undoing that very folder's own `off` or pause (`noProjectBackOn`): never at `/`, nor under
-    a folder that is itself off. "Coming up" leaves out another folder's work on either wake
-    layout (`WakeHere.ownDatesOnly`). `recall`'s `transcripts` mode is offered, by the folder
-    rule it has in Claude Code.
-    Its wake offers the night only on "ask", and only with no attended Claude Code or Claude
-    Desktop session on the store in 7 days (`claudeWasHereLately`); nothing is claimed. The
-    morning share is carried there by the same 7 days, and otherwise left unclaimed.
-    Asked for in words, the `dream` tool answers as on any host.
-    And a store this stdio server made by itself (an app that found it in a registry, no
-    `counterparts install`) is marked at its first open (`onboarding.ts#markServerMade`); the
-    first chat to wake on it while it holds no memory begins it (`beginServerMade`): the first
-    meeting is offered, on one day only, and the starter memories are planted, in words true
-    where nothing was installed (`told.ts#SERVER_MADE_WORDS`). No mark, no
-    change: a store a hook, `init`, the remote door or an earlier build made still reads the
-    meeting `done`.
-    And every dream begun or resumed, reflection begun and self page written through a memory
-    server, on any host, leaves one row naming the app (its `clientInfo.name`, cleaned and cut),
-    the host and the session (`wrote.ts`). A `wrote.` meta row, like the build log: nothing sweeps
-    it and no feed or count reads it. Never any memory text; a row that fails costs nothing else.
     (Measured 2026-10-01: that holds for the Code tab's OWN server, but the counterparts
     tools its model calls are Desktop's server's — guarantee 21.)
 19. **[M] Desktop binds PER CALL, and says when it guessed** (2026-09-30). Guarantee 10's
@@ -630,16 +584,6 @@ writing one (a `text` sent beside it is stored as its own memory too); `reflect`
 takes a `settle` action. Every settle is `core/reconsolidation.ts#settle`'s, recorded with
 who, how, why and when; an observer writes nothing and says so.
 
-**Whose words they were** (2026-12-22, lightly held; words, not a gate). A close memory, or a
-proposed slot, marked as the person's carries `saidBy: "they said"`. A copied label counts: the
-row can't tell it from a stated one. When an `updates` settles (`changed`, `corrected`) over such
-a memory and the new one isn't said to be theirs, or only copied the label, `settled.theirs` says
-so. A plain `changed` gets the way back (turn it round), if it was only a guess; where the turn
-would be refused or lose a date or an open item, or after a `corrected`, it only says to check
-with them. Not when a `done` memory settles over an ask, a plan or a
-proposal, nor when the old one was already behind a newer one of theirs, nor on a granted write-up, which can't settle. Not on a settle sent by itself, nor where
-the update took another path (a belief, a core memory's pressure, a current-state fact).
-
 **[M] A held `updates` answers in the same field** (2026-10-09, the update guard,
 `schemas/CONTRACT.md` §5 1b). A `changed` or `corrected` at a memory that looks unrelated
 comes back as `settled: {ok: false, held: true, reason: "looks-unrelated", how, holds,
@@ -648,8 +592,7 @@ over, title, text, detail}` — the old memory's own title and text, the two ids
 among the neighbours. Nothing else about the reply changes: the memory is stored.
 
 **[M] A neighbour a later memory settled over is marked** (2026-10-11): `standing:
-"earlier (now mem_…)"`, before its title (`recall/standing.ts#earlierMarkOf`), or
-"earlier (its replacement mem_… has faded)" when what replaced it was forgotten (2026-12-22) — or
+"earlier (now mem_…)"`, before its title (`recall/standing.ts#headOf`, `earlierMark`) — or
 left out when the memory that holds now is already in view.
 
 **[M] Open items a write looks like it settles are listed** (SO1 step 1b, 2026-11-07,
@@ -758,12 +701,7 @@ inferred) and `status` (done, planned, proposed, asked), all optional. **[M]** N
 refuses a memory: one that cannot be read is dropped and said in the answer's `facts`, with
 what to send instead (`server-args.ts#readWriteFacts`). **[M]** A revision by `updates` carries
 each over from the memory it revises unless one is sent (null: none); nothing moves off the
-old memory (`counterpart-deposit.ts#carryFacts`). **[M]** `occurredOn` is carried only by a correction
-(`how: "corrected"`) or by an update told the same day; an update told on a later day has its own day, so
-the old date is not carried, and the reply names it (`facts.occurredOnNotCarried`) with how to send it (2026-12-26). The days compared
-are the ones lived: a write-up's own. The same words land again when `updates` names the memory that holds them and the
-date sent is another (`#redates`). A `done` carried without its date does not settle a reminder (`meta.doneCarried`), and
-the `earlier:` line in recall says when the dated one happened (`meta.dateLeftOn`). **[M]** A plan status (planned, proposed,
+old memory (`counterpart-deposit.ts#carryFacts`), except that a plan status (planned, proposed,
 asked) is not carried onto a revision of a dated memory, or of an open item dated or not (W1, 2026-12-20), that
 sends `unresolved: false` and no date of its own (2026-11-19); the reply says `facts.statusNotCarried`. Such a close
 with no status sent carries no title either, and the reply asks for one (`titleAsked`), as a
@@ -843,12 +781,7 @@ calling `submitJot` directly is screened the same. **[M]** A revision by `update
 the tags of the memory it revises unless it sends its own (null or an empty list: none; a
 list that keeps no tag — all blank or all dropped — is read as not sent), recorded `via`
 `carried`; nothing moves off the old memory (`counterpart-deposit.ts#carryTags`). A
-duplicate's answer says its tags were not added. **[M]** Since 2026-12-29 `remember` and
-a `session_end` entry also take `people` (`core/counterpart-types.ts#PEOPLE_FIELD`): names
-or handles the writer says the memory is about, each given a person's card at once and
-linked (`schemas/` CONTRACT guarantee 3; lightly held). Loose first: a name that is refused
-is said in the answer's `people` and the memory lands all the same
-(`test/named-people.test.ts`). **[A]** Nothing reads tags
+duplicate's answer says its tags were not added. **[A]** Nothing reads tags
 yet: no recall result and no wake line changes with them (`test/tags-write.test.ts`); the
 night promotes the ones that matter into subjects (lane B's second PR), and recall reads
 them in lane E. Not stemmed at the write: the stored word is the word as sent. **[M]** The
@@ -906,12 +839,8 @@ them.
 
 Working defaults, held lightly; the revisit (a few days of daily use) checks them.
 
-- **[M]** A `question` takes `mode`: `facts` or `meaning`. With none it is a facts search,
-  and the answer says so and names the other mode (`modeDefaulted`; 2026-12-22, #847). Until
-  then it was refused (`mode-required`), so the caller had to say which question it was
-  asking; a host that loads tools late guesses `{query}`, and some models took the refusal
-  for memory failing. An unknown mode is still refused, naming both (`mode-unknown`): the
-  caller meant something, and facts might not be it. `ids` and `handle` take none: a `mode` beside
+- **[M]** A `question` needs `mode`: `facts` or `meaning`, no default (`mode-required`,
+  `mode-unknown`, each naming both modes). `ids` and `handle` take none: a `mode` beside
   one is ignored and the result says so (`modeIgnored`). Each mode is its own path with
   its own ranking; the answer is its rendering, shipped as `answer`, with the `ids` it
   showed. Those ids feed the seen set (`note.feelingsNow`) and the `asked` records, so
@@ -965,8 +894,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   "tomorrow", "the day after tomorrow", "this weekend", "next week" (next Monday to
   Sunday), "next month", "the coming week" / "the week ahead" / "the next week" (today and
   the seven after), "the next N days", "the next month" (rolling); a window still to
-  come does not stretch, and hides no topic (2026-12-26, below: until then a match with no
-  date of its own stayed as a result, review of #815).
+  come does not stretch, and filters only what carries a date: a match with neither an
+  event date nor a reminder date stays, ranked after those inside (review of #815).
   "This week" and "this month" end today, as before.
   "Upcoming", "next Saturday" and "this Saturday" are not read. **A window whose days as
   asked run past today, or that is today alone, also takes a memory by its reminder
@@ -1030,7 +959,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   window ("last week", "in September", "on <date>", an anchor, the last session) folds
   as before, the current version leading with the older one on its `earlier:` line:
   there a time is often only a cue, and the person wants the state now (coordinator's
-  ruling, 2026-12-02). A time still to come has a block of its own (next). Never in `matched`, never a
+  ruling, 2026-12-02). A window still to come ("next week", "tomorrow", today read as ahead)
+  has no block: everything learned by now lies before it. Never in `matched`, never a
   result or a rank; in the answer's `ids` only when the answer kept the block
   (`renderFactsShown`: shown with their words, seen and quotable; dropped for room, not).
   Page 1 only; not for a question that is only time. Dropped when room runs
@@ -1039,48 +969,10 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   asked." and shows them. M counts only the matches before the window above that bar
   (the header's "N more match outside it" counts both sides). On the result (and
   `counterparts ask --json`) they are `fromBefore: { items, of }`; `counterparts ask`'s
-  short list and the dashboard's ask say how many match outside the time asked and how to see
-  them, not the memories themselves (`ask --full` shows the block). In a
+  short list and the dashboard's ask do not show them yet (`ask --full` does). In a
   window with an open start, of two matches that tie, the one that happened later leads
   (event date, before the learned time). A yearless "as of" a day not yet come this year
   is last year's (`time-ask.ts`), where "by" and "until" take the nearest.
-- **[M]** **A past time filters; a time still to come orders** (2026-12-26, from a benchmark loss read; lightly held).
-  - A window that starts today or later ("next week", "tomorrow", "January 20" ahead, "today" not asked about the past):
-    what is dated or due in it is the result; then, under `told before it, not dated in the time asked (the best N of
-    M):`, at most `FACTS_FROM_BEFORE_OPEN_SIZE` (5) matches wholly before it, whatever the window holds, each above the
-    outside count's weak bar, never a near-duplicate of a result, a repeat, or one with a reminder date on or after the
-    window's first day (`beforeWindow`). A memory with no date is dated by the day it was told, so it is there too, never
-    an unlabelled result. Never in `matched`; in `ids` when shown; page 1 only; not for a question that is only time. A
-    window that began before today and runs past it ("in December", asked in mid-December) shows it only when it holds
-    no match, and then `FACTS_FROM_BEFORE_SIZE` (3): it may ask about the past. On
-    the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
-    A match inside it is weak by the best score anywhere, not the window's own, so something else dated then never
-    leads for want of a better one; what that drops is under "also due" when it is due then, else counted as weak.
-  - "By", "until", "through" or "before" a day or period today or later, with no topic and not asked about the past
-    ("what do I have to do by Friday?", `dueBy`), lists what is due, or planned for a day, from today through it (for
-    "before", through the day before it), soonest first. First comes what is overdue and still owed, as "Coming up"
-    reads it (due in the last `GRACE_DAYS`, 7, any folder's), with `overdue: true` and `, overdue` on its `due` line;
-    a repeat missed last time shows that day. A memory with no status is planned for its day when that is today, or
-    was still ahead when it was told. What was only told or done in that time is not in it; "by today" also takes what
-    was told today with no day, planned or left open. "Before my trip on the 14th" takes the trip's day and ends by
-    saying so (`time.beforeEvent`). `time.dueBy` marks the answer, and with nothing in it the answer says so. Page 1
-    counts what is older and still owed under the `time:` line (`time.olderOpen`; no repeat, nothing said done since,
-    a near-copy for the same day once): `older: 3 reminders more than a week late are still open; to read them, recall
-    with ids: …`, the newest `FACTS_OLDER_IDS` (10) by id. With a topic nothing here applies. "As of" today, with no
-    topic, is today's window. "Due", "plan", "plans", "planned" and "scheduled" are no topic for a time still to come
-    (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week. After it, except for
-    "due" alone, come plans with no date: `planned, with no date given (the newest N of M):`, at most five, page 1 only,
-    status `planned` or, with none, a word of the question; never `proposed` or `asked`, nor one closed, done or
-    replaced (`fromBefore.undated`). They are the results' own rows, so shown or not by the same rules.
-  - The header counts what lies outside the window (`· N more match outside it`), whether or not the window holds
-    anything; more than five adds `; ask again without the time to see them`. Nothing matched but something due then
-    says that, not to try other words.
-  - "Tonight", "this evening" and a clock time today, still ahead and not asked about the past, are today's plan: the
-    clock filters nothing.
-  - "Last time" with a topic ("what did we decide last time about the wall") leads with that session's rows and filters
-    nothing (`time: last time → <date> (session <id>, its rows first), nothing filtered by date`). Alone it is that
-    session. "The last time we discussed it" is our talk's too; "the last time I went to the dentist" is the visit's: no
-    time is read.
 - **[M]** **Nearer the edge, nearer the state asked about** (HR2, 2026-12-10, from the
   OM10 HaluMem loss read and its review; lightly held, revisit after the answer-only
   run). Ranking and the before-block only; no window, bar, count or fold changes.
@@ -1143,32 +1035,17 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   the ranking weighs it. A window moves the excerpt only when it scores strictly more
   than the head AND holds a term the head lacks weighing at least half the question's
   heaviest term (`EXCERPT_MOVE_SHARE`; variant B — a gain of common words is not
-  enough). Otherwise — a tie, no term, no match — the head. A moved
+  enough). Otherwise — a tie, no term, no match — the head, byte for byte. A moved
   excerpt KEEPS the head (variant B, from the OM-3 re-run, where windows that dropped a
   head's date or main fact broke answers): the body's first sentence, or its first 100
-  characters at a word when it runs past 200, then " … ", then the window in the room left
-  (700; 600, 500, then 300, for an answer stepped back; 300 for a chapter).
-  **WHOLE SENTENCES** (2026-12-22, `core/excerpt.ts`): head and window finish the
-  sentence their room runs out in, or, when that doesn't fit, close at the last sentence end
-  before it that keeps the match; then the whole sentences in the next 80 characters come along, and a longer
-  one within the same reach that limits sharing (`ASKS` and `HELD`, an English word list). The window
-  opens on a sentence too, never on a clause after ";" or ":", and earlier for a short
-  sentence or a limit on sharing before it. Past the room by half of it at most (200 at
-  most), twice: `mostShown`. With no sentence end in reach it is cut at a word. Whatever
-  is left out is said after the words, counted: `[812 more characters: open it]`, or `[cut
-  mid-sentence, 812 more characters: open it]`; the id is on the head line (a turn's loud line,
-  which shows none, names it).
-  Why: a confidence was passed on every time an excerpt cut off its condition, and "…"
-  was not read as a warning. In a facts answer the sentence left out that the word list
-  knows, nearest the match, a request or a promise first, is shown after the note, at every step (`focusWithRequest`; past 240 characters, the part around the limit), and a memory with
-  under 300 characters left is shown whole when the answer fits that way (`FACTS_FILL_CHARS`).
-  A condition the list doesn't know, further off, is NOT shown, and nothing says that there
-  is one: only how much is missing.
+  characters at a word, then " … ", then the window in the room left, all within the
+  excerpt's room (700, or 300 for a chapter and for an answer stepped back).
   When that sentence only repeats the title (the head line shows it), the window has the
   room alone, "…" in front. A memory with no title has its first 80 characters on the head line,
   and the kept head part may say them again: on purpose — the excerpt is read as one piece,
   and the head line is cut at 80 where the head part runs to its sentence's end. "Heaviest"
-  is taken over all the question's terms, not only those the body holds. Among qualifying windows a tie goes to the
+  is taken over all the question's terms, not only those the body holds. The window opens at the sentence its match sits in when
+  that fits; a cut end is marked "…". Among qualifying windows a tie goes to the
   earliest. Cut shorter for room it stays on the window's heaviest term: at 150 the head
   part is cut to 50 characters at a word, at 60 it is dropped (review of #900). A journal
   chapter's excerpt moves the same way, inside the chapter the question reached, its
@@ -1187,35 +1064,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   2026-10-10, from Mike's 2026-10-03 ruling (title lines after the results), lightly held:
   the benchmark lost 15 counting answers to the faded lines (bench R2-2). Being shown
   credits nothing; an open or a quote credits as for any result. The whole answer stays
-  under 12,000 characters, but for the lines below.
-- **[M]** **The folded memory that matched, under its summary** (2026-12-22, lightly held;
-  `facts-part.ts`; switch `recall.FACTS_FOLD_PART`). Under each summary shown with its
-  words, one line for the one folded memory in it that matched best, by the score it
-  already had, with its speaker and status: `earlier part of this
-  (you said · done · learned 10-26): "…"`. Whole up to 1,200
-  characters, then cut at a sentence end; its id when cut, or when no `part:` line gives it.
-  **Never an old state as the only word**: when a newer memory in the same summary also
-  matched and passes every rule here, the best match of them (the newest on ties) is in the same line, `; later: "…"
-  (you said · done · learned 10-29)`, by its title, or about 90 characters of its opening when
-  the title says little; the two are shown together or not at all. When more passed, their
-  number: `; +1 newer`. Newer is saved later and not about a time more
-  than 30 days before the day the first one was learned; the first one's event date is not
-  asked (a trip still to come is cancelled before it). For one that matched but was
-  changed since, its last replacement is named, itself, even if folded since, at the match's
-  score; nothing is added when that is the summary above. When it may not be named (not this
-  asker's, a journal or night entry, held, outside the window, not later), or the one that matched is in an unsettled
-  pair or disagrees with another: no line. A speaker or status nobody recorded is left out. One withheld from this
-  asker (held, closed, another project, outside the window) is not hinted at.
-  **The page is otherwise the same, byte for byte**: it chooses its step first, and the
-  lines have their own room, in page order: the first always, then up to 18% of the page
-  (`FACTS_PARTS_SHARE`); one that doesn't fit is left out whole. They are in no count and not in `ids`, so showing or
-  quoting one credits nothing, and they go first if the whole result has no room. **When
-  unsure, no line.** Never for a question that is only a time; a weak match; words the
-  summary already says; a memory that anything but a fold was settled over (or over any
-  summary it went into, the one on the page included), that is in an unsettled pair or
-  disagrees with another, or was rewritten since; one outside the window asked; one removed or held for
-  deletion, or made from one that was, however far back; one closed by the folder setting, or
-  another project's work (`Counterpart#anotherProjects`, ambient recall's rule).
+  under 12,000 characters.
 - **[M]** **The title tail** (2026-10-20, from the benchmark loss read; helps real recall
   too; lightly held, revisit ~10-27 — an experiment, Mike's go via BENCHMARK). After the
   page's results, up to `FACTS_TAIL_SIZE` (20) of the next matches in rank order, one line
@@ -1229,12 +1078,10 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   opening it by id credits as any open. The durable `mcp.recall` row carries it apart, as
   `tail` (count) and `tailIds` (bounded), so a later open can be joined to it. About
   2–2.3 KB with titles cut at 80 (`FACTS_TAIL_TITLE_CHARS`, LC1 2026-12-10; was 48). When
-  the answer runs out of room, every excerpt steps back from 700 to 600, then 500 (2026-12-22), then to the 300 excerpt, first
+  the answer runs out of room, every excerpt steps back from 700 to the 300 excerpt first
   (LC1: the one QX1 would focus at 300, `FactItem.short`), then "also due", the matches
   from before the window and this tail go, before any excerpt is cut below 300
-  (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). The room the
-  step leaves shows results whole, the best first, one at a time (2026-12-23, `wholeInRoom`): those the 700 step shows
-  whole or with little left. Whole or not at all, and nothing the page shows is shown less. Only deliberate facts answers change — ambient footnotes and meaning mode
+  (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). Only deliberate facts answers change — ambient footnotes and meaning mode
   do not. Size and wording are for Mike's review.
 - **[M]** `ids` / `handle` read a chapter address `epi_…#N` as that chapter
   (`self/chapter-address.ts#resolveChapter`): its words, `address`, and its `moments`.
@@ -1251,8 +1098,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   boundary that withheld a night from a non-owner was retired 2026-10-21, §5 G6.)
   Nights share the by-id answer's room (`RECALL_ID_RESULT_CHARS`, weighed as `boundById`
   weighs): one past it waits by id in `waiting`, as a memory does. An unknown night id is
-  `handle-unknown`. Under observer a night opens as a memory does (§5 G5), and the dream is
-  not marked recalled. Every dream in
+  `handle-unknown`. Under observer recall stands down, as for a memory. Every dream in
   `nights` carries `label: "[dream]"` and `dreamed: "dreamed, not lived: …"` (D1,
   2026-10-27), and opening one notes it recalled (a `dream.recalled` event, so it keeps its
   reach — `dream/recalled.ts`); no memory is credited.
@@ -1320,8 +1166,7 @@ is theirs (`whoSaid`: from you, user turn (unverified), pasted or long enough to
 message (not the person)); `who: "owner"` returns only the first two. The fence is in
 the search query (a temporary table of allowed sessions), so a busier folder can't crowd this one out. A night run's session is
 refused. Where it is not offered (no wiring, another host) these calls answer exactly as before the
-lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); a search with no match
-adds that a memory may still have it (`MEMORY_MAY_LINE`, 2026-12-22; weak matches are not told apart from good ones, so nothing is said of them); no FTS5 answers "search
+lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); no FTS5 answers "search
 unavailable". Answer room is counted in wire characters (`fit#wireChars` of the escaped text).
 The `still open` handle carries the check-before-advising line when it is offered.
 

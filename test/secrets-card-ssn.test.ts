@@ -460,17 +460,10 @@ describe("the other local doors", () => {
       await call("dream", { phase: "journal", session: SESSION, dream, title: `Counter, ${secret}`, text: across(DREAM_TUNABLES.MAX_JOURNAL_CHARS, 9) });
       const reflection = (await call("reflect", { phase: "begin", session: SESSION, dream }))["reflection"] as string;
       await call("reflect", { phase: "finish", session: SESSION, reflection, title: `A day, ${secret}`, entry: across(REFLECT_TUNABLES.MAX_ENTRY_CHARS, 9) });
-      // Without the ids and the moments: random hex, or a time in ms (1798078714111), can hold "4111" by chance.
-      // Any engine id and any session's, not a list of prefixes: one added later is random hex too.
-      const [dreams, reflections] = [c.store.dreams({ limit: 5 }), c.store.reflections({ limit: 5 })];
-      const texts = JSON.stringify([dreams, reflections])
-        .replace(/\b([a-z]{3})_[0-9a-f]+\b/g, "$1_")
-        .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "id")
-        .replace(/"(\w+_at)":\d+/g, '"$1":0');
-      // And the words stored by themselves, which no id or time is in (the hosted line's form of this check).
-      const words = JSON.stringify([dreams.map((d) => [d.title, d.journal]), reflections.map((r) => [r.entry, r.share, r.questions])]);
-      expect(words).toContain("A long counter");
-      for (const half of ["4111", PASS.slice(0, 6)]) for (const said of [texts, words]) expect(said).not.toContain(half);
+      // The words stored, never an id or a time, whose digits can be anything.
+      const texts = JSON.stringify([c.store.dreams({ limit: 5 }).map((d) => [d.title, d.journal]), c.store.reflections({ limit: 5 }).map((r) => [r.entry, r.share, r.questions])]);
+      expect(texts).toContain("A long counter");
+      for (const half of ["4111", PASS.slice(0, 6)]) expect(texts).not.toContain(half);
       expect(NEEDLES.filter((n) => JSON.stringify(events).includes(n))).toEqual([]);
       c.close();
       expect(survivors()).toEqual([]);

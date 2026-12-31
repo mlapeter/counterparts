@@ -11,7 +11,7 @@
  * because it never ranked are different systems, and a test that cannot tell them
  * apart is the test v1 shipped: eleven days of truncated wakes, all green.
  */
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdtempSync,
@@ -73,7 +73,6 @@ import {
   journalFilesFor,
   journalRelativePath,
   syncJournalCopy,
-  backfillJournalCopies,
   prefaceLine,
   rankLanes,
   readSentinel,
@@ -2750,28 +2749,12 @@ describe("the journal's markdown copy", () => {
     return mkdtempSync(join(tmpdir(), "counterparts-self-away-"));
   }
 
-  /**
-   * THE YEAR DIRECTORY THE ONE COPY ON DISK SITS IN (`journal/<YYYY>`), read off
-   * the path the product wrote (2026-12-31). The copy is filed under the year of
-   * the day its chapter was learned — today's, on the real clock — and these
-   * tests named `journal/2026` themselves: on 2027-01-01 they linked or removed
-   * a directory no write went through, and three of them failed.
-   */
-  function yearDirOfTheCopy(): string {
-    const list = journalFiles(dir);
-    expect(list.length).toBe(1);
-    const rel = list[0] as string;
-    // `journal/<YYYY>/<YYYY>-<MM>-<DD>-<id>.md`, the directory the year of the file's own date.
-    expect(rel).toMatch(/^journal\/(\d{4})\/\1-\d{2}-\d{2}-epi_.+\.md$/);
-    return join(dir, rel.split("/").slice(0, -1).join("/"));
-  }
-
   test("MAJOR-1 — a symlinked YEAR directory does not carry a chapter out of the store", () => {
     const away = outside();
     try {
       const s = store();
       const { self } = chaptered(s, "First, written where it belongs.");
-      const year = yearDirOfTheCopy();
+      const year = join(dir, "journal", "2026");
       rmSync(year, { recursive: true, force: true });
       symlinkSync(away, year);
 
@@ -2803,7 +2786,7 @@ describe("the journal's markdown copy", () => {
       const { episodeId } = chaptered(s, "An episode with a copy.");
       const rel = journalFiles(dir)[0] as string;
       const name = rel.slice(rel.lastIndexOf("/") + 1);
-      const year = yearDirOfTheCopy();
+      const year = join(dir, "journal", "2026");
       rmSync(year, { recursive: true, force: true });
       // A file OUTSIDE the store wearing the name this episode's copy would
       // wear, reached only through the link.
@@ -2832,16 +2815,15 @@ describe("the journal's markdown copy", () => {
     // it the moment somebody created the destination.
     const s = store();
     const { self } = chaptered(s, "An episode with a copy.");
-    const year = yearDirOfTheCopy();
-    rmSync(year, { recursive: true, force: true });
-    symlinkSync(join(dir, "journal", "nowhere-at-all"), year);
+    rmSync(join(dir, "journal", "2026"), { recursive: true, force: true });
+    symlinkSync(join(dir, "journal", "nowhere-at-all"), join(dir, "journal", "2026"));
     self.openChapter("s1", { turns: 30, bytes: 40_000 });
     expect(self.appendChapter("s1", "ZQDANGLING — not through a link to nowhere.").copy).toBe(
       "failed",
     );
     expect(journalFiles(dir)).toEqual([]);
     expect(existsSync(join(dir, "journal", "nowhere-at-all"))).toBe(false);
-    rmSync(year, { force: true });
+    rmSync(join(dir, "journal", "2026"), { force: true });
   });
 
   test("MAJOR-1 — `journal` ITSELF being a symlink is refused, not followed", () => {
@@ -2863,12 +2845,7 @@ describe("the journal's markdown copy", () => {
 
   test("MAJOR-4b — only `journal/<year>/<date>-<id>.md` is one of ours", () => {
     const s = store();
-    const { episodeId } = chaptered(s, "The real copy.");
-    // The one real copy, where the product filed it: under the year of the day it
-    // was learned, which is not always the year these decoys wear.
-    const real = journalRelativePath(s.readProse(episodeId)) as string;
-    expect(journalFiles(dir)).toEqual([real]);
-    expect(real).toMatch(/^journal\/(\d{4})\/\1-\d{2}-\d{2}-epi_.+\.md$/);
+    chaptered(s, "The real copy.");
     // A file at the wrong DEPTH wearing a copy's name — which is what an export
     // smuggled in through a symlinked target used to leave behind. It is not a
     // copy, so it is neither listed, nor swept, nor counted as "already have".
@@ -2883,57 +2860,10 @@ describe("the journal's markdown copy", () => {
     // is addressed as a copy, so neither is returned for its apparent episode,
     // swept as a temp, or counted as a copy that episode already has.
     expect(journalFiles(dir).length).toBe(3);
-    expect(journalFiles(dir).filter((f) => journalFileEpisodeId(f) !== null)).toEqual([real]);
+    expect(journalFiles(dir).filter((f) => journalFileEpisodeId(f) !== null)).toEqual([
+      journalFiles(dir).find((f) => /^journal\/2026\/2026-\d{2}-\d{2}-epi_.+\.md$/.test(f)) as string,
+    ]);
     expect(journalFilesFor(dir, "epi_smuggled")).toEqual([]);
     expect(journalFilesFor(dir, "epi_tooshallow")).toEqual([]);
-  });
-
-  test("the year turns: a copy stays under the year its chapter was learned in, to append to, refill and remove", () => {
-    // 2026-12-31 → 2027-01-04, on a pinned clock in the store's own zone. The
-    // path is the row's `learnedOn`, never today's year: last year's entries are
-    // still found, rewritten in place, backfilled where they were, and removed.
-    const day = (s: Store, ymd: string, hour: number): void => {
-      setSystemTime(new Date(`${ymd}T${String(hour).padStart(2, "0")}:00:00Z`));
-      s.advanceClock(ymd);
-    };
-    try {
-      setSystemTime(new Date("2026-12-30T10:00:00Z"));
-      const s = store({ timeZone: "UTC" });
-      const self = new Self({ store: s, gate: PASS_GATE });
-      day(s, "2026-12-30", 10);
-      self.openChapter("s-old", SUBSTANCE);
-      const old = self.appendChapter("s-old", "ZQOLDYEAR — written on the thirtieth.").episodeId as string;
-      day(s, "2026-12-31", 23);
-      self.openChapter("s-eve", SUBSTANCE);
-      const eve = self.appendChapter("s-eve", "ZQEVE — the last hour of the year.").episodeId as string;
-      // The same session runs past midnight, and a new one starts in the new year.
-      day(s, "2027-01-01", 1);
-      self.openChapter("s-eve", { turns: 40, bytes: 40_000 });
-      expect(self.appendChapter("s-eve", "ZQEVE2 — the first hour of the next.")).toMatchObject({ episodeId: eve, copy: "written" });
-      self.openChapter("s-new", SUBSTANCE);
-      const fresh = self.appendChapter("s-new", "ZQNEWYEAR — the first morning.").episodeId as string;
-      const files = [`journal/2026/2026-12-30-${old}.md`, `journal/2026/2026-12-31-${eve}.md`, `journal/2027/2027-01-01-${fresh}.md`];
-      expect(journalFiles(dir)).toEqual(files);
-      expect(readFileSync(join(dir, files[1] as string), "utf8")).toContain("ZQEVE2");
-
-      // Delete `journal/` and it comes back, each file where it was.
-      day(s, "2027-01-04", 9);
-      rmSync(join(dir, "journal"), { recursive: true, force: true });
-      expect(backfillJournalCopies(s)).toMatchObject({ written: 3, failed: 0 });
-      expect(journalFiles(dir)).toEqual(files);
-
-      // Last year's session written to again this year: its one file, rewritten, no twin under 2027.
-      self.openChapter("s-old", { turns: 80, bytes: 80_000 });
-      expect(self.appendChapter("s-old", "ZQOLDYEAR2 — back in it on the fourth.")).toMatchObject({ episodeId: old, copy: "written" });
-      expect(journalFiles(dir)).toEqual(files);
-      expect(readFileSync(join(dir, files[0] as string), "utf8")).toContain("ZQOLDYEAR2");
-
-      // Removed this year: last year's file goes, and only it.
-      s.appendRemovalRecord({ memoryId: old, stage: "dark", actor: "owner", reason: "test" });
-      expect(syncJournalCopy(s, old)).toMatchObject({ outcome: "removed", file: files[0] });
-      expect(journalFiles(dir)).toEqual(files.slice(1));
-    } finally {
-      setSystemTime();
-    }
   });
 });

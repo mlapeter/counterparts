@@ -301,13 +301,7 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
 7. **[M] Everything that must read doomed content happens before any copy is chased**
    (§16 G13), and every surface is chased including the derived index and the association
    graph (§16 G14, scar §2.2's erase variant). The span buffer is chased FIRST, because the
-   chase blanks the row's body, hash and `meta` (its `origin.spanHash`) — which address a span.
-   An exact copy the night joined to the memory goes in the same transaction, on the same hold
-   and undo (2026-12-23, `joined-copies.ts`); one reworded, brought back or joined for another
-   reason stays and is named.
-   `origin_ref` stays, on purpose: it holds a proposal's id, and the authored door reads it so
-   that words said again after a delete are kept again. The deposit rows in `events` keep their
-   id and counts and lose the saved text's hash, in the same transaction (2026-12-23). The
+   chase blanks the row's body, hash and `origin_ref` — which are what address a span. The
    journal's markdown copy is a named surface too, and it stands down rather than following
    a symlink at or under `journal/` (`journal-symlink`), which is the one place this
    guarantee answers "could not" instead of "did" — said in the report, never passed over.
@@ -329,9 +323,7 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     guessable — and it is acceptable because of where it goes, which `NOTES.md` 2026-09-20
     traces rather than assumes: the removal record and the tombstone carry no hash at all,
     the dashboard blanked it for confidential rows (until that mark was retired, 2026-10-21), and `store.put`'s emitted `hash` reaches
-    no durable row. The authored door's `gate.deposit` row does hold a hash of the saved text, of
-    its own making; an erase clears it (G7, `operational.ts#clearDepositHashes`). If another
-    durable row ever carries one, look again.*
+    no durable row. If it ever starts riding telemetry that lands on disk, look again.*
     *An earlier version of a handoff (`meta.earlierOf`, 2026-12-26) is denied while its handoff
     is, by `deniedIds()` and every read by id; its tombstone keeps that one id, an address, so
     what counts removals counts it with its handoff.*
@@ -549,10 +541,9 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     archive `corrected`), and an undo puts that back through `updatePhysics` /
     `restoreSuperseded`. A corrected memory is archived, not superseded: no forwarding
     address, readable by its own id. `memories.fade` is the multiplier a `changed` settle
-    sets (1 otherwise); a settle never moves `last_used_day`. The owner's removal keeps
-    a pair in which the removed memory had changed or corrected the other, with ids and
-    what an undo reads and no `why` (2026-12-23), so the other isn't current again; any
-    other standing settle is put back (fade, closed flags) and its pair and trail deleted. The v10 migration carries every open dream flag onto an unsettled pair.
+    sets (1 otherwise); a settle never moves `last_used_day`. The owner's removal puts a
+    standing settle back (fade, archive, closed flags) and then deletes the memory's pairs
+    and their trail. The v10 migration carries every open dream flag onto an unsettled pair.
 26. **[M] The writer's three fields, and what a memory names** (schema v12, 2026-10-03;
     working default, held lightly). `memories` and `versions` carry `occurred_on` (when the
     thing happened: a calendar date as `time.ts` reads one — not `happened_on`, the lived
@@ -562,7 +553,7 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     doors drop them with a note first); a revise that does not name one keeps it, and the
     version it writes keeps the words' own three. `supersede` / `supersedeInto` carry each
     to a successor that was not given its own. `memory_subjects` links a memory to the
-    entity cards its title and body name (ids only, `via` write / birth / backfill / named; a `named` link is the writer's own and a relink of the words leaves it), read
+    entity cards its title and body name (ids only, `via` write / birth / backfill), read
     both ways (`subjectsOf`, `memoriesNaming`). The store does not know what a name is:
     the composition root installs the finder (`findSubjectsWith`), and every memory `put`
     and every revise of a memory's words relinks in the same transaction, fail-open. The

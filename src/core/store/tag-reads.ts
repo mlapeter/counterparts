@@ -6,7 +6,6 @@
  * read by an observer reads as "none yet".
  */
 import type { Db } from "./db.js";
-import { NOT_CARD_FACT } from "./card-fact.js";
 import type { Store } from "./index.js";
 
 function ops(store: Store): Db {
@@ -125,7 +124,7 @@ export function untaggedMemories(store: Store, limit: number): { memories: Untag
   // Never a starter memory (`source = 'told'`, S1 review): the night is never
   // handed one, and a tag on one would count toward a topic card's bar.
   const where = `m.type = 'memory' AND m.archived = 0 AND m.superseded_by IS NULL AND m.body != '' AND ${NOT_JOURNAL}
-       AND (m.source IS NULL OR m.source != 'told') AND ${NOT_CARD_FACT}
+       AND (m.source IS NULL OR m.source != 'told')
        AND NOT EXISTS (SELECT 1 FROM memory_tags t WHERE t.memory_id = m.id AND t.via IN ('write', 'carried', 'night'))`;
   const total = ops(store).get<{ n: number }>(`SELECT COUNT(*) AS n FROM memories m WHERE ${where}`)?.n ?? 0;
   const salience = store.hasColumn("memories", "birth_salience") ? "COALESCE(m.birth_salience, 0)" : "0";
@@ -175,7 +174,7 @@ export function unkindedCards(store: Store, limit: number, titles = 4, closed?: 
     titles: ops(store)
       .all<{ id: string; title: string | null; body: string }>(
         `SELECT m.id AS id, m.title AS title, m.body AS body FROM memory_subjects s JOIN memories m ON m.id = s.memory_id
-          WHERE s.subject_id = ? AND m.archived = 0 AND m.body != '' AND ${NOT_CARD_FACT}
+          WHERE s.subject_id = ? AND m.archived = 0 AND m.body != ''
           ORDER BY m.birth_day DESC, m.id${shut ? "" : " LIMIT ?"}`,
         ...(shut ? [c.id] : [c.id, titles]),
       )

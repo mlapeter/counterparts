@@ -129,7 +129,7 @@ describe("the shared half, for a host that is not local", () => {
         const r = viewReply(at(view === "/api/memory" ? `${view}?id=mem_nope` : view), d.source, HOSTED_HOST);
         expect(`${view} ${r?.status}`).toBe(`${view} 200`);
       }
-      for (const view of ["/api/health", "/api/flow", "/api/mechanisms", "/api/subjects", "/api/people", "/api/event", "/api/dreams", "/api/pulse", "/api/whoami", "/api/onboarding", "/api/action/note"]) {
+      for (const view of ["/api/health", "/api/flow", "/api/mechanisms", "/api/subjects", "/api/event", "/api/dreams", "/api/pulse", "/api/whoami", "/api/onboarding", "/api/action/note"]) {
         expect(`${view} ${String(viewReply(at(view), d.source, HOSTED_HOST))}`).toBe(`${view} null`);
       }
       const meta = JSON.parse(viewReply(at("/api/meta"), d.source, HOSTED_HOST)!.body) as Record<string, unknown>;

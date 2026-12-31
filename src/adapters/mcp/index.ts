@@ -126,8 +126,6 @@ export interface OpenServerOptions extends Omit<McpServerOptions, "counterpart">
   sharesPerWeek?: number;
   /** The host's "same as" links setting (`CounterpartOptions.sameLinks`, S2). Absent: on. */
   sameLinks?: "on" | "off";
-  /** Person cards off on this host, whatever the store says (`StoreOptions.personCards`). Absent: the store decides. */
-  personCards?: "off";
   /** "Coming up" names what is ahead (`CounterpartOptions.comingUpAhead`, 2026-12-22, an experiment). Absent: off. */
   comingUpAhead?: boolean;
   /** The host's look-back and story reserve (`CounterpartOptions.lookBack`, A, 2026-12-04). Absent: off. */
@@ -155,7 +153,6 @@ function embedOf(embedder: OpenServerOptions["embedder"]): Embedder | undefined 
  */
 export function openServer(opts: OpenServerOptions = {}): McpServer {
   const embed = opts.embed ?? embedOf(opts.embedder);
-  let server: McpServer | undefined;
   const counterpart = Counterpart.open({
     ...(embed === undefined ? {} : { embed }),
     ...(opts.dir === undefined ? {} : { dir: opts.dir }),
@@ -165,18 +162,14 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.shares === undefined ? {} : { shares: opts.shares }),
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
     ...(opts.sameLinks === undefined ? {} : { sameLinks: opts.sameLinks }),
-    ...(opts.personCards === "off" ? { personCards: "off" as const } : {}),
     ...(opts.comingUpAhead === true ? { comingUpAhead: true } : {}),
     ...(opts.lookBack === true ? { lookBack: true } : {}),
     ...(opts.toldSurface === undefined ? {} : { toldSurface: opts.toldSurface }),
     ...(opts.observer === undefined ? {} : { observer: opts.observer }),
-    onEvent: (e) => {
-      server?.sawEvent(e);
-      opts.onCounterpartEvent?.(e);
-    },
+    ...(opts.onCounterpartEvent === undefined ? {} : { onEvent: opts.onCounterpartEvent }),
     ...(opts.storeNow === undefined ? {} : { now: opts.storeNow }),
   });
-  server = new McpServer({
+  return new McpServer({
     counterpart,
     ...(opts.session === undefined ? {} : { session: opts.session }),
     ...(opts.scope === undefined ? {} : { scope: opts.scope }),
@@ -208,5 +201,4 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.afterCall === undefined ? {} : { afterCall: opts.afterCall }),
     ...(opts.now === undefined ? {} : { now: opts.now }),
   });
-  return server;
 }

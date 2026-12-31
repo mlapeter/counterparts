@@ -276,11 +276,11 @@ describe("TRY8: every host's tool list unchanged", () => {
   test("claude.ai, Claude Code, Desktop, Codex and the demo", () => {
     // GAUNTLET-R2 (item 4b): remember's admission says "nothing here asks", not "nothing on claude.ai asks" (-8 bytes);
     // was 65861f8ef3f2adc6 / 30849.
-    assert.equal(sha(toolDefinitions("claude-ai")), "28c3b8c7bec80189"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was ef5506c7daabda8a)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31240); // #1204: +100 B, `people` says one name beside kind person is a fact for their card (was 31140)
-    assert.equal(sha(toolDefinitions("claude-code")), "b72d008965dbaa75"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 835d3d2ec79f9875)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "feb1d5ce5978749b"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 500d7fd65a3f9be7)
-    assert.equal(sha(toolDefinitions("codex")), "b72d008965dbaa75"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 835d3d2ec79f9875)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "e66f40138eff700b"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 29d4a093837fde8f)
+    assert.equal(sha(toolDefinitions("claude-ai")), "5bc1e9b85f475a5f"); // #1076: remember's updates say leaving out feelings carries them (was 9c64f0f3f9cf5b51)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30908); // #1076: +73 B, remember's updates say leaving out feelings carries them (was 30835)
+    assert.equal(sha(toolDefinitions("claude-code")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "830f734b60e92f8e"); // #1076: remember's updates say leaving out feelings carries them (was a737354b808308b9)
+    assert.equal(sha(toolDefinitions("codex")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "a7615868c9a9045d"); // #1076: remember's updates say leaving out feelings carries them (was eaa85e441f5d6e2c)
   });
 });

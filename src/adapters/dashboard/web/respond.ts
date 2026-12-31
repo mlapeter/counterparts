@@ -51,7 +51,6 @@ import {
   pulse,
   searchView,
   subjectView,
-  peopleView,
   subjectsView,
   tagView,
 } from "./views.js";
@@ -289,7 +288,6 @@ export const KEPT_VIEWS: ReadonlySet<string> = new Set([
   "/api/subjects",
   "/api/subject",
   "/api/tag",
-  "/api/people",
   "/api/dreams",
   "/api/flow",
   "/api/node",
@@ -352,8 +350,6 @@ function view(url: URL, path: string, src: DashboardSource, host: DashboardHost)
     return json(searchView(src, url.searchParams.get("q") ?? "", cap(host, intParam(url, "limit", 25), 50)));
   }
   if (path === "/api/mind") return json(mindView(src));
-  // THE PEOPLE TAB (2026-12-29): every person card, as `readPersonCard` shows it. Local only for now.
-  if (path === "/api/people") return json(peopleView(src));
   // THE SUBJECTS TAB (wave 2 lane D, 2026-10-21): the cloud and every
   // subject; one subject's page (`me` is the subject that is me); one tag.
   if (path === "/api/subjects") return json(subjectsView(src));

@@ -176,7 +176,7 @@ describe("two people, two stores, one door", () => {
     const dir = tenantDir(r.tenants.root, r.callers.b.storeId);
     const config = JSON.parse(readFileSync(join(dir, "config.json"), "utf8")) as Record<string, unknown>;
     // S2: hosted writes its "same as" links setting, off unless HOSTED_SAME_LINKS=1.
-    assert.deepEqual(config, { dataDir: join(dir, "store"), timeZone: "Pacific/Kiritimati", updateCheck: false, snapshots: { daily: false }, sameLinks: "off", personCards: "off" });
+    assert.deepEqual(config, { dataDir: join(dir, "store"), timeZone: "Pacific/Kiritimati", updateCheck: false, snapshots: { daily: false }, sameLinks: "off" });
     assert.equal(statSync(join(dir, "config.json")).mode & 0o777, 0o600);
   });
 

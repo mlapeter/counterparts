@@ -18,7 +18,7 @@
  *
  * Hermetic: a fresh temp data dir per test, removed afterwards.
  */
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { SELF_TUNABLES } from "../src/core/self/tunables.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -493,18 +493,6 @@ describe("4. doctor: the page's claims, and the core's support", () => {
 describe("5. the dashboard's layers", () => {
   const step = (seq: number, date: string, body: string | null, current = false) => ({ n: seq, seq, current, day: seq, date, by: "reflection", reason: null, body, bytes: 0 });
 
-  // THE CLOCK IS PINNED IN THE YEAR OF THE VERSIONS' DATES (2026-12-31). The
-  // dashboard prints a date's year only when it is not this year
-  // (`shared/dates.js`), so on the real clock these sentences gained ", 2026"
-  // the day the year turned. Noon UTC is the same year in every zone the
-  // suite runs in. The last test moves the clock a year on.
-  beforeEach(() => {
-    setSystemTime(new Date("2026-10-05T12:00:00Z"));
-  });
-  afterEach(() => {
-    setSystemTime();
-  });
-
   test("each section's runs of versions, oldest first; unchanged ones say so; a gone section is last", () => {
     const l = pageLayers([
       step(4, "2026-09-22", "## Core\n\nI thought X.\n\n## Us\n\nWe met.\n\n## Old\n\nGone soon."),
@@ -537,27 +525,6 @@ describe("5. the dashboard's layers", () => {
     expect(by("Lately").inAll).toBe(false);
     expect(storyWords(by("How I work"))).toBe("On the page since Oct 3rd, unchanged.");
     expect(storyWords(by("Lately"))).toBe("Read so on Oct 2nd, and no longer on the page.");
-  });
-
-  test("read in a later year, each date says its year (the year turned on 2027-01-01)", () => {
-    const versions = [
-      step(1, "2026-10-01", "## Core\n\nI keep it plain."),
-      step(2, "2026-10-02", "## Core\n\nI keep it plain.\n\n## Lately\n\nThe release went out."),
-      step(3, "2026-10-03", "## Core\n\nI keep it plain.\n\n## How I work\n\nSmall steps.", true),
-    ];
-    // The first hours of the new year, in every zone the suite runs in, and a few days on.
-    for (const now of ["2027-01-01T12:00:00Z", "2027-01-04T12:00:00Z"]) {
-      setSystemTime(new Date(now));
-      const l = pageLayers(versions);
-      const by = (h: string): unknown => l.sections.find((s: { heading: string }) => s.heading === h);
-      expect(storyWords(by("How I work"))).toBe("On the page since Oct 3rd, 2026, unchanged.");
-      expect(storyWords(by("Lately"))).toBe("Read so on Oct 2nd, 2026, and no longer on the page.");
-      expect(storyWords(by("Core"))).toBe("Unchanged since Oct 1st, 2026.");
-      expect(reachWords(l)).toContain("reach back to Oct 1st, 2026 (3 versions)");
-    }
-    // A version written this year keeps the short form beside last year's.
-    const l = pageLayers([...versions.map((v) => ({ ...v, current: false })), step(4, "2027-01-02", "## Core\n\nI keep it plain.\n\n## How I work\n\nSmall steps.\n\n## New\n\nA start.", true)]);
-    expect(storyWords(l.sections.find((s: { heading: string }) => s.heading === "New"))).toBe("On the page since Jan 2nd, unchanged.");
   });
 
   test("one version only, or none readable: nothing to layer", () => {

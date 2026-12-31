@@ -434,43 +434,15 @@ export function pluginVersionRecorded(input: {
    *  `plugin.ts#pluginOrigin`); absent, every `counterparts@` record. */
   readonly id?: string;
 }): string | null {
-  let best: string | null = null;
-  for (const r of pluginRecords(input)) if (best === null || versionAtLeast(r.version, best)) best = r.version;
-  return best;
-}
-
-/**
- * THE OLDEST ONE, with its id: the same records, read the other way round.
- * {@link pluginVersionRecorded} answers "what would a reload load"; this
- * answers "is a copy still behind", which the newest record would hide when
- * two are recorded (two marketplaces, or a user and a project install).
- */
-export function oldestPluginRecorded(input: {
-  readonly home: string;
-  readonly env: Record<string, string | undefined>;
-  readonly cwd: string | null;
-}): { readonly id: string; readonly version: string } | null {
-  let least: { readonly id: string; readonly version: string } | null = null;
-  for (const r of pluginRecords(input)) if (least === null || !versionAtLeast(r.version, least.version)) least = r;
-  return least;
-}
-
-/** Every readable `counterparts@…` record for this folder, its version as a plain `x.y.z`. Never throws. */
-function pluginRecords(input: {
-  readonly home: string;
-  readonly env: Record<string, string | undefined>;
-  readonly cwd: string | null;
-  readonly id?: string;
-}): { readonly id: string; readonly version: string }[] {
-  const out: { readonly id: string; readonly version: string }[] = [];
   try {
     const moved = (input.env["CLAUDE_CONFIG_DIR"] ?? "").trim();
     const configDir = moved.length > 0 ? moved : join(input.home, ".claude");
     const cacheRoot = (input.env["CLAUDE_CODE_PLUGIN_CACHE_DIR"] ?? "").trim();
     const pluginsRoot = cacheRoot.length > 0 ? cacheRoot : join(configDir, "plugins");
     const plugins = readObject(join(pluginsRoot, "installed_plugins.json"))?.["plugins"];
-    if (!isRecord(plugins)) return out;
+    if (!isRecord(plugins)) return null;
     const here = input.cwd === null || input.cwd.length === 0 ? null : resolve(input.cwd);
+    let best: string | null = null;
     for (const id of Object.keys(plugins)) {
       if (!id.startsWith(`${NPM_MCP_NAME}@`)) continue;
       if (input.id !== undefined && id !== input.id) continue;
@@ -481,13 +453,13 @@ function pluginRecords(input: {
         const project = typeof r["projectPath"] === "string" && r["projectPath"].length > 0 ? resolve(r["projectPath"]) : null;
         if (project !== null && here !== null && here !== project && !here.startsWith(`${project}/`)) continue;
         const v = versionCore(r["version"]) ?? versionCore(r["resolvedVersion"]);
-        if (v !== null) out.push({ id, version: v });
+        if (v !== null && (best === null || versionAtLeast(v, best))) best = v;
       }
     }
+    return best;
   } catch {
-    // unreadable: what was read so far
+    return null;
   }
-  return out;
 }
 
 /** The `x.y.z` of a version string (`0.3.37`, `0.3.37-14cfc833eed5`), or null. */

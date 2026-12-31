@@ -93,8 +93,7 @@ import { join } from "node:path";
 
 import { Counterpart, MCP_SPILLED_EVENT, seatAsk } from "../../core/counterpart.js";
 import type { CounterpartEvent, Seat, SeatAnswer, SeatAsk, SeatTool } from "../../core/counterpart.js";
-import { cardsWriting } from "../../core/person-card.js";
-import { CARDS_TUNABLES, CATCH_UP_ONLY_REASONS, DREAM_TUNABLES, cardFullPrompt, cardsPrompt, nightUsageOf, tagsBundle, tagsPrompt } from "../../core/dream/index.js";
+import { CATCH_UP_ONLY_REASONS, DREAM_TUNABLES, nightUsageOf, tagsBundle, tagsPrompt } from "../../core/dream/index.js";
 import type { NightTokens } from "../../core/dream/index.js";
 import { addDays, isDay, localDate } from "../../core/time.js";
 import { TUNABLES as SCHEMAS_TUNABLES } from "../../core/schemas/index.js";
@@ -106,7 +105,7 @@ import { TOOL_RESULT_CEILING } from "../../core/fit/index.js";
 import { installedVersion } from "../sessions.js";
 import { OBSERVER_ENV } from "../stance-env.js";
 
-import { NIGHT_DEBUG_DIR, NIGHT_TRANSCRIPT_NAME, TUNABLES, lookBackOption, nightDebugDir, personCardsOption, sameLinksOption, shareOptions } from "../config.js";
+import { NIGHT_DEBUG_DIR, NIGHT_TRANSCRIPT_NAME, TUNABLES, lookBackOption, nightDebugDir, sameLinksOption, shareOptions } from "../config.js";
 import type { AdapterConfig } from "../config.js";
 import { awakeMeter } from "./awake.js";
 import type { AwakeMeter } from "./awake.js";
@@ -360,8 +359,6 @@ export interface NightRunnerInput {
   readonly session: string;
   readonly scope: string;
   readonly kind: NightKind;
-  /** The store writes person cards: their children's time is the run's too (`nightChildrenTimeoutMs`). */
-  readonly cards?: boolean;
   readonly configPath?: string;
   readonly baseEnv?: Readonly<Record<string, string | undefined>>;
 }
@@ -375,10 +372,9 @@ export function nightTimeoutMs(config: AdapterConfig): number {
  * THE MAIN CHILDREN'S WATCHDOGS, ADDED (2026-10-11): a whole night runs two
  * children one after the other, the dream's and the reflection's, each under
  * the night's own watchdog (`nightTimeoutMs`), with the first one's kill
- * graces between them. The reflection alone is one child. `cards`: the store
- * writes person cards, and their child runs last (2026-12-23).
+ * graces between them. The reflection alone is one child.
  */
-export function nightChildrenTimeoutMs(config: AdapterConfig, kind: NightKind["kind"], cards = false): number {
+export function nightChildrenTimeoutMs(config: AdapterConfig, kind: NightKind["kind"]): number {
   const one = nightTimeoutMs(config);
   if (kind !== "night") return one;
   // A whole night's third child, the tagging (2026-10-21), under its own
@@ -386,9 +382,7 @@ export function nightChildrenTimeoutMs(config: AdapterConfig, kind: NightKind["k
   const tags = SCHEMAS_TUNABLES.TAGS_NIGHT ? TUNABLES.NIGHT_TAGS_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0;
   // The page writer's own child, first (2026-10-23), while the page is split.
   const writer = SELF_TUNABLES.PAGE_SPLIT ? TUNABLES.NIGHT_WRITER_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0;
-  // The cards' child, and before it a child for each person read in full (2026-12-29).
-  const each = KILL_GRACE_MS + REAP_GRACE_MS;
-  return 2 * one + KILL_GRACE_MS + REAP_GRACE_MS + tags + writer + (cards ? TUNABLES.NIGHT_CARDS_MS + each + CARDS_TUNABLES.FULL_PEOPLE * (TUNABLES.NIGHT_CARD_READ_MS + each) : 0);
+  return 2 * one + KILL_GRACE_MS + REAP_GRACE_MS + tags + writer;
 }
 
 /**
@@ -399,8 +393,8 @@ export function nightChildrenTimeoutMs(config: AdapterConfig, kind: NightKind["k
  * minutes would read as LOST past thirty (`nightRunLost`): the next prompt
  * would ask to dream while the run was still catching up.
  */
-export function nightRowTimeoutMs(config: AdapterConfig, kind: NightKind["kind"], cards = false): number {
-  return nightChildrenTimeoutMs(config, kind, cards) + (kind === "night" ? TUNABLES.NIGHT_WRITE_UP_TOTAL_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0);
+export function nightRowTimeoutMs(config: AdapterConfig, kind: NightKind["kind"]): number {
+  return nightChildrenTimeoutMs(config, kind) + (kind === "night" ? TUNABLES.NIGHT_WRITE_UP_TOTAL_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0);
 }
 
 /**
@@ -419,7 +413,7 @@ export function planNightRunner(input: NightRunnerInput): NightRunnerPlan {
   for (const [k, v] of Object.entries(input.baseEnv ?? process.env)) if (v !== undefined) env[k] = v;
   // The catch-up runs first, under its own watchdog (2026-10-01; the whole
   // run's since 2026-10-11).
-  const timeoutMs = nightRowTimeoutMs(input.config, input.kind.kind, input.cards === true) + KILL_GRACE_MS + REAP_GRACE_MS + 60_000;
+  const timeoutMs = nightRowTimeoutMs(input.config, input.kind.kind) + KILL_GRACE_MS + REAP_GRACE_MS + 60_000;
   const args = [...(input.args ?? [])];
   const no = (reason: NightRunnerRefusal): NightRunnerPlan => ({
     ok: false,
@@ -717,7 +711,7 @@ async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightR
       kind: input.kind.kind,
       session: input.session,
       startedAt,
-      timeoutMs: nightChildrenTimeoutMs(input.config, input.kind.kind, c !== null && cardsWriting(c.store) === "on") + catchUpMs,
+      timeoutMs: nightChildrenTimeoutMs(input.config, input.kind.kind) + catchUpMs,
       ...(slept > 0 ? { sleptMs: slept } : {}),
     };
   };
@@ -765,15 +759,7 @@ async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightR
     name: asked.name,
     async answer(ask: SeatAsk): Promise<NightAnswer> {
       const out = await asked.answer(ask);
-      if (ask.act !== "catch-up" && out.refused === null && out.started && out.usage !== undefined) {
-        // Several people are read in full a night, a child each: their tokens are one line's, added.
-        const was = ask.act === "card" ? spent.card : undefined;
-        const now_ = out.usage;
-        spent[ask.act as NightChild] =
-          was === undefined || was === null || now_ === null
-            ? (now_ ?? was ?? null)
-            : { input: was.input + now_.input, output: was.output + now_.output, cacheRead: was.cacheRead + now_.cacheRead, cacheCreate: was.cacheCreate + now_.cacheCreate, costUsd: Math.round((was.costUsd + now_.costUsd) * 1e6) / 1e6 };
-      }
+      if (ask.act !== "catch-up" && out.refused === null && out.started && out.usage !== undefined) spent[ask.act as NightChild] = out.usage;
       return out;
     },
   };
@@ -933,13 +919,6 @@ async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightR
   if (input.kind.kind === "night") {
     const tags = await tagsAfter(input.open, seat, (text) => seatAsk("tags", { prompt: text, run: input.run, session: input.session, scope: input.scope, limits: { turns: TUNABLES.NIGHT_TAGS_MAX_TURNS, ms: TUNABLES.NIGHT_TAGS_MS } }), input.session, input.configPath);
     if (tags !== null) children.push(tags);
-    // PERSON CARDS, LAST (2026-12-23): only where the store's `dream.cards` is
-    // on; off, no child and no line. Its exit is never the run's, as the tagging's.
-    // A FEW PEOPLE READ IN FULL FIRST (2026-12-29), a child each: one that fails
-    // leaves its card as it was, and the person is read another night.
-    children.push(...(await cardReadsAfter(input.open, seat, (text) => seatAsk("card", { prompt: text, run: input.run, session: input.session, scope: input.scope, limits: { turns: TUNABLES.NIGHT_CARD_READ_MAX_TURNS, ms: TUNABLES.NIGHT_CARD_READ_MS } }), input.session, input.configPath)));
-    const cards = await cardsAfter(input.open, seat, (text) => seatAsk("cards", { prompt: text, run: input.run, session: input.session, scope: input.scope, limits: { turns: TUNABLES.NIGHT_CARDS_MAX_TURNS, ms: TUNABLES.NIGHT_CARDS_MS } }), input.session, input.configPath);
-    if (cards !== null) children.push(cards);
   }
   // THE RUN'S EXIT, from its children: stopped if any was stopped; the first
   // non-zero exit, else the last child's. Its code is that child's own (a
@@ -1475,77 +1454,6 @@ async function tagsAfter(open: () => Counterpart, seat: Seat<NightAnswer>, ask: 
   }
 }
 
-/** THE PERSON CARDS' CHILD (2026-12-23), decided and run as the tagging's is: what no longer stands comes off the cards first. Never throws. */
-async function cardsAfter(open: () => Counterpart, seat: Seat<NightAnswer>, ask: (prompt: string) => SeatAsk, session: string, configPath?: string): Promise<NightChildRun | null> {
-  const none = (skipped: string): NightChildRun => ({ child: "cards", code: null, ms: 0, skipped });
-  let prompt: string;
-  try {
-    const c = open();
-    try {
-      if (cardsWriting(c.store) !== "on") return null;
-      if (configPath !== undefined && configPath.length > 0) c.fenceNight(foldersOn(scopesPath(configPath)));
-      if (!c.dreams.cardsDue()) return null;
-      prompt = cardsPrompt({ session, ownerName: c.ownerDisplayName() });
-    } finally {
-      c.close();
-    }
-  } catch {
-    return none("unread");
-  }
-  try {
-    const out = await seat.answer(ask(prompt));
-    if (out.refused !== null) return none(out.refused);
-    if (!out.started) return none(out.spawnCode === "ENOENT" ? "no-claude" : "spawn-failed");
-    return childRunOf("cards", out);
-  } catch {
-    return none("spawn-failed");
-  }
-}
-
-/** One person's card read in full: one ask to the seat (`dream/cards.ts#cardFullPrompt`). The night's, and `counterparts dream --card`'s. Never throws. */
-export async function cardRead(open: () => Counterpart, seat: Seat<NightAnswer>, ask: (prompt: string) => SeatAsk, session: string, person: { readonly id: string; readonly name: string }): Promise<NightChildRun> {
-  const none = (skipped: string): NightChildRun => ({ child: "card", code: null, ms: 0, skipped });
-  let prompt: string;
-  try {
-    const c = open();
-    try {
-      prompt = cardFullPrompt({ session, ownerName: c.ownerDisplayName(), id: person.id, name: person.name });
-    } finally {
-      c.close();
-    }
-  } catch {
-    return none("unread");
-  }
-  try {
-    const out = await seat.answer(ask(prompt));
-    if (out.refused !== null) return none(out.refused);
-    if (!out.started) return none(out.spawnCode === "ENOENT" ? "no-claude" : "spawn-failed");
-    return childRunOf("card", out);
-  } catch {
-    return none("spawn-failed");
-  }
-}
-
-/** THE FULL READS (2026-12-29), before the cards' one ask: who is due (`cardsFullDue`, after the sweep), a child each. No one due is no child and no line. */
-async function cardReadsAfter(open: () => Counterpart, seat: Seat<NightAnswer>, ask: (prompt: string) => SeatAsk, session: string, configPath?: string): Promise<NightChildRun[]> {
-  let people: readonly { readonly id: string; readonly name: string }[];
-  try {
-    const c = open();
-    try {
-      if (cardsWriting(c.store) !== "on") return [];
-      if (configPath !== undefined && configPath.length > 0) c.fenceNight(foldersOn(scopesPath(configPath)));
-      people = c.dreams.cardsFullDue();
-    } finally {
-      c.close();
-    }
-  } catch {
-    return [{ child: "card", code: null, ms: 0, skipped: "unread" }];
-  }
-  const out: NightChildRun[] = [];
-  for (const person of people) out.push(await cardRead(open, seat, ask, session, person));
-  return out;
-}
-
 /**
  * WHERE THE EVENT LOG STOOD when a child was asked: a row is that child's only
  * when it came after this, by sequence (2026-11-01). The clock cannot say: the
@@ -1785,7 +1693,6 @@ export function openNightCounterpart(config: AdapterConfig, onEvent?: (e: Counte
     ...(config.pageWriter?.mode === undefined ? {} : { pageWriterMode: config.pageWriter.mode }),
     ...shareOptions(config),
     ...sameLinksOption(config),
-    ...personCardsOption(config),
     ...lookBackOption(config),
     ...(config.identity === undefined ? {} : { identity: { name: config.identity.name, aliases: [...(config.identity.aliases ?? [])] } }),
     build: installedVersion(),

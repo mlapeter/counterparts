@@ -19,10 +19,9 @@ import { claudeCodeTranscripts, projectSlug } from "../src/adapters/claude-code/
 import { claudeCodeHost } from "../src/adapters/claude-code/transcripts-wiring.js";
 import { transcriptsFindings } from "../src/adapters/claude-code/doctor-transcripts.js";
 import { McpServer } from "../src/adapters/mcp/server.js";
-import { MEMORY_MAY_LINE, TRANSCRIPTS_CLAIM, memoryNewer } from "../src/adapters/mcp/transcripts.js";
-import { CLAUDE_AI_HOST, DESKTOP_HOST, LOCAL_APP_HOST } from "../src/adapters/hosts.js";
+import { TRANSCRIPTS_CLAIM, memoryNewer } from "../src/adapters/mcp/transcripts.js";
+import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../src/adapters/hosts.js";
 import { toolDefinitions } from "../src/adapters/mcp/tools.js";
-import { retentionJob } from "../src/adapters/claude-code/bin/runner.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { setScope, writeScopes, readScopes } from "../src/adapters/scopes.js";
 import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, refreshTranscripts, searchLogs, transcriptIndexExists } from "../src/adapters/transcripts.js";
@@ -173,10 +172,8 @@ describe("recall transcripts, through MCP", () => {
     live(c, now, "sess-beta", B, [typed("The quokka ledger reconciliation is due Thursday.", T0 + 2000, B)]);
     const here = await recall(server(c, () => now.t, A), { mode: "transcripts", question: "quokka ledger" });
     expect(here["reason"]).toBe("no-match");
-    expect(String(here["answer"])).toContain(MEMORY_MAY_LINE);
     expect(String(here["answer"])).not.toContain("quokka");
     const fromB = await recall(server(c, () => now.t, B), { mode: "transcripts", question: "quokka ledger" });
-    expect(String(fromB["answer"])).not.toContain(MEMORY_MAY_LINE);
     expect(fromB["reason"]).toBe("found");
     const everywhere = await recall(server(c, () => now.t, A, { everywhere: true }), { mode: "transcripts", question: "quokka ledger" });
     expect(everywhere["reason"]).toBe("found");
@@ -304,39 +301,6 @@ describe("recall transcripts, through MCP", () => {
   });
 });
 
-describe("another local app, in a folder", () => {
-  /** The same server, after an `initialize` that says its client is VS Code. */
-  async function vscode(c: Counterpart, now: () => number, scope: string): Promise<McpServer> {
-    const s = server(c, now, scope, { host: true });
-    await s.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "Visual Studio Code", version: "1" } } } as never);
-    return s;
-  }
-
-  test("it is offered the mode, finds what was said in its own folder, and nothing said in another", async () => {
-    const now = { t: T0 };
-    const c = open(() => now.t);
-    live(c, now, "sess-alpha", A, [typed("Repaint the boathouse in sage green before the regatta.", T0, A)]);
-    live(c, now, "sess-beta", B, [typed("The quokka ledger reconciliation is due Thursday.", T0 + 2000, B)]);
-    const s = await vscode(c, () => now.t, A);
-    const listed = (await s.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" } as never)) as unknown as { result: { tools: { name: string; description: string }[] } };
-    expect(listed.result.tools.some((t) => t.name === "wake")).toBe(true);
-    expect(listed.result.tools.find((t) => t.name === "recall")!.description).toContain(TRANSCRIPTS_CLAIM.claim);
-    const answers = [
-      await recall(s, { mode: "transcripts", question: "boathouse" }),
-      await recall(s, { mode: "transcripts", question: "quokka ledger" }),
-      await recall(s, { handle: "transcripts" }),
-      await recall(s, { handle: "log:sess-beta#0-1" }),
-    ];
-    expect(String(answers[0]!["answer"])).toContain("log:sess-alpha#");
-    expect(answers[1]!["reason"]).toBe("no-match");
-    expect(String(answers[2]!["answer"])).toContain("sess-alpha");
-    expect(JSON.stringify(answers)).not.toMatch(/quokka ledger recon|Claude|Desktop|Codex/);
-    expect(String(answers[2]!["answer"])).not.toContain("sess-beta");
-    for (const top of ["/", root]) expect((await recall(await vscode(c, () => now.t, top), { mode: "transcripts", question: "boathouse" }))["reason"]).toBe("no-match");
-    expect(LOCAL_APP_HOST).toBe(String((s as unknown as { host: string }).host));
-  });
-});
-
 describe("the internal entry point (no surface)", () => {
   test("searchLogs answers with dated hits under the same fence and folder rule, and memoryNewer says which a memory overtook", async () => {
     const now = { t: T0 };
@@ -461,37 +425,6 @@ describe("retention: rows from spans die with their span", () => {
   });
 });
 
-describe("what the first meeting says is kept (`onboarding.ts#RETENTION_LINE`)", () => {
-  test("a Claude Code conversation: its text goes 3 days after the session ends written up, and the search copy stays while Claude Code keeps its file", async () => {
-    const now = { t: T0 };
-    const c = open(() => now.t);
-    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
-    live(c, now, "sess-a", A, [typed("The walrus contract is signed on Tuesday.", T0, A)]);
-    const wrote = await new McpServer({ counterpart: c, session: "sess-a", scope: A, now: () => now.t }).call("session_end", { session: "sess-a", memories: [{ text: "The walrus contract is signed on Tuesday." }] });
-    expect(wrote.isError).not.toBe(true);
-    const file = join(projects, projectSlug(A), "sess-a.jsonl");
-    const pass = (days: number): void => {
-      now.t = T0 + days * DAY;
-      retentionJob({ counterpart: c, date: iso(now.t).slice(0, 10) });
-    };
-    const held = (): boolean => c.spans.spans(A).some((x) => x.text.includes("walrus"));
-    const found = async (): Promise<unknown> => (await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "walrus contract" }))["reason"];
-    // Still open: written up, and past 3 days.
-    pass(4);
-    expect(held()).toBe(true);
-    recordSession(storeDir, { sessionId: "sess-a", scope: A, phase: "end", at: now.t });
-    pass(6);
-    expect(held()).toBe(true);
-    pass(8);
-    expect(held()).toBe(false);
-    // Past 14 days, the search copy is still there; it goes with Claude Code's file.
-    pass(20);
-    expect(await found()).toBe("found");
-    rmSync(file);
-    expect(await found()).toBe("no-match");
-  });
-});
-
 describe("the hooks", () => {
   test("the one-time notice rides the first typed prompt's systemMessage and is claimed once", () => {
     const now = { t: T0 };
@@ -524,12 +457,6 @@ describe("the hooks", () => {
     const r = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans }, budgetMs: 2000, now: now.t });
     if (r.index !== null) r.index.close();
     expect(start("s-3")).toContain(CHECK_LOG_WAKE_LINE);
-    // An observer folder's wake leaves the line out: recall's transcripts mode stands down there.
-    const watching = Counterpart.open({ dir: storeDir, budgetBytes: 9000, now: () => now.t, timeZone: ZONE, observer: true });
-    opened.push(watching);
-    const woke = hooks(watching, () => now.t, A).sessionStart({ sessionId: "s-4", scope: A, at: "2026-12-03", source: "startup", interactive: true, entrypoint: "cli" } as unknown as HookInput).injection ?? "";
-    expect(woke.length).toBeGreaterThan(0);
-    expect(woke).not.toContain(CHECK_LOG_WAKE_LINE);
   });
 
   test("doctor's line: counts, and the way off", () => {

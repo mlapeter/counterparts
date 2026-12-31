@@ -105,18 +105,6 @@ test("the same words saved in two conversations: the real line says another conv
   for (const id of ids) assert.ok(!answer.includes(id), answer);
 });
 
-test("a plan saved with no date, listed for next week: the real line says another conversation, and no id", async () => {
-  const gpt = await w.as("chatgpt");
-  const first = String((await gpt.call("wake")).structuredContent["session"]);
-  await gpt.call("remember", { session: first, title: "Dinner with Omar", text: "Dinner next Thursday with Omar at the new place.", status: "planned", about: "owner", saidBy: "owner" });
-  await w.nextDay();
-  const s = String((await gpt.call("wake")).structuredContent["session"]);
-  const answer = String((await gpt.call("recall", { session: s, question: "What are my plans next week?" })).structuredContent["answer"]);
-  // The list's own line has no way on it (it matched nothing: it is listed for having no date).
-  assert.match(answer, /planned, with no date given[^\n]*\n- Dinner with Omar · mem_[0-9a-f]+\n {3}you said · planned · no event date\n {3}learned [^\n]* · another conversation · CURRENT\n/);
-  assert.ok(!answer.includes(first.slice(0, 8)), answer);
-});
-
 test("a call that names no session never says another conversation's id", async () => {
   const claude = await w.as("claude-ai");
   const theirs = String((await claude.call("wake")).structuredContent["session"]);
@@ -351,19 +339,6 @@ test("a recall answer's rarer lines, and a memory's own words that copy them", (
       "   learned 12-28 · session aaaaaaaa · CURRENT · also heard via session bbbbbbbb, same words · mem_eeeeeeeeeeee · also heard via another session, same words · mem_ffffffffffff",
       "   also heard via session cccccccc, same words · mem_eeeeeeeeeeee",
       "   learned 12-28 · session cccccccc · CURRENT · also heard via session cccccccc, same words · mem_eeeeeeeeeeee",
-      // A match's first line with no way on it, and every way a learned line ends.
-      "- C · mem_111111111111",
-      "   you said · planned · no event date",
-      "   learned 12-28 · session dddddddd · earlier — its replacement was erased",
-      "3. D · mem_222222222222 · time",
-      "   learned 12-28 (in the window by this date) · session dddddddd on Opus 5 · updated 12-29 · earlier — its replacement mem_333333333333 has faded · unconfirmed",
-      "4. E · mem_444444444444 · faded: weak, below reach",
-      "   learned 12-28 · a dream launched from session dddddddd · folded into mem_555555555555",
-      "5. F · mem_666666666666",
-      "   learned 12-28 · session dddddddd (placed by when it was written) · a label not written yet",
-      "6. G · mem_777777777777",
-      "   learned 12-28 · session dddddddd",
-      "   learned to say: session dddddddd · CURRENT",
     ].join("\n"),
   );
   assert.equal(
@@ -380,19 +355,6 @@ test("a recall answer's rarer lines, and a memory's own words that copy them", (
       "   learned 12-28 · another conversation · CURRENT · also heard via another conversation, same words · mem_eeeeeeeeeeee · also heard via another conversation, same words · mem_ffffffffffff",
       "   also heard via session cccccccc, same words · mem_eeeeeeeeeeee",
       "   learned 12-28 · session cccccccc · CURRENT · also heard via session cccccccc, same words · mem_eeeeeeeeeeee",
-      "- C · mem_111111111111",
-      "   you said · planned · no event date",
-      "   learned 12-28 · another conversation · earlier — its replacement was erased",
-      "3. D · mem_222222222222",
-      "   learned 12-28 (in the window by this date) · another conversation · updated 12-29 · earlier — its replacement mem_333333333333 has faded · unconfirmed",
-      "4. E · mem_444444444444 · faded: weak, below reach",
-      "   learned 12-28 · a dream launched from another conversation · folded into mem_555555555555",
-      "5. F · mem_666666666666",
-      "   learned 12-28 · another conversation (placed by when it was written) · a label not written yet",
-      "6. G · mem_777777777777",
-      "   learned 12-28 · another conversation",
-      // The memory's own words, under its line of who and when: as they were.
-      "   learned to say: session dddddddd · CURRENT",
     ].join("\n"),
   );
 });

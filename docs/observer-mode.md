@@ -36,10 +36,7 @@ measurement is itself an encoding event.
 - **Spawns no consolidation** — because a cycle advances the clock, decays the store, and
   rewrites the briefing: *the instrument mutating what it measures.* [v1] §15 G3.
 - **Reads normally.** [v1] §15 G4 — the wake is delivered, recall works, surfacing and
-  ranking compute as usual. *An observer still sees; it just leaves no trace.* The MCP
-  `recall` tool stood down whole until 2026-12-31; it reads now, with every write on its way
-  skipped (`src/adapters/mcp/CONTRACT.md` §5 G5). It opens no embedder, so its answers are
-  lexical; the folder's session logs and `last exchange` still stand down.
+  ranking compute as usual. *An observer still sees; it just leaves no trace.*
 - **Telemetry is the deliberate exception.** [v1] §15 G5, earned-mechanism #13 — a
   stood-down instrument logs its stand-down, so it is distinguishable from a broken hook.
 - **Fail direction is toward standing down.** [v1] §15 G6 — an unreadable configuration

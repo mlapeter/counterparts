@@ -2,20 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "ai.counterparts/memory",
   "title": "Counterparts",
-  "description": "A memory your AI keeps across chats. Online (free beta, sign in); to run it locally, use npm.",
+  "description": "Local-first memory for AI: it interprets, forgets on purpose, and keeps a self across sessions.",
   "websiteUrl": "https://counterparts.ai",
   "repository": {
     "url": "https://github.com/mlapeter/counterparts",
     "source": "github"
   },
-  "icons": [{ "src": "https://counterparts.ai/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }],
-  "version": "0.4.17",
-  "remotes": [{ "type": "streamable-http", "url": "https://app.counterparts.ai/mcp" }],
+  "version": "0.4.9",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "counterparts",
-      "version": "0.4.17",
+      "version": "0.4.9",
       "runtimeHint": "npx",
       "runtimeArguments": [
         { "type": "positional", "value": "-y" },
@@ -24,7 +22,24 @@
       "packageArguments": [
         { "type": "positional", "value": "counterparts-mcp" }
       ],
-      "transport": { "type": "stdio" }
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "COUNTERPARTS_DATA_DIR",
+          "description": "Where the memory lives. Default: ~/.counterparts/store.",
+          "isRequired": false
+        },
+        {
+          "name": "COUNTERPARTS_CONFIG",
+          "description": "The host configuration file. Default: ~/.counterparts/claude-code.json.",
+          "isRequired": false
+        },
+        {
+          "name": "COUNTERPARTS_UPDATE_CHECK",
+          "description": "Set to off to stop the daily npm version check.",
+          "isRequired": false
+        }
+      ]
     }
   ]
 }

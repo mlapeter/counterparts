@@ -4,13 +4,12 @@ import { localDate } from "../../core/time.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Counterpart } from "../../core/counterpart.js";
-import { CARDS_SHOW_KEY, CARDS_SHOW_MODES, cardsShow } from "../../core/person-cards-show.js";
 import { WAKE_SHAPE_KEY } from "../../core/counterpart-wake-shape.js";
 import { NO_PAGE_VERSION, PAGE_FORM_KEY, pageFormOf } from "../../core/self/index.js";
 import { REFLECTED_FEELING_KEY } from "../../core/sleep/index.js";
 import { CLAIMS_ERA_CUTOFF_KEY, storeExists } from "../../core/store/index.js";
 // The twin cards' undo is an owner op (2026-10-22): the store has no general un-archive.
-import { TWIN_RECORD_PREFIX, chaseRemoved, unarchiveTwin } from "../../core/store/owner-op-seam.js";
+import { TWIN_RECORD_PREFIX, unarchiveTwin } from "../../core/store/owner-op-seam.js";
 // The ONE rule for "which host configuration": the console resolves it with the
 // same function the hook, the worker and the MCP server do.
 import { CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
@@ -20,12 +19,9 @@ import type { AdapterConfig } from "../config.js";
 import { BIN, DEFAULT_STORE_DIR } from "./install.js";
 import { bodyFrom, writeLines, versionLines, NO_PAGE_LINES, pageLines } from "./self-page.js";
 import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } from "./dream-core.js";
-import { chaseWriteAheadLog } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
-import { cardReadCommand } from "./card-read.js";
-import { Heard, bringBack, cardPeople, cardsWriting, outOfSight, ownerCoreId, readPersonCard, setCardsWriting, setOut, topLine } from "../../core/person-card.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, forgetCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
@@ -47,31 +43,6 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
   if (typeof show === "string" && undo) {
     io.err("refused: --show and --undo are two different things to do. Pass one.");
     return EXIT.usage;
-  }
-  const cards = parsed.flags["cards"];
-  if (cards !== undefined) {
-    // PERSON CARDS, WRITTEN OR NOT (2026-12-23, an experiment; `core/person-card.ts`).
-    if (typeof show === "string" || undo || setting !== undefined || parsed.flags["undo-tags"] !== undefined || parsed.flags["undo-twins"] !== undefined || parsed.flags["undo-cards"] !== undefined || parsed.flags["list"] === true || parsed.flags["all"] === true) {
-      io.err("refused: --cards is one thing to do on its own. Pass it alone.");
-      return EXIT.usage;
-    }
-    if (cards !== "on" && cards !== "off") {
-      io.err("refused: --cards takes on or off.");
-      return EXIT.usage;
-    }
-    if (observer) {
-      io.err("refused: this console is an observer; it reads and changes nothing. Nothing was changed.");
-      return EXIT.refused;
-    }
-    const counterpart = openCounterpart(dir, observer);
-    try {
-      const before = setCardsWriting(counterpart.store, cards);
-      io.out(`Person cards: ${cards}${before === cards ? " (they already were)" : ` (were ${before})`}.`);
-      io.out(cards === "on" ? "  The next night on its own (dreaming set to auto) writes the first ones." : "  The night writes no more; the cards already written stay.");
-      return EXIT.ok;
-    } finally {
-      counterpart.close();
-    }
   }
   if (parsed.flags["undo-twins"] !== undefined) {
     // THE TWIN CARDS PUT BACK (2026-10-22): what `Schemas#mergeTwinCards`
@@ -118,31 +89,6 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
       // The cost, said plainly (review of #593), and what stays.
       io.out("  The cost: each name is held by two cards again, so a new memory naming it links to neither, and the night will not merge them again.");
       io.out("  The links the night gave the older card (memories that named it while the twins lived) stay: they are true.");
-      return EXIT.ok;
-    } finally {
-      counterpart.close();
-    }
-  }
-  if (parsed.flags["undo-cards"] !== undefined) {
-    // A NIGHT'S PERSON CARDS TAKEN BACK (2026-12-23), for a night with no dream to undo: the newest standing, or the run named.
-    if (typeof show === "string" || undo || setting !== undefined || parsed.flags["undo-tags"] !== undefined || parsed.flags["list"] === true || parsed.flags["all"] === true) {
-      io.err("refused: --undo-cards is one thing to do on its own. Pass it alone.");
-      return EXIT.usage;
-    }
-    if (observer) {
-      io.err("refused: this console is an observer; it reads and changes nothing. Nothing was undone.");
-      return EXIT.refused;
-    }
-    const run = parsed.positional[0];
-    const counterpart = openCounterpart(dir, observer);
-    try {
-      const out = undoCardsNight(counterpart.store, run === undefined ? {} : { run });
-      if (out === null) {
-        io.err(`refused: no night's person cards ${run === undefined ? "are" : `${run} is`} on record that ${run === undefined ? "have" : "has"} not been taken back already. Nothing was undone.`);
-        return EXIT.refused;
-      }
-      io.out(cardsUndoneLine(out));
-      io.out("  What that night called a confidence stays one, what it read as a request doesn't, and the memories it read will be read again.");
       return EXIT.ok;
     } finally {
       counterpart.close();
@@ -232,7 +178,6 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
           : `Undid dream ${undoId}: ${String(out.reversed)} ${out.reversed === 1 ? "change" : "changes"} reversed.`,
       );
       io.out("  Merged memories are back as they were, its links and gists are gone, and its replays and nominations were taken back.");
-      if (out.cards !== undefined) io.out(`  ${cardsUndoneLine(out.cards)}`);
       if (out.kept > 0) {
         io.out(
           `  ${String(out.kept)} ${out.kept === 1 ? "merge was" : "merges were"} left as ${out.kept === 1 ? "it is" : "they are"}: the merged memory has changed since (revised, merged again, or removed), and bringing its originals back would duplicate it.`,
@@ -286,9 +231,6 @@ export function nightCommand(dir: string, io: Io, parsed: Parsed, namedDir: bool
   try {
     if (listing) {
       for (const line of dreamListLines(counterpart, parsed.flags["all"] === true ? "all" : undefined, "night")) io.out(line);
-      // The newest night's person cards, whether or not it dreamed.
-      const cards = cardsNightLines(counterpart.store);
-      if (cards.length > 0) for (const line of ["", ...cards]) io.out(line);
       return EXIT.ok;
     }
     const asked = (words[0] ?? "").trim();
@@ -445,121 +387,6 @@ export function wakeShapeCommand(dir: string, io: Io, parsed: Parsed, observer: 
     else if (word !== undefined) counterpart.store.setMeta(WAKE_SHAPE_KEY, word);
     const said = (counterpart.store.getMeta(WAKE_SHAPE_KEY) ?? "").trim();
     io.out(`The wake's shape here: ${counterpart.wakeShapeOn() ? "on" : "off"}${said === "" ? " (the build's default)" : ""}.`);
-    return EXIT.ok;
-  } finally {
-    counterpart.close();
-  }
-}
-
-/**
- * EVERY CARD GONE FROM A STORE (decision 19): the facts erased, on a card or
- * off it, and what the nights kept about cards. The memories they came from
- * stay, and so does what was told in confidence and who was hidden, for a
- * day the cards are written again. Not undoable. How many facts it erased.
- */
-function clearCards(store: Counterpart["store"]): number {
-  const ids = [...store.cardFactIds()].filter((id) => store.row(id)?.body !== "").sort();
-  for (const id of ids) {
-    const note = { memoryId: id, actor: "owner" as const, reason: "every person card cleared" };
-    store.appendRemovalRecord({ ...note, stage: "requested" });
-    // Dark first, as every removal goes: stopped here, the fact is out of reach already, and the next clear finishes it.
-    store.appendRemovalRecord({ ...note, stage: "dark" });
-    chaseRemoved(store, id);
-    store.appendRemovalRecord({ ...note, stage: "complete" });
-  }
-  forgetCards(store);
-  if (ids.length > 0) store.rebuildCache({ keepVectors: true });
-  return ids.length;
-}
-
-/** One person's card out of sight or back (decision 16), or every card gone (19). The memories stay as they are. */
-function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear", who: string, observer: boolean): number {
-  if ((word === "clear") !== (who.length === 0)) {
-    io.err(word === "clear" ? "refused: clear takes no name; it clears every card." : `refused: ${word} needs a name, or the id of the person's own card.`);
-    return EXIT.usage;
-  }
-  if (observer) {
-    io.err("refused: this console has stood down (observer), so person cards stay as they are.");
-    return EXIT.refused;
-  }
-  const counterpart = openCounterpart(dir, observer);
-  try {
-    const { store } = counterpart;
-    if (word === "clear") {
-      const n = clearCards(store);
-      // The words out of the files too, as a removal does it.
-      const unchased: string[] = [];
-      if (n > 0) chaseWriteAheadLog(store.dir, [], unchased);
-      io.out(`Cleared every person card: ${String(n)} ${n === 1 ? "fact" : "facts"} erased. The memories they were written from are as they were.`);
-      for (const line of unchased) io.out(`  Not cleaned: ${line}`);
-      io.out("  Snapshots taken before now still hold them.");
-      if (cardsWriting(store) === "on") io.out("  The night still writes cards: counterparts dream --cards off stops it.");
-      return EXIT.ok;
-    }
-    const owner = ownerCoreId(store);
-    const found = store.list({ type: "schema", archived: false }).filter((id) => id !== owner && (id === who || nameOf(store.row(id)).includes(who.toLowerCase())));
-    if (found.length !== 1) {
-      io.err(found.length === 0 ? `refused: nobody called ${who} here.` : `refused: more than one is called ${who}: ${found.map((id) => `${store.row(id)?.title ?? "?"} (${id})`).join(", ")}. Name one by id.`);
-      return EXIT.refused;
-    }
-    const id = found[0] as string;
-    if (word === "hide") setOut(store, id, { by: "command", at: store.now() });
-    else bringBack(store, id);
-    const name = store.row(id)?.title ?? who;
-    if (word === "hide") {
-      io.out(`${name}'s card is out of sight. What you remember of them stays.`);
-      return EXIT.ok;
-    }
-    const now = readPersonCard(store, id);
-    const top = now === null ? null : topLine({ ...now.signs, confided: false }, counterpart.ownerDisplayName() ?? "The owner");
-    if (now === null) io.out(`${name} is no longer hidden, but there is nothing on their card yet.`);
-    else io.out(top === null ? `${name}'s card is shown again, with nothing at its top of a loss or of not bringing them up.` : `${name}'s card is shown again. At its top: ${top} If that's wrong, run this once more.`);
-    if (cardsShow(store) === "off") io.out("  Person cards are off here: counterparts person-cards-show named turns them on.");
-    return EXIT.ok;
-  } finally {
-    counterpart.close();
-  }
-}
-
-/** A card row's name and other names, lower case. */
-function nameOf(row: { readonly meta: string } | undefined): string[] {
-  try {
-    const m = JSON.parse(row?.meta ?? "{}") as { role?: unknown; name?: unknown; aliases?: unknown };
-    return m.role !== "entity" ? [] : [m.name, ...(Array.isArray(m.aliases) ? (m.aliases as unknown[]) : [])].filter((x): x is string => typeof x === "string").map((x) => x.trim().toLowerCase());
-  } catch {
-    return [];
-  }
-}
-
-/** WHETHER PERSON CARDS ARE SHOWN, for one store (PEOPLE-2, 2026-12-23): one meta row, `core/person-cards-show.ts#CARDS_SHOW_KEY`. */
-export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, observer: boolean, namedDir: boolean): number {
-  if (!storeExists(dir)) {
-    io.err(`No store at ${dir}. Run 'counterparts init${namedDir ? ` --dir ${dir}` : ""}' to create one.`);
-    return EXIT.usage;
-  }
-  const [word, ...rest] = parsed.positional;
-  if (word === "hide" || word === "unhide" || word === "clear") return personCardsChange(dir, io, word, rest.join(" ").trim(), observer);
-  if (rest.length > 0 || (word !== undefined && word !== "default" && !(CARDS_SHOW_MODES as readonly string[]).includes(word))) {
-    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default|hide <name>|unhide <name>|clear].");
-    return EXIT.usage;
-  }
-  if (word !== undefined && observer) {
-    io.err("refused: this console has stood down (observer), so person cards stay as they are.");
-    return EXIT.usage;
-  }
-  const counterpart = openCounterpart(dir, word === undefined || observer);
-  try {
-    if (word !== undefined) {
-      counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
-    }
-    io.out(`Person cards here: ${cardsShow(counterpart.store)}.`);
-    const { store } = counterpart;
-    const heard = new Heard(store);
-    for (const id of new Set([...cardPeople(store), ...Object.keys(outOfSight(store))])) {
-      const signs = heard.signs(id);
-      const top = topLine({ ...signs, confided: false }, counterpart.ownerDisplayName() ?? "The owner");
-      if (signs.out === "hidden" || top !== null) io.out(`  ${store.row(id)?.title ?? "someone"} (${id}): ${signs.out === "hidden" ? "hidden. To show it" : `${top as string} If that's wrong`}: counterparts person-cards-show unhide ${id}`);
-    }
     return EXIT.ok;
   } finally {
     counterpart.close();
@@ -1080,65 +907,6 @@ export async function selfPageCommand(
   }
 }
 
-/** `dream --card "<name>"`: which store and which configuration, as `catch-up` finds them, then the read (`card-read.ts`). */
-export async function cardReadEntry(parsed: Parsed, io: Io, env: Record<string, string | undefined>, opts: RunOptions, named: ConfigChoice | undefined, now: () => number, observer = false): Promise<number> {
-  const name = parsed.flags["card"];
-  // The stance the console computed (the flag, or COUNTERPARTS_OBSERVER): refused before any store is opened.
-  if (observer || parsed.flags["observer"] === true) {
-    io.err("refused: this console is an observer; it reads and changes nothing. Nothing was read.");
-    return EXIT.refused;
-  }
-  const others = ["show", "undo", "setting", "cards", "undo-tags", "undo-twins", "undo-cards", "list", "all"].some((f) => parsed.flags[f] !== undefined);
-  if (typeof name !== "string" || name.trim().length === 0 || others || parsed.positional.length > 0) {
-    io.err(`usage: ${BIN.cli} dream --card "<name>" [--dir <path>]: one person's name (or "owner"), in quotes when it has a space, and nothing else.`);
-    return EXIT.usage;
-  }
-  const found = nightStoreFor(parsed, io, opts, named, "read for a card", "this reads memories and writes a card");
-  if (typeof found === "number") return found;
-  return await cardReadCommand({
-    config: found.config,
-    ...(found.fromFile === undefined ? {} : { configPath: found.fromFile }),
-    env,
-    io,
-    now,
-    name: name.trim(),
-    ...(opts.cardSeat === undefined ? {} : { seat: opts.cardSeat.seat, ...(opts.cardSeat.open === undefined ? {} : { open: opts.cardSeat.open }) }),
-  });
-}
-
-/** The store a command that starts a child works on, and the configuration beside it: `--dir` names the store alone. An exit code when there is none to use. */
-function nightStoreFor(parsed: Parsed, io: Io, opts: RunOptions, named: ConfigChoice | undefined, what: string, writes: string): { readonly config: AdapterConfig & { readonly dataDir: string }; readonly fromFile?: string } | number {
-  const home_ = opts.home ?? homedir();
-  const configPath = named === undefined ? defaultConfigPath(home_) : resolve(named.path);
-  let config: AdapterConfig;
-  let fromFile: string | undefined;
-  if (typeof parsed.flags["dir"] === "string") {
-    config = { dataDir: resolve(parsed.flags["dir"]) };
-  } else {
-    if (!existsSync(configPath)) {
-      io.err(`refused: there is no configuration at ${configPath}, so there is no store here to ${what}. Run '${BIN.cli} install' first, name the configuration with ${CONFIG_FLAG} <absolute path>, or name a store with --dir <path>.`);
-      return EXIT.refused;
-    }
-    const host = hostConfigFor(configPath);
-    if (host.reason === "unreadable") {
-      io.err(`refused: ${configPath} is there and will not be understood, so this will not guess which store to write into. --dir <path> names one directly.`);
-      return EXIT.refused;
-    }
-    config = withBudgetDefault({ ...host.config, dataDir: host.config.dataDir ?? join(dirname(configPath), DEFAULT_STORE_DIR) });
-    fromFile = configPath;
-  }
-  const dataDir = config.dataDir ?? "";
-  if (dataDir.length === 0 || !storeExists(dataDir)) {
-    io.err(`no store at ${dataDir}. Run '${BIN.cli} install' first, or name another store with --dir.`);
-    return EXIT.failed;
-  }
-  if (config.observer === true) {
-    io.err(`refused: this configuration is an observer's, and ${writes}.`);
-    return EXIT.refused;
-  }
-  return { config: { ...config, dataDir }, ...(fromFile === undefined ? {} : { fromFile }) };
-}
-
 /** `catch-up`: which store and which configuration, then the run (`catch-up.ts`). */
 export async function catchUpEntry(
   parsed: Parsed,
@@ -1148,10 +916,40 @@ export async function catchUpEntry(
   named: ConfigChoice | undefined,
   now: () => number,
 ): Promise<number> {
-  const found = nightStoreFor(parsed, io, opts, named, "catch up", "a catch-up writes memories");
-  if (typeof found === "number") return found;
-  const { config, fromFile } = found;
-  const { dataDir } = config;
+  const home_ = opts.home ?? homedir();
+  const configPath = named === undefined ? defaultConfigPath(home_) : resolve(named.path);
+  let config: AdapterConfig;
+  let fromFile: string | undefined;
+  if (typeof parsed.flags["dir"] === "string") {
+    // `--dir` IS A NAME: the store alone, no configuration read beside it.
+    config = { dataDir: resolve(parsed.flags["dir"]) };
+  } else {
+    if (!existsSync(configPath)) {
+      io.err(
+        `refused: there is no configuration at ${configPath}, so there is no store here to catch up. ` +
+          `Run '${BIN.cli} install' first, name the configuration with ${CONFIG_FLAG} <absolute path>, or name a store with --dir <path>.`,
+      );
+      return EXIT.refused;
+    }
+    const host = hostConfigFor(configPath);
+    if (host.reason === "unreadable") {
+      io.err(`refused: ${configPath} is there and will not be understood, so this will not guess which store to write into. --dir <path> names one directly.`);
+      return EXIT.refused;
+    }
+    // The hooks' ceiling default (`config.ts#withBudgetDefault`): the run
+    // renders the wake under the ceiling a session start reads it at.
+    config = withBudgetDefault({ ...host.config, dataDir: host.config.dataDir ?? join(dirname(configPath), DEFAULT_STORE_DIR) });
+    fromFile = configPath;
+  }
+  const dataDir = config.dataDir ?? "";
+  if (dataDir.length === 0 || !storeExists(dataDir)) {
+    io.err(`no store at ${dataDir}. Run '${BIN.cli} install' first, or name another store with --dir.`);
+    return EXIT.failed;
+  }
+  if (config.observer === true) {
+    io.err("refused: this configuration is an observer's, and a catch-up writes memories.");
+    return EXIT.refused;
+  }
   // `--dry-run` and `--yes` belong to `--reowe` (review of #435): alone, a
   // typed `catch-up --dry-run` would start a real run that writes memories.
   if (parsed.flags["reowe"] === undefined && (parsed.flags["dry-run"] !== undefined || parsed.flags["yes"] !== undefined)) {

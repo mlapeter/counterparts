@@ -60,7 +60,7 @@ import { feelingValence, feltDay, reachExempt, rowToPhysics, stemTerm, tokenize 
 import { buildCues, informativeness } from "./cues.js";
 import type { Cue } from "./cues.js";
 import type { RecallTunables, SemanticPath, SemanticTuning } from "./tunables.js";
-import { TUNABLES, semanticTuning } from "./tunables.js";
+import { semanticTuning } from "./tunables.js";
 import type { StepClock } from "./steps.js";
 import { NO_MOOD, hasMood, moodLift } from "./mood.js";
 import type { Mood } from "./mood.js";
@@ -69,8 +69,7 @@ import type { PrimeActivation, PrimeSourceKind } from "./prime.js";
 import type { CandidateVerdict, Verdict } from "./gate.js";
 import { headOf } from "./standing.js";
 import { isTold } from "../told.js";
-import { isCardFact } from "../store/card-fact.js";
-import { latestChapter } from "../handoff/last-here.js";
+import { LAST_HERE_LIFE_DAYS, latestChapter } from "../handoff/last-here.js";
 
 export interface Candidate {
   readonly id: string;
@@ -368,7 +367,7 @@ export interface ActivationResult {
    *  candidates and would-be pointers. Reported, not recorded. */
   readonly belowReach: number;
   /** Chapters and frozen full copies an AMBIENT turn left out because their
-   *  latest chapter is `JOURNAL_FOOTNOTE_DAYS` or more lived days old
+   *  latest chapter is `LAST_HERE_LIFE_DAYS` or more lived days old
    *  (`journalAged`, FD1 step 5, 2026-11-07) — candidates and would-be
    *  pointers. On the `recall.decision` row as `journalAged`. */
   readonly journalAged: number;
@@ -550,7 +549,7 @@ export function gatedSal(p: MemoryPhysics, selfFelt: boolean): number {
 export function recallableRow(
   store: Store,
   id: string,
-  opts: { readonly denied: ReadonlySet<string>; readonly ambient: boolean; readonly day: number; /** `JOURNAL_FOOTNOTE_DAYS`. */ readonly journalDays?: number },
+  opts: { readonly denied: ReadonlySet<string>; readonly ambient: boolean; readonly day: number },
 ): ReturnType<Store["row"]> | RecallSkip {
   if (opts.denied.has(id)) return undefined;
   const row = store.row(id);
@@ -577,8 +576,6 @@ export function recallableRow(
   if (row.type === "schema" && isEntityCardRow(row)) return undefined;
   // A belief (wave 2 lane C): never a candidate; lane E's slot shows it (`isBeliefRow`).
   if (isBeliefRow(row)) return undefined;
-  // A person card's fact (PEOPLE-2): shown on its card only, whatever the switch says.
-  if (isCardFact(row)) return undefined;
   // BELOW REACH, exactly (2026-10-10): the ranking cache's prefilter is a
   // pass stale at most; this is the day's own number. Ambient only; never a
   // chapter, a chapter's copy or an entity card (`reachExempt`).
@@ -589,9 +586,8 @@ export function recallableRow(
   // footnotes past a week were rated about 0. Ambient only, an age test and
   // nothing else: no strength, ranking or physics row is read or written
   // (sleep §15 stands), and facts, meaning, reads by id, the wake and the
-  // dream never come through here with `ambient` set. Since 2026-12-23 every
-  // chapter is (`JOURNAL_FOOTNOTE_DAYS`, 0): the young ones weren't used either.
-  if (opts.ambient && journalAged(store, row, opts.day, opts.journalDays ?? TUNABLES.JOURNAL_FOOTNOTE_DAYS)) return "journal-aged";
+  // dream never come through here with `ambient` set.
+  if (opts.ambient && journalAged(store, row, opts.day)) return "journal-aged";
   return row;
 }
 
@@ -599,24 +595,23 @@ export function recallableRow(
 export type RecallSkip = "below-reach" | "journal-aged";
 
 /**
- * A CHAPTER OR A FROZEN FULL COPY WHOSE LATEST CHAPTER IS `days`
- * (`JOURNAL_FOOTNOTE_DAYS`: 0, so any, since 2026-12-23; the handoff's
- * fortnight, 14, before) OR MORE LIVED DAYS OLD (FD1 step 5,
- * 2026-11-07; decided by the roadmap seat with Mike, lightly held). Dated from the episode's LAST write, the
+ * A CHAPTER OR A FROZEN FULL COPY WHOSE LATEST CHAPTER IS `LAST_HERE_LIFE_DAYS`
+ * (the handoff's fortnight, 14) OR MORE LIVED DAYS OLD (FD1 step 5,
+ * 2026-11-07; decided by the roadmap seat with Mike, lightly held — the
+ * CHECK-AFTER row may move it to 7). Dated from the episode's LAST write, the
  * lived day its last engine heading names (`latestChapter`), not its birth:
  * an episode keeps growing. A body with no heading falls back to its birth
  * day. A frozen copy is dated from its chapter, so the pair ages together;
  * from its own body when the chapter is gone. A chapter SUMMARY is not this
  * (it fades like any memory), nor is any other reach-exempt row. Reads only.
  */
-export function journalAged(store: Store, row: NonNullable<ReturnType<Store["row"]>>, day: number, days: number): boolean {
+export function journalAged(store: Store, row: NonNullable<ReturnType<Store["row"]>>, day: number): boolean {
   let dated: NonNullable<ReturnType<Store["row"]>>;
   if (row.type === "episode") dated = row;
   else if (row.type === "memory" && reachExempt(row) && row.origin_ref !== null) dated = store.row(row.origin_ref) ?? row;
   else return false;
-  if (days <= 0) return true;
   const last = latestChapter(dated.body).day ?? dated.birth_day;
-  return Number.isFinite(last) && day - last >= days;
+  return Number.isFinite(last) && day - last >= LAST_HERE_LIFE_DAYS;
 }
 
 export function activate(
@@ -632,8 +627,6 @@ export function activate(
   // never below reach here (journal; the core never fades).
   const ambient = input.includeBelowReach !== true && input.feeling === undefined;
   const reachFilter = ambient ? { minStrength: PHYSICS.REACH } : {};
-  // A person card's facts take no slot in a search either (`recallableRow` drops them).
-  const cardFacts = store.cardFactIds();
   let belowReachCount = 0;
   let journalAgedCount = 0;
 
@@ -740,7 +733,7 @@ export function activate(
     // Every surface form of the cue (`Cue.forms`): the store stems them, and
     // asks for the forms as written too, so an unstemmed row still matches (v7).
     const asked = (cue.forms ?? [cue.token]).join(" ");
-    for (const h of store.search(asked, t.PER_CUE_FETCH, norm, { ...reachFilter, without: cardFacts })) byDoc.set(h.id, h.score);
+    for (const h of store.search(asked, t.PER_CUE_FETCH, norm, reachFilter)) byDoc.set(h.id, h.score);
     postings.set(cue.token, byDoc);
   }
 
@@ -907,7 +900,7 @@ export function activate(
     input.hits !== undefined
       ? input.hits
       : input.vector !== undefined && input.vector.length > 0
-        ? store.nearestTo(input.vector, t.SEMANTIC_TOP_M, { ...reachFilter, without: cardFacts })
+        ? store.nearestTo(input.vector, t.SEMANTIC_TOP_M, reachFilter)
         : null;
   // PER-EMBEDDER, PER-PATH (2026-09-23): the floor and weight are chosen for
   // the model box 3 RECORDS — read fresh from the file at every activation
@@ -977,7 +970,7 @@ export function activate(
   /** Starter memories among the rows read (S1), noted as they are read, so no row is read twice for it. */
   const toldSeen = new Set<string>();
   const recallable = (id: string): ReturnType<Store["row"]> => {
-    const r = recallableRow(store, id, { denied, ambient, day: input.day, journalDays: t.JOURNAL_FOOTNOTE_DAYS });
+    const r = recallableRow(store, id, { denied, ambient, day: input.day });
     if (r === "below-reach") {
       belowReachCount += 1;
       return undefined;
@@ -1774,7 +1767,7 @@ const NAMED_ID = /\bmem_[0-9a-f]{12,16}\b/g;
 export const SEE_ALSO_NAMES_READ = 4;
 
 /** Verdicts that mean the turn would not show the memory whatever named it. */
-const HELD: ReadonlySet<Verdict> = new Set<Verdict>(["inhibited", "echo-skipped", "project-skipped", "dedup-suppressed"]);
+const HELD: ReadonlySet<Verdict> = new Set<Verdict>(["inhibited", "echo-skipped", "project-skipped", "dedup-suppressed", "held"]);
 
 /** The ids a text names, first mention first, each once. */
 export function namedIds(text: string): string[] {
@@ -1801,6 +1794,8 @@ export interface SeeAlsoInput {
   /** Closed by the host's folder setting (FI1): a named id doesn't carry it across. */
   readonly closed?: (id: string) => boolean;
   readonly habituated?: ReadonlyMap<string, number>;
+  /** LT3-D (`demote.ts`), on the hold's arm only: held back, so a named id does not bring it along either. */
+  readonly held?: (id: string) => boolean;
   readonly background: number;
   readonly t: RecallTunables;
 }
@@ -1837,10 +1832,12 @@ export function seeAlso(input: SeeAlsoInput): SeeAlso[] {
         const prior = verdictOf.get(id);
         if (prior !== undefined && HELD.has(prior.verdict)) continue;
         denied ??= new Set(store.deniedIds());
-        const row = recallableRow(store, id, { denied, ambient: true, day: input.day, journalDays: t.JOURNAL_FOOTNOTE_DAYS });
+        const row = recallableRow(store, id, { denied, ambient: true, day: input.day });
         if (row === undefined || typeof row === "string") continue;
         // Last, because it reads the setting's file: only of what it would bring.
         if (input.closed?.(id) === true) continue;
+        // LT3-D: last of all, so a refusal it records is one see-also would otherwise have brought.
+        if (input.held?.(id) === true) continue;
         const cand = input.candidates.get(id);
         const physics = cand?.physics ?? rowToPhysics(row);
         const verdict: CandidateVerdict =

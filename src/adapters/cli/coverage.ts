@@ -18,7 +18,7 @@ import { SpanBuffer } from "../../core/remember/index.js";
 import type { Store } from "../../core/store/index.js";
 import { localDate, localStamp, readableDate } from "../../core/time.js";
 import { catchUpOf } from "../claude-code/night-catch-up.js";
-import { DESKTOP_HOST, LOCAL_APP_HOST } from "../hosts.js";
+import { DESKTOP_HOST } from "../hosts.js";
 import { hostOf, hostSessionEvidence, listSessions, notPointableWhy, pointable } from "../sessions.js";
 import type { FolderOn } from "../sessions.js";
 
@@ -144,17 +144,12 @@ export function coverageLines(input: { store: Store; date: string; today: string
   // ledger above holds no stretch for them to owe or to have written up; they
   // are counted here from the registry (which keeps a week) and named as what
   // they are. What they wrote through the tools is in memory like anything else.
-  const thatDay = listSessions(store.dir).filter((r) => localDate(r.startedAt, zone) === date || localDate(r.lastBoundaryAt, zone) === date);
-  const desktop = thatDay.filter((r) => hostOf(r) === DESKTOP_HOST);
-  const apps = thatDay.filter((r) => hostOf(r) === LOCAL_APP_HOST);
+  const desktop = listSessions(store.dir).filter(
+    (r) => hostOf(r) === DESKTOP_HOST && (localDate(r.startedAt, zone) === date || localDate(r.lastBoundaryAt, zone) === date),
+  );
   if (desktop.length > 0) {
     out.push(
       `Claude Desktop: ${plural(desktop.length, "session", "sessions")} that day — unmeasured: Desktop chat keeps no transcript, so what ${desktop.length === 1 ? "it" : "they"} did not write up cannot be counted (not lost; what was written through the tools is kept).`,
-    );
-  }
-  if (apps.length > 0) {
-    out.push(
-      `Other apps (such as VS Code): ${plural(apps.length, "session", "sessions")} that day — unmeasured: no transcript of them is kept, so what ${apps.length === 1 ? "it" : "they"} did not write up cannot be counted (not lost; what was written through the tools is kept).`,
     );
   }
   const owed = entries.filter((e) => e.owed && whyNot(e) === null);

@@ -115,7 +115,6 @@ export {
   hintsForReader,
   prefaceLine,
   readSentinel,
-  resealed,
   spliceBeforeSentinel,
   withHeadFields,
 } from "./briefing-delivery.js";
@@ -1261,7 +1260,7 @@ function sentinelLine(
   return `<!-- counterparts:wake/end day=${day} ${lanes} elements=${elements} bytes=${bytes} -->`;
 }
 
-export function laneHeading(lane: LaneName): string {
+function laneHeading(lane: LaneName): string {
   switch (lane) {
     case "identity":
       return FRAMING.identity;

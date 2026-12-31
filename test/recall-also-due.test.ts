@@ -105,10 +105,8 @@ describe("also due in this window", () => {
     const text = renderFacts(r);
     expect(text).toContain("also due in this window (14), not matches");
     expect(text).toContain(`+${String(14 - FACTS_ALSO_DUE_SIZE)} more`);
-    // The list is not counted. The bike note names no day in it: told before it, under its own label (2026-12-26;
-    // until then an undated match was a result under a week still to come, review of #815).
-    expect(r.matched).toBe(0);
-    expect(r.fromBefore?.items.map((i) => i.body)).toEqual([expect.stringContaining("zqbike")]);
+    // The bike note is the one match (undated, kept by the look-ahead); the list is not counted.
+    expect(r.matched).toBe(1);
     // Nothing matched is still nothing matched, and the list follows it.
     const none = renderFacts(ask(c, "zqnothing next week"));
     expect(none.split("\n")[0]).toBe("0 match");

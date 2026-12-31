@@ -120,12 +120,6 @@
  *     ("until early May", "after June"; not a bare name a verb follows,
  *     `MONTH_ENDS`), a list of dates as one window first to last (`listOf`),
  *     and a time in a how-long ask read soft (`INTERVAL_ASK`);
- *   - **a bound word before a day's name** (2026-12-26): "since", "before", "until",
- *     "by", "after" and "as of" bound "today", "yesterday", "last week", "last
- *     month" and "last Friday" as they bound a date, and "since I started again
- *     three weeks ago" runs from those days to today. A day still to come keeps
- *     its own reading ("by tomorrow" is tomorrow), as do "after today", "the
- *     day before yesterday" and "the week before last week";
  *   - **anchors**: an event ("around the cut-over", "during the release") or
  *     the last session ("where did we leave off", "last session"); a phrase
  *     with no topic is none ("during our chats", "the recent period": P1,
@@ -1092,24 +1086,7 @@ function ask(
 export function readTimeAsk(text: string, clock: { now: number; zone: string }): TimeAsk | null {
   const first = readOne(text, clock);
   if (first === null) return null;
-  const today = localDate(clock.now, clock.zone);
-  let read = listOf(text, first, clock) ?? first;
-  // A WORD THAT BOUNDS A DATE BOUNDS A DAY'S NAME TOO (2026-12-26): "before
-  // today", "since last week", "as of yesterday", and "since I started again
-  // three weeks ago". Read as the day alone, "as of today" held only what was
-  // told today. A day still to come keeps its own reading ("by tomorrow",
-  // "after next week"): it reads reminder dates. "The day before yesterday" and
-  // "the week before last week" bound nothing.
-  if (read.said !== null && read.anchor === null && read.soft !== true && read.clock === null && read.said.from !== OPEN_START && read.said.to !== OPEN_END && read.said.from <= today) {
-    const lead = text.slice(0, text.toLowerCase().indexOf(read.cue.toLowerCase()));
-    const bound = boundOf(text, read.cue);
-    if (bound !== null) {
-      const counted = /\b(?:day|night|morning|evening|week|weekend|month|year)s?\s+(?:before|after|prior\s+to)\s+(?:the\s+)?$/i.test(lead);
-      if (!counted && !(bound.bound === "after" && read.said.to >= today)) read = dated(text, read.cue, read.said.from, read.said.to, read.stretch, today);
-    } else if (/\bago$/i.test(read.cue) && /\bsince\b[^,.;?!]*$/i.test(lead)) {
-      read = ask(`since ${read.cue}`, { from: read.said.from, to: today }, read.stretch, read.rest);
-    }
-  }
+  const read = listOf(text, first, clock) ?? first;
   // A LANDMARK, NOT A FENCE (P1, 2026-12-10, the BEAM loss read): in "how
   // long after I had saved $1,200 by early June did I reach the goal?" the
   // time places one of two events; the other lies outside it, and a window

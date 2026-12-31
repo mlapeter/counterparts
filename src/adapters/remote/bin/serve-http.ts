@@ -32,7 +32,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 
 import { configLine, implicitConfigRefusal, namedConfigRefusal, namedUnreadableRefusal, resolveConfigPath } from "../../config-path.js";
-import { lookBackOption, personCardsOption, sameLinksOption, shareOptions } from "../../config.js";
+import { lookBackOption, sameLinksOption, shareOptions } from "../../config.js";
 import { CLAUDE_AI_HOST } from "../../hosts.js";
 import { openServer } from "../../mcp/index.js";
 import { isEntryPoint, questionEmbedder } from "../../mcp/bin/serve.js";
@@ -202,7 +202,6 @@ async function main(): Promise<void> {
     ...(pageWriterMode === undefined ? {} : { pageWriterMode }),
     ...shareOptions(config),
     ...sameLinksOption(config),
-    ...personCardsOption(config),
     ...lookBackOption(config),
     lifecycle: {
       // The store the flag named, whatever the file says: one store, one door.

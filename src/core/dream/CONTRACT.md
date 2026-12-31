@@ -230,60 +230,6 @@ dreamer is the model (a background agent the session launches), outside this pro
   (`launchPrompt({ reflect: false })`): its first child ends at the dream's journal, and
   the reflection runs after it as a child of its own, from `Reflections#launchPrompt`
   with tonight's dream id, reading the dream from the store with a fresh context.
-- PERSON CARDS (2026-12-23, an experiment, off by default; `cards.ts`, read by `../person-card.ts`): a
-  last child of the headless night, only where the store's `dream.cards` is `on` (`counterparts dream
-  --cards on`). First the sweep, with no model: facts whose source was reworded, corrected or
-  deleted come off, and their sources are read again. Then A FULL READ of a few people (2026-12-29, `FULL_PEOPLE`, a child
-  each, `askCardFull`): whoever never had one, the closest first (the owner; a partner, a child, a parent, a sibling, other
-  family, a friend, the rest, by the relation on the record or, till there is one, the one their memories say in so many
-  words; then whoever most is told of), with at least `FULL_MIN` memories; and again whoever has had `REREAD_MIN` memories
-  and `REREAD_SHARE` of what was read told since, no sooner than `REREAD_REST` days after the last read. Two asks: a skim of every memory of theirs a night may
-  read (a number, the date, who said it, the title, a sentence that names them and the next where it fits; within `SKIM_CHARS`, past which
-  the lines are spread evenly over the person's whole time and it says how many were left out), answered with which to open (`FULL_OPEN`); then those whole with the card as it stands, answered with the whole
-  card in order of what matters most (`applyCards` with `card`: the same checks on every fact; a fact neither kept nor
-  replaced comes off as a replaced one does, except one in the owner's words, which stays after the writer's order while the card has room (heaviest first) unless named in `noLonger`; a refused fact leaves its `replaces` target as it was; nothing taken or kept leaves the facts as they were). Either ask comes in parts
-  past one tool result. After it the record keeps the order (`ordered`, `readAt`, `readOf`) and `readPersonCard` shows it
-  (`person-card.ts#writtenOrder`); a card never read in full reads by weight. A read that fails writes nothing, and that
-  person waits behind the others (`cards.full.tried`). `counterparts dream --card "<name>"` does one now, by the same door.
-  Then one ask (the owner and up to `PEOPLE` others;
-  originals only, whole, within one tool result) and one answer, bounded by what the ask showed. Up to
-  twelve facts a night and three a person, the first saying who they are (`meta.card.who`, shown first); each a memory of its own (`source: dreamed`, `meta.card`, linked to the person and its
-  sources, who said it the weakest source's); three best memories a person, chosen from their whole text,
-  as links in the person's record (`person.card.<id>`), one changed a night.
-  Two people never asked about go before each one asked again.
-  A card holds up to `FACTS_PER_PERSON` facts (24, loose), weighed by the mean strength of the memories they
-  come from (`person-card.ts#factWeight`); full, it gives its lightest to a heavier one no less sure. The read
-  returns them all; a session reader takes three of them (`person-cards-show.ts#CARD_LIMITS`). The counterpart
-  may write one in a session (`sayOnCard`: `kind: person`, one name in `people`): that memory is the fact,
-  unmarked, listed by the record under `said`, and archived by no cards code. Code holds it to one line, no
-  first person, no planned or asked status, the fairness and confidence checks, an open card, no reader host.
-  A memory that settles over a fact takes its place at once, unless it is a guess over what somebody said.
-  One fact on a card says who they are.
-  Facts are what one would want to know before talking with the person; an AI's card says it is one (`calledOnCard`).
-  A fact is never written from a memory told in confidence (`../confided.ts`, or the answer's `confided`, kept in
-  `person.held`): in a fact's own words the condition would be lost.
-  NOTHING IS HELD BACK (2026-12-28; before it, a card was hidden for news no night had read, and a loss or a doubt took
-  one night or two to lift). A card shows as it is, with one line at its top (`../person-card.ts#topLine`) when a note or the
-  record suggests it: they have died, or may have; you have parted ways, or may have; the owner asked not to bring them up; some of
-  this was told in confidence. The words for a death are "died" and "passed away", of their name or, in the owner's words, a family word that is theirs alone, which goes for the other two lines too (`../card-words.ts`, `tellsOfEnding`,
-  `wayOut`; `test/card-losses.test.ts`); unsure, there is no line, and of an AI only a night says it. Told since the last night, `Heard` reads it as it is shown;
-  the sweep keeps it in the record's `over` and in `person.out`. The night is asked once whether a death or a parting is so
-  (`ended`: "died", "over" or "no"), and until it says, the line says "may". A memory that told of it changed or deleted: "may" again.
-  `person-cards-show hide` is the one thing that puts a card away; `unhide` brings it back; on a card that isn't hidden it takes off
-  any line but the confidence. At a start, someone the owner asked not to hear about has no place, and nobody hidden or asked out shows by way of another's card (`speaksOfOut`).
-  Of an erased memory neither its id nor its hash stays with the cards (`forgetErased`), which also clears what builds up to 0.4.14
-  kept to hold cards back (`person.hold.<id>`, `people.cards.start`, `cards.read`, `person.asked`).
-  The run's row keeps what each changed card was and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with
-  its night's dream (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays, and so does what the night
-  called a confidence; an ask it read in odd words (`person.out`, `run`) is lifted. Each card in the row keeps an empty `doubt` and `why`, and the
-  row `kept` and `dropped`: 0.4.13 can't read a night without them. All of it or none; what was deleted since is skipped and counted.
-  `noLonger` takes a fact, or every fact from a memory, or a relation off, and refuses an id it can't place. `unfair`
-  refuses character, illness (one switch, `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown;
-  a claim that is somebody else's says whose, and a private one is refused. `person-cards-show clear` erases every
-  card fact (`forgetCards` for the rest). A card fact is never merged, folded, reflected on or
-  deduplicated (`showable`, `sleep/dedup`), nor given to the page writer, the tagging or any other model
-  but the cards' own ask (`test/person-cards-readers.test.ts` lists every wide read), and a hold on its source, or on the copy its source was joined
-  into, holds it too. A dream started in chat, and a hosted one, write no cards yet.
 - THE NIGHT'S TAGGING (2026-10-21, wave 2 lane B; `tags.ts`, lightly held): a third child of
   the headless night, after the reflection, on a small model and NOT in the dream's room (its
   intake is the night's narrowest pipe). It answers through the dream tool's `tags` phase:
@@ -352,8 +298,6 @@ dreamer is the model (a background agent the session launches), outside this pro
   important whole. A bundle longer than one tool result — measured as the MCP server sends
   it — comes in parts (phase `part`). A merge or a gist records the fidelity it was made
   from (`detail.fidelity`: whole, excerpt, line — or whole, looked up since).
-- **Whose words** (2026-12-22, lightly held): a memory marked as the person's words says "they said" in the
-  bundle, so the prompt's own rule (never list a ruling) can be followed. Nothing is refused by it.
 - **Lean bundles — an experiment, started 2026-10-23 (Mike's go; `LEAN_BUNDLE`, on).** The
   dream's and the reflection's bundles go out as plain lines under a legend said once —
   a memory a line, its fields in a fixed order, a field at its usual value left out —

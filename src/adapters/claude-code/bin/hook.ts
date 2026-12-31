@@ -83,7 +83,6 @@ import {
   twiceNoticePath,
 } from "../../plugin.js";
 import { claimDelivery, deliveryClaimKey, finishClaim, firesOnce } from "../claim.js";
-import { OBSERVER_ENV, observerFromEnv, unreadableStanceLine } from "../../stance-env.js";
 
 /**
  * The host's own spellings of the two events that carry a notice — one
@@ -675,19 +674,6 @@ function refusalReason(sentence: string): string {
   return sentence.startsWith(opener) ? sentence.slice(opener.length) : sentence;
 }
 
-/**
- * IS THIS CLAUDE CODE'S INPUT? One that carries both `conversation_id` and
- * `workspace_roots` is not: Claude Code sends neither, on any event
- * (code.claude.com/docs/en/hooks "Common input fields"; captured on 2.1.356,
- * 2026-12-22). This adapter reads Claude Code's sessions, so it answers another
- * program's with nothing: no output, no first run, no configuration or store
- * opened. Judged by the input, never the environment, and by the two together,
- * so one of those names arriving later in Claude Code changes nothing.
- */
-export function fromClaudeCode(payload: Record<string, unknown>): boolean {
-  return !(Object.hasOwn(payload, "conversation_id") && Object.hasOwn(payload, "workspace_roots"));
-}
-
 async function main(): Promise<void> {
   let payload: Record<string, unknown> = {};
   try {
@@ -696,7 +682,6 @@ async function main(): Promise<void> {
   } catch {
     /* an unreadable payload is a quiet hook, never a failed session */
   }
-  if (!fromClaudeCode(payload)) return;
   const name = HOST_HOOKS[String(payload["hook_event_name"] ?? "")];
   if (name === undefined || !HOOKS.includes(name)) return;
 
@@ -963,17 +948,8 @@ async function runHook(
   // by folding the registry's `observer` into the config the adapter opens on).
   // It only ever adds restriction, which is why the three private directories
   // running on an observer CONFIG are untouched by any of this.
-  //
-  // AND THE VARIABLE (2026-12-31). `COUNTERPARTS_OBSERVER` stood the MCP
-  // server and the console down and this entry point never read it, so a folder
-  // that set only the variable had a server that wrote nothing beside hooks
-  // that captured, credited and started the worker. Read as those two read it
-  // (`stance-env.ts`): on, or a value nobody can read, is observer. It only
-  // ever adds restriction, like the registry.
-  const fromEnv = observerFromEnv(process.env);
-  if (fromEnv.malformed !== null) process.stderr.write(`${unreadableStanceLine(OBSERVER_ENV, fromEnv.malformed, "standing down to observer stance")}\n`);
   const config: AdapterConfig =
-    verdict.mode === "observer" || fromEnv.on ? { ...loaded, observer: true } : loaded;
+    verdict.mode === "observer" ? { ...loaded, observer: true } : loaded;
   // THE PROCESS LOG (`adapters/log/`) is opened once the store has, below: a
   // store this build refuses gets no lines (its stand-down marker, stderr and
   // `systemMessage` say so), and every line lands where SessionStart prunes.

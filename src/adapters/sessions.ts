@@ -824,10 +824,8 @@ export function latestLiveSession(
   host: string,
   now: number,
   ttlMs: number = SESSION_TTL_MS,
-  /** Only among these ids: the ones the asking server woke itself, where several apps share a host. */
-  among?: ReadonlySet<string>,
 ): SessionRecord | null {
-  return listSessions(dataDir).find((r) => hostOf(r) === host && isLive(r, now, ttlMs) && (among === undefined || among.has(r.sessionId))) ?? null;
+  return listSessions(dataDir).find((r) => hostOf(r) === host && isLive(r, now, ttlMs)) ?? null;
 }
 
 /**
