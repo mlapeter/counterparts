@@ -1335,6 +1335,8 @@ const PRIVATE_HELPERS = new Set([
   "adopt",
   "unseenCards",
   "heldUnseen",
+  "strayTitle",
+  "titleTag",
   "relinkUnlinked",
   // The twin pass's plan read back, its carrying out (or finishing), and the
   // keepers' look-back in one pass — the birth's own linking, for several
@@ -1343,6 +1345,14 @@ const PRIVATE_HELPERS = new Set([
   "finishTwins",
   "twinBlocker",
   "linkNamingMemoriesOf",
+  // 2026-12-29: a hit on an `exact` card stands only where the name is written as given (a read).
+  "asWritten",
+  // 2026-12-29: the live memories the name tally and `namePerson` read (a read).
+  "talliedTexts",
+  // 2026-12-29: the live cards holding the same handle in another form (a read).
+  "handleTwins",
+  // 2026-12-29: the tally's memories less those a removed card had linked (a read).
+  "namedTexts",
   // SEAMS item K: story() reads the DURABLE increments out of box 2's events
   // table and unions this session's ring on top. A read helper, no new operation.
   "storyIncrements",

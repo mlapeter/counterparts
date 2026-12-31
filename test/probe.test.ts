@@ -120,7 +120,7 @@ describe("probeOQ4 (pure)", () => {
 });
 
 describe("the probe's one string, and the title cap", () => {
-  test("the footnote header is at step 2 and steps 0 and 1 are kept beside it, so the step reverses by one line", () => {
+  test("the footnote header is at step 2 and steps 0 and 1 are kept beside it, so a step reverses by one line", () => {
     expect(FRAMING.footnoteHeader).toBe(FOOTNOTE_HEADER_STEP_2);
     expect(FOOTNOTE_HEADER_STEP_2).toBe(
       "Quietly available (may be relevant; expand an id with recall before citing one):",

@@ -95,9 +95,15 @@ const FILE_MARGIN = 510;
 // 2026-12-10 (DEL1): a delete's mentions (self/mentions.ts, read by the page, the summaries, the handoffs, the
 // console's removal and the night) took the directory flavor's split bundle to 443; its margin moved to 450, 62
 // under the limit.
-// 2026-12-26: what ChatGPT gets back (chatgpt-results.ts) took the directory to 451 on this branch; its margin moves to
-// 460, as it did on master on 12-23, 52 under the limit.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 420, sidebar: 250 };
+// 2026-12-23: person cards (six modules: confided, person-card, its two showings, the night step, card-fact) took the
+// directory to 452; its margin moved to 460, 52 under the limit.
+// 2026-12-26: what ChatGPT gets back (chatgpt-results.ts) took the directory to 451 on the hosted line before person
+// cards reached it; the same 460 held there.
+// 2026-12-23, later: core reached 420 on master, and person cards take it over: what came since 12-04 is ordinary
+// modules, a few a week, person cards among them (`card-words.ts` the latest). Its margin moved to 440, 72 under the
+// real limit of 512. WHEN IT REACHES 440, don't add 20 again: first see which small modules belong together (the
+// person-card ones are a natural start) or bundle them, and only then raise it.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 440, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {
@@ -335,6 +341,8 @@ describe("the directory flavor", () => {
     const expected = new Set(
       paths
         .filter((p) => !/^src\/adapters\/(plugin-run\.sh|launch\.mjs|node-hooks\.mjs)$|\/bin\/[a-z-]+\.mjs$|^\.claude-plugin\/binaries\.json$/.test(p))
+        // `.gitattributes` keeps the launcher's line ends, and the directory flavor has no launcher.
+        .filter((p) => p !== ".gitattributes")
         // The directory's hooks module is the sidebar alone: no speak-first, no actions (2026-10-16), and no full.tsx joining them.
         .filter((p) => !/^hooks\/sidebar\/hooks\/(full|speak-first|actions)\.tsx$/.test(p))
         // The dashboard's brain picture and its three.js stay out (DIRECTORY_DROPPED).
@@ -522,7 +530,7 @@ describe("the directory flavor", () => {
     expect(Object.keys(hooks.hooks).sort()).toEqual(["PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     for (const groups of Object.values(hooks.hooks)) {
       for (const h of groups.flatMap((g) => g.hooks)) {
-        expect(h).toEqual({ type: "command", command: "${CLAUDE_PLUGIN_ROOT}/src/adapters/claude-code/bin/hook.js", args: [] });
+        expect(h).toEqual({ type: "command", command: '"${CLAUDE_PLUGIN_ROOT}/src/adapters/claude-code/bin/hook.js"' });
       }
     }
     expect(hooks.modules).toEqual(["./sidebar/hooks/register.tsx"]);

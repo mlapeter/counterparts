@@ -162,11 +162,16 @@ describe("the HTTP door, through the socket", () => {
     expect(noted["sessionRefused"]).toBeUndefined();
     const found = await tool(http.url, "recall", { session, question: "zqfernwick", mode: "facts" });
     expect(JSON.stringify(found)).toContain("Gustav");
+    // No mode, on the door the hosted app serves: the same facts answer, saying so (#847).
+    const bare = await tool(http.url, "recall", { session, question: "zqfernwick" });
+    expect(bare["ids"]).toEqual(found["ids"]);
+    expect(String(bare["modeDefaulted"])).toContain('"meaning"');
     // The call log: ids and codes, the minted session on the wake, no memory text.
     const tools = calls.filter((c) => c.method === "tools/call");
     expect(tools.map((c) => [c.tool, c.ok, c.session])).toEqual([
       ["wake", true, session],
       ["remember", true, session],
+      ["recall", true, session],
       ["recall", true, session],
     ]);
     expect(JSON.stringify(calls)).not.toContain("Gustav");

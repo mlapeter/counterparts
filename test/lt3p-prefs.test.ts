@@ -20,8 +20,8 @@ import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
 import { firedCommand, probeCommand } from "../src/adapters/cli/commands-readings.js";
 import { ARMS, hashArm } from "../src/core/recall/arms.js";
-import { FRAMING, LT3D_ARM, LT3P_ARM, ownerPreference, pickPreferences, render } from "../src/core/recall/index.js";
-import { aboutOwnerPreference, ownerPreference as shared } from "../src/core/recall/owner-preference.js";
+import { FRAMING, LT3P_ARM, pickPreferences, render } from "../src/core/recall/index.js";
+import { aboutOwnerPreference } from "../src/core/recall/owner-preference.js";
 import { loadTurnCues, turnCueRef } from "../src/core/recall/session.js";
 import { findable } from "./store-fixture.js";
 
@@ -66,16 +66,13 @@ describe("the pick, pure", () => {
     expect(r).toEqual({ picks: ["p1", "p3"], capped: ["p4"] });
   });
 
-  test("LT3-D's exemption stays wide; LT3-P's pick is about him or us, in his words or from before said_by", () => {
-    expect(ownerPreference).toBe(shared);
+  test("the pick is about him or us, in his words or from before said_by", () => {
     expect(aboutOwnerPreference({ said_by: "owner", about: "us" })).toBe(true);
     expect(aboutOwnerPreference({ said_by: null, about: "owner" })).toBe(true);
     // An inferred guess or the counterpart's own note about him is never shown in full as his preference.
     expect(aboutOwnerPreference({ said_by: "inferred", about: "owner" })).toBe(false);
     expect(aboutOwnerPreference({ said_by: "self", about: "us" })).toBe(false);
-    expect(ownerPreference({ said_by: "inferred", about: "owner" })).toBe(true);
-    // Wide for LT3-D's exemption, not picked for LT3-P: an owner-said work fact, a missing row.
-    expect(ownerPreference({ said_by: "owner", about: "work" })).toBe(true);
+    // Nor an owner-said work fact, or a missing row.
     expect(aboutOwnerPreference({ said_by: "owner", about: "work" })).toBe(false);
     expect(aboutOwnerPreference(undefined)).toBe(false);
   });
@@ -101,26 +98,31 @@ describe("the pick, pure", () => {
     expect(aboutOwnerPreference({ ...ruling, title: "Mike thanked me for the day" })).toBe(false);
   });
 
-  test("the arm starts 12-15, after OQ4's last day, and ends 12-29", () => {
+  test("the arm starts 12-15, after OQ4's last day, and ends 2027-01-12", () => {
     const a = ARMS.find((x) => x.name === LT3P_ARM);
     expect(a?.start).toBe("2026-12-15");
-    expect(a?.end).toBe("2026-12-29");
+    expect(a?.end).toBe("2027-01-12");
     const oq4 = ARMS.find((x) => x.name === "oq4-header");
     expect(oq4 === undefined || oq4.end < (a?.start ?? "")).toBe(true);
   });
 
-  test("the arm is live and splits independently of OQ4's and LT3-D's", () => {
+  test("the split is pinned: a changed hash would move live sessions to the other arm", () => {
+    // Taken from the build before LT3-D and OQ4 were removed (2026-12-22).
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((i) => hashArm(LT3P_ARM, `s-${String(i)}`))).toEqual(["new", "old", "old", "new", "old", "new", "old", "old"]);
+  });
+
+  test("the arm is live and splits independently of another change's", () => {
     const a = ARMS.find((x) => x.name === LT3P_ARM);
     expect(a !== undefined && a.start <= TODAY && TODAY <= a.end).toBe(true);
     const cells = new Map<string, number>();
     const n = 8000;
     for (let i = 0; i < n; i++) {
       const s = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
-      const k = `${hashArm("oq4-header", s)}${hashArm(LT3D_ARM, s)}${hashArm(LT3P_ARM, s)}`;
+      const k = `${hashArm("another-change", s)}${hashArm(LT3P_ARM, s)}`;
       cells.set(k, (cells.get(k) ?? 0) + 1);
     }
-    expect(cells.size).toBe(8);
-    for (const c of cells.values()) expect(c / n).toBeGreaterThan(0.1);
+    expect(cells.size).toBe(4);
+    for (const c of cells.values()) expect(c / n).toBeGreaterThan(0.2);
   });
 });
 

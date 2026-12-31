@@ -43,8 +43,6 @@ export const STEP_NAMES = [
   "settledOver",
   "plumbing",
   "habituation",
-  // LT3-D (2026-12-01, `demote.ts`): the hold's read, on an armed turn only.
-  "lt3dHold",
   "competing",
   "gate",
   "seeAlso",

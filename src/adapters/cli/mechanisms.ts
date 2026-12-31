@@ -474,7 +474,7 @@ export function mechanismsLines(report: FiredReport, verdicts: readonly Verdict[
     ...(settled === undefined ? [] : settledLines(settled)),
     // Noticing at Stops (2026-11-26, `claude-code/noticing.ts`), when it was read.
     ...(noticing === undefined ? [] : [noticing]),
-    // Measured experiments (LT3-D, LT3-P, 2026-12-01), each while some row names its arm.
+    // Measured experiments (LT3-P, 2026-12-01), each while some row names its arm.
     ...experiments,
     "Every detail: counterparts mechanisms --all",
   );

@@ -49,7 +49,7 @@ export function claudeCodeHost(opts: {
       return claudeCodeTranscripts({
         projectsDir: opts.projectsDir,
         wantDir: (dir) => slugs.has(dir),
-        ...(aid === undefined ? {} : { allowCwd: aid.allowCwd, promptMarks: aid.promptMarks, ...(aid.heads === undefined ? {} : { heads: aid.heads }) }),
+        ...(aid === undefined ? {} : { allowCwd: aid.allowCwd, promptMarks: aid.promptMarks, pauseOf: aid.pauseOf, ...(aid.heads === undefined ? {} : { heads: aid.heads }) }),
       });
     } catch {
       return null;

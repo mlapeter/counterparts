@@ -982,11 +982,6 @@ export const RECALL_DECISION_FIELDS = [
   // way `steps` was; `tools/parallel`'s hash moves with it.
   "arms",
   "armsWould",
-  // LT3-D (2026-12-01, `recall/demote.ts`, an experiment): the memories the
-  // hold reached on a turn of a session with an arm for it, held or (control)
-  // shown, and the exempt owner preferences. Undefined, so left out of the
-  // written row, otherwise. Added the way `arms` was.
-  "lt3d",
   // LT3-P (2026-12-01, `recall/prefs.ts`, an experiment): the owner preferences
   // the turn cued, shown in full on "new", as titles on "old". Undefined, so
   // left out of the written row, otherwise.
@@ -1015,6 +1010,7 @@ function tierRows(
   pair?: number;
   bar?: number;
   standsFor?: string;
+  part?: string;
   via?: "link" | "see-also";
   seeAlso?: { readonly by: string };
   habituated?: true;
@@ -1038,6 +1034,8 @@ function tierRows(
       // A head standing in for the earlier memory the turn reached: which one.
       // The render says so in its `(earlier: …)`; until F1 the row did not.
       ...(v?.standsFor === undefined ? {} : { standsFor: v.standsFor }),
+      // A summary whose line led with the folded memory that matched (2026-12-22): which.
+      ...(v?.part === undefined ? {} : { part: v.part }),
       ...(v?.via === undefined ? {} : { via: v.via }),
       // And a memory brought along because a shown one names its id
       // (see-also, 2026-10-29): which one named it, so a rating joins to it.
@@ -1170,9 +1168,6 @@ export function recallDecisionRecord(
     // otherwise: a store that did not opt in writes the row it always did.
     arms: ctx.arms === undefined ? undefined : { ...ctx.arms.arms },
     armsWould: ctx.arms === undefined || Object.keys(ctx.arms.would).length === 0 ? undefined : { ...ctx.arms.would },
-    // LT3-D (2026-12-01, `recall/demote.ts`): what the hold reached, in both
-    // arms. Undefined, so not written, on a turn with no arm for it.
-    lt3d: d.lt3d,
     // LT3-P (2026-12-01, `recall/prefs.ts`): the cued owner preferences, in both arms.
     lt3p: d.lt3p,
   } satisfies Record<SurfaceSetField, unknown>;

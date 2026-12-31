@@ -27,7 +27,7 @@ import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { DREAM_TUNABLES, nightRunLost } from "../src/core/dream/index.js";
 import type { NightRun } from "../src/core/dream/index.js";
-import { addDays, localDate } from "../src/core/time.js";
+import { addDays, localDate, machineZone } from "../src/core/time.js";
 
 const ROOT = resolve(import.meta.dir, "..");
 const HOOK = join(ROOT, "src/adapters/claude-code/bin/hook.ts");
@@ -314,8 +314,9 @@ function envOf(host: Record<string, string>): Record<string, string> {
     USERPROFILE: home,
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
     COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1",
-    // The hook's day has to be this test's day, in whatever zone it runs.
-    ...(process.env["TZ"] === undefined ? {} : { TZ: process.env["TZ"] }),
+    // The hook's day has to be this test's day, in whatever zone it runs: bun test runs in UTC when TZ isn't set,
+    // and a child given no TZ reads the machine's own zone, a day behind every evening west of it.
+    TZ: machineZone(),
     ...host,
   };
 }

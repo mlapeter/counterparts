@@ -87,10 +87,11 @@ import { SESSION_NOTICE_BUDGET_MS, checkoutIsGraded, doctorFindings, noticeMessa
 import type { CheckoutReading } from "./doctor.js";
 import { staleWindowsLine as staleWindowsSaid } from "./stale-windows.js";
 import { upperFirst, windowStep } from "../update-words.js";
-import { heldWakeLine } from "../../core/removal-hold.js";
-import { UPDATE_ROOM_MARGIN, updateLineInputHere, updateNoticeLine, urgentUpdateLine } from "../update-check.js";
+import { heldList, heldWakeLine } from "../../core/removal-hold.js";
+import { UPDATE_ROOM_MARGIN, updateLineInputHere, pluginUpdateLine, updateNoticeLine, urgentUpdateLine } from "../update-check.js";
 import { projectSlug } from "../transcripts-switch.js";
 import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts, transcriptIndexExists } from "../transcripts-switch.js";
+import { cardsWriting } from "../../core/person-card.js";
 import { nightRowTimeoutMs, planNightRunner } from "./night-run.js";
 import { NOTHING_OWED_BEFORE_KEY, catchUpOf, catchUpWords, owedBefore } from "./night-catch-up.js";
 import type { NightKind } from "./night-run.js";
@@ -833,6 +834,8 @@ export class ClaudeCodeAdapter extends Lifecycle {
         const bytes = woke.bytes + Buffer.byteLength(`${this.nowLine()}\n${lines.join("\n")}\n${plain.context}`, "utf8");
         return bytes <= TUNABLES.HOST_OUTPUT_CHARS - UPDATE_ROOM_MARGIN;
       };
+      // The urgent place also carries the plugin line, for an npm install whose
+      // Claude Code plugin is behind (`update-check.ts#pluginUpdateLine`).
       const urgent = resumed || !watched ? null : this.updateLine(input, "urgent", { fits: fitsUnder([stale, meaning]) });
       const maintenance = [stale, urgent, meaning].filter((l) => l !== null).length;
       const update =
@@ -1208,6 +1211,11 @@ export class ClaudeCodeAdapter extends Lifecycle {
       const spent = Buffer.byteLength(`${this.nowLine()}\n${context}`, "utf8") + recallBytes;
       const since = this.sinceLine(input, Math.min(recallBudget - recallBytes, TUNABLES.HOST_OUTPUT_CHARS - spent));
       const lines = since.length === 0 ? context : `${context}${since}\n`;
+      // WHO WAS JUST NAMED (PEOPLE-2, off by default), under the recall block and
+      // last of all: only what recall and the line above left, so it gives way first.
+      const taken = since.length === 0 ? 0 : Buffer.byteLength(`${since}\n`, "utf8");
+      const cards = this.personCardsNamed(input, text, result, Math.min(recallBudget - recallBytes, TUNABLES.HOST_OUTPUT_CHARS - spent) - taken - 1, !isInteractive(input) ? "unattended" : byHost ? "host" : "person");
+      const under = cards.length === 0 ? "" : `\n${cards}`;
       return {
         ...out,
         ok: true,
@@ -1219,8 +1227,8 @@ export class ClaudeCodeAdapter extends Lifecycle {
         // sentinel stand; alone when recall surfaced nothing.
         injection:
           result.injection.length === 0
-            ? `${this.nowLine()}${lines.length === 0 ? "" : `\n${lines.trimEnd()}`}`
-            : `${this.nowLine()}\n${lines}${result.injection}`,
+            ? `${this.nowLine()}${lines.length === 0 ? "" : `\n${lines.trimEnd()}`}${under}`
+            : `${this.nowLine()}\n${lines}${result.injection}${under}`,
         bytes: decision.bytes,
         sentinel: decision.sentinel,
         // The footnote tier is carried SEPARATELY from the loud one, because the
@@ -1502,13 +1510,14 @@ export class ClaudeCodeAdapter extends Lifecycle {
           : owedAsNew
             ? { kind: "night", owedAsNew: true }
             : { kind: "night" };
+    const cards = cardsWriting(store) === "on";
     const base = {
       run,
       date: offer.at,
       kind: kind.kind,
       session: input.sessionId,
       startedAt: store.now(),
-      timeoutMs: nightRowTimeoutMs(this.config, kind.kind),
+      timeoutMs: nightRowTimeoutMs(this.config, kind.kind, cards),
       endedAt: null,
       reason: null,
       detail: null,
@@ -1542,6 +1551,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
         session: input.sessionId,
         scope: input.scope,
         kind,
+        cards,
         ...(this.configPath === undefined ? {} : { configPath: this.configPath }),
       });
       if (!plan.ok) return couldNot(plan.reason === "NO_RUNNER" ? "runner" : "refused", plan.reason);
@@ -2167,7 +2177,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
   /** The count of a chat's deletes still on their hold (HD1), or null. Never throws. */
   heldLine(): string | null {
     try {
-      return heldWakeLine(this.counterpart.store.pendingHolds().length);
+      return heldWakeLine(heldList(this.counterpart.store).length);
     } catch {
       return null;
     }
@@ -2196,7 +2206,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
         ...(opts.fits === undefined ? {} : { fits: opts.fits }),
         ...(opts.urgentSaid === true ? { urgentSaid: true } : {}),
       };
-      const line = which === "urgent" ? urgentUpdateLine(lineInput) : updateNoticeLine(lineInput);
+      const line = which === "urgent" ? (urgentUpdateLine(lineInput) ?? pluginUpdateLine(lineInput)) : updateNoticeLine(lineInput);
       if (line !== null) this.emit("adapter.update.notice", { which });
       return line;
     } catch (err) {

@@ -46,9 +46,10 @@
  */
 import { particularsDiffer, sameTelling } from "./reconsolidation.js";
 import { similarity } from "./remember/index.js";
-import { headOf, isHandoff } from "./recall/index.js";
+import { notCurrent, isHandoff } from "./recall/index.js";
 import { RECURRING_META, rowTombstoned, statusOf } from "./store/index.js";
 import type { MemoryRow, Store } from "./store/index.js";
+import { isCardFact } from "./store/card-fact.js";
 import { UNRESOLVED_META_KEY } from "./mint.js";
 import { SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY } from "./types.js";
 
@@ -185,8 +186,8 @@ export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: Write
     for (const h of store.search(text, T.CANDIDATES)) {
       if (skip.has(h.id)) continue;
       const row = store.row(h.id);
-      if (row === undefined || row.type !== "memory" || row.archived === 1 || row.superseded_by !== null || rowTombstoned(row)) continue;
-      if (headOf(store, h.id) !== null) continue;
+      if (row === undefined || row.type !== "memory" || row.archived === 1 || row.superseded_by !== null || rowTombstoned(row) || isCardFact(row)) continue;
+      if (notCurrent(store, h.id)) continue;
       let meta: Readonly<Record<string, unknown>>;
       try {
         const prose = store.readProse(h.id);

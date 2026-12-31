@@ -418,6 +418,21 @@ export function spliceBeforeSentinel(text: string, block: string): PrefacedBundl
   };
 }
 
+/**
+ * A wake some "Still open" lines were taken out of (`person-cards-start.ts#makeRoom`),
+ * its two tags saying what is left: `fewer` elements and threads less, and the
+ * bytes re-solved. A bundle that is not a clean render comes back as it is.
+ */
+export function resealed(text: string, fewer: number): string {
+  const lines = text.split("\n");
+  const open = lines[0] ?? "";
+  const tail = lines[lines.length - 1] ?? "";
+  if (lines.length < 2 || !OPEN_RE.test(open) || !SENTINEL_RE.test(tail)) return text;
+  const less = (line: string): string => line.replace(/\b(threads|elements)=(\d+)/gu, (_, k: string, n: string) => `${k}=${String(Math.max(0, Number(n) - fewer))}`);
+  const build = (stated: string): string => [less(open).replace(BYTES_FIELD, `bytes=${stated}`), ...lines.slice(1, -1), less(tail).replace(BYTES_FIELD, `bytes=${stated}`)].join("\n");
+  return build(String(fixedPointTotal(byteLength(build("")), 2)));
+}
+
 /** How the head tag opens (`briefing.ts#headerLine`). */
 const HEAD_PREFIX = "<!-- counterparts:wake ";
 

@@ -37,6 +37,8 @@
  * ruling to the owner.
  */
 
+import { localDate, isDay } from "../time.js";
+
 /**
  * Rows a console fetches per event name. The store's `eventLog` defaults to
  * 500, oldest first, which would silently drop the NEWEST rows — the step-1
@@ -50,6 +52,8 @@ export interface ProbeRow {
   readonly day: number;
   /** JSON as stored. Unparseable rows are counted, never thrown on. */
   readonly payload: string | null;
+  /** When it was written. Only `probeSince` reads it, for a row with no `date`. */
+  readonly at?: number;
 }
 
 export interface ProbeSession {
@@ -569,7 +573,7 @@ function laneSum(v: unknown): number {
  * only the server's own seen set holds) is counted shown in the lane its
  * rating names. A session's last score for a memory counts.
  */
-export function probeRatings(rows: readonly ProbeRow[]): RatingReport {
+export function probeRatings(rows: readonly ProbeRow[], opts: { readonly ratingsBegan?: string } = {}): RatingReport {
   type Unit = { lane: RatingLane; turn: number | null };
   type Score = { score: number; lane: RatingLane; drewOn: boolean; lineEnough?: boolean };
   const shownIn = new Map<string, Map<string, Unit>>();
@@ -583,8 +587,9 @@ export function probeRatings(rows: readonly ProbeRow[]): RatingReport {
   let ratedRows = 0;
   let unparseable = 0;
   let drewOnUnrated = 0;
-  /** The calendar date of the earliest rating row: before it, ratings did not exist. */
-  let firstRated: string | null = null;
+  /** The calendar date of the earliest rating row: before it, ratings did not exist.
+   *  A caller that narrowed the rows says when they began (`ratingsBegan`). */
+  let firstRated: string | null = opts.ratingsBegan ?? null;
   let before = 0;
   const boundaries = { shown: 0, rated: 0 };
   for (const row of rows) {
@@ -1037,159 +1042,6 @@ export function renderByArm(report: ByArmReport): string[] {
   return lines;
 }
 
-// ── LT3-D by arm (2026-12-01; `demote.ts`, an experiment) ──
-
-/** One arm's side of LT3-D. Held picks and their ratings are distinct per session and memory. */
-export interface Lt3dSide {
-  readonly arm: string;
-  readonly sessions: number;
-  /** Decision rows (ambient turns) of this arm's sessions. */
-  readonly turns: number;
-  /** Footnotes delivered, summed over turns (the rows' `footnotes`): footnotes per turn = this / turns. */
-  readonly footnotes: number;
-  /** Footnote-lane ratings of anything shown in this arm's sessions: 0, 1, 2, 3. */
-  readonly ratings: readonly [number, number, number, number];
-  /** Distinct session+memory the hold reached (`lt3d.held`): held back on "new", shown on "old". */
-  readonly held: number;
-  /** Of `held`, the ones a turn actually delivered (the render can trim): "old" only, in practice. */
-  readonly shown: number;
-  /** The held picks' ratings in the same session, any lane (on "old": what the hold would have cost). */
-  readonly heldRatings: readonly [number, number, number, number];
-  /** Held picks the session left unrated. */
-  readonly heldUnrated: number;
-  /** Distinct session+memory exempt as an owner preference, and shown. */
-  readonly exempt: number;
-}
-
-export interface Lt3dReport {
-  /** "old" then "new"; only arms some row named. */
-  readonly arms: Lt3dSide[];
-}
-
-/**
- * LT3-D's read (the CHECK-AFTER row): per arm of `lt3d-demote`, sessions,
- * turns, footnotes per turn, the footnote rating mix, and the held picks with
- * their ratings. Rows: `recall.decision` and `recall.rated`. Pure.
- */
-export function probeLt3d(rows: readonly ProbeRow[], change = "lt3d-demote"): Lt3dReport {
-  type Acc = { sessions: Set<string>; turns: number; footnotes: number; held: Map<string, boolean>; exempt: Set<string> };
-  const sessionArm = new Map<string, string>();
-  const acc = new Map<string, Acc>();
-  const of = (arm: string): Acc => {
-    let a = acc.get(arm);
-    if (a === undefined) {
-      a = { sessions: new Set(), turns: 0, footnotes: 0, held: new Map(), exempt: new Set() };
-      acc.set(arm, a);
-    }
-    return a;
-  };
-  const ids = (v: unknown): string[] =>
-    Array.isArray(v)
-      ? v.flatMap((x) => (typeof x === "string" ? [x] : x !== null && typeof x === "object" && typeof (x as { id?: unknown }).id === "string" ? [(x as { id: string }).id] : []))
-      : [];
-  for (const row of rows) {
-    if (row.name !== "recall.decision") continue;
-    const p = parsePayload(row);
-    if (p === null || typeof p["session"] !== "string") continue;
-    const arms = p["arms"];
-    const armOfRow = arms !== null && typeof arms === "object" && !Array.isArray(arms) ? (arms as Record<string, unknown>)[change] : undefined;
-    if (typeof armOfRow !== "string") continue;
-    // STRATIFIED BY LT3-P'S ARM (review of #887): while both run (12-15 to
-    // 12-21), LT3-P's "new" moves picks out of the footnotes this read counts,
-    // so a session on LT3-P's arm is its own row ("old+Pnew", …).
-    const other = (arms as Record<string, unknown>)["lt3p-prefs"];
-    const arm = typeof other === "string" ? `${armOfRow}+P${other}` : armOfRow;
-    const session = p["session"];
-    sessionArm.set(session, arm);
-    const a = of(arm);
-    a.sessions.add(session);
-    a.turns += 1;
-    const shown = new Set(ids(p["footnotes"]));
-    a.footnotes += shown.size;
-    const l = p["lt3d"];
-    if (l !== null && typeof l === "object" && !Array.isArray(l)) {
-      for (const id of ids((l as Record<string, unknown>)["held"])) {
-        const key = `${session}\u0000${id}`;
-        a.held.set(key, (a.held.get(key) ?? false) || shown.has(id));
-      }
-      for (const id of ids((l as Record<string, unknown>)["exempt"])) a.exempt.add(`${session}\u0000${id}`);
-    }
-  }
-  const ratings = new Map<string, [number, number, number, number]>();
-  const heldScore = new Map<string, number>();
-  for (const row of rows) {
-    if (row.name !== "recall.rated") continue;
-    const p = parsePayload(row);
-    if (p === null || typeof p["session"] !== "string" || !Array.isArray(p["ratings"])) continue;
-    const session = p["session"];
-    const arm = sessionArm.get(session);
-    if (arm === undefined) continue;
-    const mix = ratings.get(arm) ?? [0, 0, 0, 0];
-    ratings.set(arm, mix);
-    for (const r of p["ratings"] as unknown[]) {
-      if (r === null || typeof r !== "object") continue;
-      const { id, score, lane } = r as { id?: unknown; score?: unknown; lane?: unknown };
-      if (typeof id !== "string" || typeof score !== "number" || !Number.isInteger(score) || score < 0 || score > 3) continue;
-      if (lane === "footnotes") mix[score as 0 | 1 | 2 | 3] += 1;
-      const key = `${session}\u0000${id}`;
-      if (acc.get(arm)?.held.has(key) === true) heldScore.set(key, score);
-    }
-  }
-  const order = (x: string, y: string): number => (x === "old" ? -1 : y === "old" ? 1 : x === "new" ? -1 : y === "new" ? 1 : x.localeCompare(y));
-  const arms: Lt3dSide[] = [...acc.keys()].sort(order).map((arm) => {
-    const a = acc.get(arm) as Acc;
-    const hr: [number, number, number, number] = [0, 0, 0, 0];
-    let unrated = 0;
-    for (const key of a.held.keys()) {
-      const s = heldScore.get(key);
-      if (s === undefined) unrated += 1;
-      else hr[s as 0 | 1 | 2 | 3] += 1;
-    }
-    return {
-      arm,
-      sessions: a.sessions.size,
-      turns: a.turns,
-      footnotes: a.footnotes,
-      ratings: ratings.get(arm) ?? [0, 0, 0, 0],
-      held: a.held.size,
-      shown: [...a.held.values()].filter(Boolean).length,
-      heldRatings: hr,
-      heldUnrated: unrated,
-      exempt: a.exempt.size,
-    };
-  });
-  return { arms };
-}
-
-/** The LT3-D table a console prints; nothing when no row named the arm. */
-export function renderLt3d(report: Lt3dReport): string[] {
-  if (report.arms.length === 0) return [];
-  const lines = ["LT3-D hold by arm (old = shown as today, new = held back; +Pold/+Pnew = also on LT3-P's arm; held rows only)"];
-  lines.push("arm   sessions  turns  footnotes/turn  ratings 0/1/2/3   held  held shown  held rated 0/1/2/3 (unrated)  exempt");
-  for (const a of report.arms) {
-    const per = a.turns === 0 ? "-" : (a.footnotes / a.turns).toFixed(2);
-    lines.push(
-      `${a.arm.padEnd(a.arm.length > 5 ? 9 : 5)} ${String(a.sessions).padStart(8)}  ${String(a.turns).padStart(5)}  ${per.padStart(14)}  ${a.ratings.join("/").padEnd(16)}  ${String(a.held).padStart(4)}  ${String(a.shown).padStart(10)}  ${`${a.heldRatings.join("/")} (${String(a.heldUnrated)})`.padEnd(28)}  ${String(a.exempt).padStart(6)}`,
-    );
-  }
-  return lines;
-}
-
-/** One line for `counterparts mechanisms`: the week's counters, or null when no row named the arm. */
-export function lt3dConsoleLine(report: Lt3dReport): string | null {
-  if (report.arms.length === 0) return null;
-  const side = (a: Lt3dSide): string => {
-    const per = a.turns === 0 ? "-" : (a.footnotes / a.turns).toFixed(1);
-    const held =
-      a.arm === "old"
-        ? `${String(a.held)} would-be-held (${String(a.shown)} shown), rated 0/1/2/3 ${a.heldRatings.join("/")} (${String(a.heldUnrated)} unrated)`
-        : `${String(a.held)} held back (some past the quiet cap would not have shown anyway)`;
-    return `${a.arm} ${String(a.sessions)} sessions, ${per} footnotes/turn, ${held}`;
-  };
-  const exempt = report.arms.reduce((n, a) => n + a.exempt, 0);
-  return `LT3-D hold (experiment, session arms), last 7 days: ${report.arms.map(side).join("; ")}; ${String(exempt)} owner preferences exempt`;
-}
-
 // ── LT3-P by arm (2026-12-01; `prefs.ts`, an experiment) ──
 
 /** One arm's side of LT3-P. Picks are distinct per session and memory. */
@@ -1371,4 +1223,107 @@ export function lt3pConsoleLine(report: Lt3pReport): string | null {
     return `${a.arm} ${String(a.sessions)} sessions, ${bytes} bytes/turn, ${shown}, rated 0/1/2/3 ${a.pickRatings.join("/")} (${String(a.pickUnrated)} unrated), ${String(a.pickOpened)} opened, ${String(a.pickQuoted)} quoted (only "opened" compares across arms), ${String(a.degraded)} degraded for bytes`;
   };
   return `LT3-P preferences (experiment, session arms), last 7 days: ${report.arms.map(side).join("; ")}`;
+}
+
+// ── since a day (`probe-oq4 --since`, 2026-12-22) ──
+
+/** What a day's summary says about who was there: `event-rollup.ts#RolledDay`, the part read here. */
+export interface RolledSessions {
+  readonly sessions: readonly string[];
+  readonly spans: Readonly<Record<string, { readonly firstDate: string | null }>>;
+}
+
+export interface SinceReport {
+  /** The rows of sessions that are counted, and of no session when dated in range. */
+  readonly rows: ProbeRow[];
+  readonly sessions: {
+    readonly counted: number;
+    /** Every row dated before the day. */
+    readonly before: number;
+    /** Began before it and ran on: left out whole. */
+    readonly ranOn: number;
+    /** Nothing dated before the day, but the first turn held is not turn 1. */
+    readonly startNotHeld: number;
+  };
+  readonly rowsLeftOut: number;
+}
+
+/**
+ * THE ROWS OF THE SESSIONS THAT BEGAN ON OR AFTER `since` (a local day,
+ * inclusive). Whole sessions, never single rows: a session keeps one arm for
+ * its life and may have been running the older build. A row's day is its
+ * `date`, else its `at` in the store's zone (`mcp.recall` rows carry none).
+ *
+ * A session is left out when anything says it began earlier: a row dated before
+ * the day (`evidence` may hold rows that are not counted), or a summary of a
+ * rolled-up day that names it and begins before the day. It is also left out
+ * when its first held decision row is past turn 1: the turns before it are not
+ * held, so their day is unknown. Pure.
+ */
+export function probeSince(
+  rows: readonly ProbeRow[],
+  since: string,
+  opts: { readonly zone?: string; readonly evidence?: readonly ProbeRow[]; readonly rolled?: readonly RolledSessions[] } = {},
+): SinceReport {
+  const read = (row: ProbeRow): { session: string | null; date: string | null; turn: number | null } => {
+    const p = parsePayload(row);
+    const said = p?.["date"];
+    return {
+      session: typeof p?.["session"] === "string" ? p["session"] : null,
+      date: isDay(said) ? said : row.at === undefined ? null : localDate(row.at, opts.zone),
+      turn: p !== null && row.name === "recall.decision" ? count(p, "turn") : null,
+    };
+  };
+  const earlier = new Set<string>();
+  const later = new Set<string>();
+  const firstTurn = new Map<string, number>();
+  for (const row of [...rows, ...(opts.evidence ?? [])]) {
+    const { session, date, turn } = read(row);
+    if (session === null) continue;
+    if (date !== null) (date < since ? earlier : later).add(session);
+    if (turn !== null) firstTurn.set(session, Math.min(turn, firstTurn.get(session) ?? turn));
+  }
+  for (const day of opts.rolled ?? []) {
+    const first = day.spans["recall.decision"]?.firstDate ?? null;
+    if (first !== null && first >= since) continue;
+    for (const session of day.sessions) earlier.add(session);
+  }
+  const verdict = new Map<string, "counted" | "before" | "ranOn" | "startNotHeld">();
+  const kept: ProbeRow[] = [];
+  for (const row of rows) {
+    const { session, date } = read(row);
+    if (session === null) {
+      if (date !== null && date >= since) kept.push(row);
+      continue;
+    }
+    let v = verdict.get(session);
+    if (v === undefined) {
+      if (earlier.has(session)) v = later.has(session) ? "ranOn" : "before";
+      else v = !later.has(session) || (firstTurn.get(session) ?? 1) > 1 ? "startNotHeld" : "counted";
+      verdict.set(session, v);
+    }
+    if (v === "counted") kept.push(row);
+  }
+  const n = { counted: 0, before: 0, ranOn: 0, startNotHeld: 0 };
+  for (const v of verdict.values()) n[v] += 1;
+  return { rows: kept, sessions: n, rowsLeftOut: rows.length - kept.length };
+}
+
+/** The range, said above the tables. `rolled`: the summarized days, none of them counted. */
+export function renderSince(
+  since: string,
+  report: SinceReport,
+  rolled: { readonly days: number; readonly inRange: number },
+): string[] {
+  const s = report.sessions;
+  const lines = [
+    `since ${since}: every table below counts only sessions whose first turn is on or after that day`,
+    `${String(s.counted)} session(s) counted; left out: ${String(s.before)} dated before it, ${String(s.ranOn)} that began before it and ran on, ${String(s.startNotHeld)} whose first turn is no longer held (${String(report.rowsLeftOut)} row(s) in all)`,
+  ];
+  if (rolled.days > 0) {
+    lines.push(
+      `rolled-up days are not covered (a daily summary cannot be split by session): ${String(rolled.days)} left out, ${String(rolled.inRange)} of them with rows dated on or after ${since}`,
+    );
+  }
+  return lines;
 }

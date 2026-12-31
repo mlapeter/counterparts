@@ -129,6 +129,34 @@ export function foldsCiting(store: Store, id: string): string[] {
   return out;
 }
 
+/** The facts on person cards written from `id` (`person-card.ts`): its `meta.sources` names it. `all`: those taken off a card too, whose words are still there. */
+export function cardFactsCiting(store: Store, id: string, all = false): string[] {
+  // And from any near-copy joined into it: deleting the one that stands deletes what they both said.
+  const from = new Set([id]);
+  for (const x of from) for (const r of store["ops"].all<{ id: string }>("SELECT id FROM memories WHERE superseded_by = ? AND archived_reason IN ('merged', 'dream-merge')", x)) from.add(r.id);
+  return [...new Set([...from].flatMap((x) => cardFactsOf(store, x, all)))].sort();
+}
+
+function cardFactsOf(store: Store, id: string, all: boolean): string[] {
+  return store["ops"]
+    .all<{ id: string; meta: string | null }>(
+      `SELECT id, meta FROM memories
+          WHERE (archived = 0 OR ?) AND source = 'dreamed' AND body <> '' AND meta LIKE '%"card"%' AND meta LIKE ?
+          ORDER BY id`,
+      all ? 1 : 0,
+      `%"${id}"%`,
+    )
+    .filter((r) => {
+      try {
+        const m = JSON.parse(r.meta ?? "{}") as Record<string, unknown>;
+        return typeof m["card"] === "object" && Array.isArray(m["sources"]) && (m["sources"] as unknown[]).includes(id);
+      } catch {
+        return false;
+      }
+    })
+    .map((r) => r.id);
+}
+
 export function contradictionBetween(store: Store, x: string, y: string): ContradictionRow | undefined {
   if (!store["hasTable"]("contradictions")) return undefined;
   return store["ops"].get<ContradictionRow>(

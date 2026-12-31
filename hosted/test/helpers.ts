@@ -5,12 +5,12 @@
  * run under Node (production's runtime) and under `bun test`.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer as createTlsServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Server as NetServer } from "node:net";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -120,13 +120,45 @@ export function storeId(): string {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** A port the system says is free now (a random pick collides with another file's listener under Node's parallel runner). */
-export async function freePort(): Promise<number> {
+/**
+ * Where `freePort` picks: 20000 to 25999, and each port's claim is 6000 above it. All below the ports systems hand to
+ * outgoing connections and `listen(0)` (Linux from 32768, macOS from 49152).
+ */
+const PORTS = { from: 20_000, count: 6_000 };
+
+/** A server listening here, or null when the port is taken. */
+async function tryListen(port: number, host: string): Promise<NetServer | null> {
   const s = createNetServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
-  const port = (s.address() as { port: number }).port;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
+  return new Promise((r) => {
+    s.once("error", () => r(null));
+    s.listen(port, host, () => r(s));
+  });
+}
+
+/** Can a server listen here now? */
+async function opens(port: number, host: string): Promise<boolean> {
+  const s = await tryListen(port, host);
+  if (s !== null) await new Promise<void>((r) => s.close(() => r()));
+  return s !== null;
+}
+
+/**
+ * A port for a server that opens it later, and may close it and open it again. Asking the system for one
+ * (`listen(0)`) and letting it go left a gap: it could give the same port to another test's connection meanwhile
+ * (EADDRINUSE in CI, 2026-12-22). So: from a range the system never picks from, and claimed by listening on its pair
+ * for as long as this process lives. Only one process can, and only once, so no port is given twice; the system lets
+ * the claim go however the process ends (a file wouldn't: `bun test` runs no exit handlers). Free now on both addresses
+ * our servers use, since macOS lets one be taken while the other still opens.
+ */
+export async function freePort(): Promise<number> {
+  for (let i = 0; i < 1000; i++) {
+    const port = PORTS.from + randomInt(PORTS.count);
+    const claim = await tryListen(port + PORTS.count, "127.0.0.1");
+    if (claim === null) continue;
+    claim.unref();
+    if ((await opens(port, "127.0.0.1")) && (await opens(port, "0.0.0.0"))) return port;
+  }
+  throw new Error(`no free port from ${String(PORTS.from)} up in 1000 tries`);
 }
 
 // ── a local S3 that enforces SSE-C (OL2b; over https too since R5) ─────────────

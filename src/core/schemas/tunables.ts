@@ -48,6 +48,13 @@ export const TUNABLES = {
   TWIN_REASON: "card-twin" as const,
 
   /**
+   * A card named by a title alone ("Mrs", "Dr"), retired by the night's births
+   * phase (`Schemas#retireTitleCards`, 2026-12-22). Not `FADE_REASON`: a faded
+   * card comes back at the next mention, and "Mrs" is in every "Mrs. Someone".
+   */
+  TITLE_REASON: "card-title" as const,
+
+  /**
    * How gently an entity card fades (owner, 2026-09-24: "don't fade people away
    * too quickly"). A card fades only when physics says the row is prunable AND
    * these floors have passed too. Experimental defaults, not measured; NOTES §14.
@@ -81,6 +88,22 @@ export const TUNABLES = {
     MIN_DAYS: 2,
     LOWER_CASE_SHARE: 0.25,
   },
+
+  /** A name the writer gives for a person (`Schemas#namePerson`) is at most this long; and a memory names at most `NAMED_PEOPLE_MAX`. */
+  NAMED_PERSON_MAX_CHARS: 60,
+  NAMED_PEOPLE_MAX: 5,
+  /**
+   * ONE NAME CANNOT TAKE THE STORE. A person the writer names looks back and
+   * links by its word only while the live memories saying it are at most the
+   * larger of `NAMED_LOOK_BACK_FLOOR` and `NAMED_LOOK_BACK_SHARE` of them all;
+   * past that it is linked only where the writer names it. 3%: on 17,000
+   * memories that is 510, several times a correspondent with dozens of
+   * mentions, and far under an ordinary word ("will", "you": thousands). The
+   * floor of 12 is for a small store, where 3% of 50 is one memory: a name in
+   * more than 12 of 50 reads as a word. CAL: starting points, lightly held.
+   */
+  NAMED_LOOK_BACK_FLOOR: 12,
+  NAMED_LOOK_BACK_SHARE: 0.03,
 
   /**
    * THE NIGHT'S TAG WORK (wave 2 lane B, 2026-10-21; design §1, lightly held).

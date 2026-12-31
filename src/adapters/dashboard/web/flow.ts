@@ -394,6 +394,8 @@ export const EVENT_NODE = {
   "self.work.overflow": "wake",
   // The wake's project line (the 10-29 read): the wake's delivery too.
   "self.project.line": "wake",
+  // Person cards ride at both a start and a prompt; filed with the start.
+  "person.cards.shown": "wake",
   "adapter.envelope.overcap": "wake",
   "adapter.notice.dropped": "wake",
   "adapter.envelope.gave-way": "wake",

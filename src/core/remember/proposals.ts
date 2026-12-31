@@ -180,6 +180,12 @@ export interface Proposal {
    * `meta.reminderFrom` at the minting seam (prospective `DATE_FROM_META`).
    */
   reminderFrom?: string;
+  /**
+   * The memory that holds the date this later update left behind, and whether its `done` was carried rather than
+   * sent (2026-12-26). Set by `Counterpart#deposit`, not a draft field; minted as `DATE_LEFT_ON_META_KEY` and
+   * `DONE_CARRIED_META_KEY`.
+   */
+  dateLeft?: { readonly on?: string; readonly doneCarried: boolean };
   /** A reminder's mode not carried because the words name another day (DB4); written to `meta.notCarriedRemind`. */
   notCarriedRemind?: "plain" | "quiet";
   /**
@@ -712,7 +718,7 @@ export async function prepareProposal(
   // Over the REDACTED text: this hash is kept in the ledger and on events. Text with
   // no secret hashes as it always has, so an old row still finds its repeat.
   const redacted = buffer.redactedText(draft.content);
-  const contentHash = hashText(normalize(redacted));
+  const contentHash = contentHashOf(redacted);
   const priors = buffer.proposalRecords<ProposalRecord>(ctx.scope);
   // Never a repeat when the scan took something out: the value may be what changed, and only a
   // hash of it could tell. A write sent twice then lands twice, both without the value.
@@ -936,6 +942,11 @@ export function renderForSweep(marked: readonly MarkedSpan[]): string {
   return marked
     .map((m) => (m.mark === null ? m.span.text : `${m.mark}\n${m.span.text}`))
     .join("\n\n---\n\n");
+}
+
+/** Two texts with one hash say the same words, whatever their spacing or capitals (`DUPLICATE_CONTENT`). */
+export function contentHashOf(text: string): string {
+  return hashText(normalize(text));
 }
 
 function normalize(text: string): string {

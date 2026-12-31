@@ -5,6 +5,8 @@ import { CLI_SCRIPT, NODE_HOOKS } from "../runtime.js";
 import { DESKTOP_WAKE_KEY, hostOf, listSessions, sameScope } from "../sessions.js";
 import { DESKTOP_HOST } from "../hosts.js";
 import type { PluginInstallRead } from "../host-wiring.js";
+import { installedVersion } from "../sessions.js";
+import { PLUGIN_FLOOR, pluginBehind, pluginMenuStep } from "../update-check.js";
 import { finding } from "./doctor-finding.js";
 import type { Finding } from "./doctor-finding.js";
 
@@ -86,6 +88,9 @@ export interface HostReading {
   /** Claude Code records a `counterparts-sidebar@…` install, which needs the
    *  plugin (`host-wiring.ts#sidebarPluginRecorded`); absent when not read. */
   readonly sidebarPlugin?: boolean;
+  /** The oldest `counterparts@…` plugin recorded here
+   *  (`host-wiring.ts#oldestPluginRecorded`); absent when not read. */
+  readonly oldestPlugin?: { readonly id: string; readonly version: string } | null;
   /** The npm install's marker (`npm-live.ts`) as a directory-flavor plugin
    *  would read it: which halves it would stand down for. Null when there is
    *  none it would believe; absent when not read. */
@@ -319,7 +324,31 @@ export function desktopFindings(reading: DesktopReading, store: Store | null, di
   return [finding("desktop", "green", "Claude Desktop", parts.join("; "), "", data)];
 }
 
-export function hostFindings(reading: HostReading): Finding[] {
+/**
+ * The Claude Code line, and with it a plugin below the plugin's floor
+ * (`update-check.ts#PLUGIN_FLOOR`): that needs doing, so the line is amber
+ * whatever else it says. Said even with the update check off: that switch
+ * stops the wake's notices, and this was asked for.
+ */
+export function hostFindings(reading: HostReading, version: string | null = installedVersion()): Finding[] {
+  const found = wiringFindings(reading);
+  const old = reading.oldestPlugin ?? null;
+  const [first, ...rest] = found;
+  if (old === null || first === undefined || !pluginBehind(old, version)) return found;
+  const step = `Update the plugin: ${pluginMenuStep(old.id)}.`;
+  return [
+    {
+      ...first,
+      severity: first.severity === "green" ? "amber" : first.severity,
+      detail: `${first.detail}; the plugin (${old.id}) is at ${old.version}, older than ${PLUGIN_FLOOR}, which carries a fix`,
+      fix: first.fix.length === 0 ? step : `${step} ${first.fix}`,
+      data: { ...first.data, pluginBehind: old.version },
+    },
+    ...rest,
+  ];
+}
+
+function wiringFindings(reading: HostReading): Finding[] {
   const total = reading.expected.length;
   const missing = reading.expected.filter((e) => !reading.events.includes(e));
   const stale = reading.stale;

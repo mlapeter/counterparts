@@ -771,6 +771,8 @@ export const NARRATORS = {
       denied: "removed by the owner",
       gone: "that no longer reads",
       unreadable: "that would not answer",
+      "set-down-request": "taken off the self page because somebody asked",
+      "set-down": "taken off the self page, which the summary repeats",
     };
     const why = whys[String(t.p["why"])] ?? "for a reason this build can't name";
     return calm(`The day summary of ${about} was held back, so the wake listed the chapters instead: ${what} ${why}.`);
@@ -810,6 +812,12 @@ export const NARRATORS = {
     const budget = n(t, "budget") ?? 0;
     if (why === "no-room") return calm(`There was no room in this wake for the project line, so it was left off${budget > 0 ? ` (the wake was ${num(n(t, "was") ?? 0, 0)} bytes, its ceiling ${num(budget, 0)})` : ""}.`);
     return calm("The wake's project line had nowhere to go in this wake, so it was left off.");
+  },
+
+  "person.cards.shown": (t) => {
+    const when = s(t, "via") === "start" ? "A session started" : "Someone was named";
+    if (s(t, "reason") === "no-room") return calm(`${when} and there was a person card to show, but no room for it.`);
+    return calm(`${when}, and what I keep about ${s(t, "via") === "start" ? "the people close by" : "them"} was shown (${num(n(t, "bytes") ?? 0, 0)} bytes).`);
   },
 
   // ── what a delivery could not carry (durable since 2026-10-02) ─────────────
@@ -1330,6 +1338,8 @@ export const REF_KIND = {
   // The project line's ref is the project card, not a memory; the belief ids
   // it showed are in its payload.
   "self.project.line": "none",
+  // Names no memory as its ref; the people and memories are in its payload.
+  "person.cards.shown": "none",
   // Both prospective rows point at the MEMORY whose window it is: the window
   // key is a derived address on that row, not an entity of its own.
   "prospective.fire": "memory",

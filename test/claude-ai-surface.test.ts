@@ -272,18 +272,19 @@ const REVIEWED: Record<string, unknown> = {
       // P8 lane A review (2026-12-06): every recall claim but the faded one tightened for room (−298 characters, no
       // claim dropped), and the facts claim says when an open item or state was last written ("updated"). Re-read
       // against claude.ai's trim: it renders recall's fields only, not these claims, so its words still hold.
-      "de58f0a320",
+      "4939f1847e",
       "a23c7c01cc",
       "64a5726c89",
       "056871d394",
       "48e3efba7f",
-      "2b61cb92b2",
+      // 2026-12-26: the time claim says a time still to come hides no topic. Not rendered on claude.ai; its fields still hold.
+      "f3d8302b86",
       "b84c95ecb4",
       "756d217645"
     ],
     "fields": {
-      "question": "090112a6c7",
-      "mode": "bd996c592a",
+      "question": "1812026558",
+      "mode": "d90fd8cf85",
       "page": "aa1b4f19b4",
       "handle": "2f790a5b27",
       "ids": "179f71ee22",
@@ -336,7 +337,7 @@ const REVIEWED: Record<string, unknown> = {
   },
   // DIR3 (2026-12-15): claude.ai's negatives are its own facts now; these hash the every-host words they were read against.
   "remember.negativeExamples": "2aebeae650",
-  "recall.negativeExamples": "cc0768ea33",
+  "recall.negativeExamples": "97eea99796",
   "status.negativeExamples": "c8e7334099",
   "session_end.negativeExamples": "0c25b2047a",
   "chapter.negativeExamples": "bc18a17162",
@@ -512,10 +513,16 @@ describe("4. the tool words for chat", () => {
     // feelings point at remember's, which paid for it); 30,839 B on 2026-12-15 (MW1 review: "(strong)" there, "(mild)" on feelingsNow);
     // 30,859 B on 2026-12-16 (TRY3, Mike: "emotion is probably one of the most important aspects": remember's feelings ask
     // for any feeling, theirs or yours, always with a level, every host alike; claude.ai's MW1 trim of them retired).
+    // 30,808 B on 2026-12-23 (#847 took 110 B off recall; then feelings across a revision, +73 B: remember's `updates`
+    // says leaving feelings out carries them, a correction asks again; the writer must know, or it resends or loses them).
+    // 30,870 B on 2026-12-23 (+62 B: `onRequest` on a set-down line, both doors: somebody asked for it to go, so the
+    // day's summary is held and the line is never offered back).
+    // 31,150 B on 2026-12-29 (+280 B: `people` on remember and on a session_end entry, so the writer can name
+    // someone the night's name tally cannot see: a handle in lower case, a name that is also a word).
+    // 31,250 B on 2026-12-29 (+100 B: one name in `people` beside kind person is a fact for that person's card,
+    // said on remember and on a session_end entry, or the writer cannot know it has that door).
     // A ceiling at the size, so the words do not quietly grow back.
-    // 30,918 B on 2026-12-21 (feelings across a revision: remember's `updates` says leaving feelings out carries them, a
-    // correction asks again; the writer must know, or it resends or loses them).
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_918);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_250);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

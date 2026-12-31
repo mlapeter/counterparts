@@ -200,7 +200,9 @@ export function pageHtml(d) {
   const aka = d.aliases.length ? '<p class="subj-aka">also called ' + d.aliases.map(esc).join(", ") + "</p>" : "";
   const kind = '<span class="subj-kind' + (d.kind ? "" : " unsorted") + '">' + esc(d.self ? "me — and us" : d.kindWords) + "</span>" +
     (d.owner ? '<span class="subj-kind">the person I work with</span>' : "");
-  const head = back + '<h2 class="sp-title subj-name">' + esc(d.name) + " " + kind + "</h2>" + aka +
+  // Their card (what I know, told lately, what comes to mind first) is the people tab's; this page links there.
+  const card = d.personCard ? '<p class="subj-back"><a href="#people/' + encodeURIComponent(d.personCard) + '">' + esc(d.owner ? "Your" : d.name + "'s") + " card is on the people tab →</a></p>" : "";
+  const head = back + '<h2 class="sp-title subj-name">' + esc(d.name) + " " + kind + "</h2>" + aka + card +
     (d.text && !d.self && d.text.toLowerCase() !== d.name.toLowerCase() ?'<p class="subj-card" data-open="' + esc(d.id) + '">' + esc(d.text) + "</p>" : "");
   const about = d.self ? "What I believe about myself, and about us" : "What I believe about " + d.name;
   const beliefs = '<h2>' + esc(about) + " " + q("subj-beliefs",

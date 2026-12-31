@@ -984,7 +984,7 @@ export const MECHANISMS: readonly Mechanism[] = [
     // the delivery it was turned away from, as `no-room` rides with writing;
     // so does a "Work here" overflow (2026-10-02), and a day's summary held
     // back from the Yesterday line (2026-10-30).
-    covers: ["handoff.lasthere.noroom", "self.work.overflow", "self.project.line", "handoff.daysummary.held"],
+    covers: ["handoff.lasthere.noroom", "self.work.overflow", "self.project.line", "handoff.daysummary.held", "person.cards.shown"],
     since: "2026-09-20",
   },
   {

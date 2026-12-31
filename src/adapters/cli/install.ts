@@ -61,7 +61,7 @@ import type { EmbedderKind } from "../config.js";
 import { CONFIG_ENV, CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
 import { entryScript, hostInvocation, hostPath, parseScriptInvocation, readsHostUserConfig, runtimeOf, runtimePresent, shellTokens, windowsHookWord } from "../runtime.js";
 import type { RuntimeKind } from "../runtime.js";
-import { pluginInstall, readOurHook, sidebarPluginRecorded } from "../host-wiring.js";
+import { oldestPluginRecorded, pluginInstall, readOurHook, sidebarPluginRecorded } from "../host-wiring.js";
 import type { PluginInstallRead } from "../host-wiring.js";
 // `preRowsMarkersIn` reads FILENAMES and opens nothing, which is the only
 // reason a module that promises never to open a parked store may call it —
@@ -611,6 +611,8 @@ export interface HostRead {
   readonly plugin: PluginInstallRead | null;
   /** A recorded `counterparts-sidebar@…` install (`host-wiring.ts#sidebarPluginRecorded`). */
   readonly sidebarPlugin: boolean;
+  /** The oldest `counterparts@…` plugin recorded here (`host-wiring.ts#oldestPluginRecorded`). */
+  readonly oldestPlugin: { readonly id: string; readonly version: string } | null;
   /** Some settings file read carries `{ "serverUrl": HOSTED_DENY_URL }` in
    *  `deniedMcpServers` (R1, 2026-10-27). */
   readonly deny: boolean;
@@ -916,6 +918,7 @@ export function readHost(
     })),
     plugin: pluginInstall({ home, env, cwd }),
     sidebarPlugin: sidebarPluginRecorded({ home, env, cwd }),
+    oldestPlugin: oldestPluginRecorded({ home, env, cwd }),
     deny,
   };
 }

@@ -26,6 +26,12 @@ import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer, ToolResult } from "../src/adapters/mcp/index.js";
 import { ARCHIVE_WORDS, archiveGroup } from "../src/adapters/dashboard/web/views/archive-words.js";
 import { findable } from "./store-fixture.js";
+import { TUNABLES } from "../src/core/recall/tunables.js";
+
+// A turn offers no chapter since 2026-12-23 (`JOURNAL_FOOTNOTE_DAYS`, 0). The
+// folds tested here run on one, so they run at 14 days, the way back.
+const RT = TUNABLES as { JOURNAL_FOOTNOTE_DAYS: number };
+const JOURNAL_DAYS_WAS = RT.JOURNAL_FOOTNOTE_DAYS;
 
 const ENV = "COUNTERPARTS_DATA_DIR";
 let dir: string;
@@ -33,12 +39,14 @@ let priorEnv: string | undefined;
 const open: { close(): void }[] = [];
 
 beforeEach(() => {
+  RT.JOURNAL_FOOTNOTE_DAYS = 14;
   priorEnv = process.env[ENV];
   dir = mkdtempSync(join(tmpdir(), "counterparts-chapter-copies-"));
   process.env[ENV] = dir;
 });
 
 afterEach(() => {
+  RT.JOURNAL_FOOTNOTE_DAYS = JOURNAL_DAYS_WAS;
   for (const c of open.splice(0)) {
     try {
       c.close();

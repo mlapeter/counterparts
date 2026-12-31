@@ -75,6 +75,8 @@ export interface SleepStore {
   contradictionsOf?(ids: readonly string[]): Map<string, readonly { a: string; b: string; state: string; how: string | null; source: string; over: string | null }[]>;
   versions(id: string): VersionRow[];
   deniedIds(): string[];
+  /** Every id a person's card lists as a fact (`Store#onCardIds`). Optional: a store with no cards has none. */
+  onCardIds?(): ReadonlySet<string>;
 
   /**
    * The turn-down (2026-10-10, review 13 C2), OPTIONAL so this port stays

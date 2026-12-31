@@ -50,10 +50,13 @@ import type { RuntimeKind } from "./runtime.js";
  * **Update marketplace, not Update now** (U1b, 2026-10-28; Mike's Q11: "yes,
  * after the one throwaway-home test"). Claude Code's docs say Update
  * marketplace "refreshes the marketplace's listing, updates the plugins you
- * installed from it" — core and sidebar both; nothing says Update now
- * refreshes the listing first, so with auto-update off it may answer
- * "already at the latest". UNVERIFIED in a throwaway home: if Update now does
- * refresh, either wording works.
+ * installed from it". Measured in throwaway homes (2.1.356, 2026-12-22): it
+ * moves core and sidebar both, a core the sidebar brought and one several
+ * releases older than the sidebar included, and the next start runs them. The
+ * shell's `claude plugin marketplace update counterparts` refreshes only the
+ * listing: there, `claude plugin update counterparts@counterparts` has to
+ * follow it (updating only the sidebar leaves core where it was). Update now
+ * was not measured.
  */
 export const PLUGIN_UPDATE_STEP = "in Claude Code, /plugin → Marketplaces → counterparts → Update marketplace";
 export const PLUGIN_UPDATE = `${PLUGIN_UPDATE_STEP} (or uninstall it and install it again)`;

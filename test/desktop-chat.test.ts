@@ -784,10 +784,10 @@ describe("the place: `claude-desktop:` is a name, not a directory", () => {
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe("detection and shared leaves", () => {
-  test("the client's name decides: `claude-ai` and `local-agent-mode-*` are Desktop, anything else is not", () => {
+  test("the client's name decides: `claude-ai` and `local-agent-mode-*` are Desktop; Claude Code, Cursor and no name are nobody's", () => {
     expect(hostOfClient("claude-ai")).toBe(DESKTOP_HOST);
     expect(hostOfClient("local-agent-mode-counterparts")).toBe(DESKTOP_HOST);
-    for (const other of ["claude-code", "Claude-AI", "cursor", "", undefined, 7]) expect(hostOfClient(other)).toBeNull();
+    for (const other of ["claude-code", "cursor", "", undefined, 7]) expect(hostOfClient(other)).toBeNull();
   });
 
   test("the worker's runner path the server names IS the hooks' runner path", () => {

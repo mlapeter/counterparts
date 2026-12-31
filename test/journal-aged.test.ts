@@ -6,6 +6,9 @@
  * and meaning still find the old one; nothing about strength or ranking moves.
  * `mcp.recall` carries `elapsedMs`.
  *
+ * SINCE 2026-12-23 A CHAPTER OF ANY AGE IS LEFT OUT (`JOURNAL_FOOTNOTE_DAYS`,
+ * 0). The fortnight's tests run with the tunable at 14, the way back.
+ *
  * Hermetic: every test opens a fresh temp data dir and removes it; nothing
  * here can reach a live store.
  */
@@ -21,6 +24,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { MCP_RECALL_EVENT, RECALL_DECISION_EVENT } from "../src/core/counterpart-events.js";
 import { LAST_HERE_LIFE_DAYS, latestChapter } from "../src/core/handoff/last-here.js";
 import { journalAged, recallableRow } from "../src/core/recall/activate.js";
+import { TUNABLES } from "../src/core/recall/tunables.js";
 import { chapterHeading } from "../src/core/self/episodes.js";
 import { rowToPhysics } from "../src/core/store/index.js";
 import { findable } from "./store-fixture.js";
@@ -52,6 +56,9 @@ const OLD_PROMPT = "how did the celadon zqkiln glazes crackle?";
 const NEW_CHAPTER = "We tuned the vrombel loom tension and the vrombel warp finally held through the long run.";
 const NEW_PROMPT = "how is the vrombel loom warp tension holding?";
 
+const T = TUNABLES as { JOURNAL_FOOTNOTE_DAYS: number };
+const DAYS_WAS = T.JOURNAL_FOOTNOTE_DAYS;
+
 let dir: string;
 const closers: { close(): void }[] = [];
 
@@ -62,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setSystemTime();
+  T.JOURNAL_FOOTNOTE_DAYS = DAYS_WAS;
   for (const c of closers.splice(0)) {
     try {
       c.close();
@@ -127,7 +135,34 @@ function lastLookup(a: Adapter): Record<string, unknown> {
   return JSON.parse(rows[0]?.payload ?? "{}") as Record<string, unknown>;
 }
 
-describe("an aged chapter leaves ambient recall, through the real hook", () => {
+describe("a chapter of any age is no footnote, through the real hook", () => {
+  test("written today, it isn't offered; its summary still is; search and its id still find it, and the wake names it", async () => {
+    expect(T.JOURNAL_FOOTNOTE_DAYS).toBe(0);
+    const a = adapter();
+    setDay(a, 3);
+    const r = await server(a, "sess_write").call("chapter", { text: OLD_CHAPTER, title: "The zqkiln", summary: "The celadon zqkiln glazes crackled overnight." });
+    const id = String(r.structuredContent["episodeId"]);
+    const summary = a.counterpart.store.list({ type: "memory", source: "episode", originRef: id })[0] as string;
+    await prompt(a, "sess_read", OLD_PROMPT);
+    const d = lastDecision(a, "sess_read");
+    expect(shownIn(d)).not.toContain(id);
+    expect(shownIn(d)).toContain(summary);
+    expect(d["journalAged"] as number).toBeGreaterThanOrEqual(1);
+    const s = server(a, "sess_ask");
+    const facts = await s.call("recall", { question: "celadon zqkiln glazes", mode: "facts" });
+    expect(facts.structuredContent["ids"] as string[]).toContain(id);
+    const byId = await s.call("recall", { ids: [id] });
+    expect(JSON.stringify(byId.structuredContent)).toContain("blue web overnight");
+    a.counterpart.rebrief({ budgetBytes: 9_000, at: "2026-11-07" });
+    const wake = a.sessionStart(toHookInput({ session_id: "sess_wake", hook_event_name: "SessionStart", source: "startup", cwd: SCOPE }, { scope: SCOPE, timeZone: ZONE, env: {}, dataDir: dir }));
+    expect(wake.injection).toContain("The zqkiln");
+  });
+});
+
+describe("at 14 days (the way back), an aged chapter leaves ambient recall, through the real hook", () => {
+  beforeEach(() => {
+    T.JOURNAL_FOOTNOTE_DAYS = LAST_HERE_LIFE_DAYS;
+  });
   test("a chapter footnoted at 5 days is not at 14; a recent one still is; facts and meaning still find the old one", async () => {
     const a = adapter();
     setDay(a, 3);
@@ -202,19 +237,19 @@ describe("journalAged: the age test", () => {
     });
     const row = store.row(grown)!;
     expect(row.birth_day).toBe(1);
-    expect(journalAged(store, row, 20 + LAST_HERE_LIFE_DAYS - 1)).toBe(false);
-    expect(journalAged(store, row, 20 + LAST_HERE_LIFE_DAYS)).toBe(true);
+    expect(journalAged(store, row, 20 + LAST_HERE_LIFE_DAYS - 1, LAST_HERE_LIFE_DAYS)).toBe(false);
+    expect(journalAged(store, row, 20 + LAST_HERE_LIFE_DAYS, LAST_HERE_LIFE_DAYS)).toBe(true);
 
     // A frozen full copy ages with its chapter.
     const copy = store.put({ type: "memory", kind: "self", body: row.body, source: "episode", origin: { ref: grown } });
     const copyRow = store.row(copy)!;
     expect(copyRow.origin_ref).toBe(grown);
-    expect(journalAged(store, copyRow, 20 + LAST_HERE_LIFE_DAYS - 1)).toBe(false);
-    expect(journalAged(store, copyRow, 20 + LAST_HERE_LIFE_DAYS)).toBe(true);
+    expect(journalAged(store, copyRow, 20 + LAST_HERE_LIFE_DAYS - 1, LAST_HERE_LIFE_DAYS)).toBe(false);
+    expect(journalAged(store, copyRow, 20 + LAST_HERE_LIFE_DAYS, LAST_HERE_LIFE_DAYS)).toBe(true);
 
     // An ordinary memory never.
     const plain = store.put({ type: "memory", kind: "fact", body: "An old fact." });
-    expect(journalAged(store, store.row(plain)!, 500)).toBe(false);
+    expect(journalAged(store, store.row(plain)!, 500, LAST_HERE_LIFE_DAYS)).toBe(false);
 
     // Ambient only: a deliberate caller of recallableRow is never told "journal-aged".
     const denied = new Set<string>();
@@ -228,7 +263,7 @@ describe("journalAged: the age test", () => {
     setDay(a, 2);
     const bare = store.put({ type: "episode", kind: "self", body: "A chapter from before headings." });
     const row = store.row(bare)!;
-    expect(journalAged(store, row, 2 + LAST_HERE_LIFE_DAYS - 1)).toBe(false);
-    expect(journalAged(store, row, 2 + LAST_HERE_LIFE_DAYS)).toBe(true);
+    expect(journalAged(store, row, 2 + LAST_HERE_LIFE_DAYS - 1, LAST_HERE_LIFE_DAYS)).toBe(false);
+    expect(journalAged(store, row, 2 + LAST_HERE_LIFE_DAYS, LAST_HERE_LIFE_DAYS)).toBe(true);
   });
 });

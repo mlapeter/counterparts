@@ -195,7 +195,7 @@ export function parseCodexTranscript(raw: string): Omit<CodexTranscriptRead, "ok
     // PC1: what the person typed opens a stretch the on-marker must vouch for.
     if (read.source === "conversation" && provenancesOf(payload).some((p) => p["type"] === "user")) {
       const at = typeof rec["timestamp"] === "string" ? Date.parse(rec["timestamp"]) : NaN;
-      turns.push({ role: "user", text, ...read, entry: ordinal, prompt: Number.isFinite(at) ? { key: promptKey(text), at } : { key: promptKey(text) } });
+      turns.push({ role: "user", text, ...read, entry: ordinal, prompt: Number.isFinite(at) ? { key: promptKey(text), at, stampLimited: true } : { key: promptKey(text) } });
       continue;
     }
     turns.push({ role: "user", text, ...read, entry: ordinal });

@@ -174,11 +174,11 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
     for (const [host, w] of Object.entries(got)) assert.ok(!w.includes(CHAT_FEELINGS_LINE), `${host}: no line`);
     const shas = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, sha(v)]));
     assert.deepEqual(shas, MASTER_WAKES);
-    assert.equal(sha(toolDefinitions("claude-ai")), "5bc1e9b85f475a5f"); // #1076: remember's updates say leaving out feelings carries them (was 9c64f0f3f9cf5b51)
-    assert.equal(sha(toolDefinitions("claude-code")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "830f734b60e92f8e"); // #1076: remember's updates say leaving out feelings carries them (was a737354b808308b9)
-    assert.equal(sha(toolDefinitions("codex")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "a7615868c9a9045d"); // #1076: remember's updates say leaving out feelings carries them (was eaa85e441f5d6e2c)
+    assert.equal(sha(toolDefinitions("claude-ai")), "28c3b8c7bec80189"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was ef5506c7daabda8a)
+    assert.equal(sha(toolDefinitions("claude-code")), "b72d008965dbaa75"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 835d3d2ec79f9875)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "feb1d5ce5978749b"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 500d7fd65a3f9be7)
+    assert.equal(sha(toolDefinitions("codex")), "b72d008965dbaa75"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 835d3d2ec79f9875)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "e66f40138eff700b"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 29d4a093837fde8f)
   });
 
   test("the demo's model, through /demo/turn, never sees the line (its wake is a night's own)", async () => {

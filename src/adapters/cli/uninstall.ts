@@ -1242,9 +1242,9 @@ export function openRefusal(
       return [
         "refused: this store is open in:",
         ...refusing.map((h) => `  ${h.what} — ${h.detail}`),
-        "Close every Claude Code session on it, quit Claude Desktop and stop the dashboard, then " +
+        "Close every chat on it (Claude Code, OpenCode or another app), quit Claude Desktop and stop the dashboard, then " +
           `try again. A session that crashed or whose terminal was closed counts for ${String(Math.round(OPEN_WINDOW_MS / 60_000))} ` +
-          "minutes after its last hook.",
+          "minutes after it was last active.",
       ];
     }
   }

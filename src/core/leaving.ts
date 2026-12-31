@@ -37,7 +37,7 @@
  * unknown leaving is never hidden under "nothing was forgotten".
  */
 import { CORRECTED_REASON, PRESSURE_UNDONE_REASON } from "./reconsolidation.js";
-import { DREAM_MERGE_REASON, DREAM_UNDONE_REASON } from "./dream/index.js";
+import { CARD_FACT_REASON, CARD_UNDONE_REASON, DREAM_MERGE_REASON, DREAM_UNDONE_REASON } from "./dream/index.js";
 import { TUNABLES as SCHEMA_TUNABLES } from "./schemas/index.js";
 import { MERGE_ARCHIVE_REASON, PRUNE_ARCHIVE_REASON } from "./sleep/index.js";
 import { SUMMARY_DUPLICATE_REASON } from "./self/summaries.js";
@@ -70,10 +70,16 @@ export const LEAVING: Readonly<Record<string, LeftAs>> = {
   [SCHEMA_TUNABLES.FADE_REASON]: "let-go",
   // A twin card (2026-10-22): the card of the same name stands for it.
   [SCHEMA_TUNABLES.TWIN_REASON]: "replaced",
+  // A card named by a title alone ("Mrs", 2026-12-22): the people it stood for get their own.
+  [SCHEMA_TUNABLES.TITLE_REASON]: "replaced",
   [PRUNE_ARCHIVE_REASON]: "let-go",
   [MERGE_ARCHIVE_REASON]: "replaced",
   [DREAM_MERGE_REASON]: "replaced",
   [DREAM_UNDONE_REASON]: "replaced",
+  // A fact on a person's card, replaced, or its source changed: the memories it came from carry it.
+  [CARD_FACT_REASON]: "replaced",
+  // A night's person cards taken back: the memories it was written from stand.
+  [CARD_UNDONE_REASON]: "replaced",
   [REMOVED_BY_OWNER]: "removed",
   // A chapter summary that told only of a memory the owner deleted (DEL1, 2026-12-10): it went with it.
   [MENTION_CUT_REASON]: "removed",

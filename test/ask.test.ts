@@ -24,6 +24,7 @@ import { STATIC_WEIGHTS_ENV, resolveStaticWeights } from "../src/core/embed/stat
 import { Store, paths } from "../src/core/store/index.js";
 import type { Embedder, EmbedderIdentity } from "../src/core/store/index.js";
 import { openDb } from "../src/core/store/db.js";
+import { localDate } from "../src/core/time.js";
 import type { DeliberateResult } from "../src/adapters/mcp/deliberate.js";
 import { findable } from "./store-fixture.js";
 
@@ -543,4 +544,58 @@ describe("note embeds on write", () => {
       expect(after.widths).toEqual([8]);
     },
   );
+});
+
+describe("ask about a time still to come (2026-12-26)", () => {
+  test("an undated plan is not a result dated then: the short list says it came close, and --full shows it", async () => {
+    seedLighthouse();
+    const s = findable(Store.open({ dir }));
+    const plan = s.put({ type: "memory", kind: "fact", title: "Kayak plan", body: "Kayak outing with Omar next Thursday." });
+    s.close();
+    const short = await ask(["kayak outing with Omar next week"]);
+    const at = short.out.findIndex((l) => l.startsWith("Nothing found ("));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(short.out[at + 1]).toMatch(/^  Nothing dated in the time asked matches, but (?:1 memory outside it does: --full shows it|\d+ memories outside it do: --full shows (?:them|\d+ of them, or ask again without the time))\.$/);
+    const full = (await ask(["kayak outing with Omar next week", "--full"])).out.join("\n");
+    expect(full).toContain("told before it, not dated in the time asked (the best ");
+    expect(full).toContain(plan);
+  });
+
+  test("asked only for the plans of a time to come, one saved with no date is pointed to, not \"none was close enough\"", async () => {
+    seedLighthouse();
+    const s = findable(Store.open({ dir }));
+    const plan = s.put({ type: "memory", kind: "fact", title: "Kayak outing", body: "Kayak outing with Omar next Thursday.", status: "planned" });
+    s.close();
+    const short = await ask(["what are my plans next week?"]);
+    expect(short.out).toContain("  Nothing dated in the time asked matches, but 1 memory outside it does: --full shows it.");
+    const full = (await ask(["what are my plans next week?", "--full"])).out.join("\n");
+    expect(full).toContain("planned, with no date given (the newest 1 of 1):");
+    expect(full).toContain(plan);
+  });
+
+  test("results or not, the short list says how many match outside the time asked, and how to see them", async () => {
+    seedLighthouse();
+    const s = findable(Store.open({ dir }));
+    s.put({ type: "memory", kind: "fact", title: "Zither lesson", body: "Zither lesson with Lena.", occurredOn: "2026-03-02" });
+    for (const [i, w] of ["oak", "ash", "elm", "yew"].entries()) s.put({ type: "memory", kind: "fact", title: `Zither ${w}`, body: `The zither lesson used the ${w} zither.`, occurredOn: `2025-0${String(i + 1)}-02` });
+    s.close();
+    const lineOf = (out: string[]): string | undefined => out.find((l) => l.includes("outside the time asked"));
+    const some = await ask(["zither lesson on 2026-03-02"]);
+    expect(lineOf(some.out)).toBe("4 more match outside the time asked: --full shows 3 of them, or ask again without the time.");
+    expect(some.out[some.out.length - 1]).toStartWith("More: --full for ");
+    // Every match inside it: no such line.
+    expect(lineOf((await ask(["zither lesson since 2025-01-01"])).out)).toBeUndefined();
+    // Nothing outside is shown in full (all of it after the time asked, beside a match): only the other way is named.
+    expect(lineOf((await ask(["zither lesson on 2025-01-02"])).out)).toBe("4 more match outside the time asked: ask again without the time to see them.");
+  });
+
+  test("nothing matches, but something is due then: the short list says so", async () => {
+    seedLighthouse();
+    const s = findable(Store.open({ dir }));
+    const day = new Date(Date.now() + 86_400_000);
+    s.put({ type: "memory", kind: "fact", title: "Tax form", body: "The tax form goes in.", eventDate: localDate(day.getTime(), s.zone()) });
+    s.close();
+    const got = await ask(["trombone tomorrow"]);
+    expect(got.out).toContain("  1 thing is due then, though the words don't match: --full lists it.");
+  });
 });

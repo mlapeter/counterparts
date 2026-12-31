@@ -553,8 +553,8 @@ row, saying which source answered, existed until the keys were removed — §1a.
     owner asked for; the completeness direction is the one it costs.
 
 22a. **[M] A PAUSE HOLDS IN CAPTURE (PC1, 2026-12-07).** G22 covers a session with no
-    record; this covers every other one. A turn is captured only if memory was on when the
-    person TYPED it. UserPromptSubmit, which reaches the adapter only in an on folder
+    record; this aims to cover every other one, and rare cases may remain. The rule: a turn is
+    captured only if memory was on when the person TYPED it. UserPromptSubmit, which reaches the adapter only in an on folder
     (G19), writes an on-marker (`Lifecycle#notePrompt` → `spans/<key>/prompts.jsonl`:
     session, `promptKey` of the prompt, the turn index it can vouch from, time — never the
     text). The reader tags each typed prompt's first turn (`transcript.ts`,
@@ -566,7 +566,18 @@ row, saying which source answered, existed until the keys were removed — §1a.
     echo or Codex prompt has none and ends the search), and sent no later than
     `PROMPT_MARK_WINDOW_MS` (5 s) after the marker (after passing any prompt over, a
     match with no send time vouches nothing) (so a paused "yes" cannot borrow an
-    on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). A
+    on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). A start with no
+    send time has no window here: its stamp may come any time later (a slash command's own shell, a long
+    queue). Codex's is held to its stamp, `PROMPT_MARK_STAMP_MS` (2 minutes) after the marker. **A marker
+    is never for a prompt sent inside the folder's latest pause (2026-12-22)**: it carries that pause
+    (`pause`, from and to, as its hook read it from the folder setting: `scopes.ts#lastPause`; of the
+    session's folder and the event's, the one that ended last) and passes over a prompt whose own send
+    time lies inside. With no pause recorded, or no send time, nothing changes. **The
+    same words sent twice with no reply between (2026-12-22)**: the marker goes to the earlier
+    copy only if that one was sent in the last 5 s and not inside that pause
+    (its send time, else its stamp); otherwise to the copy still to land, marked `repeat`, which
+    vouches only for a prompt whose own time is known and inside the window. An earlier copy with
+    no time at all gets no marker. A
     window refusal is counted apart (`refusedLate`). Everything else is replaced by empty
     placeholders, so the cursor passes it and it is never captured later; the straddle
     (typed paused, ended on) is refused. Recall credit reads the same gated slice. The
@@ -582,7 +593,11 @@ row, saying which source answered, existed until the keys were removed — §1a.
     and host messages absorbed mid-turn (`queued_command`) and a notification written to
     the file only (no `turnOrigin`) are not starts: they ride with the stretch they land
     in; a marker written for an absorbed prompt binds to it and vouches for nothing
-    later. **The pause is enforced in capture and asked of the model (PC2b):** a
+    later. **An absorbed prompt typed inside a pause (2026-12-22)** is refused even in a kept
+    stretch, with all that follows it up to the next prompt typed outside one
+    (`lifecycle.ts#pausedRides`: by its line's stamp, against the pauses of the session's folder
+    and of the one it was absorbed in, and those the markers carry), unless a marker of its own
+    was written before that pause ended. With no stamp it rides. **The pause is enforced in capture and asked of the model (PC2b):** a
     boundary that refuses prompts sent before the folder's current on-setting began
     (the registry's `since`), with no marker of their own beside them, leaves the session
     one note (`adapter.pause-note.<session>` meta row, widened by a second pause before
@@ -1232,10 +1247,10 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   prompt stretches exactly as capture cuts it (`transcript.ts#parseTranscript` tags each typed
   prompt's start, G22a; `promptLines` places it in the file), and a stretch is indexed only when an
   on-marker vouches for its prompt, by capture's own matcher (`lifecycle.ts#vouchedStarts`).
-  UserPromptSubmit writes a marker only while the folder is on, so a prompt typed while paused, off
+  UserPromptSubmit writes a marker only while the folder is on, so by 22a's rule a prompt typed while paused, off
   or observer is refused whenever its Stop lands (the straddle, Mike 12-07); a `!` line is a start
   no marker vouches for (`NEVER_VOUCHED`), refused with what rides with it; a prompt absorbed
-  mid-turn rides with its turn. A turn the host starts on its own while idle is a start that needs
+  mid-turn rides with its turn, unless it was typed inside a pause (22a). A turn the host starts on its own while idle is a start that needs
   its own marker, as in capture (PC2). What no typed prompt governs, and every session from before the store's first marker
   (`spans/prompt-marks-since.json`), has no marker and is refused: search of Claude Code's files
   covers sessions from the release that writes markers on, which the notice and doctor say. A

@@ -65,7 +65,7 @@ import type { ReaderSelf } from "./reader-note.js";
 import { isDay, isRecurrence, localDate } from "./time.js";
 import type { AboutMark, AboutSetter, Store } from "./store/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
-import { HOLDS_UNTIL_META_KEY, RELAYED_BY_META_KEY, RELAYED_FROM_META_KEY, SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY, settlesWhenOf, WRITTEN_UP_BY_META_KEY } from "./types.js";
+import { DATE_LEFT_ON_META_KEY, DONE_CARRIED_META_KEY, HOLDS_UNTIL_META_KEY, RELAYED_BY_META_KEY, RELAYED_FROM_META_KEY, SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY, settlesWhenOf, WRITTEN_UP_BY_META_KEY } from "./types.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import type { Band, Salience } from "./types.js";
 
@@ -306,6 +306,11 @@ export function mintProposal(store: Store, proposal: Proposal, opts: MintOptions
   // The memory a revision took its reminder from (`Counterpart#carryReminder`):
   // an id, so what was already said for the same window still counts.
   if (proposal.reminderFrom !== undefined) meta[DATE_FROM_META] = proposal.reminderFrom;
+  // The memory that holds the date a later update left behind (2026-12-26), until this one has a date.
+  if (proposal.dateLeft !== undefined) {
+    if (proposal.dateLeft.on !== undefined) meta[DATE_LEFT_ON_META_KEY] = proposal.dateLeft.on;
+    if (proposal.dateLeft.doneCarried) meta[DONE_CARRIED_META_KEY] = true;
+  }
   // Undated because its words name another day (DB4): the mode it would have had, for when it is dated.
   if (proposal.eventDate === null && proposal.notCarriedRemind !== undefined) meta[NOT_CARRIED_REMIND_META] = proposal.notCarriedRemind;
   // The repeat and the occurrence a one-time move's one-off stands in for (2026-12-04).

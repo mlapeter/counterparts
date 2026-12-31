@@ -70,7 +70,8 @@ import { MANUAL_HANDLE } from "./manual.js";
 import { DELETED_HANDLE } from "../../core/removal-hold.js";
 import { MEET_STEPS } from "../../core/onboarding.js";
 import { DATED_RULE } from "../../core/date-hint.js";
-import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../hosts.js";
+import { PEOPLE_FIELD } from "../../core/counterpart-types.js";
+import { CLAUDE_AI_HOST, DESKTOP_HOST, LOCAL_APP_HOST } from "../hosts.js";
 
 export type ToolName =
   | "remember"
@@ -438,7 +439,7 @@ const RECURRING_PROPERTY = {
  */
 const OCCURRED_ON_PROPERTY = {
   type: "string",
-  description: "When it happened: a date, month, range or \"yesterday\"; \"none\" carries no date onto a revision.",
+  description: "When it happened (an update: send its own): day, month, range or \"yesterday\"; \"none\": no date.",
 } as const;
 
 const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] } as const;
@@ -480,10 +481,23 @@ const TAGS_PROPERTY = {
   description: "3-5 short lowercase topics.",
 } as const;
 
+/**
+ * 2026-12-29: the PEOPLE a `remember` or a `session_end` entry is about, by
+ * name. The writer's word gives each a person's record at once
+ * (`Schemas#namePerson`); the night's name tally is the backstop. One name
+ * beside `kind: person` is a fact about that person, and goes on their card
+ * at once (`dream/cards.ts#sayOnCard`).
+ */
+const PEOPLE_PROPERTY = {
+  type: "array",
+  items: { type: "string" },
+  description: "Real names or handles of people or AIs only: each gets a person record. One name with kind person: a fact for their card.",
+} as const;
+
 /** The claim `remember` and `session_end` share for the three fields (v12). */
 const WRITE_FACTS_PRIVILEGE: Privilege = {
   claim:
-    "`occurredOn`, `saidBy` and `status` are FIELDS you fill, never read out of your text. One that cannot be read is dropped and said beside the memory, which is stored all the same; revising a memory by its id with `updates` carries all three over unless you send your own (occurredOn \"none\": no date carried).",
+    "`occurredOn`, `saidBy` and `status` are FIELDS you fill, never read out of your text. One that cannot be read is dropped and said beside the memory, which is stored all the same; revising a memory by its id with `updates` carries all three over unless you send your own (occurredOn only on a correction or the same day; \"none\": no date carried).",
   mechanizedBy:
     "src/adapters/mcp/server.ts#readWriteFacts -> src/core/counterpart.ts#carryFacts -> src/core/mint.ts#mintProposal -> src/core/store/index.ts#insertOne (occurred_on, said_by, status)",
 };
@@ -721,6 +735,7 @@ const REMEMBER: ToolSpec = {
       saidBy: SAID_BY_PROPERTY,
       status: STATUS_PROPERTY,
       tags: TAGS_PROPERTY,
+      [PEOPLE_FIELD]: PEOPLE_PROPERTY,
       feelings: FEELINGS_PROPERTY,
       unresolved: UNRESOLVED_PROPERTY,
       settlesWhen: SETTLES_WHEN_PROPERTY,
@@ -752,23 +767,22 @@ const RECALL: ToolSpec = {
   // one a session should not have to search for first (`ToolSpec.alwaysLoad`).
   alwaysLoad: true,
   summary:
-    "Deliberate retrieval: a look on purpose, beyond the ambient reminding you already get. Three kinds of ask, one per call — a question with a mode (facts or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
+    "Deliberate retrieval: a look on purpose, beyond the ambient reminding you already get. Three kinds of ask, one per call — a question (mode facts, the default, or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
   admission:
     "Call it when ambient context didn't bring something you believe is there, or to read whole a memory you saw only a line or an excerpt of. Mode \"facts\" is for what happened, who said it, when, and whether it still holds; mode \"meaning\" for how something went or felt, or what it adds up to — a person, a project, us.",
   negativeExamples: [
     "Do NOT call it to check a memory exists before writing one: a duplicate is refused at the write.",
     "Do NOT call it with a handle you are guessing at: one that doesn't resolve is answered not-found, never with a fuzzy search.",
     "Do NOT pass a question and ids together, or ids you haven't seen in a result: ids follow up a list; they are not a second search.",
-    "Do NOT send a question without a mode: there is no default; the call is refused, naming both.",
   ],
   // How to call it first — the three kinds of ask — inside the host's
   // 2,048-character cut (`renderDescription`).
   privileges: [
     {
       claim:
-        "A question needs mode: \"facts\" or \"meaning\", each its own path and ranking, answered as labeled lines in `answer`.",
+        "A question takes mode \"facts\" (the default) or \"meaning\", each its own path and ranking, answered as labeled lines in `answer`.",
       mechanizedBy:
-        "src/adapters/mcp/server.ts#recallTool (mode-required, mode-unknown) + src/adapters/mcp/facts.ts#factsRecall + src/adapters/mcp/meaning.ts#meaningRecall",
+        "src/adapters/mcp/server.ts#recallTool (facts when none is sent, mode-unknown) + src/adapters/mcp/facts.ts#factsRecall + src/adapters/mcp/meaning.ts#meaningRecall",
     },
     {
       claim:
@@ -798,8 +812,8 @@ const RECALL: ToolSpec = {
     },
     {
       claim:
-        "A time in the question filters (\"last week\", \"in September\", \"3 days ago\", a date, \"since 09-20\", \"this morning\", \"between 12 and 18 Oct\", \"tomorrow\", \"next week\", \"the next 5 days\"): only memories in the window are results, by when it happened, is due (today or a window ahead) or was learned; the header counts matches outside. Its best few from before it follow, labelled \"outside the window\". A past week or month stretches two days each side; a date, range or window ahead is exact; \"before\"/\"after\" a date leave that day out; \"until\"/\"by\"/\"as of\"/\"through\" a date take it in. A window ahead keeps undated matches; with topic words it lists what else is due. \"Around the cut-over\" takes the date of the memory best naming it (the header says it); \"the last session\" or \"where did we leave off\" is the session \"Last here\" named, its rows first. A guessed window left near-empty is lifted, and says so.",
-      mechanizedBy: "src/core/recall/time-ask.ts#readTimeAsk (rangeAsk, coarseRange, listOf, INTERVAL_ASK, bareClock, the forward words) + src/adapters/mcp/facts.ts#factsRecall (inWindow, dueIn, lookAhead, alsoDue, lastSession, beforeWindow, FACTS_FROM_BEFORE_SIZE, FACTS_THIN_INSIDE)",
+        "A time in the question filters (\"last week\", \"in September\", \"3 days ago\", a date, \"since 09-20\", \"this morning\", \"between 12 and 18 Oct\", \"tomorrow\", \"next week\", \"the next 5 days\"): only memories in the window are results, by when it happened, is due (today or a window ahead) or was learned; the header counts matches outside. Its best few from before it follow, labelled \"outside the window\". A past week or month stretches two days each side; a date, range or window ahead is exact; \"before\"/\"after\" a date leave that day out; \"until\"/\"by\"/\"as of\"/\"through\" a date take it in. A time still to come hides no topic: the best told before follow, \"not dated in the time asked\"; with topic words it lists what else is due. \"Around the cut-over\" takes the date of the memory best naming it (the header says it); \"the last session\" or \"where did we leave off\" is the session \"Last here\" named, its rows first. A guessed window left near-empty is lifted, and says so.",
+      mechanizedBy: "src/core/recall/time-ask.ts#readTimeAsk (rangeAsk, coarseRange, listOf, INTERVAL_ASK, bareClock, the forward words) + src/adapters/mcp/facts.ts#factsRecall (inWindow, dueIn, planTime, alsoDue, lastSession, beforeWindow, FACTS_FROM_BEFORE_SIZE, FACTS_THIN_INSIDE)",
     },
     {
       claim:
@@ -846,8 +860,8 @@ const RECALL: ToolSpec = {
     },
     {
       claim:
-        "An answer is bounded and never ships every body at full length: a short fact comes whole, a long one as an excerpt, and the whole answer stays under the result's room. An answer the host truncates is not a smaller answer, it is no answer. When the question's words reach a long one past its head clearly better than its head, its excerpt keeps the head's first sentence and adds the part they reach, \" … \" between, in the same room; otherwise its head, as before (QX1, 2026-12-01).",
-      mechanizedBy: "src/adapters/mcp/facts.ts#renderFacts (RECALL_EXCERPT_CHARS, RECALL_RESULT_CHARS); src/adapters/mcp/deliberate.ts#focusExcerpt",
+        "An answer is bounded and never ships every body at full length: a short fact comes whole, a long one as an excerpt, and the whole answer stays under the result's room. An answer the host truncates is not a smaller answer, it is no answer. When the question's words reach a long one past its head clearly better than its head, its excerpt keeps the head's first sentence and adds the part they reach, \" … \" between; otherwise its head (QX1, 2026-12-01). An excerpt closes on a whole sentence, going a bounded way past its room for it and for a limit on sharing beside it, and says how much it leaves out (2026-12-22).",
+      mechanizedBy: "src/adapters/mcp/facts.ts#renderFacts (RECALL_EXCERPT_CHARS, RECALL_RESULT_CHARS); src/adapters/mcp/deliberate.ts#focusExcerpt; src/core/excerpt.ts#closeAt, openAt, leftOut",
     },
     {
       claim:
@@ -865,14 +879,14 @@ const RECALL: ToolSpec = {
       question: {
         type: "string",
         description:
-          "What you are trying to remember, in words. Needs mode. A time in it (\"last week\", \"in September\", \"around the cut-over\", \"where did we leave off\") filters a facts answer to that window. A dream it reaches comes labelled [dream], with its date and drm_ id: dreamed, not lived — tell it as a dream.",
+          "What you are trying to remember, in words. A time in it (\"last week\", \"in September\", \"around the cut-over\", \"where did we leave off\") filters a facts answer to that window. A dream it reaches comes labelled [dream], with its date and drm_ id: dreamed, not lived — tell it as a dream.",
       },
       query: { type: "string", description: "Another name for question." },
       mode: {
         type: "string",
         enum: ["facts", "meaning"],
         description:
-          "Required with a question, and only with one. facts: what happened, who said it, when, whether it still holds — every match, ranked, with dates and speaker. meaning: how something went, felt, and what it adds up to — a person, a project, us.",
+          "With a question only; facts if left out. facts: what happened, who said it, when, whether it still holds — every match, ranked, with dates and speaker. meaning: how something went, felt, and what it adds up to — a person, a project, us.",
       },
       page: {
         type: "integer",
@@ -1123,6 +1137,7 @@ const SESSION_END: ToolSpec = {
             saidBy: SAID_BY_PROPERTY,
             status: STATUS_PROPERTY,
             tags: TAGS_PROPERTY,
+            [PEOPLE_FIELD]: PEOPLE_PROPERTY,
             feelings: FEELINGS_PROPERTY,
             unresolved: UNRESOLVED_PROPERTY,
             settlesWhen: SETTLES_WHEN_PROPERTY,
@@ -1330,7 +1345,7 @@ function listOf(properties: Record<string, unknown>, required: readonly string[]
   return { type: "array", items: shape(properties, required) };
 }
 const CLAIMS_SHAPE = listOf({ text: STR, cites: IDS }, ["text"]);
-const SET_DOWN_SHAPE = listOf({ line: STR, why: STR, skill: STR }, ["line", "why"]);
+const SET_DOWN_SHAPE = listOf({ line: STR, why: STR, skill: STR, onRequest: { type: "boolean" } }, ["line", "why"]);
 export const NIGHT_FIELD_SHAPES: Readonly<Record<"self_page" | "reflect" | "dream", Readonly<Record<string, Record<string, unknown>>>>> = {
   self_page: { claims: CLAIMS_SHAPE, setDown: SET_DOWN_SHAPE },
   reflect: {
@@ -1855,6 +1870,35 @@ function withDesktopWords(spec: ToolSpec): ToolSpec {
 export const DESKTOP_TOOLS: readonly ToolSpec[] = [...TOOLS.map((t) => withDesktopWords(withDesktopSession(t))), WAKE];
 
 /**
+ * WHAT ANY OTHER LOCAL APP IS OFFERED (2026-12-26): Desktop's list, with the few
+ * words that name an app or its Code tab said for any app. Built from Desktop's,
+ * so a tool or field added there arrives here (a test holds that no app is named).
+ */
+export const LOCAL_APP_WAKE: ToolSpec = {
+  ...WAKE,
+  summary:
+    "Start here, first, in every new chat: wakes your memory of this person (who you are with them, what is open and coming up, today's reminders) and returns a session id.",
+  admission: "Once, before your first reply in a new chat, a hello included; then pass the id as session on every call.",
+  negativeExamples: ["Do NOT call it again in the same chat: ask recall instead."],
+};
+
+const LOCAL_APP_SESSION_PROPERTY = { type: "string", description: "This chat's session id from wake." };
+
+function forLocalApp(spec: ToolSpec): ToolSpec {
+  if (spec.name === "wake") return LOCAL_APP_WAKE;
+  const properties = (spec.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
+  const own: ToolSpec = properties["session"] === DESKTOP_SESSION_PROPERTY ? { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...properties, session: LOCAL_APP_SESSION_PROPERTY } } } : spec;
+  if (spec.name !== "dream") return own;
+  return {
+    ...own,
+    admission:
+      "Call launch only after the owner says \"dream\" (or yes) to the day's dream line, and follow its prompt yourself, here in the chat, step by step. This chat starts nothing on its own. setting: auto for \"dream on your own\", off for 'no dreams', ask to be asked; decline for not today.",
+  };
+}
+
+export const LOCAL_APP_TOOLS: readonly ToolSpec[] = DESKTOP_TOOLS.map(forLocalApp);
+
+/**
  * `wake` FOR CLAUDE.AI (2026-10-26, the claude.ai trial). The same tool and the
  * same server code as Desktop's; the words are for a chat on the web — no Code
  * tab, and no end of conversation this server can see, so it says to remember
@@ -1979,14 +2023,13 @@ export const CLAUDE_AI_WORDS: Readonly<
   },
   recall: {
     summary:
-      "Search your long-term memory on purpose: what you remember about the person, past conversations, a project, a plan, beyond what the wake brought. One kind of ask per call: a question with a mode (facts or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
+      "Search your long-term memory on purpose: what you remember about the person, past conversations, a project, a plan, beyond what the wake brought. One kind of ask per call: a question (mode facts, the default, or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
     admission:
       'When the conversation needs something you have reason to believe is in memory and the wake did not bring it, or the whole of a memory you saw only a line of. Mode "facts" for what happened, who said it, when, and whether it still holds; "meaning" for how something went or felt, or what it adds up to.',
     negativeExamples: [
       "A duplicate is refused at the write, so nothing needs checking before a save.",
       "A handle is matched exactly: one that doesn't resolve is answered not-found, never with a fuzzy search.",
       "A question and ids don't go together: ids come from an earlier result, not a second search.",
-      "A question needs a mode: there is no default, and a call without one is refused, naming both.",
     ],
   },
   // The words tool search matches on here lead (OL1b item 4): memory, status.
@@ -2204,8 +2247,8 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
     fields: {
       // Moved here from the meaning-arc claim, which claude.ai does not render: how to ask about a feeling.
       question: (was) =>
-        `${sentenceOf(was, "What you are trying to remember")} Needs mode. A time in it ("last week", "in September", "where did we leave off") filters a facts answer to that window. A dream it reaches is labelled [dream]: tell it as a dream. In a question about feeling, "I" and "me" mean you, the counterpart, and "you" means the owner: say "the owner" or their name.`,
-      mode: "Required with a question, and only with one: facts (what happened, who said it, when, whether it still holds) or meaning (how something went or felt, what it adds up to).",
+        `${sentenceOf(was, "What you are trying to remember")} A time in it ("last week", "in September", "where did we leave off") filters a facts answer to that window. A dream it reaches is labelled [dream]: tell it as a dream. In a question about feeling, "I" and "me" mean you, the counterpart, and "you" means the owner: say "the owner" or their name.`,
+      mode: "With a question only: facts, the default (what happened, who said it, when, whether it still holds) or meaning (how something went or felt, what it adds up to).",
       page: `With a question, or the handle "${STILL_OPEN_HANDLE}": which page of the answer (1 is the first).`,
       handle: `A memory id or exact title, read whole (never a search; no mode). Also: a dream's id (drm_…) or a reflection's (rfl_…); "last dream" (or "last night"); "${STILL_OPEN_HANDLE}"; "coming up"; "handoffs"; "${DELETED_HANDLE}" (deleted, waiting to be erased); "set down" (lines the self page set down); "${MANUAL_HANDLE}" (how Counterparts works; "${MANUAL_HANDLE} <section>" opens one).`,
       ids: "Memory ids from an earlier answer, read whole, up to 10; a dream's or reflection's id gives that night's summary. Not with handle or question; no mode.",
@@ -2416,6 +2459,7 @@ export const CLAUDE_AI_TOOLS: readonly ToolSpec[] = [
 export function toolListFor(host: boolean | string): readonly ToolSpec[] {
   if (host === true || host === DESKTOP_HOST) return DESKTOP_TOOLS;
   if (host === CLAUDE_AI_HOST) return CLAUDE_AI_TOOLS;
+  if (host === LOCAL_APP_HOST) return LOCAL_APP_TOOLS;
   return TOOLS;
 }
 
@@ -2481,14 +2525,27 @@ export function renderDescription(spec: ToolSpec): string {
 
 /**
  * WHO IS SENT `_meta["anthropic/alwaysLoad"]` (2026-11-13): the hosts that are
- * not Desktop and not claude.ai — Claude Code, and any other host, which
+ * not a chat host's (Desktop, claude.ai, another local app) — Claude Code, and any other host, which
  * `toolListFor` serves Claude Code's list. Decided by the HOST, not by which
  * list object came back, so a list derived from `TOOLS` later cannot drop the
  * flag silently; Desktop's and claude.ai's copies spread the same spec, and
  * the key is not theirs.
  */
 export function servesAlwaysLoad(host: boolean | string): boolean {
-  return !(host === true || host === DESKTOP_HOST || host === CLAUDE_AI_HOST);
+  return !(host === true || host === DESKTOP_HOST || host === CLAUDE_AI_HOST || host === LOCAL_APP_HOST);
+}
+
+/**
+ * The dream tool as the person cards' child is served it (2026-12-23): its
+ * `cards` phase and that phase's answers. Only there, so no other
+ * session's tool list changes. Its prompt says each key (`dream/cards.ts#cardsPrompt`).
+ */
+export function withCards(spec: ToolSpec): ToolSpec {
+  if (spec.name !== "dream") return spec;
+  const props = spec.inputSchema["properties"] as Record<string, Record<string, unknown>>;
+  const fact = { type: "object", properties: { text: STR, from: IDS, replaces: STR, who: { type: "boolean" }, keep: STR } };
+  const person = { type: "object", properties: { id: STR, kind: { type: "string", enum: ["person", "ai", "no"] }, relation: STR, relationFrom: IDS, facts: { type: "array", items: fact }, best: IDS, noLonger: IDS, ended: { type: "string", enum: ["died", "over", "no"] }, endedFrom: IDS, leaveOut: STR } };
+  return { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...props, phase: { type: "string", enum: ["cards"] }, people: { type: "array", items: person }, confided: IDS, card: STR, open: { type: "array", items: { type: ["integer", "string"] } }, part: { type: "integer" } } } };
 }
 
 /** The `tools/list` payload. Shape is MCP's; content is the registry's. A

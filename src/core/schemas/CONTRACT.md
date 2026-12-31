@@ -150,10 +150,10 @@ name/alias resolution; birth and death telemetry.
    and a session form beliefs (`addBelief`), and a current state still has none. Found as a gap on 2026-09-04: the pressure
    accumulator had no live caller, and the running store held zero pressure, zero
    `superseded_by` and zero `revision.pressure` events for its whole life.
-2. **[M] Birth requires the name to occur in the source as a whole name**, by the same
+2. **[M] A birth from a text requires the name to occur in it as a whole name**, by the same
    whole-word function preselection uses — a schema whose name the source never said is a
    hallucinated entity.
-3. **[M] At most one birth per chunk, counted by the engine.** A span that appears to
+3. **[M] At most one birth per chunk of text, counted by the engine** (a person the writer names beside a memory is not read from a text: below). A span that appears to
    introduce five new entities is far more likely to be one confused chunk than five
    discoveries. **Since 2026-10-11 (Group 3 part D) the one live birth door is the night's
    name tally** (`Schemas#birthsFromNames` over `names.ts#tallyNames`, run by sleep's
@@ -166,6 +166,13 @@ name/alias resolution; birth and death telemetry.
    title door (`counterpart.ts#mentionFromProposal`, an authored title passed as the name)
    is gone: it refused every authored write `name-not-in-source` (review 12 §3a). A write
    still credits the cards it names and brings a faded one back (G14, NOTES §15).
+   **Since 2026-12-29 the writer can name a person beside a memory** (`Schemas#namePerson`,
+   `people` on `remember` and a `session_end` entry; lightly held): its word stands in for
+   the tally's bar and for guarantee 2 (the memory is linked by the ask, not by its words),
+   at most `NAMED_PEOPLE_MAX` (5) names a memory; never a second self, no secret, one card
+   a name and a word that is nobody still judge it; a handle's other form joins the card
+   that holds it and any other near name is refused; and its look-back never links a memory
+   a removed card had linked. NOTES, "The writer names a person".
    **Since 2026-10-21 (wave 2 lane B) a second door, for TOPICS** (`Schemas#birthsFromTags`,
    in the same `births` phase): a tag (through its merges) on memories weighing
    `TOPIC_MIN_MEMORIES` (5; each used awake counts `TOPIC_USED_WEIGHT` more, each felt
@@ -184,6 +191,16 @@ name/alias resolution; birth and death telemetry.
    nothing moves and the owner's undo is un-archiving (`store/owner-op-seam.ts#unarchiveTwin`,
    `counterparts dream --undo-twins`). A group of three or more, or a pair whose links,
    aliases, beliefs, folders, protection or kinds differ, is left alone and counted.
+   **Since 2026-12-22, a title is part of the name after it** (`names.ts`, `encode/words.ts`):
+   "Mrs. Tamsley" and "Prof. Dr. Lang" are one name each, matched with or without the full stop.
+   The titles are Mr, Mrs, Ms, Dr and Prof. No name ends in a title ("Poor Mrs"), and a word before
+   the title isn't part of the person ("Poor Mrs. Tamsley" is "Mrs. Tamsley"). **A title alone matches only where no name follows
+   it**, and is a name only as a nickname: the tally offers "Prof" when no more than half the
+   memories that say it only ever put a name after it. By the same evidence, on a card's own links, the
+   `births` phase archives an old card called only by a title before the tally
+   (`Schemas#retireTitleCards`, `TITLE_REASON` `card-title`), links kept as rows; a nickname's,
+   and one that is protected, has another name, or holds beliefs or folders, is left live and
+   counted. A bare title is never a near collision, and a tag that is one is no topic when most of its memories say it before a name.
    A card's kind of SUBJECT is the night's to judge, not its birth kind's (`store/`
    CONTRACT; `tags.ts#repairBirthKindSubjects`).
 4. **[M] Exact and near name collisions refuse, loudly**, and the refusal is a distinct

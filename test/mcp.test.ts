@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Counterpart, ROW_IDS_MAX, boundedIds } from "../src/core/counterpart.js";
+import { mostShown } from "../src/core/excerpt.js";
 import { UPDATES_META_KEY } from "../src/core/mint.js";
 import { TUNABLES } from "../src/core/physics/index.js";
 import { Store } from "../src/core/store/index.js";
@@ -1113,7 +1114,7 @@ describe("recall — deliberate retrieval", () => {
     );
   });
 
-  test("a question needs a mode — there is no default — and an address takes none (Release B, 2026-10-03)", async () => {
+  test("a question takes a mode, facts when none is sent, and an address takes none (Release B, 2026-10-03; #847)", async () => {
     const s = server();
     seed(s.counterpart);
     const id = s.counterpart.store.put({
@@ -1122,16 +1123,18 @@ describe("recall — deliberate retrieval", () => {
       title: "Sourdough starter",
       body: "The sourdough starter died after two weeks of neglect and needs daily feeding.",
     });
-    // No mode: refused, and the refusal teaches both modes.
+    // No mode: a facts search, and the answer names the other mode.
     const bare = await s.call("recall", { question: "what happened to my sourdough starter" });
-    expect(bare.isError).toBe(true);
-    expect(payload(bare)["reason"]).toBe("mode-required");
-    expect(String(payload(bare)["modes"])).toContain('"facts"');
-    expect(String(payload(bare)["modes"])).toContain('"meaning"');
+    expect(bare.isError).toBeUndefined();
+    expect(payload(bare)["mode"]).toBe("facts");
+    expect(payload(bare)["ids"]).toContain(id);
+    expect(String(payload(bare)["modeDefaulted"])).toContain('"meaning"');
     // An unknown mode: refused by name.
     const odd = await s.call("recall", { question: "sourdough", mode: "vibes" });
     expect(odd.isError).toBe(true);
     expect(payload(odd)["reason"]).toBe("mode-unknown");
+    expect(String(payload(odd)["modes"])).toContain('"facts"');
+    expect(String(payload(odd)["modes"])).toContain('"meaning"');
     // A bad page is refused too.
     expect(payload(await s.call("recall", { question: "sourdough", mode: "facts", page: 0 }))["reason"]).toBe(
       "page-not-a-positive-integer",
@@ -1179,7 +1182,8 @@ describe("recall — deliberate retrieval", () => {
     // No body shipped whole: every line is bounded, and the whole answer is
     // under the list budget.
     // LC1: a result's excerpt runs to FACTS_WHOLE_CHARS (700; was RECALL_EXCERPT_CHARS, 300).
-    for (const line of answer.split("\n")) expect(line.length).toBeLessThanOrEqual(FACTS_WHOLE_CHARS + 20);
+    // 2026-12-22: past it by a bounded amount to finish a sentence, and the note of what is left out (it was 720).
+    for (const line of answer.split("\n")) expect(line.length).toBeLessThanOrEqual(mostShown(FACTS_WHOLE_CHARS) + 90);
     expect(answer).not.toContain(long);
     expect(result["chars"] as number).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
     expect(JSON.stringify(result).length).toBeLessThan(RECALL_RESULT_CHARS + 4000);

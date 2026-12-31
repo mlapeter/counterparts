@@ -133,6 +133,36 @@ export function memoriesNaming(store: Store, subjectId: string, opts: { archived
     .map((r) => r.memory_id);
 }
 
+/** The same, archived ones too, each with when it was told or last changed and a hash of its words as they stand: what tells whether a night read it as it reads now. */
+export function memoriesNamingAs(store: Store, subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null; at: number }[] {
+  if (!store["hasTable"]("memory_subjects")) return [];
+  return store["ops"].all<{ id: string; hash: string; archived: number; superseded_by: string | null; at: number }>(
+    `SELECT m.id AS id, m.content_hash AS hash, m.archived AS archived, m.superseded_by AS superseded_by,
+            MAX(COALESCE(m.created_at, 0), COALESCE(m.updated_at, 0)) AS at
+         FROM memory_subjects s JOIN memories m ON m.id = s.memory_id
+        WHERE s.subject_id = ? AND m.type = 'memory' ORDER BY m.id`,
+    subjectId,
+  );
+}
+
+/**
+ * How many memories each live person card has: all of them, and those written or
+ * used since `sinceDay`. Folded and archived ones count: they were about the
+ * person. A removed memory has no links. One grouped read over the links.
+ */
+export function peopleUse(store: Store, sinceDay: number): { id: string; all: number; recent: number }[] {
+  if (!store["hasTable"]("memory_subjects") || !store["hasColumn"]("memories", "subject_kind")) return [];
+  return store["ops"].all<{ id: string; all: number; recent: number }>(
+    `SELECT c.id AS id, COUNT(*) AS "all", SUM(CASE WHEN m.last_used_day >= ? THEN 1 ELSE 0 END) AS recent
+         FROM memories c JOIN memory_subjects s ON s.subject_id = c.id JOIN memories m ON m.id = s.memory_id
+        WHERE c.type = 'schema' AND c.archived = 0 AND c.body != ''
+          AND (c.subject_kind = 'person' OR (c.subject_kind IS NULL AND c.kind = 'person'))
+          AND m.type != 'schema'
+        GROUP BY c.id ORDER BY c.id`,
+    sinceDay,
+  );
+}
+
 export function subjectsLinkedVia(store: Store, via: string): string[] {
   if (!store["hasTable"]("memory_subjects")) return [];
   return store["ops"]

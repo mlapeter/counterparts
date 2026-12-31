@@ -1,4 +1,7 @@
 /** The composition root's option, input and report shapes (moved out of `counterpart.ts`, 2026-10-11). */
+import type { CardSaid } from "./dream/cards.js";
+import type { FolderOn } from "./dream/slices.js";
+import type { StartCardsShown } from "./person-cards-start.js";
 import type { FlushReport } from "./associate/index.js";
 import type { MintResult } from "./mint.js";
 import type { ReaderSelf } from "./reader-note.js";
@@ -419,7 +422,17 @@ export interface CounterpartOptions extends Stance {
 }
 
 /** What `wake()` returns: the bundle, plus what the host told us about itself. */
+/** What a host says to have person cards at a start (`person-cards-start.ts`). */
+export interface CardsAtStart {
+  /** The folder setting, so a closed folder's facts stay out. */
+  readonly foldersOn?: FolderOn;
+  /** The most bytes the wake may come to before its spare room is someone else's: a reminder the host puts beside it. */
+  readonly ceiling?: number;
+}
+
 export interface WakeOutcome extends WakeResult {
+  /** The person cards this wake carries, for the host to record at delivery; absent when it has none. */
+  readonly cards?: StartCardsShown;
   /** The ceiling this brain will compose to, or null if none was ever reported. */
   readonly budgetBytes: number | null;
   /**
@@ -465,6 +478,8 @@ export interface WakeOutcome extends WakeResult {
  * non-host caller (the dashboard, replay, the CLI) wants.
  */
 export interface WakeHere {
+  /** Person cards at the start (`people.cards.show` = `named-and-start`); absent, none, and the wake is as it was. */
+  readonly cards?: CardsAtStart;
   /** The canonical directory this session opened in. */
   readonly scope?: string;
   /**
@@ -523,6 +538,12 @@ export interface WakeHere {
    * as before. `session_end`'s handoff field is unchanged.
    */
   readonly withoutHandoffs?: boolean;
+  /**
+   * ONLY DATES THAT ARE THIS READER'S (2026-12-26, another local app's chat): the wake put together at a start
+   * leaves another folder's work out of "Coming up", by the rule its plain reminders already follow
+   * (`Counterpart#plainAway`). The newer shape does so for every reader. Absent: as before.
+   */
+  readonly ownDatesOnly?: boolean;
 }
 
 /** One session in the host's registry, as `WakeHere.sessions` hands it. */
@@ -563,6 +584,25 @@ export interface SentFacts {
 /** The three fields' names, as a writer sends them. */
 export type FactField = "occurredOn" | "saidBy" | "status";
 
+/** The field a writer names people in, on `remember` and on a `session_end` entry. Its one spelling. */
+export const PEOPLE_FIELD = "people";
+
+/** What a deposit did with each person the writer named (`Schemas#namePerson`). */
+export interface DepositPerson {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly reason: string;
+  readonly id: string | null;
+  readonly born: boolean;
+  readonly refiled: boolean;
+  /** Linked by no word: only the memories that name the person. */
+  readonly namedOnly?: true;
+  /** The card with a near name that the memory joined. */
+  readonly joined?: string;
+  /** Refused as near this card's name. */
+  readonly near?: string;
+}
+
 /** What a deposit recorded of its tags (v14, lane B), and where they came from. */
 export interface DepositTags {
   readonly tags: readonly string[];
@@ -586,6 +626,11 @@ export interface DepositFacts {
    *  memory or an open item (2026-11-19; W1, 2026-12-20,
    *  `counterpart-deposit.ts#carryFacts`). Absent otherwise. */
   readonly planDropped?: MemoryStatus;
+  /** The revised memory's `occurredOn`, not carried onto an update told on a
+   *  later day (2026-12-26, `counterpart-deposit.ts#carryFacts`). Absent otherwise. */
+  readonly dateDropped?: string;
+  /** The memory that holds that date, or the one an undated memory revised here had left it on (none: the date was taken off); and whether `done` was carried, not sent. */
+  readonly dateLeft?: { readonly on?: string; readonly doneCarried: boolean };
 }
 
 export interface DepositContext {
@@ -608,6 +653,12 @@ export interface DepositContext {
    * memory's over (`carryTags`); `null` or empty: sent as none.
    */
   tags?: readonly string[] | null;
+  /**
+   * The people and AIs the writer says this memory is about, by name or
+   * handle (2026-12-29, `PEOPLE_FIELD`): each gets a person's record at once
+   * and the memory is linked to it (`Schemas#namePerson`).
+   */
+  people?: readonly string[];
   /**
    * What the memory is about, as the writer marked it (`me`, `us`, `owner`,
    * `work`, `world`), or null/absent when unmarked. Read at the mint only for
@@ -759,6 +810,16 @@ export interface DepositResult {
   readonly remindQuieted?: true;
   /** v14, lane B: the tags recorded, and the memory they were carried from when the writer sent none. */
   readonly tags?: DepositTags;
+  /** The people the writer named, and what became of each; absent when none were. */
+  readonly people?: readonly DepositPerson[];
+  /**
+   * A FACT FOR A PERSON'S CARD (2026-12-29, `dream/cards.ts#sayOnCard`): the
+   * memory was saved as about one person (`kind: person`, one name in
+   * `people`), or it settled over a fact a card listed. On the card, with what
+   * it displaced or replaced, or saved as an ordinary memory and why. Absent
+   * when neither was so.
+   */
+  readonly card?: CardSaid;
   /**
    * The older memory the slot detector read this one as the newer state of
    * (2026-10-11, Group 2): proposed provisionally, for the writer to confirm

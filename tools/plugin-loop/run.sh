@@ -86,12 +86,20 @@ esac
 
 # launch <plugin root> <hook|mcp|cli>: sets LAUNCH to the words that start the
 # plugin's <mode> as its own files do: `sh plugin-run.sh <mode>`, or, in the
-# directory flavor, the entry run by its path (its shebang starts Bun).
+# directory flavor, the entry run by its path (its shebang starts Bun). A hook
+# is the plugin's own hooks.json command, through `sh -c` with the root in the
+# environment, as Claude Code runs it.
 LAUNCH=()
 launch() {
-  if [ "$FLAVOR" = directory ]; then
+  if [ "$2" = hook ]; then
+    LAUNCH=(env CLAUDE_PLUGIN_ROOT="$1" sh -c "$("$BUN_BIN" -e '
+      const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks;
+      const all = new Set(Object.values(h).flat().flatMap((g) => g.hooks).map((x) => x.command));
+      if (all.size !== 1) throw new Error("hooks.json names more than one command");
+      console.log([...all][0]);
+    ' "$1/hooks/hooks.json")")
+  elif [ "$FLAVOR" = directory ]; then
     case "$2" in
-      hook) LAUNCH=("$1/src/adapters/claude-code/bin/hook.js") ;;
       mcp) LAUNCH=("$1/src/adapters/mcp/bin/serve.js") ;;
       cli) LAUNCH=("$1/src/adapters/cli/bin/counterparts.js") ;;
     esac

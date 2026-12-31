@@ -57,7 +57,7 @@ import {
 } from "../config-path.js";
 import { OBSERVER_ENV, observerFromEnv, unreadableStanceLine } from "../stance-env.js";
 import { owedFolders } from "../claude-code/doctor-write-ups.js";
-import { describeScopeTrouble, readScopes, scopesPath } from "../scopes.js";
+import { describeScopeTrouble, foldersOn, readScopes, scopesPath } from "../scopes.js";
 import type { FolderOn } from "../sessions.js";
 import type { LogEntry } from "../log/index.js";
 import { zoneBeside } from "../config.js";
@@ -114,13 +114,14 @@ import {
 } from "./commands-readings.js";
 import {
   catchUpEntry,
+  cardReadEntry,
   selfPageCommand,
   dreamCommand,
   nightCommand,
   coreCommand,
   claimsEraCommand,
   settleCommand,
-  aboutCommand, pageFormCommand, wakeShapeCommand,
+  aboutCommand, pageFormCommand, personCardsShowCommand, wakeShapeCommand,
 } from "./commands-self.js";
 import { projectCommand } from "./commands-project.js";
 import {
@@ -256,6 +257,8 @@ export const COMMANDS = [
   // The page's own form, one store at a time (PF1, 2026-11-01): read it, or set it.
   // Reads and writes, like `wake-shape`; the write refuses under observer.
   "page-form",
+  // Whether person cards are shown, one store at a time (PEOPLE-2): read it, or set it.
+  "person-cards-show",
   // Contradictions (2026-09-29): what is unsettled and what was settled, and
   // the owner's settle and undo. Reads and writes, like `dream`; the write
   // refuses at the core's own seam under observer.
@@ -598,7 +601,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   // store comes from `--dir` there and nowhere else.
   rebrief: ["budget", "config"],
   // Read-only, like `status`: rows in, a table out.
-  "probe-oq4": [],
+  "probe-oq4": ["since"],
   mechanisms: ["all", "json"],
   fired: ["all", "json"],
   log: ["date"],
@@ -621,13 +624,14 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   // line is a page in shell history, and prose that is injected into every
   // session does not belong there.
   "self-page": ["write", "file", "stdin", "short", "reason", "versions", "version", "restore", "clear", "if-version"],
-  dream: ["list", "show", "undo", "all", "setting", "undo-tags", "undo-twins"],
+  dream: ["list", "show", "undo", "all", "setting", "cards", "card", "undo-cards", "undo-tags", "undo-twins"],
   night: ["all"],
   core: ["list", "demote", "reaffirm", "reason", "reflected-feeling"],
   settle: ["list", "pair", "holds", "against", "how", "why", "undo"],
   about: ["why"],
   "wake-shape": [],
   "page-form": [],
+  "person-cards-show": [],
   project: [],
   coverage: ["date"],
   // `--config` because the store it opens is the one the configuration names,
@@ -696,7 +700,7 @@ export const COMMAND_BLURB: Record<Command, string> = {
     "Claude Code's own transcripts, read on this computer so your Claude can search what past sessions said (the npm install reads them, for folders this memory already holds; the plugin never does). With no flags it says whether they are read and what the search index holds; --off stops reading them, --on reads them again, --drop deletes the search index (it is rebuilt from what is still there).",
   rebrief: "Re-render and republish the wake bundle NOW, through the boundary's own renderer.",
   "probe-oq4":
-    "The OQ4 probe: footnotes delivered vs. later expanded, by calendar date, from recall.decision and recall.credit rows, then recall's hit rate — of what it showed, how much a reply expanded or quoted, loud, footnoted and pointer. On a store with session arms on (\"sessionArms\": true in the configuration), a table by arm for each measured change. Read-only.",
+    "The OQ4 probe: footnotes delivered vs. later expanded, by calendar date, from recall.decision and recall.credit rows, then recall's hit rate — of what it showed, how much a reply expanded or quoted, loud, footnoted and pointer. On a store with session arms on (\"sessionArms\": true in the configuration), a table by arm for each measured change. --since YYYY-MM-DD counts only sessions that began on or after that day. Read-only.",
   mechanisms:
     "Is each memory mechanism working? One line per mechanism, with a light (● working this week, ◐ built but not firing, ○ not built yet) and the count from the store behind it, then the plumbing in one line that names only what is failing, then how many settled things (a memory changed or corrected) a session drew on again this week, changed and corrected apart, how many came up again, and how many were only shown, split by the build that wrote the rows. --all prints the full report: every part, silent first, when it last fired, how often in the last 7 days, what it turned away, and why the store cannot tell for the ones nothing records. --json prints the short view as one JSON object, the settled reading with its example ids included. Read-only.",
   fired:
@@ -714,6 +718,8 @@ export const COMMAND_BLURB: Record<Command, string> = {
     "Last night, read-only: what a dream did and what the waking self made of it. It changes nothing — it opens the store as an observer, so it runs the same under --observer. With nothing after it (or list), the recent dreams and reflections, newest first (--all for every dream); last prints the newest dream — its journal, every change it made, and the reflection after it (last-reflection: the newest reflection); an id (drm_… or rfl_…) prints that one, and show <id|last> means the same. Undoing a dream stays on `counterparts dream`, the owner's door.",
   "wake-shape":
     "The wake's shape for this store: on, off, or the build's default. With nothing after it, says which this store has. On: a session start reads the wake top-down, one question per section and no item twice; off: as it has been. Takes effect at the next session start; it writes one setting in the store and nothing else. Reading works under observer; setting refuses there.",
+  "person-cards-show":
+    "Whether what this memory keeps about people is shown to the model, for this store: off (the default), named (the first time you name someone in a session), or named-and-start (also you and the people closest to you when a session starts). With nothing after it, says which this store has, whose card is hidden, and whose has a line like that. hide <name> keeps one person's card out of sight and unhide <name> brings it back; for a card that isn't hidden, it takes off a line saying that they died, that you parted, or that you asked not to hear of them; the memories stay either way. clear erases every fact the cards hold and keeps the memories they were written from: run it before going back to a version from before person cards. Reading works under observer; the changes refuse there.",
   "page-form":
     "How this store's nightly writers treat the self page: own, or the build's default. With nothing after it, says which this store has. Own: day's end and the reflection are told to amend the page in its own form, keeping its sections and headings, dated stories where it tells stories, instead of keeping \"## How I work\" as a few short lessons. Default: as it has been. Takes effect at the next night; it writes one setting in the store and nothing else. Reading works under observer; setting refuses there.",
   core:
@@ -753,13 +759,14 @@ const COMMAND_ARGS: Partial<Record<Command, string>> = {
   connect: " [claude-code | --host codex]",
   disconnect: " [claude-code | --host codex]",
   help: " [advanced | <command>]",
-  dream: " [--list [--all] | --show <id> | --undo <id>]",
+  dream: " [--list [--all] | --show <id> | --undo <id> | --cards on|off | --card \"<name>\"]",
   night: " [list [--all] | last | last-reflection | [show] <drm_…|rfl_…>]",
   core: " [--demote <id> --reason \"...\" | --reaffirm <id> --reason \"...\" | --reflected-feeling on|off]",
   settle: " [--list | --pair <id> --holds <id> --how changed|corrected|open --why \"...\" | --undo <pair>]",
   about: " <id> [me|us|owner|work|world] [--why \"...\"]",
   "wake-shape": " [on|off|default]",
   "page-form": " [own|default]",
+  "person-cards-show": " [off|named|named-and-start|default|hide <name>|unhide <name>|clear]",
   project: " [list | join <folder> <project name or folder> | leave <folder>]",
   coverage: " [--date YYYY-MM-DD]",
 };
@@ -990,12 +997,16 @@ const START_FRESH_FLAG_HELP: Record<string, string> = {
  * and it is the one the hooks and the memory tools open. Printing the shared
  * sentence would describe a resolution this command does not use.
  */
-/** `dream`'s own seven: `--list` and `--undo` mean something else on other pages. */
+/** `dream`'s own nine: `--list` and `--undo` mean something else on other pages. */
 const DREAM_FLAG_HELP: Record<string, string> = {
   list: "the recent dreams, newest first — the default",
   all: "with --list: every dream the store holds, not only the newest 20",
   show: "one dream, by id: its journal and every change it made",
   undo: "reverse one dream's whole batch, by id (the id follows the flag); its journal is kept, marked undone",
+  cards: "on or off (off by default): whether the night keeps a small card of facts and best memories for the people you know. Off keeps the cards already written and writes no more",
+  card: "read everything told of one person now and write their whole card, in order of what matters most (a claude -p run of a few minutes; the name, or \"owner\", follows the flag). Prints what went on and came off; --undo-cards takes it back. A night does the same for a few people at a time, the closest first",
+  "undo-cards":
+    "take back one night's person cards: the newest night's, or the run named after the flag. Facts, best memories and relations go back to what they were; what the night called a confidence stays one. Undoing that night's dream does this too",
   "undo-tags":
     "take back the night's tagging: the newest night's, or the run named after the flag and every night since — the tags it wrote, the tag merges it made and the card kinds it set (one changed since stays). Its \"not the same\" answers stay",
   "undo-twins":
@@ -1023,6 +1034,12 @@ const SETTLE_FLAG_HELP: Record<string, string> = {
 /** `about`'s own one (2026-10-11): `--why` is settle's flag too, and means the same. */
 const ABOUT_FLAG_HELP: Record<string, string> = {
   why: "why, in a short line — kept with the mark's record",
+};
+
+/** `probe-oq4`'s one (2026-12-22). */
+const PROBE_FLAG_HELP: Record<string, string> = {
+  since:
+    "YYYY-MM-DD — count only sessions whose first turn is on or after that day (in the store's zone). A session that began earlier is left out whole, as is one whose first turn is no longer held; rolled-up days are left out too. What was left out is said at the top",
 };
 
 /** `core`'s own four. */
@@ -1101,6 +1118,8 @@ export function commandHelp(command: Command): string {
         ? START_FRESH_FLAG_HELP
         : command === "rollback"
           ? ROLLBACK_FLAG_HELP
+        : command === "probe-oq4"
+          ? PROBE_FLAG_HELP
         : command === "import"
           ? IMPORT_FLAG_HELP
         : command === "install"
@@ -1199,6 +1218,7 @@ const VALUED_FLAGS: readonly string[] = [
   "date",
   "host",
   "to",
+  "since",
 ];
 
 /** Levenshtein, small and local. Only ever used to say "did you mean". */
@@ -1271,6 +1291,13 @@ function coverageFolders(parsed: Parsed, io: Io, env: Record<string, string | un
   const read = readScopes(file);
   if (read.error !== null) io.err(describeScopeTrouble(read, file) ?? "");
   return owedFolders(choice.path);
+}
+
+/** The folder setting `remove` names other memories by: the one beside the configuration, for the default store (as `coverageFolders`). */
+function removalFolders(parsed: Parsed, env: Record<string, string | undefined>, opts: RunOptions): FolderOn | undefined {
+  if (typeof parsed.flags["dir"] === "string" || (env[DATA_DIR_ENV] ?? "").length > 0) return undefined;
+  const choice = resolveConfigPath([], env, opts.home ?? homedir());
+  return choice.refusal !== null ? undefined : foldersOn(scopesPath(choice.path));
 }
 
 export async function run(argv: readonly string[], opts: RunOptions): Promise<number> {
@@ -1709,6 +1736,22 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     }
   }
 
+  // `dream --card "<name>"` (2026-12-29) starts a child as `catch-up` does, and resolves its store the same way.
+  if (command === "dream" && parsed.flags["card"] !== undefined) {
+    const named_ = typeof parsed.flags["dir"] === "string" ? undefined : named;
+    const implicit = named_ === undefined ? null : implicitConfigRefusal(named_, env);
+    if (implicit !== null) {
+      io.err(implicit);
+      return EXIT.refused;
+    }
+    try {
+      return await cardReadEntry(parsed, io, env, opts, named, now, observer);
+    } catch (err) {
+      io.err(`dream --card failed: ${describeDirRefusal(err, undefined, env)}`);
+      return EXIT.failed;
+    }
+  }
+
   // `dashboard` resolves its store exactly as `doctor` does, and for the same
   // reason: the store worth looking at is the one the hooks and the memory tools
   // open, and a person who has just been told "open the dashboard in your
@@ -1786,7 +1829,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         // `remove` may be words to search for, and `counterparts remove culvert
         // gate key` is three of them. `env` rides along because the door test is
         // `isInteractive`, which reads `CI` out of it.
-        return await removeCommand(dir, io, env, parsed.positional, parsed.flags, now);
+        return await removeCommand(dir, io, env, parsed.positional, parsed.flags, now, removalFolders(parsed, env, opts));
       case "delete":
         return await deleteCommand(dir, io, env, parsed.positional, parsed.flags);
       case "backfill-claims":
@@ -1798,7 +1841,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
       case "rebrief":
         return rebriefCommand(dir, io, parsed.flags["budget"], now, opts.home, named);
       case "probe-oq4":
-        return probeCommand(dir, io, typeof parsed.flags["dir"] === "string");
+        return probeCommand(dir, io, typeof parsed.flags["dir"] === "string", parsed.flags["since"]);
       case "mechanisms":
       case "fired":
         return firedCommand(
@@ -1826,6 +1869,8 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         return nightCommand(dir, io, parsed, typeof parsed.flags["dir"] === "string");
       case "wake-shape":
         return wakeShapeCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
+      case "person-cards-show":
+        return personCardsShowCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
       case "page-form":
         return pageFormCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
       case "core":

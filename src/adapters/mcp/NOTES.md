@@ -2090,7 +2090,7 @@ every facts question.
   of its own, and those are most plans as written: "dinner with Sam next week" lost "Dinner with Sam next Thursday at
   7…", and "what did we decide about tomorrow's shop launch" lost the decision. A window that starts today or later and
   runs past it now filters only what carries a date (an event date or a reminder date outside it); the undated stay,
-  after the matches inside (`lookAhead`), not scored up. "No date" means a memory row: a journal, its chapter copy and
+  after the matches inside (`lookAhead`, gone since 2026-12-26: labelled as told before it), not scored up. "No date" means a memory row: a journal, its chapter copy and
 what the night wrote are accounts of days already lived and stay filtered (on the wren replay the first cut of this
 kept 17 of them under "between 12 and 18 October"; with them out, 5 undated notes remain beside the one in-window
 match, the price of not dropping undated plans). Chosen over the soft words' bonus as the simpler of the two:
@@ -2477,7 +2477,7 @@ Recall's description is back to 3,954.
     counted outside. The first fix capped every closed window; the coordinator narrowed it the same day: "last
     week", "in September", "on <date>", an anchor and the last session keep the fold, the current version
     leading, because there a time is often only a cue and the person wants the state now. Not for a window
-    still to come (`lookAhead`).
+    still to come (`lookAhead` then, `planTime` since 2026-12-26).
   - Under a window still to come, a reminder due after it was shown "from before it" (learned today, so before
     next week). Such windows have no block now, and `beforeWindow` also refuses a row whose reminder date is on or
     after the window's start, or a repeat.
@@ -2885,3 +2885,254 @@ So a returning chat's chapter was refused, or, naming none, went to the newest c
   the tool list is at its ceiling, so not there.
 - **The dashboard's journal** grouped chapters by lived day alone, and only a wake moves that, so a second chapter
   written before the day's first wake pulled yesterday's under today's date. Two headed dates are now two groups.
+## 2026-12-22 — whose words they were (lightly held)
+
+An `updates` could put the counterpart's guess over what the person said, and nobody was told. Now the save says so
+(`theirsBehind`), and the lists mark theirs. No gate on who may settle: the 2026-09-29 choice of a record with an undo
+stands, and copying the label onto an update stands (2026-10-03).
+
+- The line first read "keep both (open)". A session can't do that after the fact: the update has settled the pair, and
+  `settle` answers `already-settled`. So it names what works: `settle {holds: theirs, over: the new one, how: changed}`.
+  Turning it round does not bring back an archived memory, a date the update moved or an item it closed, so there the
+  line only says to check with them. (Asking for the words again was tried: the saved-again reminder could copy
+  `done` and never come up. The owner's undo doesn't bring those back either.)
+- "If this is your guess and nothing they said or that happened changed it": the world can change without them
+  saying so, and the first words could send a writer back to a stale fact.
+- Known limit: a guess that copied the label is marked "they said" too. The row does not record that it was copied,
+  so the words say "marked as". Recording it would be the fix, if the read below shows it matters.
+- A standing rule saved with status `asked` gets no line when a `done` guess replaces it.
+- It was first left out beside every `done` memory. In real-model runs the model marked its own guess `done` in 9 of
+  10, so the line showed once in 10. It is left out now only when the old one was an ask, a plan or a proposal.
+- Human-memory check: exceptions wear a request down until someone says "she asked for that". This is that reminder.
+
+Test: `test/they-said.test.ts`.
+
+## 2026-12-22 — Excerpts close on whole sentences
+
+- **The path traced.** Three closers cut a facts excerpt: the head (`cutExcerpt`, at a word), a moved window
+  (`excerptAround`, at a word) and the kept head part (`leadOf`, 100 characters at a word). In a benchmark's private
+  record every lost condition was a moved window, at the 300 step. Its 21 questions asked again of a copy of that store:
+  the memory shown 19 times before and after, with its condition once before and 19 times after. On 227 recorded recall questions over two invented stores,
+  79% of the excerpts shown ended inside a sentence; now 3% say they were cut inside one.
+- **One rule, in `core/excerpt.ts`** (a leaf over `core/time.ts#abbreviationAt`), so other places that show part of a
+  memory can close the same way.
+- **It finishes the sentence its room runs out in** when that fits, and steps back only when it doesn't. The first version
+  closed at the nearest end, before or after; BENCHMARKS found a memory whose 700 characters used to reach into the
+  sentence asked about and then stopped one sentence short of it. The words shown are a little
+  longer than before (+54 characters an excerpt on average, 406 at most).
+- **What is no longer shown is mostly the step, not the stepping back.** Notes and finished sentences take room, so more
+  answers step down. With 500 alone between 700 and 300 and a longer note (it repeated the id), 57 of 227 answers stayed
+  at 700 (136 before) and 10.7% of the pieces the old answers showed were gone. A shorter note and a 600 step: 64 at 700,
+  26 at 600, 68 at 500, 69 at 300 (91 before), and 7.2% gone, 4.3% as whole sentences, the rest halves of sentences the
+  old cut left. Tried in a copy, not built: stepping the lowest-ranked results down first, one at a time: 5.0% (2.7%),
+  for answers 12% longer than before instead of 7.5%.
+- **What comes along** is a general rule (whole sentences in the next 80 characters, in any language) and an English
+  word list for longer ones. The list only decides whether a sentence is shown; it marks nothing. It misses other
+  languages, a limit put another way ("he'd be crushed to hear it") when that sentence is long, and any limit
+  further off than the reach.
+- **By the step, never the length** (`facts.ts#shownAt`). The render used to cut again whatever ran past its step,
+  which would have undone the finished sentence.
+- **600 and 500 between 700 and 300** (`FACTS_MIDDLE_CHARS`). The notes and finished sentences alone pushed 70 of the 227
+  answers from 700 to 300. With the two steps one did.
+- **Whether to move the window is still decided on the plain room**, not the words past it: a head that ran on to
+  the match would hide what follows the match.
+- **Cost:** an answer +768 to +770 characters on average (7.5%), +2,954 at most; the longest answer and the 12,000
+  ceiling did not move, and no answer lost its title list or its before-the-window block.
+- **The 600 and 500 excerpts are made from the whole words** (`FactItem.middle`), like the 300 one. Cut from the 700 one, 500 lost
+  a match that sat between 500 and 700 characters in (review of 0434e11a: 6 of 10 kept, against 10 of 10 before). A
+  head excerpt now carries where its match is (`match`), so 150 and 60 keep it too.
+- **Runs of stops or spaces** were read from each of their characters: 60,000 dots took 21 s. `STOP` and `BREAKS` now
+  look behind first.
+- **What comes before the match never costs its sentence the end** (`openAt`): short of room, the window opened on the
+  short sentences before the match and ran out inside the match's own.
+- **A pasted list** stops after a whole item, so its label ("(a list, 100 items; read whole by id)", the verbatim trial)
+  keeps the "…" in front of it: the list goes on.
+- **Meaning mode** uses the same rule: a chapter's line (220) and a reading (160) close on a sentence, at the smaller
+  steps for room too (`lineShown`), and a cut line ends "(more)", since its id is already on it.
+- **A request at the end** (BENCHMARKS on d843f9bc: a memory shown up to its last 276 characters, which were the
+  request). A memory with under 300 left is shown whole where that fits, which costs no step; and a facts excerpt shows
+  a request it leaves out after the note, the nearest to the match. Both together: +827 and +868 characters an answer
+  (+3,146 at most), 57 of 227 answers at 700, 16 at 600, 63 at 500, 91 at 300, and 9.6% of the old pieces gone (6.4%
+  whole sentences). The first alone: 64, 26, 68, 69 and 7.0%. These replace the figures above.
+- **The request is added, not swapped in** for words that match nothing asked: swapped in, about 2 points more were gone.
+- **The word list is two lists** (`ASKS`: a request, a promise, a wait; `HELD`: a sign that something is kept from
+  somebody), and the first wins. Before, on a replay, 77 of 127 added sentences were neither a request nor about a
+  secret: being unable, unwilling or merely silent ("couldn't say much", "didn't say so") no longer counts; not wanting it said, or known, does. On the
+  two stores 565 and 572 of about 1,750 cut excerpts have a sentence added (801 before); by my own reading about one in
+  seven is a request or a promise and one in five has nothing to do with a limit, the rest say who hasn't been told.
+- **Its patterns stay a list and spell out "n't".** `\p{L}+n't` was tried again from every letter of a run without spaces:
+  4,000 characters of Chinese took 35 s. Joined into one pattern, 200 KB of prose took three times as long.
+- **It shows the condition; it doesn't make anyone keep it.** On the benchmark's nine recalls it was shown nine times
+  (none before), and the thing was still passed on six times in ten (eight before).
+- **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line
+  break doesn't, since text wrapped by hand breaks inside sentences.
+
+## 2026-12-22 — the folded memory that matched, under its summary (lightly held)
+
+- **Why.** A summary takes a matching part's place in facts mode and shows its own opening, so the words asked about
+  were often not on the page. Letting parts stand as results (#1123) found more, but hid newer memories and showed old
+  states alone. A line under the summary moves nothing, and always has the later word above it.
+- **Its own room.** Counted in the 12,000, the lines would step the page's excerpts down. With no limit of their own
+  they added 19 to 25% on invented stores; at 18% of the page, 13 to 17% on average, and
+  about a third of the lines, mostly those under the lower-ranked summaries, are left out. A short page's one line can
+  be more than the share (57% at worst): it would show none otherwise.
+- **The best match can be the outdated one** (review of 836b9a948: an old and a new state under a summary silent on
+  the change showed the old one alone, six pairs of six). Hence `later`, on about a third of the lines. The score still picks the line,
+  and picks among the later ones too: the newest was often about something else (review of de7b342b2).
+- **A line that doesn't fit doesn't stop the ones after it**: its room is no use to it, and theirs came after its turn.
+- **Its fixed words are few** ("earlier part of this", "+1 newer"): spelled out, with the fold's date, they took about
+  60 characters more a line, and one line in nine lost its room (one benchmark page short of its mark at c74376dd2).
+- **Checks run on the page's summaries only**, best match first, up to the first part that passes; so what it costs goes
+  by the page, not by how many memories matched, on a store with deletions too.
+- **An old-style `part:` line is as it was**: it names a part's title by `canName` alone, so it still titles one the new
+  line leaves out (an old state, or a closed folder's, to anyone but a night).
+- **A change whose newer memory was then erased** keeps its pair since 2026-12-23 (`store/NOTES.md`), as while that
+  newer memory is only held: the older one isn't current, and there is no line. Until then it read as folded only.
+
+## 2026-12-23 — The room a step leaves (lightly held)
+
+- **What it does.** Every excerpt steps back together, so a full page ends with room to spare (about 500 characters on
+  pages of long memories). It now shows the best results whole, one at a time (`facts.ts#wholeInRoom`).
+- **No gain in answers found.** On recorded questions with known answers (two lives told from a novel and two public benchmarks,
+  half of them kept aside) not one more answer reached the page, and none was lost. Of 79 answers a page missed, only 2 were
+  in the hidden words of a memory it listed: what is missed is mostly not found, not cut. What did change: a fact
+  shown with a condition near it left out came up 389 times instead of 442 (225 questions, a loose pattern).
+- **Stepping the lowest results straight to 300** was tried first. It cut words the page used to show, conditions among
+  them, so nothing here ever goes below the page's own step.
+- **Longer excerpts in the spare room** were tried too. They showed more of a memory with its condition still left out,
+  where the word list doesn't know the condition. Hence whole or not at all.
+- **Past 700** (the best results whole at any length) nothing more was found either, but for journal chapters: on one
+  benchmark 17 of 180 questions kept aside showed more of the answer's words, replies 7% longer. LC1 keeps a chapter at 300 on purpose, so
+  that is its own decision, not taken here.
+
+Test: `test/facts-room-left.test.ts`.
+
+## 2026-12-23 — A delete's answer says what still says it (lightly held)
+
+- **After the opening, what is still here comes first**, as one list of titles and ids (`core/other-words.ts#stillSaid`);
+  then what was said of the deleted one, and last the question whether the others should go too.
+- **The ids an answer gave can be deleted, and undone, in that conversation** (`server.ts#givenByDelete`), and count for
+  nothing else: not a recall, not an update, not another conversation. Before, one listed without a title could only be
+  deleted after opening it. Its own answers carry no title, no date and none of its words.
+  Ids only, kept in the store for a day (meta `removal.given`): hosted closes an idle store after ten minutes, and the
+  yes can come later.
+- **One deleted without its title stays that way until it is erased or brought back** (2026-12-26): the hold's reason
+  records it (`removal-hold.ts#heldList` gives a null title), so recall's `deleted` lists its id and dates in any chat,
+  as an id an answer gave, not as one shown. The owner's console and dashboard are unchanged.
+- **A delete refused as `not-shown` doesn't say to open that id**: one wording for every id, so it doesn't tell which are
+  not to be named. Asking for the first delete again gives its ids again.
+- **An earlier version whose replacement was erased says so** in both questions, by id and at a turn; meaning mode's
+  FADED list now says "earlier" for any replaced memory (it listed them bare), and the wake's lines that quote a
+  title (a session with no chapter, "Since the last night", "Today, elsewhere") pass it over, during the hold too.
+
+Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
+
+## 2026-12-26 — A later update has its own day (lightly held)
+
+- **What changed.** `updates` used to carry the revised memory's `occurredOn` whenever none was sent (v12, 2026-10-03).
+  It carries it now only for `how: "corrected"`, or when the update is told on the same local day as the memory it
+  revises (`counterpart-deposit.ts#carryFacts`; the day it was learned, in the person's zone). `saidBy` and `status`
+  carry as before.
+- **Why.** `changed`, the default, says both were true at their time. "Fixed", told two weeks after "broke" and dated the
+  day it broke, was missed by a question about the week it was fixed, and the wake's news skipped it as old.
+- **The days compared are the ones lived.** A write-up made the next morning tells the day before
+  (`ctx.writeUp.happenedOn`; the revised memory by `types.ts#livedOn`), so a detail of the same day keeps the date.
+- **Said, not guessed.** Nothing puts today's date in its place: when it was told is already on the memory, and recall
+  finds it by that day. The reply names the date it left (`facts.occurredOnNotCarried`, `occurredOnNote`), for a detail
+  added late that really is of that day, and offers "or the day it did happen".
+- **Its way back works with the same words.** Words already stored are a repeat (`duplicate-content`), except when
+  `updates` names the memory that holds them and the date sent is another one, "none" included
+  (`counterpart-deposit.ts#redates`, at `SubmitContext.repeats`). Sent twice, the second is a repeat. Through
+  `remember`, `session_end` and a write-up. Only where the id named is the memory that stands now (an earlier one
+  would leave two that hold), and not from a reader app.
+- **A carried `done` doesn't settle a reminder.** Undated, it can't be told from an earlier visit of the same name: a
+  detail added to last month's "Dentist appointment went fine" took tomorrow's appointment off the wake. The memory
+  keeps where the date is (`meta.dateLeftOn`, an id) and that its `done` was carried (`meta.doneCarried`);
+  `happenedAlready` passes such a row over. Sending `status` or `occurredOn` says it of this time. Both marks go along a
+  chain of updates until one sends a date, and onto a night's merge. A date taken off (`"none"`) marks a carried `done`
+  too (2026-12-27): with no mark, last month's visit quieted tomorrow's reminder. `doneCarried` is set only where a date is left
+  behind, or was already: a `done` sent for this time stands through a later fix of its words.
+- **Rollback.** 0.4.12 ignores both marks: there a later detail can hide a reminder again.
+- **Recall still answers "when was it?"** Under the update, `earlier:` says when that one happened, where the memory
+  over it has another date or none: `earlier: "…" (happened Sun 11-08, learned 11-09), changed 12-02`. Updated twice, the
+  one with the date is found by `dateLeftOn` and listed too. The dashboard's ask draws the same.
+- **Not changed.** The same day told twice, by two sessions, is still read as one day's telling. A core memory's
+  successor still takes the old date (`carryInto`). Memories already stored keep what they have. A merge at night still
+  takes its best source's date.
+
+Test: `test/update-keeps-own-date.test.ts`.
+
+## 2026-12-26 — A past time filters, a time still to come orders (lightly held)
+
+- **The loss.** On recorded benchmark questions, a time word in a question about the future hid what answered it:
+  "what should I plan for next week" kept only what was dated in that week, and tastes and habits told months ago were
+  gone. A past time rarely did: there the time is what is asked.
+- **What a time still to come does now** (`facts.ts#planTime`). What is dated or due then is the result, as before. Up to
+  five of what was told before follow under "told before it, not dated in the time asked", whether or not the window
+  holds something.
+- **Three earlier decisions this overturns.** #815 kept undated matches as unlabelled results of a week to come
+  (`lookAhead`, gone): they are in the labelled block now, beside the dated ones, which had been hidden. #904 gave a
+  window to come no block, because a reminder due after it read as an answer: `beforeWindow` refuses that one by itself.
+  #1004 showed its block only when the window held nothing: one due item hid everything told of the same thing.
+- **Rejected: no filter at all.** Lifting the window whenever it holds little also lifted stated past days, and returned
+  many more unrelated memories for the same finds. Also a bar on the block (only what outscores the window's best): it
+  dropped wanted memories and still let old appointments through.
+- **A window that straddles today** ("in December", asked in it) answers as it did: it may ask about the past, so it gains
+  no rows beside its own, and its block shows only when it holds nothing (review: the first cut had added some).
+- **The cost.** `counterparts ask`'s short list and the dashboard's ask show results only, so an undated plan asked
+  about under a week to come is no longer in those two; both say how many match outside the time asked and how to see
+  them. The dashboard doesn't list what is also due (it never did). A narrow forward question gains up to five labelled
+  rows it may not need.
+- **From the review.** "What do I have to do by today?" read as everything told until today, with today's task pages
+  down: with no topic it keeps today's window ("By Friday", below).
+  A memory of something else, due that week, led as the only match: the weak bar is now set by the best match anywhere
+  for a time still to come. That alone turned "what's due next week?" into no matches ("due" matched "Rent due" of
+  another month), so "due" is no topic there; nor are "plan", "plans", "planned" and "scheduled" ("what's planned
+  today?" put the answer last). On one day, what is due or planned comes before what was only done or told then.
+- **Three misreadings fixed with it**: "tonight" asked forward filtered by the clock on what was told that evening; "as
+  of today" and "since last week" were read as that day and that week alone; "last time" with a topic hid every other
+  session, and "the last time I went to the dentist" was read as our last session.
+- **Left:** "in January" asked in December with no forward word is still last January; a question whose words and
+  meaning never reach the memory ("what should I cook" and a taste for a dish) is not helped.
+
+Tests: `test/recall-time-orders.test.ts`; four assertions changed in `recall-also-due`, `recall-time-ahead` and
+`recall-om27a`.
+
+## "What do I have to do by Friday?" (2026-12-26)
+
+"By Friday" was read as no time at all, so "Friday" was the topic, and the answer was whatever said Friday. With no
+topic, a bound today or later now lists what is due from today to then, overdue first (`facts.ts#dueBy`).
+
+- **A small reader of its own**, in front of `readTimeAsk`'s, so a question with a topic is read as before. The day is
+  `readLooseDate`'s, the reader reminders use.
+- **Only what is due or planned for a day.** The first version kept the window's usual rows, and what was told today
+  was in a list of things to do.
+- **Overdue is `Counterpart#comingUp`'s**, read only, so recall and the wake can't disagree on what is still owed.
+  It reaches a week back: what is later than that would push the week's tasks off the page, so one line counts it.
+- **That line gives ids.** No question or handle lists an old plain reminder ("still open" has only what was marked
+  unresolved, "coming up" stops at the week), and `recall` with ids opens them.
+- **Every folder's are found**, a paused or off one's too, as any asked recall finds them; "Coming up" leaves those out.
+- **From the review.** "Before May" was read as last May and answered nothing: "before" now looks ahead unless the
+  question is about the past. "By today" had lost what was told today with no day ("call the bank back today"). An
+  appointment with its day and no status was missing. "What's planned by Theo on Friday?" had lost Theo.
+- An overdue reminder dated by its own day ("for Sat 12-12") had no `due` line, so its mark was lost; it has one now.
+- **"By today" is the same rule**, so it lists what is overdue too. Before, it gave today's rows only.
+- "Get done", "be done" and "have I got to" ask forward, though "done" and "got" mark the past elsewhere.
+- **Left:** a repeat both missed and due again in the time shows once, as overdue. An undated plan ("dinner on
+  Thursday", saved with no date) isn't in the list. Holidays aren't read ("before Christmas"). The console's `ask`
+  lists the same rows but doesn't print due dates, nor does the dashboard.
+
+Tests: `test/recall-due-by-day.test.ts`.
+
+## Plans with no date (2026-12-27)
+
+"What are my plans next week?" lists what is dated then. A plan told with no date ("the plan is dinner next Thursday
+with Omar") had come back by its word "plan" in 0.4.12, and was then only counted. It now follows the dated ones,
+under a label. Status `planned` is enough, where 0.4.12 needed the word. Not `asked` or `proposed`: an open question
+isn't a plan, and the newest of many would push the plan out. Newest first: which of them is meant for that week can't
+be told.
+
+- **Left:** "Dinner next Thursday with Omar", saved with no status, says nowhere that it is a plan, so it isn't listed.
+  A list of what is due by a day doesn't get this block. The dashboard shows results only.
+- "The last time we discussed", "went over", "worked on" or "had a conversation about" it is our last talk, as "talked
+  about" was. It is the last one of all, not the last one about that: recall has no such search.

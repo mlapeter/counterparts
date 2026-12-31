@@ -68,7 +68,7 @@ import { redactSecrets, redactTitle, redactedTo } from "../encode/secrets.js";
 import { lookupWord } from "../feelings-wheel.js";
 import { emotionalIntensity } from "../physics/index.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
-import { earlierMark, foldedOver, headOf, isHandoff, isSelfPage } from "../recall/index.js";
+import { earlierMarkOf, notCurrent, isHandoff, isSelfPage } from "../recall/index.js";
 import { aboutMe, acceptsReflectedFeeling, keepCore, laterFeelingWasReflections, promotionRecordKey, reconsiderWords, retireCore, selfRelevantFeeling } from "../sleep/index.js";
 import {
   ABOUT_MARKS,
@@ -90,6 +90,7 @@ import type { Kind } from "../types.js";
 import { AliasMap, FIT_TUNABLES, TOOL_RESULT_CEILING, clipWire, fit, leanNumber, lineOf, offeredInPart, offeredOf, plainValue, readIndex, wireChars, writeIndex } from "../fit/index.js";
 import type { Fidelity, FitCandidate, FitOutcome, NightAliases, Placed } from "../fit/index.js";
 import { ownerNames } from "../sleep/index.js";
+import { isCardFact } from "../person-card.js";
 import { CLAIM_PREFIX_MIN_CHARS, PAGE_CORE_HEADING, claimKey, pageClaims, pageSections, traceFor } from "../self/page.js";
 import { coreFromBeliefs } from "../self/measures.js";
 import { SELF_TUNABLES } from "../self/tunables.js";
@@ -319,7 +320,7 @@ export const REFLECT_TUNABLES = {
  * reflection's page names the lines it takes out, as day's end's does.
  */
 const REFLECT_SET_DOWN =
-  'In page.setDown, account for EVERY sentence of the page as it stood that you removed or changed, word for word as it was, each with a short why that says which: "reworded" (its point is still on the page in other words), "folded into <the line that carries it now>", or set down ("retired by <the newer ruling>", "no longer lived", "room"). Your account is trusted as given. One gone that you leave out is recorded anyway, as set down unnamed, and every set-down line is kept as a memory, so taking one out loses nothing.';
+  'In page.setDown, account for EVERY sentence of the page as it stood that you removed or changed, word for word as it was, each with a short why that says which: "reworded" (its point is still on the page in other words), "folded into <the line that carries it now>", or set down ("retired by <the newer ruling>", "no longer lived", "room"). Your account is trusted as given. One gone that you leave out is recorded anyway, as set down unnamed, and every set-down line is kept as a memory, so taking one out loses nothing. If somebody asked for a line to go, add `onRequest: true` to its entry.';
 
 /**
  * WHAT THE REFLECTION IS ASKED FOR ITS OWN LINE (NL1, 2026-10-30): the last
@@ -373,7 +374,7 @@ export const CARRIED_TOLD_NOTE = "Handing it to you marked it told: there is not
  */
 export interface ReflectItem {
   readonly id: string;
-  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#headOf`, 2026-10-11). */
+  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#earlierMarkOf`, 2026-10-11). */
   readonly standing?: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`): never mine, never a source. */
   readonly reader?: string;
@@ -714,7 +715,7 @@ export interface ReflectContext {
       /** What the page rests on, whole and per passage (2026-10-20, `self/page.ts#PAGE_META_TRACE`). */
       trace?: { cites: readonly string[]; claims?: readonly { text: string; cites: readonly string[] }[] };
       /** What it sets down (PG1): the lines and a why each; `skill` (PS1) when a practice moves to a skill memory. */
-      setDown?: readonly { line: string; why: string; skill?: string }[];
+      setDown?: readonly { line: string; why: string; skill?: string; onRequest?: boolean }[];
     },
   ) =>
     /** `setDown`: what the door recorded as set down, said (`self/set-down.ts#setDownNote`), or null. */
@@ -757,7 +758,7 @@ export interface ReflectFinish {
     /** Cites per passage (2026-10-20): a sentence or a few, as on the page, and the ids it rests on. */
     readonly claims?: readonly { readonly text?: string; readonly cites?: readonly string[] }[] | null;
     /** What it sets down (PG1, 2026-11-09, `self/set-down.ts`): lines of the page as it stood, taken out and kept nowhere else on it, each with a short why. */
-    readonly setDown?: readonly { readonly line?: string; readonly why?: string; readonly skill?: string }[] | null;
+    readonly setDown?: readonly { readonly line?: string; readonly why?: string; readonly skill?: string; readonly onRequest?: boolean }[] | null;
   } | null;
   readonly feelings?: readonly {
     readonly id?: string;
@@ -1841,7 +1842,7 @@ export class Reflections {
           // WHAT IT SETS DOWN (PG1): checked by the door against the sentence diff.
           setDown: (input.page?.setDown ?? []).flatMap((s) =>
             typeof s?.line === "string" && s.line.trim().length > 0
-              ? [{ line: s.line.trim(), why: typeof s.why === "string" ? s.why.trim() : "", ...(typeof s.skill === "string" && s.skill.trim().length > 0 ? { skill: s.skill.trim() } : {}) }]
+              ? [{ line: s.line.trim(), why: typeof s.why === "string" ? s.why.trim() : "", ...(typeof s.skill === "string" && s.skill.trim().length > 0 ? { skill: s.skill.trim() } : {}), ...(s.onRequest === true ? { onRequest: true } : {}) }]
               : [],
           ),
         });
@@ -2164,7 +2165,7 @@ export class Reflections {
       if (typeof cid !== "string") continue;
       if (offeredHolds.has(cid) && !offeredStale.has(cid)) {
         const r = this.store.row(cid);
-        if (r === undefined || r.archived !== 0 || r.superseded_by !== null || headOf(this.store, cid) !== null) closeRefused.push({ id: cid, reason: "no-longer-live" });
+        if (r === undefined || r.archived !== 0 || r.superseded_by !== null || notCurrent(this.store, cid)) closeRefused.push({ id: cid, reason: "no-longer-live" });
         else holdsMarked.push(cid);
         continue;
       }
@@ -3860,8 +3861,8 @@ export class Reflections {
     const head = doc.title !== undefined && doc.title.trim().length > 0 ? `${doc.title.trim()} — ` : "";
     const flat = `${head}${doc.body}`.replace(/\s+/g, " ").trim();
     // Settled over since (2026-10-11): the mark in front, outside the clip.
-    const now = headOf(this.store, id);
-    return { id, text: `${now === null ? "" : `${earlierMark(now, foldedOver(this.store, id, now))}: `}${clipWire(flat, REFLECT_TUNABLES.SAW_CHARS)}` };
+    const mark = earlierMarkOf(this.store, id);
+    return { id, text: `${mark === null ? "" : `${mark}: `}${clipWire(flat, REFLECT_TUNABLES.SAW_CHARS)}` };
   }
 
   /**
@@ -4143,11 +4144,11 @@ export class Reflections {
         carried_by: cut(f.carried_by, REFLECT_TUNABLES.FEELING_CARRIED_CHARS) ?? "",
       }));
     const about = row.about === null ? null : (ABOUT_MARKS as readonly string[]).includes(row.about) ? (row.about as AboutMark) : null;
-    const head = headOf(this.store, row.id);
+    const mark = earlierMarkOf(this.store, row.id);
     const reader = readerWrittenLine(row);
     return {
       id: row.id,
-      ...(head === null ? {} : { standing: earlierMark(head, foldedOver(this.store, row.id, head)) }),
+      ...(mark === null ? {} : { standing: mark }),
       ...(reader === null ? {} : { reader }),
       kind: row.kind,
       fidelity: placed.fidelity,
@@ -4171,6 +4172,8 @@ export class Reflections {
     if (row.type !== "memory") return false;
     if (row.protected === 1) return false;
     if (row.body === "") return false;
+    // A person card's fact is the cards step's (`cards.ts`), never the reflection's.
+    if (isCardFact(row) || this.store.onCardIds().has(row.id)) return false;
     if (this.ctx.closed?.().has(row.id) === true) return false;
     return true;
   }
@@ -4393,7 +4396,7 @@ export class Reflections {
     try {
       for (const r of this.store.holdsUntilHeads(1)) {
         // Settled over (a default `how: changed` revision leaves the old row live): the head holds now (review of #1022, F3).
-        if (marked.has(r.id) || headOf(this.store, r.id) !== null) continue;
+        if (marked.has(r.id) || notCurrent(this.store, r.id)) continue;
         let holds: string | null;
         try {
           holds = holdsUntilOf(JSON.parse(r.meta) as Record<string, unknown>);

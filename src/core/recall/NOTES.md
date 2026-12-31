@@ -1846,6 +1846,13 @@ the embedding, or an address's read, on the server's clock.
 which `mcp.recall`'s `elapsedMs` now shows. N moves to 7 if the 7–13-day chapter ratings stay under ~0.3 and the
 freed slots go to better footnotes (`docs/CHECK-AFTER.md`).
 
+**2026-12-23: no chapter at all** (`JOURNAL_FOOTNOTE_DAYS`, 14 → 0, the roadmap seat, lightly held). They were let in
+by Mike's ruling of 2026-09-04 (§14, "label, don't filter": a chapter may rightly come to mind), which this narrows:
+recall still answers with chapters, labelled, whenever it is asked. The young ones were kept in November because they rated
+near other memories (0.88 under 7 days). Since then 4 of 100 under a week rated useful, against 19% for other memories,
+and 0 of 3 at 7–13 days. The skip covers every ambient tier, and frozen full copies with their chapters. A chapter's
+summary no longer folds into it on a turn, so it comes, and is credited, as the memory it is.
+
 ## LT2 part 1 — where a turn's recall time goes (2026-11-09, measurement only; switch `recall.STEP_TIMING`)
 
 **Why.** The 11-07 read had the typed-turn p50 of `elapsedMs` at 87 ms on lived day 40 and 206 ms on day 46, with
@@ -2452,7 +2459,8 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   because it read last January and P-E fired. Now such a window, stated (no anchor, soft word or clock), with topic
   words, page 1, holding no match, shows its best `FACTS_FROM_BEFORE_SIZE` told before it under "nothing is dated or
   due then; the best N of M told before it" (`fromBefore.ahead`, recall event `time: "told-before"`). It never pads an
-  answer with results. A row with a reminder date on or after the window's first day, or a repeat, is never one
+  answer with results. *(Changed 2026-12-26: it shows beside results too, up to five, labelled "told before it, not dated
+  in the time asked"; `mcp/NOTES.md`.)* A row with a reminder date on or after the window's first day, or a repeat, is never one
   (`beforeWindow`'s refusal): that was #904's real bug, a reminder due after the window read as an answer, which is
   why #904 turned the before-block off for windows to come altogether.
 - **(ii) The window after** (`mcp/facts.ts`, `FactsResult.fromBefore.after`). A stated day, range, week or month that
@@ -2542,3 +2550,143 @@ both narrow. The arm and its assignment are unchanged.
   the Stop ask's pinned ceiling goes from 970 to 1,000 characters.
 - Check in `docs/CHECK-AFTER.md` ("FR2: `lineEnough` in the ask"): about a week after the release carrying it,
   target 30% or more answered; revert the words if it doesn't move.
+
+## 2026-12-22 — LT3-D ended and removed: nothing is held back for low ratings
+
+- The read (`docs/CHECK-AFTER.md`, "LT3-D") found the hold picked the right memories but touched about 4% of
+  footnotes and moved nothing visible, so the control arm's path, "shown as today", is everyone's. `demote.ts`, the
+  `held` verdict, the see-also check, the `LT3D_*` tunables and the probe's tables went; the 2026-12-01 entry above
+  is how it worked.
+- `ownerPreference` and `PREFERENCE_TAG` went with it: LT3-D's exemption was their only reader. LT3-P's pick and
+  HB1's habituation exemption read `aboutOwnerPreference`, unchanged.
+- What it left in a store stays and is ignored: `lt3d`, `arms["lt3d-demote"]` and `steps.lt3dHold` on decision rows
+  until they roll up, and the box-3 note `lt3d-hold`. Doctor's step line names `lt3dHold` while such rows are in
+  its window, as it does any step it doesn't know. `test/ended-arms.test.ts` holds a store with all of it.
+- `surfaceSetFields()` loses `lt3d`, so `tools/parallel`'s surface hash moves, as it did when the field came in.
+
+## 2026-12-22 — OQ4's header arm removed: "may be relevant" for every session
+
+- The by-arm read (`docs/CHECK-AFTER.md`, 2026-12-15) kept step 2. The `oq4-header` entry, its branch in `index.ts`
+  and `RenderInput.footnoteHeader` went; `render()` reads `FRAMING.footnoteHeader` alone. The step 0 and 1 strings
+  stay beside it, as before, so a step still reverses by one line.
+- LT3-P's is now the one live arm. `armOf` and `armedChoice` have no caller in the recall build until a change whose
+  "new" is the shipped default is armed; the pattern is kept and tested on made-up changes
+  (`test/session-arms.test.ts`).
+- Old rows naming `oq4-header` still read; `probe-oq4` prints a by-arm table for live arms only.
+
+## 2026-12-22 — a summary's line leads with the folded memory that matched (lightly held)
+
+**Why it was as it was.** 10-11 (`8b2da4a9`): earlier versions had been shown 55 times after a later
+memory settled over them, 51 without it, so the head stands in for what it settled over. A fold is
+written through the same door as a change, so its parts got the same rule. 11-14 (`cb3f09b8`,
+`2683d2f6`): a fold's part is not out of date, so its label became "folded into", on purpose words
+only. What was left: the turn matches a fact by its title, and is shown a summary titled by its week,
+with the fact as one bare id among several.
+
+**What changed.** The words again, not the rule: the summary still stands in, and its line names the
+part in front. `fold-lead.ts` reads the gate's verdict rather than asking its questions again.
+
+- **Title only from the render.** The verdict and the durable row carry `part`, an id; an erased
+  memory's title is nowhere to outlive it.
+- **The other parts' ids are left off that line.** They were bare ids, and opening the summary names
+  them. A line with no lead keeps them.
+- **The part is not recorded as shown.** The summary is, as before, so dedup, habituation and coverage
+  count one line once. Its id is the first on the line, though, so a rating or a `drewOn` by it goes to the line,
+  unless the memory tools already gave the session that part (opened, found by a question, or listed as a
+  neighbour of a save): then both read it as itself, so an open is its one use.
+- **LT3-P's pick has no lead, in either arm.** Its full showing is recorded apart (`lt3p.full`), where
+  `ledLines` doesn't look; and the arms are compared on opens of the pick, which a lead in the "old"
+  arm would draw to the part.
+- **The leads give way first.** Before anything else is cut, weakest line first, and each line goes back
+  to its old words. `part` is on the row only for a lead that was rendered.
+- **What no record shows.** 11-14 also told the night to keep rulings and lessons out of folds, because
+  a fold says what holds NOW: the week's own outcome can overtake a part with nothing recorded over it.
+  A lead then puts that part's title in front, with the summary after it. Read by hand in the check.
+- **A part below reach isn't named.** A fold halves its parts, so a routine one often is. It would
+  not have shown by itself either.
+- **The folder setting is stricter here than for a memory the words reach alone**, which it does not
+  stop at a prompt: this follows see-also, as the title is carried in by another memory's line.
+
+**Cost.** Session start and prompt hooks replayed over 29 questions on store copies, no model: a
+turn's block went from 616 to 658 bytes at the default 2,048 budget (629 to 674 at 9,000): +43 on
+average, +163 at most, no footnote lost, largest block 1,108 bytes. 36 of 41 summary lines gained a
+title (37 of 42 at 9,000); in the other five the words reached the summary itself and no part enough.
+Test: `test/fold-lead.test.ts`. Check: `docs/CHECK-AFTER.md`.
+
+## 2026-12-22 — A turn's lines close on whole sentences
+
+- **A loud line** was clipped at 240 bytes mid-word with "...", carried no id, and showed a memory's first paragraph
+  as if it were all of it. It now closes on a sentence (`core/excerpt.ts`), brings along what limits sharing, from the
+  next paragraph too, and says how much it leaves out with the id. A preference in full (LT3-P) the same, at its 1,000.
+- **The budget didn't move, and nothing added costs a line.** When the block doesn't fit, it is the plain one again, each
+  line clipped as before, and is trimmed as that one always was. The first version (`tight`) kept the notes, and the
+  privacy review of b61460e3 found them costing a footnote. The price: in a block that is full, a line can still end
+  mid-word with "..." and lose a condition.
+- **A chapter that comes to mind leaves out its sentences about a deleted memory** until the night cuts them
+  (`self/mentions.ts#shownBody`), as recall and the wake do; so do the memories listed beside a save, which can be a
+  chapter's summary. The same review: the whole body made more of a chapter showable than its first paragraph had.
+- **Only as much of a long memory is read as its line could use** (an 80 KB one took 60 to 235 ms).
+- **Cost:** no loud line came up in 227 replayed prompts, so blocks were rendered directly, old and new, from an invented
+  store's memories, 676 of each shape at 2,048 and 1,500: one loud line and six footnotes, +79 bytes on average, +258 at
+  most; three and six at 2,048, +239 and +579; three and fourteen, the same block 663 times in 676. No line lost, never
+  over the budget. More blocks count as near it (`pressure`): 138 of 676 for three and six.
+- **One-line footnotes stay 150 bytes.** A cut title ends "… (more)" at a word (it was "..." mid-word), and an untitled
+  memory's first line ends "(more)" when the memory says more. A title that leaves a condition out ("Priya is unhappy
+  at work") still says nothing about it: only the header's "expand an id with recall before citing one" does.
+
+## 2026-12-22 — an old fact keeps its label after its replacement is forgotten
+
+**The problem.** On a copy of a real store, 159 of 2,031 live replaced memories showed no label: their
+replacement had been forgotten (146) or itself corrected (13). Recall printed them as current.
+
+**Why it was so.** #311 (10-01) decided a gone holder "hides nothing": an answer whose question was
+later removed should come back rather than vanish. That was for the wake, which HIDES a replaced
+memory, and almost nothing was being forgotten yet. #408 then gave the label the same rule, so a label
+vanished with its holder too. Hiding still follows #311; only the label changed.
+
+- **A lookup beside `headOf`, not a change in it.** About twenty callers use `headOf` to hide, swap,
+  skip or close. Following the chain there would have hidden the 52 with a live end behind it.
+- **Corrected in the middle.** Read by hand: in all 11 chains with a live end, what corrected the
+  replacement carries the thread on, and none says the old memory holds after all. If one ever does,
+  the label still points at the memory that says so.
+- **Held for deletion.** The label used to print the id of a replacement deleted in chat until it was
+  erased (24 hours). It now names the one before it, or one after it that still stands, or nothing.
+  Facts mode keeps "a later version" when there is no other.
+- **Its replacement deleted, or erased since** (2026-12-23, revised, lightly held): "Earlier (its replacement
+  was deleted)", then "(… was erased)", and "Corrected (the correction was erased)", with no id. It had no
+  label at all, so it read as current. An erase now keeps the pair (`store/NOTES.md`), and `notCurrent` is
+  `headOf` or that; the wake goes on hiding it (`self/index.ts#settledOver`), as during the hold.
+- **Past a fold, only live ones** (reviews of #1091): when a fold, or what changed it, was corrected or
+  forgotten, the walk stops with the answer it had. What happened to the fold may be about another part.
+- **Changed back** (same reviews): when the chain returns to the memory by the last settle made, it
+  is current, whatever is live on the way. Last by the settle trail's sequence, not `pairOrder`: a pair the
+  dream flagged early can be the last one settled. By an older one, the newer settles still stand.
+- **Checked against `headOf`** in `test/earlier-grid.test.ts`: every difference has a reason. **One known
+  exception, not in the grid and not fixed:** X replaced by P and by Q, Q held for deletion and itself replaced
+  by N. The label says P where `headOf` says N, for the 24 hours of the hold.
+- **Beside a fold's lead** (`fold-lead.ts`): a summary whose own replacement has faded now says so,
+  and then leads with no part, by that file's rule.
+
+**Cost.** Replayed through the prompt hook at the default 2,048 budget on two copies, before and
+after: 459 turns (300 ordinary titles, and the 159 themselves as the question), the same ids in the
+same order on every one, no footnote lost, +0.9 bytes on average and +56 at most. Over the last 3,000
+recorded turns the labels would have added 0.17 bytes a turn: 12 turns showed such a memory. A lookup
+takes about 0.1 ms, only for a memory something replaced.
+Test: `test/earlier-after-fade.test.ts`. Check: `docs/CHECK-AFTER.md`.
+
+## 2026-12-23 — who a prompt names (PEOPLE-2, off by default)
+
+`core/person-cards-show.ts`, placed by the host under the recall block in what room is left, so recall, the reminders
+and the "since you started" line keep theirs. What a card showed is its own gate kind (`card`), never `surfaced`:
+credit, ratings and habituation don't read it, and `loadGateState` skips it, so a card row written at a session's start
+can't make the first turn read as a damaged session. Test: `test/person-cards-show.test.ts`.
+
+## 2026-12-23 — a card's facts are not candidates (PEOPLE-2)
+
+A person card's fact is a live memory, so recall brought it up beside its original, with the
+switch off and after the card had hidden it. For now it is left out by id everywhere recall looks:
+`recallableRow` (the turn, its footnotes, see-also), facts and meaning modes, `scanOne` (the wake),
+the link walk, a write's neighbours and the write-up check. The searches take it as `without`, so
+thirty facts about someone don't use up the places of what she actually said. By id it opens only
+while its card would show it (`person-card.ts#cardFactHidden`). It is still in the index, for the
+console's removal search.

@@ -97,6 +97,7 @@ import {
   settingsInForce,
   withBuild,
 } from "./operational.js";
+import { NOT_CARD_FACT, idsOnCards, isCardFact } from "./card-fact.js";
 import type { BuildLogLine } from "./operational.js";
 import type {
   ContradictionRow,
@@ -366,7 +367,6 @@ export {
 } from "./rollback-hold.js";
 export type { RollbackHold } from "./rollback-hold.js";
 export { normalizeTag } from "./wave2.js";
-export { ownerKeptRow } from "./operational.js";
 export type { CardLink, TagUse, UnkindedCard, UntaggedMemory } from "./tag-reads.js";
 export type { CueEdgeRow, CueEdgeWrite, RecallTurnInput, SupportInput, SupportRead } from "./wave2.js";
 export type { BuildLogLine, ChapterSummaryKind, SettingInForce } from "./operational.js";
@@ -831,6 +831,8 @@ export class Store {
   readonly embedderVerdict: EmbedderVerdict;
   /** The migration this open ran, and the copy taken before it; null when none. */
   readonly migration: MigrationNote | null;
+  /** Did this open create the store's file? Two processes opening a new store at once can both say yes. */
+  readonly created: boolean;
   /** The provenance clock (§I7). The ONE `Date.now` in this file is its default. */
   private readonly nowFn: () => number;
   /** The configured zone, as given; `zone()` resolves it per call. */
@@ -942,6 +944,7 @@ export class Store {
     // named refusal as the schema-behind case: to a reader, "not created yet"
     // and "not migrated yet" are one condition — nothing here to read.
     const fresh = !existsSync(paths.operational(this.dir));
+    this.created = fresh;
     if (this.observer && fresh) {
       throw new StoreError("STORE_UNINITIALIZED", {
         path: paths.operational(this.dir),
@@ -2900,6 +2903,11 @@ export class Store {
     return historyReads.foldsCiting(this, id);
   }
 
+  /** The facts on person cards written from `id`: the live ones, or `all`. */
+  cardFactsCiting(id: string, all = false): string[] {
+    return historyReads.cardFactsCiting(this, id, all);
+  }
+
   /**
    * Link two memories as "same as" (S2): both stay, each points at the other.
    * `later` is the relay or the later-written side. Idempotent: a pair already
@@ -4479,6 +4487,11 @@ export class Store {
     return report;
   }
 
+  /** Several removal records as one write (2026-12-23): a memory and the copies held with it change together, or not at all. */
+  removalStep<T>(fn: () => T): T {
+    return this.mutate("appendRemovalRecord", fn);
+  }
+
   /**
    * The store's half of the owner-removal seam: the canonical, append-only record.
    * A later stage appends; it never rewrites the earlier line (§16 G8). If this
@@ -5159,10 +5172,17 @@ export class Store {
     if (!this.hasTable("contradictions")) return "";
     // The holder must still count: one archived (corrected since) or superseded since hides nothing, or the moment
     // would vanish from every read (A to B changed and carried, then B corrected: A's own row counts again).
-    return ` AND NOT EXISTS (SELECT 1 FROM contradictions c JOIN feelings g ON g.memory_id = c.holds
-          JOIN memories h ON h.id = c.holds AND h.archived = 0 AND h.superseded_by IS NULL
-        WHERE c.state = 'settled' AND c.how = 'changed' AND c.over = ${m}.id
-          AND g.whose = ${f}.whose AND g.emotion = ${f}.emotion AND g.created_at = ${f}.created_at)`;
+    //
+    // THE PLAN IS PINNED (2026-12-23), as `wave2.ts#tagNeighboursSql`'s is. This runs once per feeling read, and with
+    // `c.over` in no index SQLite found the pairs by `state`: every settled pair, for every feeling. A pair's `over` is
+    // always one of its own two memories (`settleContradiction`'s callers settle a pair over one of its members), and
+    // `a` and `b` each have an index, so `(c.a = m OR c.b = m)` drops no pair and reads only this memory's. The `+`s
+    // keep the other terms from choosing an index, and CROSS JOIN keeps the order: the pair, its holder, the holder's
+    // feelings. Pinned in `test/feelings-carry-plan.test.ts`.
+    return ` AND NOT EXISTS (SELECT 1 FROM contradictions c CROSS JOIN memories h CROSS JOIN feelings g
+        WHERE (c.a = ${m}.id OR c.b = ${m}.id) AND c.over = ${m}.id AND +c.state = 'settled' AND c.how = 'changed'
+          AND h.id = c.holds AND h.archived = 0 AND h.superseded_by IS NULL
+          AND g.memory_id = h.id AND +g.whose = ${f}.whose AND +g.emotion = ${f}.emotion AND +g.created_at = ${f}.created_at)`;
   }
 
   /**
@@ -5263,7 +5283,8 @@ export class Store {
       if (!this.hasTable("memory_subjects")) return;
       const want = new Set(finder(title === null || title.length === 0 ? body : `${title}\n${body}`).filter((s) => s !== id));
       const have = this.ops
-        .all<{ subject_id: string }>("SELECT subject_id FROM memory_subjects WHERE memory_id = ?", id)
+        // A link the writer made by name (`via: named`) is not the words' to drop.
+        .all<{ subject_id: string }>("SELECT subject_id FROM memory_subjects WHERE memory_id = ? AND via != 'named'", id)
         .map((r) => r.subject_id);
       for (const s of have) {
         if (!want.has(s)) this.ops.run("DELETE FROM memory_subjects WHERE memory_id = ? AND subject_id = ?", id, s);
@@ -5292,8 +5313,11 @@ export class Store {
   linkSubjects(links: readonly { readonly memoryId: string; readonly subjectId: string }[], via: SubjectLinkVia): number {
     return this.mutate("linkSubjects", () => {
       if (!this.hasTable("memory_subjects")) return 0;
+      // The writer's own naming (`named`) stands over a link the words made.
       const insert = this.ops.prepare(
-        "INSERT OR IGNORE INTO memory_subjects (memory_id, subject_id, via, created_at) VALUES (?, ?, ?, ?)",
+        via === "named"
+          ? "INSERT INTO memory_subjects (memory_id, subject_id, via, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(memory_id, subject_id) DO UPDATE SET via = 'named' WHERE via != 'named'"
+          : "INSERT OR IGNORE INTO memory_subjects (memory_id, subject_id, via, created_at) VALUES (?, ?, ?, ?)",
       );
       const at = this.nowFn();
       let added = 0;
@@ -5326,6 +5350,16 @@ export class Store {
    */
   memoriesNaming(subjectId: string, opts?: { archived?: boolean }): string[] {
     return markReads.memoriesNaming(this, subjectId, opts);
+  }
+
+  /** The same with a hash of each one's words, archived ones too. */
+  memoriesNamingAs(subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null; at: number }[] {
+    return markReads.memoriesNamingAs(this, subjectId);
+  }
+
+  /** How many memories each live person card has, in all and written or used since `sinceDay` (who is closest, `person-cards-show.ts`). */
+  peopleUse(sinceDay: number): { id: string; all: number; recent: number }[] {
+    return markReads.peopleUse(this, sinceDay);
   }
 
   // ── wave 2 (v14, 2026-10-21): tags, subjects, beliefs, projects ──────────
@@ -5713,15 +5747,43 @@ export class Store {
   }
 
   /**
+   * `memoryTexts` with what the person cards' night asks of every memory
+   * (`dream/cards.ts`), in one read: where it came from, when its words last
+   * changed, whose it is, and whether an earlier memory may stand behind it.
+   */
+  memoryTextsForCards(): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; at: number; about: string | null; archived: number; created_at: number | null; birth_day: number; later: number; origin_session: string | null; origin_scope: string | null; learned_on: string | null }[] {
+    const pairs = this.hasTable("contradictions") ? " OR EXISTS (SELECT 1 FROM contradictions c WHERE c.holds = m.id)" : "";
+    return this.ops.all(
+      `SELECT id, title, body, source, origin_ref, about, archived, created_at, birth_day, origin_session, origin_scope, learned_on, MAX(COALESCE(created_at, 0), COALESCE(updated_at, 0)) AS at,
+              (meta LIKE '%"updates"%'${pairs}) AS later
+         FROM memories m WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id`,
+    );
+  }
+
+  /** The last other session that wrote a memory before `at` (epoch ms), and when, in `scope` when given: the night's own aside. */
+  sessionBefore(at: number, session: string | null, scope?: string): { session: string; at: number } | null {
+    return memoryReads.sessionBefore(this, at, session, scope);
+  }
+
+  /** `memoryTexts`, only the ones written or reworded after `at` (epoch ms): what a person's card has not been checked against (`person-card.ts`). */
+  memoryTextsSince(at: number): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }[] {
+    return this.ops.all<{ id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }>(
+      "SELECT id, title, body, source, origin_ref, created_at, origin_session, origin_scope, learned_on FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') AND (created_at > ? OR updated_at > ?) ORDER BY id",
+      at,
+      at,
+    );
+  }
+
+  /**
    * The LIVE memories with words, with the lived day each was written on and
    * its kind — the night's name tally reads these (`schemas/names.ts`,
    * 2026-10-11). A chased removal is archived and blank, so it is not here; one
    * still dark is, and the caller drops it by `deniedIds()`. Never a starter
-   * memory (S1), as `memoryTexts`.
+   * memory (S1), as `memoryTexts`, nor a person card's fact, which only says a memory again.
    */
   liveMemoryTexts(): { id: string; title: string | null; body: string; day: number; kind: string }[] {
     return this.ops.all<{ id: string; title: string | null; body: string; day: number; kind: string }>(
-      "SELECT id, title, body, birth_day AS day, kind FROM memories WHERE type = 'memory' AND archived = 0 AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id",
+      `SELECT id, title, body, birth_day AS day, kind FROM memories WHERE type = 'memory' AND archived = 0 AND body != '' AND (source IS NULL OR source != 'told') AND ${NOT_CARD_FACT} ORDER BY id`,
     );
   }
 
@@ -6084,6 +6146,40 @@ export class Store {
    * And a denied handoff's EARLIER VERSIONS (`EARLIER_OF_META`, 2026-12-26):
    * hidden with it wherever the list is read, and back with it on an undo.
    */
+  /**
+   * EVERY ID A PERSON'S CARD LISTS AS A FACT (`card-fact.ts#idsOnCards`), the night's and the ones written in a
+   * session: what the night's duplicate check, a dream and a reflection leave be. Only of records that can show
+   * a card: the switch on, a person or an AI, not removed or retired. Read again only when the database may have
+   * changed (`changeMark`).
+   */
+  onCardIds(): ReadonlySet<string> {
+    const mark = this.changeMark();
+    if (mark === null || this.onCards?.mark !== mark) {
+      // With the cards switched off nothing reads a card, so nothing is kept from the night for one.
+      const on = this.getMeta("dream.cards") === "on";
+      const denied = on ? new Set(this.deniedIds()) : new Set<string>();
+      const shows = (key: string): boolean => {
+        const id = key.slice("person.card.".length);
+        if (id === "owner") return true;
+        const row = this.row(id);
+        return row !== undefined && row.archived === 0 && row.body !== "" && !denied.has(id);
+      };
+      this.onCards = { mark, ids: on ? idsOnCards(this.metaWithPrefix("person.card."), shows) : new Set<string>() };
+    }
+    return this.onCards.ids;
+  }
+  private onCards: { readonly mark: string | null; readonly ids: ReadonlySet<string> } | null = null;
+
+  /**
+   * EVERY PERSON CARD FACT (`card-fact.ts`), live or not: what ordinary recall
+   * leaves out in every mode and switch position (PEOPLE-2, decision 8). Their
+   * own person's card shows them, and `recall` opens one by its id.
+   */
+  cardFactIds(): Set<string> {
+    const rows = this.ops.all<{ id: string; meta: string }>(`SELECT id, meta FROM memories WHERE type = 'memory' AND instr(meta, '"card"') > 0`);
+    return new Set(rows.filter((r) => isCardFact(r)).map((r) => r.id));
+  }
+
   deniedIds(): string[] {
     const ids = this.ops
       .all<{ memory_id: string }>(
@@ -6203,10 +6299,13 @@ export class Store {
    * (`cache.ts#LengthNorm`); recall passes its own CAL values, and the two
    * callers that are not recall take the default.
    */
-  search(cue: string, limit = 10, norm: LengthNorm = DEFAULT_LENGTH_NORM, opts: { minStrength?: number } = {}): Hit[] {
+  search(cue: string, limit = 10, norm: LengthNorm = DEFAULT_LENGTH_NORM, opts: { minStrength?: number; without?: ReadonlySet<string> } = {}): Hit[] {
     // `minStrength` (2026-10-10): the ambient prefilter — below-reach rows, as
     // the last decay pass read them, take no slot (`cache.ts#reachJoin`).
-    return searchIndex(this.cache, cue, limit, norm, opts.minStrength ?? null);
+    // `without`: ids that take no slot either (a person card's facts, in recall).
+    const out = opts.without;
+    if (out === undefined || out.size === 0) return searchIndex(this.cache, cue, limit, norm, opts.minStrength ?? null);
+    return searchIndex(this.cache, cue, limit + out.size, norm, opts.minStrength ?? null).filter((h) => !out.has(h.id)).slice(0, limit);
   }
 
   /**
@@ -6443,13 +6542,15 @@ export class Store {
     }
   }
 
-  nearestTo(vec: readonly number[], limit = 10, opts: { minStrength?: number } = {}): Hit[] {
+  nearestTo(vec: readonly number[], limit = 10, opts: { minStrength?: number; without?: ReadonlySet<string> } = {}): Hit[] {
     // A held mismatch ranks nothing: the rows are another model's, and a
     // cosine across two models is a number that means nothing (§2.15). A cache
     // from a newer build ranks nothing either: its vectors are not this
     // build's to interpret.
     if (!this.rankable(vec.length, "nearestTo")) return [];
-    return nearest(this.cache, vec, limit, opts.minStrength ?? null);
+    const out = opts.without;
+    if (out === undefined || out.size === 0) return nearest(this.cache, vec, limit, opts.minStrength ?? null);
+    return nearest(this.cache, vec, limit + out.size, opts.minStrength ?? null).filter((h) => !out.has(h.id)).slice(0, limit);
   }
 
   /**

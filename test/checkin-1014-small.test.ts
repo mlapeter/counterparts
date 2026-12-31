@@ -82,14 +82,15 @@ describe("E. recall accepts `query` as another name for `question`", () => {
     expect(fieldDescription("recall", "properties", "query")).toContain("question");
   });
 
-  test("`query` with a mode is answered as a question; without a mode it still needs one", async () => {
+  test("`query` with a mode is answered as a question; without a mode it is a facts search (#847)", async () => {
     const s = server();
     const id = s.counterpart.store.put({ type: "memory", kind: "fact", body: "The zqharbour ferry runs twice a day in winter." });
     const got = payload(await s.call("recall", { query: "zqharbour ferry", mode: "facts" }));
     expect(got["reason"]).not.toBe("no-argument");
     expect(got["ids"] as string[]).toContain(id);
     const bare = payload(await s.call("recall", { query: "zqharbour ferry" }));
-    expect(bare["reason"]).toBe("mode-required");
+    expect(bare["mode"]).toBe("facts");
+    expect(bare["ids"]).toEqual(got["ids"]);
   });
 
   test("`question` wins when both are sent", async () => {

@@ -92,6 +92,40 @@ export interface MentionInput {
   aliases?: readonly string[];
   /** The lived day. Explicit, never read from a wall clock (scar E8). */
   day: number;
+  /** Born linking only where the name is written as given (`Schemas#namePerson`). */
+  exact?: boolean;
+  /** Born linked by no word, only by the writer naming the person. */
+  namedOnly?: boolean;
+  /** The birth's look-back reads the live memories the name tally reads, not every row. */
+  liveOnly?: boolean;
+}
+
+/** One person the writer named beside a memory (`Schemas#namePerson`). */
+export interface NamePersonInput {
+  /** As the writer gave it: any case, a handle or a name. */
+  name: string;
+  /** The memory it was named beside; linked to the person's card. */
+  memoryId: string;
+  day: number;
+}
+
+export interface NamePersonOutcome {
+  name: string;
+  ok: boolean;
+  reason: BirthReason | "not-a-name" | "held-as-another-kind" | "near-the-owners-name";
+  /** The person's card; on a refusal, the card that stood in the way, when one did. */
+  id: string | null;
+  born: boolean;
+  /** An existing card, unsorted or a topic, now a person's. */
+  refiled: boolean;
+  /** Links only where the name is written as given. */
+  exact: boolean;
+  /** Linked by no word: only the memories that name the person in `people`. */
+  namedOnly: boolean;
+  /** The name of the card with a near name that the memory joined, or null. */
+  joined: string | null;
+  /** On `collision-near`: the near card's name, so the writer can give a fuller one. */
+  near: string | null;
 }
 
 export interface BirthOutcome {
@@ -475,6 +509,15 @@ export interface TwinMergeReport {
   readonly skipped: Readonly<Record<string, number>>;
   /** Memories naming a keeper that it linked once its twin was gone (written while the twins lived, they were linked to neither). */
   readonly linked: number;
+}
+
+/** What `Schemas#retireTitleCards` did (2026-12-22). */
+export interface TitleCardReport {
+  readonly dryRun: boolean;
+  /** The cards archived (or, on a dry run, that would be). */
+  readonly retired: readonly string[];
+  /** Cards named by a title alone and left live, by why (`nickname`, `protected`, `has-aliases`, `has-beliefs`, `has-folders`). */
+  readonly kept: Readonly<Record<string, number>>;
 }
 
 export interface NameBirthOptions {

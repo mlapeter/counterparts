@@ -8,7 +8,7 @@ import { lineOf } from "./fit/index.js";
 import { cueModeOf, recurrenceOf, dateWasPatch, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import type { ReminderEnd } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
-import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
+import { contentHashOf, errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
   settleMovedReminder,
@@ -26,14 +26,14 @@ import {
   REMINDER_SPENT_BY_META,
 } from "./reconsolidation.js";
 import type { SlotOutcome, HeldUpdate } from "./reconsolidation.js";
-import { isDay, occurrenceOnOrAfter, parseCalendarDate } from "./time.js";
+import { isDay, localDate, occurrenceOnOrAfter, parseCalendarDate } from "./time.js";
 import type { Recurrence } from "./time.js";
 import { markWakeBehind } from "./self/index.js";
 import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
-import { headOf } from "./recall/standing.js";
+import { headOf, notCurrent } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
-import { holdsUntilOf } from "./types.js";
+import { dateLeftOnOf, doneCarried, holdsUntilOf, livedOn } from "./types.js";
 import { relayHolds, sameMemoryOf } from "./same-links.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import { namedOtherDays } from "./date-hint.js";
@@ -48,6 +48,7 @@ import type {
   SentFacts,
   DepositFacts,
   DepositTags,
+  DepositPerson,
   FactField,
   ThreadRefusal,
   ReminderCarryPlan,
@@ -56,6 +57,9 @@ import type {
 } from "./counterpart-types.js";
 import { GATE_DEPOSIT_EVENT, gateDepositRecord } from "./counterpart-events.js";
 import type { Counterpart } from "./counterpart.js";
+import { TUNABLES as SCHEMAS_TUNABLES } from "./schemas/index.js";
+import { placeTaken, sayOnCard } from "./dream/cards.js";
+import type { CardSaid } from "./dream/cards.js";
 
 /** A proposal without its `how`: its declaration links and settles nothing (`revision.ts`). */
 function withoutHow(p: Proposal): Proposal {
@@ -221,7 +225,10 @@ export async function deposit(
     // A READER'S NOTE NEVER BLOCKS THE COUNTERPART'S OWN WRITE (option B,
     // 2026-11-10): the same words from the counterpart's host land as its own.
     // The other way round (a reader repeating the counterpart) stays a repeat.
-    repeats: (prior: { id: string }) => !deletedPrior(prior.id) && (ctx.host !== undefined || !mintedReaderNote(cp, prior.id)),
+    // NOR DOES ANOTHER DATE FOR THE SAME WORDS (2026-12-26, `redates`): `updates` names the memory that holds them.
+    // Not from a reader host: it doesn't change what the counterpart knows.
+    repeats: (prior: { id: string; contentHash: string }) =>
+      !deletedPrior(prior.id) && (ctx.host !== undefined || !mintedReaderNote(cp, prior.id)) && (ctx.host !== undefined || !redates(cp, draft, ctx.facts?.occurredOn, prior)),
   };
   // The claim waits for the memory (`settleProposal`, below the mint).
   const result = await prepareProposal(cp.spans, draft, submit);
@@ -265,7 +272,7 @@ export async function deposit(
   // or at an OPEN ITEM, dated or not (W1, 2026-12-20): there the flag can only close it.
   const targetDated = carry.from !== null || carry.occurrence !== undefined;
   const closesInWords = closesInWordsAt(cp, carry.proposal, targetDated);
-  const carried = cp["carryFacts"](carry.proposal, ctx.facts, targetDated || closesInWords);
+  const carried = cp["carryFacts"](carry.proposal, ctx.facts, targetDated || closesInWords, ctx.writeUp?.happenedOn);
   // A READER HOST NEVER WRITES `said_by = self` (CX2 fix round, `reader-note.ts`):
   // in this store `self` is the counterpart, so not even one a revision would carry.
   const facts = carried !== null && ctx.host !== undefined && carried.saidBy === "self" ? { ...carried, saidBy: null } : carried;
@@ -273,6 +280,7 @@ export async function deposit(
   // revision that leaves `saidBy` out is judged by the speaker it carries.
   // The memory it revises, after the update guard (a held `updates` names none).
   const revised = carry.proposal.updates?.resolved ?? null;
+  if (carried?.dateLeft !== undefined) carry = { ...carry, proposal: { ...carry.proposal, dateLeft: carried.dateLeft } };
   const quieted = speakerQuiets(cp, carry, facts?.saidBy ?? null, ctx.saidByUnread === true, revised);
   if (quieted) carry = { ...carry, proposal: { ...carry.proposal, remind: "quiet", remindQuieted: true } };
   // NOT CONFIRMED STAYS NOT CONFIRMED (review of #960): a revision of a quieted
@@ -457,6 +465,7 @@ export async function deposit(
   // "737 gate fires" counted fires on proposals that were accepted.
   cp["recordDeposit"](result, ctx, source, mint);
   cp["creditNamedIn"](proposal.title ?? null, proposal.content, proposal.day, mint.id, source);
+  const people = namePeople(cp, ctx.people, mint.id, proposal.day);
   // DONE FOR THIS TIME (2026-10-20): the occurrence open today is closed, and
   // the declared revision does NOT run — the link `mint` wrote is the whole
   // effect. A `changed` settle would fade the reminder ×0.5 under a memory
@@ -526,6 +535,8 @@ export async function deposit(
   // worker re-renders (`refreshWake`): no model call, ~0.45 s on the
   // owner's store, in the detached worker. A write-up keeps its own name.
   markWakeBehind(cp.store, source === "session-end" ? "write-up" : "memory");
+  // The night's own writes (a write-up, a child's note) are not this door's: the cards step is the night's.
+  const card = awake ? cardFor(cp, mint.id, proposal.kind, ctx.people, people, [revision?.targetId], retold?.over ?? null) : null;
   return {
     deposited: true,
     reason: "minted",
@@ -542,6 +553,8 @@ export async function deposit(
     ...(thread === null ? {} : { thread }),
     ...(facts === null ? {} : { facts }),
     ...(tags === null ? {} : { tags }),
+    ...(people === null ? {} : { people }),
+    ...(card === null ? {} : { card }),
     ...(about === null ? {} : { aboutCarried: { mark: about.about, from: about.from } }),
     ...(titled.carried === undefined ? {} : { titleCarried: titled.carried }),
     ...(titled.asked ? { titleAsked: true as const } : {}),
@@ -702,6 +715,33 @@ function deletedProposals(cp: Counterpart): ReadonlySet<string> {
   return out;
 }
 
+/**
+ * THE SAME WORDS, ANOTHER DATE (2026-12-26): does this write give a memory a date it doesn't have, naming it in
+ * `updates` and saying its words again? That is a change, not a repeat: the reply that names a date left behind asks
+ * for exactly this. Only where the one named stands now: naming an earlier version would leave two that hold. Sent
+ * twice, the second is a repeat: the earlier write's own memory stands, with that date. Never throws: unknown reads as no.
+ */
+function redates(cp: Counterpart, draft: unknown, sent: string | null | undefined, prior: { id: string; contentHash: string }): boolean {
+  if (sent === undefined || typeof draft !== "object" || draft === null) return false;
+  const named = (draft as { updates?: unknown }).updates;
+  if (typeof named !== "string" || named.length === 0) return false;
+  try {
+    const standing = (id: string): MemoryRow | undefined => {
+      const row = cp.store.row(id);
+      return row !== undefined && row.archived === 0 && row.superseded_by === null && !notCurrent(cp.store, id) ? row : undefined;
+    };
+    const has = (row: MemoryRow): boolean => occurredOnOf(row.occurred_on ?? null) === occurredOnOf(sent);
+    const row = standing(named);
+    if (row === undefined || contentHashOf(row.body) !== prior.contentHash || has(row)) return false;
+    return !cp.store.list({ type: "memory", originRef: prior.id }).some((id) => {
+      const own = standing(id);
+      return own !== undefined && has(own);
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** Did this proposal mint a reader host's own note (`reader-note.ts`)? Never throws: unknown reads as no. */
 function mintedReaderNote(cp: Counterpart, proposalId: string): boolean {
   try {
@@ -856,7 +896,7 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
     how,
   });
   if (read.related) return null;
-  return { over: target, ...heldView(row), how, by: read.by, cosine: read.cosine, shared: read.shared.length };
+  return { over: target, ...heldView(cp.store, row), how, by: read.by, cosine: read.cosine, shared: read.shared.length };
 }
 
 /**
@@ -906,7 +946,7 @@ async function guardOpenClose(cp: Counterpart, p: Proposal, ctx: DepositContext)
     close: true,
   });
   if (read.related) return null;
-  return { over: target, ...heldView(row), how: "open", by: read.by, cosine: read.cosine, shared: read.shared.length };
+  return { over: target, ...heldView(cp.store, row), how: "open", by: read.by, cosine: read.cosine, shared: read.shared.length };
 }
 
 /** The two memories' vectors, both or neither. Never throws. */
@@ -1084,9 +1124,9 @@ export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { car
  * it) — what it left out, taken from the memory it revises. A field sent as
  * null carries nothing. Unlike the reminder nothing MOVES: the old memory
  * keeps its own three, which describe its words truly. Null when nothing
- * was sent and nothing carried.
+ * was sent, carried or left behind.
  */
-export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undefined, targetDated = false): DepositFacts | null {
+export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undefined, targetDated = false, livedDay: string | null = null): DepositFacts | null {
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   let row: MemoryRow | undefined;
   try {
@@ -1100,7 +1140,15 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
     if (prior !== null) inherited.push(field);
     return prior;
   };
-  const occurredOn = pick("occurredOn", sent?.occurredOn, occurredOnOf(row?.occurred_on ?? null));
+  // A LATER UPDATE HAS ITS OWN DAY (2026-12-26): `changed` says both were true at their time, so an update
+  // told on a later day than the memory it revises did not happen on that memory's date. Carried, it hid "fixed"
+  // under the day of "broke". A correction is of the same event, and one told the same day is a detail of it: both
+  // carry it. Not carried, the reply names it (`dateDropped`); the old memory keeps it. The days compared are the
+  // ones lived: a write-up made the next morning tells the day before (`livedDay`, `livedOn`).
+  const priorOn = occurredOnOf(row?.occurred_on ?? null);
+  const told = livedDay ?? (Number.isFinite(p.at) && p.at > 0 ? localDate(p.at, cp.store.zone()) : cp.store.today());
+  const dateDropped = sent?.occurredOn === undefined && priorOn !== null && p.how !== "corrected" && row !== undefined && livedOn(row) < told ? priorOn : null;
+  const occurredOn = pick("occurredOn", sent?.occurredOn, dateDropped === null ? priorOn : null);
   const saidBy = pick("saidBy", sent?.saidBy, saidByOf(row?.said_by ?? null));
   // A CLOSE IN WORDS CARRIES NO PLAN (2026-11-19, follow-up of #854): a
   // revision that sends `unresolved: false` and no date of its own says the
@@ -1117,11 +1165,18 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
   const closesInWords = p.threadSaid === true && p.unresolved === false && p.dateIntent?.eventDate !== "set" && targetDated;
   const planDropped = sent?.status === undefined && closesInWords && priorStatus !== null && PLAN_STATUSES.includes(priorStatus) ? priorStatus : null;
   const status = pick("status", sent?.status, planDropped === null ? priorStatus : null);
-  const dropped = planDropped === null ? {} : { planDropped, from: target as string };
+  const dropped = { ...(planDropped === null ? {} : { planDropped, from: target as string }), ...(dateDropped === null ? {} : { dateDropped, from: target as string }) };
+  // Where the date is, for the reader (`DATE_LEFT_ON_META_KEY`): here, or where an undated memory revised here left it.
+  const left = occurredOn !== null || row === undefined || sent?.occurredOn === null ? null : dateDropped !== null ? (target as string) : dateLeftOnOf(row);
+  // Its `done` is the old date's only where that date is left behind, or was already: a `done` sent since is this time's.
+  // A date taken off ("none") leaves it behind too, with nothing to name (2026-12-27): undated, it quieted a reminder due.
+  const dateGone = dateDropped !== null || (sent?.occurredOn === null && priorOn !== null);
+  const carriedDone = sent?.status === undefined && status === "done" && (dateGone || (row !== undefined && doneCarried(row)));
+  const dateLeft = left === null && (!carriedDone || occurredOn !== null) ? {} : { dateLeft: { ...(left === null ? {} : { on: left }), doneCarried: carriedDone } };
   if (occurredOn === null && saidBy === null && status === null && inherited.length === 0) {
-    return (sent === undefined || Object.keys(sent).length === 0) && planDropped === null ? null : { occurredOn, saidBy, status, inherited, from: null, ...dropped };
+    return (sent === undefined || Object.keys(sent).length === 0) && planDropped === null && dateDropped === null && left === null ? null : { occurredOn, saidBy, status, inherited, from: null, ...dropped, ...dateLeft };
   }
-  return { occurredOn, saidBy, status, inherited, from: inherited.length > 0 ? (target as string) : null, ...dropped };
+  return { occurredOn, saidBy, status, inherited, from: inherited.length > 0 ? (target as string) : null, ...dropped, ...dateLeft };
 }
 
 /**
@@ -1256,7 +1311,7 @@ function revisesOpen(cp: Counterpart, p: Proposal): boolean {
 /** Live: not archived, superseded or settled over (`recall/standing.ts#headOf` finds nothing past it). */
 function liveThreadRow(cp: Counterpart, id: string): boolean {
   const row = cp.store.row(id);
-  return row !== undefined && row.archived !== 1 && row.superseded_by === null && headOf(cp.store, id) === null;
+  return row !== undefined && row.archived !== 1 && row.superseded_by === null && !notCurrent(cp.store, id);
 }
 
 /**
@@ -1873,7 +1928,8 @@ export function closeReminderChain(
  * this: a deposit, a sweep, an episode ingestion. Fail-open: the memory has
  * already landed.
  *
- * A write never BIRTHS a card (2026-10-11, Group 3 part D). The title door
+ * A write's WORDS never birth a card (2026-10-11, Group 3 part D; the writer
+ * naming a person beside it does, `namePeople` below). The title door
  * that used to (`mentionFromProposal`) passed the memory's title as the name,
  * and an authored title is a sentence that never occurs verbatim in its own
  * body: 84 entity and person memories, 0 births (review 12 §3a). Cards are
@@ -1905,6 +1961,69 @@ export function creditNamedIn(
     });
   } catch (err) {
     cp["emit"]("counterpart.mention.named.failed", memoryId, { door, code: errCode(err) });
+  }
+}
+
+/**
+ * THE PEOPLE THE WRITER NAMED BESIDE A MEMORY (2026-12-29): each gets a
+ * person's record now, or the one it has is re-filed as a person's, and the
+ * memory is linked to it (`Schemas#namePerson`). The night's name tally stays
+ * the backstop for everyone the writer does not name. Fail-open: the memory
+ * has landed, and a name that is refused is said beside it.
+ */
+function namePeople(cp: Counterpart, names: readonly string[] | undefined, memoryId: string, day: number): DepositPerson[] | null {
+  if (names === undefined || names.length === 0 || cp.observer) return null;
+  const out: DepositPerson[] = [];
+  const seen = new Set<string>();
+  for (const raw of names) {
+    if (typeof raw !== "string" || raw.trim().length === 0 || seen.has(raw.trim().toLowerCase())) continue;
+    seen.add(raw.trim().toLowerCase());
+    // Past the limit: not taken, and said.
+    if (seen.size > SCHEMAS_TUNABLES.NAMED_PEOPLE_MAX) {
+      out.push({ name: raw.trim(), ok: false, reason: "too-many-names", id: null, born: false, refiled: false });
+      continue;
+    }
+    try {
+      const r = cp.schemas.namePerson({ name: raw, memoryId, day });
+      out.push({ name: r.name, ok: r.ok, reason: r.reason, id: r.id, born: r.born, refiled: r.refiled, ...(r.namedOnly ? { namedOnly: true } : {}), ...(r.joined === null ? {} : { joined: r.joined }), ...(r.near === null ? {} : { near: r.near }) });
+    } catch (err) {
+      out.push({ name: raw.trim(), ok: false, reason: errCode(err), id: null, born: false, refiled: false });
+    }
+  }
+  return out.length === 0 ? null : out;
+}
+
+/**
+ * A FACT FOR A PERSON'S CARD, WRITTEN IN A SESSION (2026-12-29, `dream/cards.ts`). Two ways onto a card, both
+ * after every settle of this write has landed:
+ *   - it settled over a fact a card lists (changed, corrected, or told again): it takes that fact's place;
+ *   - it was saved as `kind: person` with exactly one name in `people`: a fact about that person.
+ * A save with no `people`, or with several names, is what it always was. Fail-open: the memory has landed.
+ */
+function cardFor(cp: Counterpart, memoryId: string, kind: string, sent: readonly string[] | undefined, people: readonly DepositPerson[] | null, settled: readonly (string | null | undefined)[], retold: string | null): CardSaid | null {
+  if (cp.observer) return null;
+  try {
+    for (const old of [...settled, retold]) {
+      const took = old === null || old === undefined ? null : placeTaken(cp.store, old, old === retold);
+      if (took === null) continue;
+      const { heir: _heir, ...said } = took;
+      return said;
+    }
+    const names = new Set((sent ?? []).filter((x) => typeof x === "string" && x.trim().length > 0).map((x) => x.trim().toLowerCase()));
+    if (kind !== "person" || names.size !== 1 || people === null) return null;
+    const who = people[0];
+    if (who === undefined || !who.ok || who.id === null) {
+      const why =
+        who?.reason === "held-as-another-kind"
+          ? "that name is a place, a project or another kind of thing here, not a person"
+          : who?.reason === "second-self-refused" || who?.reason === "near-the-owners-name"
+            ? "that is the owner's name or your own, and their card is not written this way"
+            : `nobody's record took that name (${who?.reason ?? "unknown"})`;
+      return { on: false, person: null, name: who?.name ?? null, why };
+    }
+    return sayOnCard(cp.store, memoryId, who.id);
+  } catch (err) {
+    return { on: false, person: null, why: errCode(err) };
   }
 }
 

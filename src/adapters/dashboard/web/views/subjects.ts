@@ -23,6 +23,7 @@
  * beliefs until lane C's. Every panel names its absence, and the cloud falls
  * back to the subjects alone (sized by the memories that name them).
  */
+import { OWNER_CARD_ID, readPersonCard } from "../../../../core/person-card.js";
 import { band, strength } from "../../../../core/physics/index.js";
 import { isJournal } from "../../../../core/sleep/index.js";
 import type { MemoryRow, ReadOnlyStore } from "../../../../core/store/index.js";
@@ -458,6 +459,8 @@ export type SubjectPage =
       readonly near: NearTag[];
       /** True once any memory carries a tag (so an empty `near` means "none", not "not yet"). */
       readonly tagged: boolean;
+      /** Their card on the people tab (`#people/<id>`), when they have one to show; else null. */
+      readonly personCard: string | null;
     }
   | { readonly found: false; readonly id: string; readonly absent: string };
 
@@ -577,6 +580,7 @@ export function subjectView(src: DashboardSource, id: string): SubjectPage {
     memoriesAbsent: found.length > 0 ? null : NONE,
     near,
     tagged,
+    personCard: readPersonCard(store, card.owner ? OWNER_CARD_ID : card.id) === null ? null : card.owner ? OWNER_CARD_ID : card.id,
   };
 }
 

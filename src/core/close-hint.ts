@@ -45,7 +45,7 @@
  */
 import { headline, prKeys, sameSubject, subjectKeys } from "./interference.js";
 import type { SubjectKeys } from "./interference.js";
-import { headOf } from "./recall/standing.js";
+import { notCurrent } from "./recall/standing.js";
 import { carriesOpen } from "./self/identity.js";
 import { projectFolder } from "./self/work.js";
 import type { Store } from "./store/index.js";
@@ -273,7 +273,7 @@ export function closeHints(store: Store, entry: CloseHintEntry, opts: CloseHintO
         const t = store.openThreadTouches({ glimpses: opts.glimpses, at: store.today(), ids: [f.hint.id] })[0];
         if (t !== undefined && !carriesOpen(t, opts.day, opts.carryDays)) continue;
       }
-      if (headOf(store, f.hint.id) !== null) continue;
+      if (notCurrent(store, f.hint.id)) continue;
       out.push(f.hint);
     }
     return out;
@@ -347,7 +347,7 @@ export function holdsHints(store: Store, entry: CloseHintEntry, opts: CloseHintO
     const out: HoldsHint[] = [];
     for (const f of found) {
       if (out.length >= CLOSE_HINT_TUNABLES.SHOWN) break;
-      if (headOf(store, f.hint.id) !== null) continue;
+      if (notCurrent(store, f.hint.id)) continue;
       out.push(f.hint);
     }
     return out;

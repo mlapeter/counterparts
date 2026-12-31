@@ -1,5 +1,272 @@
 # Changelog
 
+## 0.4.17 — 2026-12-29
+
+A third small release for person cards, which are still an experiment and off unless you switch them on. Each night now reads a few people in full, the closest first, and writes their whole card in order of what matters most, and `counterparts dream --card "<name>"` does that for one person when you ask. With cards on, a night can start up to three more model runs, one for each person it reads in full. Nothing changes for anyone with cards off.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.16, `counterparts connect`. 0.4.16 opens the same memory and keeps every fact on a card, and it keeps the order a full read wrote, though it shows a card by weight and not in that order. Its night and your counterpart go on adding to a card as before, and the order is there again when you update. One thing to know: undoing a full read's night from 0.4.16 puts the facts back as they were but leaves the card marked as read, so 0.4.17 doesn't read that person in full again until enough new has been said. `counterparts dream --card "<name>"` reads them when you ask.
+
+- **A person's card is now written from everything you've said about them.** With person cards on, each night
+  reads a few people in full, the closest first (you, then a partner, children, parents, siblings, other family,
+  friends, then whoever you talk about most): it skims every memory that names them, opens the ones that say who
+  they are, and writes the whole card in order of what matters most. The card is shown in that order. Someone is
+  read in full again once enough new has been said about them, and no sooner than a week later; in between, the nightly pass keeps adding, for five
+  people a night where it was twelve. `counterparts dream --card "<name>"` does one person now and prints what went
+  on and came off; `counterparts dream --undo-cards` takes it back.
+
+## 0.4.16 — 2026-12-29
+
+Another small release for person cards, which are still an experiment and off unless you switch them on. A card now holds more and puts first what says most about the person, your counterpart can write a fact on a card while you talk, and the People page lists people and AIs apart. The README is also rewritten for someone reading it for the first time.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.15, `counterparts connect`. 0.4.15 opens the same memory and keeps every fact on a card. It doesn't show a fact your counterpart wrote on a card in a session, and its night adds nothing to a card that holds more than six facts unless it names one to replace. A night there can also write again a fact that was written in a session. Everything 0.4.16 wrote is back when you update again.
+
+- **The People page shows people and AIs as two groups.** Your own card stays first, then people, then AIs, each under
+  its own heading with a count.
+- **The README is rewritten for a first-time reader.** It opens with what Counterparts is, the install lines, where
+  the memory lives, what setup touches and what it costs, and it has current pictures of the dashboard. It also says
+  that `counterparts import` reads an encrypted export back.
+- **A person's card keeps what says most about them, and holds more.** Each fact on a card now weighs what the memories it came from weigh today, on average (or its own strength, when it has been used more), and a card lists who the person is first, then its heaviest facts, where it used to go by date alone. A card holds up to 24 facts where it held 6; a session is still shown three at a time, chosen from the whole card. A full card no longer turns a new fact away just because the night named none to replace: a heavier fact that is no less sure takes the lightest one's place, and undoing that night puts it back.
+- **Your counterpart can write a fact on someone's card during a session.** A memory saved as `kind: person` with one name in `people` goes on that person's card at once, if it is one short line not written in the first person; otherwise it is saved as an ordinary memory and the reply says why. It stays an ordinary memory too: recalled, corrected and deleted like any other. When a newer memory changes or corrects a fact on a card, the newer one now takes its place straight away, unless it is a guess replacing something that was said; before, the old fact just dropped off until a night wrote another.
+
+## 0.4.15 — 2026-12-29
+
+A small release, again mostly for person cards: short notes on the people you talk about, still an experiment and off unless you switch them on. The night now gets round to everyone, the dashboard has a page to read the cards on, and your counterpart can say who a memory is about. That last one works with cards off too: naming someone gives them a record at once.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.14, `counterparts connect`. 0.4.14 opens the same memory, and keeps the records and links made by naming people. It doesn't know that a name which is also a word ("Will", "Ember") was to be linked only where it is written as the name, so a memory saved there that says "will" or "ember" is linked to that person too, and stays linked when you come back.
+
+- **Person cards: the night now comes back to everyone in turn.** Of the people it had asked about before, it used to pick
+  whoever had the most news, so the same few were read about night after night while most cards stayed at their first
+  fact. It now takes whoever it asked about longest ago, and a card with little on it before a fuller one.
+- **A best memory already on a card is no longer refused, or swapped out, when the night names it to keep it** on a night
+  that had no room to show it in full.
+- **The dashboard has a People page.** If you've switched person cards on, each person's card is there to read: who they
+  are to you, anything to know first, what's kept about them, what you've told lately, and the memories that come to mind
+  first. Click any line to open that memory and correct or remove it. On your own computer only for now.
+- **Your counterpart can say who a memory is about, and that person gets a record at once.** A new
+  `people` field on `remember` and on each `session_end` entry takes names or handles as written.
+  Someone known only by a lower-case handle, or whose name is also an ordinary word, was never picked
+  up by the nightly name count; now naming them once is enough, and a record that had been sorted as a
+  topic becomes a person's. A name that is also a word is linked only where it is written as the name.
+
+## 0.4.14 — 2026-12-29
+
+A small release, mostly for person cards: short notes on the people you talk about. They're still an experiment, and off unless you switch them on. They now always show, with one short note on top when there's something to know first. If you don't use them, you'll notice little.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.13, `counterparts connect`. 0.4.13 opens the same memory. If you switched person cards on, they carry on there by 0.4.13's own rules: it hides a card where this version puts a line on top, and shows nobody but you at the start of a chat until a night or two has caught up.
+
+**Person cards**
+
+- **Naming someone now always shows their card, with a short line at the top when there's something to know first:** that they
+  may have died, that you may have parted ways, that you asked not to bring them up, or that some of it was told in confidence.
+  Before, any of these hid the card, often until a night or two had read it.
+- **The card also shows up to three of the newest things you've told about them since the last night,** short and dated. A note
+  that names more than three people isn't used.
+- **With cards at the start of a chat, the closest people show the same way,** leaving out only someone you've asked not to hear about.
+- **`counterparts person-cards-show hide <name>` still puts a card away,** and nobody hidden shows on somebody else's card.
+  `unhide <name>` brings it back. On a card that isn't hidden, `unhide` takes off a wrong line, so `--not-a-loss` is gone.
+- **"May have died" needs a note saying "died" or "passed away" of that person,** by name, or as your own "my son" when only one card is a son's.
+  Anything else waits for a night to read it. "Don't bring my dad up" goes by the same rule, so it never touches your mum's card.
+- **Asking not to hear about someone is heard in more wordings** ("don't bring Pell up with me again", "I don't want you to mention Pell"),
+  and undoing a night's cards undoes what that night read as such an ask.
+- **Cards say who someone is first,** then fewer, better facts: what they love, who matters to them, what's going on in their life. They leave out
+  one-off events, pending arrangements and how you like your answers formatted. An AI friend's card says they're an AI.
+- **A night asks about up to twelve people instead of five,** without reading more. It writes at most three facts for one person, and
+  starts with people it has never asked about.
+- **A memory deleted in a chat no longer stops the next night's cards** while it waits out its day on hold.
+
+**Everything else**
+
+- **Deleting a memory that asks for something to be kept quiet names it by its id, not its title,** in a
+  few more wordings ("she hates people knowing").
+- **A missing detail isn't read as a secret any more.** "Exact day not told", "which one, I was not told" and
+  "she didn't say where" made person cards treat the memory as told in confidence. "Mum was not told" and "don't tell" still do.
+- **`uninstall` and `rollback` no longer call every open chat "a Claude Code session".** A chat in OpenCode or another app
+  is named as an open chat. `install --no-connect` says its printed steps are for Claude Code, and what to add elsewhere.
+
+## 0.4.13 — 2026-12-28
+
+Worth updating for. Deleting a memory now deletes exact copies of it too, one part of the start of a chat is more careful with something you asked to keep from someone, recall is better with questions about time ("What do I have to do by Friday?"), and VS Code and other local apps start a chat with your memory.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.12, `counterparts connect`. 0.4.12 opens the same memory. Three things to know:
+
+- **If you switched person cards on** (they're off unless you did), first run `counterparts dream --cards off`, then `counterparts person-cards-show clear`. 0.4.12 would treat the cards' facts as ordinary memories. This erases those facts and keeps the memories they came from.
+- **A detail you added late to something finished can hide a reminder for the same thing there,** and so can a finished memory whose date you took off. 0.4.12 doesn't read the marks this version puts on them.
+- **A memory deleted in the last 24 hours without its title being given is listed by its title there,** until it's erased.
+
+**Known gap:** the start of a chat can still show a memory's title without a request that came with it, such as "don't mention this to anyone", in "Since yesterday, here" and "Elsewhere". In "Might be relevant", a short memory now comes whole, with its request; a longer one is left out when we recognise the request, and otherwise ends with "…" and its id. 0.4.12 has the gap in all three.
+
+**Recall**
+
+- **"What do I have to do by Friday?" lists what's due by Friday,** soonest first. It starts with what was due in the last week and is still open, marked as overdue, and says how many older reminders are still open. "Until", "before" and "by the end of the month" work the same way.
+- **Asking about next week no longer hides what you said before.** "What should I cook for Noor next week?" used to look only at what was dated next week. Now that comes first, then up to five things you told it before, marked as not dated in the time asked. Asking about the past still looks only at that time. Either way, the answer says how many matches lie outside it.
+- **"What's due next week?" and "What are my plans for next week?" list that week,** and "What do I have to do by today?" gives today's list. Asking for your plans also lists up to five you gave no date, after the dated ones and marked so.
+- **More times are read as meant.** "Tonight" is this evening's plans, "since last week" runs up to today, and "the last time I went to the dentist" is about the dentist, not your last conversation, while "the last time we discussed the garden wall" puts your last conversation first.
+- **Asking how something felt is quick again on a large memory.** 0.4.12 made it slower the more you had saved.
+- **A long facts answer shows its best results whole where there's room.** Those answers are about 5% longer.
+- **Journal chapters no longer come up beside your messages.** They were rarely useful there. A chapter's short summary still can, and searching still finds the chapters.
+
+**The start of a chat**
+
+- **It says when it leaves part of a memory out.** "Might be relevant" showed only a memory's first paragraph, so "please don't mention this to Mark" in the second was dropped with no sign. Now a short memory is shown whole, and a longer one ends with "…" and its id. A longer one that asks for something to be kept from someone, in the common English ways of saying it, isn't listed there; asking still finds it. Requests in other wordings or languages get the "…" and the id.
+- **A folder you turned off, paused or set to observe stays out of other folders' "Might be relevant",** including what was saved before you changed the setting. It comes back when the folder is on again.
+- **A new memory keeps showing what you told it.** In the first days, ordinary memories dropped off the list two or three days after they were saved.
+- **It opens with yesterday's summary more often.** A summary that repeats a line your counterpart took off its own page is still held back, as is one from a day you asked for a line to go. A paraphrase can get past that check.
+- **Someone who needs help gets help first.** When a new person's first message is urgent or painful, the offer of a first meeting waits.
+
+**Saving and deleting**
+
+- **Deleting a memory also deletes exact copies of it** that the night had joined to it. Your AI then says which related memories are still there, and gives only an id for one told in confidence or kept in a folder you switched off.
+- **Erasing a memory also clears the fingerprint (a hash) of its text** from the record of when it was saved.
+- **A later update no longer takes the old memory's date.** "The kiln is fixed" used to be dated the day the kiln broke. A correction, or a detail added the same day, still keeps the date. Your AI is told which date was left out and can set it. Memories you already have aren't changed.
+- **A detail you add late no longer hides a coming reminder.** Adding to last month's finished appointment leaves tomorrow's reminder in place, and so does taking the date off it.
+
+**VS Code and other local apps**
+
+- **They start a chat with your memory.** An app that runs Counterparts as a local MCP server, other than Claude Code, Codex, Cursor and Claude Desktop, now gets the `wake` tool and is told to call it first. We haven't yet checked that a signed-in VS Code does so by itself. Setup and known limits are in the [Quickstart](docs/QUICKSTART.md).
+- **If you already used Counterparts in such an app:** what its chats save stays filed under the open folder. With no project open, a chat there can no longer turn memory on or off for your whole home folder; if it was already off or paused there, a chat can turn it back on.
+- **The night stays with Claude if you use Claude.** Such an app doesn't offer the night's sorting on "auto", or if you used Claude Code or Claude Desktop on that memory in the last 7 days. Ask for it there and it runs, unless dreaming is off or has already run that day.
+- **A new memory made by an app offers the first meeting,** once, after answering what you asked first. It starts with the same few starter notes an install does.
+
+**Also**
+
+- **The first meeting says exactly what is kept,** in Claude Desktop and Claude Code. Claude Desktop said your conversation was kept for 3 days; Counterparts never receives it there, only what the chat saves, plus a copy of each note's wording for at most 14 days after the chat's last one. Only the words changed.
+- **Counterparts keeps which app wrote a dream, a reflection or its own page:** the app's name, its kind and the session, none of your words. Nothing shows it yet.
+- **Less work after each reply on a large memory.**
+- **Person cards, an experiment, off by default.** A night can keep a small card of standing facts about you and people you both know, shown when you name them or at the start of a chat. We don't suggest turning it on yet.
+
+**Hosted** (already live; nothing to update)
+
+- **A second chat the same day knows what the first one saved,** and the first chat after saving a /try/ demo knows you.
+- **Help comes before the nightly sorting** when the day's first chat opens with something urgent or painful (claude.ai and ChatGPT).
+- **The ChatGPT steps and emails say to use a computer,** and what to do if ChatGPT won't let you add it.
+- **Forgetting in the /try/ demo takes the earlier versions too,** and clears more from its log.
+- **A paused or switched-off place says so** when Claude Code connects to hosted, the account page's privacy note names no one AI, and the server starts faster after an update.
+
+## 0.4.12 — 2026-12-23
+
+A small release with two changes: an updated memory keeps its feelings, and a search for facts also shows the older memory that matched, under the summary it went into. No hurry if you're already on 0.4.11.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten. To go back: `counterparts disconnect`, install 0.4.11, `counterparts connect`. 0.4.11 opens the same memory, but counts a feeling that was carried over on both versions of the memory. If you go back and then delete a memory you updated on 0.4.12, 0.4.11 leaves the old version's words about its feelings on the newer one.
+
+**Known gap:** the start-of-chat summary can show a memory without a request that came with it, such as "don't mention this to anyone". 0.4.11 can do this too. A fix follows.
+
+- **An updated memory keeps its feelings.** When your AI updates a memory and doesn't mention feelings, the new version keeps the ones the old version had, each from the moment it was felt, and each moment is counted once. When the old version was wrong and is corrected, nothing is copied: your AI is shown the old feelings and asked which still hold. If you later delete the old version, its words about the feeling are erased from the new one as well.
+- **Asking recall for facts can show the older memory that matched, under its summary.** At night, several memories can be folded into one summary, and the summary may leave out the words you asked about. Now the folded memory that matched best can appear under it, marked "earlier part of this", with who said it and when. If a newer one in the same summary matched too, the line names that one as well. When it isn't clear what holds now, no line is added. An answer with these lines is usually about 15 to 18% longer.
+
+**Hosted** (already live; nothing to update)
+
+- **The server stays up when its backup program can't be started,** keeps trying, and reports backups as down until it runs.
+- **Its readiness check notices a deleted or damaged database file.**
+
+## 0.4.11 — 2026-12-23
+
+Worth updating for. Pause and the filter that takes secrets out are more exact, and the filter now takes payment card numbers and US Social Security numbers too. Recall is better at old facts, long memories and people with titles ("Mrs. Tamsley").
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again: one left open keeps running the old version, without these fixes. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten. To go back: `counterparts disconnect`, install 0.4.10, `counterparts connect`. 0.4.10 opens the same memory, and a folder you paused stays paused.
+
+**Privacy**
+
+- **Pause is more exact, in Claude Code and Codex.** It aims to save nothing you send while a folder is paused, nor the reply, and to keep both out of past-session search. In Claude Code, if you type into a reply that's already running, that covers the rest of the reply too, until your next message with memory on. Rare cases may remain.
+- **Card numbers and Social Security numbers are taken out before anything is saved.** This catches the usual ways of writing them, not every one. Tracking, order and other numbers are left alone when the words beside them say what they are. Memories you already have aren't changed.
+- **The filter takes door, lock, gate, alarm, keypad, garage and backup codes with their digits.** Dates, zip codes, area codes and promo codes are kept.
+- **You're told when something was taken out:** "A card number was removed before saving; the rest was kept."
+- **The README and manual say plainly what the filter leaves in.** Email addresses, phone numbers and other contact details are kept if you or your AI save them. You can forget any memory.
+- **You can save something again after deleting it.** If the same words come up again later and are saved, they're kept as new.
+
+**Recall**
+
+- **An old fact keeps its "Earlier" label.** When the memory that replaced it has faded, recall still says the old one is earlier, and points to the newest memory it has.
+- **A long memory shown in part ends on a whole sentence.** When you ask recall for facts, it says how much was left out. A sentence it recognises as a request not to tell someone is shown too, even from the part left out. Your AI can still tell: this only shows it the request. Recall answers are about 8 to 11% longer.
+- **"Mrs. Tamsley" and "Dr. Patel" each get their own card.** Everyone with a title used to share one card called "Mrs" or "Dr". Those old cards are put away the next night. Your memories aren't touched.
+- **When a weekly summary comes up for something you said, its line names the memory that matched,** not only the summary.
+- **"What happened 12-12 and 12-13?" searches both days.**
+- **A recall question that names no mode is answered.** It's a facts search, and the answer says so. Thanks to anh-chu for the report.
+- **A search of past sessions that finds nothing says a memory may still have it.**
+
+**Saving**
+
+- **Saying the same thing twice settles itself.** When a new memory says almost exactly what an older one says, the new one stands and the older one is shown as earlier. Your AI is told, and can undo it. Two that differ in a name, a day, a number or a "not" are both kept.
+- **When one session passes on what another saved, the two are linked** and shown together, marked "same as". Both are kept.
+- **Your words are marked as yours.** When a new memory replaces something you said, your counterpart is told those were your words, so a guess doesn't quietly take their place.
+- **Finishing something closes it cleanly.** A memory that closes an open item no longer keeps the old "asked" or "planned" mark or the old title.
+- **A finished item no longer closes the wrong question.** When your AI marks something done against an open item that clearly has nothing to do with it, the item stays open and your AI is asked.
+- **Fewer wrong "this may answer an open item" notes.** They now come only when something was done. At the end of a session, only an open item from another folder is named.
+- **A session written up later isn't saved twice.** What was already saved in the same words is skipped, and an entry that may already be settled says by what.
+- **Sending the same words twice keeps both turns,** when the first was cut off before a reply and they're more than five seconds apart.
+- **Memories ask for every feeling, with its level** (faint, mild, ordinary, strong, overwhelming), and more feeling words are understood, such as festive, looking forward, hurried and frantic.
+- **The first meeting opens "Hi, I have Counterparts now",** and the dashboard's Memories page says "I'm your counterpart", whichever AI you use.
+- **The first meeting keeps your name as your name** when your AI passes it as a sentence ("Their name is Sam."), and one answer is kept once.
+
+**Settings and upkeep**
+
+- **A checklist for smaller models.** If a small model writes your memory, add `"writer": {"tier": "small"}` to `~/.counterparts/claude-code.json`. Claude Code's and Codex's saving tools then carry a short checklist. Without it, nothing changes.
+- **When the night's catch-up fails, its log says why,** such as a lost sign-in (Claude Code).
+- **The end-of-session ask also asks whether a memory's one line was enough** without opening it.
+- **For stores that opted in to session experiments:** the one that held back low-rated memories has ended, and the one that shows standing preferences in full is narrower and runs to 2027-01-12. `counterparts probe-oq4 --since YYYY-MM-DD` counts from a day on.
+
+**Hosted** (already live; nothing to update)
+
+- **ChatGPT is no longer labelled beta,** its setup steps match its screens, and it's asked to save without announcing it. Paste the new instructions block to get that.
+- **claude.ai connects from Claude's directory,** and the setup steps stay open until the first memory is kept.
+- **The day's first conversation reads that day's plans.**
+- **claude.ai and ChatGPT are asked for feelings at the start of a conversation,** with no new paste.
+- **ChatGPT and Gemini are no longer told they're claude.ai,** and the night's steps don't show a session id.
+- **The sign-in email is a plain note,** and the next page says to check your spam folder.
+- **The demo at /try/** opens with a question, starts with a few notes about itself, offers the first meeting, and can be saved with its feelings.
+
+## 0.4.10 — 2026-12-22
+
+**Security fix. If you have the Claude Code plugin or the sidebar, please update**, and don't use AI chat in Cursor or Grok Build on that computer until you have.
+
+In Claude Code: `/plugin` → Marketplaces → counterparts → **Update marketplace**. Or in a terminal:
+`claude plugin marketplace update counterparts && claude plugin update counterparts@counterparts`
+Then restart Claude Code.
+
+The sidebar brings this plugin with it, so this includes you if you only installed the sidebar. Updating npm, or only the sidebar, doesn't update the plugin. If you uploaded our plugin to claude.ai, it needs replacing too: the steps are in the [advisory](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm). An npm install with no plugin or sidebar isn't affected.
+
+**Why:** Cursor is reported to import Claude Code plugins' hooks and to drop part of each command. With our plugin, versions 0.3.13 to 0.4.9, that could run a chat message as shell commands without asking you. We confirmed our half in a test. We have not tried it inside those apps, and we don't know of it happening to anyone. If you have used both, see the [advisory](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm).
+
+Also in this release: Counterparts' hooks ignore input in the format Cursor documents.
+
+No store-format change.
+
+- **The Claude Code plugin's hook commands are written as one string.** Claude Code runs them
+  through the shell, on macOS, Linux and Windows, and a plugin folder with a space in its path
+  works as before. To get it, update the plugin: `/plugin` → Marketplaces → counterparts →
+  Update marketplace, then restart Claude Code. That moves the sidebar plugin too. In a
+  terminal: `claude plugin marketplace update counterparts && claude plugin update
+  counterparts@counterparts`.
+- **An npm install says when its Claude Code plugin is behind.** Updating npm doesn't move the
+  plugin, and updating only the sidebar leaves the core plugin where it was. A plugin older than
+  0.4.10 is now named at session start, on at most three days, and in `counterparts doctor`,
+  with the step that updates it.
+- **Counterparts' hooks ignore input in the format Cursor documents.** Those chats aren't saved
+  to your memory. We haven't tested this inside Cursor or Grok Build.
+
 ## 0.4.9 — 2026-12-15
 
 Feelings carry a strength again (faint, mild, strong, overwhelming), and the latest feeling recorded on a memory sets its weight, so an apology or new information can soften an old memory; a later feeling given no strength no longer lowers anything. Nothing is rewritten on upgrading, but a memory that already has a later feeling is read by it from now on, so a few memories carry less weight or stop counting as strongly felt. Fixed: transcript search, new in 0.4.8, could index nothing on the npm install: on a store with many captured turns, listing them ran past the background worker's time budget on every run (the author's indexed none). After upgrading, the worker catches up over its next several runs and uses more memory than usual while it does. Also: every old version of your counterpart's page is kept now, your rulings are no longer shown less after "no help" ratings, deleting a memory also takes its title off a chapter named after it, and recall reads a coming date as the coming one ("starting January 20", asked in December, is next month). Hosted: the online demo, clearer welcome and setup steps, and on claude.ai the factual starter notes only, plainer tool descriptions and a first meeting offered once. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.8 is a reinstall with no store restore: `counterparts disconnect`, 0.4.8's install, then `counterparts connect`. 0.4.8 reads feelings its old way again, and its nightly cleanup deletes page versions older than 90 days.
