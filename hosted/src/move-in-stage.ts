@@ -34,7 +34,7 @@
  * writes one, and nothing here switches them on or off. So a memory that had
  * them on a computer arrives without them: not the two switches, not a card's
  * record, not the night's notes of its card runs, and not the facts a night
- * wrote for a card (`cardFactOf`: rows that exist only for a card), with every
+ * wrote for a card (`cardFactOf`, source `dreamed`: rows that exist only for a card), with every
  * row that goes with one. The memories those facts were written from, the
  * people's own records and each memory's link to them all travel, and so does
  * a memory the counterpart put on a card itself, which is an ordinary memory.
@@ -308,6 +308,8 @@ function copyWithout(t: string, cols: readonly string[]): { readonly select: str
   const points = POINTERS_AT_A_MEMORY[t] ?? [];
   const select = cols.map((c) => (points.includes(c) ? `CASE WHEN ${isLeft(c)} THEN NULL ELSE ${q(c)} END` : q(c))).join(", ");
   const whose = (ROWS_OF_A_MEMORY[t] ?? []).filter((c) => cols.includes(c)).map((c) => `(${q(c)} IS NULL OR NOT ${isLeft(c)})`);
+  // The log's line of a card shown names the facts on it in its payload, by id: it goes with them.
+  if (t === "events" && cols.includes("payload")) whose.push(`NOT EXISTS (SELECT 1 FROM ${LEFT} AS l WHERE instr(COALESCE(payload, ''), l.id) > 0)`);
   // A settle goes with its pair, and a pair with either of its memories.
   if (t === "contradiction_settles" && cols.includes("pair_id")) whose.push(`pair_id NOT IN (SELECT id FROM up.contradictions NOT INDEXED WHERE ${isLeft("a")} OR ${isLeft("b")})`);
   return { select, where: whose.length === 0 ? "" : ` WHERE ${whose.join(" AND ")}` };
@@ -331,7 +333,10 @@ function cardsIn(raw: RawDb, meta: ReadonlyMap<string, string | null>, memoryCol
   }
   const facts: string[] = [];
   if (memoryCols.includes("id") && memoryCols.includes("meta")) {
-    for (const r of rows<{ id: unknown; meta: unknown }>(raw, `SELECT id, meta FROM up.memories NOT INDEXED WHERE instr(COALESCE(meta, ''), '"card"') > 0`)) {
+    // Both of the engine's tests of a row (`cardFactOf`, and `NOT_CARD_FACT`'s source): a row only one of them
+    // would call a card's fact is carried, so nobody's own memory is left behind for a mark it happens to have.
+    const dreamed = memoryCols.includes("source") ? " AND COALESCE(source, '') = 'dreamed'" : " AND 0";
+    for (const r of rows<{ id: unknown; meta: unknown }>(raw, `SELECT id, meta FROM up.memories NOT INDEXED WHERE instr(COALESCE(meta, ''), '"card"') > 0${dreamed}`)) {
       const card = typeof r.id === "string" && typeof r.meta === "string" ? cardFactOf({ meta: r.meta }) : null;
       if (card === null) continue;
       facts.push(r.id as string);

@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
+import { CLAUDE_AI_HOST } from "../../src/adapters/hosts.js";
 import { McpServer, openServer } from "../../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../../src/adapters/spawn.js";
 import { CARDS_ASK_KEY, CARDS_NIGHT_PREFIX } from "../../src/core/dream/index.js";
@@ -58,6 +59,7 @@ const KITE = "Benedek flies a box kite off the harbour wall.";
 /** The night's own sentences: words no memory has, so a search of the files for them finds only a card's fact. */
 const FACT_ORSOLYA = "A baker by trade, at the Quillfeather.";
 const FACT_BENEDEK = "An organ tuner, by the harbour.";
+const LOOKALIKE = "Orsolya lent me her copy of the tide tables.";
 
 interface Local {
   readonly file: string;
@@ -68,8 +70,10 @@ interface Local {
   readonly people: string[];
   readonly bakery: string;
   readonly organ: string;
-  /** One person's card as the computer shows it. */
+  /** One person's card as the computer shows it, and a chat's start there. */
   readonly card: string;
+  readonly start: string;
+  readonly lookalike: string;
 }
 
 /** A local store with person cards on, lived in a little, and `export --move-up`'s file of it. */
@@ -79,6 +83,8 @@ async function localWithCards(): Promise<Local> {
   let bakery = "";
   let organ = "";
   let card = "";
+  let start = "";
+  let lookalike = "";
   try {
     const store = server.counterpart.store;
     setCardsWriting(store, "on");
@@ -117,6 +123,12 @@ async function localWithCards(): Promise<Local> {
     assert.deepEqual(own["card"], { onCard: true, person: "Orsolya" }, JSON.stringify(own));
     // Her card, on the computer: the night's fact and the counterpart's own.
     card = JSON.stringify(readPersonCard(store, orsolya));
+    // And shown at a chat's start, which leaves a line in the log naming the facts by id.
+    server.counterpart.rebrief({ budgetBytes: 9000, at: localDate(Date.now(), store.zone()) });
+    const chat = new McpServer({ counterpart: server.counterpart, session: "s-chat", scope: host.scope, registryDir: host.registryDir, env: {}, host: CLAUDE_AI_HOST });
+    start = String((await chat.call("wake", {})).structuredContent["wake"]);
+    // A memory of the owner's own that only looks marked: a card's fact by one of the engine's two tests, not both.
+    lookalike = store.put({ type: "memory", kind: "person", body: LOOKALIKE, source: "authored", meta: { card: { person: orsolya, run: "none", at: {} } } });
     // And a memory deleted in chat, waiting out its day: the fact written from it waits with it.
     await server.call("recall", { session: "s1", ids: [organ] });
     assert.ok(JSON.stringify((await server.call("remember", { session: "s1", remove: { id: organ } })).structuredContent).includes('"held"'));
@@ -128,8 +140,8 @@ async function localWithCards(): Promise<Local> {
   const kept = new Map<string, string>();
   const people: string[] = [];
   try {
-    for (const r of db.all<{ id: string; type: string; kind: string; body: string; meta: string }>("SELECT id, type, kind, body, meta FROM memories")) {
-      if (isCardFact(r)) facts.push(r.id);
+    for (const r of db.all<{ id: string; type: string; kind: string; body: string; meta: string; source: string | null }>("SELECT id, type, kind, body, meta, source FROM memories")) {
+      if (isCardFact(r) && r.source === "dreamed") facts.push(r.id);
       else kept.set(r.id, r.body);
       if (r.type === "schema" && r.kind === "person") people.push(r.id);
     }
@@ -140,6 +152,7 @@ async function localWithCards(): Promise<Local> {
     assert.ok([...meta].some((k) => k.startsWith(CARDS_NIGHT_PREFIX)));
     assert.equal(facts.length, 2);
     assert.equal(people.length, 2);
+    assert.ok((db.get<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE name = 'person.cards.shown' AND instr(payload, ?) > 0", facts[0])?.n ?? 0) > 0, "the log names a fact shown");
     assert.ok((db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM removal_record WHERE memory_id IN (${facts.map(() => "?").join(", ")})`, ...facts)?.n ?? 0) > 0, "the held fact has its own hold row");
   } finally {
     db.close();
@@ -148,7 +161,7 @@ async function localWithCards(): Promise<Local> {
   try {
     const r = await moveUpExport(store, { file: join(tmp.root, "local", "up", "mine"), version: "0.0.1" });
     assert.equal(r.reason, "");
-    return { file: r.file, facts, kept, people, bakery, organ, card };
+    return { file: r.file, facts, kept, people, bakery, organ, card, start, lookalike };
   } finally {
     store.close();
   }
@@ -187,6 +200,7 @@ const inside = <T>(r: Rig, storeId: string, fn: (s: McpServer) => T | Promise<T>
 test("a memory with person cards moves in without them: no switch, no record, no fact a night wrote, and every memory there", async () => {
   const local = await localWithCards();
   assert.ok(local.card.includes(FACT_ORSOLYA) && local.card.includes(BEES), local.card);
+  assert.ok(local.start.includes("People close by, from memory") && local.start.includes("A baker by trade, at the Quillfeather"), local.start);
 
   const r = await app();
   const me = await person(r, "owner@example.com");
@@ -205,7 +219,7 @@ test("a memory with person cards moves in without them: no switch, no record, no
     assert.deepEqual(meta.filter((k) => k === CARDS_WRITING_KEY || k === CARDS_SHOW_KEY || k === CARDS_ASK_KEY || k.startsWith(PERSON_CARD_PREFIX) || k.startsWith(CARDS_NIGHT_PREFIX)), []);
     // No row a night wrote for a card, by the engine's own test of a row.
     const rows = db.all<{ id: string; body: string; meta: string }>("SELECT id, body, meta FROM memories");
-    assert.deepEqual(rows.filter((x) => isCardFact(x)).map((x) => x.id), []);
+    assert.deepEqual(rows.filter((x) => isCardFact(x)).map((x) => x.id), [local.lookalike], "only the owner's own memory that looks marked");
     // Every other memory, word for word: the ones the facts were written from, the one put on a card in a chat, the people's records.
     const here = new Map(rows.map((x) => [x.id, x.body]));
     for (const [id, body] of local.kept) assert.equal(here.get(id), body, id);

@@ -110,6 +110,8 @@ test("as ChatGPT, through every recall and the tools around it: no answer names 
     "what is due this week",
     "which paint shop",
     "fence paint",
+    "we talked about the fence and the gate, and it was easy",
+    "Sam changed the fence colour to grey, and we planned the week",
     "zeppelin",
   ];
   for (const question of questions) {
@@ -199,5 +201,6 @@ test("as ChatGPT, through every recall and the tools around it: no answer names 
   assert.match(said, /\(that conversation first\)/);
   assert.match(said, / {2}a conversation · no chapter written/);
   assert.match(said, /earlier — now mem_[0-9a-f]+/);
+  assert.match(said, / {3}my journal · written [^"\\]* · another conversation/);
   assert.ok(all.length > 70, `${String(all.length)} answers read`);
 });
