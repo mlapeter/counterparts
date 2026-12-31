@@ -7,7 +7,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { statesRelation } from "../src/core/dream/cards.js";
-import { Confidences, holdAsk, soundsConfided, tellingWords } from "../src/core/confided.js";
+import { Confidences, holdAsk, notPublicOnly, soundsConfided, tellingWords } from "../src/core/confided.js";
+import { askedOff } from "../src/core/self/set-down.js";
 
 const CONFIDED = [
   "Wennick is leaving the bakery in spring, and I don't want to tell Pell.",
@@ -125,6 +126,82 @@ const ORDINARY = [
   "It came as no surprise that Pell won.",
   "Pell is training for a half marathon in June.",
 ];
+
+/**
+ * FALSE ALARMS TAKEN OUT (2026-12-31), each beside a secret of nearly the same words that still reads as one:
+ * [ordinary now, still held].
+ */
+const LOOSENED: readonly (readonly [string, string])[] = [
+  // "not ... until she told us" forbids no telling
+  ["I didn't know for sure until she told us.", "I don't know for sure, and don't tell Pell until she asks."],
+  ["Nobody was sure until Pell mentioned it at dinner.", "Nobody is to mention it to Pell until dinner."],
+  // a secret that is a key, not a confidence
+  ["The API secret goes in the env file.", "Wennick keeps the API change a secret from Pell."],
+  ["Rotate the GitHub secrets after the deploy.", "The key under the mat is our secret."],
+  ["Saved the notes as a secret gist.", "Saved the notes in secret, away from Pell."],
+  ["The secret key is read from the environment.", "Where Wennick hides the key is a secret."],
+  ["Add the env secrets before the build runs.", "Wennick and Pell have secrets from the family."],
+  ["The file secrets.ts holds the patterns.", "Wennick holds secrets for half the village."],
+  // surprised, not planning a surprise
+  ["Got a surprise visit from Aunt Orla on Sunday.", "We're planning a surprise visit from her old choir."],
+  ["I got a surprise today: a letter from Wennick.", "I have got a surprise for Wennick."],
+  ["It is such a surprise to hear from Pell.", "The trip is a surprise for Pell."],
+  ["The surprise gift from Wennick arrived.", "The surprise gift for Wennick arrived."],
+];
+
+/** Personal: not for the public, and kept from nobody by name. Each still sounds confided, as before. */
+const NOT_PUBLIC = [
+  "Wennick's pay is not public.",
+  "Wennick is saving for a narrowboat. That's private.",
+  "Pell writes poems. This is never public.",
+  "Pell writes poems; don't share this publicly.",
+  "Pell writes poems. Never mention it online.",
+  "Pell writes poems. Not for public sharing.",
+  "Pell writes poems. Not for sharing.",
+];
+/** A secret, or one that can't be told from one: never only personal. */
+const SECRET_ALL_THE_SAME = [
+  "That's private, so don't tell Pell.",
+  "Wennick's pay is not public. Between us, he hates the job.",
+  "Don't share this with Pell publicly.",
+  "It's private. Pell doesn't know yet.",
+  "Pell writes poems. Keep it quiet.",
+  "Pell writes poems. Family only for now.",
+  "Wennick's news is not official yet.",
+  "We are planning a surprise party for Wennick. It's private.",
+];
+
+describe("the word list, loosened where it was plainly wrong", () => {
+  for (const [ordinary, held] of LOOSENED) {
+    test(`ordinary: ${ordinary} / held: ${held}`, () => {
+      expect(soundsConfided(ordinary)).toBe(false);
+      expect(soundsConfided(held)).toBe(true);
+      expect(notPublicOnly(held)).toBe(false);
+    });
+  }
+  test("the other readers of the list still take the secrets: a set-down line, and a request that says only \"that\"", () => {
+    for (const [ordinary, held] of LOOSENED) {
+      expect([held, askedOff({ line: held, why: "room", named: false })]).toEqual([held, true]);
+      expect([ordinary, askedOff({ line: ordinary, why: "room", named: false })]).toEqual([ordinary, false]);
+    }
+    const at = { day: "2026-05-14", zone: "UTC" };
+    expect(holdAsk("Keep what I told you yesterday a secret.", at)).toEqual({ days: { from: "2026-05-13", to: "2026-05-13" }, about: null });
+    expect(holdAsk("Don't tell anyone what I said until Friday.", at)).not.toBeNull();
+    expect(holdAsk("What I told you is a surprise, so not a word.", at)).not.toBeNull();
+    expect(holdAsk("The API secret goes in the env file.", at)).toBeNull();
+  });
+});
+
+describe("notPublicOnly: personal, or a secret", () => {
+  for (const text of NOT_PUBLIC) {
+    test(`personal: ${text}`, () => {
+      expect(soundsConfided(text)).toBe(true);
+      expect(notPublicOnly(text)).toBe(true);
+    });
+  }
+  for (const text of [...SECRET_ALL_THE_SAME, ...CONFIDED]) test(`secret: ${text}`, () => expect([soundsConfided(text), notPublicOnly(text)]).toEqual([true, false]));
+  for (const text of ORDINARY) test(`neither: ${text}`, () => expect(notPublicOnly(text)).toBe(false));
+});
 
 describe("soundsConfided", () => {
   for (const text of CONFIDED) test(`held: ${text}`, () => expect(soundsConfided(text)).toBe(true));

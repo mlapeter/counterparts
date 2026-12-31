@@ -33,7 +33,7 @@
  * and the night is asked whether it is so.
  */
 import { Associate } from "../associate/index.js";
-import { soundsConfided } from "../confided.js";
+import { notPublicOnly, soundsConfided } from "../confided.js";
 import {
   BEST_PER_PERSON,
   CardChecks,
@@ -233,7 +233,7 @@ class Night {
     if (this.closed.has(row.id) || this.checks.gone(row.id) || this.checks.overtaken(row.id)) return false;
     // One written on a card in a session is a fact already: a fact drawn from it would say it twice.
     if (this.store.onCardIds().has(row.id)) return false;
-    return !this.checks.confided(row.id);
+    return !this.checks.secret(row.id);
   }
 
   /** The memories a guess at an ending rests on that may be shown tonight, newest first. */
@@ -1024,11 +1024,25 @@ const weakest = (rows: readonly MemoryRow[]): SaidBy | null => rows.map((r) => s
 
 // ── written in a session ────────────────────────────────────────────────────
 
+/**
+ * WHAT A FACT FROM A PERSONAL MEMORY ENDS WITH (2026-12-31). A memory that says it is private or not public, and
+ * keeps nothing from anyone by name (`confided.ts#notPublicOnly`), may be a card's fact; in the night's words its
+ * note would be lost, so code adds this sentence to the fact's own text. It is there wherever the fact is read:
+ * on the card, opened by its id, on the dashboard, and by a build before this one, whose word list reads these
+ * words as told in confidence and says so at the card's top. A fact the counterpart writes in a session is the
+ * memory itself, with the note in its own words.
+ */
+export const NOT_PUBLIC_NOTE = "Not for public sharing.";
+/** The fact with the note: once, at its end. */
+function withNote(raw: string): string {
+  return raw.toLowerCase().endsWith(NOT_PUBLIC_NOTE.toLowerCase()) ? raw : `${/[.!?…]$/u.test(raw) ? raw : `${raw}.`} ${NOT_PUBLIC_NOTE}`;
+}
+
 /** Why these words may not stand on a card as a fact, or null: what the night's own facts are held to. */
 function factWordsRefused(raw: string, saidBy: SaidBy | null): string | null {
   if (raw.length === 0 || raw.length > CARDS_TUNABLES.FACT_CHARS) return `a card fact is one line of at most ${String(CARDS_TUNABLES.FACT_CHARS)} characters`;
   if (FIRST_PERSON.test(raw.replace(QUOTED, " "))) return 'say whose: third person, with a name or "her", never "my" or "I"';
-  if (soundsConfided(raw)) return "told in confidence";
+  if (soundsConfided(raw) && !notPublicOnly(raw)) return "told in confidence";
   return unfair(raw, saidBy);
 }
 
@@ -1041,7 +1055,9 @@ function ownFactRefused(store: Store, checks: CardChecks, row: MemoryRow | undef
   const raw = flat(row.body);
   const why = factWordsRefused(raw, saidByOf(row.said_by));
   if (why !== null) return why;
-  if (checks.confided(row.id)) return "told in confidence";
+  if (checks.secret(row.id)) return "told in confidence";
+  // Personal, and somebody else's telling: it can't be told from a confidence, so it is one.
+  if (checks.notPublic(row.id) && heardFrom(wordsOf(row), person === OWNER_CARD_ID ? [] : nameWords(store.row(person)), new Set(ownerNames(store).flatMap((n) => n.split(/\s+/u)))) !== null) return "told in confidence";
   // Something private that somebody else told has no place on their card (decision 20).
   if (person !== OWNER_CARD_ID && sensitive(raw) && heardFrom(wordsOf(row), nameWords(store.row(person)), new Set(ownerNames(store).flatMap((n) => n.split(/\s+/u)))) !== null) return "something this private, told by someone else, has no place on their card";
   return null;
@@ -1342,7 +1358,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           continue;
         }
         // Said again as it stands: kept, at this place.
-        const same = pending.find((x) => flat(store.row(x)?.body ?? "").toLowerCase() === raw.toLowerCase());
+        const same = pending.find((x) => [raw, withNote(raw)].some((t) => flat(store.row(x)?.body ?? "").toLowerCase() === t.toLowerCase()));
         if (same !== undefined) {
           keep(same);
           continue;
@@ -1350,7 +1366,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         const from = strings(f["from"]);
         // Theirs, under whichever name it was shown. One wrong id among good ones costs nothing; one told in confidence may be where the words are from.
         const rows = from.map((x) => (offered(x) ? store.row(x) : undefined)).filter((x): x is MemoryRow => night.original(x));
-        if (rows.length === 0 || from.some((x) => night.checks.confided(x))) {
+        if (rows.length === 0 || from.some((x) => night.checks.secret(x))) {
           no("cite only memories shown whole tonight, still standing and not told in confidence");
           continue;
         }
@@ -1361,10 +1377,17 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           no("say whose: third person, with a name or \"her\", never \"my\" or \"I\"");
           continue;
         }
-        if (soundsConfided(raw)) {
+        if (soundsConfided(raw) && !notPublicOnly(raw)) {
           no("told in confidence");
           continue;
         }
+        // PERSONAL, NOT SECRET: the fact keeps the note. Heard from somebody else, it can't be told from a confidence.
+        const personal = rows.filter((x) => night.checks.notPublic(x.id));
+        if (personal.some((x) => heardFrom(wordsOf(x), who.names, owners) !== null)) {
+          no("told in confidence");
+          continue;
+        }
+        const text = personal.length > 0 || notPublicOnly(raw) ? withNote(raw) : raw;
         // FAIR TO THE PERSON (decision 20), where the words can tell.
         const wrong = unfair(raw, weakest(rows));
         if (wrong !== null) {
@@ -1409,7 +1432,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           if (full !== undefined) keep(over.id);
           continue;
         }
-        if (live.some((x) => x !== over && flat(x.body).toLowerCase() === raw.toLowerCase())) {
+        if (live.some((x) => x !== over && flat(x.body).toLowerCase() === text.toLowerCase())) {
           no("already on the card");
           continue;
         }
@@ -1437,7 +1460,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           over = light;
           aim = light.id;
         }
-        const gated = ctx.gate(raw, opts.session);
+        const gated = ctx.gate(text, opts.session);
         if (!gated.ok) {
           no(gated.reason);
           continue;
@@ -1835,7 +1858,7 @@ function rules(who: string) {
     fair: "       FAIR TO THEM, as if they might read it: no judgement of their character, " + (HEALTH_SAID_BY_OWNER ? `an illness only if ${who} said it, ` : "no illness, diagnosis or addiction, ") + "no former name, and nothing private that somebody else told. A claim that isn't their own or " + `${who}'s says whose it is ("Tamsin says ..."). Leave out what you wouldn't say with them in the room.`,
     text: `       \`text\`: one short sentence, up to ${String(CARDS_TUNABLES.FACT_CHARS)} characters, in the third person ("Her sister lives in Bergen", never "my sister"), keeping their own words where you can. Speaking of yourself, use your own name, or "you" if you have none, never "the assistant". If they do it often: "usually".`,
     outranks: "       What someone said outranks what you worked out, and their newest word wins. Leave out a guess that disagrees with them.",
-    confided: "   - `confided`: the ids of any memory here that was told in confidence, or with a condition on who may hear it, however it was put. Nothing on a card comes from one of those.",
+    confided: "   - `confided`: the ids of any memory here that was told in confidence, or with a condition on who may hear it, however it was put: \"don't tell her\", a surprise being kept, something told about someone that they wouldn't want passed on. Nothing on a card comes from one of those. Not a memory that only says it is personal, private or not for the public: a fact may come from that one, and the card adds that it is not for public sharing. If you can't tell which it is, list it.",
     names: "   People can share a first name. Use a memory only if it is clearly about this person; if you can't tell, leave it out.",
   };
 }

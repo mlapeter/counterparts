@@ -21,7 +21,7 @@
  * the top says so (`topLine`). The reader decides what is fitting to say. Unsure
  * of a loss, there is no line; a night can say it, or take a wrong one off.
  */
-import { HOLD_REACH_DAYS, holdAsk, soundsConfided } from "./confided.js";
+import { HOLD_REACH_DAYS, holdAsk, notPublicOnly, soundsConfided } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
 import { kinWords, mayMean, maySayTurn, namesPerson, tellsOfEnding, unfair, wayOut } from "./card-words.js";
 import type { Whom } from "./card-words.js";
@@ -541,6 +541,7 @@ export class CardChecks {
   private readonly denied: ReadonlySet<string>;
   private readonly held: ReadonlySet<string>;
   private readonly verdicts = new Map<string, boolean>();
+  private readonly secrets = new Map<string, boolean>();
 
   private readonly store: Pick<Store, "row" | "getMeta" | "deniedIds" | "contradictionsOf">;
 
@@ -586,6 +587,40 @@ export class CardChecks {
     }
     this.verdicts.set(id, said);
     return said;
+  }
+
+  /**
+   * A SECRET, WHICH NO CARD FACT COMES FROM (2026-12-31): confided, and more than "not for the public". The night's
+   * own judgement (`person.held`) is always one, and so is any earlier version that was. What only says it is
+   * private or not public (`confided.ts#notPublicOnly`) may be a fact, with its note kept
+   * (`dream/cards.ts#NOT_PUBLIC_NOTE`). What can't be told apart is a secret.
+   */
+  secret(id: string): boolean {
+    const known = this.secrets.get(id);
+    if (known !== undefined) return known;
+    let said = false;
+    if (this.confided(id)) {
+      const seen = new Set([id]);
+      for (const at of seen) {
+        const row = this.store.row(at);
+        const words = row === undefined ? "" : wordsOf(row);
+        if (this.held.has(at) || (soundsConfided(words) && !notPublicOnly(words))) {
+          said = true;
+          break;
+        }
+        if (row === undefined) continue;
+        const updates = metaOf(row)["updates"];
+        if (typeof updates === "string") seen.add(updates);
+        for (const p of this.pairs(at)) if (p.holds === at && p.over !== null) seen.add(p.over);
+      }
+    }
+    this.secrets.set(id, said);
+    return said;
+  }
+
+  /** Personal, not secret: it may be on a card, and the card says it is not for the public. */
+  notPublic(id: string): boolean {
+    return this.confided(id) && !this.secret(id);
   }
 
   /**
@@ -770,7 +805,8 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     for (const id of rec.facts) {
       const row = store.row(id);
       if (row === undefined || checks.factBlocked(id, allow) !== null || unfair(row.body, row.said_by) !== null) continue;
-      confided ||= [id, ...(cardFactOf(row)?.sources ?? [])].some((x) => checks.confided(x));
+      // A fact that is only not for the public says so in its own words: the line at the top is for a confidence.
+      confided ||= [id, ...(cardFactOf(row)?.sources ?? [])].some((x) => checks.secret(x));
       facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null, ...(saysWho(rec, row) ? { who: true as const } : {}), weight: weightOf(store, checks, id, day) });
     }
     // Who they are comes first, then what weighs most; the newest of equals. Read in full: as that night wrote it.
