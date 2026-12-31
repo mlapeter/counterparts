@@ -1993,8 +1993,10 @@ session, and the handle costs one sentence in `recall`'s `handle` description (1
 (57 bytes each). Claude Code gets no `instructions`, so the handle's sentence is its pointer.
 The wake was left alone: its preface has a structural reserve the page's room derives from.
 
-It is answered before the observer stand-down, because it reads no memory and an observer
-folder is where "how do I turn this back on?" gets asked. Unlike every other handle, `manual <words>` is
+It is answered first, because it reads no memory and an observer folder is where "how do I
+turn this back on?" gets asked. (Until 2026-12-31 the whole of recall stood down under
+observer, so any `manual <words>` was the manual's there; now words that name no section go
+the ordinary way under observer too.) Unlike every other handle, `manual <words>` is
 a family, so words that name no section go the ordinary way first (a memory titled "Manual
 for the boiler" keeps its exact-title door) and come back as the unknown-section refusal only
 when nothing answers them (review of #730). It writes nothing and credits
@@ -3107,6 +3109,72 @@ be told.
   A list of what is due by a day doesn't get this block. The dashboard shows results only.
 - "The last time we discussed", "went over", "worked on" or "had a conversation about" it is our last talk, as "talked
   about" was. It is the last one of all, not the last one about that: recall has no such search.
+
+## An observer's recall reads (2026-12-31)
+
+An observer folder's hooks deliver the wake and its footnotes ("expand an id with recall before citing one"), and the
+tool then refused: `recallTool` began with `if (this.observer) return this.standDown("recall")`. The model was told to
+open something and was turned away.
+
+**Why it stood down, as found.** The line is in the first commit of this adapter (af95e4e62, 2026-08-25), where
+recall's own comment said "Writes nothing; see `deliberate.ts`" and `status`, a census, stood down beside it. So it was
+not a judgement that an observer may not read: it was v1's rule carried over whole ("observer stands down over the
+wire", `docs/harvest/test-triage.md`, scar E7), applied to every tool. `docs/observer-mode.md` §3 already said the
+other half ("reads normally: the wake is delivered, recall works"). What made the blanket line the safe one came later:
+recall grew bookkeeping (the durable count row 09-20, the handle-resolution line, the `asked` records 10-03, the lookup
+mark 09-28, the seen set, a dream's `recalled` row). `last exchange` stood down "with the rest of recall" (#392), and
+the manual was answered before the line because the line was there (H1). Nothing found says a read is wrong.
+
+**What changed.** Recall answers under observer, and every write on the way is skipped where it is made, on the
+server's `observer` (the store's bit, a launch directory's, Desktop's per call). The last two have a writable store, so
+the store's seam would not refuse them, and the handle-resolution line is a file beside the store that no store seam
+sees (the test caught it being written under the store's bit too).
+
+- `noteRecall`: no `mcp.recall` row. `noteAsked`: no `asked` gate records, no question cues.
+- `noteHandleResolution`, `noteIdResolutions`: no line in `sessions/expansions.jsonl`, a refusal's shadow included.
+- `markSeen`, `giveIds`: nothing counted as shown or given (process memory, and `giveIds`' meta key).
+- `lookupsFromIndex`: `noteLookups` marks what it counts, so it is not asked.
+- `noteDreamTouched`, `noteOpened`: were already guarded. `withinCeiling`: no oversize row.
+- So the read leaves the session's end no resolution and no `asked` record. What the ending pass does is the hooks':
+  where they are observers it stands down (below).
+
+The answer carries `observerRead` (one sentence), added in `dispatch` so every path has it. The ring gets
+`mcp.observer.read` with the path and reason. No durable row: the store's own bit refuses one at the seam, so the other
+two kinds of observer write none either.
+
+**Still stood down:** `transcripts`, `log:` and `last exchange`. They read the folder's own session words, which is a
+different question from reading memory, and are left as they were. Where the log is not offered at all (a chat host),
+"transcripts" is an ordinary title and the mode is unknown, as for any session. `status` and `wake` were not part of
+this and still stand down.
+
+**Open by judgement:** `deleted` lists what a chat's delete holds. It reads only, but its note names the undo, which
+is a write and stands down. `still open`'s `check` line (look in the log first) is left off, since the log stands down.
+
+- Answers are lexical: an observer opens no embedder (`embedder` is null there), as before.
+- The tool list is byte-identical on every host: only recall's `engine` claim changed, and that list is never served.
+- **Seen, not touched:** an observer folder's first wake mints `sessions/expansions.salt` if no session made it before
+  (the wake's store marker, `store-id.ts#storeMarker`). A file beside the store, from the hooks, not from recall.
+- **The wake's check line.** An observer folder's wake still said "check the log ... recall mode transcripts"
+  once a transcript index existed, and that door stands down. The line is left out under observer now
+  (`claude-code/hooks.ts`, `test/transcript-search.test.ts`).
+- **The variable alone does not make the hooks observers.** `COUNTERPARTS_OBSERVER` is read by this server, the
+  console and the embed client, not by `bin/hook.ts`: the hooks are observers by their configuration (`observer: true`,
+  named by `COUNTERPARTS_CONFIG`) or the folder's setting. The test's first run had only the variable, and its hooks
+  wrote the session, spans and a credit row as any session's do. So "the session's end credits nothing" holds where the
+  hooks are observers too, which is the setup the folders use (LAUNCH-STATUS G42). In a folder with the variable alone
+  the ending pass runs as a writer and reads opened ids off the transcript. It did before this change as well: the
+  pass takes the ids from the recall call's INPUT (`claude-code/transcript.ts`, `expansionIdsOf(b["input"])`), not its
+  result, so a recall that stood down was credited the same (the reviewer of #1212 ran it on master). This change is no
+  worse per call. Not changed here; the hooks reading the variable is its own change.
+- **Held by a test, each shown to fail it when removed:** `noteRecall`, `noteAsked`, `noteHandleResolution`, the
+  `last exchange` stand-down. The `transcripts` stand-down is asserted directly.
+- **Not held by a test, by reading only:** `giveIds` (needs a memory deleted without being named), `noteIdResolutions`
+  (a superseded id), `lookupsFromIndex` (a dream's index open), the oversize row (an answer past the ceiling), and
+  `markSeen` (process memory, which no snapshot sees), and `sinceNewestHere` behind `handoffs` (the store had nothing
+  after its one handoff). `elsewhere`, `last dream` and `set down` ran on empty lists;
+  their paths were read and write nothing but what is guarded above.
+
+Tests: `test/observer-recall.test.ts`.
 
 ## A repeat just past its day reads as the wake reads it (2026-12-31)
 

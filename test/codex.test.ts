@@ -10,6 +10,7 @@
  * No real `~/.codex`, `~/.claude` or store is named.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Database as ObsDatabase } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -196,6 +197,77 @@ describe("the rollout reader", () => {
 });
 
 // ── the four hooks, through the entry ─────────────────────────────────────
+
+describe("COUNTERPARTS_OBSERVER in the hook's environment (2026-12-31)", () => {
+  /** Every file under the store but SQLite's own side files, with each database's rows counted per table: what a session would move. */
+  function shape(): string {
+    const lines: string[] = [];
+    const walk = (path: string, rel: string): void => {
+      for (const name of readdirSync(path).sort()) {
+        const full = join(path, name);
+        const at = rel === "" ? name : `${rel}/${name}`;
+        if (/-(wal|shm)$/.test(name)) continue;
+        if (existsSync(full) && readdirSafe(full) !== null) walk(full, at);
+        else if (name.endsWith(".sqlite")) {
+          const db = new ObsDatabase(full, { readonly: true });
+          try {
+            for (const t of db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]) {
+              try {
+                lines.push(`${at}#${t.name}: ${String((db.query(`SELECT COUNT(*) AS n FROM "${t.name}"`).get() as { n: number }).n)}`);
+              } catch {
+                /* a virtual table this handle cannot read */
+              }
+            }
+          } finally {
+            db.close();
+          }
+        } else lines.push(`${at}: ${String(readFileSync(full).length)}`);
+      }
+    };
+    walk(store, "");
+    return lines.join("\n");
+  }
+  const readdirSafe = (path: string): string[] | null => {
+    try {
+      return readdirSync(path);
+    } catch {
+      return null;
+    }
+  };
+
+  /** A whole Codex session through the entry, with this in its injected environment. */
+  async function session(id: string, extra: Record<string, string>): Promise<string> {
+    const rollout = writeRollout(id, rolloutLines(id, EXCHANGES));
+    let stderr = "";
+    stderr += (await hook(base("SessionStart", id, rollout, { source: "startup" }), extra)).stderr;
+    stderr += (await hook(base("UserPromptSubmit", id, rollout, { prompt: "Run the lint step on the tokenizer.", turn_id: "t1" }), extra)).stderr;
+    stderr += (await hook(base("Stop", id, rollout, { stop_hook_active: false }), extra)).stderr;
+    return stderr;
+  }
+
+  test("set: the session leaves the store as it was and starts no worker; the same session without it does not", async () => {
+    await hook(base("SessionStart", "cx-earlier", null, { source: "startup" }));
+    const before = shape();
+    spawned = 0;
+    await session("cx-observer", { COUNTERPARTS_OBSERVER: "1" });
+    expect(shape()).toBe(before);
+    expect(spawned).toBe(0);
+    expect(readSession(store, "cx-observer")).toBeNull();
+    // The control: the same events, and the store has moved.
+    await session("cx-ordinary", {});
+    expect(shape()).not.toBe(before);
+    expect(readSession(store, "cx-ordinary")).not.toBeNull();
+  });
+
+  test("a value nobody can read: observer, and one line on the hook's stderr each time", async () => {
+    await hook(base("SessionStart", "cx-earlier", null, { source: "startup" }));
+    const before = shape();
+    const stderr = await session("cx-junk", { COUNTERPARTS_OBSERVER: "maybe" });
+    expect(shape()).toBe(before);
+    expect(stderr).toContain("COUNTERPARTS_OBSERVER is set to 'maybe'");
+    expect(stderr).toContain("standing down to observer stance");
+  });
+});
 
 describe("the hooks", () => {
   test("SessionStart wakes with the identity frame, and the session is Codex's", async () => {
