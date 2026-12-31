@@ -906,7 +906,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   side, "N days ago" one, dates stay exact, and so does a year ("last year", "this year",
   "in 2026": 2026-12-31, `time-ask.ts`'s header; a stated year is the person's fence, as a
   stated month is, with the count outside it and the best few from before it; a year that names a thing, "last
-  year's taxes", "the 2026 budget", opens none); matches outside are counted as distinct facts,
+  year's taxes", "the 2026 budget", opens none; a year written out, "in 1987", is a guess and is lifted when
+  it holds almost nothing, as an event anchor's window is); matches outside are counted as distinct facts,
   after the same folds and without the weak tail. "Last Saturday" (any weekday; "this
   past Saturday" too) is the most recent one strictly before today — asked on a Saturday,
   a week back — and exact; "this Saturday" and "on Saturday" are not read, since either

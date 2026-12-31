@@ -2737,3 +2737,30 @@ P1 follow-ups name "<month> last year" as not yet read). Now read (`yearAsk`, `r
 
 Tests: `test/recall-year-windows.test.ts` (three zones at 2027-01-01, 01-04 and mid-year, one instant where the zones
 disagree on the year, and through `remember` and `recall`).
+
+### Review of #1216 (2026-12-31): when in doubt, no window
+
+A wrong window hides a person's memories, so the round narrowed what is read.
+
+- **A bound word bounds a month or a year still to come**: "by next March" is every day through March ("zqroof by
+  next March" had 0 matches where master had 6: the month alone, exact), "before next year", "after next March". And
+  "by / before / until next month", which master read as the month alone, by the same guard. A day still to come
+  keeps its own reading ("by tomorrow" is tomorrow), as before.
+- **"Year" alone and "from" make no year**: "tax year 2025", "fiscal year 2026", "model year 2019", "the lease
+  contract from 2024" name a thing. "The year 2026" still reads; "from 2026 on / onward" is since 2026.
+- **A year in a statement before the question is no window** (`inLeadIn`): "Moved to Tarn in 2019, what's my address
+  now", "I started in 2021; who is my manager". A year, or a month or year named from today, counts only when no later
+  clause asks, or its own clause asks, or it stands alone in its clause ("In 2026, what did we plant"). **The same
+  flaw is still there for a month or a full date** ("Moved to Tarn in March, what is my address now" is March;
+  "I started on 2021-03-04; who is my manager" is that day): left, not this round's.
+- **A year written out is a guess** (`TimeAsk.guessed`: "in 1987", "2026", "back in 2025", "the year 2026"): the
+  existing lift applies (`FACTS_THIN_INSIDE`, and as a bare clock, as soon as it holds nothing and elsewhere does),
+  and the header says nothing was filtered. "Born in 1987" hid an undated fact told later; "what did Orwell say in
+  1984" showed its one match only as outside. "Last year", "this year", "next year", a month named from today and a
+  bounded year stay the person's fence.
+- **Two years in either order are both meant**: "this year and last year" was last year alone.
+- **Beside a soft word a year is not read**: "recently, in 2026" and "lately this year" are the soft week they were.
+  A month beside one is still the month, as before.
+- **No recorded question set in this repo** to replay without a model. Every string literal in `test/` (34,625) read
+  by master's reader and this one at two clocks: 74 readings differ, each on a sentence with a year phrase in it
+  (mostly memory bodies, which are never the question), none on a test's question without one.

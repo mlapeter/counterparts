@@ -30,8 +30,8 @@
  *   - **years** (2026-12-31, lightly held): "last year" (the calendar year
  *     before this one), "this year" (the whole year; asked about the past,
  *     January 1 to today, as "this month" is: `yearAsked`), "next year", "in
- *     2026" / "during 2026" / "from 2026" / "back in 2025" / "the year
- *     2026", a year that is the whole question ("2026"),
+ *     2026" / "during 2026" / "back in 2025" / "the year 2026" / "from
+ *     2026 on", a year that is the whole question ("2026"),
  *     "earlier this year", "later this year", and rolling from today "the
  *     past year", "in the last year", "the past two years", "the next year".
  *     EXACT, no stretch: New Year's Day is not last year. A bound word bounds
@@ -42,7 +42,10 @@
  *     before the month we are in (asked in January 2027, December 2026; asked
  *     in December 2026, December 2025), "this March", "next March", "October
  *     last year"; stretched as a month is. Read after every narrower time, so
- *     "yesterday" or "December 2026" in the same question is the time;
+ *     "yesterday" or "December 2026" in the same question is the time. A
+ *     year written out is marked `guessed` (the caller lifts it when nearly
+ *     empty); none of these is read from a statement before the question
+ *     (`inLeadIn`), nor a year beside a soft word ("lately this year");
  *   - **ahead** (2026-11-13, the look-ahead fix, lightly held): "tomorrow"
  *     ("tomorrow morning" is the whole day; and "the day after tomorrow"),
  *     "this weekend" (this week's Saturday and
@@ -209,6 +212,14 @@ export interface TimeAsk {
    * caller widens to every day when today holds nothing then (P1, 2026-12-10).
    */
   readonly bareClock?: true;
+  /**
+   * A window read off a year written out ("in 1987", "2026"): a guess, since a
+   * year in a question is often part of what is asked ("born in 1987", "what
+   * did Orwell say in 1984"). The caller lifts it when it holds almost nothing
+   * (`mcp/facts.ts`, `FACTS_THIN_INSIDE`), as it lifts an event anchor's.
+   * "Last year", "this year" and a bounded year are the person's own fence.
+   */
+  readonly guessed?: true;
 }
 
 /**
@@ -1083,7 +1094,7 @@ function ask(
   said: DayWindow | null,
   stretch: number,
   rest: string,
-  extra: { clock?: TimeAsk["clock"]; anchor?: TimeAnchor | null; soft?: true; bareClock?: true } = {},
+  extra: { clock?: TimeAsk["clock"]; anchor?: TimeAnchor | null; soft?: true; bareClock?: true; guessed?: true } = {},
 ): TimeAsk {
   return {
     cue,
@@ -1097,6 +1108,7 @@ function ask(
     rest: rest.replace(SOFT_WORDS_ALL, " ").replace(/\s+/g, " ").trim(),
     ...(extra.soft === true ? { soft: true as const } : {}),
     ...(extra.bareClock === true ? { bareClock: true as const } : {}),
+    ...(extra.guessed === true ? { guessed: true as const } : {}),
   };
 }
 
@@ -1116,12 +1128,18 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
   // told today. A day still to come keeps its own reading ("by tomorrow",
   // "after next week"): it reads reminder dates. "The day before yesterday" and
   // "the week before last week" bound nothing.
-  if (read.said !== null && read.anchor === null && read.soft !== true && read.clock === null && read.said.from !== OPEN_START && read.said.to !== OPEN_END && read.said.from <= today) {
+  // A MONTH OR A YEAR STILL TO COME IS BOUNDED TOO (review of #1216): "by next
+  // March" is every day through March, not March alone, which hid everything
+  // told so far; "before next year", "until next month", "after next year".
+  const coarse = COARSE_NAMED.test(read.cue);
+  if (read.said !== null && read.anchor === null && read.soft !== true && read.clock === null && read.said.from !== OPEN_START && read.said.to !== OPEN_END && (read.said.from <= today || coarse)) {
     const lead = text.slice(0, text.toLowerCase().indexOf(read.cue.toLowerCase()));
     const bound = boundOf(text, read.cue);
     if (bound !== null) {
       const counted = /\b(?:day|night|morning|evening|week|weekend|month|year)s?\s+(?:before|after|prior\s+to)\s+(?:the\s+)?$/i.test(lead);
-      if (!counted && !(bound.bound === "after" && read.said.to >= today)) read = dated(text, read.cue, read.said.from, read.said.to, read.stretch, today);
+      const ahead = read.said.from > today;
+      // "Since next year" asks nothing.
+      if (!counted && !(ahead && bound.bound === "since") && (ahead || !(bound.bound === "after" && read.said.to >= today))) read = dated(text, read.cue, read.said.from, read.said.to, read.stretch, today);
     } else if (/\bago$/i.test(read.cue) && /\bsince\b[^,.;?!]*$/i.test(lead)) {
       read = ask(`since ${read.cue}`, { from: read.said.from, to: today }, read.stretch, read.rest);
     }
@@ -1137,6 +1155,9 @@ export function readTimeAsk(text: string, clock: { now: number; zone: string }):
   if (read.said !== null && read.anchor === null && !ahead && INTERVAL_ASK.test(text)) return { ...read, soft: true };
   return read;
 }
+
+/** A month or a year named from today, as a cue: "next March", "next year", "next month", "October next year". */
+const COARSE_NAMED = new RegExp(`^(?:(?:last|this|next)\\s+(?:year|month|${MONTH_ALT})|(?:${MONTH_ALT})\\b\\.?,?\\s+(?:of\\s+)?(?:last|this|next)\\s+year)$`, "i");
 
 /**
  * A question about the time BETWEEN two things (P1, 2026-12-10): "how long
@@ -1195,7 +1216,10 @@ function listOf(text: string, first: TimeAsk, clock: { now: number; zone: string
     let w = next.said as DayWindow;
     // A time named from today ("this year" after "last year") has its year, as one written out does.
     if (/\b\d{4}\b/.test(next.cue) || /\b(?:last|this|next|past|coming)\b/i.test(next.cue)) {
-      if (w.from < item.from) break;
+      // Years named from today, or written out, in any order are both meant ("this year and last year",
+      // "in 2026 and 2025": review of #1216); a date with its year that runs backward still ends the list.
+      const years = (cue: string): boolean => /\byear\b/i.test(cue) || /^(?:(?:back\s+in|in|during|throughout|the\s+year)\s+)?(?:19|20)\d{2}$/i.test(cue.trim());
+      if (w.from < item.from && !(years(next.cue) && years(prevCue))) break;
     } else {
       const placed = onOrAfter(w, item.from);
       if (placed === null) break;
@@ -1306,12 +1330,15 @@ const BARE_YEAR_FIRST = 1990;
 
 /**
  * The words that make a four-digit number a year when they stand right before
- * it: "in 2026", "during 2026", "throughout 2026", "from 2026", "back in
- * 2025", "the year 2026". A closed list. A word that bounds a date is one too
- * (`BOUND_ALT`, but "up to", which counts). Not "for": "taxes for 2026" and
- * "sold it for 2000" name a thing or a price.
+ * it: "in 2026", "during 2026", "throughout 2026", "back in 2025", "the year
+ * 2026". A closed list. A word that bounds a date is one too (`BOUND_ALT`,
+ * but "up to", which counts). Not "for" ("taxes for 2026", "sold it for
+ * 2000"), not "from" ("the lease contract from 2024" names the contract; only
+ * "from 2026 on / onward" is a time, since 2026), and not "year" alone ("tax
+ * year 2025", "fiscal year 2026", "model year 2019" name a thing; review of
+ * #1216).
  */
-const YEAR_LEAD = /\b(?:back\s+in|in|during|throughout|from|(?:the\s+)?year)\s+(?:the\s+year\s+)?$/i;
+const YEAR_LEAD = /\b(?:back\s+in|in|during|throughout|the\s+year)\s+(?:the\s+year\s+)?$/i;
 const YEAR_LEAD_BOUND = /\b(?:prior to|up until|as of|as at|through|thru|before|after|since|until|till|by)\s+(?:the\s+)?$/i;
 
 /**
@@ -1353,8 +1380,8 @@ function relativeMonth(text: string, today: string): TimeAsk | null {
  * (today to December 31); rolling, as "the past month" is, "the past year",
  * "in the last year", "the past two years" (back from today) and "the next
  * year", "the coming year" (ahead from today); and a year written out: "in
- * 2026", "during 2026", "from 2026", "back in 2025", "the year 2026", "since
- * 2025", or the whole question ("2026"). EXACT: a
+ * 2026", "during 2026", "back in 2025", "the year 2026", "from 2026 on",
+ * "since 2025", or the whole question ("2026"). EXACT: a
  * year is a line people hold to, and a stretch would put New Year's Day in
  * "last year".
  *
@@ -1389,9 +1416,15 @@ function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
   // The calendar years.
   // Not a possessive ("last year's taxes" names a thing, and what was said about it since is the answer), nor the
   // last year of something ("my last year at the mill", "the last year of school").
-  if (new RegExp(`${NOT_OF_SOMETHING}\\blast year\\b${NOT_POSSESSIVE}`, "i").test(text)) return ask("last year", yearDays(ty - 1), 0, without(text, "last year"));
-  if (new RegExp(`\\bthis year\\b${NOT_POSSESSIVE}`, "i").test(text)) return ask("this year", yearAsked(ty, whole, today), 0, without(text, "this year"));
-  if (new RegExp(`${NOT_OF_SOMETHING}\\bnext year\\b${NOT_POSSESSIVE}`, "i").test(text)) return ask("next year", yearDays(ty + 1), 0, without(text, "next year"));
+  // Whichever comes first in the question, so a list reads on from it ("this year and last year").
+  const named = [
+    { m: new RegExp(`${NOT_OF_SOMETHING}\\blast year\\b${NOT_POSSESSIVE}`, "i").exec(text), cue: "last year", days: (): DayWindow => yearDays(ty - 1) },
+    { m: new RegExp(`\\bthis year\\b${NOT_POSSESSIVE}`, "i").exec(text), cue: "this year", days: (): DayWindow => yearAsked(ty, whole, today) },
+    { m: new RegExp(`${NOT_OF_SOMETHING}\\bnext year\\b${NOT_POSSESSIVE}`, "i").exec(text), cue: "next year", days: (): DayWindow => yearDays(ty + 1) },
+  ]
+    .filter((n) => n.m !== null)
+    .sort((a, b) => (a.m as RegExpExecArray).index - (b.m as RegExpExecArray).index)[0];
+  if (named !== undefined) return ask(named.cue, named.days(), 0, without(text, named.cue));
   // A year written out.
   const re = /\b((?:19|20)\d{2})\b(?![-/:.,]\d)/g;
   for (let m = re.exec(text); m !== null; m = re.exec(text)) {
@@ -1405,11 +1438,19 @@ function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
     // "from 2000 customers"). A year ends where the text does, before punctuation, or before a word that goes on
     // with the question, as a range's year end does (`coarseRange`).
     if (/^['’]s\b/i.test(after)) continue;
+    // "From 2026 on", "from 2026 onwards": since 2026. Any other "from <year>" names a thing.
+    const onward = /^\s+(?:on|onwards?)\b(?!\s+(?:the|a|an|my|our|your|his|her|their)\b)/i.exec(after);
+    const fromWord = /\bfrom\s+$/i.exec(before);
+    if (fromWord !== null && onward !== null && y >= YEAR_FIRST) {
+      const found = text.slice(fromWord.index, m.index + m[0].length + onward[0].length);
+      const from = yearDays(y).from;
+      if (from <= today) return ask(found.replace(/\s+/g, " "), { from, to: today }, 0, without(text, found));
+    }
     if (!/^\s*(?:$|[^\w\s])/.test(after) && !RANGE_GOES_ON.test(after)) continue;
     // The whole question is the year.
     if (/^\W*$/.test(before) && /^\W*$/.test(after)) {
       if (y < BARE_YEAR_FIRST) continue;
-      return ask(m[0], yearAsked(y, whole, today), 0, "");
+      return ask(m[0], yearAsked(y, whole, today), 0, "", { guessed: true });
     }
     if (y < YEAR_FIRST) continue;
     // The first of a span of numbers the range reader did not take ("from 2000 to 3500").
@@ -1427,9 +1468,49 @@ function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
     const lead = YEAR_LEAD.exec(before);
     if (lead === null) continue;
     const found = `${lead[0]}${m[0]}`;
-    return ask(found.replace(/\s+/g, " "), yearAsked(y, whole, today), 0, without(text, found));
+    return ask(found.replace(/\s+/g, " "), yearAsked(y, whole, today), 0, without(text, found), { guessed: true });
   }
   return null;
+}
+
+/** Words that start a clause without saying anything: "so", "and then", "ok". */
+const CLAUSE_FILLER = new Set(["and", "so", "then", "but", "well", "ok", "okay", "hey", "also", "now", "oh", "um", "please"]);
+/** A clause that asks: a question word in it, or a verb of asking at its start. */
+const ASKING_CLAUSE = /\b(?:what|whats|when|where|who|whom|whose|why|how|which)\b|^\s*(?:(?:and|so|then|but|ok|okay|now|please)\s+)*(?:did|do|does|is|are|am|was|were|can|could|will|would|should|have|has|had|tell|show|list|remind|give|find|name|recall|summari[sz]e|describe)\b/i;
+
+/**
+ * IS THE TIME IN A STATEMENT BEFORE THE QUESTION (review of #1216)? "Moved to
+ * the coast in 2019, what's my address now" and "I started in 2021; who is my
+ * manager" state when something happened and then ask about now: a window on
+ * 2019 returned only the old address. A year, or a month or year named from
+ * today, counts only in the clause that asks. So: none when a later clause
+ * asks, and the time's own clause neither asks nor is the time alone ("In
+ * 2026, what did we plant" and "last year, where did we go" are the question's
+ * own time). Clauses end at a comma, a semicolon, a colon, a full stop, "?",
+ * "!" or a dash.
+ */
+function inLeadIn(text: string, cue: string): boolean {
+  const at = text.toLowerCase().indexOf(cue.toLowerCase());
+  if (at < 0) return false;
+  const edge = /[,;:.!?]+(?:\s+|$)|\s+[-–—]\s+/g;
+  let start = 0;
+  let end = text.length;
+  for (let m = edge.exec(text); m !== null; m = edge.exec(text)) {
+    if (m.index + m[0].length <= at) start = m.index + m[0].length;
+    else if (m.index >= at + cue.length) {
+      end = m.index;
+      break;
+    }
+  }
+  const later = text.slice(end).replace(/^[,;:.!?\s–—-]+/, "");
+  if (later.length === 0 || !later.split(/[,;:.!?]+\s+|\s+[-–—]\s+/).some((c) => ASKING_CLAUSE.test(c.replace(/['’]/g, "")))) return false;
+  const own = text.slice(start, end);
+  if (ASKING_CLAUSE.test(own.replace(/['’]/g, ""))) return false;
+  const others = `${own.slice(0, at - start)} ${own.slice(at - start + cue.length)}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 0 && !CLAUSE_FILLER.has(w));
+  return others.length > 0;
 }
 
 /**
@@ -1588,7 +1669,7 @@ function readOne(text: string, clock: { now: number; zone: string }, whole = tex
   // would take `yearFor`'s year; a bound word in front bounds it afterwards, as
   // it bounds "last week" (`readTimeAsk`). Stretched as a month is.
   const rel = relativeMonth(text, today);
-  if (rel !== null) return rel;
+  if (rel !== null && !inLeadIn(text, rel.cue)) return rel;
   // A MONTH UNDER A BOUND WORD (P1, 2026-12-10; TW1's live read): "through
   // March 2027", "until September", "before early May", "after June", as a
   // date under one (`dated`): "through", "until", "till", "by", "up to", "as
@@ -1777,8 +1858,10 @@ function readOne(text: string, clock: { now: number; zone: string }, whole = tex
   // After every narrower reader above, so "last week" or "December 2026" in
   // the same question is the time; a named day or a clock with a day
   // ("yesterday", "this morning") still wins too.
-  const year = yearAsk(text, today, whole);
-  if (year !== null) {
+  // Not beside a soft word ("recently, in 2026", "lately this year"): that stays the soft week it was (review of
+  // #1216). Not in a statement before the question (`inLeadIn`).
+  const year = SOFT_WORDS.test(text) ? null : yearAsk(text, today, whole);
+  if (year !== null && !inLeadIn(text, year.cue)) {
     const day = readRecencyAsk(text, clock);
     if (day === null || day.window === null || day.cue === "a clock time") return year;
   }

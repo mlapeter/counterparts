@@ -1703,8 +1703,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     // Only a window the system guessed: an event anchor, or a bare clock read as today. A day, a
     // range, a week or a month the person stated stays their fence, with the best few from before
     // it (review of #985 and its fix round: on the BEAM 100K replay most firings were stated days).
-    (time?.anchor?.kind === "event" || time?.bareClock === true) &&
-    ((pool.size <= FACTS_THIN_INSIDE && outside >= FACTS_THIN_OUTSIDE) || (time?.bareClock === true && pool.size === 0 && outside > 0))
+    // And a year written out ("born in 1987", "what did Orwell say in 1984": `TimeAsk.guessed`, review of #1216), which
+    // is as often part of what is asked as when; like a bare clock it lifts as soon as it holds nothing and elsewhere does.
+    (time?.anchor?.kind === "event" || time?.bareClock === true || time?.guessed === true) &&
+    ((pool.size <= FACTS_THIN_INSIDE && outside >= FACTS_THIN_OUTSIDE) || ((time?.bareClock === true || time?.guessed === true) && pool.size === 0 && outside > 0))
   ) {
     thin = { inside: pool.size, outside, window, ids: [...pool.keys()] };
     for (const c of pool.values()) c.score += topAll;

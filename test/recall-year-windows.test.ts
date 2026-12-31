@@ -172,6 +172,73 @@ describe("the rest of the year words", () => {
   });
 });
 
+describe("the review of #1216: when in doubt, no window", () => {
+  const clock = noon("2027-01-04", "America/Denver");
+
+  test("a bound word bounds a month or a year still to come, as it bounds a date", () => {
+    expect(read("what is due before next year", clock)).toBe(`${OPEN_START}..2027-12-31 s0 before next year`);
+    expect(read("zqroof by next year", clock)).toBe(`${OPEN_START}..2028-12-31 s0 by next year`);
+    expect(read("zqroof by next March", clock)).toBe(`${OPEN_START}..2027-03-31 s0 by next March`);
+    expect(read("zqroof before next March", clock)).toBe(`${OPEN_START}..2027-02-28 s0 before next March`);
+    expect(read("zqroof until next March", clock)).toBe(`${OPEN_START}..2027-03-31 s0 until next March`);
+    expect(read("zqroof through next March", clock)).toBe(`${OPEN_START}..2027-03-31 s0 through next March`);
+    expect(read("what's on after next March", clock)).toBe(`2027-04-01..${OPEN_END} s0 after next March`);
+    expect(read("what is due by next month", clock)).toBe(`${OPEN_START}..2027-02-28 s0 by next month`);
+    // With no bound word it is the month; a day still to come keeps its own reading.
+    expect(read("what is on next March", clock)).toBe("2027-03-01..2027-03-31 s0 next March");
+    expect(read("what is due by tomorrow", clock)).toBe("2027-01-05..2027-01-05 s0 tomorrow");
+  });
+
+  test("\"year\" alone and \"from\" make no year: they name a thing", () => {
+    for (const q of ["tax year 2025", "what did I owe for tax year 2025", "fiscal year 2026 numbers", "model year 2019", "the lease contract from 2024", "the photos from 2025"]) {
+      expect([q, read(q, clock)]).toEqual([q, "none"]);
+    }
+    expect(read("what happened in the year 2026", clock)).toBe("2026-01-01..2026-12-31 s0 in the year 2026");
+    // "From 2026 on" is since 2026.
+    expect(read("what changed from 2026 on", clock)).toBe("2026-01-01..2027-01-04 s0 from 2026 on");
+    expect(read("from 2025 onwards what changed", clock)).toBe("2025-01-01..2027-01-04 s0 from 2025 onwards");
+    expect(read("what happened from 2025 to 2026", clock)).toBe("2025-01-01..2026-12-31 s0 from 2025 to 2026");
+  });
+
+  test("a year in a statement before the question is no window; the question's own time still is", () => {
+    for (const q of [
+      "Moved to Tarn in 2019, what's my address now",
+      "I started in 2021; who is my manager",
+      "We went to the lake last year. Where should we go now?",
+      "I moved last December, what is my address",
+      "I changed jobs this year - who is my manager",
+    ]) {
+      expect([q, read(q, clock)]).toEqual([q, "none"]);
+    }
+    expect(read("In 2026, what did we plant", clock)).toBe("2026-01-01..2026-12-31 s0 In 2026");
+    expect(read("Last year, where did we go", clock)).toBe("2026-01-01..2026-12-31 s0 last year");
+    expect(read("what did we plant in 2026, roughly", clock)).toBe("2026-01-01..2026-12-31 s0 in 2026");
+    expect(read("Tell me about the trip in 2026, please", clock)).toBe("2026-01-01..2026-12-31 s0 in 2026");
+  });
+
+  test("a year written out is a guess; a year named from today or bounded is the person's fence", () => {
+    for (const q of ["born in 1987", "what did Orwell say in 1984", "2026", "what happened in the year 2026", "where did I live back in 2025"]) expect([q, readTimeAsk(q, clock)?.guessed]).toEqual([q, true]);
+    for (const q of ["what did we do last year", "what did we do this year", "what's planned next year", "what changed since 2025", "what did I like before 2026", "what happened last December"]) {
+      expect([q, readTimeAsk(q, clock)?.guessed]).toEqual([q, undefined]);
+    }
+  });
+
+  test("two years in either order are both meant", () => {
+    expect(read("this year and last year", clock)).toBe("2026-01-01..2027-12-31 s0 this year and last year");
+    expect(read("what happened this year and last year", clock)).toBe("2026-01-01..2027-01-04 s0 this year and last year");
+    expect(read("what happened in 2026 and 2025", clock)).toBe("2025-01-01..2026-12-31 s0 in 2026 and 2025");
+  });
+
+  test("beside a soft word a year stays the soft week it was", () => {
+    for (const q of ["Recently, in 2026", "lately this year", "what have I been reading lately this year"]) {
+      const t = readTimeAsk(q, clock);
+      expect([q, t?.soft, t?.said]).toEqual([q, true, { from: "2026-12-29", to: "2027-01-04" }]);
+    }
+    // A month beside one is still the month, as before.
+    expect(read("recently, in September", clock)).toBe("2026-09-01..2026-09-30 s2 in September");
+  });
+});
+
 describe("through the doors, in January 2027", () => {
   const ZONE = "America/Denver";
   let root: string;
@@ -328,5 +395,49 @@ describe("through the doors, in January 2027", () => {
     expect(got.before).toContain(only2027);
     // Asked without the year, it is there.
     expect((await ask("where is the zqlantern", "2027-01-04")).ids).toEqual([only2027]);
+  });
+
+  test("review of #1216, at the door: \"by next March\" hides nothing told so far", async () => {
+    await seed();
+    const roof: string[] = [];
+    for (const [on, text] of [["2026-05-03", "The zqroof needs new flashing by the chimney."], ["2026-08-19", "Got a quote for the zqroof from the slater."], ["2026-12-20", "The zqroof leaked again over the porch."], ["2027-01-02", "Booked the slater to look at the zqroof."]] as const) roof.push(await told(on, text));
+    for (const q of ["zqroof by next March", "zqroof before next March", "zqroof until next March", "zqroof through next March", "zqroof by next year"]) {
+      const got = await ask(q, "2027-01-04");
+      expect([q, sorted(got.ids)]).toEqual([q, sorted(roof)]);
+    }
+    expect((await ask("zqroof by next March", "2027-01-04")).time).toStartWith("time: by next March → through 03-31");
+  });
+
+  test("review of #1216, at the door: a year in a statement before the question filters nothing", async () => {
+    await seed();
+    const old = await told("2026-03-02", "My zqaddress is 4 Mill Lane, Tarn.", { occurredOn: "2019-06-01" });
+    const now = await told("2026-11-20", "My zqaddress is now 9 Quay Street, Brill.");
+    const got = await ask("Moved to Tarn in 2019, what's my zqaddress now", "2027-01-04");
+    expect(got.time).toBe("");
+    expect(sorted(got.ids)).toEqual(sorted([old, now]));
+    const boss = await told("2026-10-05", "My zqmanager is Odile since the autumn.");
+    const asked = await ask("I started in 2021; who is my zqmanager", "2027-01-04");
+    expect(asked.time).toBe("");
+    expect(asked.ids).toEqual([boss]);
+  });
+
+  test("review of #1216, at the door: a written-out year that holds nothing is lifted, and says so", async () => {
+    await seed();
+    const born = await told("2026-06-11", "Ilse was zqborn in Graz, and trained as a cooper.");
+    const got = await ask("where was Ilse zqborn in 1987", "2027-01-04");
+    expect(got.ids).toEqual([born]);
+    expect(got.time).toStartWith("time: in 1987 → 1987-01-01..1987-12-31 — nothing matched inside it and 1 outside, so nothing was filtered by date");
+    const book = await told("2026-09-14", "Orwell's zqtelescreen watches everyone, she said of the novel.");
+    const said = await ask("what did Orwell say about the zqtelescreen in 1984", "2027-01-04");
+    expect(said.ids).toEqual([book]);
+    expect(said.time).toContain("so nothing was filtered by date");
+    // "Last year" is the person's fence: not lifted, the best from outside it under its label.
+    const firm = await ask("where was Ilse zqborn last year", "2027-01-04");
+    expect(firm.ids).toEqual([born]);
+    const none = await told("2027-01-03", "The zqbellows were patched with calfskin.");
+    const fenced = await ask("zqbellows last year", "2027-01-04");
+    expect(fenced.ids).toEqual([]);
+    expect(fenced.time).not.toContain("nothing was filtered");
+    expect(fenced.before).toContain(none);
   });
 });
