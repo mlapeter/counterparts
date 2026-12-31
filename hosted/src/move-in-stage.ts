@@ -30,6 +30,18 @@
  * choice must not override hosted's default). Then ids and core vocabularies
  * are checked on the rebuilt rows (a path is built from an id and a kind, H1).
  *
+ * PERSON CARDS DON'T (2026-12-31). Hosted has no person cards: nothing here
+ * writes one, and nothing here switches them on or off. So a memory that had
+ * them on a computer arrives without them: not the two switches, not a card's
+ * record, not the night's notes of its card runs, and not the facts a night
+ * wrote for a card (`cardFactOf`: rows that exist only for a card), with every
+ * row that goes with one. The memories those facts were written from, the
+ * people's own records and each memory's link to them all travel, and so does
+ * a memory the counterpart put on a card itself, which is an ordinary memory.
+ * The answer counts the cards left behind (`cards`), so the page can say so.
+ * The reason for the facts: a server before person cards holds a fact as an
+ * ordinary memory, and deleting the memory it was written from leaves it.
+ *
  * IN A CHILD PROCESS (M1, M3). `move-in-stage-bin.ts` runs `stageFile` with a
  * SQLite heap limit (process-wide, so never in the server) and builds the word
  * index and vectors in the staged store's `cache/`, so the server's loop never
@@ -48,7 +60,9 @@ import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { ENCRYPTED_EXPORT_HEAD } from "../../src/adapters/cli/export.js";
 import { MOVE_UP_VERSION_KEY } from "../../src/adapters/cli/move-up.js";
-import { AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
+import { AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, CARDS_TRIED_KEY, DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
+import { CARDS_SHOW_KEY, CARDS_WRITING_KEY, PERSON_CARD_PREFIX } from "../../src/core/person-card.js";
+import { cardFactOf } from "../../src/core/store/card-fact.js";
 import { BIRTH_ROUTES, DATABASE_FILE, PROSE_TYPES, SCHEMA_VERSION, SUBJECT_KINDS, Store } from "../../src/core/store/index.js";
 import { openDb, runtimeIsBun } from "../../src/core/store/db.js";
 import { HOSTED_NIGHTS_V2_AUTO_WORDS, LOCAL_V2_EARLIER_WORDS, SERVER_MADE_WORDS, TOLD_BODY_PREFIX, TOLD_REVISE_REASONS, toldSet, toldV1Words } from "../../src/core/told.js";
@@ -63,7 +77,7 @@ export type StageRefusal = "tooBig" | "encrypted" | "notMemory" | "damaged" | "n
 
 /** What staging answers: the counts it measured, or a refusal with its HTTP status and (for the log) which check. */
 export type StageAnswer =
-  | { readonly ok: true; readonly memories: number; readonly lived: number; readonly bytes: number }
+  | { readonly ok: true; readonly memories: number; readonly lived: number; readonly bytes: number; /** People whose card was left behind; absent when there were none. */ readonly cards?: number }
   | { readonly ok: false; readonly status: number; readonly key: StageRefusal; readonly where?: string };
 
 const no = (status: number, key: StageRefusal, where?: string): StageAnswer => (where === undefined ? { ok: false, status, key } : { ok: false, status, key, where });
@@ -245,11 +259,87 @@ function badRow(raw: RawDb, tables: ReadonlySet<string>, columns: ReadonlyMap<st
 
 // ── staging ──────────────────────────────────────────────────────────────────
 
-/** The `meta` keys that never travel: the fresh store's own stamp, and the night setting hosted owns. */
-export const META_KEPT_HERE: readonly string[] = ["schemaVersion", DREAMING_SETTING_KEY, AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY];
+/**
+ * The `meta` keys that never travel: the fresh store's own stamp, the night setting hosted owns, and person cards'
+ * two switches with the night's note of what it last asked about them (hosted's are its own: absent, which is off).
+ */
+export const META_KEPT_HERE: readonly string[] = ["schemaVersion", DREAMING_SETTING_KEY, AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, CARDS_WRITING_KEY, CARDS_SHOW_KEY, CARDS_ASK_KEY, CARDS_TRIED_KEY];
+
+/** `meta` rows that never travel, by how their key starts: each person's card record, and each night's record of its card run (an undo would write records from it). */
+export const META_PREFIXES_LEFT: readonly string[] = [PERSON_CARD_PREFIX, CARDS_NIGHT_PREFIX];
 
 /** Tables whose rows never travel: per-session recall state. */
 const NOT_COPIED = new Set(["gate_session"]);
+
+/**
+ * A ROW THAT GOES WITH ITS MEMORY: the columns that say whose it is, by table. When a memory isn't carried (a
+ * person card's fact), neither is a row here that names it. `move-in-cards.test.ts` holds every table with a
+ * `memory_id` column to this list, so a table added later can't be forgotten.
+ */
+export const ROWS_OF_A_MEMORY: Readonly<Record<string, readonly string[]>> = {
+  memories: ["id"],
+  belief_support: ["memory_id"],
+  contradictions: ["a", "b"],
+  core_events: ["memory_id"],
+  cue_edges: ["memory_id"],
+  derivations: ["child", "parent"],
+  dream_changes: ["ref", "ref2"],
+  edges: ["src", "dst"],
+  events: ["ref"],
+  feelings: ["memory_id"],
+  memory_subjects: ["memory_id"],
+  memory_tags: ["memory_id"],
+  prospective: ["memory_id"],
+  removal_record: ["memory_id"],
+  removal_tombstone: ["memory_id"],
+  returns: ["memory_id"],
+  traits: ["memory_id"],
+  versions: ["memory_id"],
+  wake_display: ["memory_id"],
+};
+/** A kept row's pointer at another memory: emptied when that memory isn't carried. */
+const POINTERS_AT_A_MEMORY: Readonly<Record<string, readonly string[]>> = { memories: ["superseded_by"], versions: ["successor_id"] };
+/** The ids left behind, for the length of the copy. */
+const LEFT = "temp.move_in_left";
+const isLeft = (col: string): string => `${q(col)} IN (SELECT id FROM ${LEFT})`;
+
+/** What one table's copy selects and leaves out, once some memories aren't carried. */
+function copyWithout(t: string, cols: readonly string[]): { readonly select: string; readonly where: string } {
+  const points = POINTERS_AT_A_MEMORY[t] ?? [];
+  const select = cols.map((c) => (points.includes(c) ? `CASE WHEN ${isLeft(c)} THEN NULL ELSE ${q(c)} END` : q(c))).join(", ");
+  const whose = (ROWS_OF_A_MEMORY[t] ?? []).filter((c) => cols.includes(c)).map((c) => `(${q(c)} IS NULL OR NOT ${isLeft(c)})`);
+  // A settle goes with its pair, and a pair with either of its memories.
+  if (t === "contradiction_settles" && cols.includes("pair_id")) whose.push(`pair_id NOT IN (SELECT id FROM up.contradictions NOT INDEXED WHERE ${isLeft("a")} OR ${isLeft("b")})`);
+  return { select, where: whose.length === 0 ? "" : ` WHERE ${whose.join(" AND ")}` };
+}
+
+/**
+ * THE PERSON CARDS IN THE FILE: the ids of the facts a night wrote for a card (the engine's own test of a row,
+ * `cardFactOf`, never its words), and how many people have a card. A card is a record that lists something, or a
+ * person a fact is for. Read off the file's rows; a value that won't read counts for nothing.
+ */
+function cardsIn(raw: RawDb, meta: ReadonlyMap<string, string | null>, memoryCols: readonly string[]): { readonly facts: string[]; readonly people: number } {
+  const people = new Set<string>();
+  for (const [key, value] of meta) {
+    if (!key.startsWith(PERSON_CARD_PREFIX) || value === null) continue;
+    try {
+      const r = JSON.parse(value) as { facts?: unknown; said?: unknown; best?: unknown } | null;
+      if ([r?.facts, r?.said, r?.best].some((list) => Array.isArray(list) && list.length > 0)) people.add(key.slice(PERSON_CARD_PREFIX.length));
+    } catch {
+      /* unreadable: no card */
+    }
+  }
+  const facts: string[] = [];
+  if (memoryCols.includes("id") && memoryCols.includes("meta")) {
+    for (const r of rows<{ id: unknown; meta: unknown }>(raw, `SELECT id, meta FROM up.memories NOT INDEXED WHERE instr(COALESCE(meta, ''), '"card"') > 0`)) {
+      const card = typeof r.id === "string" && typeof r.meta === "string" ? cardFactOf({ meta: r.meta }) : null;
+      if (card === null) continue;
+      facts.push(r.id as string);
+      people.add(card.person);
+    }
+  }
+  return { facts, people: people.size };
+}
 
 function firstBytes(path: string, n: number): Buffer {
   const fd = openSync(path, "r");
@@ -318,6 +408,7 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
 
   const raw = openRaw(db);
   let attached = false;
+  let cardsLeft = 0;
   try {
     raw.exec("PRAGMA trusted_schema = OFF");
     raw.exec("PRAGMA cell_size_check = ON");
@@ -368,6 +459,24 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
     const ours = serverPackageVersion();
     if (writer !== null && ours !== null && newerVersion(writer, ours)) return no(422, "newer");
 
+    // Person cards stay behind: which rows are a card's facts is read before anything is copied.
+    let cards: { readonly facts: string[]; readonly people: number };
+    try {
+      cards = cardsIn(raw, meta, copyCols.get("memories") ?? []);
+      if (cards.facts.length > 0) {
+        raw.exec(`CREATE TEMP TABLE ${LEFT.slice("temp.".length)} (id TEXT PRIMARY KEY)`);
+        const add = raw.prepare(`INSERT OR IGNORE INTO ${LEFT} (id) VALUES (?)`);
+        try {
+          for (const id of cards.facts) add.run(id);
+        } finally {
+          add.finalize?.();
+        }
+      }
+    } catch {
+      return no(422, "damaged", "cards");
+    }
+    cardsLeft = cards.people;
+
     // THE COPY: rows only, into this server's tables, in one transaction.
     raw.exec("BEGIN");
     try {
@@ -382,12 +491,15 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
         const cols = copyCols.get(t) ?? [];
         if (cols.length === 0) continue;
         const list = cols.map(q).join(", ");
-        raw.exec(`INSERT INTO main.${q(t)} (${list}) SELECT ${list} FROM up.${q(t)} NOT INDEXED`);
+        // With no card's fact in the file, the statement is the one it always was.
+        const { select, where } = cards.facts.length === 0 ? { select: list, where: "" } : copyWithout(t, cols);
+        raw.exec(`INSERT INTO main.${q(t)} (${list}) SELECT ${select} FROM up.${q(t)} NOT INDEXED${where}`);
       }
       const kept = META_KEPT_HERE.map(() => "?").join(", ");
-      const st = raw.prepare(`INSERT OR REPLACE INTO main.meta (key, value) SELECT key, value FROM up.meta NOT INDEXED WHERE key NOT IN (${kept})`);
+      const prefixes = META_PREFIXES_LEFT.map(() => " AND substr(key, 1, ?) IS NOT ?").join("");
+      const st = raw.prepare(`INSERT OR REPLACE INTO main.meta (key, value) SELECT key, value FROM up.meta NOT INDEXED WHERE key NOT IN (${kept})${prefixes}`);
       try {
-        st.run(...META_KEPT_HERE);
+        st.run(...META_KEPT_HERE, ...META_PREFIXES_LEFT.flatMap((x) => [x.length, x]));
       } finally {
         st.finalize?.();
       }
@@ -438,5 +550,5 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
   }
   const bytes = statSync(db).size;
   if (bytes > cap) return no(413, "tooBig");
-  return { ok: true, memories, lived, bytes };
+  return { ok: true, memories, lived, bytes, ...(cardsLeft > 0 ? { cards: cardsLeft } : {}) };
 }

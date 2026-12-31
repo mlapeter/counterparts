@@ -75,13 +75,18 @@ function mb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Said after the count when the memory had person cards on the computer: they stay there, counted, and no memory was lost with them. */
+export const MOVE_IN_CARDS_LEFT = (cards: number): string =>
+  `Person cards aren't part of the online memory yet, so ${cards === 1 ? "the one on your computer wasn't" : `the ${String(cards)} on your computer weren't`} brought over; the memories they were written from were.`;
+
 /** Every sentence the person can read from this module. Each ends saying whether anything changed. */
 export const MOVE_IN_WORDS = {
   heading: "Bring your local memory",
   lead: "Move the memory Counterparts keeps on your computer into this online one. It goes only into an online memory that is still empty, and the one on your computer stays as it is.",
   steps: "On your computer, run the command below. It writes one file and says what is in it. Then choose that file here.",
   noScript: "This needs JavaScript in this page, to send the file.",
-  done: (memories: number) => `Your memory is online: ${String(memories)} memor${memories === 1 ? "y" : "ies"} moved in. The copy on your computer stays as it was, as a backup. To stop Claude Code on that computer writing to it, run counterparts disconnect there; or keep both, as two separate memories.`,
+  done: (memories: number, cards = 0) =>
+    `Your memory is online: ${String(memories)} memor${memories === 1 ? "y" : "ies"} moved in.${cards > 0 ? ` ${MOVE_IN_CARDS_LEFT(cards)}` : ""} The copy on your computer stays as it was, as a backup. To stop Claude Code on that computer writing to it, run counterparts disconnect there; or keep both, as two separate memories.`,
   busy: "Another memory is being moved in right now. Try again in a minute. Nothing was changed.",
   notEmpty:
     "Your online memory already holds memories, and this would replace them, so it wasn't done. Download it first if you want to keep it, then write to us to start fresh; putting two memories together isn't possible yet. Nothing was changed.",
@@ -103,7 +108,7 @@ export const MOVE_IN_WORDS = {
 
 /** What moving in did, or why not: `status` is the HTTP answer for the page's request; `why` is for the log, never shown. */
 export type MoveInResult =
-  | { readonly ok: true; readonly memories: number }
+  | { readonly ok: true; readonly memories: number; /** People whose card stayed on the computer; absent when there were none. */ readonly cards?: number }
   | { readonly ok: false; readonly status: number; readonly words: string; readonly why?: string };
 
 const refuse = (status: number, words: string, why?: string): MoveInResult => (why === undefined ? { ok: false, status, words } : { ok: false, status, words, why });
@@ -141,6 +146,8 @@ export interface Staged {
   readonly memories: number;
   readonly lived: number;
   readonly bytes: number;
+  /** People whose card was left behind (`move-in-stage.ts`, PERSON CARDS DON'T). */
+  readonly cards: number;
 }
 
 /** The staging child's script. */
@@ -198,7 +205,7 @@ async function runStageChild(scratch: string, upload: string, cap: number, embed
         const a = JSON.parse(line) as Record<string, unknown>;
         const n = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
         if (a["ok"] === true && n(a["memories"]) && n(a["lived"]) && n(a["bytes"])) {
-          done({ ok: true, memories: a["memories"], lived: a["lived"], bytes: a["bytes"] });
+          done({ ok: true, memories: a["memories"], lived: a["lived"], bytes: a["bytes"], ...(n(a["cards"]) && a["cards"] > 0 ? { cards: a["cards"] } : {}) });
         } else if (a["ok"] === false && n(a["status"]) && STAGE_REFUSALS.includes(a["key"] as StageRefusal)) {
           const where = typeof a["where"] === "string" && /^[\w.:-]{1,64}$/.test(a["where"]) ? a["where"] : undefined;
           done(where === undefined ? { ok: false, status: a["status"], key: a["key"] as StageRefusal } : { ok: false, status: a["status"], key: a["key"] as StageRefusal, where });
@@ -224,7 +231,7 @@ export async function stageUpload(scratch: string, upload: string, cap: number, 
     return refuse(a.status, words, a.where);
   }
   const dir = join(scratch, "stage");
-  return { db: join(dir, DATABASE_FILE), dir, memories: a.memories, lived: a.lived, bytes: a.bytes };
+  return { db: join(dir, DATABASE_FILE), dir, memories: a.memories, lived: a.lived, bytes: a.bytes, cards: a.cards ?? 0 };
 }
 
 /** Litestream's position for a store's database, both places it has lived (`tenants.ts#LITESTREAM_META`). */
@@ -518,7 +525,7 @@ export class MoveIn {
       release();
     }
     if (!swapped) return this.failed(personId, storeId, "swap", "not-swapped");
-    accounts.audit(personId, storeId, "store.imported", `${String(staged.memories)} memories, ${String(staged.bytes)} bytes`);
+    accounts.audit(personId, storeId, "store.imported", `${String(staged.memories)} memories, ${String(staged.bytes)} bytes${staged.cards > 0 ? `, ${String(staged.cards)} person cards left behind` : ""}`);
     this.tell("store.imported", storeId);
     // Opened once now, so the first call finds it open (its index was built in staging).
     // If the open below throws, the answer falls back to the staged count (`type = memory` rows, starter notes in).
@@ -530,7 +537,7 @@ export class MoveIn {
     } catch {
       /* the next call opens it */
     }
-    return { ok: true, memories };
+    return { ok: true, memories, ...(staged.cards > 0 ? { cards: staged.cards } : {}) };
   }
 
   private tell(name: "store.imported", storeId: string): void {

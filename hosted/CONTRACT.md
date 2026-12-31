@@ -1212,6 +1212,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       CHECK, `sqlite_stat*` or unknown table of the file's exists afterwards: the store's schema equals a fresh
       store's, row for row. Same schema version only (older: update and export again; newer: wait). Every
       `meta` row travels but the stamp and hosted's night setting (`dream.setting*`, absent = hosted's default).
+      Person cards don't travel (2026-12-31; hosted has none): not their two switches (`dream.cards`,
+      `people.cards.show`), a card's record (`person.card.*`), the night's notes of its card runs (`cards.ask`,
+      `cards.full.tried`, `cards.night.*`), nor the facts a night wrote for a card (`cardFactOf`) with every row
+      that goes with one (`ROWS_OF_A_MEMORY`). The memories they were written from, the people's records and the
+      links to them do; the answer counts the cards left behind and the page says so.
       `gate_session` doesn't travel. Then the rebuilt rows: memory ids and kinds, nights' ids and the core
       vocabularies (type, band, source, subject kind, birth route) checked, then `quick_check`, then the word
       index and vectors built there. An encrypted export is refused (the service would need its passphrase).
