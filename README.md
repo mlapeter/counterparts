@@ -18,6 +18,8 @@ npm install -g counterparts@latest
 counterparts
 ```
 
+Use claude.ai or ChatGPT? There's a hosted version with nothing to install: https://counterparts.ai
+
 - **It's yours.** One SQLite database under `~/.counterparts`. No account and no API keys.
   Read it, search it, export it or delete it.
 - **It never goes to us.** Memories reach the model only as context inside the Claude Code

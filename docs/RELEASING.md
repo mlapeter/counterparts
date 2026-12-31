@@ -16,7 +16,13 @@ sets the version in five places, moves one example, and sets the release date in
 - `"version"` in `.claude-plugin/plugin.json`;
 - both `"version"`s in `server.json` (the MCP Registry listing; `test/mcp.test.ts` holds them
   to package.json). Publishing the listing is the owner's step after npm (`mcp-publisher
-  publish`), and section 5, step 5 checks it;
+  publish`), and section 5, step 5 checks it. Until the owner picks one, the listing has two
+  variants: `server.json` (hosted included: it names `https://app.counterparts.ai/mcp` under
+  `remotes`) and `server.local-only.json` (no `remotes`, its own description). The same test
+  holds the second to the first in everything but `description` and `remotes`, so its two
+  `"version"`s move here too. To publish the local-only one instead, before the release
+  commit: `cp server.local-only.json server.json`. `mcp-publisher validate <file>` checks
+  either against the registry's schema without publishing;
 - the marketplace entry's `"ref"` in `.claude-plugin/marketplace.json`, as `v<version>`.
   Since 0.3.22 the entry's `url` is the bundle repository,
   `https://github.com/counterparts-ai/counterparts-plugin.git` (3b), so the ref names
