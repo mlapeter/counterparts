@@ -2703,7 +2703,8 @@ P1 follow-ups name "<month> last year" as not yet read). Now read (`yearAsk`, `r
   inside "last year" in exactly the week people ask. What is lost: something that happened on December 31 and was
   told on January 1 with no event date is this year's.
 - **"This year" asked about the past ends today** ("what did we do this year", "what happened in 2027" asked in
-  2027; `pastAsk`), as "this week" and "this month" do. Otherwise it is the whole year, so a plan or a reminder dated
+  2027; past verbs only, `RANGE_PAST`, so "what was planned for this year" keeps the whole year), as "this week" and
+  "this month" do. Otherwise it is the whole year, so a plan or a reminder dated
   later in it is inside ("my goals this year"). The reason is `mcp/facts.ts`: a window reaching past today reads
   reminder dates, and a whole-year "what did we do this year" listed every repeat due through December.
 - **"Last December" is the most recent December before the month we are in**: asked in January 2027, December 2026;

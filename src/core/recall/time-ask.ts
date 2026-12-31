@@ -1290,11 +1290,13 @@ function yearDays(year: number): DayWindow {
  * month" do. A window that reaches past today reads reminder dates
  * (`mcp/facts.ts`), and what was done this year is not what is due in it.
  * Asked any other way ("my goals this year", "what's due in 2027") it is the
- * whole year, so a plan or a reminder dated later in it is inside.
+ * whole year, so a plan or a reminder dated later in it is inside. Past verbs
+ * only (`RANGE_PAST`): "what was planned for this year" and "what were my
+ * goals this year" ask about plans, and keep the whole year.
  */
 function yearAsked(year: number, text: string, today: string): DayWindow {
   const whole = yearDays(year);
-  return year === Number(today.slice(0, 4)) && pastAsk(text) ? { from: whole.from, to: today } : whole;
+  return year === Number(today.slice(0, 4)) && RANGE_PAST.test(text) ? { from: whole.from, to: today } : whole;
 }
 
 /** The earliest year a number after "in" or "during" is read as; further back is no year anyone asks a memory about. */

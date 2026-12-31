@@ -48,6 +48,9 @@ describe("the year readings, in three zones", () => {
         // Asked any other way it is the whole year, so a plan or a reminder later in it is inside.
         expect(read("my goals this year", clock)).toBe("2027-01-01..2027-12-31 s0 this year");
         expect(read("what's due in 2027", clock)).toBe("2027-01-01..2027-12-31 s0 in 2027");
+        // "Was planned" and "were my goals" ask about plans, not about what has happened.
+        expect(read("what was planned for this year", clock)).toBe("2027-01-01..2027-12-31 s0 this year");
+        expect(read("what were my goals this year", clock)).toBe("2027-01-01..2027-12-31 s0 this year");
         expect(read("what's planned next year", clock)).toBe("2028-01-01..2028-12-31 s0 next year");
         // The month named with "last": the December just gone, stretched as a month is, and the same one "in December" names.
         expect(read("what happened last December", clock)).toBe("2026-12-01..2026-12-31 s2 last December");
