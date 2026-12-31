@@ -3524,3 +3524,26 @@ the next prompt sent while on, replies are kept whatever they say. (3) Host mess
 a notification) still ride with their turn. (4) A marker's pause names no folder, so one from another folder the
 session moved to is held against this one's absorbed prompts of that time, unless they have their own marker.
 Tests: `test/pause-gaps-pc2.test.ts`, `test/transcript-s3.test.ts`.
+
+## 2026-12-31 — the hooks read `COUNTERPARTS_OBSERVER`
+
+`bin/hook.ts` never read the variable. The MCP server and the console did (`stance-env.ts`, G39), and the hooks were
+observers only by their configuration (`observer: true`) or the folder's setting. So a folder that set only the
+variable had a server that wrote nothing beside hooks that captured spans, recorded the session, wrote the credit row
+(the ending pass reads ids off a recall call's input, so a stood-down recall was credited too) and started the worker.
+
+**Why it was so, as found.** No reason is written down. The variable was first read by the console and the server
+(`stance-env.ts`'s header names those two); the folders that used it also named an observer configuration through
+`COUNTERPARTS_CONFIG` (INTERFACE-GAPS §7, LAUNCH-STATUS G42), and that configuration is what stood the hooks down.
+CONTRACT G20 already speaks of "an observer configuration and `COUNTERPARTS_OBSERVER`" as one stance.
+
+**Now** the entry point folds `observerFromEnv(process.env)` into the configuration it opens on, beside the registry's
+`observer`: on, or a value nobody can read (said once on stderr), is observer. It only adds restriction. Codex's hook
+entry (`codex/bin/hook.ts`) had the same line and takes the same fold. The night's children are unaffected: `night-run.ts`
+already takes the variable out of their environment. The worker (`bin/runner.ts`) reads only its configuration; an
+observer hook does not start it.
+
+Someone who exports the variable in their shell for every folder now gets observer hooks everywhere, which is what the
+variable says.
+
+Tests: `test/hooks-observer-env.test.ts` (the real hook and server processes, the whole data dir compared).
