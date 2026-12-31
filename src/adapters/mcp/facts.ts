@@ -665,8 +665,12 @@ export interface FactItem {
   readonly due?: string;
   /** How a repeating reminder comes round ("every Tuesday"); absent for a one-off. */
   readonly every?: string;
-  /** That day has gone by and it is still owed: in a list of what is due by a day. */
+  /** That day has gone by and it is still owed: in a list of what is due by a day, or a repeat whose last occurrence is still open. */
   readonly overdue?: true;
+  /** A repeat's last occurrence is `due` and still owed: how many days late, as the wake's "Coming up" counts them. */
+  readonly overdueDays?: number;
+  /** With `overdueDays`: the occurrence after it. */
+  readonly next?: string;
   /** When it was learned, `YYYY-MM-DD` in the store's zone (a chapter: when first written). */
   readonly learned: string | null;
   /** A chapter's latest write, when later than `learned`. */
@@ -927,6 +931,35 @@ function sessionOf(row: RecallRow): string | null {
     return typeof s === "string" ? s : null;
   }
   return null;
+}
+
+/**
+ * The reminder date a line says (`dueLine`). `overdueDays` and `next`: a
+ * repeat whose last occurrence went by and is still owed, said as the wake
+ * says it ("1 day overdue"), with the occurrence after it.
+ */
+interface DueSaid {
+  readonly date: string;
+  readonly every?: string;
+  readonly overdue?: true;
+  readonly overdueDays?: number;
+  readonly next?: string;
+}
+
+/**
+ * A due date this far from today or further is written with its year, though
+ * the year is this one (2026-12-31): on Jan 2, "due Fri 12-31, every December
+ * 31" read as the day just gone, not the one twelve months on. Half a year:
+ * nearer than that, a month and day can only be the coming one.
+ */
+export const FACTS_DUE_WHOLE_DAYS = 183;
+
+/** A due date for a line (`shortDateWithWeekday`), whole when it is far off (`FACTS_DUE_WHOLE_DAYS`). */
+export function dueDateWords(ymd: string | null, today: string, weekday = true): string {
+  const c = ymd === null ? null : parseCalendarDate(ymd);
+  const far = c !== null && c.precision === "day" && Math.abs(daysBetween(today, c.first)) >= FACTS_DUE_WHOLE_DAYS;
+  const at = far ? "0000-01-01" : today;
+  return weekday ? shortDateWithWeekday(ymd, at) : shortDate(ymd, at);
 }
 
 /** A repeating reminder, by id (`Store.recurringMemories`): its anchor day and its rule. */
@@ -1447,15 +1480,30 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
    * stored; a repeat's occurrence — the one the window took it by, else the
    * next on or after today — never its anchor (a birthday's 1990).
    */
-  const dueLine = (r: RecallRow, by: TimeBy | undefined): { date: string; every?: string; overdue?: true } | null => {
+  const dueLine = (r: RecallRow, by: TimeBy | undefined): DueSaid | null => {
     if (r.event_date === null || r.event_date.length === 0) return null;
     const repeat = repeats().get(r.id);
     const missed = late.get(r.id);
     const overdue = missed === undefined ? {} : { overdue: true as const };
     if (repeat === undefined) return { date: r.event_date, ...overdue };
-    const at = missed ?? (by === "due" && due !== undefined ? due(r) : null) ?? occurrenceBetween(repeat.anchor, repeat.rule, today, OPEN_END) ?? r.event_date;
     const every = readableRecurrence(repeat.anchor, repeat.rule);
-    return { date: at, ...(every === "" ? {} : { every }), ...overdue };
+    const often = every === "" ? {} : { every };
+    const taken = by === "due" && due !== undefined ? due(r) : null;
+    const next = occurrenceBetween(repeat.anchor, repeat.rule, today, OPEN_END);
+    // A REPEAT WHOSE LAST DAY JUST WENT BY, NOT DONE (2026-12-31): the wake's
+    // "Coming up" says a yearly reminder for Dec 31, read on Jan 1, is a day
+    // overdue; this line said "due 12-31", the one a year on. Now the one still
+    // open is the date, with how late it is and when it next comes. One rule
+    // with the wake: the window open today is the last occurrence's
+    // (`recurringWindowAt`: its grace days, cut where the next one's lead
+    // begins) and nobody closed it (`closedOccurrence`). A window that took the
+    // row by a date still to come keeps that date.
+    const open = taken === null ? safe(() => recurringWindowAt(repeat.anchor, repeat.rule, today, prospectiveTunables, r.id), null) : null;
+    const owed = missed ?? (open !== null && open.eventDate < today && today <= open.closesOn && !closedOccurrence(r.id, open.eventDate, repeat.anchor, repeat.rule) ? open.eventDate : undefined);
+    if (owed !== undefined && owed < today) {
+      return { date: owed, ...often, overdue: true, overdueDays: Math.max(1, daysBetween(owed, today)), ...(next === null ? {} : { next }) };
+    }
+    return { date: missed ?? taken ?? next ?? r.event_date, ...often, ...overdue };
   };
 
   // A question that is only time asks for the window, and its meaning is
@@ -2337,7 +2385,7 @@ function factItem(
   window: DayWindow | null,
   canName: (id: string) => boolean,
   faded: boolean,
-  due: { readonly date: string; readonly every?: string; readonly overdue?: true } | null,
+  due: DueSaid | null,
 ): FactItem {
   const store = ctx.counterpart.store;
   const journal = row.type === "episode";
@@ -2526,7 +2574,7 @@ function factItem(
     status: row.status,
     occurredOn: row.occurred_on,
     // A journal entry is no reminder.
-    ...(due === null || journal ? {} : { due: due.date, ...(due.every === undefined ? {} : { every: due.every }), ...(due.overdue === true ? { overdue: true as const } : {}) }),
+    ...(due === null || journal ? {} : { due: due.date, ...(due.every === undefined ? {} : { every: due.every }), ...(due.overdue === true ? { overdue: true as const } : {}), ...(due.overdueDays === undefined ? {} : { overdueDays: due.overdueDays }), ...(due.next === undefined ? {} : { next: due.next }) }),
     learned,
     ...(lastWritten !== null && lastWritten !== learned ? { lastWritten } : {}),
     ...((): { updated?: string } => {
@@ -2700,6 +2748,12 @@ function sameWords(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
+/** ", overdue", or for a repeat whose last occurrence is still owed ", 1 day overdue, next Fri 2027-12-31". */
+function overdueWords(m: Pick<FactItem, "overdueDays" | "next">, today: string): string {
+  if (m.overdueDays === undefined) return ", overdue";
+  return `, ${String(m.overdueDays)} day${m.overdueDays === 1 ? "" : "s"} overdue${m.next === undefined ? "" : `, next ${dueDateWords(m.next, today)}`}`;
+}
+
 /**
  * One result's lines: the head line (`N. <title or words> · <id> · <ways>`),
  * who said it and when, earlier and corrected versions, then the words — left
@@ -2724,7 +2778,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     const dueSaid =
       m.due === undefined || (m.occurredOn !== null && m.due === m.occurredOn && m.overdue !== true)
         ? null
-        : `due ${shortDateWithWeekday(m.due, today)}${m.every === undefined ? "" : `, ${m.every}`}${m.overdue === true ? ", overdue" : m.timeBy === "due" ? " (in the window by this date)" : ""}`;
+        : `due ${dueDateWords(m.due, today)}${m.every === undefined ? "" : `, ${m.every}`}${m.overdue === true ? overdueWords(m, today) : m.timeBy === "due" ? " (in the window by this date)" : ""}`;
     const occurred = [happened, dueSaid].filter((s): s is string => s !== null).join(" · ") || "no event date";
     out.push(`   ${saidWords(m.saidBy, m.status)} · ${occurred}`);
     if (m.reader !== undefined) out.push(`   ${m.reader}`);
@@ -3037,7 +3091,7 @@ function tailLines(r: FactsResult, today: string): string[] {
   const first = (r.page - 1) * FACTS_PAGE_SIZE + r.memories.length;
   const out = [`next ${String(r.tail.length)}, titles only (open any by id):`];
   r.tail.forEach((t, i) => {
-    const date = t.date === null ? "" : ` · ${t.due === true ? "due " : ""}${shortDate(t.date, today)}${t.overdue === true ? ", overdue" : ""}`;
+    const date = t.date === null ? "" : ` · ${t.due === true ? `due ${dueDateWords(t.date, today, false)}` : shortDate(t.date, today)}${t.overdue === true ? ", overdue" : ""}`;
     const earlier = t.now === undefined ? "" : t.nowErased === true ? `${EARLIER_ERASED}: ` : `${earlierMark(t.now, t.folded === true, t.nowFaded === true)}: `;
     out.push(`${String(first + i + 1)}. ${t.journal ? "[journal] " : ""}${earlier}${t.line} · ${t.id}${date}${t.faded ? " · faded" : ""}`);
   });
@@ -3061,7 +3115,7 @@ function alsoDueLines(r: FactsResult, today: string): string[] {
   for (const i of a.items) {
     // A month reads as one ("due in October", review of #817); a day or a range as the lines above write it.
     const month = readableMonth(i.due, today);
-    const when = month === null ? shortDateWithWeekday(i.due, today) : `in ${month}`;
+    const when = month === null ? dueDateWords(i.due, today) : `in ${month}`;
     out.push(`- ${i.line} · due ${when}${i.every === undefined ? "" : `, ${i.every}`} · ${i.id}`);
   }
   if (a.more > 0) out.push(`+${String(a.more)} more`);
