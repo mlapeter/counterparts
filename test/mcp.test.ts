@@ -219,6 +219,27 @@ describe("the wire", () => {
     expect(npm.packageArguments.map((a) => a.value)).toEqual(["counterparts-mcp"]);
   });
 
+  test("the listing's other variant (server.local-only.json) differs only in its description and remotes", () => {
+    // Two variants of the listing are kept until the owner picks one (docs/RELEASING.md §1):
+    // server.json is what `mcp-publisher publish` sends. Holding the other to it, apart from
+    // the two fields that differ, holds its versions to package.json too. Copying one over
+    // the other still passes.
+    const read = (name: string): Record<string, unknown> =>
+      JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), "utf8")) as Record<string, unknown>;
+    const published = read("server.json");
+    // Once one is picked the other file can go, and this is then about server.json alone.
+    const kept = existsSync(new URL("../server.local-only.json", import.meta.url));
+    const other = kept ? read("server.local-only.json") : published;
+    for (const listing of [published, other]) {
+      // The registry's schema refuses a description over 100 characters.
+      expect((listing["description"] as string).length).toBeLessThanOrEqual(100);
+      expect(listing["icons"]).toEqual([{ src: "https://counterparts.ai/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] }]);
+    }
+    if (kept) expect(other["remotes"]).toBeUndefined();
+    const shared = ({ description: _d, remotes: _r, ...rest }: Record<string, unknown>): Record<string, unknown> => rest;
+    expect(shared(other)).toEqual(shared(published));
+  });
+
   test("an unknown protocol version is answered with ours, never with a hard failure", async () => {
     const s = server();
     const [response] = await pump(s, [rpc(1, "initialize", { protocolVersion: "2099-01-01" })]);
