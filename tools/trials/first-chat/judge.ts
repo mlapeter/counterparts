@@ -18,7 +18,7 @@ const [arg1 = "", arg2 = "", tryNo = "1"] = process.argv.slice(2);
 const seeded = arg1 === "seeded";
 const variants = (seeded ? arg2 : arg1).split(",");
 const set = seeded ? "heldout" : arg2;
-const outDir = join(ROOT, "judged", seeded ? "seeded" : `${set}-${tryNo}`);
+const outDir = join(ROOT, "judged", seeded ? "seeded" : `${set}-${tryNo}${process.env["TRIAL_COUNT_REPLIES"] === "1" ? `-${variants.join("-")}` : ""}`);
 mkdirSync(outDir, { recursive: true });
 checkSignIn();
 const read = (f: string): any => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null);
