@@ -3153,6 +3153,21 @@ is a write and stands down. `still open`'s `check` line (look in the log first) 
 - The tool list is byte-identical on every host: only recall's `engine` claim changed, and that list is never served.
 - **Seen, not touched:** an observer folder's first wake mints `sessions/expansions.salt` if no session made it before
   (the wake's store marker, `store-id.ts#storeMarker`). A file beside the store, from the hooks, not from recall.
-- **Not held by a test:** `giveIds`' skip (it needs a memory deleted without being named).
+- **The wake's check line.** An observer folder's wake still said "check the log ... recall mode transcripts"
+  once a transcript index existed, and that door stands down. The line is left out under observer now
+  (`claude-code/hooks.ts`, `test/transcript-search.test.ts`).
+- **The variable alone does not make the hooks observers.** `COUNTERPARTS_OBSERVER` is read by this server, the
+  console and the embed client, not by `bin/hook.ts`: the hooks are observers by their configuration (`observer: true`,
+  named by `COUNTERPARTS_CONFIG`) or the folder's setting. The test's first run had only the variable, and its hooks
+  wrote the session, spans and a credit row as any session's do. So "the session's end credits nothing" holds where the
+  hooks are observers too, which is the setup the folders use (LAUNCH-STATUS G42). In a folder with the variable alone
+  the ending pass runs as a writer and reads opened ids off the transcript, as it did before this change (recall
+  refused then, so there was nothing to read). Not changed here.
+- **Held by a test, each shown to fail it when removed:** `noteRecall`, `noteAsked`, `noteHandleResolution`, the
+  `last exchange` stand-down. The `transcripts` stand-down is asserted directly.
+- **Not held by a test, by reading only:** `giveIds` (needs a memory deleted without being named), `noteIdResolutions`
+  (a superseded id), `lookupsFromIndex` (a dream's index open), the oversize row (an answer past the ceiling), and
+  `markSeen` (process memory, which no snapshot sees). `elsewhere`, `last dream` and `set down` ran on empty lists;
+  their paths were read and write nothing but what is guarded above.
 
 Tests: `test/observer-recall.test.ts`.

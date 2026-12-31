@@ -524,6 +524,12 @@ describe("the hooks", () => {
     const r = refreshTranscripts({ dataDir: storeDir, wiring: { buffer: c.spans }, budgetMs: 2000, now: now.t });
     if (r.index !== null) r.index.close();
     expect(start("s-3")).toContain(CHECK_LOG_WAKE_LINE);
+    // An observer folder's wake leaves the line out: recall's transcripts mode stands down there.
+    const watching = Counterpart.open({ dir: storeDir, budgetBytes: 9000, now: () => now.t, timeZone: ZONE, observer: true });
+    opened.push(watching);
+    const woke = hooks(watching, () => now.t, A).sessionStart({ sessionId: "s-4", scope: A, at: "2026-12-03", source: "startup", interactive: true, entrypoint: "cli" } as unknown as HookInput).injection ?? "";
+    expect(woke.length).toBeGreaterThan(0);
+    expect(woke).not.toContain(CHECK_LOG_WAKE_LINE);
   });
 
   test("doctor's line: counts, and the way off", () => {
