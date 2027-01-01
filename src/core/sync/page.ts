@@ -66,7 +66,7 @@ export function takePage(ctx: ApplyContext<"page.write">): Outcome {
   }
   const ours = standing(store, t, row);
   // It was written from one of those: that one is brought along in it.
-  const rest = apart(t).filter((w) => w.of !== p.saw && w.of !== theirs.of);
+  const rest = apart(t).filter((w) => (w.of === "" || w.of !== p.saw) && w.of !== theirs.of);
   if (ours.of === theirs.of) {
     setApart(t, rest);
     return { is: "already" };
