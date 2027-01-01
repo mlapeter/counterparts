@@ -101,13 +101,15 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"]):
     if (p.heldAt > now.at) held(now.at, first);
     return { is: "applied" };
   }
-  if (p.with !== null || row === undefined) held(p.heldAt, `${why}${ELSEWHERE}`);
+  // It goes with one that is here, whose own hold does the rest. With one that never came here, this is the delete.
+  const beside = p.with !== null && store.row(tables.here(p.with)) !== undefined;
+  if (beside || row === undefined) held(p.heldAt, `${why}${ELSEWHERE}`);
   else placeHold(store, id, { at: p.heldAt, actor: "self", why, elsewhere: true });
   if (row === undefined) return { is: "applied" };
   // Copies and facts only this computer had joined to it, and its other names: the rest hear of those from here.
   tell(store, tables, holdDraftsSince(store, from).filter((d) => d.kind === "hold" && d.payload.id !== p.id));
   const chapters = hideAround(store, id);
-  if (p.with === null) lookHere(store, tables, id, p.id, chapters);
+  if (!beside) lookHere(store, tables, id, p.id, chapters);
   return { is: "applied" };
 }
 

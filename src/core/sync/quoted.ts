@@ -38,6 +38,7 @@ const RUN = 6;
 /** A whole title or text shorter than a run, when it is long enough to be this one's own. */
 const SHORT = { words: 3, chars: 15 };
 const PAGE_ENTRIES = 200;
+const NO_PAGE = -1;
 
 /** What is kept of one erased memory until the log has been searched. */
 interface Kept {
@@ -236,7 +237,7 @@ function toSearch(store: Store): Search | null {
   const page = readSelfPage(store)?.version ?? null;
   const kept = all.kept
     .map(({ ref, value }) => ({ ref, value, kept: JSON.parse(value) as Kept }))
-    .filter(({ kept: { until } }) => until === undefined || (until.page !== null && until.page !== page) || until.holds.some((h) => !store.isHeld(h)));
+    .filter(({ kept: { until } }) => until === undefined || (until.page !== null && until.page !== (page ?? NO_PAGE)) || until.holds.some((h) => !store.isHeld(h)));
   return kept.length === 0 ? null : { salt: all.salt, computer: all.computer, kept };
 }
 
@@ -286,7 +287,7 @@ export async function emptyQuoted(store: Store, log: AccountLog, at: string): Pr
     n += r.blanked;
   }
   store.syncStep((t) => {
-    const until = sieve.page || sieve.holds.size > 0 ? { page: sieve.page ? (readSelfPage(store)?.version ?? null) : null, holds: [...sieve.holds] } : null;
+    const until = sieve.page || sieve.holds.size > 0 ? { page: sieve.page ? (readSelfPage(store)?.version ?? NO_PAGE) : null, holds: [...sieve.holds] } : null;
     // One kept anew while this was reading is searched for next time.
     for (const k of search.kept) if (t.get(`${DELETE_KEY.QUOTED}${k.ref}`) === k.value) t.set(`${DELETE_KEY.QUOTED}${k.ref}`, until === null ? null : JSON.stringify({ ...k.kept, until }));
     if (keysUnder(t, DELETE_KEY.QUOTED).length === 0) t.set(DELETE_KEY.SALT, null);
