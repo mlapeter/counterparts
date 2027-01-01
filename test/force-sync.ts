@@ -63,8 +63,8 @@ function give(store: Store, date: string, dream: string | null): void {
 
 const begin = Dreams.prototype.begin;
 Dreams.prototype.begin = function (input) {
-  const store = (this as unknown as { store: Store }).store;
+  const { store, ctx } = this as unknown as { store: Store; ctx: { today(): string } };
   const last = this.lastDream();
-  if (!store.observer && store.syncRead((t) => t.on()) === true) give(store, input.at ?? store.today(), last?.state === "begun" ? last.id : null);
+  if (!store.observer && store.syncRead((t) => t.on()) === true) give(store, input.at ?? ctx.today(), last?.state === "begun" ? last.id : null);
   return begin.call(this, input);
 };

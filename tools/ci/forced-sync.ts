@@ -17,7 +17,7 @@ import { split, testFiles } from "./suite-parts.js";
 const SYNC_OFF = "it says a fresh store has nothing to mend, and a store that syncs with no account signed in has";
 const ONE_THREAD = "its two processes are one thread, so the second can't wait for the first to finish its write; two real ones are in test/sync-a-days.test.ts";
 
-const NO_ACCOUNT = "it starts the real bin/nightly.ts as its own process, which has no account to give it the night; with one, test/sync-e-nights.test.ts";
+const NO_ACCOUNT = "it starts the real nightly run, or the memory server, as its own process, which has no account to give it the night; with one, test/sync-e-nights.test.ts";
 const FINISH = "the finish is one write with sync on, so one cut short takes its births back, and the retry may make them";
 
 /** file, the test's own name, why. */
@@ -36,6 +36,8 @@ export const EXPECTED: readonly (readonly [file: string, test: string, why: stri
   ["test/dreaming-headless.test.ts", "the real entry point composes, starts the stub with the pinned session, and records the run", NO_ACCOUNT],
   ["test/dreaming-headless.test.ts", "a process under umask 022 that set 077 and starts nightly.ts the hook's way: the stub claude reads 0022", NO_ACCOUNT],
   ["test/night-usage.test.ts", "the real entry point records each child's tokens and, switched on, keeps their output", NO_ACCOUNT],
+  ["test/log.test.ts", "the nightly run: start, the run's recorded state, and an end naming it", NO_ACCOUNT],
+  ["test/which-app-wrote.test.ts", "a night and a page written from an app name it, over real stdio; nothing else a call does leaves a row", NO_ACCOUNT],
 ];
 
 const plain = (s: string): string =>
