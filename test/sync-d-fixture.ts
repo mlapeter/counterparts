@@ -20,25 +20,28 @@ export interface Computer {
   now: number;
   /** One `remember` through the memory server's own tool; its answer. */
   remember(args: Record<string, unknown>): Promise<Record<string, unknown>>;
-  /** A write and what tells of it, through the recorder. */
-  did<T>(write: () => T, tell: (out: T) => readonly ActionDraft[]): T;
+  /** A write in a door of its own, told by `tell` or read off the write itself. */
+  did<T>(write: () => T, tell?: (out: T) => readonly ActionDraft[]): T;
   /** Send everything queued. */
   send(): Promise<void>;
   /** Read the log to its end, `limit` at a time. */
   receive(limit?: number): Promise<ApplyReport[]>;
 }
 
-export async function computer(root: string, name: string, log: AccountLog, now: number): Promise<Computer> {
+export async function computer(root: string, name: string, log: AccountLog, now: number, opts: { readonly keep?: boolean } = {}): Promise<Computer> {
   const dir = join(root, name);
   const self = { now } as { now: number };
   const server = openServer({ dir, session: `sess_${name}`, scope: `/work/${name}`, storeNow: () => self.now, timeZone: "UTC" });
   const store = server.counterpart.store;
   findable(store);
   const { log: id } = await log.identity();
-  store.syncStep((t) => {
-    t.turnOn();
-    t.follow(id);
-  });
+  // `keep`: a store that was here before, as it is.
+  if (opts.keep !== true) {
+    store.syncStep((t) => {
+      t.turnOn();
+      t.follow(id);
+    });
+  }
   return Object.assign(self, {
     name,
     dir,
@@ -50,9 +53,9 @@ export async function computer(root: string, name: string, log: AccountLog, now:
       if (r["stored"] !== true) throw new Error(JSON.stringify(r));
       return r;
     },
-    did: <T>(write: () => T, tell: (out: T) => readonly ActionDraft[]): T => {
+    did: <T>(write: () => T, tell?: (out: T) => readonly ActionDraft[]): T => {
       self.now += 1_000;
-      return (store as { withAction(w: () => T, d: (o: T) => readonly ActionDraft[]): T }).withAction(write, tell);
+      return (store as { withAction(w: () => T, d?: (o: T) => readonly ActionDraft[]): T }).withAction(write, tell);
     },
     send: async () => {
       const queued = store.syncRead((t) => t.unsent(10_000)) ?? [];
