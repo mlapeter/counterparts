@@ -174,6 +174,9 @@ test("off: signed out, the memory whole, and what was done meanwhile goes when i
   assert.equal(readSignIn(dirOf("mini")), null);
   const again = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: before.refresh, client_id: before.client, resource: `${r.origin}/sync` }) });
   assert.equal(again.status, 400);
+  // The account knows it has left, so it waits for it no longer before its log lets words go (`hosted/CONTRACT.md` 52).
+  const left = await r.app.tenants.withTenant(r.app.accounts.liveStoreIds()[0]!, {}, async (_t, server) => server.counterpart.store.syncRead((t) => t.db.all<{ left_at: number | null }>("SELECT left_at FROM sync_computers WHERE left_at IS NOT NULL").length));
+  assert.equal(left, 1);
   const id = await remember("mini", "The ladder went back to the neighbour.");
   await on("mini");
   await cli("laptop", ["sync", "--now"]);

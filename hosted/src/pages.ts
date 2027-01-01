@@ -50,9 +50,10 @@ import type { Route } from "./server.js";
 import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
+import type { Waiting } from "./sync-log.js";
 import type { CookieNames } from "./web.js";
 import type { Reason } from "./oauth-refusals.js";
-import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
+import { COPY_SCRIPT, Csrf, RateLimit, clientIp, computerLabel, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
 const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
@@ -86,6 +87,12 @@ export interface PagesOptions {
     list(personId: string): Promise<ConnectionView[]>;
     /** Their computers that sync: rows on the account page, and nothing else here. Absent: none. */
     computers?(personId: string): Promise<ConnectionView[]>;
+    /** False: that one isn't a computer of theirs that has synced. */
+    renameComputer?(personId: string, id: string, name: string): Promise<boolean>;
+    /** What those computers sent that isn't part of this memory yet: how many entries, and since when. */
+    waiting?(personId: string): Promise<Waiting | null>;
+    /** Those the person may clear, of the ones they were shown (`Waiting.shown`): how many went, or null where it couldn't be done. */
+    clearWaiting?(personId: string, shown: string): Promise<number | null>;
     disconnect(personId: string, id: string): Promise<void>;
   };
   readonly now?: () => number;
@@ -125,6 +132,8 @@ export interface PagesOptions {
   readonly moveIn?: {
     readonly precheck: (personId: string, declared: number | null, how: MoveInHow) => Promise<MoveInResult | null>;
     readonly take: (personId: string, body: AsyncIterable<Buffer>, declared: number, how: MoveInHow) => Promise<MoveInResult>;
+    /** Can a file be put together with an online memory in use, if the person chooses it? */
+    readonly mayMerge: (personId: string) => boolean;
     /** Until when the last time two memories were put together can be undone, or null. */
     readonly wayBack: (personId: string) => number | null;
     readonly undo: (personId: string) => Promise<MoveInResult>;
@@ -771,7 +780,29 @@ export const EXPORT_SEND_MS = 30 * 60 * 1000;
 export const MOVE_UP_COMMAND = "counterparts export --move-up ~/my-memory";
 /** UP1: what goes and what doesn't, under Details. */
 export const MOVE_IN_DETAILS =
-  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. Here it replaces nothing but the starter memories every new account begins with; if you've already saved memories here, the two are put together, and for a day you can undo that from this page. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. What it replaces here is only the starter memories every new account begins with. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+/** The same two where one in use can be put together with it (`MoveIn#mayMerge`). Where it can't, the page promises neither. */
+export const MOVE_IN_DETAILS_TOGETHER =
+  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. What it replaces here is only the starter memories every new account begins with. If you've already saved memories here, you're asked first whether to put the two together, and you can undo that for up to a day. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+export const MOVE_IN_LEAD_APART =
+  "Move the memory Counterparts keeps on your computer into this online one. It goes only into an online memory that is still empty, and the one on your computer stays as it is.";
+/** What a computer sent and this memory couldn't take in yet: waiting for something else to arrive, or from a newer version. */
+export const SYNC_WAITING_WORDS = (n: number, since: string): string =>
+  `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "is" : "are"} waiting to be added to this memory, ${n === 1 ? "" : "the oldest "}since ${since}. ${n === 1 ? "It is" : "They are"} kept until then.`;
+/** Clearing them (`/account/waiting`): said, asked once more, done. */
+export const SYNC_CLEAR_WORDS = {
+  link: (n: number, of: number): string => (n === of ? (n === 1 ? "Clear it" : "Clear them") : `Clear ${String(n)} of them`),
+  title: "Clear what's waiting?",
+  lead: (n: number, since: string): string =>
+    `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "has" : "have"} been waiting to be added to this memory${n === 1 ? "" : ", the oldest"} since ${since}.`,
+  connected: "A computer is still connected, and what they're waiting for may still come from it. Waiting is usually the better choice.",
+  how: "Clearing them can't be undone. They're taken out of your online memory and never added to it. A computer that already has them keeps them. Anything that arrives after this page was shown stays.",
+  kept: "Deletes, undos and changes with no words in them aren't cleared, and go on waiting.",
+  button: (n: number): string => (n === 1 ? "Clear it for good" : `Clear these ${String(n)} for good`),
+  keep: "Keep waiting",
+  done: (n: number): string => (n === 0 ? "Nothing that was on that page is still waiting, so nothing was cleared." : `${n === 1 ? "One change was" : `${String(n)} changes were`} cleared.`),
+  failed: "They couldn't be cleared just now. Nothing was changed. Try again in a minute.",
+};
 /** Taking a move-in that joined two memories back (`move-in-merge.ts`, a day at most). */
 export const MOVE_IN_UNDO_WORDS = {
   offer: (until: string): string => `Your computer's memory and this one were put together. Until ${until} you can undo that: this memory goes back to how it was before, and keeps what you've said and deleted since.`,
@@ -793,7 +824,7 @@ export const MOVE_IN_EXPIRED_WORDS = "This page has expired, or the request didn
  * Where the online memory is in use already, the answer asks (`choose-together`), and a second button sends the file
  * again with that choice. Choosing another file takes the question back.
  */
-export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together");f.hidden=false;if(n)n.hidden=true;function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
+export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together")||document.createElement("button");f.hidden=false;if(n)n.hidden=true;function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
 /** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
 export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
@@ -1718,7 +1749,9 @@ ${switching}${form}`,
       const wizKey = wizardKey(personId);
       const connections = (await opts.connections?.list(personId)) ?? [];
       const wayBack = opts.moveIn?.wayBack(personId) ?? null;
+      const mayMerge = opts.moveIn?.mayMerge(personId) === true;
       const computers = (await opts.connections?.computers?.(personId)) ?? [];
+      const waiting = (await opts.connections?.waiting?.(personId)) ?? null;
       const token = escapeHtml(csrf.token(browser));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
       const { when, zoneName } = connectionTimes(person.timeZone);
@@ -1829,7 +1862,7 @@ ${
   opts.moveIn === undefined
     ? ""
     : `<h2 id="move-in">${escapeHtml(MOVE_IN_WORDS.heading)}</h2>
-<p class="muted">${escapeHtml(MOVE_IN_WORDS.lead)}</p>
+<p class="muted">${escapeHtml(mayMerge ? MOVE_IN_WORDS.lead : MOVE_IN_LEAD_APART)}</p>
 ${
   wayBack === null
     ? ""
@@ -1842,13 +1875,13 @@ ${
 ${why(
   `<p class="muted">${escapeHtml(MOVE_IN_WORDS.steps)}</p>
 ${copyBox("move-up-command", MOVE_UP_COMMAND, "the command")}
-<p class="muted">${escapeHtml(MOVE_IN_DETAILS)}</p>
+<p class="muted">${escapeHtml(mayMerge ? MOVE_IN_DETAILS_TOGETHER : MOVE_IN_DETAILS)}</p>
 <p class="muted" id="cp-move-in-noscript">${escapeHtml(MOVE_IN_WORDS.noScript)}</p>
 <form id="cp-move-in" hidden data-csrf="${token}">
 <label>The file it wrote<br><input type="file" name="file" accept=".gz,.sqlite,application/gzip,application/vnd.sqlite3"></label>
 <button type="submit">Move it in</button></form>
 <p id="cp-move-in-said" role="status" aria-live="polite"></p>
-<button type="button" id="cp-move-in-together" hidden>Put the two together</button>`,
+${mayMerge ? `<button type="button" id="cp-move-in-together" hidden>Put the two together</button>` : ""}`,
   "Details",
 )}`
 }
@@ -1881,14 +1914,16 @@ ${why(
       const shared = new Set(rows.map((c) => c.client).filter((n, i, all) => all.indexOf(n) !== i));
       const newestOf = new Map<string, number>();
       for (const c of rows) newestOf.set(c.client, Math.max(newestOf.get(c.client) ?? 0, c.createdAt));
+      // Said with or without a computer connected: what one sent before it left still waits.
+      const waitingHtml = waiting === null ? "" : `<p class="muted">${escapeHtml(SYNC_WAITING_WORDS(waiting.n, when(waiting.since)))}${waiting.clearable.n === 0 ? "" : ` <a href="/account/waiting">${escapeHtml(SYNC_CLEAR_WORDS.link(waiting.clearable.n, waiting.n))}</a>`}</p>\n`;
       const rowsHtml =
         rows.length === 0
-          ? ""
-          : `<ul class="cp-conns">${rows
+          ? waitingHtml
+          : `${waitingHtml}<ul class="cp-conns">${rows
               .map(
                 (c) =>
                   `<li><strong>${c.sync === true ? "Sync: " : ""}${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
-${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
+${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}${c.sync === true ? `<details><summary>Rename</summary><form method="post" action="/account/computer-name"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><label>Name <input type="text" name="name" value="${escapeHtml(c.client)}" maxlength="60" required autocomplete="off"></label> <button type="submit">Save</button></form></details>` : ""}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
               )
               .join("\n")}</ul>
 <p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
@@ -1931,7 +1966,7 @@ ${privacy}
 ${fromLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
 ${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "", SETUP_HOSTS, true)}
-${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
+${rows.length === 0 ? waitingHtml : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
 ${who}${settings}
 ${privacy}
 </details>
@@ -2273,6 +2308,39 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       });
       return true;
     }
+    if (p === "/account/waiting" && req.method === "GET") {
+      req.resume();
+      const browser = browserOf(req, res);
+      const personId = personOf(req);
+      const waiting = personId === null ? null : ((await opts.connections?.waiting?.(personId)) ?? null);
+      if (personId === null || waiting === null || waiting.clearable.n === 0) {
+        redirect(res, "/account");
+        return true;
+      }
+      const { n, since } = waiting.clearable;
+      const { when } = connectionTimes(opts.accounts.person(personId)!.timeZone);
+      const connected = ((await opts.connections?.computers?.(personId)) ?? []).some((c) => c.active);
+      const say = [...(connected ? [SYNC_CLEAR_WORDS.connected] : []), SYNC_CLEAR_WORDS.how, ...(waiting.n > n ? [SYNC_CLEAR_WORDS.kept] : [])];
+      page(res, 200, {
+        title: SYNC_CLEAR_WORDS.title,
+        body: `<h1>${escapeHtml(SYNC_CLEAR_WORDS.title)}</h1><p>${escapeHtml(SYNC_CLEAR_WORDS.lead(n, when(since)))}</p>
+${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
+<form method="post" action="/account/waiting"><input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}"><input type="hidden" name="shown" value="${escapeHtml(waiting.shown)}"><button type="submit">${escapeHtml(SYNC_CLEAR_WORDS.button(n))}</button></form>
+<p><a href="/account">${escapeHtml(SYNC_CLEAR_WORDS.keep)}</a></p>`,
+      });
+      return true;
+    }
+    if (p === "/account/waiting" && req.method === "POST") {
+      const form = await readForm(req);
+      const personId = personOf(req);
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(parseCookies(req).get(names.browser), form.get("csrf")) || personId === null) {
+        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+        return true;
+      }
+      const n = (await opts.connections?.clearWaiting?.(personId, form.get("shown") ?? "")) ?? null;
+      message(res, n === null ? 503 : 200, n === null ? "Not cleared" : n === 0 ? "Nothing cleared" : "Cleared", n === null ? SYNC_CLEAR_WORDS.failed : SYNC_CLEAR_WORDS.done(n), { href: "/account", text: "Your account" });
+      return true;
+    }
     if (p === "/account/import/undo" && req.method === "POST") {
       if (opts.moveIn === undefined) return false;
       const browser = parseCookies(req).get(names.browser);
@@ -2286,7 +2354,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       message(res, back.ok ? 200 : back.status, back.ok ? "Undone" : "Not undone", back.ok ? (back.words ?? MOVE_IN_WORDS.unmerged()) : back.words, { href: "/account#move-in", text: "Your account" });
       return true;
     }
-    if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/account/setup-done" || p === "/logout") && req.method === "POST") {
+    if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/account/computer-name" || p === "/account/setup-done" || p === "/logout") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       // Signing out is open to a pending delete too; the other two are not (R6).
@@ -2304,6 +2372,13 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       if (p === "/account/setup-done") {
         opts.accounts.noteSetupDone(personId, "button");
         redirect(res, "/dashboard/");
+        return true;
+      }
+      if (p === "/account/computer-name") {
+        const name = computerLabel(form.get("name"));
+        const done = name !== null && (await opts.connections?.renameComputer?.(personId, form.get("id") ?? "", name)) === true;
+        if (done) redirect(res, "/account");
+        else message(res, 400, "Not renamed", name === null ? "Give it a name of up to 60 characters." : "That computer hasn't synced yet, or isn't connected any more.", { href: "/account", text: "Back" });
         return true;
       }
       if (p === "/account/disconnect") {

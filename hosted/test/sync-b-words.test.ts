@@ -1,0 +1,560 @@
+/**
+ * WORDS STAY IN THE ACCOUNT'S LOG FOR A MONTH AT MOST (`StoreLog#emptyOld`), and
+ * nobody misses anything by it: through the real server and the real door, with
+ * real computers' rounds. Time passes by moving the log's own times back.
+ * Invented words only. Hermetic.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import type { McpServer } from "../../src/adapters/mcp/index.js";
+import { scriptArgs } from "../../src/adapters/runtime.js";
+import { syncRound } from "../../src/adapters/sync/round.js";
+import { holdForRemoval } from "../../src/core/removal-hold.js";
+import type { Store } from "../../src/core/store/index.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
+import { hashText } from "../../src/core/store/prose.js";
+import type { AccountLog } from "../../src/core/sync/log.js";
+import type { AnyAction } from "../../src/core/sync/types.js";
+import { computer as laptopStore } from "../../test/sync-d-fixture.js";
+import type { Computer as Machine } from "../../test/sync-d-fixture.js";
+import { syncEmptyCommand } from "../src/main.js";
+import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
+import { tenantDir } from "../src/tenants.js";
+import { escapeHtml } from "../src/web.js";
+import { formFields, tempRoot } from "./helpers.js";
+import { csrfOf, rig } from "./oauth-rig.js";
+import type { Browser, Rig } from "./oauth-rig.js";
+import { HOUR, action, call, computer, hold, release, save } from "./sync-b-kit.js";
+import type { Computer } from "./sync-b-kit.js";
+
+const DAY = 24 * HOUR;
+const ANN = "ann@example.com";
+
+/** One person's computer: a memory of its own, and its line to the account. */
+interface Mine extends Computer {
+  readonly m: Machine;
+  round(): Promise<void>;
+  says(id: string): string | null;
+}
+
+interface World {
+  readonly r: Rig;
+  readonly root: string;
+  join(name: string): Promise<Mine>;
+  /** The online memory, looked at outside its queue. */
+  online<T>(fn: (s: Store) => T): Promise<T>;
+  /** So much time goes by on the account, and its timer comes round. */
+  later(ms: number): Promise<void>;
+  /** The log as it is, without moving anyone's place in it. */
+  entries(): Promise<AnyAction[]>;
+  inLog(words: string): Promise<boolean>;
+}
+
+const overTheDoor = (origin: string, c: Computer): AccountLog => {
+  const ask = async (route: Parameters<Computer["ask"]>[0], fields: Record<string, unknown>): Promise<never> => {
+    const a = await c.ask(route, fields);
+    assert.equal(a.status, 200, `${route}: ${a.text}`);
+    return a.body as never;
+  };
+  return {
+    identity: async () => (await call(origin, c.token, "identity")).body as never,
+    append: (log, batch) => ask("append", { log, batch }),
+    read: (log, after, limit, how) => ask("read", { log, after, ...(limit === undefined ? {} : { limit }), ...how }),
+    blank: (log, memories, entries) => ask("blank", { log, memories, ...(entries === undefined ? {} : { entries }) }),
+    reset: () => Promise.reject(new Error("not here")),
+    claimNight: (log, n) => ask("claimNight", { log, date: n.date, cursor: n.cursor, forMs: n.forMs }),
+    endNight: (log, n) => ask("endNight", { log, ...n }),
+  };
+};
+
+async function world(run: (w: World) => Promise<void>): Promise<void> {
+  const { root, remove } = tempRoot("sync-b-words");
+  const prior = process.env["COUNTERPARTS_DATA_DIR"];
+  process.env["COUNTERPARTS_DATA_DIR"] = join(root, "never");
+  const r = await rig(root, { sync: true });
+  const machines: Machine[] = [];
+  let browser: Browser | undefined;
+  let reader: Mine | undefined;
+  const storeId = (): string => r.app.accounts.person(r.app.accounts.personByIdentity("email", ANN)!)!.storeId!;
+  const online: World["online"] = (fn) => r.app.tenants.withTenant(storeId(), {}, async (_t, server) => fn(server.counterpart.store));
+  const entries: World["entries"] = () => online((s) => s.syncRead((t) => t.db.all<{ action: string }>("SELECT action FROM sync_log ORDER BY seq"))!.map((e) => JSON.parse(e.action) as AnyAction));
+  try {
+    await run({
+      r,
+      root,
+      online,
+      entries,
+      inLog: async (words) => JSON.stringify(await entries()).includes(words),
+      join: async (name) => {
+        const c = await computer(r, `cmp_${name}`, browser === undefined ? { email: ANN } : { browser });
+        browser ??= c.signedIn.browser;
+        const line = overTheDoor(r.origin, c);
+        const m = await laptopStore(join(root, "machines"), name, line, Date.now());
+        machines.push(m);
+        const mine: Mine = {
+          ...c,
+          m,
+          round: async () => {
+            const did = await syncRound(m.store, () => line);
+            assert.equal(did.stopped, null);
+          },
+          says: (id) => (m.store.row(id) === undefined || m.store.isErased(id) || m.store.holdState(id) !== null || m.store.row(id)!.body === "" ? null : m.store.readProse(id).body),
+        };
+        reader ??= mine;
+        return mine;
+      },
+      later: async (ms) => {
+        await online((s) =>
+          s.syncStep((t) => {
+            t.db.run("UPDATE sync_log SET received_at = received_at - ?", ms);
+            const looked = (t.get("log.words.looked") ?? "0 0 1").split(" ");
+            t.set("log.words.looked", [Number(looked[0]) - ms, ...looked.slice(1)].join(" "));
+          }),
+        );
+        r.app.accounts.noteRemovalDue(storeId(), Date.now() - 1);
+        await r.app.finishDueHolds();
+      },
+    });
+  } finally {
+    for (const m of machines) m.server.counterpart.close();
+    await r.close();
+    if (prior === undefined) delete process.env["COUNTERPARTS_DATA_DIR"];
+    else process.env["COUNTERPARTS_DATA_DIR"] = prior;
+    remove();
+  }
+}
+
+/** Each says how far it has read with its NEXT request, so that takes a round more. */
+const caughtUp = async (...cs: Mine[]): Promise<void> => {
+  for (let i = 0; i < 3; i += 1) for (const c of cs) await c.round();
+};
+const everyFile = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
+/** The one account's store, as its bytes are on disk. */
+const storeBytes = (r: Rig): Buffer => {
+  const files = [DATABASE_FILE, `${DATABASE_FILE}-wal`].map((f) => join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", f));
+  return Buffer.concat(files.filter((f) => existsSync(f)).map((f) => readFileSync(f)));
+};
+const told = async (c: Mine, text: string): Promise<string> => String((await c.m.remember({ text }))["id"]);
+const reword = (c: Mine, id: string, body: string): void => c.m.did(() => void c.m.store.revise(id, { body, reason: "said better" }));
+
+describe("words leave the log", () => {
+  test("once everybody has read them, at the next daily look and not before; each entry keeps its place, and a delete stays whole", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("attic")];
+      const id = await told(a, "The ferry bell was cast in the old foundry.");
+      await a.append(hold("mem_gone", Date.now()), action("archive", { id, reason: "the bell was sold to a museum" }));
+      await a.round();
+      await b.round();
+      const before = await w.entries();
+      await w.later(HOUR);
+      assert.ok(await w.inLog("old foundry"), "a look a day");
+      await caughtUp(a, b);
+      await w.later(DAY);
+      assert.equal(await w.inLog("old foundry"), false);
+      assert.equal(await w.inLog("sold to a museum"), false, "nor a reason in somebody's words");
+      const after = await w.entries();
+      assert.deepEqual(after.map((e) => [e.id, e.kind, e.words]), before.map((e) => [e.id, e.kind, e.words]));
+      assert.deepEqual(after.find((e) => e.kind === "hold"), before.find((e) => e.kind === "hold"));
+      assert.equal((after.find((e) => e.kind === "archive")!.payload as { id: string }).id, id, "what it does, it still does");
+      assert.equal(await w.online((s) => s.readProse(id).body), "The ferry bell was cast in the old foundry.");
+    }));
+
+  test("a computer that never comes back holds them for a month, and no longer", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      await w.join("lost");
+      await told(a, "The ferry bell was cast in the old foundry.");
+      await a.round();
+      await a.round();
+      await w.later(20 * DAY);
+      assert.ok(await w.inLog("old foundry"));
+      await w.later(9 * DAY + HOUR);
+      assert.equal(await w.inLog("old foundry"), false);
+    }));
+
+  test("when the last computer goes, at once: taken off on the account page, or signing itself out", () =>
+    world(async (w) => {
+      for (const how of ["page", "itself"] as const) {
+        const a = await w.join(how);
+        const words = `The ferry bell rings twice (${how}).`;
+        await told(a, words);
+        await a.round();
+        assert.ok(await w.inLog(words));
+        if (how === "page") {
+          const html = await (await a.signedIn.browser.go("/account")).text();
+          const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+          await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
+        } else {
+          const res = await fetch(`${w.r.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: a.signedIn.refresh, token_type_hint: "refresh_token", client_id: a.signedIn.clientId }) });
+          assert.equal(res.status, 200);
+        }
+        assert.equal(await w.inLog(words), false, how);
+        // On again: from what the online memory holds.
+        const again = await w.join(`${how}2`);
+        await again.round();
+        assert.ok(again.m.store.list({ archived: false }).some((id) => again.says(id) === words));
+        const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+        const html = await (await again.signedIn.browser.go("/account")).text();
+        await again.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
+      }
+    }));
+});
+
+describe("and nobody misses anything", () => {
+  test("a computer back after the limit gets what it missed, and what it did meanwhile survives and reaches the others", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      const [bell, boat, gone, due] = [await told(a, "The ferry bell was cast in spring."), await told(a, "The boat by the slip is painted green."), await told(a, "The mooring code is on the blue card."), String((await a.m.remember({ text: "Oil the winch on the slip before the season opens.", remind: "2031-05-05" }))["id"])];
+      await a.round();
+      await b.round();
+      // b goes away, and does things there.
+      const alone = await told(b, "The cabin stove draws badly in an east wind.");
+      reword(b, boat, "The boat by the slip is painted green with a white rail.");
+      // Meanwhile, at home.
+      reword(a, bell, "The ferry bell was cast in autumn.");
+      // Both changed the same one, a last.
+      a.m.now = b.m.now + HOUR;
+      reword(a, boat, "The boat by the slip was sold in June.");
+      const meta = JSON.parse(a.m.store.row(due)!.meta) as Record<string, unknown>;
+      a.m.did(() => a.m.store.revise(due, { eventDate: null, meta, reason: "reminder-spent" }), () => [{ kind: "remind.done", payload: { id: due, meta } }]);
+      const fresh = await told(a, "A heron nests by the slip.");
+      const at = Date.now() - 2 * DAY;
+      await a.append(hold(gone, at), action("erase", { id: gone, heldAt: at }));
+      await a.round();
+      await w.r.app.finishDueHolds();
+      await w.later(40 * DAY);
+      assert.equal(await w.inLog("heron nests"), false);
+      assert.equal(await w.inLog("cast in"), false);
+
+      await b.round();
+      await a.round();
+      await b.round();
+      for (const c of [a, b]) {
+        assert.equal(c.says(bell), "The ferry bell was cast in autumn.");
+        assert.equal(c.says(boat), "The boat by the slip was sold in June.");
+        assert.ok(c.m.store.versions(boat).some((v) => v.body.includes("white rail")), "and the other's words are kept with it");
+        assert.equal(c.says(fresh), "A heron nests by the slip.");
+        assert.equal(c.says(alone), "The cabin stove draws badly in an east wind.");
+        assert.equal(c.says(gone), null);
+        assert.notEqual(c.says(due), null);
+        assert.equal(c.m.store.row(due)!.event_date, null, "done there is done here");
+      }
+      assert.equal(a.m.store.list({ archived: false }).length, b.m.store.list({ archived: false }).length, "and nothing twice");
+      assert.equal(await w.inLog("mooring code"), false);
+    }));
+
+  test("a new computer gets the whole memory as it is now, is barred from what was erased, and the others nothing twice", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      const [bell, gone] = [await told(a, "The ferry bell was cast in spring."), await told(a, "The mooring code is on the blue card.")];
+      await a.round();
+      const at = Date.now() - 2 * DAY;
+      await a.append(hold(gone, at), action("erase", { id: gone, heldAt: at }));
+      await w.r.app.finishDueHolds();
+      await caughtUp(a);
+      await w.later(DAY);
+      assert.equal(await w.inLog("ferry bell"), false);
+      const c = await w.join("new");
+      await c.round();
+      assert.equal(c.says(bell), "The ferry bell was cast in spring.");
+      assert.equal(c.says(gone), null);
+      assert.ok(c.m.store.isErased(gone));
+      const n = (await w.entries()).length;
+      const had = a.m.store.list({ archived: false }).length;
+      await a.round();
+      await c.round();
+      assert.equal(a.m.store.list({ archived: false }).length, had);
+      // Another new one soon after finds the same rows: they are not sent once more.
+      await (await w.join("newer")).round();
+      assert.equal((await w.entries()).length, n);
+    }));
+
+  test("an entry sent again after its words ran out is taken again, unless its memory was erased since, or its own words taken out", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      // Its answers never came, so it sends these once more.
+      const sent = ["mem_bell", "mem_code", "mem_quote"].map((id) => save(id, `The ferry keeps ${id} in the locker.`));
+      await a.append(...sent);
+      await b.round();
+      await w.later(40 * DAY);
+      assert.equal(await w.inLog("in the locker"), false);
+      const at = Date.now() - 2 * DAY;
+      await b.append(hold("mem_code", at), action("erase", { id: "mem_code", heldAt: at }));
+      await b.ask("blank", { memories: [], entries: [sent[2]!.id] });
+      const again = (await a.append(...sent)).body as { receipts: { state: string; reason?: string }[] };
+      assert.deepEqual(again.receipts.map((x) => x.reason ?? x.state), ["accepted", "erased", "already"]);
+      assert.deepEqual(["mem_bell", "mem_code", "mem_quote"].map((id) => JSON.stringify(sent).includes(id)), [true, true, true]);
+      assert.ok(await w.inLog("keeps mem_bell"));
+      assert.equal(await w.inLog("keeps mem_code"), false);
+      assert.equal(await w.inLog("keeps mem_quote"), false);
+      assert.equal((await w.entries()).filter((e) => e.id === sent[0]!.id).length, 1, "moved to the end, not there twice");
+      await w.later(0);
+      assert.ok(!storeBytes(w.r).includes("keeps mem_code"), "nor in the file");
+    }));
+
+  test("a change that waits for a memory whose own entry ran out of words lands once the rows come, and none of it is lost", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      const id = await told(a, "The slip is for small boats.");
+      await a.round();
+      await w.later(40 * DAY);
+      assert.equal(await w.inLog("small boats"), false);
+      reword(a, id, "The slip is for small boats and the ferry's tender.");
+      await a.round();
+      assert.ok(await w.inLog("ferry's tender"), "the change is in the log with its words, after an empty save");
+      await caughtUp(b, a);
+      for (const c of [a, b]) {
+        assert.equal(c.says(id), "The slip is for small boats and the ferry's tender.");
+        assert.deepEqual(c.m.store.versions(id).map((v) => v.body), ["The slip is for small boats."]);
+        assert.equal(c.m.store.syncRead((t) => t.waiting().length), 0);
+      }
+    }));
+
+  test("an erase takes the fingerprint of the words too, out of a replacement that had read them; one sent after it stays on its computer, and the next go", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      const body = "The mooring code is on the blue card.";
+      const [code, other, late] = [await told(a, body), await told(a, "The mooring has a keypad now, by the gate."), await told(a, "The keypad is by the second gate, not the first.")];
+      await caughtUp(a, b);
+      a.m.did(() => void a.m.store.supersedeInto(code, other, "changed"));
+      await a.round();
+      const print = hashText(body);
+      assert.ok(await w.inLog(print), "it was there");
+      // Offline, the cabin replaces it with something else, and says one more thing.
+      b.m.did(() => void b.m.store.supersedeInto(code, late, "changed"));
+      const next = await told(b, "The cabin stove draws badly in an east wind.");
+      const at = Date.now() - 2 * DAY;
+      await a.append(hold(code, at), action("erase", { id: code, heldAt: at }));
+      await w.later(0);
+      await w.later(0);
+      assert.equal(await w.inLog(print), false);
+      assert.ok(!storeBytes(w.r).includes(print), "nor in the file");
+      await b.round();
+      assert.equal(await w.inLog(print), false);
+      assert.equal(await w.online((s) => s.readProse(next).body), "The cabin stove draws badly in an east wind.");
+      // The cabin read the erase first, so its own went empty. One that is already on its way is refused, with the reason.
+      assert.ok(!JSON.stringify(b.m.store.syncRead((t) => [t.db.all("SELECT action FROM sync_queue"), t.db.all("SELECT action FROM sync_aside")])).includes(print));
+      const sent = (await b.append(action("supersede", { old: code, by: late, saw: print, reason: "changed" }), save("mem_after", "The gull is back."))).body as { receipts: { state: string; reason?: string }[] };
+      assert.deepEqual(sent.receipts.map((x) => x.reason ?? x.state), ["erased", "accepted"]);
+    }));
+
+  test("a search from the beginning is not a computer that missed something, and doesn't count as having read", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      await told(a, "The ferry bell was cast in spring.");
+      await caughtUp(a);
+      await w.later(DAY);
+      const place = (): Promise<unknown> => w.online((s) => s.syncRead((t) => t.db.get("SELECT cursor FROM sync_computers"))!.cursor);
+      const [n, at] = [(await w.entries()).length, await place()];
+      assert.equal((await a.ask("read", { after: 0, looking: true })).status, 200);
+      assert.equal((await w.entries()).length, n);
+      assert.equal(await w.inLog("ferry bell"), false);
+      assert.equal(await place(), at);
+      assert.equal((await a.ask("read", { after: 0, looking: "yes" })).status, 400);
+    }));
+
+  test("an undo the account took still brings the memory back on a computer that had erased it, before the limit and after it", () =>
+    world(async (w) => {
+      for (const away of [3 * DAY, 40 * DAY]) {
+        const [a, b] = [await w.join(`desk${String(away)}`), await w.join(`cabin${String(away)}`)];
+        const words = `The ferry bell was cast in spring (${String(away)}).`;
+        const id = await told(a, words);
+        await a.round();
+        await b.round();
+        // Deleted on both; b's day ends while it is away, and a takes it back in time.
+        const at = Date.now();
+        await a.append(hold(id, at), release(id, at));
+        await a.round();
+        b.m.now = at;
+        assert.equal(holdForRemoval(b.m.store, id).ok, true);
+        b.m.now = at + DAY + HOUR;
+        sweepHeldRemovals(b.m.store, { now: b.m.now });
+        assert.ok(b.m.store.isErased(id), "gone there");
+        await w.later(away);
+        for (let i = 0; i < 3; i += 1) for (const c of [b, a]) await c.round();
+        assert.equal(a.says(id), words);
+        assert.equal(await w.online((s) => s.readProse(id).body), words);
+      }
+    }));
+
+  test("what the online memory can't add yet is said on the account page with its date, kept, and sent again to a computer that comes late", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      // What it changes never came; and a kind of a newer version.
+      const early = action("mark.tags", { id: "mem_later", added: [{ tag: "boats", via: "said" }], removed: [] }, { needs: ["mem_later"] });
+      const newer = { ...save("mem_odd", "told by a newer version"), kind: "some.later.kind" };
+      await a.append(early, newer);
+      await a.round();
+      const html = await (await a.signedIn.browser.go("/account")).text();
+      assert.match(html, /2 changes from your computers are waiting to be added to this memory, the oldest since /);
+      assert.ok(html.includes(escapeHtml(SYNC_WAITING_WORDS(2, "")).slice(0, 60)));
+      // Still said, and still kept, with no computer left.
+      const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+      await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
+      assert.match(await (await a.signedIn.browser.go("/account")).text(), /2 changes from your computers are waiting/);
+      assert.equal(await w.inLog("newer version"), false);
+      const c = await w.join("new");
+      await c.round();
+      assert.ok(c.m.store.syncRead((t) => [...t.aside(), ...t.waiting()])!.some((x) => x.action_id === newer.id && x.action.includes("newer version")));
+      // The one it waited for, at last: it lands everywhere.
+      await c.append(save("mem_later", "The slip is for small boats."));
+      await c.round();
+      assert.equal(c.says("mem_later"), "The slip is for small boats.");
+    }));
+});
+
+describe("the person clears what waits", () => {
+  test("asked twice and told what it does; only what was on the page goes, out of the log and the file too, and it is not taken again", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      const odd = (id: string, words: string): AnyAction => ({ ...save(id, words), kind: "some.later.kind" }) as unknown as AnyAction;
+      const [one, two] = [odd("mem_one", "The first lantern is blue."), odd("mem_two", "The second lantern is red.")];
+      const undo = action("supersede.undo", { old: "mem_never", by: "mem_nor", reason: "asked" }, { needs: ["mem_never"] });
+      // A newer version's delete, for all this one can tell.
+      const maybe = { ...action("erase", { id: "mem_never", heldAt: 5 }), kind: "some.later.delete" } as unknown as AnyAction;
+      await a.append(one, two, undo, maybe);
+      const browser = a.signedIn.browser;
+      const account = await (await browser.go("/account")).text();
+      assert.match(account, /4 changes from your computers are waiting/);
+      assert.ok(account.includes(`<a href="/account/waiting">Clear 2 of them</a>`));
+      const asked = await (await browser.go("/account/waiting")).text();
+      assert.match(asked, /2 changes from your computers have been waiting to be added to this memory, the oldest since /);
+      for (const words of [SYNC_CLEAR_WORDS.connected, SYNC_CLEAR_WORDS.how, SYNC_CLEAR_WORDS.kept, SYNC_CLEAR_WORDS.button(2)]) assert.ok(asked.includes(escapeHtml(words)), words);
+      assert.ok(!asked.includes("lantern"));
+      const fields = formFields(asked, "/account/waiting")!;
+      // Arrives while the person reads.
+      await a.append(odd("mem_three", "The third lantern is green."));
+      const waits = (): Promise<string[]> => w.online((s) => s.syncRead((t) => t.db.all<{ action_id: string }>("SELECT action_id FROM sync_aside ORDER BY seq").map((x) => x.action_id))!);
+      assert.equal((await waits()).length, 5);
+
+      // Nobody else's: another person with this very page, and a form from elsewhere.
+      const ben = await computer(w.r, "cmp_ben", { email: "ben@example.com" });
+      const his = await (await ben.signedIn.browser.go("/account")).text();
+      assert.match(await (await ben.signedIn.browser.form("/account/waiting", { ...fields, csrf: csrfOf(his) })).text(), /nothing was cleared/);
+      assert.equal((await ben.signedIn.browser.form("/account/waiting", fields)).status, 403);
+      assert.equal((await browser.form("/account/waiting", { ...fields, csrf: "no" })).status, 403);
+      for (const shown of ["", "x", "log.5", `${fields["shown"]!.split(".")[0]!}.`, fields["shown"]!.replace(/^./, "z")]) assert.match(await (await browser.form("/account/waiting", { ...fields, shown })).text(), /nothing was cleared/, shown);
+      assert.equal((await waits()).length, 5);
+
+      assert.match(await (await browser.form("/account/waiting", fields)).text(), /2 changes were cleared/);
+      const left = await waits();
+      assert.equal(left.length, 3);
+      assert.ok(left.includes(undo.id) && left.includes(maybe.id) && !left.includes(one.id) && !left.includes(two.id));
+      assert.equal(await w.inLog("first lantern"), false);
+      assert.ok(await w.inLog("third lantern"));
+      const person = w.r.app.accounts.personByIdentity("email", ANN)!;
+      const file = join(tenantDir(w.r.app.tenants.root, w.r.app.accounts.person(person)!.storeId!), "store", DATABASE_FILE);
+      await w.later(0);
+      for (const f of [file, `${file}-wal`].filter((x) => existsSync(x))) assert.ok(!readFileSync(f).includes("first lantern"));
+
+      // Sent again, now or after the log let its words go, and for a new computer: it is gone for good.
+      await a.append(one);
+      await w.later(40 * DAY);
+      await a.append(one);
+      const c = await w.join("new");
+      await c.round();
+      assert.equal(await w.inLog("first lantern"), false);
+      assert.equal((await waits()).includes(one.id), false);
+      assert.match(await (await browser.form("/account/waiting", fields)).text(), /nothing was cleared/, "the same page twice");
+    }));
+
+  test("with no computer left it says nothing of one, and there is no page with nothing to clear", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      const browser = a.signedIn.browser;
+      assert.equal((await browser.go("/account/waiting")).headers.get("location"), "/account");
+      await a.append(action("mark.tags", { id: "mem_later", added: [{ tag: "boats", via: "said" }], removed: [] }, { needs: ["mem_later"] }));
+      const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+      await browser.form("/account/disconnect", { csrf: csrfOf(await (await browser.go("/account")).text()), id: row!.id });
+      const asked = await (await browser.go("/account/waiting")).text();
+      assert.ok(!asked.includes(escapeHtml(SYNC_CLEAR_WORDS.connected)) && !asked.includes(escapeHtml(SYNC_CLEAR_WORDS.kept)));
+      assert.match(await (await browser.form("/account/waiting", formFields(asked, "/account/waiting")!)).text(), /One change was cleared/);
+      assert.ok(!(await (await browser.go("/account")).text()).includes("waiting to be added"));
+    }));
+});
+
+describe("switched off after use", () => {
+  test("the operator's one command, in its own process beside the running server, empties every log; an erase still does while it's off; and on again, nothing is lost", async () => {
+    const { root, remove } = tempRoot("sync-b-off");
+    const data = join(root, "data");
+    const fact = (r: Rig, fn: (s: Store, server: McpServer) => void | Promise<void>): Promise<void> =>
+      r.app.tenants.withTenant(r.app.accounts.person(r.app.accounts.personByIdentity("email", ANN)!)!.storeId!, {}, (target, server) => target.serial(async () => fn(server.counterpart.store, server)));
+    const log = (s: Store): string => JSON.stringify(s.syncRead((t) => t.db.all("SELECT action FROM sync_log")));
+    const empty = (): { status: number | null; stdout: string; stderr: string } =>
+      spawnSync(process.execPath, [...scriptArgs(fileURLToPath(new URL("../src/main.ts", import.meta.url))), "sync-empty"], { env: { PATH: process.env["PATH"] ?? "", HOME: root, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", HOSTED_DATA_ROOT: data, PUBLIC_ORIGIN: "http://127.0.0.1", MAIL: "log", BACKUPS: "off" }, encoding: "utf8", timeout: 60_000 });
+    let r = await rig(root, { sync: true });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      await c.append(save("mem_bell", "The ferry bell was cast in spring."), save("mem_code", `The mooring code is on the blue card. ${"Long enough to fill pages of its own. ".repeat(1200)} The mooring code again.`));
+      await c.ask("read", { after: 0 });
+      await r.close();
+
+      // The bad day.
+      let ahead = 0;
+      r = await rig(root, { now: () => Date.now() + ahead, storeClock: () => Date.now() + ahead });
+      assert.equal((await call(r.origin, c.token, "identity")).status, 404);
+      await fact(r, (s) => {
+        assert.ok(log(s).includes("mooring code"));
+        assert.equal(holdForRemoval(s, "mem_code").ok, true);
+      });
+      ahead = DAY + HOUR;
+      r.app.accounts.noteRemovalDue(r.app.accounts.liveStoreIds()[0]!, Date.now() - 1);
+      await r.app.finishDueHolds();
+      await fact(r, (s) => {
+        assert.ok(s.isErased("mem_code"));
+        assert.ok(!log(s).includes("mooring code"), "an erase, with sync off");
+        assert.ok(log(s).includes("ferry bell"));
+      });
+      const before = everyFile(root);
+      const out = empty();
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(out.stdout, "emptied the words of 1 sync log; the memories are as they were\n");
+      assert.ok(!storeBytes(r).includes("mooring code"), "nor left behind in the file, where a long text leaves whole pages");
+      await fact(r, (s) => {
+        assert.ok(!log(s).includes("ferry bell"));
+        assert.equal(s.readProse("mem_bell").body, "The ferry bell was cast in spring.");
+      });
+      assert.equal(empty().status, 0, "twice is fine");
+      assert.deepEqual(everyFile(root).filter((f) => !before.includes(f) && !/-(wal|shm|journal)$|\/bun\//.test(f)), [], "and it leaves no file of its own");
+      await r.close();
+
+      r = await rig(root, { sync: true });
+      const late = await computer(r, "cmp_late", { email: ANN });
+      const got = (await late.ask("read", { after: 0 })).text;
+      assert.ok(got.includes("ferry bell"));
+      assert.ok(!got.includes("mooring code"));
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
+
+  test("what the online memory hasn't read yet is not thrown away: the command keeps it, says so and fails", async () => {
+    const { root, remove } = tempRoot("sync-b-off");
+    const r = await rig(root, { sync: true });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      const store = <T>(fn: (s: Store) => T): Promise<T> => r.app.tenants.withTenant(r.app.accounts.liveStoreIds()[0]!, {}, async (_t, server) => fn(server.counterpart.store));
+      await store((s) => s.syncStep((t) => t.db.run("CREATE TRIGGER broken BEFORE INSERT ON sync_applied BEGIN SELECT RAISE(ABORT, 'no'); END")));
+      await c.append(save("mem_bell", "The ferry bell was cast in spring."));
+      const out = await syncEmptyCommand(join(root, "data"));
+      assert.equal(out.ok, false);
+      assert.match(out.text, /^kept whole, entries their online memory was sent and hasn't read yet/m);
+      assert.ok(!out.text.includes("ferry"));
+      assert.ok(storeBytes(r).includes("ferry bell"));
+      await store((s) => s.syncStep((t) => t.db.run("DROP TRIGGER broken")));
+      await c.ask("read", { after: 0 });
+      assert.equal(await store((s) => s.readProse("mem_bell").body), "The ferry bell was cast in spring.");
+      assert.equal((await syncEmptyCommand(join(root, "data"))).ok, true);
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
+});

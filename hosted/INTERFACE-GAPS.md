@@ -460,6 +460,17 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 - **The raw download of a memory that syncs carries the sync tables**, the online memory's own id among them. A store
   made from it is refused as a computer of that account (`account-id`) until it has an id of its own.
 - **Switched off after an account had started its log**, its store goes on queueing what is done online until it is on
-  again. Nothing is lost and nothing is sent.
+  again. Nothing is lost and nothing is sent. Nothing empties its log in time either: `sync-empty` does, by hand
+  (`docs/hosted/RUNBOOK.md`).
+- **What waits outlives the last computer.** Entries the online memory can't add yet stay beside the log, words and all,
+  after everybody has disconnected. The account page goes on saying so, and has the person's button to clear them. With `HOSTED_SYNC` off it has
+  neither, and `sync-empty` leaves them.
+- **Signing a computer in again gives it its network name back**, shown before it is allowed. A rename lasts as long as
+  the sign-in.
+- **The month is the log's own.** Backups hold what it held for about a day more (`backup.ts#SNAPSHOT_HOURS`). An entry
+  the online memory can't add yet keeps its words there until it can, and so does one it hasn't read, which takes a store
+  that fails at every turn.
+- **A computer away for more than a month is told what the memory is now**, not each step that led there: a reason
+  somebody gave for an archive is not in it.
 - **The log counts toward the size limit**, so a memory that syncs takes up to about twice its own size.
 - **The undo button for two memories put together needs the move-in switch on.** The operator's command doesn't.

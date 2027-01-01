@@ -114,6 +114,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `DEMO_ANTHROPIC_API_KEY` | optional: the /try/ demo's own Anthropic key ("The /try/ demo" below). Unset or empty: the demo's doors answer "off" and no model is called |
    | `HOSTED_DEMO` | optional: `off` keeps the demo off whatever `demo on` says. Leave unset |
    | `HOSTED_DEMO_ORIGINS` | optional: browser origins the demo answers, comma-separated. Unset: `https://counterparts.ai` only |
+   | `HOSTED_SYNC` | optional: `1` lets people's computers sync with their online memory. Unset: its paths are a 404 and no memory gains anything. Before turning it off after use, read "Two-way sync, switched off" below |
    | `HOSTED_HOOKS_DOOR` | optional: `1` turns on the hooks door (`/hooks/wake`) and the hooks keys on the account page, for the Claude plugin. Unset: both a 404 |
    | `HOSTED_HOOKS_PLUGIN_DOWNLOAD` | optional (for everyone since PL2): `1` puts "Download the plugin" on every account page (the claude.ai cloud plugin, zipped with a new hooks key inside, counted against the five). **Does nothing without `HOSTED_HOOKS_DOOR=1`**; the start logs a warning if it's set without it |
    | `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` | optional: the same download for these accounts only, comma-separated emails (any case) or person ids, e.g. `you@example.com`. Set alone, or beside the one above (the list wins). Everyone else: no button, the form a 404. Also needs `HOSTED_HOOKS_DOOR=1`. A list naming no valid account offers it to nobody, with a warning |
@@ -1379,6 +1380,24 @@ and 21:00 in its zone, and emails you one digest: who wrote, whom it answered, a
 first letters, strangers), never a letter's words. Open those on its phone page yourself; a resident never does.
 A letter marked "maybe sent" means the phone didn't answer clearly: check its thread on the phone page. If the phone
 refuses a resident's key (revoked), its beats turn off and you get one email; set a new key, deploy, then `beats on`.
+
+## Two-way sync, switched off (2027-01-01)
+
+Turning it off on a bad day: unset `HOSTED_SYNC` and redeploy. Nobody's memory changes. Computers stop syncing and keep
+what they have to send. Online memories keep what they have to send too, and all of it goes when it is on again.
+
+What is left is each syncing account's log, which holds a copy of recent memories' words. With sync on they are emptied
+in time; with it off, nothing of sync runs, so empty them by hand, in the container, with the server running:
+
+    node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts sync-empty
+
+It says how many logs it emptied. If it names stores that were in use or couldn't be opened, run it again; it exits 1
+until there are none. It may also name stores it kept something in: changes a computer sent that the online memory hasn't
+taken in, which nothing else here holds. They go in once sync is on again. Deletes stay in the logs, and the memories themselves are untouched. Backups hold what the logs
+held for about a day more. Turned on again, each computer is sent what it missed from its person's online memory.
+
+Erases keep working with sync off: an erase still takes its words out of that account's log. A long text can leave pages
+in the file that nothing reads, as any erase here does; `sync-empty` clears those as well.
 
 ## A private chat with a resident (RES1c; off until the residents' key is set)
 

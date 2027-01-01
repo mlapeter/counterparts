@@ -19,6 +19,7 @@
  *
  * A STORE WHOSE ACCOUNT HAS NO LOG is left exactly as it was: one read.
  */
+import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { nextHoldAt } from "../../src/core/removal-hold.js";
@@ -29,6 +30,7 @@ import { queueRows } from "../../src/core/sync/merge/queue.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
+import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
@@ -47,6 +49,20 @@ const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
 /** Everything this store has done into its log. Inside the store's turn. */
 export async function drain(store: Store): Promise<void> {
   while (sendSome(store)) await breathe();
+}
+
+/**
+ * FOR A COMPUTER THAT READS FROM BEFORE WHAT WAS EMPTIED (`StoreLog#emptyOld`):
+ * everything this memory holds into the log again, and what it was sent and
+ * can't apply yet, which no row says. Cut short, the next turn goes on.
+ */
+export async function sendAgain(store: Store): Promise<void> {
+  const log = new StoreLog(store);
+  store.syncStep((t) => {
+    log.rowsFromHere(t);
+    for (const { action } of t.db.all<{ action: string }>("SELECT action FROM sync_aside WHERE blanked_at IS NULL ORDER BY seq")) log.take(t, parsed(action), store.now());
+  });
+  await drain(store);
 }
 
 /** One page of the queue into the log. True: there is more. */
@@ -98,7 +114,8 @@ const retried = new WeakSet<Store>();
  * The whole turn's end. Throws what a disk or a lock throws, for the caller to
  * report. Answers when this store next needs a turn of its own, or null: for a
  * delete a computer sent, which passed no chat here, so nobody has told the timer
- * that erases; or to clear pages that couldn't be yet.
+ * that erases; to empty entries whose words have been in the log long enough;
+ * or to clear pages that couldn't be yet.
  */
 export async function settle(store: Store): Promise<number | null> {
   if (!new StoreLog(store).started()) return null;
@@ -115,8 +132,32 @@ export async function settle(store: Store): Promise<number | null> {
   // What either of those, or an entry that came in, had to tell the others.
   await drain(store);
   dropCopyOfErased(store);
-  const due = [nextHoldAt(store), reclaim(store)].filter((at) => at !== null);
+  const words = await new StoreLog(store).emptyOld(breathe);
+  const due = [nextHoldAt(store), words, reclaim(store)].filter((at) => at !== null);
   return due.length === 0 ? null : Math.min(...due);
+}
+
+/** Has the store in this file a log? Asked of the file, read-only, so a store without one is not opened for it. */
+export function hasLog(database: string): boolean {
+  if (!existsSync(database)) return false;
+  const db = openReadOnly(database, false);
+  try {
+    return (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sync_state'").all() as unknown[]).length > 0 && (db.prepare("SELECT 1 FROM sync_state WHERE key = ?").all(STATE.LOG_IDENTITY) as unknown[]).length > 0;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * THE OPERATOR'S: every word out of the log now (`main.ts sync-empty`). `in use`: it is done, but another process had the
+ * store, so the file's freed pages still hold them; once more clears those. `unread`: entries the online memory was sent
+ * and hasn't read yet are still whole, since nothing else here has what they say.
+ */
+export async function emptyLog(store: Store): Promise<"done" | "in use" | "unread"> {
+  const log = new StoreLog(store);
+  await log.emptyOld(breathe, { all: true });
+  if (reclaim(store) !== null) return "in use";
+  return log.withWords() === 0 ? "done" : "unread";
 }
 
 /** How far each store's removals had been looked at. */
@@ -163,7 +204,8 @@ const RECLAIM_REST = 50;
  */
 function reclaim(store: Store): number | null {
   if (store.syncRead((t) => RECLAIM_KEYS.some((k) => t.get(k) !== undefined)) !== true) return null;
-  const began = Date.now();
+  const began = store.now();
+  const from = performance.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
   reclaimAfter.set(store, began + RECLAIM_RETRY_MS);
@@ -180,7 +222,7 @@ function reclaim(store: Store): number | null {
     db?.close();
   }
   store.syncStep((t) => RECLAIM_KEYS.forEach((k) => t.set(k, null)));
-  reclaimAfter.set(store, Date.now() + RECLAIM_REST * (Date.now() - began));
+  reclaimAfter.set(store, store.now() + RECLAIM_REST * Math.ceil(performance.now() - from));
   return null;
 }
 

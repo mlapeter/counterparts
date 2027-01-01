@@ -18,6 +18,7 @@ import { MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_ENTRY_BYTES, MAX_REQUEST_BYTE
 import type { SyncRoute } from "../../src/core/sync/wire.js";
 import type { AppOptions } from "../src/app.js";
 import { errorLine } from "../src/server.js";
+import { openReadOnly } from "../src/signups.js";
 import { RESTORED_MARKER } from "../src/tenants.js";
 import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
@@ -449,6 +450,45 @@ describe("the switch", () => {
     }));
 });
 
+describe("what a computer is called", () => {
+  test("seen before it is allowed, kept in the person's own memory alone, and theirs to change", () =>
+    world(async ({ r }) => {
+      const signIns = (): string => {
+        const db = openReadOnly(join(r.app.tenants.root, "..", "control", "oauth.sqlite"), false);
+        try {
+          return JSON.stringify(db.prepare("SELECT payload FROM oidc").all());
+        } finally {
+          db.close();
+        }
+      };
+      const ann = await computer(r, "cmp_ann", { email: ANN, name: "Anns-<b>Mac</b>\u202e" });
+      assert.ok(ann.signedIn.html.includes("it will be called <strong>Anns-&lt;b&gt;Mac&lt;/b&gt;</strong>"));
+      const account = async (c: Computer): Promise<string> => (await c.signedIn.browser.go("/account")).text();
+      const nameOf = async (): Promise<unknown> => ((await call(r.origin, ann.token, "computers")).body as { computers: { name: string }[] }).computers[0]!.name;
+      assert.ok((await account(ann)).includes("Sync: Anns-&lt;b&gt;Mac&lt;/b&gt;</strong>"));
+      assert.equal(await nameOf(), "Anns-<b>Mac</b>");
+      const [row] = await r.app.oauth.connections.computers(personOf(r, ANN).id);
+      assert.equal(row!.client, "a computer", "the sign-in's own record has let it go");
+
+      const ben = await computer(r, "cmp_ben", { email: BEN, name: "Bens-Mac" });
+      const rename = async (c: Computer, name: string): Promise<Response> => c.signedIn.browser.form("/account/computer-name", { csrf: csrfOf(await account(c)), id: row!.id, name });
+      assert.equal((await rename(ben, "Mine now")).status, 400, "nobody else's");
+      assert.equal((await rename(ann, " \u200b ")).status, 400);
+      assert.equal(await nameOf(), "Anns-<b>Mac</b>");
+      assert.equal((await rename(ann, "The desk")).status, 303);
+      assert.ok((await account(ann)).includes("Sync: The desk</strong>"));
+      assert.equal(await nameOf(), "The desk");
+      // It says it is here again, with whatever name.
+      await call(r.origin, ann.token, "register", { computer: "cmp_ann", name: "Anns-Mac", level: 1 });
+      assert.equal(await nameOf(), "The desk");
+      assert.ok(!signIns().includes("Anns-"), "nor in any other of its rows");
+      assert.ok(signIns().includes("client_id"));
+
+      await ann.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(await account(ann)), id: row!.id });
+      assert.equal(await inStore(r, ANN, (s) => s.syncRead((t) => t.db.get<{ name: string | null }>("SELECT name FROM sync_computers"))!.name), null);
+    }));
+});
+
 describe("the online memory is a copy too", () => {
   const ask = (r: Rig, ai: { readonly access: string }) => (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => tool(`${r.origin}/mcp`, name, args, bearer(ai.access));
   const entriesOf = async (c: Computer): Promise<{ seq: number; receivedAt: number; action: { computer: string; kind: string; words: string[]; payload: unknown } }[]> => (await c.ask("read", { after: 0 })).body.entries;
@@ -568,12 +608,14 @@ describe("the online memory is a copy too", () => {
       const ann = await computer(r, "cmp_ann", { email: ANN });
       await ann.append(save("mem_a", "The lamp oil is in the shed."));
       const { storeId } = personOf(r, ANN);
+      // The other thing the timer is set for, out of the way: the day's look at how long words have been here.
+      await inStore(r, ANN, (s) => s.syncStep((t) => t.set("log.words.looked", `${String(Date.now() + 72 * HOUR)} 0 1`)));
       // As a handler leaves it: no chat passed, so nothing told the timer.
       const held = await inStore(r, ANN, (s) => holdForRemoval(s, "mem_a"));
       assert.equal(held.ok, true);
-      assert.equal(r.app.accounts.removalDueAt(storeId), null);
       await call(r.origin, ann.token, "identity");
-      assert.ok((r.app.accounts.removalDueAt(storeId) ?? 0) > Date.now() + 23 * HOUR);
+      const due = r.app.accounts.removalDueAt(storeId) ?? 0;
+      assert.ok(due > Date.now() + 23 * HOUR && due < Date.now() + 25 * HOUR);
     }));
 
   test("one entry the online memory can't apply is set aside there, and the next ones are applied", () =>

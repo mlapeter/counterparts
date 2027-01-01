@@ -88,7 +88,7 @@ export interface SyncAsk {
   computers: Record<never, never>;
   identity: Record<never, never>;
   append: { readonly computer: ComputerId; readonly log: LogId; readonly batch: readonly AnyAction[] };
-  read: { readonly computer: ComputerId; readonly log: LogId; readonly after: Cursor; readonly limit?: number };
+  read: { readonly computer: ComputerId; readonly log: LogId; readonly after: Cursor; readonly limit?: number; readonly looking?: boolean };
   blank: { readonly computer: ComputerId; readonly log: LogId; readonly memories: readonly Ref[]; readonly entries?: readonly ActionId[] };
   /** `log`: the one to empty. Asked again after it was, the answer is `other-log` and the new one's identity. */
   reset: { readonly computer: ComputerId; readonly log: LogId };

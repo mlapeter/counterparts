@@ -43,7 +43,7 @@ import type { ClientType, Reason, Step } from "./oauth-refusals.js";
 import type { LinkCounts } from "./link-counts.js";
 import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
-import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
+import { COPY_SCRIPT, NOT_IN_A_NAME, RateLimit, clientIp, computerLabel, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
 export const SCOPE = "memory";
 /**
@@ -54,6 +54,8 @@ export const SCOPE = "memory";
  * names it, so an app that asks for everything on offer never asks. The Allow page says in its own words what it is.
  */
 export { SYNC_SCOPE };
+/** A computer that gave no name. */
+export const SYNC_NO_NAME = "a computer";
 export function syncResourceUrl(publicOrigin: string): string {
   return `${publicOrigin}${SYNC_RESOURCE_PATH}`;
 }
@@ -125,6 +127,8 @@ export interface OAuthOptions {
   readonly arrivalPage?: true | readonly string[];
   /** Sync's sign-in (`SYNC_SCOPE`). Off: its resource is refused as any unknown one is. */
   readonly sync?: boolean;
+  /** A computer signed itself out of sync (`/oauth/revoke`, by its own token): whose. Awaited; a throw is swallowed. */
+  readonly onSyncSignOut?: (personId: string) => Promise<void>;
   /** Totals: how often that page is shown, and how often the connect then finishes (`link-counts.ts`). */
   readonly arrivalCounts?: Pick<LinkCounts, "arrivalShown" | "arrivalFinished">;
 }
@@ -169,6 +173,8 @@ export interface OAuth {
   };
   /** Every connection of one person (account delete, suspension). */
   revokeAll(personId: string): void;
+  /** A computer's name is in its person's own memory now, so it goes from the sign-in's record. */
+  nameKept(connection: string): void;
   /**
    * ACC2: the app a pending sign-in is for, as its Allow page names it (`allowName`), for the sign-in form's
    * "Sign in as someone else to connect …" line; null when there is no such sign-in, or it has expired. Fetches nothing.
@@ -251,7 +257,7 @@ export function clientLabel(clientId: string, redirectUris: readonly string[], c
 
 /** Where an app is, then the name it gave itself as a quoted claim (controls and direction marks taken out), if any. */
 function withClaim(where: string, clientName?: string): string {
-  const name = clientName?.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, "").trim().slice(0, 60);
+  const name = clientName?.replace(NOT_IN_A_NAME, "").trim().slice(0, 60);
   return name !== undefined && name.length > 0 ? `${where} (calls itself “${name}”)` : where;
 }
 
@@ -638,6 +644,18 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       /* a note, not a gate */
     }
   });
+  if (opts.onSyncSignOut !== undefined) {
+    const signedOut = opts.onSyncSignOut;
+    interface Ended { readonly oidc?: { readonly route?: string; readonly client?: { readonly clientId: string }; readonly entities?: Record<string, { readonly clientId?: string; readonly accountId?: string; readonly scope?: string } | undefined> }; readonly status?: number }
+    (provider.use as unknown as (mw: (ctx: Ended, next: () => Promise<void>) => Promise<void>) => void).call(provider, async (ctx, next) => {
+      await next();
+      if (ctx.oidc?.route !== "revocation" || ctx.status !== 200) return;
+      const token = ctx.oidc.entities?.["RefreshToken"] ?? ctx.oidc.entities?.["AccessToken"];
+      // Only the app's own token, as below.
+      if (token?.accountId === undefined || token.clientId !== ctx.oidc.client?.clientId || token.scope !== SYNC_SCOPE) return;
+      await signedOut(token.accountId).catch(() => undefined);
+    });
+  }
   // Log only: when a connection ends here, or a refresh is refused (`onConnection`). Read inside the library: never throw.
   // The app's word is one of ours (`appWord`); an app the library doesn't know is `unknown`, never what its request said.
   // Refusals are thinned as the door's no-token 401s are (`saidAt`), known apps and unknown ones counted apart (`n=`).
@@ -996,8 +1014,9 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
         page(res, 200, {
           title: "Allow sync",
           body: `<h1>Sync this computer with your memory?</h1>
-<p>This comes from ${escapeHtml(label)}. It&rsquo;s asking to <strong>keep this computer&rsquo;s Counterparts memory and your online memory the same</strong>.</p>
+<p>This comes from ${escapeHtml(clientLabel(client.clientId, client.redirectUris ?? []))}. It&rsquo;s asking to <strong>keep this computer&rsquo;s Counterparts memory and your online memory the same</strong>.</p>
 <p>It can read everything in your online memory, and what is saved, changed or deleted on either one happens on the other. The text of this computer&rsquo;s memories will be kept in your online account.</p>
+<p>On your account page it will be called <strong>${escapeHtml(computerLabel(client.clientName) ?? SYNC_NO_NAME)}</strong>. You can change it there.</p>
 <p class="muted">Allow this only if you just started it yourself, on this computer. You can disconnect it any time from your account page.</p>
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">
 <input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
@@ -1379,7 +1398,12 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // redirect URIs, is named by its connection's client name instead, `hosts.ts#REMOTE_CLIENT_HOSTS`).
     const kind = typeof at.clientId === "string" ? connectionKind(at.clientId, []) : undefined;
     const host = kind === "chatgpt" ? "chatgpt" : kind === "claude" ? "claude-ai" : undefined;
-    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}), ...(scope === SYNC_SCOPE ? { connection: at.grantId } : {}) };
+    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}), ...(scope === SYNC_SCOPE ? { connection: at.grantId, ...(await computerNamed(at.clientId)) } : {}) };
+  };
+
+  const computerNamed = async (clientId: string | undefined): Promise<{ computerName?: string }> => {
+    const name = clientId === undefined ? null : computerLabel((await provider.Client.find(clientId).catch(() => undefined))?.clientName);
+    return name === null ? {} : { computerName: name };
   };
 
   const authenticate: Authenticate = (token) => callerOf(token, (aud) => isOurResource(aud, origin), SCOPE);
@@ -1394,7 +1418,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
       const client = /^https:\/\//i.test(g.clientId) ? undefined : await provider.Client.find(g.clientId).catch(() => undefined);
       out.push({
         id: g.id,
-        client: client === undefined ? connectionName(g.clientId, []) : connectionName(client.clientId, client.redirectUris ?? [], client.clientName),
+        client: forSync(g) ? (computerLabel(client?.clientName) ?? SYNC_NO_NAME) : client === undefined ? connectionName(g.clientId, []) : connectionName(client.clientId, client.redirectUris ?? [], client.clientName),
         ...((k) => (k === undefined ? {} : { kind: k }))(client === undefined ? connectionKind(g.clientId, []) : connectionKind(client.clientId, client.redirectUris ?? [])),
         createdAt: g.createdAt,
         lastUsedAt: store.lastUsed(g.id),
@@ -1411,6 +1435,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     async disconnect(personId: string, id: string): Promise<void> {
       // Only this person's grant: an id from someone else's page does nothing.
       if (store.grantAccount(id) !== personId) return;
+      if (store.grantsOf(personId).some((g) => g.id === id && forSync(g))) store.forgetClientName(id);
       store.revokeGrant(id);
       accounts.audit(personId, null, "oauth.disconnected", null);
     },
@@ -1423,7 +1448,11 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     authenticate,
     authenticateSync,
     connections,
-    revokeAll: (personId) => store.revokeAccount(personId),
+    revokeAll: (personId) => {
+      for (const g of store.grantsOf(personId).filter(forSync)) store.forgetClientName(g.id);
+      store.revokeAccount(personId);
+    },
+    nameKept: (connection) => store.forgetClientName(connection),
     pendingLabel: async (uid) => {
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(uid)) return null;
       try {
