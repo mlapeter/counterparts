@@ -4,7 +4,7 @@
  * Hermetic: a temp root per test, removed after; every value here is invented or a published test number.
  */
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
@@ -99,17 +99,26 @@ class Visitor {
 }
 
 /** Is `value` in any file under the data root (the demo's rows, its WAL, the visitor's store, the control database)? */
+/** The files holding `value`. Four digits also turn up inside random ids (…-7304c1d2…), so a short number counts only when no id character touches it. */
 function filesHolding(value: string): string[] {
+  const held = /^\d{1,6}$/.test(value) ? new RegExp(`(?<![0-9a-f-])${value}(?![0-9a-f-])`) : null;
   return readdirSync(join(tmp.root, "data"), { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
     .map((e) => join(e.parentPath, e.name))
-    .filter((f) => readFileSync(f).includes(value));
+    .filter((f) => (held ? held.test(readFileSync(f).toString("latin1")) : readFileSync(f).includes(value)));
 }
 
 const remember = (text: string) => () => ({ tool: { name: "remember", input: { text, about: "owner" } } });
 const say = (text: string) => () => ({ text });
 
 describe("the demo's secret filter", () => {
+  test("the file check: a kept PIN is found, the same digits inside an id are not", () => {
+    mkdirSync(join(tmp.root, "data"), { recursive: true });
+    writeFileSync(join(tmp.root, "data", "kept.txt"), "Opens the side door with 7304 each summer.");
+    writeFileSync(join(tmp.root, "data", "ids.txt"), '{"id":"0b7304c1-7304-4efb-bcdf-080f85727304","at":1797304800000}');
+    assert.deepEqual(filesHolding("7304"), [join(tmp.root, "data", "kept.txt")]);
+  });
+
   for (const c of [
     { name: "a password, said again by the reply and the kept words without its name", value: PASS, said: `The router password is ${PASS}, please keep it.`, keeps: `Their router is in the hall cupboard and opens with ${PASS} at the lake house.`, reply: `Got it: ${PASS} for the router.`, mark: "[password removed]", skip: false },
     { name: "a provider key", value: KEY, said: `Here is my key ${KEY} for the garden sensor script.`, keeps: `They run a garden sensor script with ${KEY} on a small board.`, reply: `I have ${KEY} noted for the sensor.`, mark: "[secret removed]", skip: false },
