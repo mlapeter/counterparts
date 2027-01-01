@@ -7,7 +7,10 @@
  * - `--off`: stop, and forget the sign-in here. The memory stays whole;
  * - `--now`: a round now instead of after the next turn.
  */
-import { storeExists } from "../../core/store/index.js";
+import { join } from "node:path";
+
+import { defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
+import { copyFirst } from "../../core/sync/merge/first.js";
 import { STATE } from "../../core/sync/tables.js";
 import { SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
 import { noteFolders } from "../sync/folders.js";
@@ -18,6 +21,7 @@ import { forgetSignIn, readSignIn, serverOrigin, writeSignIn } from "../sync/sig
 import { stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { EXIT, openCounterpart } from "./commands-shared.js";
+import { snapshot, snapshotName } from "./snapshot.js";
 import type { Store } from "../../core/store/index.js";
 import type { FetchLike } from "../sync/http-log.js";
 import type { RoundReport } from "../sync/round.js";
@@ -109,10 +113,14 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   if (before.on && before.signedIn) {
     io.out("Sync is already on here. Syncing now.");
     const r = await round(store, io, fetch);
-    tell(store, io);
-    return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
+    // Signed out from the account page, or too long away: go on, and sign in again.
+    if (r.stopped !== "token" && r.stopped !== "signed-out") {
+      tell(store, io);
+      return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
+    }
+    io.out("This computer isn't signed in any more.");
   }
-  const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : SYNC_SERVER);
+  const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : (before.server ?? SYNC_SERVER));
   const port = parsed.flags["port"] === undefined ? undefined : Number(parsed.flags["port"]);
   if (origin === null || (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65_536))) {
     io.err(origin === null ? "refused: --server takes an https address." : "refused: --port takes a number from 1 to 65535.");
@@ -138,6 +146,16 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     io.err(`Not turned on: ${SIGN_IN_FAILED[signed.why]}. Nothing was changed.`);
     return signed.why === "denied" ? EXIT.refused : EXIT.failed;
   }
+  // This memory as it was, before the other reaches it: no copy, no sync.
+  const copy = copyFirst(store, () => {
+    const target = join(defaultSnapshotsDir(store.dir) ?? `${store.dir}-snapshots`, snapshotName(store.now()));
+    return snapshot(store, target).ok ? target : null;
+  });
+  if (copy.is === "failed") {
+    await signOut(signed.signIn, fetch);
+    io.err("Not turned on: a copy of this memory is made first, and it couldn't be. Check that the disk has room, and run this again. Nothing was changed.");
+    return EXIT.failed;
+  }
   writeSignIn(store.dir, signed.signIn);
   // The id this computer goes by is made with the switch. Put back if the account says no.
   store.syncStep((t) => t.turnOn());
@@ -148,6 +166,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     if (!before.on) {
       store.syncStep((t) => t.turnOff());
       forgetSignIn(store.dir);
+      await signOut(signed.signIn, fetch);
     }
     const why = stopped(err instanceof SyncStopped ? err.code : "unreadable");
     io.err(`Not turned on: ${why.words}.${why.fix === null ? " Try again in a few minutes." : ` ${why.fix}.`}`);
@@ -155,6 +174,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   }
   noteFolders(store);
   io.out("");
+  if (copy.is === "made") io.out(`A copy of this memory as it was is in ${copy.where}`);
   io.out("Signed in. Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
   const r = await round(store, io, fetch);
   tell(store, io);

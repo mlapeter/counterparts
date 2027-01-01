@@ -103,7 +103,10 @@ const FILE_MARGIN = 510;
 // modules, a few a week, person cards among them (`card-words.ts` the latest). Its margin moved to 440, 72 under the
 // real limit of 512. WHEN IT REACHES 440, don't add 20 again: first see which small modules belong together (the
 // person-card ones are a natural start) or bundle them, and only then raise it.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 440, sidebar: 250 };
+// 2027-01-01 (sync, off until a person turns it on): core reached 496 with it. Its handlers of a few lines each went
+// into files by subject first, which took it to 475; the margin is 490, 22 under the limit, while sync is being built.
+// It is to come down again before it ships: bundling core as the directory flavor is would do it.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 490, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {

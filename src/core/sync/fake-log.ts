@@ -6,8 +6,7 @@
 import { randomBytes } from "node:crypto";
 
 import { blanked } from "./tables.js";
-import { readEnvelope } from "./kinds.js";
-import { deleteIn } from "./log.js";
+import { deleteIn, readEnvelope } from "./kinds.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt } from "./log.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "./types.js";
@@ -52,6 +51,8 @@ export class FakeLog implements AccountLog {
     const a = read.action;
     const had = this.byId.get(a.id);
     if (had !== undefined) return { id: a.id, state: "already", ...had };
+    const night = a.night === undefined ? undefined : this.nights.get(a.night);
+    if (night !== undefined && night.computer !== a.computer) return { id: a.id, state: "refused", reason: "night-taken" };
     if (a.payload !== null && a.words.some((w) => this.erased.has(w))) return { id: a.id, state: "refused", reason: "erased" };
     const receivedAt = this.now();
     const del = deleteIn(a);
