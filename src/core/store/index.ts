@@ -1678,6 +1678,11 @@ export class Store {
     return this.recording;
   }
 
+  /** No door is open round a write that is an act of its own. Never under an observer: its `door` opens none, and would ask for ever. */
+  private bare(): boolean {
+    return this.doing === null && !this.applying && !this.observer;
+  }
+
   /** The open door's notes, or null. */
   private doing: Doing | null = null;
   /** An open door's transaction is running: sync was on when it opened. */
@@ -2425,7 +2430,7 @@ export class Store {
     } = {},
   ): CreditOutcome & { ret: ReturnOutcome | null } {
     // A use is an act of its own, whoever asked: recorded with or without a door round it.
-    if (this.doing === null && !this.applying) return this.door(() => this.reinforce(id, day, tier, opts));
+    if (this.bare()) return this.door(() => this.reinforce(id, day, tier, opts));
     const outcome = this.mutate("reinforce", () => {
       const row = this.requireRow(id);
       let physics = rowToPhysics(row);
@@ -4548,7 +4553,7 @@ export class Store {
 
   setMeta(key: string, value: string): void {
     // One of the few a person answered for the whole memory (`SETTINGS_THAT_TRAVEL`) is a door of its own.
-    if (settingTravels(key) && this.doing === null && !this.applying) return this.door(() => this.setMeta(key, value));
+    if (settingTravels(key) && this.bare()) return this.door(() => this.setMeta(key, value));
     this.mutate("setMeta", () => {
       this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", key, value);
     });
@@ -4590,7 +4595,7 @@ export class Store {
    * map), where `getMeta` then `setMeta` would lose one of them.
    */
   updateMeta(key: string, fn: (current: string | undefined) => string | null | undefined): string | null | undefined {
-    if (settingTravels(key) && this.doing === null && !this.applying) return this.door(() => this.updateMeta(key, fn));
+    if (settingTravels(key) && this.bare()) return this.door(() => this.updateMeta(key, fn));
     const out = this.mutate("updateMeta", () => {
       const row = this.ops.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", key);
       const next = fn(row?.value);
