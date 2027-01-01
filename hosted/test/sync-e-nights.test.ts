@@ -9,7 +9,6 @@ import { describe, test } from "node:test";
 
 import { openServer } from "../../src/adapters/mcp/index.js";
 import { syncRound } from "../../src/adapters/sync/round.js";
-import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
 import { computer } from "../../test/sync-d-fixture.js";
 import type { Computer } from "../../test/sync-d-fixture.js";
 import { settle } from "../src/sync-copy.js";
@@ -49,11 +48,7 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
       online,
       laptop,
       dream,
-      turn: async () => {
-        await nightsBefore(online.counterpart.store, log);
-        await settle(online.counterpart.store);
-        if (await nightsAfter(online.counterpart.store, log)) await settle(online.counterpart.store);
-      },
+      turn: async () => void (await settle(online.counterpart.store)),
       round: async () => assert.equal((await syncRound(laptop.store, () => log)).stopped, null),
       night: async (s, ids) => {
         const d = String((await dream(s, { phase: "begin" }))["dream"]);

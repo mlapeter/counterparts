@@ -521,7 +521,7 @@ describe("switched off after use", () => {
         assert.equal(s.readProse("mem_bell").body, "The ferry bell was cast in spring.");
       });
       assert.equal(empty().status, 0, "twice is fine");
-      assert.deepEqual(everyFile(root).filter((f) => !before.includes(f) && !/-(wal|shm|journal)$|\/bun\//.test(f)), [], "and it leaves no file of its own");
+      assert.deepEqual(everyFile(root).filter((f) => !before.includes(f) && !/-(wal|shm|journal)$|\/@t@\//.test(f)), [], "and it leaves no file of its own");
       await r.close();
 
       r = await rig(root, { sync: true });

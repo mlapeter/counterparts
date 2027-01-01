@@ -26,6 +26,7 @@ import { nextHoldAt } from "../../src/core/removal-hold.js";
 import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
+import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
 import { queueRows } from "../../src/core/sync/merge/queue.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
@@ -124,15 +125,21 @@ export async function settle(store: Store): Promise<number | null> {
     // After a deploy: what the build before couldn't apply.
     retryAside(store);
   }
+  const log = new StoreLog(store);
+  await nightsBefore(store, log);
   await drain(store);
   await catchUp(store);
   // Undos made online, now that the account has answered; then what only a word with the log finishes.
   settleDeletes(store);
-  await finishDeletes(store, new StoreLog(store));
+  await finishDeletes(store, log);
   // What either of those, or an entry that came in, had to tell the others.
   await drain(store);
+  if (await nightsAfter(store, log)) {
+    await drain(store);
+    await catchUp(store);
+  }
   dropCopyOfErased(store);
-  const words = await new StoreLog(store).emptyOld(breathe);
+  const words = await log.emptyOld(breathe);
   const due = [nextHoldAt(store), words, reclaim(store)].filter((at) => at !== null);
   return due.length === 0 ? null : Math.min(...due);
 }

@@ -106,7 +106,7 @@ const date = like(/^\d{4}-\d{2}-\d{2}$/);
 
 /** One check per field. A field that isn't here is refused. */
 const FIELDS: { readonly [R in SyncRoute]: { readonly [F in keyof SyncAsk[R]]-?: Check } } = {
-  register: { computer, name: (v) => v === undefined || v === null || typeof v === "string", level: whole(1_000_000) },
+  register: { computer, level: whole(1_000_000) },
   computers: {},
   identity: {},
   append: { computer, log, batch: Array.isArray },
