@@ -16,6 +16,8 @@ import { runNight } from "../../src/adapters/claude-code/night-run.js";
 import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { Store } from "../../src/core/store/index.js";
+import { hashText } from "../../src/core/store/prose.js";
+import { pagesApart, pagesToJoin } from "../../src/core/sync/page.js";
 import type { LogEntry } from "../../src/core/sync/log.js";
 import type { Ref } from "../../src/core/sync/types.js";
 import { computer } from "../../test/sync-d-fixture.js";
@@ -242,6 +244,64 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       assert.equal(await w.inLog("gladly"), true);
       // Kept meanwhile: the number of that entry, and nothing else. Now not even that.
       for (const s of [a.store, b.store, w.online]) assert.deepEqual(s.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.blank.%'")), []);
+    }));
+});
+
+describe("the prints of words that went", () => {
+  const prints = (s: Store): string => JSON.stringify(s.syncRead((t) => [t.db.all("SELECT action FROM sync_queue"), t.db.all("SELECT action FROM sync_aside"), t.db.all("SELECT key, value FROM sync_state")]));
+
+  test("of another memory's old wording, and of a page that said it: gone from every later entry", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const other = await save(a, `A note on the garden. ${WORDS}`);
+      await page(a, `I look after the garden notes. ${WORDS}`);
+      await w.rounds(a, b);
+      const old = [a.store.row(other)?.content_hash ?? "none", hashText(a.server.counterpart.self.page()?.body ?? "")];
+      reword(a, other, "A note on the garden: the gate sticks in winter.");
+      await page(a, "I look after the garden notes, gladly.");
+      await w.rounds(a, b);
+      for (const h of old) assert.equal(await w.inLog(h), true);
+      await removeIt(b, id);
+      await w.rounds(b, a);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      for (const h of old) {
+        assert.equal(await w.inLog(h), false);
+        for (const s of [a.store, b.store, w.online]) assert.equal(prints(s).includes(h), false);
+      }
+      // Who comes later has them as they stand.
+      const c = await w.add("attic");
+      await w.rounds(c);
+      assert.equal(c.store.row(other)?.body, a.store.row(other)?.body);
+      assert.equal(c.server.counterpart.self.page()?.body, "I look after the garden notes, gladly.");
+      assert.deepEqual(pagesApart(c.store), []);
+    }));
+
+  test("two pages to bring together, and the other one said it: the night gets the rest of it", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await w.rounds(a, b);
+      await page(a, `The gate sticks in winter, and I mind it. ${WORDS}`);
+      const h = hashText(a.server.counterpart.self.page()?.body ?? "");
+      w.pass(HOUR);
+      await page(b, "I look after the garden notes, gladly.");
+      await w.rounds(a, b);
+      for (const c of [a, b]) assert.equal(pagesApart(c.store).length, 1);
+      await removeIt(b, id);
+      await w.rounds(b, a);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      assert.equal(await w.inLog(MARK), false);
+      for (const c of [a, b]) {
+        assert.equal(prints(c.store).includes(h), false);
+        const told = pagesToJoin(c.store, "writer", true).join("\n").toLowerCase();
+        assert.match(told, /the gate sticks in winter/);
+        assert.equal(told.includes(MARK), false);
+      }
     }));
 });
 

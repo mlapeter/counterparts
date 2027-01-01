@@ -14,7 +14,7 @@
  * together with it yet).
  */
 import { markWakeBehind } from "../self/behind.js";
-import { findMentions, recordMentions } from "../self/mentions.js";
+import { findMentions, readMentionItems, recordMentions } from "../self/mentions.js";
 import { PAGE_META_BY, PAGE_META_CLEARED, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, PAGE_TITLE, SELF_PAGE_REVISED_EVENT, SELF_PAGE_ROLE, clearedMarker, findPageRow, readSelfPage } from "../self/page.js";
 import { daySummaries } from "../self/writer.js";
 import { claimKey, coreClaims, pageClaims } from "../self/page.js";
@@ -71,7 +71,8 @@ export function takePage(ctx: ApplyContext<"page.write">): Outcome {
     setApart(t, rest);
     return { is: "already" };
   }
-  const follows = p.saw !== null && p.saw === ours.of;
+  // `""`: written from one whose print went with an erased memory. Its own computer had read what it wrote before.
+  const follows = p.saw !== null && (p.saw === ours.of || (p.saw === "" && ours.computer === action.computer && ours.at <= action.at));
   if (!follows && store.versions(row).some((v) => v.content_hash === theirs.of && v.created_at === theirs.at)) return { is: "already" };
   if (follows || later(stampOf(theirs), stampOf(ours))) {
     const version = store.revise(row, { body: p.body, title: p.title ?? PAGE_TITLE, meta: metaOf(ctx), reason: p.reason, ...(p.model === null ? {} : { model: p.model }), authoredAt: action.at });
@@ -94,6 +95,19 @@ export function takePage(ctx: ApplyContext<"page.write">): Outcome {
 }
 
 export const PAGE_APART = "page.apart";
+
+/**
+ * The prints of pages that said an erased memory go (`quoted.ts`): of one that
+ * waits to be brought together, which is then known by when it was written, and
+ * of a page that no longer stands.
+ */
+export function unprintPages(store: Store, t: SyncTables, prints: ReadonlySet<string>): void {
+  const all = apart(t);
+  if (all.some((w) => prints.has(w.of))) setApart(t, all.map((w) => (prints.has(w.of) ? { ...w, of: "" } : w)));
+  const row = findPageRow(store);
+  const known = read<Written | null>(t, KEY.STANDS, null);
+  if (known !== null && known.of !== hashText((row === null ? undefined : store.row(row)?.body) ?? "")) t.set(KEY.STANDS, null);
+}
 
 const stampOf = (w: Written): Stamp => [w.at, w.computer];
 
@@ -149,6 +163,8 @@ function settled(ctx: ApplyContext<"page.write">, row: Ref, now: Written, versio
 
 export interface OtherPage {
   readonly body: string;
+  /** Its print, or `""` (`unprintPages`). */
+  readonly of: WordsHash;
   readonly at: Instant;
   /** Written here, or on another computer. */
   readonly here: boolean;
@@ -161,8 +177,8 @@ export function pagesApart(store: Store): OtherPage[] {
   if (row === null || all === null || all === undefined || all.apart.length === 0) return [];
   const versions = store.versions(row);
   return [...all.apart].sort((a, b) => a.at - b.at).flatMap((w) => {
-    const v = versions.find((x) => x.content_hash === w.of);
-    return v === undefined || v.body === "" ? [] : [{ body: v.body, at: w.at, here: w.computer === all.me }];
+    const v = versions.find((x) => (w.of === "" ? x.created_at === w.at : x.content_hash === w.of));
+    return v === undefined || v.body === "" ? [] : [{ body: v.body, of: w.of, at: w.at, here: w.computer === all.me }];
   });
 }
 
@@ -183,7 +199,10 @@ export function pagesToJoin(store: Store, lane: PageLane, whole: boolean): strin
   const today = store.today();
   const before = (d: CalendarDate | undefined): boolean => d !== undefined && d < today;
   const open = left.filter((w) => !(before(w.seen?.writer) && (whole || before(w.seen?.reflection))));
-  const bodies = new Map(pagesApart(store).map((p) => [`${hashText(p.body)} ${String(p.at)}`, p]));
+  const bodies = new Map(pagesApart(store).map((p) => [`${p.of} ${String(p.at)}`, p]));
+  // What a deleted memory said isn't brought back by way of the other page.
+  const denied = new Set(store.deniedIds());
+  const cut = new Set(readMentionItems(store).filter((i) => denied.has(i.id)).flatMap((i) => i.page));
   const stands = readSelfPage(store)?.body ?? "";
   const says = new Set(pageClaims(stands).map(claimKey));
   const lines: string[] = [];
@@ -191,7 +210,7 @@ export function pagesToJoin(store: Store, lane: PageLane, whole: boolean): strin
     const p = bodies.get(`${w.of} ${String(w.at)}`);
     if (p === undefined || before(w.seen?.[lane])) continue;
     const core = new Set(coreClaims(p.body).map(claimKey));
-    const its = pageClaims(p.body).filter((c) => !says.has(claimKey(c)) && (whole || core.has(claimKey(c)) === (lane === "reflection")));
+    const its = pageClaims(p.body).filter((c) => !says.has(claimKey(c)) && !cut.has(claimKey(c)) && (whole || core.has(claimKey(c)) === (lane === "reflection")));
     if (its.length > 0) lines.push(`Written ${p.here ? "on this computer" : "on another computer"}, ${localDate(p.at, store.zone())}:`, ...its.map((c) => `- ${c}`));
   }
   store.syncStep((t) => setApart(t, open.map((w) => (before(w.seen?.[lane]) ? w : seenBy(w, lane, today)))));
