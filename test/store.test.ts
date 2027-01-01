@@ -1992,6 +1992,8 @@ describe("observer mode is enforced at the store seam", () => {
     withAction: [() => 1, () => []],
     syncStep: [() => 1],
     creditMark: [{ memoryId: "mem_000000000000", date: "2026-08-25", tier: "engaged", at: 0 }],
+    adoptHistory: ["mem_000000000000", {}],
+    keepVersion: ["mem_000000000000", { reason: "corrected", title: null, body: "x", meta: {}, learnedOn: "2026-08-25", happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null, model: null, writtenAt: null, archivedAt: 1 }],
   };
 
   function populated(): { id: string; snapshot: string } {

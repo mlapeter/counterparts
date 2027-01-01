@@ -15,7 +15,7 @@ import type { BirthRoute, SubjectKind } from "../store/operational.js";
 import type { Store } from "../store/index.js";
 import type { MemorySource } from "../types.js";
 import type { TraitRead } from "../store/traits.js";
-import type { FeelingAsWritten, MemoryAsWritten, Ref, TraitAsWritten } from "./types.js";
+import type { FeelingAsWritten, MemoryAsWritten, Ref, StrengthCarried, TraitAsWritten } from "./types.js";
 
 /**
  * EVERY COLUMN OF `memories` THAT DOES NOT TRAVEL IN A SAVE, and why. A test
@@ -85,4 +85,19 @@ export function feelingAsWritten(f: FeelingRow): FeelingAsWritten {
 
 export function traitAsWritten(t: TraitRead): TraitAsWritten {
   return { id: t.id, axis: t.axis, toward: t.toward, strength: t.strength, carriedBy: t.carried_by, source: t.source, model: t.model, at: t.created_at };
+}
+
+/** What a memory has gathered here, as the first merge sends it. Lived days go as dates; a return whose date nothing says is left out. */
+export function strengthAsWritten(store: Store, id: Ref): StrengthCarried | null {
+  const row = store.row(id);
+  if (row === undefined) return null;
+  return {
+    uses: row.uses, reinforcedDays: row.reinforced_days, consolidated: row.consolidated === 1, promotedIdentity: row.promoted_identity === 1,
+    protected: row.protected === 1, legacy: row.legacy === 1, fade: row.fade, lastUsedOn: store.dateOfLivedDay(row.last_used_day),
+    returned: store.returnsOf(id).flatMap((r) => {
+      const on = store.dateOfLivedDay(r.day);
+      // A dream's replay is undone by its dream's id, which means nothing elsewhere.
+      return on === null || r.source === "dream" ? [] : [{ on, source: r.source, weight: r.weight, session: r.session }];
+    }),
+  };
 }

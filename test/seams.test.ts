@@ -483,6 +483,8 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
       withAction: [() => 1, () => []],
       syncStep: [() => 1],
       creditMark: [{ memoryId: seedId, date: "2026-08-25", tier: "engaged", at: 0 }],
+      adoptHistory: [seedId, {}],
+      keepVersion: [seedId, { reason: "corrected", title: null, body: "x", meta: {}, learnedOn: "2026-08-25", happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null, model: null, writtenAt: null, archivedAt: 1 }],
       recordTagMerge: ["tags", "tag", "night"],
       undoTagMerge: ["tags"],
       setSubjectKind: [seedId, "topic"],
