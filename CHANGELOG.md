@@ -1,5 +1,136 @@
 # Changelog
 
+## 0.4.18 — 2026-12-31
+
+Two things you will notice. You can ask about a year: "what did we do last year", "this year", "in 2026" and "last December" now answer from that time. And in a folder you set to observer, your counterpart can look things up in memory. It reads there and records nothing.
+
+The rest is smaller. Setting `COUNTERPARTS_OBSERVER=1` now makes a folder observer for the whole session, where before its sessions were still recorded. A yearly reminder that has just gone by says it is overdue. A handoff written twice keeps the first version. A plan you asked to keep from someone is listed with that request. "Undo that dream" works in a later chat. The listings describe Counterparts in plainer words. Many of the lines below are about the hosted version (claude.ai and ChatGPT) and say so.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.17, `counterparts connect`. There is nothing to undo. 0.4.17 opens the same memory as it is, and everything you saved while on 0.4.18 is still there.
+
+- **In an observer folder, `recall` works.** The wake there offered memory ids to open and the
+  tool then refused. It now answers a question, ids or a title as anywhere else, and records
+  nothing itself: no count, no record of what it showed. The answer says so in
+  `observerRead`. The wake there no longer points at the session log, which stays shut.
+  Past sessions' words (`transcripts`) and `last exchange` stay unavailable there, and nothing
+  can be written, as before.
+- **The listings say what Counterparts is in plainer words.** The MCP Registry entry has a new description and
+  an icon. The Claude Code plugin's description is new too, and the README points people on claude.ai or ChatGPT
+  to the hosted version.
+- **`COUNTERPARTS_OBSERVER=1` makes the hooks observers too.** The variable stood the memory
+  server down and the hooks did not read it, so a folder that set only the variable still had
+  its sessions captured and credited. Now the wake arrives and nothing is recorded, as with an
+  observer configuration or `counterparts scope --observer`. Codex's hooks read it the same way.
+  `counterparts scope <dir>` says when the variable in that shell is what makes a folder observer.
+- **Recall understands years.** "What did we do last year", "this year", "next year", "in 2026" and
+  "last December" now answer from that time: last year is the whole calendar year before this one, and
+  "last December" is the most recent December before the current month. A number is read as a year only
+  where it plainly is one ("in 2026", not "$2026"), and a year that names a thing ("the 2026 budget",
+  "last year's taxes", "tax year 2025") filters nothing. A year written out that holds nothing for the
+  question ("born in 1987") is not used as a filter, and the answer says so. "By next March" and "before
+  next year" now mean every day up to then.
+- **A change to questions that already worked:** asked about a time that has begun and is not over
+  ("what's on in December", asked mid-month; "my goals this year"), recall now also shows the best of
+  what was told before it, under its own label, even when the time itself holds matches. And "by next
+  month" is every day through next month, where it was next month alone.
+- **A repeating reminder that just went by reads the same in recall as in the wake.** A yearly reminder
+  for December 31, looked up on January 1, said "due 12-31" (next year's, with no year) while Coming up
+  said it was a day overdue. Recall now says it is overdue, by how many days, and when it next comes,
+  until its grace days end or it is marked done. A due date more than half a year away is written with
+  its year.
+- **The last click that connects claude.ai is always in view.** The page after Allow keeps its button at the bottom of the
+  window, with "One click left: this connects Claude." above it; it used to sit below the first screen. `funnel` counts how
+  often the page is shown and how often the connect then finishes, as totals. Hosted only.
+- **ChatGPT gets plainer answers from your hosted memory.** The start of a chat, a search and the memory's status no
+  longer carry other conversations' ids, sizes or notes about how the search ran. What you asked to keep private, what
+  was removed and how to undo it are said as before. What your last conversation left for next time is there in its own
+  words. Other AIs see no change.
+- **On the hosted server, a new chat knows the plans you have ahead.** A visit, a trip or an appointment you mentioned once
+  is named under "Coming up" from your next chat on: the next three within 60 days, by date, and a count of the rest. It is
+  there to know, not to remind you: reminders come when they did before. An experiment, hosted only; local installs are
+  unchanged.
+- **On the hosted server, `recall "coming up"` looks 60 days ahead.** It said nothing was coming up when a visit was three
+  weeks off. Now it lists what is dated within 60 days (the nearest 20), and counts what is later, with the nearest date.
+  A plan you haven't confirmed says so. Hosted only; local installs are unchanged.
+- **Hosted: how many sign-in emails are asked for, and how many are used.** `funnel` now ends with day totals for the last
+  14 days, new people first, so mail that lands in spam shows. Totals only: no address and nothing tied to a person.
+  Hosted only.
+- **Hosted says why connecting an AI was refused.** Each refused or stopped connect is one log line with the step, the
+  app's type and a reason from a fixed list; nothing about the person or the request. Hosted only.
+- **Hosted: the account page shows people who pasted an earlier setup text into claude.ai the sentence it was
+  missing,** for anyone who has set nightly sorting to run by itself.
+- **Hosted: a shorter setup text to paste into claude.ai.** One paragraph in place of five points, on the account page
+  and the page after Allow. It asks Claude to run last night's sorting before answering when you've set that to run by
+  itself, unless you need help right away. The last step now says to open a new chat and just say hi, which starts the
+  first meeting. ChatGPT's text is unchanged.
+- **The /try/ demo refuses a write meant for another chat.** All tabs of a browser share one demo cookie, so opening a
+  share link in one tab could send what an older tab typed, saved or erased to the shared chat. `/demo/state`, `turn`,
+  `new` and `adopt` now give `chat`, an id of the chat that opens nothing; the page sends it with every message, new
+  conversation, erase, save and share, and hosted answers 409 `chat-changed`, with nothing done, when this
+  browser has another chat. When its chat has expired or was erased, the demo starts again by itself, as before. A page
+  that sends no id works as before until its chat is shared. An answer still on its way when a
+  browser joins a shared chat no longer puts the old cookie back. No database change. Hosted only.
+- **A dropped connection no longer costs a /try/ visitor their message.** When the demo's server loses its connection to
+  the model for a moment, it asks once more by itself, for the reply and for the crisis check, instead of answering
+  "Something went wrong on our side". Hosted only.
+- **Hosted: one new account whose backup key can't be uploaded no longer risks everyone's backups.** It is left out of
+  the backup's configuration until its set-up has finished, and that is tried again every ten minutes. Hosted only.
+- **A plan you asked to keep from someone is listed with that request.** Recall's lists ("coming up", "still open",
+  "elsewhere", "handoffs") gave a memory's title alone, so "please don't mention this to Mark" went unsaid. Now the request
+  comes beside the title, in the common English ways of asking. A very long one takes the title's place, with the id to
+  open. On hosted, the plans named weeks ahead under "Coming up" follow the same rule.
+- **The /try/ demo says what a change does.** After you change something, it no longer says the old version is gone: that
+  stays on file, marked replaced, until you ask it to forget.
+- **Undoing a forget in the /try/ demo brings back everything it took.** Forgetting a memory also forgets its earlier
+  versions; undo now brings those back with it, still marked replaced or corrected, except one you had forgotten by itself. Forget it again and they all go.
+- **Online, a memory setting that can't be read is said in plain words.** The `scope`, `dream` and `reflect` tools say
+  nothing was changed, and who can repair it.
+- **Coming back to a claude.ai or ChatGPT chat hours or days later works.** After four quiet hours the chat's own
+  session id was refused, so its chapter was turned away or landed in another chat's journal. Now a call that names its
+  chat's id is taken for up to a week after that chat last used it, and a chapter written on a later day opens a new one
+  under that day's date, leaving the earlier one as it was. A chapter that names no chat, when more than one could have
+  sent it, asks for the id. An end-of-chat write-up that names none always keeps its memories. Claude Code, Codex and
+  Claude Desktop are unchanged there; the dashboard's journal now shows two dates apart even when no session started
+  between them. A chapter written after the chat's journal entry was deleted starts a new entry instead of failing.
+- **A handoff written again no longer loses the first one.** When a session writes its handoff a second time, the
+  text it replaces stays readable by its id, for good; recalling the handoff names the version before it. Only the
+  newest shows in the wake and in `recall "handoffs"`, and deleting a handoff, or a memory it mentions, reaches the
+  earlier versions too.
+- **A reminder that was moved, cancelled or done keeps the date it had.** Recalling the old memory by its id says
+  what its date was and what became of it. It still never comes back on that date.
+- **A sign-in page opened again after it finished no longer says the connection failed.** It says the sign-in is finished
+  or has expired, to check the AI first, and what to do if it isn't connected. Hosted only.
+- **A connect's emailed link opened somewhere else says to go back.** Opened in an email app's own browser, say, it used to
+  sign in there and use up the code, so connecting couldn't finish. It now says to return to the app or window where you
+  started and type the code there, which still works. The email sent
+  while connecting an AI puts the code first and the link second. Ordinary sign-ins and their email are unchanged. Hosted only.
+- **After Allow, everyone new to claude.ai sees the two steps left**, not only people who started from Claude's directory.
+  Someone who signed up on our site first used to be sent back with no steps. Hosted only.
+- **The /try/ share panel says all a link holder can do.** Its line now adds that they can save what the chat kept to a
+  new account of their own, and that anyone who already opened the link stays in; the small line under it now reads "Erasing or saving ends this chat for everyone in it." Hosted only; sharing is still off.
+- **"Undo that dream" works in a later chat.** With no id, it takes back the last night of sorting, and the answer
+  says that night's date and what stays: the reflection, with what it changed, and the page. An undo can't be taken
+  back, so it never guesses. If that night is already undone, a night is still running or stopped half-way, or a memory was deleted since,
+  nothing is undone; Claude names the night or nights it could be by date and undoes one only if you say so.
+- **Every list at the start of a chat says when it leaves something out.** "Since yesterday", "Still open", "Coming up",
+  "Elsewhere", "Work here", "Where this folder stands" and the short list about who I am showed a memory's title or
+  first words as if that were all of it. If the memory also said "please don't mention this to Mark", that part was
+  dropped. Now a line that leaves something out ends with "…" and the memory's id. A request to keep something from
+  someone, in the common English ways of putting it (more of them than before, in recall too), is shown with the memory. When it won't fit, the line reads "a
+  memory with a condition: open it first" instead. A request added when the memory was
+  updated counts for the older version too. Other wordings and other languages get the "…" and the id. The
+  titles of chapters are shown as before.
+- **The welcome email adds Counterparts to claude.ai the way the account page does**, from Claude's directory, and names it
+  as claude.ai lists it. Following both used to add it twice. Hosted only.
+- **Moving a local memory online leaves person cards on your computer.** The online memory has no person cards yet,
+  so a memory that had them arrives without the cards and the notes a night wrote for them. Every memory they were
+  written from comes, and so do the people's own records. The page says how many cards stayed behind, and why its
+  count of memories is lower than the one your computer gave.
+
 ## 0.4.17 — 2026-12-29
 
 A third small release for person cards, which are still an experiment and off unless you switch them on. Each night now reads a few people in full, the closest first, and writes their whole card in order of what matters most, and `counterparts dream --card "<name>"` does that for one person when you ask. With cards on, a night can start up to three more model runs, one for each person it reads in full. Nothing changes for anyone with cards off.
