@@ -86,6 +86,7 @@ import {
   splitNote,
 } from "../store/index.js";
 import { draftsOfReflection } from "../sync/night-drafts.js";
+import { shownErased } from "../sync/night-door.js";
 import { pagesToJoin } from "../sync/page.js";
 import type { ActionDraft } from "../sync/types.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, ProseDoc, ReflectionRow, Store } from "../store/index.js";
@@ -644,7 +645,9 @@ export type ReflectRefusal =
   | "dream-undone"
   | "unknown-reflection"
   | "not-this-session"
-  | "reflection-closed";
+  | "reflection-closed"
+  /** With sync on: a memory it was shown, or its dream was, has been deleted for good since. */
+  | "erased-since";
 
 /** What the composition root hands this module. */
 export interface ReflectContext {
@@ -1439,6 +1442,7 @@ export class Reflections {
     const open = this.openFor(input.reflection, input.session);
     if (!open.ok) return open;
     const row = open.reflection;
+    if (shownErased(this.store, row.dream_id, row.id)) return { ok: false, reason: "erased-since", detail: "A memory that the dream or this reflection was shown has been deleted for good since, so nothing was kept of it. Leave it: the next night reflects again." };
     // A SECOND `finish` (2026-09-28): the same reflection, the same calendar day.
     // It supplies what the first refused or left out; what the first wrote stands.
     const again = open.again;

@@ -15,7 +15,8 @@ const list = (json: string): string[] => {
 export function draftsOfNight(store: Store, dream: Ref, date: CalendarDate | null, steps: number): readonly ActionDraft[] {
   const d = store.dream(dream);
   if (d === undefined || d.state !== "journaled") return [];
-  return [{ kind: "night", at: d.started_at, payload: { id: d.id, date: date ?? d.date ?? store.today(), startedAt: d.started_at, finishedAt: d.finished_at, title: d.title, journal: d.journal, shown: list(d.shown), model: d.model, steps } }];
+  // Not what was erased meanwhile: the account lets in nothing that names it, and the journal says so itself (`shownErased`).
+  return [{ kind: "night", at: d.started_at, payload: { id: d.id, date: date ?? d.date ?? store.today(), startedAt: d.started_at, finishedAt: d.finished_at, title: d.title, journal: d.journal, shown: list(d.shown).filter((id) => !store.isErased(id)), model: d.model, steps } }];
 }
 
 /** A reflection as it stands. Sent again once its share has been passed on, so that nobody is told it twice. */
