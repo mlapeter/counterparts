@@ -531,7 +531,8 @@ export async function depositEntries(
     // A settled entry says by whom, on the row (`SETTLE` on only).
     if (settledBy !== null && result.deposited && result.memoryId !== null) {
       try {
-        server.counterpart.store.revise(result.memoryId, { meta: { [WRITE_UP_SETTLED_BY_META]: settledBy.id }, reason: "write-up-settled" });
+        const id = result.memoryId;
+        server.counterpart.store.door(() => server.counterpart.store.revise(id, { meta: { [WRITE_UP_SETTLED_BY_META]: settledBy.id }, reason: "write-up-settled" }));
       } catch {
         /* bookkeeping: the reply still names it */
       }

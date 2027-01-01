@@ -61,7 +61,7 @@ import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintN
 import type { OpenItemHead } from "../../core/close-hint.js";
 import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, THEY_SAID, contentWords, retellSettleStands, retoldNote, theirsBehindNote, slotExempt, theySaid } from "../../core/reconsolidation.js";
 import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
-import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
+import { addDays, daySpan, localClock, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
 import type { Recurrence } from "../../core/time.js";
 import { redactSecrets } from "../../core/encode/index.js";
@@ -83,6 +83,8 @@ import type { Band, Kind } from "../../core/types.js";
 import { UNBOUND_SESSION, isKnownSession } from "../../core/types.js";
 import { recordHandleResolution } from "../expansions.js";
 import {
+  NO_FOLDER_SETTINGS,
+  foldersFenced,
   canonicalScopePath,
   foldersOn,
   lookupScope,
@@ -323,6 +325,8 @@ import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import type { StillSaid } from "../../core/other-words.js";
 import { remindersGoing, stillSaid } from "../../core/other-words.js";
+import { deleteNews, undoWaitsWords } from "../../core/sync/deletes.js";
+import { noteFolder } from "../sync/folders.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
@@ -592,6 +596,8 @@ export class McpServer {
   private readonly wakeNotice: ((opts: { night: boolean }) => string | null) | undefined;
   private readonly removalOpts: NonNullable<McpServerOptions["removal"]>;
   private readonly nights: NonNullable<McpServerOptions["nights"]>;
+  /** The account's log, when this host holds it (`McpServerOptions.syncLog`); `dream` claims its night there. */
+  readonly syncLog: McpServerOptions["syncLog"] | null;
   private readonly manifestVersion: () => string | null;
   private readonly pluginVersion: () => string | null;
   private readonly env: Readonly<Record<string, string | undefined>>;
@@ -618,6 +624,7 @@ export class McpServer {
     this.wakeNotice = opts.wakeNotice;
     this.removalOpts = opts.removal ?? {};
     this.nights = opts.nights ?? "first-chat";
+    this.syncLog = opts.syncLog ?? null;
     this.manifestVersion = opts.manifestVersion ?? manifestVersionOnDisk;
     this.env = opts.env ?? process.env;
     this.pluginVersion =
@@ -652,7 +659,21 @@ export class McpServer {
     // in that wait. The store asks this before each write it makes for this
     // server, and a stale stamp refuses the write (and so the call) there.
     this.counterpart.store.guardWrites((site) => this.writeGuard(site));
+    // A host that names no settings file has no folder settings; one it can't read holds memories back.
+    this.counterpart.store.fenceWith(this.scopesFile === null ? NO_FOLDER_SETTINGS : foldersFenced(this.scopesFile));
   }
+
+  /** This call's folder by its git address (sync, `adapters/sync/folders.ts`), for a host with no session hook to look. Once a folder; nothing with sync off. */
+  private noteProject(): void {
+    try {
+      if (this.observer || this.projectsNoted.has(this.scope) || this.counterpart.store.syncRead((t) => t.on()) !== true) return;
+      noteFolder(this.counterpart.store, this.scope);
+      this.projectsNoted.add(this.scope);
+    } catch {
+      /* the call goes on; what needed the address is read again at the next send */
+    }
+  }
+  private readonly projectsNoted = new Set<string>();
 
   /** The place a call files under: the Claude Code session's directory for a
    *  Code-tab call this Desktop server serves as that session (`callAs`), else
@@ -978,6 +999,7 @@ export class McpServer {
     if (desktopCall) this.bindDesktopCall(args, name);
     let result: ToolResult | null = null;
     try {
+      this.noteProject();
       try {
         result = await this.dispatch(name, args);
       } catch (err) {
@@ -2832,6 +2854,12 @@ export class McpServer {
         }
         const out = releaseHold(store, id);
         this.emit("mcp.remember.remove", id, { ok: out.ok, reason: out.reason, undo: true });
+        if (!out.ok && out.reason === "waits-for-account") {
+          // Not done yet, so the notice that it is deleted stays; `deleteNews` says later which way it went.
+          const zone = store.zone();
+          const until = `${localClock(out.until, zone)} on ${localDate(out.until, zone)}`;
+          return { ok: false, reason: out.reason, id, detail: undoWaitsWords(quiet ? null : (store.row(id)?.title ?? null), until) };
+        }
         if (!out.ok) {
           const detail: Record<string, string> = {
             "not-held": `${id} is not deleted: there is nothing to undo.`,
@@ -5206,7 +5234,7 @@ export class McpServer {
     const share = night || defer || code ? null : this.wakeShareLine(input);
     // A CHAT'S DELETES STILL HELD (HD1): counted, never titled — titles would
     // show again what was asked gone. Not in a night's own wake.
-    const notices = [this.wakeUpdateLine(), this.wakeDoctorLine(night), night ? null : this.wakeHeldLine()].filter((l): l is string => l !== null);
+    const notices = [this.wakeUpdateLine(), this.wakeDoctorLine(night), night ? null : this.wakeHeldLine(), ...(night ? [] : this.deleteNewsLines(defer ? commits : null))].filter((l): l is string => l !== null);
     const head = `Counterparts session for this chat: ${input.sessionId}. Pass session: ${input.sessionId} on session_end, chapter, dream and reflect in this chat.`;
     // Or, when the wake has no head tag, as one tag in front of it (`tagLead`).
     const tags = tagLead(woke.tags ?? [lc.onboardingMarker(input)], woke.text, woke.tagged === true);
@@ -5623,23 +5651,48 @@ export class McpServer {
   private withHeldNotice(res: ToolResult): ToolResult {
     try {
       const key = this.seenKey();
-      const list = this.heldNotices.get(key);
-      if (list === undefined || list.length === 0) return res;
+      const list = this.heldNotices.get(key) ?? [];
       const body = (res as { structuredContent?: Record<string, unknown> }).structuredContent;
       if (body === undefined) return res;
+      const news = this.nightRun() ? [] : this.deleteNewsLines(null);
+      if (list.length === 0 && news.length === 0) return res;
       this.heldNotices.delete(key);
       const store = this.counterpart.store;
       const lines = list
         .filter((n) => store.isHeld(n.id))
         // claude.ai's delete is its own tool (DIR1, `tools.ts#CLAUDE_AI_DELETE`), so its undo is too.
         .map((n) => `held for removal: "${n.title}" · undo within 24h: ${this.host === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id: "${n.id}", undo: true}`);
-      if (lines.length === 0) return res;
+      if (lines.length === 0 && news.length === 0) return res;
       // Beside what the recall said, in both copies: a host that reads the
       // structured result and one that reads only the text each see it.
       const content = (res as { content?: unknown[] }).content ?? [];
-      return { ...res, content: [...content, { type: "text", text: lines.join("\n") }], structuredContent: { ...body, heldForRemoval: lines } } as ToolResult;
+      return { ...res, content: [...content, { type: "text", text: [...lines, ...news].join("\n") }], structuredContent: { ...body, ...(lines.length === 0 ? {} : { heldForRemoval: lines }), ...(news.length === 0 ? {} : { deleteNews: news }) } } as ToolResult;
     } catch {
       return res;
+    }
+  }
+
+  /**
+   * WHAT A DELETE OR AN UNDO CAME TO ON THE PERSON'S OTHER COMPUTERS (sync,
+   * 2027-01-01, `core/sync/deletes.ts#deleteNews`), said once: in a wake made
+   * here, or beside the next recall, whichever comes first. `commits`: a wake
+   * that may not be delivered says so after it was. Never throws.
+   */
+  private deleteNewsLines(commits: (() => void)[] | null): readonly string[] {
+    try {
+      const store = this.counterpart.store;
+      if (this.observer || store.syncRead((t) => t.on()) !== true) return [];
+      const news = deleteNews(store);
+      if (news.lines.length === 0) return [];
+      const told = (): void => {
+        this.giveIds(news.ids, []);
+        news.told();
+      };
+      if (commits === null) told();
+      else commits.push(told);
+      return news.lines;
+    } catch {
+      return [];
     }
   }
 

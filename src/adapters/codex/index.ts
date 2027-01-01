@@ -27,6 +27,7 @@ import { Counterpart } from "../../core/counterpart.js";
 import type { CounterpartEvent } from "../../core/counterpart.js";
 import type { CounterpartOptions } from "../../core/counterpart.js";
 import type { AdapterConfig } from "../config.js";
+import { fenceStore } from "../scopes.js";
 import { CodexAdapter } from "./adapter.js";
 import type { CodexAdapterOptions } from "./adapter.js";
 
@@ -54,5 +55,6 @@ export function openCodexAdapter(config: AdapterConfig, opts: OpenCodexOptions =
     toldSurface: "local",
     ...(onCounterpartEvent === undefined ? {} : { onEvent: onCounterpartEvent }),
   });
+  fenceStore(counterpart.store, rest.configPath);
   return new CodexAdapter({ counterpart, config, ...rest });
 }
