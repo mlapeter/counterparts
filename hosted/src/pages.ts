@@ -86,6 +86,8 @@ export interface PagesOptions {
     list(personId: string): Promise<ConnectionView[]>;
     /** Their computers that sync: rows on the account page, and nothing else here. Absent: none. */
     computers?(personId: string): Promise<ConnectionView[]>;
+    /** What those computers sent that isn't part of this memory yet: how many entries, and since when. */
+    waiting?(personId: string): Promise<{ readonly n: number; readonly since: number } | null>;
     disconnect(personId: string, id: string): Promise<void>;
   };
   readonly now?: () => number;
@@ -779,6 +781,9 @@ export const MOVE_IN_DETAILS_TOGETHER =
   "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. What it replaces here is only the starter memories every new account begins with. If you've already saved memories here, you're asked first whether to put the two together, and you can undo that for up to a day. Your conversations' raw text never leaves your computer. Folders come along as they are.";
 export const MOVE_IN_LEAD_APART =
   "Move the memory Counterparts keeps on your computer into this online one. It goes only into an online memory that is still empty, and the one on your computer stays as it is.";
+/** What a computer sent and this memory couldn't take in yet: waiting for something else to arrive, or from a newer version. */
+export const SYNC_WAITING_WORDS = (n: number, since: string): string =>
+  `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "is" : "are"} waiting to be added to this memory, ${n === 1 ? "" : "the oldest "}since ${since}. ${n === 1 ? "It is" : "They are"} kept until then.`;
 /** Taking a move-in that joined two memories back (`move-in-merge.ts`, a day at most). */
 export const MOVE_IN_UNDO_WORDS = {
   offer: (until: string): string => `Your computer's memory and this one were put together. Until ${until} you can undo that: this memory goes back to how it was before, and keeps what you've said and deleted since.`,
@@ -1727,6 +1732,7 @@ ${switching}${form}`,
       const wayBack = opts.moveIn?.wayBack(personId) ?? null;
       const mayMerge = opts.moveIn?.mayMerge(personId) === true;
       const computers = (await opts.connections?.computers?.(personId)) ?? [];
+      const waiting = computers.length === 0 ? null : ((await opts.connections?.waiting?.(personId)) ?? null);
       const token = escapeHtml(csrf.token(browser));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
       const { when, zoneName } = connectionTimes(person.timeZone);
@@ -1899,7 +1905,7 @@ ${why(
 ${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
               )
               .join("\n")}</ul>
-<p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
+${waiting === null ? "" : `<p class="muted">${escapeHtml(SYNC_WAITING_WORDS(waiting.n, when(waiting.since)))}</p>\n`}<p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
 ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdquo; is when the app last reached your memory, to within ten minutes.</p>`, "Details")}`;
       // FIN1: the connected page's top while the steps are unfinished: the AI they connected, its wizard on the step after
       // Allow (the others in the "Connect another AI" fold, so no step's ids or copy boxes appear twice), then the rest as

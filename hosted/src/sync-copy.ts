@@ -49,6 +49,20 @@ export async function drain(store: Store): Promise<void> {
   while (sendSome(store)) await breathe();
 }
 
+/**
+ * FOR A COMPUTER THAT READS FROM BEFORE WHAT WAS EMPTIED (`StoreLog#emptyOld`):
+ * everything this memory holds into the log again, and what it was sent and
+ * can't apply yet, which no row says. Cut short, the next turn goes on.
+ */
+export async function sendAgain(store: Store): Promise<void> {
+  const log = new StoreLog(store);
+  store.syncStep((t) => {
+    log.rowsFromHere(t);
+    for (const { action } of t.db.all<{ action: string }>("SELECT action FROM sync_aside WHERE blanked_at IS NULL ORDER BY seq")) log.take(t, parsed(action), store.now());
+  });
+  await drain(store);
+}
+
 /** One page of the queue into the log. True: there is more. */
 function sendSome(store: Store): boolean {
   const log = new StoreLog(store);
@@ -98,7 +112,8 @@ const retried = new WeakSet<Store>();
  * The whole turn's end. Throws what a disk or a lock throws, for the caller to
  * report. Answers when this store next needs a turn of its own, or null: for a
  * delete a computer sent, which passed no chat here, so nobody has told the timer
- * that erases; or to clear pages that couldn't be yet.
+ * that erases; to empty entries whose words have been in the log long enough;
+ * or to clear pages that couldn't be yet.
  */
 export async function settle(store: Store): Promise<number | null> {
   if (!new StoreLog(store).started()) return null;
@@ -115,8 +130,18 @@ export async function settle(store: Store): Promise<number | null> {
   // What either of those, or an entry that came in, had to tell the others.
   await drain(store);
   dropCopyOfErased(store);
-  const due = [nextHoldAt(store), reclaim(store)].filter((at) => at !== null);
+  const words = await new StoreLog(store).emptyOld(breathe);
+  const due = [nextHoldAt(store), words, reclaim(store)].filter((at) => at !== null);
   return due.length === 0 ? null : Math.min(...due);
+}
+
+/**
+ * THE OPERATOR'S: every word out of the log now (`main.ts sync-empty`). False: it is done, but another process had the
+ * store, so the file's freed pages still hold them; once more clears those.
+ */
+export async function emptyLog(store: Store): Promise<boolean> {
+  await new StoreLog(store).emptyOld(breathe, { all: true });
+  return reclaim(store) === null;
 }
 
 /** How far each store's removals had been looked at. */
