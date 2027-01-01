@@ -4,8 +4,8 @@ Counterparts gives Claude its own long-term memory, modeled on human memory. Aft
 first few sessions, each session opens with a short "who I am, who you are, where we left
 off" that it wrote itself. As you talk, related memories come to mind. At the end of a
 session it writes down what it learned, in its own words, and memories fade unless they
-come up again. The memory is kept on your computer; Claude sees the parts it brings into a
-session, like anything else in its context.
+come up again. The memory is kept on your computer, and nowhere else unless you turn on
+sync; Claude sees the parts it brings into a session, like anything else in its context.
 
 This is the Claude Code plugin. The source, the documentation and the npm package live at
 [github.com/mlapeter/counterparts](https://github.com/mlapeter/counterparts); this
@@ -242,10 +242,31 @@ above. Run `claude plugin validate .` in the plugin's folder to see the same.
 ## What it runs, sends and fetches
 
 Counterparts runs on your computer. Its hooks read the transcript Claude Code keeps for
-each session and store memories in the `~/.counterparts` folder. Counterparts itself sends
-nothing anywhere: no accounts, no API keys, no telemetry. The one exception is your own
-Claude: memories, and the turns being written up, go into the sessions you run, and into
-the background `claude -p` dreaming run (below).
+each session and store memories in the `~/.counterparts` folder. It needs no account and no
+API key, and has no telemetry. Counterparts itself sends nothing about you anywhere unless
+you turn on sync (next). Your own Claude does see it: memories, and the turns being written
+up, go into the sessions you run, and into the background `claude -p` dreaming run (below).
+
+**Sync, off until you turn it on.** Counterparts can keep one memory the same on all your
+computers, through your account at Counterparts Online. It is off when you install it, and
+nothing is sent for it before you turn it on with `/counterparts:sync on` (with the npm
+install, `counterparts sync --on`) and sign in through your browser. Once it is on:
+
+- **What is sent:** the text of your memories, journal, handoffs, dreams and the page Claude
+  keeps about itself, with their titles, tags, feelings and dates, and which are used; your
+  corrections and deletes; the git address of a project a memory belongs to; and this
+  computer's name.
+- **Where:** to your account at https://app.counterparts.ai, over HTTPS, and from there to
+  your other computers that have sync on.
+- **When:** in the background when a session starts and after Claude answers, and when you
+  run `/counterparts:sync now`.
+- **What is not sent:** the conversation text it keeps (below), the paths of your folders,
+  and memories from a folder you set to off or to just read. A memory can itself quote a few
+  words of a conversation or mention a path.
+- **Turning it off:** `/counterparts:sync off` stops it and signs this computer out. The
+  memory here stays whole, and what your online account already has stays there.
+
+The privacy policy is at [counterparts.ai/privacy](https://counterparts.ai/privacy).
 
 **What it keeps of your conversations.** The hooks keep the text of each turn (your
 prompt and Claude's reply) in `~/.counterparts/store/spans/`, so the session can be
@@ -258,7 +279,7 @@ in `~/.counterparts/snapshots/` never include it. Both numbers can be changed in
 `~/.counterparts/claude-code.json` (`"retention": {"afterWriteUpDays": 3, "maxDays": 14}`).
 You can delete any one kind of data at any time without touching the rest, from the
 dashboard or with `counterparts delete conversation-text`, `delete backups` or
-`delete activity-log`. It never leaves your computer except as above.
+`delete activity-log`. That text goes only to your own Claude, as above; sync never sends it.
 
 <!-- flavor:full directory -->
 **The sidebar's status file.** While this plugin (and so the sidebar) is installed,
@@ -359,7 +380,7 @@ It fetches one thing, at install time:
   github.com/mlapeter/counterparts releases, over HTTPS), checks it against a sha256 that
   ships inside the plugin (`.claude-plugin/binaries.json`), and keeps it in the plugin's
   data folder. A file that fails the check is deleted and never run. Nothing else is
-  downloaded, and your memories never leave your computer. Set
+  downloaded, unless you turn on sync (above). Set
   `COUNTERPARTS_BINARY_DOWNLOAD=off` to forbid the download.
 
 **Checking for updates.** Once a day, Counterparts asks the npm registry
@@ -383,7 +404,7 @@ comments, are in the source repository.
 <!-- /flavor:full core -->
 <!-- flavor:directory -->
 
-Nothing else is downloaded, and your memories never leave your computer.
+Nothing else is downloaded, unless you turn on sync (above).
 
 The hooks, the memory server and the commands run the plugin's own entry points with Bun,
 each by its path (`src/adapters/claude-code/bin/hook.js`, `src/adapters/mcp/bin/serve.js`,

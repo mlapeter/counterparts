@@ -13,7 +13,7 @@
         "url": "https://github.com/counterparts-ai/counterparts-plugin.git",
         "ref": "v0.4.18"
       },
-      "description": "A memory Claude keeps across sessions, so the next one picks up where you left off. Claude writes it. Everything stays on your computer.",
+      "description": "A memory Claude keeps across sessions, so the next one picks up where you left off. Claude writes it. It stays on your computer unless you turn on sync.",
       "category": "memory"
     },
     {
