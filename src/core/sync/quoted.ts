@@ -30,7 +30,7 @@ import { HANDOFF_ROLE } from "../handoff/index.js";
 import { readSelfPage } from "../self/page.js";
 import { DELETE_KEY, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
-import { draftsOf } from "./merge/rows.js";
+import { bagOf, draftsOf } from "./merge/rows.js";
 import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
 import type { AccountLog } from "./log.js";
@@ -52,7 +52,8 @@ function runsOf(store: Store, ids: readonly Ref[]): [number, Set<string>][] {
   for (const id of ids) {
     const doc = store.heldProse(id) ?? store.row(id);
     // A handoff's title is its folder's, and every other handoff there has it.
-    const titled = store.row(id)?.type !== "schema" || store.readProse(id).meta["role"] !== HANDOFF_ROLE;
+    const row = store.row(id);
+    const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
     const texts = [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)];
     for (const t of texts) {
       const w = wordsIn(t ?? "");
