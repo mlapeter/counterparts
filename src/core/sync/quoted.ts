@@ -15,8 +15,9 @@
  * NOTHING IS LOST BY THAT: an emptied entry's memory is sent again as it stands
  * now, which no longer says it, without the earlier wordings that do. One that
  * still says it keeps its entry: it is a memory of its own, and the delete's
- * answer named it. My page is the same until it is next written; the number of
- * its entry is kept, and it is emptied then.
+ * answer named it. My page is the same until it is next written, which is the
+ * next night at the latest: its sentences that say it are put with the ones a
+ * night cuts (`self/mentions.ts`). The number of its entry is kept till then.
  *
  * A computer that comes back late reads the erase first, erases its own copy and
  * searches its queue then, before it sends.
@@ -27,7 +28,8 @@
  * memory, or one already on its way.
  */
 import { HANDOFF_ROLE } from "../handoff/index.js";
-import { readSelfPage } from "../self/page.js";
+import { NO_MENTIONS, recordMentions } from "../self/mentions.js";
+import { claimKey, pageClaims, readSelfPage } from "../self/page.js";
 import { DELETE_KEY, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
@@ -185,6 +187,11 @@ class Sieve {
     return { ...d, payload: { ...d.payload, earlier: d.payload.earlier.filter((v) => this.said(v).size === 0) } } as ActionDraft;
   }
 
+  /** The sentences of my page that say it, as a night knows them. */
+  pageSays(): readonly string[] {
+    return this.pageBody === null ? [] : [...new Set(pageClaims(this.pageBody).filter((c) => this.said(c).size > 0).map(claimKey))];
+  }
+
   /** After the last entry: the last page stands, whether or not it has come here. */
   done(): { readonly empty: readonly ActionId[]; readonly standing: readonly ActionId[] } {
     const last = this.pages.filter((p) => p === this.lastPage);
@@ -231,6 +238,8 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   }
   // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
   if (empty.length > 0 && places.length === 3) t.set("log.reclaim", "1");
+  const says = sieve.pageSays();
+  if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
   for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
   return { emptied: empty.length, again };
