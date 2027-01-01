@@ -27,7 +27,8 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [master, "release/**"]
+    # sync/**: the sync build (2027-01-01) shares a branch, so its PRs close early. Drop it when the build is over.
+    branches: [master, "release/**", "sync/**"]
   workflow_dispatch:
 
 # Read-only, and `pull_request` (never `pull_request_target`): a fork's pull
@@ -39,7 +40,7 @@ permissions:
 # push does not cancel a run already going: that merge keeps its verdict.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/sync/') }}
 
 env:
   # Nothing here may fall back to a default store (CLAUDE.md).

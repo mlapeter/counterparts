@@ -31,7 +31,7 @@ on:
   # A release branch, not every merge to master: the PR already ran it (three
   # Windows runners, about 15 runner-minutes).
   push:
-    branches: ["release/**"]
+    branches: ["release/**", "sync/integration"]
   workflow_dispatch:
 
 permissions:
@@ -39,7 +39,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/sync/') }}
 
 env:
   COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1"
