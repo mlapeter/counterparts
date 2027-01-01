@@ -127,7 +127,7 @@ import {
 import type { ElsewhereListed } from "../core/counterpart-wake-shape.js";
 import { cardsShow, namedCards, recordStartCards } from "../core/person-cards-show.js";
 import type { FolderOn, SessionPhase } from "./sessions.js";
-import { TRANSPILED } from "./runtime.js";
+import { INSTALL_SYNCS } from "./sync/account.js";
 import { SYNC_ONLY_ENV, planSpawn, spawnDetached } from "./spawn.js";
 import { readSignIn } from "./sync/sign-in-file.js";
 import { noteFolder } from "./sync/folders.js";
@@ -2473,8 +2473,7 @@ export class Lifecycle implements HostLifecycle {
       if (store.syncRead((t) => t.on()) !== true) return;
       // Before the session's first write: a handoff goes by its project's address.
       if (isDirectoryScope(input.scope)) noteFolder(store, input.scope);
-      // The directory flavor sends nothing, so its worker would have nothing to do.
-      if (TRANSPILED || store.observer || readSignIn(store.dir) === null) return;
+      if (!INSTALL_SYNCS || store.observer || readSignIn(store.dir) === null) return;
       const plan = planSpawn({
         config: this.config,
         command: this.command,

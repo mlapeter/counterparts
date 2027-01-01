@@ -2,9 +2,17 @@
 import { hostname } from "node:os";
 
 import { SYNC_LEVEL } from "../../core/sync/types.js";
+import { TRANSPILED } from "../runtime.js";
 import { HttpLog, SyncStopped } from "./http-log.js";
 import type { FetchLike } from "./http-log.js";
 import type { Store } from "../../core/store/index.js";
+
+/**
+ * DOES THIS INSTALL SYNC? The one place that says so (2027-01-01): not the
+ * directory flavor, for now, which is being decided. To switch it on there:
+ * make this `true`, and see to `state.ts#NO_SYNC_HERE` and the flavor's own words.
+ */
+export const INSTALL_SYNCS: boolean = !TRANSPILED;
 
 /** Where a person's online memory lives. */
 export const SYNC_SERVER = "https://app.counterparts.ai";
