@@ -25,7 +25,7 @@ import { WELCOME_CONNECTING, connectingWelcomeMail, welcomeMail } from "../src/e
 import { ARRIVAL_COUNT, LINK_POT } from "../src/link-counts.js";
 import { arrivalPageEnv, hooksEnv } from "../src/main.js";
 import { ARRIVAL_ONCE_SCRIPT, ARRIVAL_WORDS, arrivalOn } from "../src/oauth.js";
-import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, SETUP_DONE_WORDS, SETUP_INSTRUCTIONS } from "../src/pages.js";
+import { CLAUDE_INSTRUCTIONS_ARRIVAL_STEP, CLAUDE_PERMISSIONS_STEP, SETUP_DONE_WORDS, SETUP_INSTRUCTIONS, TURN_ON_MESSAGE } from "../src/pages.js";
 import { escapeHtml } from "../src/web.js";
 import { pressLink, refreshTarget, rpc, tempRoot } from "./helpers.js";
 import { Browser, CALLBACK, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, arrivalTarget, bearer, connect, csrfOf, firstCall, firstToolCall, insecure, rig } from "./oauth-rig.js";
@@ -134,8 +134,11 @@ describe("DIR1: the page after Allow", () => {
     const html = await answer.text();
     assert.equal(refreshTarget(html), null, "no refresh: the person reads it first");
     assert.ok(html.includes(`<h1>${escapeHtml(ARRIVAL_WORDS.heading)}</h1>`));
-    // The very same step text as /account's wizard (no fork): the paste block with its Copy button, and Always allow.
-    assert.ok(html.includes(CLAUDE_INSTRUCTIONS_STEP.body) && html.includes(CLAUDE_PERMISSIONS_STEP.body));
+    // TURN ON: the message to copy, and no link to a Claude chat here (Claude isn't connected until this page's own button);
+    // the paste block with its Copy button is /account's own, in its fold; and Always allow.
+    assert.ok(html.includes(`id="cp-turn-on" tabindex="0" aria-label="message for Claude">${TURN_ON_MESSAGE}</pre>`) && html.includes('data-copy="cp-turn-on"'));
+    assert.ok(!html.includes("claude.ai/new"));
+    assert.ok(html.includes(CLAUDE_INSTRUCTIONS_ARRIVAL_STEP.body) && html.includes(CLAUDE_PERMISSIONS_STEP.body));
     assert.ok(html.includes(escapeHtml(SETUP_INSTRUCTIONS)) && html.includes('data-copy="cp-instructions"'));
     assert.ok(html.includes("<strong>Always allow</strong>"));
     // The walk (12-20): a directory connect is listed as "Counterparts Memory" under Your plugins.
@@ -179,7 +182,7 @@ describe("DIR1: the page after Allow", () => {
     const allow = await (await b.go(p.allowPath)).text();
     assert.ok(allow.includes(escapeHtml(ARRIVAL_WORDS.next)) && !allow.includes(BACK1_LINE));
     const html = await (await b.form(p.allowPath, { csrf: csrfOf(allow), decision: "allow" })).text();
-    assert.ok(html.includes(CLAUDE_INSTRUCTIONS_STEP.body) && html.includes(CLAUDE_PERMISSIONS_STEP.body));
+    assert.ok(html.includes(CLAUDE_INSTRUCTIONS_ARRIVAL_STEP.body) && html.includes(CLAUDE_PERMISSIONS_STEP.body));
     const to = arrivalTarget(html);
     assert.ok(to !== null, "the button, not the usual refresh");
     const access = await finish(r, b, p, to!);
