@@ -83,6 +83,7 @@ import type { Band, Kind } from "../../core/types.js";
 import { UNBOUND_SESSION, isKnownSession } from "../../core/types.js";
 import { recordHandleResolution } from "../expansions.js";
 import {
+  NO_FOLDER_SETTINGS,
   foldersFenced,
   canonicalScopePath,
   foldersOn,
@@ -658,7 +659,8 @@ export class McpServer {
     // in that wait. The store asks this before each write it makes for this
     // server, and a stale stamp refuses the write (and so the call) there.
     this.counterpart.store.guardWrites((site) => this.writeGuard(site));
-    if (this.scopesFile !== null) this.counterpart.store.fenceWith(foldersFenced(this.scopesFile));
+    // A host that names no settings file has no folder settings; one it can't read holds memories back.
+    this.counterpart.store.fenceWith(this.scopesFile === null ? NO_FOLDER_SETTINGS : foldersFenced(this.scopesFile));
   }
 
   /** This call's folder by its git address (sync, `adapters/sync/folders.ts`), for a host with no session hook to look. Once a folder; nothing with sync off. */

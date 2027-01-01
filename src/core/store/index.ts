@@ -187,11 +187,12 @@ import {
   TERMS_META_KEY,
 } from "./cache.js";
 import { STEMMER_VERSION } from "./stem.js";
-import { Doing } from "../sync/describe.js";
+import { Doing, bornDrafts, isCard } from "../sync/describe.js";
+import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
-import { settingTravels } from "../sync/defaults.js";
+import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
 import { recorderOver } from "../sync/record.js";
-import { STATE, SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
+import { FOLDERS_UNREAD, STATE, SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
 import type { ActionDraft, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
@@ -1609,7 +1610,10 @@ export class Store {
       say(result);
       this.keepFenced(tables, mine.bornIds());
       const recorder = recorderOver(tables, this.nowFn);
-      for (const draft of draftsOf(mine)) recorder.record(draft);
+      for (const draft of draftsOf(mine)) {
+        for (const card of this.release(tables, draft)) recorder.record(card);
+        recorder.record(draft);
+      }
     };
     if (!syncOn(this.ops)) {
       const result = run();
@@ -1705,21 +1709,110 @@ export class Store {
    * WHICH FOLDERS KEEP THEIR MEMORIES ON THIS COMPUTER (2027-01-01): asked of
    * the folder a new memory was written in, once sync is on. The fences are the
    * host's (`adapters/scopes.ts`), so the host gives the question. One slot.
+   * Null: they can't be read just now. An opener that never says counts as that
+   * too, so a forgotten line holds memories back and never sends one.
    */
-  fenceWith(fenced: ((folder: string) => boolean) | null): void {
+  fenceWith(fenced: (folder: string) => boolean | null): void {
     this.fenced = fenced;
   }
-  /** Does this folder keep its memories here? False when no host has said (`fenceWith`). The first merge asks it of memories saved before sync. */
-  folderFenced(folder: string): boolean {
-    return folder !== "" && this.fenced !== null && this.fenced(folder);
-  }
-  private fenced: ((folder: string) => boolean) | null = null;
+  private fenced: (folder: string) => boolean | null = () => null;
 
-  private keepFenced(tables: SyncTables, born: readonly string[]): void {
-    if (this.fenced === null) return;
-    for (const id of born) {
-      if (this.folderFenced(this.row(id)?.origin_scope ?? "")) tables.keepHere(id, "fenced", this.nowFn());
+  /** Does this folder keep its memories here? Null when that can't be told now: nothing of it may be sent. */
+  folderFenced(folder: string): boolean | null {
+    if (folder === "") return false;
+    try {
+      return this.fenced(folder);
+    } catch {
+      return null;
     }
+  }
+
+  /**
+   * DOES THIS MEMORY STAY ON THIS COMPUTER, and why; null when it may travel.
+   * For whoever reads the store's own rows to send them (`sync/merge/rows.ts`):
+   * the recorder asks it only of what is born under it. With sync on, the
+   * answer is written down, so one that couldn't be told is asked again.
+   */
+  heldBack(id: string): string | null {
+    const kept = this.syncRead((t) => t.whyHere(id)) ?? null;
+    if (kept !== null) return kept;
+    const row = this.row(id);
+    const fenced = row === undefined ? false : this.folderFenced(folderOf(row));
+    if (row === undefined || fenced === false) return null;
+    if (typeof parseMeta(row.meta, id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => t.travelled(id)) === true) return null;
+    const why = fenced === null ? FOLDERS_UNREAD : "fenced";
+    if (!this.observer && syncOn(this.ops)) this.syncStep((t) => t.keepHere(id, why, this.nowFn()));
+    return why;
+  }
+
+  /** A card first written for a memory that stays says a name from it, so it stays too, until something that travels names it (`release`). */
+  private keepFenced(tables: SyncTables, born: readonly string[]): void {
+    let why: string | null = null;
+    let travels = false;
+    const cards: string[] = [];
+    for (const id of born) {
+      const row = this.row(id);
+      if (row === undefined) continue;
+      if (isCard(row)) cards.push(id);
+      else {
+        const held = this.heldBack(id);
+        if (held === null) travels = true;
+        else why = held;
+      }
+    }
+    if (why !== null && !travels) for (const id of cards) tables.keepHere(id, why, this.nowFn());
+  }
+
+  /** What `draft` names that stayed only because nothing that travels had named it: its cards go first. */
+  private release(tables: SyncTables, draft: ActionDraft): readonly ActionDraft[] {
+    const people = (draft.payload as { memory?: { subjects?: readonly string[] } }).memory?.subjects ?? [];
+    const refs = [...new Set([...(draft.needs ?? needsOf(draft.kind, draft.payload as never)), ...(draft.words ?? wordsOf(draft.kind, draft.payload as never)), ...people])];
+    const here = refs.filter((r) => tables.staysHere(r));
+    if (here.length === 0 || here.length === refs.length) return [];
+    if (!here.every((id) => ((r) => r !== undefined && isCard(r))(this.row(id)))) return [];
+    for (const id of here) tables.unkeep(id);
+    return here.flatMap((id) => bornDrafts(this, tables, id));
+  }
+
+  /** How many memories wait because the folder settings couldn't be read. For status: nothing of them was sent. */
+  heldForFolders(): number {
+    return this.syncRead((t) => t.heldUnread().filter((id) => ((r) => r !== undefined && !isCard(r))(this.row(id))).length) ?? 0;
+  }
+
+  /**
+   * ASK AGAIN ABOUT WHAT WAITED for the folder settings. One whose folder
+   * sends may go: the rows are read again at the next round (`STATE.GAP_SINCE`),
+   * as they stand by then. One whose folder keeps stays. Each round, before its
+   * rows. Answers how many were let go.
+   */
+  settleHeldFolders(): number {
+    if (this.observer || !syncOn(this.ops) || (this.syncRead((t) => t.heldUnread().length) ?? 0) === 0) return 0;
+    return this.syncStep((t) => {
+      let gone = 0;
+      const cards: string[] = [];
+      for (const id of t.heldUnread()) {
+        const row = this.row(id);
+        if (row !== undefined && isCard(row)) {
+          cards.push(id);
+          continue;
+        }
+        const fenced = row === undefined ? true : this.folderFenced(folderOf(row));
+        if (fenced === null) continue;
+        t.unkeep(id);
+        if (fenced) t.keepHere(id, "fenced", this.nowFn());
+        else gone += 1;
+      }
+      for (const id of cards) {
+        const whys = this.ops.all<{ memory_id: string }>("SELECT memory_id FROM memory_subjects WHERE subject_id = ?", id).map((m) => t.whyHere(m.memory_id));
+        if (whys.some((w) => w === null)) t.unkeep(id);
+        else if (!whys.includes(FOLDERS_UNREAD)) {
+          t.unkeep(id);
+          t.keepHere(id, "fenced", this.nowFn());
+        }
+      }
+      if (gone > 0 && t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(this.nowFn()));
+      return gone;
+    });
   }
 
   /**
@@ -7859,4 +7952,11 @@ const EDGE_UPSERT = `INSERT INTO edges (src, dst, weight, last_day, created_at, 
  */
 export function storeExists(dir: string = dataDir()): boolean {
   return existsSync(paths.operational(dir)) || preRowsMarkersIn(dir).length > 0;
+}
+
+/** The folder a row was written in; a handoff keeps its own in its meta. "" when it has none. */
+function folderOf(row: MemoryRow): string {
+  if (typeof row.origin_scope === "string") return row.origin_scope;
+  const scope = row.type === "schema" ? parseMeta(row.meta, row.id)["scope"] : undefined;
+  return typeof scope === "string" ? scope : "";
 }

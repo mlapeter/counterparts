@@ -180,6 +180,7 @@ import type { CounterpartEvent } from "../../core/counterpart.js";
 import type { AdapterConfig } from "../config.js";
 import { identityCacheFor, openEmbedder } from "./embed-client.js";
 import type { LiveEmbedder } from "./embed-client.js";
+import { fenceStore } from "../scopes.js";
 import { ClaudeCodeAdapter } from "./hooks.js";
 import type { AdapterOptions } from "./hooks.js";
 
@@ -226,5 +227,6 @@ export function openAdapter(
     toldSurface: "local",
     ...(onCounterpartEvent === undefined ? {} : { onEvent: onCounterpartEvent }),
   });
+  fenceStore(counterpart.store, adapterOpts.configPath);
   return new ClaudeCodeAdapter({ counterpart, config, ...adapterOpts });
 }

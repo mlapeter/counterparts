@@ -216,6 +216,55 @@ describe("a use", () => {
   });
 });
 
+describe("what the person and the day do", () => {
+  test("a memory a session says it drew on is a use, on both", async () => {
+    const id = idOf(await remember(a, "The ferry leaves at seven on weekdays.", { title: "Ferry" }));
+    await same();
+    live(a, 1);
+    live(b, 1);
+    // A session's own writing is no use of it, so it is the other computer's.
+    await call(b, "recall", { question: "when does the ferry leave on weekdays?" });
+    const r = await call(b, "session_end", { entries: [], drewOn: [id] });
+    expect(r.kinds).toEqual(["use"]);
+    await same();
+    expect(a.store.row(id)!.uses).toBe(1);
+    expect(b.store.row(id)!.uses).toBe(a.store.row(id)!.uses);
+    expect(b.store.row(id)!.uses).toBe(1);
+  });
+
+  test("a reminder told on one computer is not told again on the other", async () => {
+    const id = idOf(await remember(a, "Call the harbour office about the winter berth.", { title: "Harbour", eventDate: "2026-12-04", remind: "plain" }));
+    await same();
+    live(a, 3);
+    live(b, 3);
+    const due = (c: Computer): string[] => c.server.counterpart.plainDueToday({ at: "2026-12-04" }).map((r) => r.memoryId);
+    expect([due(a), due(b)]).toEqual([[id], [id]]);
+    const had = queue(a).length;
+    expect(a.server.counterpart.plainReminders({ at: "2026-12-04" }).map((r) => r.memoryId)).toEqual([id]);
+    expect(queue(a).slice(had).map((x) => x.kind)).toEqual(["remind.told"]);
+    await same();
+    expect([due(a), due(b)]).toEqual([[], []]);
+  });
+
+  test("a folder joins a project, and leaves it", async () => {
+    await same();
+    expect(a.server.counterpart.joinProject({ folder: "/work/a", project: "The pottery", by: "owner" }).ok).toBe(true);
+    await same();
+    expect(b.store.projectOfFolder("/work/b")?.project_id).toBe(a.store.projectOfFolder("/work/a")!.project_id);
+    expect(a.server.counterpart.leaveProject("/work/a").left).not.toBeNull();
+    await same();
+    expect(b.store.projectOfFolder("/work/b") ?? null).toBeNull();
+  });
+
+  test("a setting that is the person's travels; one of this computer's doesn't", async () => {
+    a.store.setMeta("schemas.tags.notSame.boat|ship", "1");
+    a.store.setMeta("some.local.key", "1");
+    expect(queue(a).map((x) => x.kind)).toEqual(["setting"]);
+    await same();
+    expect([b.store.getMeta("schemas.tags.notSame.boat|ship"), b.store.getMeta("some.local.key")]).toEqual(["1", undefined]);
+  });
+});
+
 describe("what stays, what fails", () => {
   test("a memory from a fenced folder is saved and never queued, nor anything done to it", async () => {
     a.store.fenceWith((f) => f === "/work/a");

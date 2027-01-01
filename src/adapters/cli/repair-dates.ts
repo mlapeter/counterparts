@@ -61,6 +61,7 @@
  */
 import { Store, storeExists } from "../../core/store/index.js";
 import { utcDate } from "../../core/time.js";
+import { fenceBeside } from "../scopes.js";
 
 /** No memory in either lineage predates this. A parse below it is a coincidence. */
 export const PLAUSIBLE_FLOOR = "2015-01-01";
@@ -609,6 +610,7 @@ export function repairDates(dir: string, io: RepairIo, opts: RepairOptions = {})
   }
 
   const store = Store.open({ dir });
+  fenceBeside(store, dir);
   const failures: string[] = [];
   let written = 0;
   try {
