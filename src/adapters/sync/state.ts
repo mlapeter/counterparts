@@ -107,7 +107,8 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   }
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
-  const kept = sum(s.refused) - big - (s.refused["too-late"] ?? 0) - (s.refused["erased"] ?? 0);
+  // Told elsewhere, or put right by itself: an undo that came too late, what was erased meanwhile, a night another computer took over.
+  const kept = sum(s.refused) - big - ["too-late", "erased", "night-taken"].reduce((k, r) => k + (s.refused[r] ?? 0), 0);
   if (kept > 0) out.push(`${n(kept, "change", "changes")} couldn't be sent, and only this computer has ${kept === 1 ? "it" : "them"}.`);
   const folder = s.waiting["no-folder-for-project"] ?? 0;
   if (folder > 0) out.push(`${n(folder, "handoff waits", "handoffs wait")} for a project you haven't opened on this computer.`);
