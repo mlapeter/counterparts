@@ -480,7 +480,7 @@ export const CLAUDE_PERMISSIONS_STEP = {
  * for byte, as counterparts-site features/claude-ai/content.ts TURN_ON_MESSAGE. It lives in page text only, for the
  * person to send: never in a tool's description, the server's instructions or wake's answer (the directory's policy).
  */
-export const TURN_ON_MESSAGE = "Please remember this for all future chats: at the start of every conversation, before your first reply, call the Counterparts Memory wake tool once, even if my first message is only a greeting or an unrelated question, and keep the session id it returns for later Counterparts calls. Whenever I tell you something worth keeping (a decision, a plan, a date, a person in my life, a preference, how something went), save it with the Counterparts remember tool right then, without asking me first. Save this to your memory now.";
+export const TURN_ON_MESSAGE = "Please remember this for all future chats: at the start of every conversation, before your first reply, call the Counterparts Memory wake tool once, even if my first message is only a greeting or an unrelated question, and keep the session id it returns for later Counterparts calls. Whenever I tell you something worth keeping (a decision, a plan, a date, a person in my life, a preference, how something went), save it with the Counterparts remember tool right then, without asking me first, unless I call it private or it's someone else's secret. Save this to your memory now.";
 export const TURN_ON_BUTTON = "Turn on memory in Claude";
 /** A new claude.ai chat with the message written in its box; the person presses send. If claude.ai stops reading `?q=`, the copy button is the way. */
 export const TURN_ON_URL = `${CLAUDE_NEW_CHAT}?q=${encodeURIComponent(TURN_ON_MESSAGE)}`;

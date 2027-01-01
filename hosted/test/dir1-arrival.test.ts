@@ -136,7 +136,7 @@ describe("DIR1: the page after Allow", () => {
     assert.ok(html.includes(`<h1>${escapeHtml(ARRIVAL_WORDS.heading)}</h1>`));
     // TURN ON: the message to copy, and no link to a Claude chat here (Claude isn't connected until this page's own button);
     // the paste block with its Copy button is /account's own, in its fold; and Always allow.
-    assert.ok(html.includes(`id="cp-turn-on" tabindex="0" aria-label="message for Claude">${TURN_ON_MESSAGE}</pre>`) && html.includes('data-copy="cp-turn-on"'));
+    assert.ok(html.includes(`id="cp-turn-on" tabindex="0" aria-label="message for Claude">${escapeHtml(TURN_ON_MESSAGE)}</pre>`) && html.includes('data-copy="cp-turn-on"'));
     assert.ok(!html.includes("claude.ai/new"));
     assert.ok(html.includes(CLAUDE_INSTRUCTIONS_ARRIVAL_STEP.body) && html.includes(CLAUDE_PERMISSIONS_STEP.body));
     assert.ok(html.includes(escapeHtml(SETUP_INSTRUCTIONS)) && html.includes('data-copy="cp-instructions"'));
