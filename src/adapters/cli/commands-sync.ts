@@ -7,7 +7,10 @@
  * - `--off`: stop, and forget the sign-in here. The memory stays whole;
  * - `--now`: a round now instead of after the next turn.
  */
-import { storeExists } from "../../core/store/index.js";
+import { join } from "node:path";
+
+import { defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
+import { copyFirst } from "../../core/sync/merge/first.js";
 import { STATE } from "../../core/sync/tables.js";
 import { SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
 import { noteFolders } from "../sync/folders.js";
@@ -18,6 +21,7 @@ import { forgetSignIn, readSignIn, serverOrigin, writeSignIn } from "../sync/sig
 import { stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { EXIT, openCounterpart } from "./commands-shared.js";
+import { snapshot, snapshotName } from "./snapshot.js";
 import type { Store } from "../../core/store/index.js";
 import type { FetchLike } from "../sync/http-log.js";
 import type { RoundReport } from "../sync/round.js";
@@ -142,6 +146,16 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     io.err(`Not turned on: ${SIGN_IN_FAILED[signed.why]}. Nothing was changed.`);
     return signed.why === "denied" ? EXIT.refused : EXIT.failed;
   }
+  // This memory as it was, before the other reaches it: no copy, no sync.
+  const copy = copyFirst(store, () => {
+    const target = join(defaultSnapshotsDir(store.dir) ?? `${store.dir}-snapshots`, snapshotName(store.now()));
+    return snapshot(store, target).ok ? target : null;
+  });
+  if (copy.is === "failed") {
+    await signOut(signed.signIn, fetch);
+    io.err("Not turned on: a copy of this memory is made first, and it couldn't be. Check that the disk has room, and run this again. Nothing was changed.");
+    return EXIT.failed;
+  }
   writeSignIn(store.dir, signed.signIn);
   // The id this computer goes by is made with the switch. Put back if the account says no.
   store.syncStep((t) => t.turnOn());
@@ -152,6 +166,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     if (!before.on) {
       store.syncStep((t) => t.turnOff());
       forgetSignIn(store.dir);
+      await signOut(signed.signIn, fetch);
     }
     const why = stopped(err instanceof SyncStopped ? err.code : "unreadable");
     io.err(`Not turned on: ${why.words}.${why.fix === null ? " Try again in a few minutes." : ` ${why.fix}.`}`);
@@ -159,6 +174,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   }
   noteFolders(store);
   io.out("");
+  if (copy.is === "made") io.out(`A copy of this memory as it was is in ${copy.where}`);
   io.out("Signed in. Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
   const r = await round(store, io, fetch);
   tell(store, io);

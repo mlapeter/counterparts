@@ -24,15 +24,16 @@ let r: Rig;
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-command-"));
   r = await rig(join(root, "hosted"), { sync: true });
+  browser = new Browser(r.origin);
 });
 afterAll(async () => {
   await r.close();
   rmSync(root, { recursive: true, force: true });
 });
 
+let browser: Browser;
 /** What a person does in the browser page the command opened. */
 async function press(url: string, decision: "allow" | "deny" = "allow"): Promise<void> {
-  const browser = new Browser(r.origin);
   let res = await browser.go(url);
   for (let i = 0; i < 12; i += 1) {
     if (res.status === 200) {
@@ -51,14 +52,14 @@ async function press(url: string, decision: "allow" | "deny" = "allow"): Promise
 const dirOf = (name: string): string => join(root, name);
 async function cli(name: string, args: string[], over: { press?: "allow" | "deny"; fetch?: FetchLike } = {}): Promise<{ code: number; text: string }> {
   const out: string[] = [];
-  let browser: Promise<void> = Promise.resolve();
+  let pressed: Promise<void> = Promise.resolve();
   const code = await run([...args, "--dir", dirOf(name)], {
     io: { out: (l) => out.push(l), err: (l) => out.push(l) },
     env: {},
     home: join(root, "home"),
-    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), open: (url) => void (browser = press(url, over.press)) },
+    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), open: (url) => void (pressed = press(url, over.press)) },
   });
-  await browser;
+  await pressed;
   return { code, text: out.join("\n") };
 }
 const on = (name: string, over = {}): ReturnType<typeof cli> => cli(name, ["sync", "--on", "--server", r.origin], over);
@@ -87,6 +88,12 @@ test("on, on a second computer, and what one remembers the other has", async () 
   const said = await on("laptop");
   expect(said.text).toContain("Sync is on with 127.0.0.1");
   expect(said.code).toBe(0);
+  // The way back: this memory as it was, sync and all it brings left out.
+  const copy = /as it was is in (.+)/.exec(said.text)![1]!;
+  const was = Store.open({ dir: copy, observer: true });
+  expect(was.row(early)).toBeDefined();
+  expect(was.syncRead((t) => t.on())).toBe(false);
+  was.close();
   // The sign-in is its owner's alone, and nobody reads it off the screen.
   const kept = readSignIn(dirOf("laptop"))!;
   expect(statSync(signInPath(dirOf("laptop"))).mode & 0o777).toBe(0o600);
