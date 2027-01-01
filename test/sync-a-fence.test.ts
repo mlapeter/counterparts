@@ -132,8 +132,6 @@ test("every opener of a store gives it the folder settings, or is named here wit
     "hosted/src/app.ts": "observer",
     "hosted/src/move-in-merge.ts": "a merge over copies; what it reads was given whole",
     "hosted/src/move-in-stage.ts": "a staged copy",
-    // Waiting for their owners; they hold back until then, and send nothing.
-    "src/adapters/claude-code/night-run.ts": "owed: fenceBeside, builder E",
   };
   const here = join(import.meta.dir, "..");
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "node_modules" ? [] : files(join(dir, e.name))) : e.name.endsWith(".ts") ? [join(dir, e.name)] : []));

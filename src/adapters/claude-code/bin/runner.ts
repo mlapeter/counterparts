@@ -92,7 +92,7 @@ import type { HostAid } from "../../transcripts.js";
 import { fenceBeside, fenceStore, scopesPath } from "../../scopes.js";
 // THE ERASE AFTER A CHAT'S HOLD (HD1): the one import of the console's removal
 // outside `adapters/cli/` on local, pinned by `test/cli.test.ts`.
-import { accountLog, realFetch } from "../../sync/account.js";
+import { INSTALL_SYNCS, accountLog, realFetch } from "../../sync/account.js";
 import { noteFolder } from "../../sync/folders.js";
 import type { FetchLike as FetchLikeSync } from "../../sync/http-log.js";
 import { readSignIn } from "../../sync/sign-in-file.js";
@@ -1122,8 +1122,8 @@ async function main(): Promise<void> {
       // The update check: never in the directory flavor, which reads nothing
       // of Claude Code's and sends nothing anywhere (`runtime.ts#TRANSPILED`).
       ...(TRANSPILED ? {} : { updateCheck: workerUpdateCheck(choice.path) }),
-      // Nor does the directory flavor sync, whatever the store says: another install may have turned it on.
-      ...(TRANSPILED ? {} : { sync: { fetch: realFetch, ...(process.env[SYNC_ONLY_ENV] === "1" ? { only: true } : {}) } }),
+      // Whatever the store says: another install may have turned it on.
+      ...(!INSTALL_SYNCS ? {} : { sync: { fetch: realFetch, ...(process.env[SYNC_ONLY_ENV] === "1" ? { only: true } : {}) } }),
       // Transcript search (P8 lane S): the spans always; Claude Code's own files
       // when the switch is on and the person was told (read per run).
       transcripts: {

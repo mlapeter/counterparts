@@ -10,6 +10,10 @@ import { describe, test } from "node:test";
 
 import { run as cli } from "../../src/adapters/cli/index.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import { syncRound } from "../../src/adapters/sync/round.js";
+import type { RoundReport } from "../../src/adapters/sync/round.js";
+import { runNight } from "../../src/adapters/claude-code/night-run.js";
+import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { Store } from "../../src/core/store/index.js";
 import type { LogEntry } from "../../src/core/sync/log.js";
@@ -27,6 +31,7 @@ const MARK = "blue watering can";
 
 interface World {
   readonly online: Store;
+  readonly log: StoreLog;
   add(name: string): Promise<Computer>;
   pass(ms: number): void;
   /** A turn of the online memory: what came in, its own due erases, and what those had to say. */
@@ -75,6 +80,7 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
   try {
     await run({
       online,
+      log,
       add: async (name) => {
         assert.ok(log.register({ computer: `cmp_${name}`, name, level: 1 }) !== null);
         const c = await computer(root, name, log, now);
@@ -193,6 +199,29 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       await w.rounds(c);
       assert.ok(c.store.row(other)?.body.includes(MARK));
       assert.equal(c.store.row(id)?.body ?? "", "");
+    }));
+
+  test("nobody writes my page: the next night cuts the sentence from it, and its entry goes too", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await page(a, `I look after the garden notes. ${WORDS}`);
+      await w.rounds(a, b);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      assert.ok(await w.inLog(MARK));
+      // The nightly run of one of them, with children that do nothing.
+      const seat = { name: "test", answer: async () => ({ refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1 }) };
+      const opened = (): Counterpart => Counterpart.open({ dir: b.dir, now: () => b.now, budgetBytes: 9_000, timeZone: "UTC" });
+      const round = async (c: Counterpart): Promise<RoundReport["stopped"]> => (await syncRound(c.store, () => w.log)).stopped;
+      const ran = await runNight({ open: opened, config: { dataDir: b.dir, injectionBudgetBytes: 9_000 }, run: "nrn_page", session: "s-night", scope: "/work/desk", kind: { kind: "night" }, seat, now: () => b.now, round, wait: async () => undefined });
+      assert.ok(ran.children?.some((c) => c.child === "dream" && c.skipped === undefined));
+      await w.rounds(b, a);
+      for (const c of [a, b]) assert.equal(c.server.counterpart.self.page()?.body, "I look after the garden notes.");
+      assert.ok(!(await w.inLog(MARK)));
     }));
 
   test("my page that says it stays until it is written without it, and then no version of it is there", () =>

@@ -74,7 +74,7 @@ test("the directory flavor: says it doesn't sync, and its built worker opens no 
     store.close();
     writeSignIn(dir, { ...SIGN_IN, origin, until: Date.now() + 86_400_000 });
     const out: string[] = [];
-    const flavored = (...args: string[]): Promise<number> => run([...args, "--dir", dir], { io: { out: (l) => out.push(l), err: (l) => out.push(l) }, env: {}, home: join(root, "home"), sync: { transpiled: true } });
+    const flavored = (...args: string[]): Promise<number> => run([...args, "--dir", dir], { io: { out: (l) => out.push(l), err: (l) => out.push(l) }, env: {}, home: join(root, "home"), sync: { syncs: false } });
     for (const flag of ["--on", "--now"]) expect(await flavored("sync", flag)).not.toBe(0);
     expect(await flavored("sync")).toBe(0);
     expect(out.filter((l) => l.includes("sends nothing anywhere, so it doesn't sync"))).toHaveLength(3);

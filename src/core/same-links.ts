@@ -375,7 +375,8 @@ export function sameLinkSweep(store: Store, input: SameLinkInput): SameLinkOutco
         continue;
       }
       const [later, earlier] = (a.createdAt ?? 0) > (b.createdAt ?? 0) || ((a.createdAt ?? 0) === (b.createdAt ?? 0) && a.id > b.id) ? [a, b] : [b, a];
-      if (input.apply && !store.linkSame(later.id, earlier.id, "night")) {
+      // In a door: with sync on, recall folds the two together on every computer (`core/sync/`).
+      if (input.apply && !store.door(() => store.linkSame(later.id, earlier.id, "night"))) {
         skip("already-linked");
         continue;
       }
