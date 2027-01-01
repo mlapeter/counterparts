@@ -289,7 +289,7 @@ export interface Payloads {
   "tag.merge": { readonly alias: string; readonly tag: string; readonly via: string; readonly undone: boolean };
 
   // Uses: one mark per memory per day, the strongest of the day's (`store.creditMark`)
-  use: { readonly id: Ref; readonly on: CalendarDate; readonly tier: UseTier; readonly session: string | null; readonly cued: boolean };
+  use: { readonly id: Ref; readonly on: CalendarDate; readonly tier: UseTier; readonly session: string | null; readonly cued: boolean; /** The wake was showing it, so it earned no return there, and earns none anywhere. */ readonly onDisplay?: boolean };
 
   // Projects
   "project.join": { readonly address: ProjectAddress; readonly project: Ref; readonly via: string; readonly joined: boolean };

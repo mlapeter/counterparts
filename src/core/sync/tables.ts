@@ -180,6 +180,9 @@ export const SYNC_TABLES: readonly string[] = SYNC_DDL.flatMap((sql) => {
 });
 
 /** `sync_state`'s keys. Open: a later phase adds one without a format change. */
+/** `sync_local.why`: this folder may be one that keeps its memories here, and the settings that say so couldn't be read. */
+export const FOLDERS_UNREAD = "folders-unread";
+
 export const STATE = {
   /** `1` while sync is on. Turning it off keeps everything else. */
   ON: "on",
@@ -498,6 +501,26 @@ export class SyncTables {
 
   keepHere(memory: Ref, why: string, at: Instant): void {
     this.db.run("INSERT OR IGNORE INTO sync_local (memory_id, why, at) VALUES (?, ?, ?)", memory, why, at);
+  }
+
+  /** Held back until this computer's folder settings can be read (`Store#settleHeldFolders`). */
+  heldUnread(): Ref[] {
+    return this.db.all<{ memory_id: string }>("SELECT memory_id FROM sync_local WHERE why = ? ORDER BY at, memory_id", FOLDERS_UNREAD).map((r) => r.memory_id);
+  }
+
+  /** Did this computer queue or send something that names it, or was it written on another? Then it is there already, and what happens to it has to follow: a delete most of all. */
+  travelled(memory: Ref): boolean {
+    return this.db.get("SELECT 1 FROM sync_queue WHERE state != 'refused' AND instr(action, ?) > 0 LIMIT 1", JSON.stringify(memory)) !== undefined;
+  }
+
+  /** It may travel after all. */
+  unkeep(memory: Ref): void {
+    this.db.run("DELETE FROM sync_local WHERE memory_id = ?", memory);
+  }
+
+  /** Why it stays on this computer; null when it may travel. */
+  whyHere(memory: Ref): string | null {
+    return this.db.get<{ why: string }>("SELECT why FROM sync_local WHERE memory_id = ?", memory)?.why ?? null;
   }
 
   staysHere(memory: Ref): boolean {

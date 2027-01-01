@@ -238,7 +238,7 @@ import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
 import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
-import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
+import { cutTitles, isChapterRow, readTitleCuts, restoreTitles, titleCutRows } from "./self/deleted-titles.js";
 import { intactSetDowns, setDownHolds, setDownNote } from "./self/set-down.js";
 import { listsAsMany, withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
@@ -3487,39 +3487,13 @@ export class Counterpart {
   }
 
   private cutTitlesOfIn(id: string, doc: { title?: string | null; body: string } | null): { chapters: number; summaries: number } {
-    const out = { chapters: 0, summaries: 0 };
-    try {
-      if (this.observer) return out;
-      if (isChapterRow(this.store.row(id))) return out;
-      const title = memoryTitleOf(doc);
-      if (title === null) return out;
-      const rows = rowsQuotingTitle(this.store, id, title);
-      if (rows.length === 0) return out;
-      const cut: string[] = [];
-      for (const rid of rows) {
-        try {
-          const row = this.store.row(rid);
-          if (row === undefined) continue;
-          // The body is untouched, so the row keeps its model (`Store#revise`).
-          this.store.revise(rid, { title: null, reason: TITLE_CUT_REASON, touch: false });
-          cut.push(rid);
-          if (row.type === "episode") out.chapters += 1;
-          else out.summaries += 1;
-        } catch {
-          /* one row that will not revise keeps its title */
-        }
-      }
-      if (cut.length > 0) {
-        const record = readTitleCuts(this.store);
-        record.set(id, [...new Set([...(record.get(id) ?? []), ...cut])]);
-        writeTitleCuts(this.store, record);
-        markWakeBehind(this.store, "removal");
-        this.emit("self.mentions.titles.cut", id, { chapters: out.chapters, summaries: out.summaries });
-      }
-      return out;
-    } catch {
-      return out;
+    if (this.observer) return { chapters: 0, summaries: 0 };
+    const out = cutTitles(this.store, id, doc);
+    if (out.chapters + out.summaries > 0) {
+      markWakeBehind(this.store, "removal");
+      this.emit("self.mentions.titles.cut", id, { chapters: out.chapters, summaries: out.summaries });
     }
+    return out;
   }
 
   /**
@@ -3536,30 +3510,11 @@ export class Counterpart {
   }
 
   private restoreTitlesOfIn(id: string): number {
-    try {
-      if (this.observer) return 0;
-      const record = readTitleCuts(this.store);
-      const rows = record.get(id);
-      if (rows === undefined) return 0;
-      let restored = 0;
-      for (const rid of rows) {
-        const title = titleBeforeCut(this.store, rid);
-        if (title === null) continue;
-        try {
-          this.store.revise(rid, { title, reason: TITLE_RESTORE_REASON, touch: false });
-          restored += 1;
-        } catch {
-          /* left untitled */
-        }
-      }
-      record.delete(id);
-      writeTitleCuts(this.store, record);
-      if (restored > 0) markWakeBehind(this.store, "removal");
-      this.emit("self.mentions.titles.restored", id, { restored });
-      return restored;
-    } catch {
-      return 0;
-    }
+    if (this.observer || !readTitleCuts(this.store).has(id)) return 0;
+    const restored = restoreTitles(this.store, id);
+    if (restored > 0) markWakeBehind(this.store, "removal");
+    this.emit("self.mentions.titles.restored", id, { restored });
+    return restored;
   }
 
   /** An undo's half (DEL1): the item goes, the wake is whole again. What it was, for the answer. */
