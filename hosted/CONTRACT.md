@@ -1247,6 +1247,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       prefix it used before (R1 §2): **verified by the local drill on 2026-12-04** (`drill.sh --local`, Litestream
       0.5.17, steps 13-16): a new LTX series from TXID 1, nothing of the old replica left, and a restore from the
       bucket afterwards held the moved-in memories and one written after the move. Not yet run against R2.
+    - **Put together with a memory already here, and undone** (2027-01-01, `src/move-in-merge.ts`): into a store that
+      holds memories the two are merged, and the database from before is kept a day at most in
+      `<tenant>/before-merge/`, in no backup and outside the size limit. The account page offers the way back while it
+      lasts (`POST /account/import/undo`, its own form only); `main.ts import <email> --undo` is the operator's. The
+      copy goes on hosted's ten-minute timer and at start-up, whether or not move-ins are switched on
+      (`test/sync-b-way-back.test.ts`).
     - **The operator's door** for a big one: `main.ts import <email> <file>`, refused beside a running server's
       mark (`SERVING_MARK`), the same code.
     - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
@@ -1276,6 +1282,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **The online memory is a copy like any other.** At the end of every turn in a store's queue, what was done there
       enters the log and what computers sent is applied; neither can fail the call it follows, and what couldn't be
       applied is kept with its reason. A delete that came from a computer is put on the erase timer.
+    - **Before the first computer's memories arrive**, an online memory that has been used is copied
+      (`move-in-merge.ts#copyBefore`), to go back to for a day; if that can't be made, the log doesn't start. The way
+      back opens once no computer syncs with it. Disconnecting one marks it as left in the log, and it joins again by
+      registering.
     - **A store restored from a backup gets a new log** under a new identity, so no computer's place in the old one is
       taken for a place in it.
     - No text of a request or an entry reaches a refusal, an error line or a log.

@@ -1,0 +1,168 @@
+/**
+ * THE SELF PAGE, WRITTEN ON MORE THAN ONE COMPUTER (builder E, 2027-01-01).
+ *
+ * THERE IS ONE PAGE, and each store keeps it on a row of its own. A page
+ * written on another computer by somebody who had read the one that stands here
+ * simply follows it. When both wrote, neither having read the other's, THE
+ * LATER ONE STANDS until the night, on every computer alike: the other is an
+ * earlier version in the page's history, and is noted here as still to be
+ * brought together. The night's writer gets both, writes one page, and says
+ * what it changed (`nights.ts`).
+ *
+ * Kept in `sync_state`, prints and instants only: `page.stands` (who wrote the
+ * page that stands, and when) and `page.apart` (the ones nobody has brought
+ * together with it yet).
+ */
+import { markWakeBehind } from "../self/behind.js";
+import { findMentions, recordMentions } from "../self/mentions.js";
+import { PAGE_META_BY, PAGE_META_CLEARED, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, PAGE_TITLE, SELF_PAGE_REVISED_EVENT, SELF_PAGE_ROLE, clearedMarker, findPageRow, readSelfPage } from "../self/page.js";
+import { daySummaries } from "../self/writer.js";
+import { hashText } from "../store/prose.js";
+import { localDate } from "../time.js";
+import { metaHere } from "./handlers/birth.js";
+import { later } from "./handlers/land.js";
+import type { ApplyContext, Outcome } from "./apply.js";
+import type { Stamp } from "./handlers/land.js";
+import type { SyncTables } from "./tables.js";
+import type { ComputerId, Instant, Payloads, Ref, WordsHash } from "./types.js";
+import type { Store } from "../store/index.js";
+
+const KEY = { STANDS: "page.stands", APART: "page.apart" } as const;
+
+/** One writing of the page. */
+interface Written {
+  readonly of: WordsHash;
+  readonly at: Instant;
+  readonly computer: ComputerId;
+}
+
+const read = <T>(t: SyncTables, key: string, none: T): T => {
+  const json = t.get(key);
+  return json === undefined ? none : (JSON.parse(json) as T);
+};
+const apart = (t: SyncTables): readonly Written[] => read<readonly Written[]>(t, KEY.APART, []);
+const setApart = (t: SyncTables, all: readonly Written[]): void => t.set(KEY.APART, all.length === 0 ? null : JSON.stringify(all));
+
+/** What stands here. One written here since the last that arrived is this computer's, as old as its row says. */
+function standing(store: Store, t: SyncTables, row: Ref): Written {
+  const r = store.row(row);
+  const of = hashText(r?.body ?? "");
+  const known = read<Written | null>(t, KEY.STANDS, null);
+  return known !== null && known.of === of ? known : { of, at: r?.updated_at ?? r?.created_at ?? 0, computer: t.computer() ?? "" };
+}
+
+/** A page written on another computer. */
+export function takePage(ctx: ApplyContext<"page.write">): Outcome {
+  const { store, tables: t, action, payload: p } = ctx;
+  const theirs: Written = { of: hashText(p.body), at: action.at, computer: action.computer };
+  const row = findPageRow(store);
+  if (row === null) {
+    const id = store.put({ type: "schema", kind: "self", title: p.title ?? PAGE_TITLE, body: p.body, meta: metaOf(ctx), learnedOn: localDate(action.at, store.zone()), ...(p.model === null ? {} : { model: p.model }), physics: { protected: true }, authoredAt: action.at });
+    return settled(ctx, id, theirs, 0);
+  }
+  const ours = standing(store, t, row);
+  // It was written from one of those: that one is brought along in it.
+  const rest = apart(t).filter((w) => w.of !== p.saw && w.of !== theirs.of);
+  if (ours.of === theirs.of) {
+    setApart(t, rest);
+    return { is: "already" };
+  }
+  const follows = p.saw !== null && p.saw === ours.of;
+  if (!follows && store.versions(row).some((v) => v.content_hash === theirs.of && v.created_at === theirs.at)) return { is: "already" };
+  if (follows || later(stampOf(theirs), stampOf(ours))) {
+    const version = store.revise(row, { body: p.body, title: p.title ?? PAGE_TITLE, meta: metaOf(ctx), reason: p.reason, ...(p.model === null ? {} : { model: p.model }), authoredAt: action.at });
+    // A night brought them together, or the person cleared it: nothing is left apart.
+    const both = (follows && action.night !== undefined) || p.cleared;
+    const alone = follows || both || clearedOf(store, row);
+    setApart(t, both ? [] : alone ? rest : [...rest, ours]);
+    return settled(ctx, row, theirs, version, alone ? undefined : { what: PAGE_APART, stands: row });
+  }
+  // What stands here is later. This one is kept as a version of the page.
+  const now = store.row(row);
+  store.keepVersion(row, {
+    reason: p.reason, title: p.title, body: p.body, meta: metaOf(ctx), learnedOn: now?.learned_on ?? localDate(action.at, store.zone()), happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null,
+    model: p.model, writtenAt: action.at, archivedAt: Math.max(ours.at, action.at),
+  });
+  say(store, row, p, Math.max(...store.versions(row).map((v) => v.seq)) - 1);
+  const alone = p.cleared || readSelfPage(store) === null;
+  setApart(t, alone ? rest : [...rest, theirs]);
+  return alone ? { is: "applied" } : { is: "applied", clash: { what: PAGE_APART, stands: row } };
+}
+
+export const PAGE_APART = "page.apart";
+
+const stampOf = (w: Written): Stamp => [w.at, w.computer];
+
+/** Was the version this one just replaced a cleared page? */
+function clearedOf(store: Store, row: Ref): boolean {
+  const last = store.versions(row).sort((a, b) => b.seq - a.seq)[0];
+  try {
+    return last !== undefined && clearedMarker(store.readVersion(row, last.seq).meta) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function metaOf(ctx: ApplyContext<"page.write">): Record<string, unknown> {
+  const { store, payload: p, action } = ctx;
+  const on = localDate(action.at, store.zone());
+  return {
+    [PAGE_META_SHORT]: null,
+    [PAGE_META_TRACE]: null,
+    [PAGE_META_REVISED_ON]: on,
+    ...metaHere(p.meta, ctx.here),
+    role: SELF_PAGE_ROLE,
+    [PAGE_META_BY]: p.by,
+    [PAGE_META_REASON]: p.reason,
+    // Lived days are this store's own.
+    [PAGE_META_REVISED_DAY]: store.livedDayOn(on),
+    [PAGE_META_CLEARED]: p.cleared ? (p.meta[PAGE_META_CLEARED] ?? { on, reason: p.reason }) : null,
+  };
+}
+
+/** The page's history names who wrote each version, and why, off this row (`Self#pageVersions`). */
+function say(store: Store, row: Ref, p: Payloads["page.write"], version: number): void {
+  store.appendEvent({ name: SELF_PAGE_REVISED_EVENT, day: store.livedDay(), ref: row, payload: { by: p.by, session: null, reason: p.reason, bytes: Buffer.byteLength(p.body, "utf8"), version, created: version === 0, elsewhere: true, ...(p.cleared ? { cleared: true } : {}) } });
+}
+
+function settled(ctx: ApplyContext<"page.write">, row: Ref, now: Written, version: number, clash?: { what: string; stands: Ref }): Outcome {
+  const { store, tables: t, payload } = ctx;
+  t.set(KEY.STANDS, JSON.stringify(now));
+  say(store, row, payload, version);
+  // What a delete here hides, in the words of this page too.
+  const page = readSelfPage(store);
+  for (const h of page === null ? [] : store.holds()) {
+    const doc = store.heldProse(h.id);
+    try {
+      recordMentions(store, h.id, findMentions(store, h.id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, page, daySummaries(store, { unhidden: true })), store.now());
+    } catch {
+      /* the next night looks again */
+    }
+  }
+  markWakeBehind(store, "page");
+  return clash === undefined ? { is: "applied" } : { is: "applied", clash };
+}
+
+export interface OtherPage {
+  readonly body: string;
+  readonly at: Instant;
+  /** Written here, or on another computer. */
+  readonly here: boolean;
+}
+
+/** The pages written apart from the one that stands, for the night's writer to bring together. Oldest first. */
+export function pagesApart(store: Store): OtherPage[] {
+  const row = findPageRow(store);
+  const all = store.syncRead((t) => ({ me: t.computer(), apart: apart(t) }));
+  if (row === null || all === null || all === undefined || all.apart.length === 0) return [];
+  const versions = store.versions(row);
+  return [...all.apart].sort((a, b) => a.at - b.at).flatMap((w) => {
+    const v = versions.find((x) => x.content_hash === w.of);
+    return v === undefined || v.body === "" ? [] : [{ body: v.body, at: w.at, here: w.computer === all.me }];
+  });
+}
+
+/** The night's page brought them together. */
+export function pagesTogether(store: Store): void {
+  store.syncStep((t) => setApart(t, []));
+}

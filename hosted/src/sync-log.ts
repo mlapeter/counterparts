@@ -37,14 +37,17 @@ import { presence } from "../../src/core/sync/apply.js";
 import { readEnvelope } from "../../src/core/sync/kinds.js";
 import { deleteIn } from "../../src/core/sync/log.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt } from "../../src/core/sync/log.js";
-import { STATE, blankWords, readJson } from "../../src/core/sync/tables.js";
+import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
-import type { AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "../../src/core/sync/types.js";
+import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "../../src/core/sync/types.js";
 import { CLAIM_MAX_MS, CLAIM_MIN_MS, MAX_BATCH, MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
 import type { ComputerSeen } from "../../src/core/sync/wire.js";
 
 /** In `sync_state`: the online memory's own rows are still to be queued. `first`, or `again` after a reset (`sync-copy.ts`). */
 export const FILL_KEY = "log.fill";
+
+/** In `sync_state`, with a computer's id after it: the sign-in it last used. */
+const SIGN_IN_KEY = "log.sign-in.";
 
 /** In `sync_state`: words were taken out, and the file's freed pages still hold them (`sync-copy.ts#reclaim`). */
 export const RECLAIM_KEY = "log.reclaim";
@@ -75,7 +78,7 @@ export class StoreLog implements AccountLog {
    * turns sync on for the online memory: signing in there is the person's say.
    * Null: that id is the online memory's own, so the store asking is a copy of it.
    */
-  register(c: { readonly computer: ComputerId; readonly name: string | null; readonly level: number }): { readonly log: LogId; readonly head: Cursor; readonly started: boolean } | null {
+  register(c: { readonly computer: ComputerId; readonly name: string | null; readonly level: number; readonly connection?: string }): { readonly log: LogId; readonly head: Cursor; readonly started: boolean } | null {
     return this.store.syncStep((t) => {
       if (t.computer() === c.computer) return null;
       const started = t.get(STATE.LOG_IDENTITY) === undefined;
@@ -93,17 +96,34 @@ export class StoreLog implements AccountLog {
         now,
         now,
       );
+      this.signedInAs(t, c.computer, c.connection);
       return { log: identityOf(t), head: headOf(t), started };
     });
   }
 
-  /** Note that a registered computer was here, and how far it has read. False: it isn't registered. */
-  seen(computer: ComputerId, cursor?: Cursor): boolean {
+  /** Note that a registered computer was here, and how far it has read. False: it isn't registered, or has left. */
+  seen(computer: ComputerId, cursor?: Cursor, connection?: string): boolean {
     return this.store.syncStep((t) => {
-      if (t.db.get("SELECT 1 FROM sync_computers WHERE id = ?", computer) === undefined) return false;
+      if (t.db.get("SELECT 1 FROM sync_computers WHERE id = ? AND left_at IS NULL", computer) === undefined) return false;
+      this.signedInAs(t, computer, connection);
       t.db.run("UPDATE sync_computers SET seen_at = ?, cursor = COALESCE(?, cursor) WHERE id = ?", this.store.now(), cursor ?? null, computer);
       return true;
     });
+  }
+
+  /** The person disconnected this sign-in: the computer that used it last has left. It joins again by registering. */
+  leave(connection: string): void {
+    this.store.syncStep((t) => {
+      for (const c of t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL")) {
+        if (t.get(SIGN_IN_KEY + c.id) !== connection) continue;
+        t.db.run("UPDATE sync_computers SET left_at = ? WHERE id = ?", this.store.now(), c.id);
+        t.set(SIGN_IN_KEY + c.id, null);
+      }
+    });
+  }
+
+  private signedInAs(t: SyncTables, computer: ComputerId, connection: string | undefined): void {
+    if (connection !== undefined && t.get(SIGN_IN_KEY + computer) !== connection) t.set(SIGN_IN_KEY + computer, connection);
   }
 
   computers(): { readonly account: ComputerId; readonly computers: readonly ComputerSeen[] } {
@@ -130,8 +150,8 @@ export class StoreLog implements AccountLog {
     return this.readPage(log, after, limit);
   }
 
-  async blank(log: LogId, memories: readonly Ref[]): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog> {
-    return this.step(log, (t) => ({ ok: true, blanked: this.erase(t, memories) }));
+  async blank(log: LogId, memories: readonly Ref[], entries: readonly ActionId[] = []): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog> {
+    return this.step(log, (t) => ({ ok: true, blanked: this.emptyEntries(t, entries) + this.erase(t, memories) }));
   }
 
   /** Night claims stay: a night that was dreamed is not dreamed again because the log was emptied. */
@@ -238,6 +258,19 @@ export class StoreLog implements AccountLog {
     }
     if (anywhere > 0) t.set(RECLAIM_KEY, "1");
     return inLog;
+  }
+
+  /** Take the words out of just these entries. Nothing is barred by it. */
+  private emptyEntries(t: SyncTables, entries: readonly ActionId[]): number {
+    let n = 0;
+    for (const id of entries) {
+      const a = readJson(t.db.get<{ action: string } & Row>("SELECT action FROM sync_log WHERE action_id = ? AND blanked_at IS NULL", id)?.action ?? "");
+      if (a === null) continue;
+      t.db.run("UPDATE sync_log SET action = ?, blanked_at = ? WHERE action_id = ?", JSON.stringify(blanked(a)), this.store.now(), id);
+      n += 1;
+    }
+    if (n > 0) t.set(RECLAIM_KEY, "1");
+    return n;
   }
 
   /** Erased by an entry or a `blank` here, or by the online memory itself. */

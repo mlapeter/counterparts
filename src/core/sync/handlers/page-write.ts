@@ -1,5 +1,5 @@
-/** The self page written on another computer (`page.write`). Builder E. */
-import { notBuilt } from "./not-built.js";
+/** The self page written on another computer (`page.write`): `../page.ts`. Builder E. */
+import { takePage } from "../page.js";
 import type { Handler } from "../apply.js";
 
-export const pageWrite: Handler<"page.write"> = notBuilt;
+export const pageWrite: Handler<"page.write"> = takePage;

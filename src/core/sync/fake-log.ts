@@ -79,9 +79,15 @@ export class FakeLog implements AccountLog {
     return { ok: true, log: this.log, after, entries, through: entries.at(-1)?.seq ?? this.seq, head: this.seq, more: rest.length > entries.length };
   }
 
-  async blank(log: LogId, memories: readonly Ref[]): Promise<{ ok: true; blanked: number } | OtherLog> {
+  async blank(log: LogId, memories: readonly Ref[], entries: readonly ActionId[] = []): Promise<{ ok: true; blanked: number } | OtherLog> {
     if (log !== this.log) return this.other();
-    return { ok: true, blanked: this.erase(memories) };
+    let blankedOne = 0;
+    for (const e of this.entries) {
+      if (e.action.payload === null || !entries.includes(e.action.id)) continue;
+      e.action = blanked(e.action);
+      blankedOne += 1;
+    }
+    return { ok: true, blanked: blankedOne + this.erase(memories) };
   }
 
   private erase(memories: readonly Ref[]): number {

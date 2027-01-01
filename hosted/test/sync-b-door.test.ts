@@ -83,9 +83,9 @@ describe("whose log", () => {
   test("nothing one person can name reaches another's log, on any route", () =>
     world(async ({ r }) => {
       const ann = await computer(r, "cmp_ann", { email: ANN });
-      const entry = save("mem_heron", "Ann keeps herons");
-      await ann.append(entry);
-      const night = await ann.ask("claimNight", { date: "2026-12-01", cursor: 1, forMs: HOUR });
+      const [entry, herOther] = [save("mem_heron", "Ann keeps herons"), save("mem_reed", "Ann cuts the reeds")];
+      await ann.append(entry, herOther);
+      const night = await ann.ask("claimNight", { date: "2026-12-01", cursor: 2, forMs: HOUR });
       const token = (night.body as { token: string }).token;
       const ben = await computer(r, "cmp_ben", { email: BEN });
       const before = await inStore(r, ANN, syncRows);
@@ -111,6 +111,7 @@ describe("whose log", () => {
       // Her entry's id, her memory's id, her night: in his account they are all new, or nothing.
       assert.deepEqual(states(await ben.append({ ...save("mem_heron", "Ben's own"), id: entry.id })), ["accepted"]);
       assert.equal((await ben.ask("blank", { memories: ["mem_heron"] })).body.blanked, 1);
+      assert.equal((await ben.ask("blank", { memories: [], entries: [herOther.id] })).body.blanked, 0);
       assert.deepEqual((await ben.ask("endNight", { date: "2026-12-01", token, how: "done" })).body, { ok: true, ended: false });
       assert.equal((await ben.ask("claimNight", { date: "2026-12-01", cursor: 1, forMs: HOUR })).body.won, true);
       const his = [await ben.ask("read", { after: 0 }), await call(r.origin, ben.token, "computers")];
@@ -226,6 +227,7 @@ describe("a call that isn't right", () => {
       refused(await call(r.origin, ann.token, "append", {}, { raw: " ".repeat(MAX_REQUEST_BYTES + 1) }), 413, "too-big");
       const refs = Array.from({ length: 900 }, (_, i) => `mem_${String(i)}`);
       refused(await ann.append(...Array.from({ length: Math.ceil(MAX_BATCH_REFS / 900) + 1 }, () => ({ ...save("mem_a", "x"), words: refs }))), 413, "too-big");
+      refused(await ann.ask("blank", { memories: [], entries: ["mem_a"] }), 400, "bad-request");
       refused(await ann.ask("blank", { memories: Array.from({ length: MAX_BLANK + 1 }, (_, i) => `mem_${String(i)}`) }), 400, "bad-request");
       assert.deepEqual(states(await ann.append(save("mem_big", "x".repeat(MAX_ENTRY_BYTES)), save("mem_ok", "ok"))), ["refused:too-big", "accepted"]);
       assert.equal((await ann.ask("read", { after: 0 })).body.entries.length, 1);
@@ -324,6 +326,14 @@ describe("signing a computer in", () => {
       assert.equal((await call(r.origin, yes.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
       await yes.browser.form("/account/disconnect", { csrf: csrfOf(page), id: mine!.id });
       refused(await call(r.origin, yes.access, "identity"), 401, "token");
+      const row = async (): Promise<unknown[]> => inStore(r, ANN, (s) => s.syncRead((t) => t.db.all("SELECT left_at IS NULL AS here FROM sync_computers")) ?? []);
+      assert.deepEqual(await row(), [{ here: 0 }], "the log knows it left");
+      // Signed in again, it is a stranger until it registers.
+      const back = (await signInComputer(r, { browser: yes.browser })) as SignedIn;
+      const { log } = (await call(r.origin, back.access, "identity")).body as { log: string };
+      refused(await call(r.origin, back.access, "read", { computer: "cmp_ann", log, after: 0 }), 409, "not-registered");
+      assert.equal((await call(r.origin, back.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
+      assert.deepEqual(await row(), [{ here: 1 }]);
     }));
 
   test("only an app on this computer, asking for sync alone, for the sync address", () =>

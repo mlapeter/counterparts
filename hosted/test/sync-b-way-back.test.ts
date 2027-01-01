@@ -1,0 +1,134 @@
+/**
+ * TAKING BACK A MOVE-IN THAT PUT TWO MEMORIES TOGETHER (`move-in-merge.ts` does
+ * it; here are its doors): the account page's button, the operator's command,
+ * and the sweep that ends it. Invented text only.
+ */
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { moveUpExport } from "../../src/adapters/cli/move-up.js";
+import { Store } from "../../src/core/store/index.js";
+import { importCommand } from "../src/main.js";
+import { BEFORE_MERGE } from "../src/move-in-merge.js";
+import { MOVE_IN_UNDO_WORDS } from "../src/pages.js";
+import { tenantDir } from "../src/tenants.js";
+import { formFields, tempRoot, tool } from "./helpers.js";
+import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
+import type { Connected, Rig } from "./oauth-rig.js";
+import { HOUR, computer, save } from "./sync-b-kit.js";
+
+const OWNER = "owner@example.com";
+const page = async (c: Connected): Promise<string> => (await c.browser.go("/account")).text();
+const recall = async (r: Rig, c: Connected): Promise<string> => JSON.stringify(await tool(`${r.origin}/mcp`, "recall", { question: "weather vane" }, bearer(c.access)));
+
+/** An online memory somebody has used, and one from a computer put together with it through the page. */
+async function merged(root: string): Promise<{ r: Rig; c: Connected; kept: string; words: string }> {
+  const dir = join(root, "laptop");
+  const laptop = Store.open({ dir, snapshotsDir: join(root, "snaps") });
+  laptop.put({ type: "memory", kind: "fact", body: "The weather vane on the barn points the wrong way." });
+  laptop.close();
+  const reader = Store.open({ dir, observer: true });
+  const out = await moveUpExport(reader, { file: join(root, "mine"), version: "0.0.1" });
+  reader.close();
+  const r = await rig(root, { moveIn: true });
+  const c = await connect(r, { email: OWNER });
+  await firstCall(r, c);
+  const res = await c.browser.go("/account/import", { method: "POST", headers: { origin: r.origin, "content-type": "application/octet-stream", "x-csrf-token": csrfOf(await page(c)) }, body: new Uint8Array(readFileSync(out.file)) });
+  const { words } = (await res.json()) as { words: string };
+  assert.equal(res.status, 200, words);
+  const { storeId } = r.app.accounts.person(r.app.accounts.personByIdentity("email", OWNER)!)!;
+  return { r, c, kept: join(tenantDir(r.app.tenants.root, storeId!), BEFORE_MERGE), words };
+}
+
+test("the page says what came of it and offers a way back, once; only its own form works", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const { r, c, kept, words } = await merged(root);
+  try {
+    assert.match(words, /^Your two memories are one now/);
+    assert.ok((await recall(r, c)).includes("points the wrong way"));
+    const form = formFields(await page(c), "/account/import/undo")!;
+    assert.ok(form !== null);
+    assert.equal((await c.browser.form("/account/import/undo", { csrf: "nope" })).status, 403);
+    assert.ok(existsSync(kept));
+    const undone = await c.browser.form("/account/import/undo", form);
+    assert.equal(undone.status, 200);
+    assert.match(await undone.text(), /back as it was before the two were put together/);
+    assert.ok(!(await recall(r, c)).includes("points the wrong way"));
+    assert.ok(!(await page(c)).includes(MOVE_IN_UNDO_WORDS.button));
+    assert.equal((await c.browser.form("/account/import/undo", form)).status, 409);
+  } finally {
+    await r.close();
+    remove();
+  }
+});
+
+test("the first computer to sync leaves the same way back, open once that computer is disconnected", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const r = await rig(root, { moveIn: true, sync: true });
+  try {
+    const c = await connect(r, { email: OWNER });
+    await firstCall(r, c);
+    const laptop = await computer(r, "cmp_laptop", { browser: c.browser });
+    // Told to the laptop long before the two met. What is said after that, on either, an undo keeps.
+    assert.equal((await laptop.append(save("mem_vane", "The weather vane on the barn points the wrong way.", { at: Date.now() - 24 * HOUR }))).status, 200);
+    assert.ok((await recall(r, c)).includes("points the wrong way"));
+    const held = await page(c);
+    assert.ok(held.includes(MOVE_IN_UNDO_WORDS.syncing) && !held.includes(MOVE_IN_UNDO_WORDS.button));
+    const [row] = await r.app.oauth.connections.computers(r.app.accounts.personByIdentity("email", OWNER)!);
+    await c.browser.form("/account/disconnect", { csrf: csrfOf(held), id: row!.id });
+    const undone = await c.browser.form("/account/import/undo", formFields(await page(c), "/account/import/undo")!);
+    assert.equal(undone.status, 200, await undone.clone().text());
+    assert.ok(!(await recall(r, c)).includes("points the wrong way"));
+    const own = JSON.stringify(await tool(`${r.origin}/mcp`, "recall", { question: "walk by the river" }, bearer(c.access)));
+    assert.ok(own.includes("before breakfast"), "what was said online is still there");
+  } finally {
+    await r.close();
+    remove();
+  }
+});
+
+test("an online memory nobody has used yet needs no way back", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const r = await rig(root, { moveIn: true, sync: true });
+  try {
+    const laptop = await computer(r, "cmp_laptop", { email: OWNER });
+    await laptop.append(save("mem_vane", "The weather vane on the barn points the wrong way."));
+    assert.ok(!(await (await laptop.signedIn.browser.go("/account")).text()).includes("were put together. Until"));
+  } finally {
+    await r.close();
+    remove();
+  }
+});
+
+test("the operator can do it with the server stopped; and a copy past its day goes, with move-ins switched off too", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const { r, kept } = await merged(root);
+  try {
+    await r.close();
+    const info = readFileSync(join(kept, "merge.json"), "utf8");
+    const done = await importCommand(join(root, "data"), null, [OWNER, "--undo"], null);
+    assert.ok(done.ok, done.text);
+    assert.ok(!existsSync(kept));
+    const again = await importCommand(join(root, "data"), null, [OWNER, "--undo"], null);
+    assert.equal(again.ok, false);
+    assert.match(again.text, /no copy from before/);
+
+    const two = tempRoot("sync-b-sweep");
+    const second = await merged(two.root);
+    await second.r.close();
+    writeFileSync(join(second.kept, "merge.json"), JSON.stringify({ ...(JSON.parse(info) as object), until: Date.now() - 1 }));
+    const later = await rig(two.root);
+    try {
+      assert.ok(existsSync(second.kept));
+      await later.app.start();
+      assert.ok(!existsSync(second.kept));
+    } finally {
+      await later.close();
+      two.remove();
+    }
+  } finally {
+    remove();
+  }
+});
