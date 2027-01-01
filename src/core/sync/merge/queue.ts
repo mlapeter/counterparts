@@ -28,7 +28,7 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
   const computer = store.syncRead((t) => (t.on() ? t.computer() : null)) ?? null;
   if (computer === null) return { queued: 0, left: [] };
   return store.syncStep((tables) => {
-    const { drafts, left } = readRows(store, { computer });
+    const { drafts, left } = readRows(store, { computer, heldBack: (id) => store.heldBack(id) });
     const at = store.now();
     const refused: LeftBehind[] = [];
     let queued = 0;
@@ -40,7 +40,12 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
       const stray = strayIn(action.payload);
       // Never sent with a folder's path or a lived day in it. Named, so it is not a silent loss.
       if (stray !== null) refused.push({ id: action.id, why: `must-not-travel:${stray}` });
-      else if (tables.enqueue(action, at) || (opts.again === true && putBack(tables, action, at))) queued += 1;
+      else if (tables.enqueue(action, at) || (opts.again === true && putBack(tables, action, at))) {
+        queued += 1;
+        // Kept here once, for a reason that no longer holds: it goes, and what is done to it from now on goes too.
+        const sent = (action.payload as { memory?: { id?: string } }).memory?.id;
+        if (sent !== undefined) tables.unkeep(sent);
+      }
     }
     return { queued, left: [...left, ...refused] };
   });
