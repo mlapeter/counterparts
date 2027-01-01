@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +17,7 @@ import { ROUND } from "../src/adapters/sync/round.js";
 import { readSignIn, signInPath, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
 import { stopped, syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { Store } from "../src/core/store/index.js";
+import { planBundle, writeBundle } from "../tools/plugin-bundle/build.js";
 import { SYNC_TABLES } from "../src/core/sync/tables.js";
 
 let root: string;
@@ -49,10 +50,51 @@ test("a session's start: nothing while sync is off; on, it notes the folder and 
     expect(store.syncRead((t) => t.addressOf(project))).toBe("github.com/someone/pots");
     // The week's clearing of old sessions leaves the sign-in alone.
     expect(readSignIn(dir)).toEqual(SIGN_IN);
+    // One that only watches starts nothing and notes nothing.
+    a.counterpart.close();
+    const watching = openAdapter({ dataDir: dir, observer: true }, { command: "/bin/true", args: ["runner"], spawner: (p: SpawnPlan) => (started.push(p), { pid: 4242 }) });
+    watching.noteSession("start", { sessionId: "three", scope: root });
+    expect(started).toHaveLength(1);
+    expect(watching.counterpart.store.syncRead((t) => t.addressOf(root))).toBeUndefined();
+    watching.counterpart.close();
   } finally {
     a.counterpart.close();
   }
 });
+
+test("the directory flavor: says it doesn't sync, and its built worker opens no connection though the store says sync is on", async () => {
+  const dir = join(root, "store");
+  let calls = 0;
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => ((calls += 1), new Response("no", { status: 404 })) });
+  try {
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+    await cli("init", "--dir", dir);
+    const store = Store.open({ dir });
+    store.syncStep((t) => t.turnOn());
+    store.close();
+    writeSignIn(dir, { ...SIGN_IN, origin, until: Date.now() + 86_400_000 });
+    const out: string[] = [];
+    const flavored = (...args: string[]): Promise<number> => run([...args, "--dir", dir], { io: { out: (l) => out.push(l), err: (l) => out.push(l) }, env: {}, home: join(root, "home"), sync: { transpiled: true } });
+    for (const flag of ["--on", "--now"]) expect(await flavored("sync", flag)).not.toBe(0);
+    expect(await flavored("sync")).toBe(0);
+    expect(out.filter((l) => l.includes("sends nothing anywhere, so it doesn't sync"))).toHaveLength(3);
+
+    const plan = planBundle(join(import.meta.dir, ".."), "directory");
+    const built = join(root, "flavor");
+    writeBundle(plan, built);
+    const config = join(root, "claude-code.json");
+    writeFileSync(config, JSON.stringify({ dataDir: dir, snapshots: { daily: false } }));
+    const worker = async (script: string, over: Record<string, string>): Promise<number> =>
+      Bun.spawn([process.execPath, "--no-install", script], { env: { PATH: process.env["PATH"] ?? "", HOME: join(root, "home"), COUNTERPARTS_CONFIG: config, COUNTERPARTS_DATA_DIR: dir, COUNTERPARTS_UPDATE_CHECK: "off", ...over }, stdout: "ignore", stderr: "ignore" }).exited;
+    for (const over of [{}, { COUNTERPARTS_SYNC_ONLY: "1" }] as Record<string, string>[]) expect(await worker(join(built, "src/adapters/claude-code/bin/runner.js"), over)).toBe(0);
+    expect(calls).toBe(0);
+    // The same store under the npm install's worker does call: the test sees a call when there is one.
+    await worker(join(import.meta.dir, "../src/adapters/claude-code/bin/runner.ts"), { COUNTERPARTS_SYNC_ONLY: "1" });
+    expect(calls).toBeGreaterThan(0);
+  } finally {
+    await server.stop(true);
+  }
+}, 60_000);
 
 test("status and doctor: silent until it is used, then plain, and a stop says what to do", async () => {
   const dir = join(root, "store");

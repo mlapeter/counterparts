@@ -4,6 +4,7 @@
  * Counts and reasons, never a memory's words.
  */
 import { localDate, localTime, readableDate } from "../../core/time.js";
+import { TRANSPILED } from "../runtime.js";
 import { ROUND, troubleOf } from "./round.js";
 import { readSignIn } from "./sign-in-file.js";
 import type { Store } from "../../core/store/index.js";
@@ -84,9 +85,12 @@ export function syncLine(s: SyncState, store: Pick<Store, "zone" | "now">): stri
   return `Sync is on${s.server === null ? "" : ` with ${new URL(s.server).host}`}, ${upTo}.`;
 }
 
+export const NO_SYNC_HERE =
+  "This install came from Claude's plugin directory: it sends nothing anywhere, so it doesn't sync. The one from npm does: `npm install -g counterparts`, then `counterparts sync --on`. Both can use this same memory.";
+
 /** What is not simply fine, one line each. Empty: everything is. */
-export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now">): string[] {
-  const out: string[] = [];
+export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now">, sendsNothing = TRANSPILED): string[] {
+  const out: string[] = sendsNothing ? [NO_SYNC_HERE] : [];
   if (s.on && s.trouble !== null) {
     const t = stopped(s.trouble.code);
     out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);

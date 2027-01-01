@@ -12,6 +12,7 @@ import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/fold
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
+import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { AccountLog } from "../src/core/sync/log.js";
@@ -57,6 +58,7 @@ const save = async (c: Computer, text: string): Promise<Ref> => String((await c.
 const correct = (c: Computer, id: Ref, body: string): unknown => c.did(() => c.store.revise(id, { body, reason: "correction" }));
 const unsent = (c: Computer): AnyAction[] => (c.store.syncRead((t) => t.unsent(10_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
 const state = (c: Computer, key: string): string | undefined => c.store.syncRead((t) => t.get(key)) ?? undefined;
+const notes = (c: Computer): string => syncNotes(syncState(c.store), c.store).join("\n");
 const same = (...cs: Computer[]): void => {
   for (const c of cs.slice(1)) expect({ who: c.name, holds: picture(c) }).toEqual({ who: c.name, holds: picture(cs[0]!) });
 };
@@ -112,6 +114,7 @@ describe("a round", () => {
     const id = await save(a, "The glaze is kept under the stairs.");
     expect(await round(a)).toMatchObject({ stopped: null, sent: 1, refused: 1 });
     expect(a.store.syncStep((t) => t.db.all("SELECT reason FROM sync_queue WHERE state = 'refused'"))).toEqual([{ reason: "too-big" }]);
+    expect(notes(a)).toContain("1 change is too big to send (over 1 MB), and only on this computer.");
     await round(b);
     expect(b.store.row(id)).toBeDefined();
     expect(a.store.row(big)).toBeDefined();
@@ -126,6 +129,7 @@ describe("a round", () => {
     const full = { append: (l: string, x: readonly AnyAction[]) => (x.every((e) => e.kind === "hold") ? log.append(l, x) : Promise.reject(new SyncStopped("full"))) };
     expect(await round(a, {}, full)).toMatchObject({ stopped: "full", sent: 1 });
     expect(unsent(a).map((q) => q.kind)).toEqual(["save"]);
+    expect(notes(a)).toContain("your online memory is full, so new changes wait on this computer (deletes still go through)");
     expect(await round(a)).toMatchObject({ stopped: null, sent: 1 });
   });
 
@@ -149,6 +153,8 @@ describe("a round", () => {
     expect((await round(b)).stopped).toBeNull();
     expect(b.store.row(id)).toBeDefined();
     expect(b.store.syncRead((t) => t.aside().map((x) => [x.action_id, x.reason.split(":")[0]]))).toEqual([["act_new", "unknown-kind"], ["act_bad", "payload"]]);
+    expect(notes(b)).toContain("1 change was made by a newer Counterparts. It is kept,");
+    expect(notes(b)).toContain("1 change from your other computers couldn't be used here.");
   });
 });
 
