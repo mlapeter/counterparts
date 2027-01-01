@@ -102,10 +102,15 @@ interface NightRow extends Row {
 }
 
 export class StoreLog implements AccountLog {
-  private readonly store: Store;
+  private readonly storeOf: () => Store;
 
-  constructor(store: Store) {
-    this.store = store;
+  /** A function, for a log that is handed over before its store is open (`Tenants`). */
+  constructor(store: Store | (() => Store)) {
+    this.storeOf = typeof store === "function" ? store : () => store;
+  }
+
+  private get store(): Store {
+    return this.storeOf();
   }
 
   // ── starting, and who reads it ────────────────────────────────────────────

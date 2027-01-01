@@ -188,7 +188,8 @@ const RECLAIM_REST = 50;
  */
 function reclaim(store: Store): number | null {
   if (store.syncRead((t) => RECLAIM_KEYS.some((k) => t.get(k) !== undefined)) !== true) return null;
-  const began = Date.now();
+  const began = store.now();
+  const from = performance.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
   reclaimAfter.set(store, began + RECLAIM_RETRY_MS);
@@ -205,7 +206,7 @@ function reclaim(store: Store): number | null {
     db?.close();
   }
   store.syncStep((t) => RECLAIM_KEYS.forEach((k) => t.set(k, null)));
-  reclaimAfter.set(store, Date.now() + RECLAIM_REST * (Date.now() - began));
+  reclaimAfter.set(store, store.now() + RECLAIM_REST * Math.ceil(performance.now() - from));
   return null;
 }
 

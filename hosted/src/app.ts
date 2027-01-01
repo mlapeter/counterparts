@@ -808,6 +808,7 @@ export function createApp(opts: AppOptions): App {
     // Sync: what was done online enters the account's log, and what the person's computers sent is applied.
     ...(opts.sync === true
       ? {
+          sync: true,
           afterTurn: async (server, storeId) => {
             const due = await settle(server.counterpart.store);
             if (due !== null) accounts.noteRemovalDue(storeId, due);

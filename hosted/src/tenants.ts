@@ -42,6 +42,7 @@ import { join, resolve } from "node:path";
 import { CLAUDE_AI_HOST } from "../../src/adapters/hosts.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
 import type { McpServer } from "../../src/adapters/mcp/index.js";
+import type { Store } from "../../src/core/store/index.js";
 import { serialQueue } from "../../src/adapters/remote/http.js";
 import type { McpTarget, Serial } from "../../src/adapters/remote/http.js";
 import { scopesPath } from "../../src/adapters/scopes.js";
@@ -203,6 +204,8 @@ export interface TenantsOptions {
    * and the demo runs no boundary that would publish a bundle); claude.ai's stay as published.
    */
   readonly wakeBudgetFor?: (storeId: string) => number | undefined;
+  /** Two-way sync is on: each store's server is given the account's log. */
+  readonly sync?: boolean;
   /**
    * Run at the end of every turn in a store's queue, before the next one and before the call's answer (sync:
    * `sync-copy.ts#settle`). A throw is told to `onAfterTurnFailed` and never reaches the call. Absent: nothing runs.
@@ -661,9 +664,11 @@ export class Tenants {
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     chmodSync(configPath, 0o600);
     const worker = this.opts.worker ?? { command: process.execPath, args: scriptArgs(WORKER_RUNNER_PATH) };
-    const server = openServer({
+    const server: McpServer = openServer({
       dir: storeDir,
       host: CLAUDE_AI_HOST,
+      // A dream asked for in a chat is claimed here, so no computer of the person's dreams the same night (`core/sync/nights.ts`).
+      ...(this.opts.sync === true ? { syncLog: new StoreLog((): Store => server.counterpart.store) } : {}),
       ...(place === undefined ? {} : { scope: place }),
       // Nothing of this process's environment reaches a store's server.
       env: {},
