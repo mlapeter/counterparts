@@ -756,21 +756,23 @@ export async function applySweep(
     // ENGINE-SET, and the whole doctrine: a sweep can never call itself
     // authorship, so a self-claim repeat arriving from a transcript is
     // counted and NOT trained (SEAMS N).
-    const mint = mintProposal(cp.store, proposal, {
-      self: cp.self,
-      channel: "fallback",
-      onEvent: (name, data) => cp["emit"](name, undefined, data),
+    cp.store.door(() => {
+      const mint = mintProposal(cp.store, proposal, {
+        self: cp.self,
+        channel: "fallback",
+        onEvent: (name, data) => cp["emit"](name, undefined, data),
+      });
+      cp["emit"]("counterpart.sweep.minted", mint.id, {
+        chunk: chunk.index,
+        kind: proposal.kind,
+        updates: mint.updates,
+        blind: mint.blind,
+      });
+      cp["creditNamedIn"](proposal.title, proposal.content, proposal.day, mint.id, "sweep");
+      // The DOOR, not `SWEPT_SOURCE` — that field says "session-end" because
+      // `remember/`'s vocabulary has no word for a sweep (see its comment).
+      cp["applyDeclaredRevision"](proposal, mint, "sweep");
     });
-    cp["emit"]("counterpart.sweep.minted", mint.id, {
-      chunk: chunk.index,
-      kind: proposal.kind,
-      updates: mint.updates,
-      blind: mint.blind,
-    });
-    cp["creditNamedIn"](proposal.title, proposal.content, proposal.day, mint.id, "sweep");
-    // The DOOR, not `SWEPT_SOURCE` — that field says "session-end" because
-    // `remember/`'s vocabulary has no word for a sweep (see its comment).
-    cp["applyDeclaredRevision"](proposal, mint, "sweep");
   }
 }
 

@@ -6291,7 +6291,8 @@ export class McpServer {
     try {
       const row = this.counterpart.store.row(deposit.memoryId);
       const skill = row?.kind === "skill" && (CORE_ABOUT_MARKS as readonly string[]).includes(mark);
-      this.counterpart.store.setAbout(deposit.memoryId, mark, { by: "writer" });
+      const { memoryId } = deposit;
+      this.counterpart.store.door(() => this.counterpart.store.setAbout(memoryId, mark, { by: "writer" }));
       return {
         about: {
           stored: true,

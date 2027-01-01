@@ -772,7 +772,15 @@ export function createApp(opts: AppOptions): App {
       if (name === "tenant.close") hooksForget(storeId);
     },
     // Sync: what was done online enters the account's log, and what the person's computers sent is applied.
-    ...(opts.sync === true ? { afterTurn: (server) => settle(server.counterpart.store), onAfterTurnFailed: (storeId, err) => onError("tenant", storeTag(storeId), err) } : {}),
+    ...(opts.sync === true
+      ? {
+          afterTurn: async (server, storeId) => {
+            const due = await settle(server.counterpart.store);
+            if (due !== null) accounts.noteRemovalDue(storeId, due);
+          },
+          onAfterTurnFailed: (storeId, err) => onError("tenant", storeTag(storeId), err),
+        }
+      : {}),
     // A store whose account is set to be deleted is kept and never opened (R6).
     locked: (storeId) => accounts.storeLocked(storeId),
     // A chat's delete (HD1): when its erase falls due, for the timer below.
