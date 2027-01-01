@@ -39,6 +39,7 @@ import {
   escapeInvisible,
   joinSheets,
   largeFiles,
+  leftOutInUse,
   planBundle,
   sheetProblems,
   traceFiles,
@@ -103,10 +104,10 @@ const FILE_MARGIN = 510;
 // modules, a few a week, person cards among them (`card-words.ts` the latest). Its margin moved to 440, 72 under the
 // real limit of 512. WHEN IT REACHES 440, don't add 20 again: first see which small modules belong together (the
 // person-card ones are a natural start) or bundle them, and only then raise it.
-// 2027-01-01 (sync, off until a person turns it on): core reached 496 with it. Its handlers of a few lines each went
-// into files by subject first, which took it to 475; the margin is 490, 22 under the limit, while sync is being built.
-// A STOPGAP: it goes back to 440 in sync's integration pass, which bundles core as the directory flavor is.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 490 /* back to 440: above */, sidebar: 250 };
+// 2027-01-01: sync took core to 497, and its server side is bundled now (test/plugin-core-js.test.ts): 154 files.
+// Its margin is 220: a new module adds a chunk at most, often none, while a change that brought back one file per
+// module would fail here.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 220, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {
@@ -404,11 +405,8 @@ describe("the directory flavor", () => {
     const sources = traced.filter((p) => p.startsWith("src/") && p.endsWith(".ts") && !p.endsWith(".d.ts"));
     // Nothing the trace did not reach (what ships is the trace's to say).
     for (const i of bundled.inputs) expect(traced).toContain(i);
-    // A traced source left out is one whose imports of it are all type-only:
-    // as JavaScript it is empty.
-    const left = sources.filter((s) => !bundled.inputs.includes(s));
-    const t = new Bun.Transpiler({ loader: "ts", tsconfig: { compilerOptions: { verbatimModuleSyntax: true } } as unknown as string });
-    for (const s of left) expect([s, t.transformSync(readFileSync(join(REPO, s), "utf8")).replace(/export\s*\{\s*\};?/g, "").trim()]).toEqual([s, ""]);
+    // A traced source left out is one whose imports of it are all type-only.
+    expect(leftOutInUse(REPO, sources, bundled.inputs)).toEqual([]);
     expect(bundled.inputs.length).toBeGreaterThan(300);
   });
 

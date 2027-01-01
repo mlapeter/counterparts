@@ -1120,9 +1120,10 @@ async function main(): Promise<void> {
       // Only where the sidebar is installed (the plugin); otherwise an old file goes.
       ...(sidebarWanted ? { sidebarConfigPath: choice.path } : {}),
       // The update check: never in the directory flavor, which reads nothing
-      // of Claude Code's and sends nothing anywhere (`runtime.ts#TRANSPILED`).
+      // of Claude Code's, and sends nothing unless the person turned on sync
+      // (`runtime.ts#TRANSPILED`).
       ...(TRANSPILED ? {} : { updateCheck: workerUpdateCheck(choice.path) }),
-      // Whatever the store says: another install may have turned it on.
+      // Nothing is sent, and no connection opened, until sync is on and somebody signed in (`syncNow`).
       ...(!INSTALL_SYNCS ? {} : { sync: { fetch: realFetch, ...(process.env[SYNC_ONLY_ENV] === "1" ? { only: true } : {}) } }),
       // Transcript search (P8 lane S): the spans always; Claude Code's own files
       // when the switch is on and the person was told (read per run).

@@ -26,7 +26,7 @@
  * `run()` returns an exit code and never calls `process.exit`, so every command
  * is testable against a temp dir with a faked console.
  */
-import { SYNC_FLAG_HELP, syncCommand } from "./commands-sync.js";
+import { SYNC_FLAG_HELP, syncEntry } from "./commands-sync.js";
 import { TRANSCRIPTS_FLAG_HELP, transcriptsCommand } from "./commands-transcripts.js";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { localDate } from "../../core/time.js";
@@ -1745,6 +1745,22 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
     }
   }
 
+  // `sync` resolves its store the same way: what it turns on must be the memory the hooks use.
+  if (command === "sync") {
+    const named_ = typeof parsed.flags["dir"] === "string" ? undefined : named;
+    const implicit = named_ === undefined ? null : implicitConfigRefusal(named_, env);
+    if (implicit !== null) {
+      io.err(implicit);
+      return EXIT.refused;
+    }
+    try {
+      return await syncEntry(parsed, io, env, opts, named, observer);
+    } catch (err) {
+      io.err(`sync failed: ${describeDirRefusal(err, undefined, env)}`);
+      return EXIT.failed;
+    }
+  }
+
   // `dream --card "<name>"` (2026-12-29) starts a child as `catch-up` does, and resolves its store the same way.
   if (command === "dream" && parsed.flags["card"] !== undefined) {
     const named_ = typeof parsed.flags["dir"] === "string" ? undefined : named;
@@ -1886,8 +1902,6 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         return coreCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
       case "claims-era":
         return claimsEraCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
-      case "sync":
-        return await syncCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string", env, opts.sync);
       case "transcripts":
         return transcriptsCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string", env);
       case "settle":

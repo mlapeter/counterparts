@@ -352,6 +352,18 @@ describe("marks, uses, projects and settings", () => {
     for (const x of [b, c]) expect(x.store.row(id)!.promoted_identity).toBe(1);
   });
 
+  test("what a dream decided here, held until the dream is written down, stands over an older word that arrives meanwhile", async () => {
+    const id = await save(a, "I said no, kindly, and meant it.");
+    await meet(a, b);
+    const about = (c: Computer, to: "me" | "work"): void => c.did(() => void c.store.setAbout(id, to, { by: "owner" }), () => [{ kind: "mark.about", payload: { id, about: to, by: "owner", why: null } }]);
+    about(b, "work");
+    await b.send();
+    about(a, "me");
+    a.store.syncStep((t) => t.db.run("UPDATE sync_queue SET state = 'night' WHERE state = 'queued'"));
+    await a.receive();
+    expect(a.store.row(id)!.about).toBe("me");
+  });
+
   test("a setting that isn't one of the few is set aside, never written", async () => {
     a.store.syncStep((t) => t.enqueue({ id: "act_odd", computer: t.computer()!, at: NOON, format: 1, kind: "setting", needs: [], words: [], payload: { key: "schemaVersion", value: "1" } }, NOON));
     await meet(a, b);
