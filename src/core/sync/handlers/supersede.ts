@@ -29,7 +29,7 @@ export const supersede: Handler<"supersede"> = ({ store, tables, action, payload
   const mine: Stamp = [action.at, action.computer];
   const wins = stood === null || later(mine, stamps[REPLACED]);
   if (wins) {
-    store.supersedeInto(old, by, payload.reason);
+    store.supersedeInto(old, by, payload.reason, { authoredAt: action.at });
     setStamps(store, tables, old, { ...stamps, [REPLACED]: mine });
   }
   if (stood !== null) {
