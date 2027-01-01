@@ -125,6 +125,8 @@ export interface PagesOptions {
   readonly moveIn?: {
     readonly precheck: (personId: string, declared: number | null, how: MoveInHow) => Promise<MoveInResult | null>;
     readonly take: (personId: string, body: AsyncIterable<Buffer>, declared: number, how: MoveInHow) => Promise<MoveInResult>;
+    /** Can a file be put together with an online memory in use, if the person chooses it? */
+    readonly mayMerge: (personId: string) => boolean;
     /** Until when the last time two memories were put together can be undone, or null. */
     readonly wayBack: (personId: string) => number | null;
     readonly undo: (personId: string) => Promise<MoveInResult>;
@@ -771,7 +773,12 @@ export const EXPORT_SEND_MS = 30 * 60 * 1000;
 export const MOVE_UP_COMMAND = "counterparts export --move-up ~/my-memory";
 /** UP1: what goes and what doesn't, under Details. */
 export const MOVE_IN_DETAILS =
-  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. Here it replaces nothing but the starter memories every new account begins with; if you've already saved memories here, the two are put together, and for a day you can undo that from this page. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. What it replaces here is only the starter memories every new account begins with. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+/** The same two where one in use can be put together with it (`MoveIn#mayMerge`). Where it can't, the page promises neither. */
+export const MOVE_IN_DETAILS_TOGETHER =
+  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. What it replaces here is only the starter memories every new account begins with. If you've already saved memories here, you're asked first whether to put the two together, and you can undo that for up to a day. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+export const MOVE_IN_LEAD_APART =
+  "Move the memory Counterparts keeps on your computer into this online one. It goes only into an online memory that is still empty, and the one on your computer stays as it is.";
 /** Taking a move-in that joined two memories back (`move-in-merge.ts`, a day at most). */
 export const MOVE_IN_UNDO_WORDS = {
   offer: (until: string): string => `Your computer's memory and this one were put together. Until ${until} you can undo that: this memory goes back to how it was before, and keeps what you've said and deleted since.`,
@@ -793,7 +800,7 @@ export const MOVE_IN_EXPIRED_WORDS = "This page has expired, or the request didn
  * Where the online memory is in use already, the answer asks (`choose-together`), and a second button sends the file
  * again with that choice. Choosing another file takes the question back.
  */
-export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together");f.hidden=false;if(n)n.hidden=true;function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
+export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together")||document.createElement("button");f.hidden=false;if(n)n.hidden=true;function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
 /** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
 export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
@@ -1718,6 +1725,7 @@ ${switching}${form}`,
       const wizKey = wizardKey(personId);
       const connections = (await opts.connections?.list(personId)) ?? [];
       const wayBack = opts.moveIn?.wayBack(personId) ?? null;
+      const mayMerge = opts.moveIn?.mayMerge(personId) === true;
       const computers = (await opts.connections?.computers?.(personId)) ?? [];
       const token = escapeHtml(csrf.token(browser));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
@@ -1829,7 +1837,7 @@ ${
   opts.moveIn === undefined
     ? ""
     : `<h2 id="move-in">${escapeHtml(MOVE_IN_WORDS.heading)}</h2>
-<p class="muted">${escapeHtml(MOVE_IN_WORDS.lead)}</p>
+<p class="muted">${escapeHtml(mayMerge ? MOVE_IN_WORDS.lead : MOVE_IN_LEAD_APART)}</p>
 ${
   wayBack === null
     ? ""
@@ -1842,13 +1850,13 @@ ${
 ${why(
   `<p class="muted">${escapeHtml(MOVE_IN_WORDS.steps)}</p>
 ${copyBox("move-up-command", MOVE_UP_COMMAND, "the command")}
-<p class="muted">${escapeHtml(MOVE_IN_DETAILS)}</p>
+<p class="muted">${escapeHtml(mayMerge ? MOVE_IN_DETAILS_TOGETHER : MOVE_IN_DETAILS)}</p>
 <p class="muted" id="cp-move-in-noscript">${escapeHtml(MOVE_IN_WORDS.noScript)}</p>
 <form id="cp-move-in" hidden data-csrf="${token}">
 <label>The file it wrote<br><input type="file" name="file" accept=".gz,.sqlite,application/gzip,application/vnd.sqlite3"></label>
 <button type="submit">Move it in</button></form>
 <p id="cp-move-in-said" role="status" aria-live="polite"></p>
-<button type="button" id="cp-move-in-together" hidden>Put the two together</button>`,
+${mayMerge ? `<button type="button" id="cp-move-in-together" hidden>Put the two together</button>` : ""}`,
   "Details",
 )}`
 }

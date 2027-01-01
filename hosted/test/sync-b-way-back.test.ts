@@ -13,8 +13,9 @@ import { Store } from "../../src/core/store/index.js";
 import { importCommand } from "../src/main.js";
 import { BEFORE_MERGE } from "../src/move-in-merge.js";
 import { MOVE_IN_WORDS } from "../src/move-in.js";
-import { MOVE_IN_SCRIPT, MOVE_IN_UNDO_WORDS } from "../src/pages.js";
+import { MOVE_IN_DETAILS, MOVE_IN_DETAILS_TOGETHER, MOVE_IN_LEAD_APART, MOVE_IN_SCRIPT, MOVE_IN_UNDO_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
+import { escapeHtml } from "../src/web.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
@@ -58,6 +59,10 @@ test("two memories are put together only on the person's word, and never with sy
     const { r, c, file, send } = await twoMemories(root, sync);
     const has = async (): Promise<boolean> => (await recall(r, c)).includes("points the wrong way");
     try {
+      // The page promises only what the switch allows, in today's words where it is off.
+      const html = await page(c);
+      for (const [words, shown] of [[MOVE_IN_WORDS.lead, sync], [MOVE_IN_DETAILS_TOGETHER, sync], [MOVE_IN_LEAD_APART, !sync], [MOVE_IN_DETAILS, !sync]] as const) assert.equal(html.includes(escapeHtml(words)), shown, words);
+      assert.equal(html.includes("Put the two together</button>"), sync);
       const asked = await send();
       assert.equal(asked.status, 409);
       assert.equal(asked.words, sync ? MOVE_IN_WORDS.chooseTogether : MOVE_IN_WORDS.notEmpty);
@@ -74,7 +79,8 @@ test("two memories are put together only on the person's word, and never with sy
     try {
       const run = (args: string[], on: boolean): ReturnType<typeof importCommand> => importCommand(join(root, "data"), null, [OWNER, file, ...args], null, on);
       assert.equal((await run(["--together"], false)).ok, false);
-      assert.equal((await run([], true)).ok, false);
+      const plain = await run([], true);
+      assert.ok(!plain.ok && plain.text.includes("--together"), plain.text);
       if (sync) assert.equal((await run(["--together"], true)).ok, true);
     } finally {
       remove();

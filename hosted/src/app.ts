@@ -671,6 +671,7 @@ export function createApp(opts: AppOptions): App {
           moveIn: {
             precheck: (personId: string, declared: number | null, how: { together: boolean }) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.precheck(personId, declared, how)),
             take: (personId: string, body: AsyncIterable<Buffer>, declared: number, how: { together: boolean }) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.take(personId, body, declared, how)),
+            mayMerge: (personId: string) => moveInRef?.mayMerge(personId) === true,
             wayBack: (personId: string) => moveInRef?.wayBack(personId) ?? null,
             undo: async (personId: string) => {
               await noteComputersLeft(personId);

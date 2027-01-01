@@ -490,6 +490,10 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * Into a store that already holds memories it is refused. With `HOSTED_SYNC=1` and `--together` (the person's own
  * choice, asked for) the two are put together; `import <email> --undo` takes that back, for a day, switch or no switch.
  */
+/** The page's question, as the operator meets it. */
+const CHOOSE_TOGETHER =
+  "this online memory is in use already. Ask its person whether the two should be put together; if so, run this again with --together (they can undo it for up to a day). Nothing was changed.";
+
 export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, given: string[], embedder: SharedEmbedder, sync = false): Promise<{ text: string; ok: boolean }> {
   const together = given.includes("--together");
   const args = given.filter((a) => a !== "--together");
@@ -556,7 +560,7 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
         : new Backups({ dataRoot, keys, objects: backup.objects, sealer: backup.sealer, bucket: backup.bucket, endpoint: backup.endpoint, sidecar: null, tenantDatabases: backup.tenantDatabases ?? [], serverDatabases: backup.serverDatabases ?? [], liveStores: () => accounts.liveStoreIds(), openedBefore: (id) => accounts.wasOpened(id), locked: (id) => accounts.storeLocked(id) });
     const moveIn = new MoveIn({ merging: sync, dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
     // A failure says where (`stage=wal error=busy`), as the server's log line does.
-    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories${r.cards === undefined ? "" : `; ${String(r.cards)} person cards left behind`}` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
+    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories${r.cards === undefined ? "" : `; ${String(r.cards)} person cards left behind`}` : `refused: ${r.why === "choose-together" ? CHOOSE_TOGETHER : r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
     if (undo) {
       const back = await moveIn.undo(personId);
       return { text: back.ok ? `put back as it was before the last import: ${String(back.memories)} memories; start the server to replicate it` : said(back), ok: back.ok };
