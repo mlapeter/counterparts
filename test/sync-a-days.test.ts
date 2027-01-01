@@ -78,7 +78,8 @@ test("sync on: another computer that hears those days ends with the same memorie
     const pageLands = !unlanded.some((x) => x.kind === "page.write" && x.reason === "not-built");
     expect(unlanded.filter((x) => pageLands || x.kind !== "page.write").map((x) => [x.kind, x.state, x.reason])).toEqual([]);
     expect(a.store.events().filter((e) => /untold|outside-a-door/.test(e.name)).map((e) => [e.name, e.data])).toEqual([]);
-    const notThePage = (c: typeof a): object => Object.fromEntries(Object.entries(picture(c)).filter(([, m]) => pageLands || (m as { meta?: { role?: string } }).meta?.role !== "page"));
+    // Each store makes its own page row, so only its words are compared, below.
+    const notThePage = (c: typeof a): object => Object.fromEntries(Object.entries(picture(c)).filter(([, m]) => (m as { meta?: { role?: string } }).meta?.role !== "page"));
     expect(notThePage(b)).toEqual(notThePage(a));
     expect(Object.keys(picture(b)).length).toBeGreaterThan(12);
     if (pageLands) expect(b.server.counterpart.selfPage()?.body).toBe(a.server.counterpart.selfPage()?.body);
@@ -152,3 +153,44 @@ test("a process killed halfway through a save leaves neither the memory nor its 
     cp.close();
   }
 });
+
+test("two processes writing one session's handoff at once, sync on: both are kept, one after the other, and both are queued", async () => {
+  const dir = join(root, "two");
+  const here = join(import.meta.dir, "..");
+  const first = openServer({ dir, session: "sess_one", scope: "/work/one", timeZone: "UTC" });
+  first.counterpart.store.syncStep((t) => {
+    t.turnOn();
+    t.setAddress("/work/one", "github.com/someone/kiln", 1);
+  });
+  first.counterpart.close();
+  const go = join(root, "go");
+  const child = join(root, "writer.ts");
+  await Bun.write(child, `
+    import { existsSync } from "node:fs";
+    import { openServer } from ${JSON.stringify(join(here, "src/adapters/mcp/index.ts"))};
+    const s = openServer({ dir: ${JSON.stringify(dir)}, session: "sess_one", scope: "/work/one", timeZone: "UTC" });
+    console.log("ready");
+    while (!existsSync(${JSON.stringify(go)})) await Bun.sleep(1);
+    for (let i = 0; i < 5; i++) {
+      const out = s.counterpart.writeHandoff(\`Next, says \${process.argv[2]}: refit flue collar number \${i}, then test the draught again.\`, { scope: "/work/one", session: "sess_one" });
+      if (!out.written) throw new Error(JSON.stringify(out));
+    }
+    s.counterpart.close();
+  `);
+  const run = (who: string) => Bun.spawn([process.execPath, child, who], { cwd: here, env: { ...process.env, HOME: root }, stdout: "pipe", stderr: "pipe" });
+  const two = [run("Ada"), run("Bram")];
+  for (const p of two) await p.stdout.getReader().read();
+  await Bun.write(go, "");
+  expect(await Promise.all(two.map((p) => p.exited))).toEqual([0, 0]);
+  const cp = Counterpart.open({ dir, timeZone: "UTC" });
+  try {
+    const handoffs = cp.store.list({ type: "schema" }).filter((id) => cp.store.row(id)!.meta.includes('"role":"handoff"'));
+    // Each is a row: the one that stands, and the nine before it, all its own.
+    expect(new Set(handoffs.map((id) => cp.store.readProse(id).body)).size).toBe(10);
+    expect(handoffs.map((id) => cp.store.earlierHandoffs(id).length).filter((n) => n > 0)).toEqual([9]);
+    expect((cp.store.syncRead((t) => t.unsent(100)) ?? []).length).toBe(10);
+    expect(cp.store.syncRead((t) => t.get("gapSince"))).toBeUndefined();
+  } finally {
+    cp.close();
+  }
+}, 30_000);

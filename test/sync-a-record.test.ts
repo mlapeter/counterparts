@@ -293,3 +293,26 @@ describe("what stays, what fails", () => {
     await same();
   });
 });
+
+describe("who I am", () => {
+  test("the person keeps one core memory and takes one out, on both", async () => {
+    const keep = idOf(await remember(a, "I write the test before I trust the fix.", { title: "Tests", about: "self" }));
+    const drop = idOf(await remember(a, "The plan for the morning share is set.", { title: "Plan", about: "us" }));
+    await same();
+    for (const c of [a, b]) {
+      for (const id of [keep, drop]) {
+        c.store.updatePhysics(id, { promotedIdentity: true });
+        c.store.setBand(id, "identity", c.store.livedDay());
+        c.store.appendCoreEvent({ memoryId: id, action: "promoted", day: c.store.livedDay(), lane: "fast", actor: "sleep" });
+      }
+    }
+    const had = queue(a).length;
+    expect(a.server.counterpart.keepCore(keep, { why: "It is part of us." }).ok).toBe(true);
+    expect(a.server.counterpart.demoteCore(drop, { reason: "A plan, not who I am." }).ok).toBe(true);
+    expect(queue(a).slice(had).map((x) => x.kind)).toEqual(["mark.core", "mark.core"]);
+    await same();
+    const standing = (c: Computer): unknown[] => [keep, drop].map((id) => [c.store.row(id)!.promoted_identity, c.store.coreStanding(id)?.action]);
+    expect(standing(a)).toEqual([[1, "reaffirmed"], [0, "demoted"]]);
+    expect(standing(b)).toEqual(standing(a));
+  });
+});

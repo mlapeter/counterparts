@@ -149,3 +149,15 @@ test("every opener of a store gives it the folder settings, or is named here wit
   expect(open.filter((f) => NEEDS_NONE[f] === undefined)).toEqual([]);
   expect(servers).toEqual([]);
 });
+
+test("an observer's use and setting are refused at once: neither opens a door that only asks again", async () => {
+  const id = await save("The ferry leaves at seven on weekdays.");
+  const reader = Store.open({ dir: join(root, "store"), observer: true });
+  try {
+    for (const write of [() => reader.reinforce(id, 1), () => reader.setMeta("onboarding.done", "1"), () => reader.updateMeta("onboarding.done", () => "1")]) {
+      expect(write).toThrow("OBSERVER_REFUSED");
+    }
+  } finally {
+    reader.close();
+  }
+});
