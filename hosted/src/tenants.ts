@@ -207,7 +207,7 @@ export interface TenantsOptions {
    * Run at the end of every turn in a store's queue, before the next one and before the call's answer (sync:
    * `sync-copy.ts#settle`). A throw is told to `onAfterTurnFailed` and never reaches the call. Absent: nothing runs.
    */
-  readonly afterTurn?: (server: McpServer) => Promise<void>;
+  readonly afterTurn?: (server: McpServer, storeId: string) => Promise<void>;
   readonly onAfterTurnFailed?: (storeId: string, err: unknown) => void;
 }
 
@@ -449,7 +449,7 @@ export class Tenants {
 
   private async afterTurn(h: Handle): Promise<void> {
     try {
-      await this.opts.afterTurn?.(h.server);
+      await this.opts.afterTurn?.(h.server, h.storeId);
     } catch (err) {
       try {
         this.opts.onAfterTurnFailed?.(h.storeId, err);

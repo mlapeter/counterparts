@@ -10,6 +10,8 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
+import { holdForRemoval } from "../../src/core/removal-hold.js";
+import { wakeBehind } from "../../src/core/self/behind.js";
 import { Store } from "../../src/core/store/index.js";
 import { SYNC_TABLES } from "../../src/core/sync/tables.js";
 import { MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES, SYNC_PATHS, SYNC_VERSION_HEADER } from "../../src/core/sync/wire.js";
@@ -405,7 +407,18 @@ describe("the online memory is a copy too", () => {
       assert.deepEqual(states(await ann.append(save("mem_orchard0", "The orchard gate sticks in the rain.", { computer: "cmp_ann" }))), ["accepted"]);
       const found = await ask(r, ai)("recall", { question: "orchard gate" });
       assert.ok(JSON.stringify(found).includes("sticks in the rain"), JSON.stringify(found).slice(0, 400));
+      assert.notEqual(await inStore(r, ANN, wakeBehind), null, "the next wake is written again");
       assert.equal((await entriesOf(ann)).length, 1, "it came from the log, so it isn't sent there again");
+    }));
+
+  // Builder A's: `remember` tells the recorder. It passes with that merged (tried 2027-01-01).
+  test.skip("what an AI saves online, through `remember`, is there for the computers", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const ai = await connect(r, { browser: ann.signedIn.browser });
+      const { session } = (await ask(r, ai)("wake", {})) as { session: string };
+      await ask(r, ai)("remember", { session, text: "The kiln reaches heat at nine in the evening." });
+      assert.ok((await entriesOf(ann)).some((e) => e.action.kind === "save" && JSON.stringify(e.action.payload).includes("The kiln reaches heat")));
     }));
 
   test("what is done online is in the log at the end of the same turn, under the online memory's own id, dated when it was done", () =>
@@ -428,6 +441,19 @@ describe("the online memory is a copy too", () => {
       assert.equal(entry!.action.computer, ((await call(r.origin, ann.token, "computers")).body as { account: string }).account);
       assert.ok(entry!.receivedAt >= before && entry!.receivedAt <= Date.now());
       assert.equal((await inStore(r, ANN, syncRows))["sync_queue"]!.filter((q) => (q as { sent_at: unknown }).sent_at === null).length, 0);
+    }));
+
+  test("a delete waiting online is on the erase timer, whichever way it came", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      await ann.append(save("mem_a", "The lamp oil is in the shed."));
+      const { storeId } = personOf(r, ANN);
+      // As a handler leaves it: no chat passed, so nothing told the timer.
+      const held = await inStore(r, ANN, (s) => holdForRemoval(s, "mem_a"));
+      assert.equal(held.ok, true);
+      assert.equal(r.app.accounts.removalDueAt(storeId), null);
+      await call(r.origin, ann.token, "identity");
+      assert.ok((r.app.accounts.removalDueAt(storeId) ?? 0) > Date.now() + 23 * HOUR);
     }));
 
   test("one entry the online memory can't apply is set aside there, and the next ones are applied", () =>
