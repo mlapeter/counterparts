@@ -1,0 +1,305 @@
+/**
+ * TWO MEMORIES THAT LIVED APART BECOME ONE (`core/sync/merge/`, builder C): two
+ * real stores, written through the memory server's own tools with sync off,
+ * then read into the log and applied on each other. Invented people and text.
+ * Hermetic: fresh folders per test, no network.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { FakeLog } from "../src/core/sync/fake-log.js";
+import { queueRows } from "../src/core/sync/merge/queue.js";
+import { isLaterPart, readRows } from "../src/core/sync/merge/rows.js";
+import type { QueuedRows } from "../src/core/sync/merge/queue.js";
+import type { Ref } from "../src/core/sync/types.js";
+import { computer, picture } from "./sync-d-fixture.js";
+import type { Computer } from "./sync-d-fixture.js";
+
+const NOON = Date.UTC(2026, 11, 1, 12);
+const HOUR = 3_600_000;
+let root: string;
+let log: FakeLog;
+let open: Computer[];
+let priorEnv: string | undefined;
+
+beforeEach(() => {
+  priorEnv = process.env["COUNTERPARTS_DATA_DIR"];
+  root = mkdtempSync(join(tmpdir(), "counterparts-sync-c-"));
+  process.env["COUNTERPARTS_DATA_DIR"] = join(root, "never");
+  open = [];
+  log = new FakeLog(() => Math.max(NOON, ...open.map((c) => c.now)));
+});
+afterEach(() => {
+  for (const c of open) c.server.counterpart.close();
+  if (priorEnv === undefined) delete process.env["COUNTERPARTS_DATA_DIR"];
+  else process.env["COUNTERPARTS_DATA_DIR"] = priorEnv;
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** A store that has never synced. */
+async function lived(name: string, now = NOON): Promise<Computer> {
+  const c = await computer(root, name, log, now);
+  c.store.syncStep((t) => t.turnOff());
+  open.push(c);
+  return c;
+}
+const save = async (c: Computer, args: Record<string, unknown>): Promise<Ref> => String((await c.remember(args))["id"]);
+
+/** Both turn sync on, queue what they have, and read each other's. */
+async function firstMerge(...who: Computer[]): Promise<QueuedRows[]> {
+  const out = who.map((c) => {
+    c.store.syncStep((t) => void t.turnOn());
+    return queueRows(c.store);
+  });
+  await exchange(...who);
+  return out;
+}
+async function exchange(...who: Computer[]): Promise<void> {
+  for (const c of who) await c.send();
+  for (const c of who) await c.receive();
+  // What applying itself had to say (a twin of a deleted memory).
+  for (const c of who) await c.send();
+  for (const c of who) await c.receive();
+}
+const unlanded = (c: Computer): unknown[] => (c.store.syncRead((t) => [...t.aside(), ...t.waiting()]) ?? []).map((x) => [x.kind, x.state, x.reason]);
+const refused = (c: Computer): unknown[] => c.store.syncRead((t) => t.db.all("SELECT action_id, reason FROM sync_queue WHERE state = 'refused'")) ?? [];
+const clashes = (c: Computer): string[] => (c.store.syncRead((t) => t.clashes()) ?? []).map((x) => x.what);
+/** Every wording a store holds of anything, standing or kept as a version. */
+function everyWording(c: Computer): Set<string> {
+  const out = new Set<string>();
+  for (const id of c.store.list()) {
+    const row = c.store.row(id)!;
+    out.add(row.body);
+    if (row.title !== null) out.add(row.title);
+    for (const v of c.store.versions(id)) {
+      out.add(v.body);
+      if (v.title !== null) out.add(v.title);
+    }
+  }
+  return out;
+}
+const liveSaying = (c: Computer, text: string): Ref[] => c.store.list({ type: "memory", archived: false }).filter((id) => c.store.row(id)!.body === text && c.store.holdState(id) === null);
+
+/** Two lives with a person, some of it told to both. */
+async function twoLives(): Promise<{ laptop: Computer; phone: Computer; subjects: { laptop: Ref; phone: Ref; sameWords: boolean }[] }> {
+  const laptop = await lived("laptop");
+  const phone = await lived("phone", NOON + 2 * HOUR);
+  await save(laptop, { title: "The kiln flue", text: "The glaze kiln needs a new flue; the landlord said yes in writing.", tags: ["pottery"], people: ["Odile"], feelings: [{ whose: "owner", core: "happy", emotion: "relieved", strength: 0.6, carried_by: "a yes after three weeks" }] });
+  const old = await save(laptop, { title: "Ferry time", text: "The ferry leaves at six on weekdays." });
+  await save(laptop, { title: "Ferry time, corrected", text: "The ferry leaves at seven on weekdays.", updates: old });
+  await save(phone, { title: "Choir on Thursdays", text: "Choir practice moved to Thursdays at the old library.", eventDate: "2026-12-10", tags: ["choir"] });
+  await save(phone, { title: "Odile's allergy", text: "Odile can't eat walnuts.", people: ["Odile"], saidBy: "owner" });
+  const both = "The spare key is with the neighbour at number nine.";
+  const same = { laptop: await save(laptop, { title: "Spare key", text: both, tags: ["house"] }), phone: await save(phone, { title: "Where the spare key is", text: both, tags: ["keys"], feelings: [{ whose: "self", core: "happy", emotion: "pleased", strength: 0.3, carried_by: "being trusted with it" }] }), sameWords: true };
+  const told = { laptop: await save(laptop, { title: "New bicycle", text: "Bought a green touring bicycle from the shop by the canal." }), phone: await save(phone, { title: "The bike", text: "There is a new bike, a green tourer, from the canal shop." }), sameWords: false };
+  const again = { laptop: await save(laptop, { title: "Tea", text: "No milk in the tea, ever, not even in the morning." }), phone: await save(phone, { title: "Tea order", text: "Drinks tea black, with nothing added to the cup." }), sameWords: false };
+  return { laptop, phone, subjects: [same, told, again] };
+}
+
+describe("two memories that lived apart", () => {
+  test("become one on both sides, and no wording of either is lost", async () => {
+    const { laptop, phone, subjects } = await twoLives();
+    const had = [...everyWording(laptop), ...everyWording(phone)];
+    const before = new Set([laptop, phone].flatMap((c) => c.store.list({ type: "memory", archived: false })));
+    await firstMerge(laptop, phone);
+    for (const c of [laptop, phone]) {
+      expect({ on: c.name, unlanded: unlanded(c), refused: refused(c) }).toEqual({ on: c.name, unlanded: [], refused: [] });
+      const has = everyWording(c);
+      expect(had.filter((w) => !has.has(w))).toEqual([]);
+      // DOUBLES: one thing told on both sides that is two live memories after. Here: told in other words, 2 of 3.
+      const doubles = subjects.filter((s) => {
+        const [x, y] = [s.laptop, s.phone].map((id) => c.store.syncRead((t) => t.here(id)) ?? id);
+        return x !== y && [x, y].every((id) => c.store.row(id as string)?.archived === 0);
+      });
+      expect(doubles.map((d) => d.sameWords)).toEqual([false, false]);
+      expect(c.store.list({ type: "memory", archived: false })).toHaveLength(before.size - 1);
+    }
+  });
+
+  test("the one saved on both in the same words has both titles, tags and feelings", async () => {
+    const { laptop, phone, subjects } = await twoLives();
+    await firstMerge(laptop, phone);
+    for (const c of [laptop, phone]) {
+      const [id, ...others] = liveSaying(c, "The spare key is with the neighbour at number nine.");
+      expect(others).toEqual([]);
+      expect([subjects[0]!.laptop, subjects[0]!.phone]).toContain(id!);
+      // The first written names it.
+      expect(c.store.row(id!)!.title).toBe("Spare key");
+      expect(c.store.versions(id!).map((v) => v.title)).toContain("Where the spare key is");
+      expect(c.store.tagsOf(id!).map((t) => (typeof t === "string" ? t : (t as { tag: string }).tag)).sort()).toEqual(expect.arrayContaining(["house", "keys"]));
+      expect(c.store.feelingsFor(id!)).toHaveLength(1);
+      expect(c.store.row(id!)!.created_at).toBe(laptop.store.row(subjects[0]!.laptop)!.created_at ?? laptop.store.row(subjects[0]!.phone)!.created_at);
+    }
+  });
+
+  test("a correction made before the merge still stands over what it corrected", async () => {
+    const { laptop, phone } = await twoLives();
+    await firstMerge(laptop, phone);
+    expect(liveSaying(phone, "The ferry leaves at seven on weekdays.")).toHaveLength(1);
+    // The old one leaves recall when the laptop's own night says so; what the correction names came with it.
+    const live = (c: Computer): Ref[] => liveSaying(c, "The ferry leaves at six on weekdays.");
+    expect(live(phone)).toEqual(live(laptop));
+    const now = liveSaying(phone, "The ferry leaves at seven on weekdays.")[0]!;
+    expect(phone.store.readProse(now).meta["updates"]).toBe(laptop.store.readProse(now).meta["updates"]);
+    const r = (await phone.server.call("recall", { question: "When does the ferry leave on weekdays?" })).structuredContent;
+    expect(JSON.stringify(r)).toContain("leaves at seven");
+  });
+
+  test("running it twice changes nothing", async () => {
+    const { laptop, phone } = await twoLives();
+    await firstMerge(laptop, phone);
+    await firstMerge(laptop, phone);
+    const was = [laptop, phone].map(picture);
+    const head = (await log.identity()).head;
+    expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([0, 0]);
+    expect((await log.identity()).head).toBe(head);
+    expect([laptop, phone].map(picture)).toEqual(was);
+  });
+
+  test("a log that was reset fills again from the rows, and changes nothing", async () => {
+    const { laptop, phone } = await twoLives();
+    await firstMerge(laptop, phone);
+    const was = [laptop, phone].map((c) => ({ said: [...everyWording(c)].sort(), live: c.store.list({ archived: false }) }));
+    const sent = (await log.identity()).head;
+    log = new FakeLog(() => Math.max(...open.map((c) => c.now)));
+    const fresh = (await log.identity()).log;
+    for (const c of [laptop, phone]) {
+      c.store.syncStep((t) => t.follow(fresh));
+      expect(queueRows(c.store, { again: true }).queued).toBeGreaterThan(0);
+    }
+    for (const c of [laptop, phone]) await sendTo(c);
+    for (const c of [laptop, phone]) await receiveFrom(c);
+    expect((await log.identity()).head).toBeGreaterThan(sent / 2);
+    expect([laptop, phone].map((c) => ({ said: [...everyWording(c)].sort(), live: c.store.list({ archived: false }) }))).toEqual(was);
+    // A third computer that joins from the new log alone has the lot.
+    const third = await computer(root, "third", log, NOON + 9 * HOUR);
+    open.push(third);
+    await third.receive();
+    expect(unlanded(third)).toEqual([]);
+    const has = everyWording(third);
+    expect([...everyWording(laptop)].filter((w) => !has.has(w))).toEqual([]);
+  });
+
+  test("an interrupted merge carries on where it stopped, and ends the same", async () => {
+    const { laptop, phone } = await twoLives();
+    for (const c of [laptop, phone]) {
+      c.store.syncStep((t) => void t.turnOn());
+      queueRows(c.store);
+    }
+    await laptop.send();
+    // Cut after a page of two; then the whole of it is asked for again, rows and all.
+    const page = await log.read((await log.identity()).log, 0, 2);
+    const { applyIncoming } = await import("../src/core/sync/apply.js");
+    if (!page.ok) throw new Error(page.reason);
+    expect(applyIncoming(phone.store, page).ok).toBe(true);
+    queueRows(phone.store);
+    await exchange(laptop, phone);
+    expect(unlanded(phone)).toEqual([]);
+    const has = everyWording(phone);
+    expect([...everyWording(laptop)].filter((w) => !has.has(w))).toEqual([]);
+    expect(liveSaying(phone, "The spare key is with the neighbour at number nine.")).toHaveLength(1);
+  });
+});
+
+/** The fixture's own hold the log they were made with. */
+async function sendTo(c: Computer): Promise<void> {
+  const queued = c.store.syncRead((t) => t.unsent(10_000)) ?? [];
+  const r = await log.append((await log.identity()).log, queued.map((q) => JSON.parse(q.action)));
+  if (!r.ok) throw new Error(r.reason);
+  c.store.syncStep((t) => r.receipts.forEach((x, i) => void (x.state === "refused" ? t.markRefused(x.id, x.reason, c.now) : t.markSent(x.id, queued[i]!.rev, x.seq, c.now))));
+}
+async function receiveFrom(c: Computer): Promise<void> {
+  const { applyIncoming } = await import("../src/core/sync/apply.js");
+  const page = await log.read((await log.identity()).log, c.store.syncRead((t) => t.cursor()) ?? 0, 100_000);
+  if (!page.ok) throw new Error(page.reason);
+  const r = applyIncoming(c.store, page);
+  if (!r.ok) throw new Error(r.reason);
+}
+
+describe("a long history", () => {
+  test("too big for one entry goes in several, and every version arrives once", async () => {
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    const id = await save(a, { title: "The garden plan", text: "Plan 0: nothing is planted in the garden yet." });
+    for (let i = 1; i <= 7; i += 1) {
+      a.now += HOUR;
+      a.store.revise(id, { body: `Plan ${String(i)}. ${"Beans along the south wall, then peas. ".repeat(6_000)}`, reason: "corrected" });
+    }
+    const words = a.store.versions(id).map((v) => v.body);
+    await firstMerge(a, b);
+    const sizes = a.store.syncRead((t) => readRows(a.store, { computer: t.computer()! }).drafts.filter((d) => JSON.stringify(d.payload).includes(id)).map((d) => [isLaterPart(d.id!), Buffer.byteLength(JSON.stringify(d))] as const))!;
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(sizes.map(([later]) => later)).toEqual(sizes.map((_, i) => i > 0));
+    expect(Math.max(...sizes.map(([, n]) => n))).toBeLessThan(1024 * 1024);
+    expect(unlanded(b)).toEqual([]);
+    expect(b.store.row(id)!.body).toBe(a.store.row(id)!.body);
+    expect(b.store.versions(id).map((v) => v.body)).toEqual(words);
+  }, 30_000);
+});
+
+describe("cards there is one of", () => {
+  test("both sides' words about the person, about me and about one name are kept", async () => {
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    const made = [a, b].map((c, i) => {
+      const said = ["Keeps bees and hates the telephone.", "Sings alto, and is never late."][i]!;
+      const core = c.server.counterpart.self.ensureIdentityCore({ name: "Odile Marchetti", aliases: [["Odie"], ["Marchetti"]][i]! }).id!;
+      c.now += HOUR;
+      c.store.revise(core, { body: said, reason: "corrected" });
+      const me = c.store.ensureSelfSubject();
+      c.now += HOUR;
+      c.store.revise(me, { body: `Me, as ${c.name} knew me.`, reason: "corrected" });
+      const name = c.store.put({ type: "schema", kind: "entity" as never, title: "Bram", body: `Bram, as ${c.name} knew him.`, meta: { role: "entity", name: "Bram", aliases: [] }, subjectKind: "person" });
+      return { core, me, name };
+    });
+    await firstMerge(a, b);
+    for (const c of [a, b]) {
+      expect(unlanded(c)).toEqual([]);
+      const has = everyWording(c);
+      for (const w of ["Keeps bees and hates the telephone.", "Sings alto, and is never late.", "Me, as a knew me.", "Me, as b knew me.", "Bram, as a knew him.", "Bram, as b knew him."]) expect([c.name, w, has.has(w)]).toEqual([c.name, w, true]);
+      for (const k of ["core", "me", "name"] as const) {
+        const live = made.map((m) => m[k]).filter((id) => c.store.row(id)?.archived === 0);
+        expect([c.name, k, live.length]).toEqual([c.name, k, 1]);
+        // The later-written stands on both.
+        expect(c.store.row(live[0]!)!.body).toContain(k === "core" ? "Sings alto" : "b knew");
+      }
+      expect(clashes(c).filter((w) => w === "two-cards")).toHaveLength(3);
+      const core = made.map((m) => m.core).find((id) => c.store.row(id)?.archived === 0)!;
+      expect(c.store.readProse(core).meta["aliases"]).toEqual(expect.arrayContaining(["Odie", "Marchetti"]));
+    }
+  });
+});
+
+describe("one memory both stores already had", () => {
+  async function shared(): Promise<{ a: Computer; b: Computer; id: Ref }> {
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    const id = await save(a, { title: "Roof", text: "The roofer comes in March." });
+    await firstMerge(a, b);
+    for (const c of [a, b]) c.store.syncStep((t) => t.turnOff());
+    return { a, b, id };
+  }
+  test("corrected on one side: the correction stands on both", async () => {
+    const { a, b, id } = await shared();
+    b.now += HOUR;
+    b.store.revise(id, { body: "The roofer comes in April.", reason: "corrected" });
+    await firstMerge(a, b);
+    for (const c of [a, b]) {
+      expect(c.store.row(id)!.body).toBe("The roofer comes in April.");
+      expect(c.store.versions(id).map((v) => v.body)).toEqual(["The roofer comes in March."]);
+      expect(clashes(c)).toEqual([]);
+    }
+  });
+  test("corrected on both: the later stands on both, the other is a version, and the pair is noted", async () => {
+    const { a, b, id } = await shared();
+    a.now = b.now + HOUR;
+    a.store.revise(id, { body: "The roofer comes in May.", reason: "corrected" });
+    b.now += 3 * HOUR;
+    b.store.revise(id, { body: "The roofer comes in April.", reason: "corrected" });
+    await firstMerge(a, b);
+    for (const c of [a, b]) {
+      expect(c.store.row(id)!.body).toBe("The roofer comes in April.");
+      expect(new Set(c.store.versions(id).map((v) => v.body))).toEqual(new Set(["The roofer comes in March.", "The roofer comes in May."]));
+      expect(clashes(c)).toEqual(["two-corrections"]);
+    }
+  });
+});

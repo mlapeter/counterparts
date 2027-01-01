@@ -25,7 +25,7 @@ import { IDENTITY_CORE_ROLE, findIdentityCore } from "../../self/identity.js";
 import { isCardFact } from "../../store/card-fact.js";
 import { hashText } from "../../store/prose.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
-import { addMarks, bear, metaHere } from "../handlers/birth.js";
+import { PROJECT_META, addMarks, bear, metaHere } from "../handlers/birth.js";
 import { landFields, later, setStamps, stampsOf } from "../handlers/land.js";
 import { mergeActionId } from "../record.js";
 import { envelope } from "./queue.js";
@@ -100,7 +100,7 @@ function isTwin(ctx: ApplyContext<"save">, x: Ref, m: MemoryAsWritten, { earlier
 
 /** The memory on its 24 hours here that says exactly this, when this was written before the delete. Told again since, it is a new memory. */
 function heldSaying(store: Store, body: string, at: Instant): { id: Ref; at: Instant; unnamed: boolean } | null {
-  for (const h of store.holds()) if (at <= h.at && store.heldProse(h.id)?.body === body) return { id: h.id, at: h.at, unnamed: store.removalRecord(h.id).some((r) => r.stage === "held" && r.at === h.at && r.reason.endsWith("title not given")) };
+  for (const h of store.holds()) if (at <= h.at && store.heldProse(h.id)?.body === body) return { id: h.id, at: h.at, unnamed: store.removalRecord(h.id).some((r) => r.stage === "held" && r.at === h.at && (r.reason ?? "").endsWith("title not given")) };
   return null;
 }
 
@@ -202,7 +202,12 @@ function landed(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried): { 
     else group.patch[f] = v;
     at.set(when.at, group);
   }
+  const known = heldWording(store, id, m);
+  const stands = stampsOf(store, ctx.tables, id);
   for (const [t, g] of [...at].sort((a, b) => a[0] - b[0])) {
+    // What already lost here, and was kept, isn't kept twice.
+    const wins = [...Object.keys(g.patch), ...Object.keys(g.meta).map((k) => `meta.${k}`)].some((f) => later([t, action.computer], stands[f] ?? [row.created_at ?? 0, ""]));
+    if (known && !wins) continue;
     const patch = { ...g.patch, ...(Object.keys(g.meta).length > 0 ? { meta: g.meta } : {}) } as FieldPatch;
     landFields(ctx, id, patch, { stamp: [t, action.computer], saw: "", model: m.model, reason: g.reason });
   }
@@ -219,7 +224,7 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried, nam
   const theirs: Stamp = [earlier.at(-1)?.archivedAt ?? action.at, action.computer];
   const bodies = now.body !== m.body;
   // The later correction's words; with the same words, the title of the one written first.
-  const take = bodies ? later(theirs, mine) : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
+  const take = (!bodies && m.title === row.title) || heldWording(store, id, m) ? false : bodies ? later(theirs, mine) : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
   const patch: Record<string, unknown> = {};
   for (const f of FIELDS) {
     if (f === "learnedOn" || f === "body" || f === "title") continue;
@@ -232,7 +237,7 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried, nam
   }
   const meta: Record<string, unknown> = {};
   const bag = bagOf(row.meta);
-  for (const [k, v] of Object.entries(metaHere(m.meta, ctx.here))) if (!(k in bag) && !OWN.includes(k) && k !== FROM_COMPUTER_META) meta[k] = v;
+  for (const [k, v] of Object.entries(metaHere(m.meta, ctx.here))) if (!(k in bag) && !OWN.includes(k) && !OF_A_COMPUTER.includes(k)) meta[k] = v;
   if (names.length > 0) {
     const has = [typeof bag["name"] === "string" ? bag["name"] : "", ...textsOf(bag["aliases"])];
     const more = names.filter((n, i) => n !== "" && !has.some((h) => folded(h) === folded(n)) && names.findIndex((x) => folded(x) === folded(n)) === i);
@@ -243,7 +248,7 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried, nam
   if (Object.keys(patch).length > 0) {
     store.revise(id, { ...(patch as FieldPatch), ...(take && m.model !== null ? { model: m.model } : {}), reason, authoredAt: Math.max(theirs[0], mine[0]) } as Parameters<Store["revise"]>[1]);
   }
-  if (!take && (bodies || (m.title !== null && m.title !== row.title))) {
+  if (!take && (bodies || (m.title !== null && m.title !== row.title)) && !heldWording(store, id, m)) {
     store.keepVersion(id, {
       reason, title: m.title, body: m.body, meta: metaHere(m.meta, ctx.here), learnedOn: m.learnedOn, happenedOn: m.happenedOn, eventDate: m.eventDate, occurredOn: m.occurredOn,
       saidBy: m.saidBy, status: m.status, model: m.model, writtenAt: action.at, archivedAt: Math.max(theirs[0], mine[0]),
@@ -254,7 +259,12 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried, nam
   return bodies && row.type === "schema" && !isPlaceholder(row.body, now.title) && !isPlaceholder(m.body, m.title) ? { what: "two-cards", stands: id, other: m.id } : null;
 }
 
-const OWN: readonly string[] = ["origin", "source", "build", "aliases", "name"];
+/** Is this wording, title and words, a version here already? */
+const heldWording = (store: Store, id: Ref, m: MemoryAsWritten): boolean => store.versions(id).some((v) => v.body === m.body && v.title === m.title);
+
+const OWN: readonly string[] = ["aliases", "name"];
+/** What a computer notes on a row for itself. */
+const OF_A_COMPUTER: readonly string[] = ["origin", "source", "build", FROM_COMPUTER_META, PROJECT_META];
 /** A card as it is minted, its name for its words: nobody wrote it. */
 const isPlaceholder = (body: string, title: string | null): boolean => title !== null && folded(body) === folded(title);
 
@@ -285,7 +295,7 @@ function difference(a: Words, b: Words, here: (id: Ref) => Ref): FieldPatch | nu
   const meta: Record<string, unknown> = {};
   // A computer's own notes on a row (where it came from, the build) aren't a change somebody made.
   for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
-    if (k === "origin" || k === "source" || k === "build" || k === FROM_COMPUTER_META || k === "projectAddress") continue;
+    if (OF_A_COMPUTER.includes(k)) continue;
     if (JSON.stringify(x[k] ?? null) !== JSON.stringify(y[k] ?? null)) meta[k] = y[k] ?? null;
   }
   if (Object.keys(meta).length > 0) out["meta"] = meta;
