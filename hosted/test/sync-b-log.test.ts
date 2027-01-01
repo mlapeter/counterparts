@@ -190,11 +190,10 @@ for (const [name, bench] of LOGS) {
         clock.at += 2 * HOUR;
         const taken = await claim("cmp_b");
         assert.ok(taken.won);
-        const late = (await add(log, result("cmp_a")))[0]!;
-        assert.deepEqual(late.state === "refused" ? late.reason : late.state, "night-taken");
+        assert.deepEqual(states(await add(log, result("cmp_a"))), ["refused:night-taken"]);
         assert.deepEqual(states(await add(log, early, result("cmp_b"), result("cmp_a", "2026-12-02"))), ["already", "accepted", "accepted"]);
         await log.endNight(id, { date, token: taken.won ? taken.token : "", how: "done" });
-        assert.deepEqual(states(await add(log, result("cmp_a"), result("cmp_b"))), ["refused", "accepted"]);
+        assert.deepEqual(states(await add(log, result("cmp_a"), result("cmp_b"))), ["refused:night-taken", "accepted"]);
       }));
 
     test("a night is one computer's: first come, kept by asking again, taken over once it lapses, given back or done once", () =>
