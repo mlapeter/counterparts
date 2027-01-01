@@ -14,7 +14,7 @@
  *   delete.hold.<memory>   the action that told of this computer's own delete
  *   delete.undo.<memory>   an undo asked for here that the account hasn't taken yet
  *   delete.back.<memory>   erased here, and its undo was taken in time: to bring back
- *   delete.blank.<id>      an entry's own id (a page's, a night's) whose words are to go from the log
+ *   delete.blank.<entry>   an entry of my page that said an erased memory's words, to empty once the page is written anew
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { newActionId } from "./record.js";

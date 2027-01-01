@@ -16,7 +16,7 @@
  * it (a 404) is from a server that has no sync, or isn't ours.
  */
 import type { Cursor, LogPage, NightClaim, OtherLog, Receipt } from "./log.js";
-import type { AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "./types.js";
+import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "./types.js";
 
 export const SYNC_WIRE_VERSION = 1;
 export const SYNC_VERSION_HEADER = "Counterparts-Sync-Version";
@@ -56,7 +56,7 @@ export const MAX_ENTRY_BYTES = 1024 * 1024;
 export const MAX_PAGE_BYTES = 4 * 1024 * 1024;
 /** Ids in all the `needs` and `words` of one `append`. Past it: 413 `too-big`, nothing read. Send fewer at once. */
 export const MAX_BATCH_REFS = 20_000;
-/** Memories in one `blank`. */
+/** Memories in one `blank`, and entries. */
 export const MAX_BLANK = 1_000;
 /** A night's claim is held for at least and at most this long, whatever `forMs` asks. */
 export const CLAIM_MIN_MS = 60_000;
@@ -89,7 +89,7 @@ export interface SyncAsk {
   identity: Record<never, never>;
   append: { readonly computer: ComputerId; readonly log: LogId; readonly batch: readonly AnyAction[] };
   read: { readonly computer: ComputerId; readonly log: LogId; readonly after: Cursor; readonly limit?: number };
-  blank: { readonly computer: ComputerId; readonly log: LogId; readonly memories: readonly Ref[] };
+  blank: { readonly computer: ComputerId; readonly log: LogId; readonly memories: readonly Ref[]; readonly entries?: readonly ActionId[] };
   /** `log`: the one to empty. Asked again after it was, the answer is `other-log` and the new one's identity. */
   reset: { readonly computer: ComputerId; readonly log: LogId };
   claimNight: { readonly computer: ComputerId; readonly log: LogId; readonly date: CalendarDate; readonly cursor: Cursor; readonly forMs: number };

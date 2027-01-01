@@ -1,0 +1,251 @@
+/**
+ * WHAT ELSE STILL SAYS AN ERASED MEMORY'S WORDS, in what sync keeps (builder E,
+ * 2027-01-01). Entries never forget by themselves: one that carries the memory
+ * names it and is emptied with it, but one that only quotes it (a page of mine,
+ * a chapter, a handoff, an older wording of another memory, a feeling copied
+ * onto a later one) names itself. So they are searched by the words.
+ *
+ * SEARCHED WHILE THE WORDS ARE STILL HERE, in the write that erases them, so
+ * that no hash of them is kept (§16 G9). Each store searches what it has: a
+ * computer, its queue and its set-aside list; the online memory, whose copy
+ * goes the same way, the account's whole log beside it in the same file. A
+ * computer that is offline at that moment needs nothing more: it sends the
+ * erase, and the online memory does the rest.
+ *
+ * NOTHING IS LOST BY THAT: an emptied entry's memory is sent again as it stands
+ * now, which no longer says it, without the earlier wordings that do. One that
+ * still says it keeps its entry: it is a memory of its own, and the delete's
+ * answer named it. My page is the same until it is next written; the number of
+ * its entry is kept, and it is emptied then.
+ *
+ * A computer that comes back late reads the erase first, erases its own copy and
+ * searches its queue then, before it sends.
+ *
+ * NOT FOUND: what the store that searches never had the words of. The online
+ * memory has none of a memory that stayed on one computer or that it set aside;
+ * and after its erase, none for an entry from a computer that never had the
+ * memory, or one already on its way.
+ */
+import { HANDOFF_ROLE } from "../handoff/index.js";
+import { readSelfPage } from "../self/page.js";
+import { DELETE_KEY, keysUnder } from "./delete-state.js";
+import { asWritten } from "./as-written.js";
+import { draftsOf } from "./merge/rows.js";
+import { newActionId } from "./record.js";
+import { STATE, blanked, readJson } from "./tables.js";
+import type { AccountLog } from "./log.js";
+import type { SyncTables } from "./tables.js";
+import type { AnyAction, ActionDraft, ActionId, Ref } from "./types.js";
+import type { Store } from "../store/index.js";
+
+/** As long a run as the erase of a night's journal goes by (`owner-op-seam.ts#quotes`). */
+const RUN = 6;
+/** A whole title or text shorter than a run, when it is long enough to be this one's own. */
+const SHORT = { words: 3, chars: 15 };
+const NO_PAGE = -1;
+
+const wordsIn = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0);
+
+/** Every run of words these memories said, by its length: their titles, their earlier wordings, the words about their feelings. */
+function runsOf(store: Store, ids: readonly Ref[]): [number, Set<string>][] {
+  const runs = new Map<number, Set<string>>();
+  for (const id of ids) {
+    const doc = store.heldProse(id) ?? store.row(id);
+    // A handoff's title is its folder's, and every other handoff there has it.
+    const titled = store.row(id)?.type !== "schema" || store.readProse(id).meta["role"] !== HANDOFF_ROLE;
+    const texts = [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)];
+    for (const t of texts) {
+      const w = wordsIn(t ?? "");
+      const n = Math.min(w.length, RUN);
+      if (n < RUN && (n < SHORT.words || (t ?? "").trim().length < SHORT.chars)) continue;
+      const into = runs.get(n) ?? new Set();
+      for (let i = 0; i + n <= w.length; i += 1) into.add(w.slice(i, i + n).join(" "));
+      runs.set(n, into);
+    }
+  }
+  return [...runs];
+}
+
+/** Records of a delete: ids, and nothing that could quote. */
+const DELETES: ReadonlySet<string> = new Set(["hold", "release", "erase", "delete.found"]);
+/** A memory and what was written about it in passing, sent again without that: only the last of its kind for one memory counts. */
+const ONLY_A_REASON: ReadonlySet<string> = new Set(["settle", "settle.undo", "supersede", "supersede.undo", "archive", "mark.about", "mark.core", "handoff.retire"]);
+const TAKEN_OUT = "(taken out with a deleted memory)";
+
+const isRow = (x: unknown): x is Ref => typeof x === "string" && /^(?:mem|epi|sch)_/.test(x);
+
+/** Goes through entries and says which to empty, and what to send again for them. */
+class Sieve {
+  private readonly gone: ActionId[] = [];
+  private readonly pages: ActionId[] = [];
+  private lastPage: ActionId | null = null;
+  /** Entries of my page as it stands, which says it too. */
+  readonly standing: ActionId[] = [];
+  private readonly store: Store;
+  private readonly computer: string;
+  private readonly names: ReadonlySet<Ref>;
+  private readonly runs: readonly (readonly [number, ReadonlySet<string>])[];
+  private readonly now = new Map<Ref, readonly ActionDraft[] | null>();
+  private readonly again = new Set<Ref>();
+  private readonly reasons: { readonly of: string; readonly id: ActionId; readonly draft: ActionDraft }[] = [];
+  private readonly last = new Map<string, ActionId>();
+  private readonly pageBody: string | null;
+
+  constructor(store: Store, computer: string, ids: readonly Ref[], names: readonly Ref[]) {
+    this.store = store;
+    this.computer = computer;
+    this.names = new Set(names);
+    this.runs = runsOf(store, ids);
+    this.pageBody = readSelfPage(store)?.body ?? null;
+  }
+
+  /** The runs found in any text of `value`. */
+  private said(value: unknown): Set<string> {
+    const out = new Set<string>();
+    const walk = (v: unknown): void => {
+      if (typeof v === "string") {
+        if (v.length < SHORT.chars) return;
+        const w = wordsIn(v);
+        for (const [n, runs] of this.runs) {
+          for (let i = 0; i + n <= w.length; i += 1) {
+            const run = w.slice(i, i + n).join(" ");
+            if (runs.has(run)) out.add(run);
+          }
+        }
+      } else if (Array.isArray(v)) v.forEach(walk);
+      else if (v !== null && typeof v === "object") Object.values(v).forEach(walk);
+    };
+    walk(value);
+    return out;
+  }
+
+  take(a: AnyAction | null): void {
+    if (a === null || typeof a !== "object" || a.payload === null || typeof a.payload !== "object" || DELETES.has(a.kind)) return;
+    const p = a.payload as Readonly<Record<string, unknown>>;
+    if (a.kind === "page.write") this.lastPage = a.id;
+    const of = `${a.kind.replace(/\.undo$/, "")} ${String(p["pair"] ?? p["old"] ?? p["id"] ?? "")}`;
+    if (ONLY_A_REASON.has(a.kind)) this.last.set(of, a.id);
+    const found = this.said(p);
+    // A night that was shown it is taken out whole, as its journal here is (`owner-op-seam.ts#redactDreamJournals`).
+    const night = a.kind === "night" || a.kind === "reflection";
+    if (night && ["shown", "cites", "shareCites"].some((k) => Array.isArray(p[k]) && (p[k] as unknown[]).some((x) => this.names.has(String(x))))) found.add("shown");
+    if (found.size === 0) return;
+    if (a.kind === "page.write") {
+      // The last one stands, and so does the one that is my page here.
+      if (this.pageBody !== null && p["body"] === this.pageBody) this.standing.push(a.id);
+      else this.pages.push(a.id);
+      return;
+    }
+    if (ONLY_A_REASON.has(a.kind)) {
+      const clean = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, (k === "reason" || k === "why") && this.said(v).size > 0 ? TAKEN_OUT : v]));
+      this.reasons.push({ of, id: a.id, draft: { kind: a.kind, at: a.at, payload: clean } as unknown as ActionDraft });
+      this.gone.push(a.id);
+      return;
+    }
+    const memory = (p["memory"] as { id?: unknown } | undefined)?.id ?? p["id"];
+    if (night || !isRow(memory)) {
+      this.gone.push(a.id);
+      return;
+    }
+    const id = this.store.syncRead((t) => t.here(memory)) ?? memory;
+    // On its own 24 hours: its own erase takes its entry, and an undo keeps it, a memory that says it too.
+    if (this.store.isHeld(id)) return;
+    const now = this.asItIs(id);
+    // Not here, or not this computer's to send: one that has it searches too.
+    if (now === null) {
+      if (this.store.isErased(id)) this.gone.push(a.id);
+      return;
+    }
+    const still = this.said(now.map((d) => d.payload));
+    if ([...found].every((x) => still.has(x))) return;
+    this.again.add(id);
+    this.gone.push(a.id);
+  }
+
+  /** A memory as it stands, as what would be sent: without the earlier wordings that say it. */
+  private asItIs(id: Ref): readonly ActionDraft[] | null {
+    const had = this.now.get(id);
+    if (had !== undefined) return had;
+    const row = this.store.row(id);
+    let drafts: readonly ActionDraft[] = row === undefined || row.body === "" ? [] : draftsOf(this.store, id, { computer: this.computer });
+    if (drafts.length === 0 && row !== undefined && row.body !== "" && row.type !== "schema") {
+      // The librarian here put it away, and that stays here: everywhere else it stands.
+      const memory = asWritten(this.store, id);
+      if (memory !== null) drafts = [{ kind: "save", ...(row.created_at === null ? {} : { at: row.created_at }), payload: { memory } }];
+    }
+    const now = drafts.length === 0 ? null : drafts.map((d) => this.without(d));
+    this.now.set(id, now);
+    return now;
+  }
+
+  private without(d: ActionDraft): ActionDraft {
+    if (d.kind === "handoff.write") return d.payload.rewrite === null || this.said(d.payload.rewrite).size === 0 ? d : { ...d, payload: { ...d.payload, rewrite: null } };
+    if ((d.kind !== "save" && d.kind !== "card.save") || d.payload.earlier === undefined) return d;
+    return { ...d, payload: { ...d.payload, earlier: d.payload.earlier.filter((v) => this.said(v).size === 0) } } as ActionDraft;
+  }
+
+  /** After the last entry: the last page stands, whether or not it has come here. */
+  done(): { readonly empty: readonly ActionId[]; readonly standing: readonly ActionId[] } {
+    const last = this.pages.filter((p) => p === this.lastPage);
+    return { empty: [...this.gone, ...this.pages.filter((p) => p !== this.lastPage)], standing: [...this.standing, ...last] };
+  }
+
+  /** What to send for the ones to be emptied, under ids of their own: the merge's may be the ones just emptied. */
+  drafts(): ActionDraft[] {
+    const fresh = newActionId().slice(4, 12);
+    const memories = [...this.again].flatMap((id) => this.asItIs(id) ?? []).map((d): ActionDraft => ({ ...d, id: d.id === undefined ? newActionId() : d.id.replace(/^(mrg_cmp_[A-Za-z0-9-]+_[a-z]+_)/, `$1${fresh}-`) }));
+    return [...memories, ...this.reasons.filter((r) => this.last.get(r.of) === r.id).map((r) => r.draft)];
+  }
+}
+
+/**
+ * Empty what quotes these, in the write that erases them (`ids` with their words
+ * still here, `names` what other computers call them). `again`: what to send in
+ * their place, for the caller to record in that same write.
+ */
+export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], names: readonly Ref[]): { readonly emptied: number; readonly again: readonly ActionDraft[] } {
+  const computer = t.computer();
+  if (computer === null) return { emptied: 0, again: [] };
+  const places = ["sync_queue", "sync_aside", ...(t.get(STATE.LOG_IDENTITY) === undefined ? [] : (["sync_log"] as const))] as const;
+  const sieve = new Sieve(store, computer, ids, names);
+  const seen = new Set<ActionId>();
+  // The log first: what is still in the queue comes after it.
+  for (const table of [...places].reverse()) {
+    const one = t.db.prepare(`SELECT action FROM ${table} WHERE action_id = ?`);
+    for (const { action_id: id } of t.db.all<{ action_id: string }>(`SELECT action_id FROM ${table} WHERE blanked_at IS NULL ORDER BY ${table === "sync_queue" ? "n" : "seq"}`)) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      sieve.take(readJson(one.get<{ action: string }>(id)?.action ?? ""));
+    }
+  }
+  const { empty, standing } = sieve.done();
+  const again = sieve.drafts();
+  for (const id of empty) {
+    for (const table of places) {
+      const row = t.db.get<{ action: string }>(`SELECT action FROM ${table} WHERE action_id = ?`, id);
+      if (row === undefined) continue;
+      const a = readJson(row.action);
+      t.db.run(`UPDATE ${table} SET action = ?, blanked_at = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, a === null ? "{}" : JSON.stringify(blanked(a)), store.now(), id);
+    }
+  }
+  // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
+  if (empty.length > 0 && places.length === 3) t.set("log.reclaim", "1");
+  const page = String(readSelfPage(store)?.version ?? NO_PAGE);
+  for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
+  return { emptied: empty.length, again };
+}
+
+/** Entries of a page that said it, once my page has been written since. Their numbers were kept, and nothing else. */
+export async function emptyPages(store: Store, log: AccountLog, at: string): Promise<number> {
+  const page = String(readSelfPage(store)?.version ?? NO_PAGE);
+  const due = (store.syncRead((t) => keysUnder(t, DELETE_KEY.BLANK)) ?? []).filter((k) => k.value !== page).map((k) => k.ref);
+  let n = 0;
+  for (let i = 0; i < due.length; i += 500) {
+    const some = due.slice(i, i + 500);
+    const r = await log.blank(at, [], some);
+    if (!r.ok) return n;
+    n += r.blanked;
+    store.syncStep((t) => some.forEach((id) => t.set(`${DELETE_KEY.BLANK}${id}`, null)));
+  }
+  return n;
+}

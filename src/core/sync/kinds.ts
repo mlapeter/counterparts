@@ -144,7 +144,7 @@ export function wordsOf<K extends ActionKind>(kind: K, payload: Payloads[K]): Re
 
 export type EnvelopeRead = { readonly ok: true; readonly action: AnyAction } | { readonly ok: false; readonly why: string };
 
-const ACTION_ID = /^(?:act|ngt|mrg)_[A-Za-z0-9_.:-]{1,160}$/;
+export const ACTION_ID = /^(?:act|ngt|mrg)_[A-Za-z0-9_.:-]{1,160}$/;
 /** More ids than any one action names; past it the entry is not one of ours. */
 const MAX_REFS = 2_000;
 

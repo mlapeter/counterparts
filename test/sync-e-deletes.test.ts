@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
+import { openServer } from "../src/adapters/mcp/index.js";
 import { deleteNews, finishDeletes, settleDeletes } from "../src/core/sync/deletes.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { LogEntry } from "../src/core/sync/log.js";
@@ -127,6 +128,10 @@ async function entries(): Promise<LogEntry[]> {
 }
 const kinds = async (): Promise<string[]> => (await entries()).map((e) => (e.action as AnyAction).kind);
 const inLog = async (words: string): Promise<boolean> => JSON.stringify(await entries()).toLowerCase().includes(words.toLowerCase());
+/** In place: the row goes on with its words changed, and the old ones are a version of it. */
+function reword(c: Computer, id: Ref, body: string): void {
+  c.did(() => c.store.revise(id, { body, reason: "said better" }));
+}
 const news = (c: Computer): string => deleteNews(c.store).lines.join("\n");
 
 describe("a delete on one computer", () => {
@@ -377,6 +382,106 @@ describe("an undo", () => {
     expect(await remove(a, id, true)).toMatchObject({ reason: "waits-for-account" });
     await rounds(a, b);
     for (const c of [a, b]) expect(await found(c, id)).toBe(true);
+  });
+});
+
+describe("what goes along, and what else says it", () => {
+  test("the same sentence saved on each before they met: a delete of one takes both, everywhere, and the undo brings both back", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const mine = await save(a, WORDS);
+    pass(HOUR);
+    const theirs = await save(b, WORDS);
+    await rounds(a, b);
+    const says = (c: Computer): Ref[] => c.store.list({ type: "memory" }).filter((x) => c.store.row(x)?.body === WORDS);
+    await remove(a, mine);
+    await rounds(a, b);
+    for (const c of [a, b]) expect(says(c).filter((x) => !c.store.deniedIds().includes(x))).toEqual([]);
+    await remove(a, mine, true);
+    await rounds(a, b);
+    for (const c of [a, b]) expect({ there: says(c).length > 0, denied: c.store.deniedIds() }).toEqual({ there: true, denied: [] });
+    expect(await found(b, says(b)[0]!)).toBe(true);
+    await remove(a, mine);
+    await rounds(a, b);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    for (const c of [a, b]) {
+      expect(holding(c.dir, MARK)).toEqual([]);
+      for (const x of [mine, theirs]) expect(c.store.row(x)?.body ?? "").toBe("");
+    }
+    expect(await inLog(MARK)).toBe(false);
+  });
+
+  test("a copy one computer's night had joined, saved there in another folder, goes with it on both", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(b, WORDS);
+    const again = openServer({ dir: b.dir, session: "sess_desk2", scope: "/work/elsewhere", storeNow: () => b.now, timeZone: "UTC" });
+    b.now += 1_000;
+    const copy = String(sc(await again.call("remember", { text: WORDS }))["id"]);
+    again.counterpart.close();
+    expect(copy).not.toBe(id);
+    // The night that joins the two.
+    await worker(b);
+    const [stays, went] = [id, copy].sort((x, y) => b.store.row(x)!.archived - b.store.row(y)!.archived) as [Ref, Ref];
+    expect(b.store.row(went)!.archived).toBe(1);
+    await rounds(b, a);
+    await remove(a, stays);
+    await rounds(a, b);
+    expect([stays, went].map((x) => b.store.holdState(x) !== null)).toEqual([true, true]);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    for (const c of [a, b]) expect(holding(c.dir, MARK)).toEqual([]);
+    expect(await inLog(MARK)).toBe(false);
+  });
+
+  test("the same fact saved on both, deleted on one: its twin is hidden and brought back where the deleted one never was", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const mine = `mem_${"a".repeat(12)}`;
+    const twin = await save(b, WORDS);
+    const at = clock;
+    // As a first merge tells it (`merge/meet.ts`).
+    a.did(() => a.store.syncStep((t) => t.join(twin, mine, "merge", at)), () => [
+      { kind: "hold", at, payload: { id: mine, heldAt: at, with: null, unnamed: false } },
+      { kind: "hold", at, payload: { id: twin, heldAt: at, with: mine, unnamed: false } },
+    ]);
+    await rounds(a, b);
+    expect(await found(b, twin)).toBe(false);
+    a.did(() => undefined, () => [{ kind: "release", payload: { id: mine, heldAt: at } }]);
+    await rounds(a, b);
+    expect(await found(b, twin)).toBe(true);
+  });
+
+  test("what only the other computer's night wrote from it is found there, and the person who deleted it hears", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    const gist = b.store.syncStep(() => b.store.put({ type: "memory", kind: "semantic", body: "Odile hides keys near water.", salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 }, meta: { dreamed: true, dream: "drm_x", sources: [id] } } as never), { applying: true }) as unknown as string;
+    await remove(a, id);
+    await rounds(a, b);
+    expect(await kinds()).toContain("delete.found");
+    expect(news(a)).toContain(gist);
+    expect(news(a)).not.toContain("Odile");
+    expect(deleteNews(a.store).ids).toEqual([gist]);
+    expect(news(b)).toBe("");
+    deleteNews(a.store).told();
+    expect(news(a)).toBe("");
+  });
+});
+
+/** In the account's log: `hosted/test/sync-e-quoted.test.ts`. */
+describe("what quotes an erased memory under another name", () => {
+  test("what was still to send goes too, before there is any line to the account", async () => {
+    const a = await add("laptop");
+    const id = await save(a, WORDS);
+    const other = await save(a, `A note on the garden. ${WORDS}`);
+    reword(a, other, "A note on the garden: the gate sticks in winter.");
+    await remove(a, id);
+    pass(DAY + HOUR);
+    await worker(a);
+    expect(a.store.isErased(id)).toBe(true);
+    expect(JSON.stringify(a.store.syncRead((t) => t.db.all("SELECT action FROM sync_queue")))).not.toContain(MARK);
+    await rounds(a);
+    expect(await inLog(MARK)).toBe(false);
+    expect(await inLog("the gate sticks in winter")).toBe(true);
   });
 });
 

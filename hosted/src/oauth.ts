@@ -1379,7 +1379,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // redirect URIs, is named by its connection's client name instead, `hosts.ts#REMOTE_CLIENT_HOSTS`).
     const kind = typeof at.clientId === "string" ? connectionKind(at.clientId, []) : undefined;
     const host = kind === "chatgpt" ? "chatgpt" : kind === "claude" ? "claude-ai" : undefined;
-    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}) };
+    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}), ...(scope === SYNC_SCOPE ? { connection: at.grantId } : {}) };
   };
 
   const authenticate: Authenticate = (token) => callerOf(token, (aud) => isOurResource(aud, origin), SCOPE);

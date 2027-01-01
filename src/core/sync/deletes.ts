@@ -22,6 +22,7 @@
  */
 import { applyIncoming } from "./apply.js";
 import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, asksOf, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, sentState } from "./delete-state.js";
+import { emptyPages } from "./quoted.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
@@ -100,13 +101,15 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"]):
     if (p.heldAt > now.at) held(now.at, first);
     return { is: "applied" };
   }
-  if (p.with !== null || row === undefined) held(p.heldAt, `${why}${ELSEWHERE}`);
+  // It goes with one that is here, whose own hold does the rest. With one that never came here, this is the delete.
+  const beside = p.with !== null && store.row(tables.here(p.with)) !== undefined;
+  if (beside || row === undefined) held(p.heldAt, `${why}${ELSEWHERE}`);
   else placeHold(store, id, { at: p.heldAt, actor: "self", why, elsewhere: true });
   if (row === undefined) return { is: "applied" };
   // Copies and facts only this computer had joined to it, and its other names: the rest hear of those from here.
   tell(store, tables, holdDraftsSince(store, from).filter((d) => d.kind === "hold" && d.payload.id !== p.id));
   const chapters = hideAround(store, id);
-  if (p.with === null) lookHere(store, tables, id, p.id, chapters);
+  if (!beside) lookHere(store, tables, id, p.id, chapters);
   return { is: "applied" };
 }
 
@@ -258,18 +261,10 @@ export function settleDeletes(store: Store): { readonly released: readonly Ref[]
 
 /** What only a word with the account can finish. Each part is tried again next time; nothing is lost by a cut. */
 export async function finishDeletes(store: Store, log: AccountLog): Promise<{ readonly broughtBack: readonly Ref[]; readonly blanked: number }> {
-  const todo = store.syncRead((t) => (t.on() && t.log() !== null ? { log: t.log() as string, back: keysUnder(t, DELETE_KEY.BACK), blank: keysUnder(t, DELETE_KEY.BLANK).map((k) => k.ref) } : null));
+  const todo = store.syncRead((t) => (t.on() && t.log() !== null ? { log: t.log() as string, back: keysUnder(t, DELETE_KEY.BACK) } : null));
   if (todo === null || store.observer) return { broughtBack: [], blanked: 0 };
   const broughtBack = await bringBack(store, log, todo.log, todo.back);
-  let blanked = 0;
-  for (let i = 0; i < todo.blank.length; i += 500) {
-    const some = todo.blank.slice(i, i + 500);
-    const r = await log.blank(todo.log, some);
-    if (!r.ok) break;
-    blanked += r.blanked;
-    store.syncStep((t) => some.forEach((ref) => t.set(`${DELETE_KEY.BLANK}${ref}`, null)));
-  }
-  return { broughtBack, blanked };
+  return { broughtBack, blanked: await emptyPages(store, log, todo.log) };
 }
 
 /** Its record, not its words, or a night's and a page's: telling those again would change nothing here. */
