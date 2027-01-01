@@ -154,18 +154,18 @@ const ANSWER: { readonly [R in Exclude<SyncRoute, "register">]: (log: StoreLog, 
   },
 };
 
-async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store): Promise<unknown> {
+async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store, connection: string | undefined): Promise<unknown> {
   const l = new StoreLog(store);
   if (route === "register") {
     const r = a as SyncAsk["register"];
-    const joined = l.register({ computer: r.computer, name: cleanLabel(r.name), level: r.level });
+    const joined = l.register({ computer: r.computer, name: cleanLabel(r.name), level: r.level, ...(connection === undefined ? {} : { connection }) });
     if (joined === null) throw new Refusal("account-id");
     await drain(store);
     return { ...joined, head: (await l.identity()).head } satisfies SyncAnswer["register"];
   }
   if (!l.started()) throw new Refusal("not-registered");
   const who = (a as { computer?: string }).computer;
-  if (who !== undefined && !l.seen(who, route === "read" ? (a as SyncAsk["read"]).after : undefined)) throw new Refusal("not-registered");
+  if (who !== undefined && !l.seen(who, route === "read" ? (a as SyncAsk["read"]).after : undefined, connection)) throw new Refusal("not-registered");
   await drain(store);
   return ANSWER[route as Exclude<SyncRoute, "register">](l, a as never);
 }
@@ -264,7 +264,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
       target.serial(async () => {
         const again = await check(token);
         if (again === null || again.personId !== caller.personId || again.storeId !== caller.storeId) throw new Refusal("token");
-        return answer(route, a, server.counterpart.store);
+        return answer(route, a, server.counterpart.store, again.connection);
       }),
     );
     if (route === "append") opts.room.grew(caller.storeId, body.length);

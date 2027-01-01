@@ -46,6 +46,9 @@ import type { ComputerSeen } from "../../src/core/sync/wire.js";
 /** In `sync_state`: the online memory's own rows are still to be queued. `first`, or `again` after a reset (`sync-copy.ts`). */
 export const FILL_KEY = "log.fill";
 
+/** In `sync_state`, with a computer's id after it: the sign-in it last used. */
+const SIGN_IN_KEY = "log.sign-in.";
+
 /** In `sync_state`: words were taken out, and the file's freed pages still hold them (`sync-copy.ts#reclaim`). */
 export const RECLAIM_KEY = "log.reclaim";
 
@@ -75,7 +78,7 @@ export class StoreLog implements AccountLog {
    * turns sync on for the online memory: signing in there is the person's say.
    * Null: that id is the online memory's own, so the store asking is a copy of it.
    */
-  register(c: { readonly computer: ComputerId; readonly name: string | null; readonly level: number }): { readonly log: LogId; readonly head: Cursor; readonly started: boolean } | null {
+  register(c: { readonly computer: ComputerId; readonly name: string | null; readonly level: number; readonly connection?: string }): { readonly log: LogId; readonly head: Cursor; readonly started: boolean } | null {
     return this.store.syncStep((t) => {
       if (t.computer() === c.computer) return null;
       const started = t.get(STATE.LOG_IDENTITY) === undefined;
@@ -93,17 +96,34 @@ export class StoreLog implements AccountLog {
         now,
         now,
       );
+      this.signedInAs(t, c.computer, c.connection);
       return { log: identityOf(t), head: headOf(t), started };
     });
   }
 
-  /** Note that a registered computer was here, and how far it has read. False: it isn't registered. */
-  seen(computer: ComputerId, cursor?: Cursor): boolean {
+  /** Note that a registered computer was here, and how far it has read. False: it isn't registered, or has left. */
+  seen(computer: ComputerId, cursor?: Cursor, connection?: string): boolean {
     return this.store.syncStep((t) => {
-      if (t.db.get("SELECT 1 FROM sync_computers WHERE id = ?", computer) === undefined) return false;
+      if (t.db.get("SELECT 1 FROM sync_computers WHERE id = ? AND left_at IS NULL", computer) === undefined) return false;
+      this.signedInAs(t, computer, connection);
       t.db.run("UPDATE sync_computers SET seen_at = ?, cursor = COALESCE(?, cursor) WHERE id = ?", this.store.now(), cursor ?? null, computer);
       return true;
     });
+  }
+
+  /** The person disconnected this sign-in: the computer that used it last has left. It joins again by registering. */
+  leave(connection: string): void {
+    this.store.syncStep((t) => {
+      for (const c of t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL")) {
+        if (t.get(SIGN_IN_KEY + c.id) !== connection) continue;
+        t.db.run("UPDATE sync_computers SET left_at = ? WHERE id = ?", this.store.now(), c.id);
+        t.set(SIGN_IN_KEY + c.id, null);
+      }
+    });
+  }
+
+  private signedInAs(t: SyncTables, computer: ComputerId, connection: string | undefined): void {
+    if (connection !== undefined && t.get(SIGN_IN_KEY + computer) !== connection) t.set(SIGN_IN_KEY + computer, connection);
   }
 
   computers(): { readonly account: ComputerId; readonly computers: readonly ComputerSeen[] } {
