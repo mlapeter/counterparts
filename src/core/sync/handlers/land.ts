@@ -137,22 +137,20 @@ export function landFields<K extends ActionKind>(
 
   const keep = Object.keys(loses).some((f) => WORTH_KEEPING.has(f));
   const archivedAs = row.archived === 1 ? row.archived_reason : null;
-  const model = how.model ?? undefined;
+  const changed = Object.keys(wins).length > 0;
+  if (changed) store.revise(id, { ...asPatch(wins), ...(how.model === null ? {} : { model: how.model }), reason: how.reason, authoredAt: how.stamp[0] });
   if (keep) {
-    // No door writes a version without moving the live words, so they go to what
-    // lost and back again: one extra version, and nothing lost.
-    store.revise(id, { ...asPatch({ ...wins, ...loses }), ...(model === undefined ? {} : { model }), reason: how.reason, authoredAt: how.stamp[0] });
-    const back = Object.fromEntries(Object.keys(loses).map((f) => [f, now[f] ?? null]));
-    const at = Math.max(...Object.keys(loses).map((f) => (stamps[f] ?? born)[0]));
-    const wrote = "body" in loses ? row.model : how.model;
-    store.revise(id, { ...asPatch(back), ...(wrote === null ? {} : { model: wrote }), reason: "sync-later-stands", authoredAt: at });
-  } else if (Object.keys(wins).length > 0) {
-    store.revise(id, { ...asPatch(wins), ...(model === undefined ? {} : { model }), reason: how.reason, authoredAt: how.stamp[0] });
+    // What it would have read, had nobody changed it since.
+    const was = { ...now, ...loses } as Record<string, never>;
+    store.keepVersion(id, {
+      reason: how.reason, title: was["title"] ?? null, body: was["body"] ?? row.body, meta: parseMeta(row.meta, id), learnedOn: was["learnedOn"] ?? row.learned_on, happenedOn: was["happenedOn"] ?? null,
+      eventDate: was["eventDate"] ?? null, occurredOn: was["occurredOn"] ?? null, saidBy: was["saidBy"] ?? null, status: was["status"] ?? null,
+      model: "body" in loses ? how.model : row.model, writtenAt: how.stamp[0], archivedAt: Math.max(how.stamp[0], ...Object.keys(loses).map((f) => (stamps[f] ?? born)[0])),
+    });
   }
   setStamps(store, tables, id, stamps);
-  const changed = keep || Object.keys(wins).length > 0;
   // A revise puts the row in the word index; one out of recall goes back out of it.
-  if (changed && archivedAs !== null) store.archive(id, archivedAs);
+  if (changed && archivedAs !== null) store.archive(id, archivedAs, { authoredAt: row.updated_at ?? how.stamp[0] });
   return { changed, contested };
 }
 
