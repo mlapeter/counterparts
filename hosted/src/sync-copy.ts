@@ -22,6 +22,7 @@
 import { nextHoldAt } from "../../src/core/removal-hold.js";
 import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
+import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { queueRows } from "../../src/core/sync/merge/queue.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
@@ -40,8 +41,13 @@ const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 /** Everything this store has done into its log. Inside the store's turn. */
 export async function drain(store: Store): Promise<void> {
+  while (sendSome(store)) await breathe();
+}
+
+/** One page of the queue into the log. True: there is more. */
+function sendSome(store: Store): boolean {
   const log = new StoreLog(store);
-  if (!log.started()) return;
+  if (!log.started()) return false;
   const fill = store.syncRead((t) => t.get(FILL_KEY));
   if (typeof fill === "string") {
     // What the memory held before its log began, or before the log was emptied. Marked done only after: cut short, it runs again, and makes the same ids.
@@ -51,20 +57,17 @@ export async function drain(store: Store): Promise<void> {
       t.set(LEFT_KEY, left.length === 0 ? null : JSON.stringify(left));
     });
   }
-  for (;;) {
-    const rows = store.syncRead((t) => t.unsent(MAX_BATCH)) ?? [];
-    if (rows.length === 0) return;
-    store.syncStep((t) => {
-      for (const row of rows) {
-        // It reached the account when it was done here, not when this turn came round: an undo made in time stays in time.
-        const got = log.take(t, parsed(row.action), row.queued_at);
-        if (got.state === "refused") t.markRefused(row.action_id, got.reason, store.now());
-        else t.markSent(row.action_id, row.rev, got.seq, store.now());
-      }
-    });
-    if (rows.length < MAX_BATCH) return;
-    await breathe();
-  }
+  const rows = store.syncRead((t) => t.unsent(MAX_BATCH)) ?? [];
+  if (rows.length === 0) return false;
+  store.syncStep((t) => {
+    for (const row of rows) {
+      // It reached the account when it was done here, not when this turn came round: an undo made in time stays in time.
+      const got = log.take(t, parsed(row.action), row.queued_at);
+      if (got.state === "refused") t.markRefused(row.action_id, got.reason, store.now());
+      else t.markSent(row.action_id, row.rev, got.seq, store.now());
+    }
+  });
+  return rows.length === MAX_BATCH;
 }
 
 /** What the log has and this store hasn't read yet, applied. Inside the store's turn. */
@@ -101,6 +104,11 @@ export async function settle(store: Store): Promise<number | null> {
   }
   await drain(store);
   await catchUp(store);
+  // Undos made online, now that the account has answered; then what only a word with the log finishes.
+  settleDeletes(store);
+  await finishDeletes(store, new StoreLog(store));
+  // What either of those, or an entry that came in, had to tell the others.
+  await drain(store);
   const due = [nextHoldAt(store), reclaim(store)].filter((at) => at !== null);
   return due.length === 0 ? null : Math.min(...due);
 }
