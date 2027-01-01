@@ -7,7 +7,7 @@
  * compile. A field an entry has and this table doesn't is kept and ignored: a
  * newer build may add one without raising `ENTRY_FORMAT`.
  */
-import type { ActionKind, AnyAction, Payloads, Ref } from "./types.js";
+import type { ActionKind, AnyAction, Instant, Payloads, Ref } from "./types.js";
 
 // ── the checks ──────────────────────────────────────────────────────────────
 
@@ -171,4 +171,11 @@ export function payloadFault(kind: ActionKind, payload: unknown): string | null 
   if (!plain(payload)) return "payload";
   for (const [field, check] of Object.entries(KINDS[kind].fields) as [string, Check][]) if (!check(payload[field])) return field;
   return null;
+}
+
+/** The delete a `hold`, `release` or `erase` is about: the only payloads a log reads. Null for any other, and for one that names no memory. */
+export function deleteIn(a: AnyAction): { readonly kind: "hold" | "release" | "erase"; readonly id: Ref; readonly heldAt: Instant | null } | null {
+  if (a.kind !== "hold" && a.kind !== "release" && a.kind !== "erase") return null;
+  const p = a.payload as { id?: unknown; heldAt?: unknown } | null;
+  return isRef(p?.id) ? { kind: a.kind, id: p.id, heldAt: typeof p.heldAt === "number" ? p.heldAt : null } : null;
 }

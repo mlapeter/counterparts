@@ -37,6 +37,8 @@ export interface SignInAsk {
   readonly scope?: string;
   /** Absent: `<origin>/sync`. */
   readonly resource?: string;
+  /** The address named when the code is traded, when it isn't `resource`. */
+  readonly tradeFor?: string;
   readonly redirectUri?: string;
   readonly email?: string;
   readonly browser?: Browser;
@@ -82,7 +84,7 @@ export async function signInComputer(r: Rig, ask: SignInAsk = {}): Promise<Signe
     if (loc.origin !== r.origin) {
       const code = loc.searchParams.get("code");
       if (code === null) return { refused: loc.searchParams.get("error") ?? "nothing", html };
-      const got = await fetch(endpoints.token_endpoint, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: reg.client_id, redirect_uri: redirectUri, code_verifier: verifier, resource }) });
+      const got = await fetch(endpoints.token_endpoint, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: reg.client_id, redirect_uri: redirectUri, code_verifier: verifier, resource: ask.tradeFor ?? resource }) });
       const t = (await got.json()) as { access_token: string; refresh_token: string; scope?: string; error?: string };
       if (got.status !== 200) return { refused: t.error ?? String(got.status), html };
       return { access: t.access_token, refresh: t.refresh_token, clientId: reg.client_id, browser, scope: t.scope, html };
