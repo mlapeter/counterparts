@@ -24,7 +24,7 @@ import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
 import { queueRows } from "../../src/core/sync/merge/queue.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
-import { foldWal, openDb } from "../../src/core/store/db.js";
+import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
 import type { Store } from "../../src/core/store/index.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
@@ -88,8 +88,9 @@ const retried = new WeakSet<Store>();
 
 /**
  * The whole turn's end. Throws what a disk or a lock throws, for the caller to
- * report. Answers when this store's next delete falls due, or null: one a
- * computer sent passed no chat here, so nobody has told the timer that erases.
+ * report. Answers when this store next needs a turn of its own, or null: for a
+ * delete a computer sent, which passed no chat here, so nobody has told the timer
+ * that erases; or to clear pages that couldn't be yet.
  */
 export async function settle(store: Store): Promise<number | null> {
   if (!new StoreLog(store).started()) return null;
@@ -100,31 +101,46 @@ export async function settle(store: Store): Promise<number | null> {
   }
   await drain(store);
   await catchUp(store);
-  reclaim(store);
-  return nextHoldAt(store);
+  const due = [nextHoldAt(store), reclaim(store)].filter((at) => at !== null);
+  return due.length === 0 ? null : Math.min(...due);
 }
 
+/** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
+const RECLAIM_REST = 50;
 
 /**
  * ERASED WORDS LEAVE THE FILE, not only the rows: a page an UPDATE freed still
  * holds them (store CONTRACT G17; the console's removal does the same for its
- * own). On a connection of its own, as there, that hardly waits: this process's
- * one thread waits with it. The write-ahead log is folded if it can be at once;
- * while backups run Litestream reads from it and does that itself.
+ * own). On a connection of its own, as there, that hardly waits. The write-ahead
+ * log is folded if it can be at once; while backups run Litestream reads from it
+ * and does that itself.
+ *
+ * It rebuilds the whole file and every other store waits meanwhile, so one
+ * store's come spaced by what the last one took. Null: nothing left to clear.
+ * Otherwise when to try again.
  */
-function reclaim(store: Store): void {
-  if (store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined || Date.now() < (reclaimAfter.get(store) ?? 0)) return;
-  reclaimAfter.set(store, Date.now() + RECLAIM_RETRY_MS);
-  const db = openDb(paths.operational(store.dir), { busyTimeoutMs: 100 });
+function reclaim(store: Store): number | null {
+  if (store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined) return null;
+  const began = Date.now();
+  const notBefore = reclaimAfter.get(store) ?? 0;
+  if (began < notBefore) return notBefore;
+  reclaimAfter.set(store, began + RECLAIM_RETRY_MS);
+  let db: ReturnType<typeof openDb> | null = null;
   try {
+    db = openDb(paths.operational(store.dir), { busyTimeoutMs: 100 });
     db.exec("VACUUM");
     foldWal(db);
+  } catch (err) {
+    // The store's own worker was writing: a busy moment, not a fault.
+    if (isLocked(err)) return began + RECLAIM_RETRY_MS;
+    throw err;
   } finally {
-    db.close();
+    db?.close();
   }
   store.syncStep((t) => t.set(RECLAIM_KEY, null));
-  reclaimAfter.delete(store);
+  reclaimAfter.set(store, Date.now() + RECLAIM_REST * (Date.now() - began));
+  return null;
 }
 
 function parsed(json: string): unknown {

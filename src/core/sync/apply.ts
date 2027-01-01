@@ -256,6 +256,6 @@ export function presence(store: Store, tables: SyncTables, ref: Ref): "here" | "
   if (id.startsWith("ctr_")) return there(store.contradiction(id));
   // The removal record answers before the row: an erase for a memory that never got here bars its id.
   if (store.holdState(id) !== null) return "held";
-  if (store.removalRecord(id).some((r) => r.stage === "dark" || r.stage === "chased" || r.stage === "complete")) return "gone";
+  if (store.isErased(id)) return "gone";
   return there(store.row(id));
 }
