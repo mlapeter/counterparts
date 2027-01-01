@@ -74,6 +74,8 @@ import { daySummaries } from "../../core/self/writer.js";
 import { indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
 import { claimHold, dueHolds, nextHoldAt, removalRefusal } from "../../core/removal-hold.js";
+import { DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf } from "../../core/sync/delete-state.js";
+import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
 import type {
   ProseDoc,
   OwnerRemovalOutcome,
@@ -1014,8 +1016,20 @@ export function ownerRemoval(
   /* null: already gone; the hashes are the chase then, or nothing is */
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
-  append("dark");
-  for (const c of copyIds) append("dark", undefined, c);
+  //    With sync on the person's other computers are told in the same write, and
+  //    never before it: from here on the words go whatever happens. The sweep
+  //    says which delete it is for; the owner's own erase is for good.
+  const over = opts.claimed === true ? "its-deletes" : "always";
+  store.withAction(
+    () => {
+      append("dark");
+      for (const c of copyIds) append("dark", undefined, c);
+      // What sync keeps of it under the ids other computers know it by (`chaseRemoved` takes its own).
+      const others = targets.flatMap((t) => namesOf(store, t.targetId).slice(1));
+      if (others.length > 0) store.syncStep((t) => forgetWords(t, others, store.now()));
+    },
+    () => targets.flatMap((t) => eraseDrafts(store, t.targetId, over)),
+  );
 
   const chased: string[] = [];
   const unchased: string[] = [...new Set(targets.flatMap((t) => t.unchasable))];
@@ -1109,7 +1123,7 @@ export function ownerRemoval(
       const record = (stage: RemovalNote["stage"]): void => {
         store.appendRemovalRecord({ memoryId: e.id, stage, actor: request.actor, reason: `${request.reason} [with ${e.of}]` });
       };
-      record("dark");
+      store.withAction(() => record("dark"), () => eraseDrafts(store, e.id, over, e.of));
       chaseRemoved(store, e.id, request.actor);
       record("complete");
       earlierGone += 1;
@@ -1128,7 +1142,10 @@ export function ownerRemoval(
         // A card is not worth a removal.
       }
     }
+    const before = store.removalSeq();
     const report = chaseRemoved(store, request.targetId, request.actor, copyIds);
+    // A card's fact written from it, put on a hold by that.
+    store.withAction(() => undefined, () => holdDraftsSince(store, before));
     for (const surface of report.removed) chased.push(`${surface.surface}(${surface.count})`);
     for (const surface of report.neutralized) {
       chased.push(`${surface.surface}(${surface.count}, tombstoned)`);
@@ -1427,12 +1444,17 @@ export function sweepHeldRemovals(
   opts: { now?: number; onEvent?: RemovalOptions["onEvent"] } = {},
 ): HoldSweepReport {
   const now = opts.now ?? store.now();
+  // An undo that waited for the account and has its answer comes first.
+  settleDeletes(store);
   const due = dueHolds(store, now);
   opts.onEvent?.("cli.removal.sweep.listed", { due: due.length });
   const erased: { id: string; unchased: number }[] = [];
   const failed: { id: string; why: string; attempt: number }[] = [];
   let skipped = 0;
-  for (const hold of due) {
+  // What was held with another, and isn't joined to it here, is a delete of its own once that one is gone: listed again.
+  const tried = new Set<string>();
+  for (let hold = due[0]; hold !== undefined; hold = dueHolds(store, now).find((h) => !tried.has(h.id))) {
+    tried.add(hold.id);
     let claimed: boolean;
     try {
       claimed = claimHold(store, hold.id, now);
@@ -1446,6 +1468,12 @@ export function sweepHeldRemovals(
       continue;
     }
     try {
+      // Deleted on another computer, and never here: nothing to remove, and its id stays barred.
+      if (store.row(hold.id) === undefined) {
+        eraseAbsent(store, hold.id);
+        erased.push({ id: hold.id, unchased: 0 });
+        continue;
+      }
       const outcome = ownerRemoval(
         store,
         { targetId: hold.id, actor: "self", reason: HELD_ERASE_WHY, requestedAt: now },
@@ -1456,10 +1484,16 @@ export function sweepHeldRemovals(
       failed.push({ id: hold.id, why: failureCode(err), attempt: hold.claims + 1 });
     }
   }
+  // Words another computer's erase took out of what sync keeps here: the file is folded when no removal above did it.
+  if (store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) === "1") {
+    const left: string[] = [];
+    chaseWriteAheadLog(store.dir, [], left);
+    if (left.length === 0) store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, null));
+  }
   const active = store.holds();
   const nextAt = nextHoldAt(store);
-  opts.onEvent?.("cli.removal.sweep", { due: due.length, erased: erased.length, failed: failed.length, skipped, waiting: active.length });
-  return { due: due.length, erased, failed, skipped, nextAt };
+  opts.onEvent?.("cli.removal.sweep", { due: tried.size, erased: erased.length, failed: failed.length, skipped, waiting: active.length });
+  return { due: tried.size, erased, failed, skipped, nextAt };
 }
 
 /**
@@ -1476,5 +1510,4 @@ export function failureCode(err: unknown): string {
   return refused?.[1] ?? "error";
 }
 
-/** The reason the sweep's erase records: fixed words, none of the memory's (§16 G9). */
-export const HELD_ERASE_WHY = "asked in chat; erased when its 24-hour hold ran out";
+export { HELD_ERASE_WHY };

@@ -1,5 +1,5 @@
-/** What another computer found still saying a deleted memory on another computer (`delete.found`). Builder E. */
-import { notBuilt } from "./not-built.js";
+/** What another computer found that still says a deleted memory (`../deletes.ts`). Builder E. */
+import { takeFound } from "../deletes.js";
 import type { Handler } from "../apply.js";
 
-export const deleteFound: Handler<"delete.found"> = notBuilt;
+export const deleteFound: Handler<"delete.found"> = ({ store, tables, payload, action }) => takeFound(store, tables, payload, action.id);
