@@ -66,7 +66,7 @@ describe("setup ticks: the page", () => {
     for (const [name, how] of [["claude", {}], ["chatgpt", { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]! }], ["gemini", { redirectUri: GEMINI_RELAY }]] as const) {
       const c = await connect(r, { ...how, email: `${name}@example.com`, invite: r.app.accounts.createInvite().code });
       const woke = JSON.stringify((await rpc(`${r.origin}/mcp`, "tools/call", { name: "wake", arguments: {} }, bearer(c.access))).body);
-      assert.match(woke, /<counterparts-meet>.*They added Counterparts, a memory connector.*Otherwise offer them a first meeting: at the end of your first reply/, name);
+      assert.match(woke, /<counterparts-meet>.*They added Counterparts, a memory connector.*Otherwise answer what they wrote first.*Then offer them a first meeting: at the end of your first reply.*ONE short sentence that names Counterparts/, name);
       assert.match(woke, /If what they wrote is urgent, or they're hurting, your whole reply is for them, and the meeting can wait\./, name);
     }
   });
