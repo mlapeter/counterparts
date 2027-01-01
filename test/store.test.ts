@@ -1670,7 +1670,8 @@ describe("an instrument does not write at open (live-verify 2026-08-25)", () => 
     // no read names the column it dropped.
     // Raising SCHEMA_VERSION without touching this line still fails here.
     // v15 (2026-10-24, R3) the same: `cue_edges` is read `hasTable` first.
-    expect({ version: SCHEMA_VERSION, floor: OBSERVER_READ_FLOOR }).toEqual({ version: 15, floor: 11 });
+    // v16 (2027-01-01, sync) the same: a file without its tables reads as sync off.
+    expect({ version: SCHEMA_VERSION, floor: OBSERVER_READ_FLOOR }).toEqual({ version: 16, floor: 11 });
   });
 
   test("a store below the floor refuses under observer — there is no floor below v6", () => {
@@ -1987,6 +1988,10 @@ describe("observer mode is enforced at the store seam", () => {
     writeCueEdges: [[{ token: "ping", memoryId: "mem_000000000000", weight: 0.5, lastDay: 0, source: "use" }]],
     sweepCueEdges: [{ staleOnOrBefore: 0 }, () => false],
     dropGateRecords: ["cues", () => true],
+    // v16 (2027-01-01, sync).
+    withAction: [() => 1, () => []],
+    syncStep: [() => 1],
+    creditMark: [{ memoryId: "mem_000000000000", date: "2026-08-25", tier: "engaged", at: 0 }],
   };
 
   function populated(): { id: string; snapshot: string } {

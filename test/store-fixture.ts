@@ -34,6 +34,7 @@ import { join } from "node:path";
 import { Store, paths } from "../src/core/store/index.js";
 import { openDb } from "../src/core/store/db.js";
 import { CLAIMS_ERA_CUTOFF_KEY } from "../src/core/store/operational.js";
+import { SYNC_TABLES } from "../src/core/sync/tables.js";
 import { CURVE_META_KEY, CURVE_SINCE_KEY, curveSignature } from "../src/core/sleep/decay.js";
 
 /** A store nobody else shares, and the one call that takes it away again. */
@@ -182,11 +183,18 @@ export const V14_COLUMNS = ["subject_kind", "birth_route", "confidence", "birth_
  * migrated store's `table_info` cannot match a fresh one's. The stamp is the
  * caller's to set.
  */
+/** Turn a current file (v16) back into a v15 one: sync's tables (and their indexes) go. The stamp is the caller's. */
+export function stripV16(db: { run(sql: string): unknown }): void {
+  for (const t of SYNC_TABLES) db.run(`DROP TABLE IF EXISTS ${t}`);
+}
+
 /**
  * TURN A CURRENT FILE BACK INTO A v14 ONE (2026-10-24, R3 cue learning): drop
  * the one table v15 added, and its index. The stamp is the caller's to set.
  */
 export function stripV15(db: { run(sql: string): unknown }): void {
+  // A current file is v16 (2027-01-01): back to v15 first.
+  stripV16(db);
   db.run("DROP INDEX IF EXISTS cue_edges_memory");
   db.run("DROP TABLE IF EXISTS cue_edges");
 }

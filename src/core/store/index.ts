@@ -184,6 +184,10 @@ import {
   TERMS_META_KEY,
 } from "./cache.js";
 import { STEMMER_VERSION } from "./stem.js";
+import { recorderOver } from "../sync/record.js";
+import { SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
+import type { UseMark } from "../sync/tables.js";
+import type { ActionDraft } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
 import type { RollupRow, RolledDay } from "../event-rollup.js";
 import type { CacheVacuumState, EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
@@ -242,6 +246,11 @@ import * as tagReads from "./tag-reads.js";
 import type { CardLink, TagUse, UnkindedCard, UntaggedMemory } from "./tag-reads.js";
 
 /** A belief gains no return of any kind (lane C, physics §5.13): the refusal, its fields unchanged. */
+/** The author's instant when one was given and is one, else now. */
+function authoredOr(at: number | undefined, now: number): number {
+  return at !== undefined && Number.isFinite(at) ? at : now;
+}
+
 function beliefReturnRefused(source: "dream" | "reflection"): ReturnOutcome {
   return {
     counted: false,
@@ -710,6 +719,10 @@ export const WRITE_METHODS = [
   "dropGateRecords",
   // S2 (2026-12-20): a "same as" link, in v13's pre-provisioned `derivations` table (no DDL).
   "linkSame",
+  // v16 (2027-01-01, sync): a door's writes with their actions, sync's own steps, and a dated use mark.
+  "withAction",
+  "syncStep",
+  "creditMark",
 ] as const;
 
 export type WriteMethod = (typeof WRITE_METHODS)[number];
@@ -736,6 +749,20 @@ export type WriteMethod = (typeof WRITE_METHODS)[number];
  */
 export type ReadOnlyStore = Omit<Store, WriteMethod | "close" | "guardWrites" | "findSubjectsWith">;
 const EVENT_RING = 500;
+
+/**
+ * The write sites whose change somebody on another computer would miss
+ * (2027-01-01): where an older build's write on a synced store leaves its mark
+ * (`core/sync/tables.ts#noteUnrecorded`). Not the librarian's, and not the
+ * bookkeeping's: those never travel.
+ */
+const SYNCED_SITES: ReadonlySet<WriteMethod> = new Set<WriteMethod>([
+  "put", "putUnless", "putMany", "revise", "reviseKeeping", "appendBody", "supersede", "supersedeInto", "restoreSuperseded", "reinforce",
+  "setProspective", "addFeelings", "addTraits", "setAbout", "tagMemory", "untagMemory", "recordTagMerge", "undoTagMerge", "linkSame",
+  "flagContradiction", "proposeContradiction", "settleContradiction", "undoContradictionSettle", "appendRemovalRecord",
+  "openDream", "updateDream", "openReflection", "updateReflection", "setSubjectKind", "setBeliefFields", "fileSupport", "unfileSupport",
+  "setFolderProject", "clearFolderProject",
+]);
 
 /**
  * The DURABLE row an open writes when the identity check changed something
@@ -1486,8 +1513,73 @@ export class Store {
    */
   private mutate<T>(site: WriteMethod, fn: () => T): T {
     this.assertWritable(site);
-    return this.ops.transaction(fn);
+    return this.ops.transaction(() => {
+      const out = fn();
+      if (!this.applying && SYNCED_SITES.has(site)) noteUnrecorded(this.ops, this.nowFn());
+      return out;
+    });
   }
+
+  /**
+   * A DOOR'S WRITES AND THE ACTIONS THAT TELL OF THEM, together or not at all
+   * (2027-01-01, `core/sync/record.ts`). `write` is what the door does today;
+   * `describe` says afterwards what it did, from what the rows now hold.
+   *
+   * WITH SYNC OFF THIS IS `write()`: no transaction round it, and `describe` is
+   * never called. Whether it is on is asked each time and never kept, since the
+   * memory server holds this store for a whole session. Turned on by another
+   * process while `write` ran: recorded just after instead, in its own write.
+   *
+   * For a caller with sync on: everything in `write` is one transaction, so it
+   * is synchronous, and nothing slow (an embedder) belongs in it.
+   */
+  withAction<T>(write: () => T, describe: (result: T) => readonly ActionDraft[]): T {
+    if (this.observer) this.assertWritable("withAction");
+    if (this.applying) return write();
+    const queue = (result: T): void => {
+      const tables = new SyncTables(this.ops);
+      // Asked again under the write lock: it may have been turned off since.
+      if (!tables.on()) return;
+      const recorder = recorderOver(tables, this.nowFn);
+      for (const draft of describe(result)) recorder.record(draft);
+    };
+    if (!syncOn(this.ops)) {
+      const result = write();
+      if (syncOn(this.ops)) this.mutate("withAction", () => queue(result));
+      return result;
+    }
+    return this.mutate("withAction", () => {
+      const result = write();
+      queue(result);
+      return result;
+    });
+  }
+
+  /**
+   * ONE WRITE OF SYNC'S OWN (`core/sync/`): its tables, and whatever store
+   * writes `fn` makes, in one transaction; inside another, a savepoint.
+   * `applying`: what is written came from another computer, so no door under
+   * it records anything.
+   */
+  syncStep<T>(fn: (tables: SyncTables) => T, opts: { applying?: boolean } = {}): T {
+    const was = this.applying;
+    return this.mutate("syncStep", () => {
+      this.applying = was || opts.applying === true;
+      try {
+        return fn(new SyncTables(this.ops));
+      } finally {
+        this.applying = was;
+      }
+    });
+  }
+
+  /** Sync's tables, to read. Null for a file from before format 16: sync is off there. */
+  syncRead<T>(fn: (tables: SyncTables) => T): T | null {
+    return this.hasTable("sync_state") ? fn(new SyncTables(this.ops)) : null;
+  }
+
+  /** What is being written came from another computer (`syncStep`). */
+  private applying = false;
 
   /** `chaseRemoved` and `unarchiveMerged` are not Store methods — they are the
    *  owner-op seam's, and they cross the same stance check, which is why their
@@ -1690,6 +1782,9 @@ export class Store {
        *  last model's. A revise that leaves the body alone keeps the model. */
       model?: string;
       reason?: string;
+      /** The author's instant, for a correction made on another computer (`PutInput.authoredAt`): when the
+       *  old words stopped being current and the new ones were written. Absent: now. */
+      authoredAt?: number;
       /**
        * A precondition asked of the row INSIDE the write transaction
        * (`BEGIN IMMEDIATE`, `putUnless`'s pattern): true writes nothing and
@@ -1716,7 +1811,7 @@ export class Store {
       // a `wx` collision loop and a crash window between the two; it is now a
       // row written beside the update, so "an overwrite keeps the prior version"
       // is a property of the transaction rather than of the ordering (§5 G5).
-      const at = this.nowFn();
+      const at = authoredOr(patch.authoredAt, this.nowFn());
       const eventDate =
         patch.eventDate === undefined || patch.eventDate === null ? patch.eventDate : assertEventDate(patch.eventDate, id);
       this.ops.run(
@@ -2154,6 +2249,25 @@ export class Store {
       returnReason: outcome.ret?.reason ?? null,
     });
     return outcome;
+  }
+
+  /**
+   * A USE ON A DATE, from whichever computer it happened on (2027-01-01, Mike:
+   * uses travel, one mark per memory per day, joined across computers). The
+   * marks are shared and the arithmetic is each store's own: this joins the
+   * mark to the day's, the stronger standing, in any order and any number of
+   * times. `credited` is what this store's physics made of it.
+   *
+   * `credited` IS NULL FOR NOW: the mark is kept with `credited_tier` empty,
+   * and the crediting (which of this store's lived days a date was, a mark that
+   * comes late, a stronger one after a weaker) is the write path's to fill in.
+   * Nothing calls this yet; `reinforce` is as it was.
+   */
+  creditMark(mark: UseMark): { readonly changed: boolean; readonly credited: CreditOutcome | null } {
+    return this.mutate("creditMark", () => {
+      this.requireRow(mark.memoryId);
+      return { changed: new SyncTables(this.ops).addUse(mark), credited: null };
+    });
   }
 
   /**
@@ -6722,7 +6836,7 @@ export class Store {
     const eventDate = input.eventDate === undefined ? undefined : assertEventDate(input.eventDate, id);
     // ONE MOMENT for the row, and `learned_on` is its local date unless the
     // caller dated the memory itself (mint dates a deposit by its own instant).
-    const at = this.nowFn();
+    const at = authoredOr(input.authoredAt, this.nowFn());
     const doc: ProseDoc = {
       id,
       type: input.type,

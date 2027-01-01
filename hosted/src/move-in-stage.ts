@@ -25,7 +25,7 @@
  * person updates Counterparts on their computer and exports again.
  *
  * WHAT TRAVELS. Every row of every table but `gate_session` (per-session recall
- * state, R1 §3), and every `meta` row but the schema stamp and the night
+ * state, R1 §3) and sync's own (`NOT_COPIED`), and every `meta` row but the schema stamp and the night
  * setting hosted owns (`dream.setting*`: an imported "auto" or a local routine's
  * choice must not override hosted's default). Then ids and core vocabularies
  * are checked on the rebuilt rows (a path is built from an id and a kind, H1).
@@ -68,6 +68,7 @@ import { CARDS_SHOW_KEY, CARDS_WRITING_KEY, PERSON_CARD_PREFIX } from "../../src
 import { cardFactOf } from "../../src/core/store/card-fact.js";
 import { BIRTH_ROUTES, DATABASE_FILE, PROSE_TYPES, SCHEMA_VERSION, SUBJECT_KINDS, Store } from "../../src/core/store/index.js";
 import { openDb, runtimeIsBun } from "../../src/core/store/db.js";
+import { SYNC_TABLES } from "../../src/core/sync/tables.js";
 import { HOSTED_NIGHTS_V2_AUTO_WORDS, LOCAL_V2_EARLIER_WORDS, SERVER_MADE_WORDS, TOLD_BODY_PREFIX, TOLD_REVISE_REASONS, toldSet, toldV1Words } from "../../src/core/told.js";
 import { MEMORY_SOURCES } from "../../src/core/types.js";
 import type { Band, Kind } from "../../src/core/types.js";
@@ -271,8 +272,11 @@ export const META_KEPT_HERE: readonly string[] = ["schemaVersion", DREAMING_SETT
 /** `meta` rows that never travel, by how their key starts: each person's card record, and each night's record of its card run (an undo would write records from it). */
 export const META_PREFIXES_LEFT: readonly string[] = [PERSON_CARD_PREFIX, CARDS_NIGHT_PREFIX];
 
-/** Tables whose rows never travel: per-session recall state. */
-const NOT_COPIED = new Set(["gate_session"]);
+/**
+ * Tables whose rows never travel: per-session recall state, and sync's own (format 16). Those say which computer a
+ * store is, what it has sent and how far it has read: an account that took them over would pass for that computer.
+ */
+export const NOT_COPIED: ReadonlySet<string> = new Set(["gate_session", ...SYNC_TABLES]);
 
 /**
  * A ROW THAT GOES WITH ITS MEMORY: the columns that say whose it is, by table. When a memory isn't carried (a
@@ -296,6 +300,9 @@ export const ROWS_OF_A_MEMORY: Readonly<Record<string, readonly string[]>> = {
   removal_record: ["memory_id"],
   removal_tombstone: ["memory_id"],
   returns: ["memory_id"],
+  // Sync's two are not copied at all (`NOT_COPIED`); listed so this stays every table that names a memory.
+  sync_local: ["memory_id"],
+  sync_uses: ["memory_id"],
   traits: ["memory_id"],
   versions: ["memory_id"],
   wake_display: ["memory_id"],

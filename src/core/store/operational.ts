@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { remapV10Feeling } from "../feelings-wheel.js";
 import { TUNABLES as PHYSICS_TUNABLES, defaultClaimFor, spacingWeight } from "../physics/index.js";
+import { SYNC_DDL } from "../sync/tables.js";
 import { addDays, daysBetween, isDay, isRecurrence, occurrenceBetween, parseCalendarDate } from "../time.js";
 import type { Band, DatedHold, Kind, MemoryPhysics, Salience } from "../types.js";
 import type { Db, Row } from "./db.js";
@@ -187,7 +188,20 @@ import type { ProseType } from "./prose.js";
  * back is that copy. The read floor is not raised: every reader of the table
  * asks for it first (`wave2.ts#has`), so a v14 file reads as "nothing learned".
  */
-export const SCHEMA_VERSION = 15;
+/*
+ * Bumped to 16 (2027-01-01, two-way sync's ONE schema bump): additive only —
+ * the `sync_*` tables (`core/sync/tables.ts#SYNC_DDL`): the queue of what this
+ * computer did, its place in the account's log, what it has applied, what waits
+ * or is set aside, one thing with two ids, the shared use marks, nights,
+ * clashes, folders, and the account's own log. All made empty, and nothing
+ * writes them until a person turns sync on. Every later phase of sync is in
+ * here, so none of them bumps again; what a build can do is its `SYNC_LEVEL`.
+ * No column is added to an existing table. The copy is taken before migrating
+ * (`copyBeforeMigrating`); a build that knows only v15 refuses the file
+ * `SCHEMA_AHEAD`, and the way back is that copy. The read floor is not raised:
+ * a file without the tables reads as sync off.
+ */
+export const SCHEMA_VERSION = 16;
 /**
  * The newest store format any release has shipped. **The release bumps it** to
  * `SCHEMA_VERSION` (docs/RELEASING.md §1); between a format bump and that
@@ -908,6 +922,8 @@ export const DDL: readonly string[] = [
      gate_rows         INTEGER NOT NULL,
      at                INTEGER NOT NULL
    )`,
+  // v16 (2027-01-01): two-way sync.
+  ...SYNC_DDL,
 ];
 
 export interface MemoryRow extends Row {
