@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 
 import { blanked } from "./tables.js";
 import { readEnvelope } from "./kinds.js";
+import { deleteIn } from "./log.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt } from "./log.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "./types.js";
@@ -24,7 +25,9 @@ export class FakeLog implements AccountLog {
   private entries: { seq: number; receivedAt: Instant; action: AnyAction }[] = [];
   private byId = new Map<ActionId, { seq: number; receivedAt: Instant }>();
   private erased = new Set<Ref>();
-  private held = new Map<Ref, Instant>();
+  private held: { id: Ref; heldAt: Instant | null; receivedAt: Instant }[] = [];
+  /** `<memory> <heldAt>`: deletes undone in time. */
+  private undone = new Set<string>();
   private nights = new Map<CalendarDate, Claim>();
 
   private readonly now: () => Instant;
@@ -45,23 +48,27 @@ export class FakeLog implements AccountLog {
 
   private take(raw: AnyAction): Receipt {
     const read = readEnvelope(wire(raw));
-    if (!read.ok) return { id: String(raw.id), state: "refused", reason: "malformed" };
+    if (!read.ok) return { id: String((raw as { id?: unknown } | null)?.id ?? ""), state: "refused", reason: "malformed" };
     const a = read.action;
     const had = this.byId.get(a.id);
     if (had !== undefined) return { id: a.id, state: "already", ...had };
     if (a.payload !== null && a.words.some((w) => this.erased.has(w))) return { id: a.id, state: "refused", reason: "erased" };
     const receivedAt = this.now();
-    const p = a.payload as { id?: Ref; heldAt?: Instant } | null;
-    if (a.kind === "release" && p?.id !== undefined) {
+    const del = deleteIn(a);
+    if (del?.kind === "release") {
       // By this clock, from when the hold got here: two computers' clocks may disagree.
-      const since = this.held.get(p.id);
-      if (this.erased.has(p.id) || (since !== undefined && receivedAt - since > REMOVAL_HOLD_MS)) return { id: a.id, state: "refused", reason: "too-late" };
-      this.held.delete(p.id);
+      const all = this.held.filter((h) => h.id === del.id);
+      const same = all.filter((h) => h.heldAt === del.heldAt);
+      const since = Math.min(receivedAt, ...(same.length > 0 ? same : all).map((h) => h.receivedAt));
+      if (this.erased.has(del.id) || receivedAt - since > REMOVAL_HOLD_MS) return { id: a.id, state: "refused", reason: "too-late" };
+      this.held = this.held.filter((h) => !same.includes(h));
+      if (del.heldAt !== null) this.undone.add(`${del.id} ${String(del.heldAt)}`);
     }
-    if (a.kind === "hold" && p?.id !== undefined && !this.held.has(p.id)) this.held.set(p.id, receivedAt);
+    if (del?.kind === "hold") this.held.push({ id: del.id, heldAt: del.heldAt, receivedAt });
     const seq = ++this.seq;
     this.entries.push({ seq, receivedAt, action: a });
     this.byId.set(a.id, { seq, receivedAt });
+    if (del?.kind === "erase" && !this.undone.has(`${del.id} ${String(del.heldAt)}`)) this.erase([del.id]);
     return { id: a.id, state: "accepted", seq, receivedAt };
   }
 
@@ -74,6 +81,10 @@ export class FakeLog implements AccountLog {
 
   async blank(log: LogId, memories: readonly Ref[]): Promise<{ ok: true; blanked: number } | OtherLog> {
     if (log !== this.log) return this.other();
+    return { ok: true, blanked: this.erase(memories) };
+  }
+
+  private erase(memories: readonly Ref[]): number {
     let n = 0;
     for (const m of memories) this.erased.add(m);
     for (const e of this.entries) {
@@ -81,16 +92,15 @@ export class FakeLog implements AccountLog {
       e.action = blanked(e.action);
       n += 1;
     }
-    return { ok: true, blanked: n };
+    return n;
   }
 
   async reset(_why: "asked" | "restored"): Promise<{ log: LogId }> {
     this.log = newLogId();
     this.entries = [];
     this.byId.clear();
-    this.nights.clear();
-    this.held.clear();
-    // What is erased stays erased: a reset must not be the way words come back.
+    this.held = [];
+    // What is erased stays erased, what was undone stays undone, and a night that was dreamed is not dreamed again.
     return { log: this.log };
   }
 
