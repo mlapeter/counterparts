@@ -22,6 +22,7 @@
 import { nextHoldAt } from "../../src/core/removal-hold.js";
 import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
+import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { queueRows } from "../../src/core/sync/merge/queue.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
@@ -103,6 +104,11 @@ export async function settle(store: Store): Promise<number | null> {
   }
   await drain(store);
   await catchUp(store);
+  // Undos made online, now that the account has answered; then what only a word with the log finishes.
+  settleDeletes(store);
+  await finishDeletes(store, new StoreLog(store));
+  // What either of those, or an entry that came in, had to tell the others.
+  await drain(store);
   const due = [nextHoldAt(store), reclaim(store)].filter((at) => at !== null);
   return due.length === 0 ? null : Math.min(...due);
 }
