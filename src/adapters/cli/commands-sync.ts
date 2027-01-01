@@ -7,29 +7,37 @@
  * - `--off`: stop, and forget the sign-in here. The memory stays whole;
  * - `--now`: a round now instead of after the next turn.
  */
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 
-import { defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
+import { DEFAULT_STORE_SUBDIR, defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
 import { addDays, localDate, readableDate } from "../../core/time.js";
 import { settleDeletes } from "../../core/sync/deletes.js";
 import { copyFirst } from "../../core/sync/merge/first.js";
 import { STATE } from "../../core/sync/tables.js";
+import { defaultConfigPath } from "../config-path.js";
+import type { ConfigChoice } from "../config-path.js";
+import { installRoute } from "../plugin.js";
+import type { InstallRoute } from "../plugin.js";
+import { fenceStore } from "../scopes.js";
+import { keepOf } from "../snapshots.js";
 import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
 import { noteFolders } from "../sync/folders.js";
 import { SyncStopped } from "../sync/http-log.js";
 import { syncRound, turnOn } from "../sync/round.js";
 import { signIn, signOut } from "../sync/sign-in.js";
 import { forgetSignIn, readSignIn, serverOrigin, writeSignIn } from "../sync/sign-in-file.js";
-import { NO_SYNC_HERE, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
+import { NO_SYNC_HERE, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { sweepHeldRemovals } from "./removal.js";
-import { EXIT, openCounterpart, snapshotsKeptBeside } from "./commands-shared.js";
+import { EXIT, hostConfigFor, openCounterpart, resolveDir, snapshotsDirBeside, snapshotsKeptBeside } from "./commands-shared.js";
 import { snapshot, snapshotName } from "./snapshot.js";
 import type { Store } from "../../core/store/index.js";
 import type { FetchLike } from "../sync/http-log.js";
 import type { RoundReport } from "../sync/round.js";
 import type { SignInFailed } from "../sync/sign-in.js";
-import type { Io, Parsed } from "./commands-shared.js";
+import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
 export const SYNC_FLAG_HELP: Record<string, string> = {
   on: "sign in through your browser and keep this memory the same on your computers and online",
@@ -58,7 +66,33 @@ const SIGN_IN_FAILED: Readonly<Record<SignInFailed, string>> = {
   "port-taken": "another program is using that port. Name another with --port",
 };
 
-export async function syncCommand(dir: string, io: Io, parsed: Parsed, observer: boolean, namedDir: boolean, env: Record<string, string | undefined>, seam: SyncSeam = {}): Promise<number> {
+/**
+ * Which memory: `--dir` names one; without it the one the hooks and the memory
+ * tools open, by the configuration's `dataDir` (as `doctor` and `rollback`).
+ */
+export async function syncEntry(parsed: Parsed, io: Io, env: Record<string, string | undefined>, opts: RunOptions, named: ConfigChoice | undefined, observer: boolean): Promise<number> {
+  const asked = parsed.flags["dir"];
+  if (typeof asked === "string") return await syncCommand(resolve(asked), io, parsed, observer, true, env, opts.sync);
+  const configPath = named === undefined ? defaultConfigPath(opts.home ?? homedir()) : resolve(named.path);
+  if (!existsSync(configPath)) return await syncCommand(resolveDir(env), io, parsed, observer, false, env, opts.sync);
+  const host = hostConfigFor(configPath);
+  if (host.reason === "unreadable") {
+    io.err(`refused: ${configPath} is there and can't be understood, so which memory is meant can't be told. --dir <path> names one.`);
+    return EXIT.refused;
+  }
+  const dir = host.config.dataDir ?? join(dirname(configPath), DEFAULT_STORE_SUBDIR);
+  return await syncCommand(dir, io, parsed, observer || host.config.observer === true, false, env, opts.sync, { path: configPath, snapshots: host.config.snapshots?.dir, keep: keepOf(host.config.snapshots?.keep) });
+}
+
+interface Beside {
+  readonly path: string;
+  readonly snapshots: string | undefined;
+  readonly keep: number;
+}
+
+export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, observer: boolean, namedDir: boolean, env: Record<string, string | undefined>, seam: SyncSeam = {}, config?: Beside): Promise<number> {
+  const route = installRoute(env);
+  const io: Io = { ...terminal, out: (l) => terminal.out(inTheirWords(l, route)), err: (l) => terminal.err(inTheirWords(l, route)) };
   if (!storeExists(dir)) {
     io.err(`No store at ${dir}. Run 'counterparts init${namedDir ? ` --dir ${dir}` : ""}' to create one.`);
     return EXIT.usage;
@@ -82,8 +116,10 @@ export async function syncCommand(dir: string, io: Io, parsed: Parsed, observer:
   const fetch: FetchLike = !sends ? () => Promise.reject(new Error("this install sends nothing")) : (seam.fetch ?? realFetch);
   const counterpart = openCounterpart(dir, asked === 0);
   const store = counterpart.store;
+  // The folder settings sit beside the configuration, which need not be beside the store.
+  if (config !== undefined) fenceStore(store, config.path);
   try {
-    if (on === true) return await turnSyncOn(store, io, parsed, fetch, seam.open ?? ((url) => openInBrowser(url, env)), seam.waitMs);
+    if (on === true) return await turnSyncOn(store, io, parsed, fetch, seam.open ?? ((url) => openInBrowser(url, env)), route, seam.waitMs, config);
     if (off === true) return await turnSyncOff(store, io, fetch);
     if (now === true) {
       if (!syncState(store).on) {
@@ -105,7 +141,7 @@ export async function syncCommand(dir: string, io: Io, parsed: Parsed, observer:
 function tell(store: Store, io: Io, syncs = true): void {
   const s = syncState(store);
   io.out(syncLine(s, store));
-  for (const line of syncNotes(s, store, syncs)) io.out(`  ${line}`);
+  for (const line of syncNotes(s, store, syncs, "npm")) io.out(`  ${line}`);
 }
 
 async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundReport> {
@@ -122,7 +158,7 @@ async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundRepor
   return r;
 }
 
-async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike, open: (url: string) => void, waitMs?: number): Promise<number> {
+async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike, open: (url: string) => void, route: InstallRoute, waitMs?: number, config?: Beside): Promise<number> {
   const before = syncState(store);
   if (before.on && before.signedIn) {
     io.out("Sync is already on here. Syncing now.");
@@ -165,7 +201,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
       io.out("");
       io.out("Sign in, and choose Allow, in the browser page that just opened. If none did, open this on this computer:");
       io.out(url);
-      io.out("(No browser here? Run this again with --port 8976 after connecting with: ssh -L 8976:127.0.0.1:8976 <this computer>, then open the address on the computer you are sitting at.)");
+      if (route === "npm") io.out("(No browser here? Run this again with --port 8976 after connecting with: ssh -L 8976:127.0.0.1:8976 <this computer>, then open the address on the computer you are sitting at.)");
       open(url);
     },
   });
@@ -174,8 +210,9 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     return signed.why === "denied" ? EXIT.refused : EXIT.failed;
   }
   // This memory as it was, before the other reaches it: no copy, no sync.
+  const folder = config?.snapshots ?? snapshotsDirBeside(store.dir) ?? defaultSnapshotsDir(store.dir);
   const copy = copyFirst(store, () => {
-    const target = join(defaultSnapshotsDir(store.dir) ?? `${store.dir}-snapshots`, snapshotName(store.now()));
+    const target = join(folder ?? `${store.dir}-snapshots`, snapshotName(store.now()));
     return snapshot(store, target).ok ? target : null;
   });
   if (copy.is === "failed") {
@@ -202,7 +239,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   noteFolders(store);
   io.out("");
   if (copy.is === "made") {
-    const kept = defaultSnapshotsDir(store.dir) === null ? "until you delete it" : `until about ${readableDate(addDays(localDate(copy.at, store.zone()), snapshotsKeptBeside(store.dir)))}, like this computer's other daily backups`;
+    const kept = folder === null ? "until you delete it" : `until about ${readableDate(addDays(localDate(copy.at, store.zone()), config?.keep ?? snapshotsKeptBeside(store.dir)))}, like this computer's other daily backups`;
     io.out(`You can go back to how this memory was: a copy is in ${copy.where}, ${kept}. Going back loses what was saved here since, and brings back what was deleted since.`);
   }
   io.out("Signed in. Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");

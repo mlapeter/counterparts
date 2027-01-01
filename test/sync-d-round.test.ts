@@ -17,6 +17,7 @@ import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { AccountLog } from "../src/core/sync/log.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
+import { STATE } from "../src/core/sync/tables.js";
 import { MAX_ENTRY_BYTES } from "../src/core/sync/wire.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
@@ -76,6 +77,22 @@ test("with folder settings that can't be read nothing of a folder is sent, it sa
   await round(b);
   expect(b.store.row(id)).toBeDefined();
   expect(notes(a)).not.toContain("folder settings");
+});
+
+test("an entry read with its words gone, and sent again with them, lands", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  const id = await save(a, "The kiln needs two hours to cool.");
+  await round(a);
+  const gone = { read: async (...x: Parameters<FakeLog["read"]>) => {
+    const page = await log.read(...x);
+    return page.ok ? { ...page, entries: page.entries.map((e) => ({ ...e, action: { ...(e.action as AnyAction), payload: null } as AnyAction })) } : page;
+  } };
+  await round(b, {}, gone);
+  expect(b.store.row(id)).toBeUndefined();
+  // The same entries once more, now whole.
+  b.store.syncStep((t) => t.db.run("DELETE FROM sync_state WHERE key = ?", STATE.CURSOR));
+  await round(b);
+  expect(b.store.row(id)).toBeDefined();
 });
 
 describe("a round", () => {
