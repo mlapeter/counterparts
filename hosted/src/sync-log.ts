@@ -229,14 +229,15 @@ export class StoreLog implements AccountLog {
 
   /** Note these memories erased and empty every kept entry that carries their words. How many of the log's it emptied. */
   private erase(t: SyncTables, memories: readonly Ref[]): number {
-    const emptied = (): number => t.db.get<{ n: number } & Row>("SELECT COUNT(*) AS n FROM sync_log WHERE blanked_at IS NOT NULL")?.n ?? 0;
-    const before = emptied();
+    let inLog = 0;
+    let anywhere = 0;
     for (const m of memories) {
       this.ref(t, "", m, "erased");
-      blankWords(t.db, m, this.store.now());
+      inLog += t.db.get<{ n: number } & Row>("SELECT COUNT(*) AS n FROM sync_refs r JOIN sync_log l ON l.action_id = r.action_id WHERE r.ref = ? AND r.how = 'words' AND r.place = 'log' AND l.blanked_at IS NULL", m)?.n ?? 0;
+      anywhere += blankWords(t.db, m, this.store.now());
     }
-    t.set(RECLAIM_KEY, "1");
-    return emptied() - before;
+    if (anywhere > 0) t.set(RECLAIM_KEY, "1");
+    return inLog;
   }
 
   /** Erased by an entry or a `blank` here, or by the online memory itself. */

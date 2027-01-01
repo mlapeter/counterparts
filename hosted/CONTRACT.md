@@ -1251,6 +1251,35 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       mark (`SERVING_MARK`), the same code.
     - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
 
+### Two-way sync (2027-01-01: `src/sync-door.ts`, `src/sync-log.ts`, `src/sync-copy.ts`; wire shapes in `src/core/sync/wire.ts`)
+
+52. **The account's log.** A person's computers send what they did to their account's log and read what the others did.
+    What any log promises is `src/core/sync/log.ts`; here is what hosted adds. Behind `AppOptions.sync` (the entry
+    point's `HOSTED_SYNC=1`), off by default.
+    - **Off is off.** Every path is a 404, `scope=sync` can't be signed in for, and no store gains a row. On, a store
+      still gains none until its person registers a first computer. An account that had started one and then finds the
+      switch off keeps queueing what is done online, and sends it once it is on again.
+    - **One person's log is out of another's reach.** The store comes from the token alone (§1). A log's id, a
+      computer's, an entry's and a night's token are looked up only inside that store, so another account's is an
+      unknown name there. `test/sync-b-door.test.ts` tries each of them on every route and compares every row of the
+      other account's tables after.
+    - **A computer's token is not an AI's.** Its own scope (`sync`) and audience (`<origin>/sync`), only for an app
+      that returns to the same computer, with an Allow page in its own words, and in no discovery document. It doesn't
+      open `/mcp`, and no `/mcp` token, hooks key or session cookie opens these routes. Asked again at the call's turn
+      in the store's queue. It is listed on the account page and disconnected there, and never counted as an AI
+      connected.
+    - **The log lives in the person's store file**, so it is locked, backed up, downloaded and erased with it, and
+      counts toward its size limit. A full account takes no more entries (507), except a batch of deletes alone.
+    - **An erase takes the words out as the account accepts it**, whether or not its sender is heard from again, unless
+      the account had taken an undo of that same delete inside its 24 hours, by its own clock. The freed pages are
+      cleared at the end of the same turn (`VACUUM`; old backups age out as they do for any delete).
+    - **The online memory is a copy like any other.** At the end of every turn in a store's queue, what was done there
+      enters the log and what computers sent is applied; neither can fail the call it follows, and what couldn't be
+      applied is kept with its reason. A delete that came from a computer is put on the erase timer.
+    - **A store restored from a backup gets a new log** under a new identity, so no computer's place in the old one is
+      taken for a place in it.
+    - No text of a request or an entry reaches a refusal, an error line or a log.
+
 ### The /try/ demo (DEMO D1, 2026-12-15: `src/demo.ts`, `src/turn.ts`, `src/model.ts`, `src/spend.ts`)
 
 - **A demo visitor is no account.** Made by `signUpWithIdentity` with identity `demo` (SHA-256 of a random cookie) and
