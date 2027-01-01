@@ -34,6 +34,7 @@ import { hostsSeen, installedVersion } from "../sessions.js";
 import { installRoute } from "../plugin.js";
 import { byRoute, npmUpdateCommand } from "../update-words.js";
 import type { DashboardSeam } from "./commands-dashboard.js";
+import type { SyncSeam } from "./commands-sync.js";
 
 export const EXIT = {
   ok: 0,
@@ -148,6 +149,8 @@ export interface RunOptions {
    * running the suite. Real runs never pass it.
    */
   catchUpStart?: (plan: ChildPlan) => Promise<ChildResult>;
+  /** THE NETWORK AND THE BROWSER, for `sync`, the same kind of seam: real runs never pass it. */
+  sync?: SyncSeam;
   /** WHO ANSWERS `dream --card`, the same kind of seam: real runs never pass it, and start `claude -p`. With the store's opener, for a test's clock. */
   cardSeat?: { readonly seat: Seat<SeatAnswer>; readonly open?: () => Counterpart };
 }
@@ -273,6 +276,7 @@ export function parse(argv: readonly string[]): Parsed {
       reowe: { type: "string" },
       budget: { type: "string" },
       // `probe-oq4`'s one: a day to read from.
+      server: { type: "string" },
       since: { type: "string" },
       config: { type: "string" },
       // `repair-dates`' three. `dry-run` is a declared boolean rather than a

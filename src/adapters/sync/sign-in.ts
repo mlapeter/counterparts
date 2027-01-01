@@ -1,0 +1,122 @@
+/**
+ * SIGNING THIS COMPUTER IN, from a terminal: the account's own sign-in page in
+ * a browser, which hands a one-time code back to a port on this computer
+ * (OAuth with PKCE, `core/sync/wire.ts`). The terminal never sees a password,
+ * and no token is printed.
+ *
+ * The listener is on 127.0.0.1 alone, answers one path, and is gone as soon as
+ * it has its answer.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../core/sync/wire.js";
+import { REQUEST_MS, signInFrom } from "./http-log.js";
+import type { FetchLike } from "./http-log.js";
+import type { SignIn } from "./sign-in-file.js";
+
+export const SIGN_IN_WAIT_MS = 10 * 60_000;
+const LOOPBACK = "127.0.0.1";
+
+export type SignInFailed = "offline" | "no-sync" | "denied" | "timed-out" | "refused" | "port-taken";
+
+export interface SignInOptions {
+  readonly origin: string;
+  readonly fetch: FetchLike;
+  /** Show the person the address, and open it if this computer can. */
+  readonly show: (url: string) => void;
+  readonly waitMs?: number;
+  /** A fixed port, for a computer with no browser whose port is forwarded. */
+  readonly port?: number;
+}
+
+export async function signIn(o: SignInOptions): Promise<{ readonly ok: true; readonly signIn: SignIn } | { readonly ok: false; readonly why: SignInFailed }> {
+  const state = randomBytes(24).toString("base64url");
+  const verifier = randomBytes(48).toString("base64url");
+  let back: Awaited<ReturnType<typeof listen>>;
+  try {
+    back = await listen(state, o.port ?? 0);
+  } catch {
+    return { ok: false, why: "port-taken" };
+  }
+  try {
+    const redirect = `http://${LOOPBACK}:${String(back.port)}/signed-in`;
+    const resource = `${o.origin}${SYNC_RESOURCE_PATH}`;
+    const client = await post(o, "/oauth/register", "application/json", JSON.stringify({ client_name: "Counterparts on this computer", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }));
+    const id = (client.said as Record<string, unknown> | null)?.["client_id"];
+    if (client.why !== null || typeof id !== "string") return { ok: false, why: client.why ?? "refused" };
+    o.show(
+      `${o.origin}/oauth/authorize?${new URLSearchParams({
+        client_id: id,
+        response_type: "code",
+        redirect_uri: redirect,
+        scope: SYNC_SCOPE,
+        resource,
+        state,
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+        code_challenge_method: "S256",
+      }).toString()}`,
+    );
+    const came = await back.answer(o.waitMs ?? SIGN_IN_WAIT_MS);
+    if (came.code === null) return { ok: false, why: came.why };
+    const token = await post(o, "/oauth/token", "application/x-www-form-urlencoded", new URLSearchParams({ grant_type: "authorization_code", code: came.code, redirect_uri: redirect, client_id: id, code_verifier: verifier, resource }).toString());
+    const kept = token.why === null ? signInFrom(o.origin, id, token.said, null) : null;
+    return kept === null ? { ok: false, why: token.why ?? "refused" } : { ok: true, signIn: kept };
+  } finally {
+    back.close();
+  }
+}
+
+/** Tell the server this sign-in is over. Best effort: it is forgotten here either way. */
+export async function signOut(s: SignIn, fetch: FetchLike): Promise<void> {
+  await post({ origin: s.origin, fetch }, "/oauth/revoke", "application/x-www-form-urlencoded", new URLSearchParams({ token: s.refresh, token_type_hint: "refresh_token", client_id: s.client }).toString());
+}
+
+async function post(o: Pick<SignInOptions, "origin" | "fetch">, path: string, type: string, body: string): Promise<{ why: "offline" | "no-sync" | "refused" | null; said: unknown }> {
+  try {
+    const res = await o.fetch(`${o.origin}${path}`, { method: "POST", redirect: "error", headers: { "Content-Type": type }, body, signal: AbortSignal.timeout(REQUEST_MS) });
+    if (!res.ok) return { why: res.status === 404 ? "no-sync" : res.status >= 500 ? "offline" : "refused", said: null };
+    return { why: null, said: JSON.parse(await res.text()) };
+  } catch {
+    return { why: "offline", said: null };
+  }
+}
+
+type Came = { readonly code: string } | { readonly code: null; readonly why: "denied" | "timed-out" };
+
+async function listen(state: string, port: number): Promise<{ port: number; answer: (ms: number) => Promise<Came>; close: () => void }> {
+  let settle: (c: Came) => void = () => undefined;
+  const came = new Promise<Came>((resolve) => {
+    settle = resolve;
+  });
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", `http://${LOOPBACK}`);
+    // Anything else, another page's guess at this port included, is told nothing and ends nothing.
+    if (url.pathname !== "/signed-in" || url.searchParams.get("state") !== state) {
+      res.writeHead(404, { "Content-Type": "text/plain" }).end("Nothing here.\n");
+      return;
+    }
+    const code = url.searchParams.get("code");
+    const words = code === null ? "Nothing was connected. You can close this page." : "Signed in. Go back to your terminal; you can close this page.";
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'", Connection: "close" });
+    res.end(`<!doctype html><title>Counterparts</title><p>${words}</p>\n`, () => settle(code === null ? { code: null, why: "denied" } : { code }));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, LOOPBACK, resolve);
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    port: (server.address() as AddressInfo).port,
+    answer: (ms) => {
+      timer = setTimeout(() => settle({ code: null, why: "timed-out" }), ms);
+      return came;
+    },
+    close: () => {
+      clearTimeout(timer);
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}

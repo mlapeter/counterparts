@@ -303,3 +303,82 @@ describe("one memory both stores already had", () => {
     }
   });
 });
+
+describe("what was deleted", () => {
+  const FACT = "Odile is moving to the coast in the spring.";
+  /** Through the memory server: shown, then deleted. */
+  async function remove(c: Computer, id: Ref): Promise<void> {
+    c.now += 1_000;
+    await c.server.call("recall", { handle: id });
+    const r = (await c.server.call("remember", { remove: { id } })).structuredContent;
+    if (c.store.holdState(id) === null) throw new Error(JSON.stringify(r));
+  }
+  const recalled = async (c: Computer): Promise<string> => JSON.stringify((await c.server.call("recall", { question: "Is Odile moving to the coast in the spring?" })).structuredContent);
+
+  test("doesn't come back from the other side: on hold, and saved there on its own in the same words", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const mine = await save(a, { title: "Odile's move", text: FACT });
+    const theirs = await save(b, { title: "Odile and the coast", text: FACT });
+    const other = await save(b, { title: "Odile's bread", text: "Odile bakes rye bread on Sundays." });
+    a.now += HOUR;
+    await remove(a, mine);
+    const heldAt = a.store.holdState(mine)!.at;
+    await firstMerge(a, b);
+    for (const c of [a, b]) {
+      expect([c.name, unlanded(c), refused(c)]).toEqual([c.name, [], []]);
+      expect([c.name, liveSaying(c, FACT)]).toEqual([c.name, []]);
+      expect(await recalled(c)).not.toContain("moving to the coast");
+      expect(c.store.row(other)?.archived).toBe(0);
+    }
+    // By the first ask's clock: the merge buys it no second day.
+    expect(b.store.holdState(theirs)?.at).toBe(heldAt);
+  });
+
+  test("an undo inside the day brings back both", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const mine = await save(a, { title: "Odile's move", text: FACT });
+    const theirs = await save(b, { title: "Odile and the coast", text: FACT });
+    a.now += HOUR;
+    await remove(a, mine);
+    await firstMerge(a, b);
+    a.now += HOUR;
+    await a.server.call("remember", { remove: { id: mine, undo: true } });
+    const { settleDeletes } = await import("../src/core/sync/deletes.js");
+    await a.send();
+    settleDeletes(a.store);
+    await exchange(a, b);
+    expect(a.store.holdState(mine)).toBeNull();
+    expect(b.store.holdState(theirs)).toBeNull();
+    for (const c of [a, b]) expect([c.name, liveSaying(c, FACT).length]).toEqual([c.name, 1]);
+  });
+
+  test("one already erased stays erased, and its id is barred on the other side", async () => {
+    const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
+    const [a, b] = [await lived("a"), await lived("b")];
+    const id = await save(a, { title: "Odile's move", text: FACT });
+    await firstMerge(a, b);
+    for (const c of [a, b]) c.store.syncStep((t) => t.turnOff());
+    a.now += HOUR;
+    await remove(a, id);
+    a.now += 25 * HOUR;
+    sweepHeldRemovals(a.store, { now: a.now });
+    expect(a.store.row(id)?.body ?? "").toBe("");
+    b.now = a.now;
+    await firstMerge(a, b);
+    await firstMerge(b, a);
+    for (const c of [a, b]) {
+      expect([c.name, liveSaying(c, FACT)]).toEqual([c.name, []]);
+      expect(await recalled(c)).not.toContain("moving to the coast");
+    }
+  });
+
+  test("the same thing told again after the delete is a new memory, and stays", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const mine = await save(a, { title: "Odile's move", text: FACT });
+    await remove(a, mine);
+    b.now = a.now + HOUR;
+    const again = await save(b, { title: "Odile's move after all", text: FACT });
+    await firstMerge(a, b);
+    for (const c of [a, b]) expect([c.name, liveSaying(c, FACT)]).toEqual([c.name, [again]]);
+  });
+});

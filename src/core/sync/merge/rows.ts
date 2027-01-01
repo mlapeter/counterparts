@@ -153,7 +153,8 @@ class Reader {
   private deletes(): void {
     const gone = new Map<string, Instant>();
     for (const r of this.store.removalRecord()) if (["dark", "chased", "complete"].includes(r.stage) && !gone.has(r.memory_id)) gone.set(r.memory_id, r.at);
-    for (const [id, at] of gone) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null } });
+    // Erased and brought back (an undo taken in time elsewhere) is not erased.
+    for (const [id, at] of gone) if (this.store.isErased(id)) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null } });
     // One deleted, undone and deleted again is a new delete: its own moment is in the id, and an undo is matched by it.
     for (const h of this.store.holds()) this.put(`hold_${h.id}_${String(h.at)}`, h.at, { kind: "hold", payload: { id: h.id, heldAt: h.at, with: null, unnamed: false } });
   }

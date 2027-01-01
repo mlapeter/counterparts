@@ -1,0 +1,23 @@
+/** The account this store syncs with, as its log: what the worker and the terminal both open. */
+import { hostname } from "node:os";
+
+import { SYNC_LEVEL } from "../../core/sync/types.js";
+import { HttpLog, SyncStopped } from "./http-log.js";
+import type { FetchLike } from "./http-log.js";
+import type { Store } from "../../core/store/index.js";
+
+/** Where a person's online memory lives. */
+export const SYNC_SERVER = "https://app.counterparts.ai";
+
+export const realFetch: FetchLike = (url, init) => fetch(url, init);
+
+/** What this computer is called on the account page. */
+export function computerName(): string {
+  return hostname().replace(/\.(?:local|lan|home)$/i, "").slice(0, 60) || "a computer";
+}
+
+export function accountLog(store: Store, fetch: FetchLike, signal?: AbortSignal): HttpLog {
+  const computer = store.syncRead((t) => t.computer()) ?? null;
+  if (computer === null) throw new SyncStopped("signed-out");
+  return new HttpLog({ dir: store.dir, computer, name: computerName(), level: SYNC_LEVEL, fetch, ...(signal === undefined ? {} : { signal }) });
+}

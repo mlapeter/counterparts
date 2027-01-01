@@ -1,0 +1,284 @@
+/**
+ * A MOVE-IN INTO AN ONLINE MEMORY THAT HAS BEEN LIVED IN (sync, 2027-01-01):
+ * the two are put together. The real path both ways: a local store written
+ * through its memory server, `export --move-up`'s own function, the account
+ * page's upload, and the online side written and read through `/mcp`.
+ *
+ * Hermetic: a temp data root per test, removed after; no network, no live
+ * store. Invented text only.
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import { moveUpExport } from "../../src/adapters/cli/move-up.js";
+import { openServer } from "../../src/adapters/mcp/index.js";
+import type { McpServer } from "../../src/adapters/mcp/index.js";
+import { DATABASE_FILE, Store } from "../../src/core/store/index.js";
+import { openDb } from "../../src/core/store/db.js";
+import { MOVE_IN_WORDS, MoveIn } from "../src/move-in.js";
+import { BEFORE_MERGE, BEFORE_MERGE_MS, beforeOf, sweepBefore } from "../src/move-in-merge.js";
+import { tenantDir } from "../src/tenants.js";
+import { tempRoot, tool } from "./helpers.js";
+import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
+import type { Browser, Rig } from "./oauth-rig.js";
+
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("sync-c");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* closed */
+    }
+  }
+  tmp.remove();
+});
+
+/** A memory kept on a computer. */
+class Laptop {
+  readonly dir = join(tmp.root, "laptop", "store");
+  readonly server: McpServer = openServer({ dir: this.dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+  private n = 0;
+  constructor() {
+    closers.push(() => this.server.counterpart.close());
+  }
+  async remember(args: Record<string, unknown>): Promise<string> {
+    const r = (await this.server.call("remember", { session: "s1", ...args })).structuredContent as Record<string, unknown>;
+    return String(r["id"]);
+  }
+  /** A chat's delete: hidden now, erased in a day. */
+  async remove(id: string): Promise<void> {
+    await this.server.call("recall", { session: "s1", handle: id });
+    const r = (await this.server.call("remember", { session: "s1", remove: { id } })).structuredContent;
+    assert.notEqual(this.server.counterpart.store.holdState(id), null, JSON.stringify(r));
+  }
+  async exported(): Promise<Buffer> {
+    const store = Store.open({ dir: this.dir, observer: true });
+    try {
+      const r = await moveUpExport(store, { file: join(tmp.root, "up", `mine-${String((this.n += 1))}`), version: "0.0.1" });
+      assert.equal(r.reason, "");
+      return readFileSync(r.file);
+    } finally {
+      store.close();
+    }
+  }
+}
+
+class Online {
+  readonly r: Rig;
+  readonly browser: Browser;
+  readonly access: string;
+  readonly personId: string;
+  readonly storeId: string;
+  private session = "";
+  private constructor(r: Rig, c: { browser: Browser; access: string }) {
+    this.r = r;
+    [this.browser, this.access] = [c.browser, c.access];
+    this.personId = r.app.accounts.sessionPerson([...c.browser.jar].find(([k]) => k.startsWith("cp_session|"))?.[1].v ?? null)!;
+    this.storeId = r.app.accounts.person(this.personId)!.storeId!;
+  }
+  static async open(): Promise<Online> {
+    const r = await rig(tmp.root, { moveIn: true });
+    closers.push(() => r.close());
+    return new Online(r, await connect(r, { email: "owner@example.com", invite: r.app.accounts.createInvite().code }));
+  }
+  get tenant(): string {
+    return tenantDir(this.r.app.tenants.root, this.storeId);
+  }
+  get db(): string {
+    return join(this.tenant, "store", DATABASE_FILE);
+  }
+  async call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const mcp = `${this.r.origin}/mcp`;
+    if (this.session === "") this.session = String((await tool(mcp, "wake", {}, bearer(this.access)))["session"]);
+    return tool(mcp, name, { session: this.session, ...args }, bearer(this.access));
+  }
+  async remember(args: Record<string, unknown>): Promise<string> {
+    return String((await this.call("remember", args))["id"]);
+  }
+  async recall(question: string): Promise<string> {
+    return JSON.stringify(await this.call("recall", { question, mode: "facts" }));
+  }
+  async bring(file: Buffer): Promise<{ status: number; body: Record<string, unknown> }> {
+    const token = csrfOf(await (await this.browser.go("/account")).text());
+    const res = await this.browser.go("/account/import", { method: "POST", headers: { origin: this.r.origin, "content-type": "application/octet-stream", "x-csrf-token": token }, body: new Uint8Array(file) });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  }
+  /** The same door with no page in front, for what the page has no button for yet. */
+  door(opts: { mergeTimeoutMs?: number; now?: () => number; quota?: number } = {}): MoveIn {
+    return new MoveIn({ dataRoot: join(tmp.root, "data"), accounts: this.r.app.accounts, tenants: this.r.app.tenants, backups: null, defaultQuota: opts.quota ?? 100 * 1024 * 1024, freeBytes: () => 1e12, ...opts });
+  }
+  async rows(): Promise<{ said: string[]; live: number }> {
+    await this.r.app.tenants.close(this.storeId);
+    const db = openDb(this.db);
+    try {
+      return {
+        said: db.all<{ b: string }>("SELECT body AS b FROM memories UNION SELECT body FROM versions").map((x) => x.b).sort(),
+        live: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE type = 'memory' AND archived = 0")!.n,
+      };
+    } finally {
+      db.close();
+    }
+  }
+}
+const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
+async function* bytes(b: Buffer): AsyncGenerator<Buffer> {
+  yield b;
+}
+
+const KEY = "The spare key is with the neighbour at number nine.";
+async function twoLives(): Promise<{ laptop: Laptop; online: Online; kiln: string; choir: string }> {
+  const laptop = new Laptop();
+  const online = await Online.open();
+  const kiln = await laptop.remember({ title: "The kiln flue", text: "The glaze kiln needs a new flue; the landlord said yes in writing." });
+  await laptop.remember({ title: "Spare key", text: KEY });
+  const choir = await online.remember({ title: "Choir on Thursdays", text: "Choir practice moved to Thursdays at the old library." });
+  await online.remember({ title: "Where the spare key is", text: KEY });
+  return { laptop, online, kiln, choir };
+}
+
+describe("a memory brought into an online one that has been lived in", () => {
+  test("both are there after, the one in both is there once, and the computer's own is untouched", async () => {
+    const { laptop, online, kiln, choir } = await twoLives();
+    const was = await online.rows();
+    const file = await laptop.exported();
+    const local = sha(join(laptop.dir, DATABASE_FILE));
+    const res = await online.bring(file);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+    assert.ok((await online.recall("choir practice library")).includes(choir));
+    const now = await online.rows();
+    assert.deepEqual(was.said.filter((w) => !now.said.includes(w)), []);
+    assert.equal(now.live, was.live + 1, "the kiln; the key was in both");
+    assert.equal(sha(join(laptop.dir, DATABASE_FILE)), local);
+    // Sync is as it was: off, and none of the words kept beside the memories.
+    const db = openDb(online.db);
+    try {
+      assert.equal(db.get("SELECT 1 AS x FROM sync_state WHERE key IN ('on', 'computer', 'log', 'cursor')"), undefined);
+      assert.equal(db.get<{ n: number }>("SELECT (SELECT COUNT(*) FROM sync_queue) + (SELECT COUNT(*) FROM sync_aside) AS n")!.n, 0);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("the same file again, or a fresh one from the same computer, adds only what is new", async () => {
+    const { laptop, online } = await twoLives();
+    const file = await laptop.exported();
+    await online.bring(file);
+    const once = await online.rows();
+    assert.equal((await online.bring(file)).status, 200);
+    assert.deepEqual(await online.rows(), once);
+    await laptop.remember({ title: "New bicycle", text: "Bought a green touring bicycle from the shop by the canal." });
+    await online.bring(await laptop.exported());
+    assert.equal((await online.rows()).live, once.live + 1);
+  });
+
+  test("stopped part way, nothing has changed, and sending it again does the whole of it", async () => {
+    const { laptop, online, kiln } = await twoLives();
+    const file = await laptop.exported();
+    await online.r.app.tenants.close(online.storeId);
+    const was = sha(online.db);
+    // Killed at the start, somewhere in the middle, and near the end of putting the two together.
+    for (const mergeTimeoutMs of [1, 120, 300]) {
+      const r = await online.door({ mergeTimeoutMs }).take(online.personId, bytes(file), file.length);
+      if (r.ok) {
+        assert.ok(mergeTimeoutMs > 1);
+        break;
+      }
+      assert.equal(r.why, "merge:timeout");
+      assert.equal(sha(online.db), was);
+      assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+    }
+    assert.equal((await online.bring(file)).status, 200);
+    assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+  });
+
+  test("bigger together than the account's limit: refused in words, and nothing has changed", async () => {
+    const { laptop, online } = await twoLives();
+    const file = await laptop.exported();
+    await online.r.app.tenants.close(online.storeId);
+    const was = sha(online.db);
+    const quota = statSync(online.db).size - 1;
+    const door = online.door({ quota });
+    const r = await door.take(online.personId, bytes(file), file.length);
+    assert.equal(r.ok, false);
+    assert.ok(!r.ok && r.status === 413 && [MOVE_IN_WORDS.tooBig(quota), MOVE_IN_WORDS.tooBigTogether(quota)].includes(r.words), JSON.stringify(r));
+    assert.equal(sha(online.db), was);
+  });
+});
+
+describe("what was deleted", () => {
+  test("on the computer: the same words online go too, and what was deleted online doesn't come back from the computer", async () => {
+    const { laptop, online } = await twoLives();
+    const MOVE = "Odile is moving to the coast in the spring.";
+    const local = await laptop.remember({ title: "Odile's move", text: MOVE });
+    const there = await online.remember({ title: "Odile and the coast", text: MOVE });
+    const BOAT = "The blue rowing boat was sold to a family from the next village.";
+    await laptop.remember({ title: "The rowing boat", text: BOAT });
+    const sold = await online.remember({ title: "Boat sold", text: BOAT });
+    await laptop.remove(local);
+    await online.recall("blue rowing boat sold");
+    assert.equal((await online.call("delete_memory", { id: sold }))["ok"], true);
+
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(!(await online.recall("Odile moving coast spring")).includes("moving to the coast"));
+    assert.ok(!(await online.recall("blue rowing boat sold family")).includes("sold to a family"));
+    await online.r.app.tenants.close(online.storeId);
+    const store = Store.open({ dir: join(online.tenant, "store"), observer: true });
+    try {
+      assert.equal(store.holdState(there)?.at, laptop.server.counterpart.store.holdState(local)?.at, "by the first ask's clock");
+    } finally {
+      store.close();
+    }
+    // The copy from before goes when the online delete is due, not a day after the merge.
+    assert.ok(online.door().wayBack(online.personId)! < Date.now() + BEFORE_MERGE_MS);
+  });
+});
+
+describe("the way back", () => {
+  test("for a day the online memory can be put back as it was, with what was said and deleted since", async () => {
+    const { laptop, online, kiln, choir } = await twoLives();
+    const dentist = await online.remember({ title: "Dentist", text: "The dentist is on the second floor above the bakery." });
+    const was = await online.rows();
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.notEqual(online.door().wayBack(online.personId), null);
+
+    const since = await online.remember({ title: "Lighthouse", text: "The lighthouse keeper on the north point is called Ada." });
+    await online.recall("dentist floor bakery");
+    const gone = await online.call("delete_memory", { id: dentist });
+    const held = gone["ok"] === true;
+
+    const r = await online.door().undo(online.personId);
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(r.words, MOVE_IN_WORDS.unmerged);
+    const now = await online.rows();
+    assert.ok(!(await online.recall("glaze kiln flue landlord")).includes(kiln), "the computer's is out again");
+    assert.ok((await online.recall("choir practice library")).includes(choir));
+    assert.ok((await online.recall("lighthouse keeper north point")).includes(since), "said since: kept");
+    assert.deepEqual(was.said.filter((w) => !now.said.includes(w)), []);
+    assert.equal(held, true, JSON.stringify(gone));
+    assert.ok(!(await online.recall("dentist floor bakery")).includes("second floor"), "deleted since: still deleted");
+    assert.equal(online.door().wayBack(online.personId), null, "used once");
+    const again = await online.door().undo(online.personId);
+    assert.ok(!again.ok && again.words === MOVE_IN_WORDS.noWayBack);
+  });
+
+  test("the copy goes after a day, and by the time a delete in it is due", async () => {
+    const { laptop, online } = await twoLives();
+    const at = Date.now();
+    await online.bring(await laptop.exported());
+    const root = online.r.app.tenants.root;
+    assert.equal(sweepBefore(root, at + BEFORE_MERGE_MS - 60_000), 0);
+    assert.ok(beforeOf(online.tenant, at)!.until <= Date.now() + BEFORE_MERGE_MS);
+    assert.equal(sweepBefore(root, Date.now() + BEFORE_MERGE_MS), 1);
+    assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+  });
+});
