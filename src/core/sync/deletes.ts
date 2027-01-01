@@ -286,7 +286,7 @@ async function bringBack(store: Store, log: AccountLog, at: string, keys: readon
   const entries: LogEntry[] = [];
   let head = 0;
   for (let after = 0; ; ) {
-    const page = await log.read(at, after, 200);
+    const page = await log.read(at, after, 200, { looking: true });
     if (!page.ok) return [];
     head = page.head;
     for (const e of page.entries) if (about(e).some((r) => names.has(r))) entries.push(e);

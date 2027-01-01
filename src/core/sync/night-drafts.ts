@@ -1,0 +1,35 @@
+/** A night's own record and a reflection's, as entries (`night-door.ts`, `dream/reflect.ts`). Builder E. */
+import type { ActionDraft, CalendarDate, Ref } from "./types.js";
+import type { Store } from "../store/index.js";
+
+const list = (json: string): string[] => {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+/** A finished dream: its journal, and what it was shown. `steps`: how many entries came before it. */
+export function draftsOfNight(store: Store, dream: Ref, date: CalendarDate | null, steps: number): readonly ActionDraft[] {
+  const d = store.dream(dream);
+  if (d === undefined || d.state !== "journaled") return [];
+  return [{ kind: "night", at: d.started_at, payload: { id: d.id, date: date ?? d.date ?? store.today(), startedAt: d.started_at, finishedAt: d.finished_at, title: d.title, journal: d.journal, shown: list(d.shown), model: d.model, steps } }];
+}
+
+/** A reflection as it stands. Sent again once its share has been passed on, so that nobody is told it twice. */
+export function draftsOfReflection(store: Store, id: Ref): readonly ActionDraft[] {
+  const r = store.reflection(id);
+  if (r === undefined || r.state !== "reflected") return [];
+  const dream = r.dream_id === null ? undefined : store.dream(r.dream_id);
+  return [{
+    kind: "reflection",
+    at: r.started_at,
+    payload: {
+      id: r.id, dream: dream?.state === "journaled" ? dream.id : null, date: r.date, startedAt: r.started_at, finishedAt: r.finished_at,
+      questions: list(r.questions), shown: list(r.shown), entry: r.entry, entryId: r.entry_id, cites: list(r.cites), share: r.share, shareCites: list(r.share_cites),
+      shareState: r.share_state === "offered" || r.share_state === "carried" || r.share_state === "told" ? r.share_state : "none", model: r.model,
+    },
+  }];
+}

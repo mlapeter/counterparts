@@ -1207,6 +1207,8 @@ export function writerInstruction(
      * there is one, so a night with none reads as it always did.
      */
     forget?: readonly string[];
+    /** A page written on another computer before either knew of the other (`core/sync/page.ts#pagesToJoin`). None with sync off. */
+    apart?: readonly string[];
   },
 ): string {
   const room = opts.room ?? PAGE_ROOM_BYTES;
@@ -1271,6 +1273,7 @@ export function writerInstruction(
       "",
     );
   }
+  if (opts.apart !== undefined && opts.apart.length > 0) lines.push(...opts.apart, "");
   // THE PAGE ITSELF IS NOT REPEATED HERE, and that is the point rather than an
   // economy. It is already at the head of the wake this reader woke with — the
   // reader is an ordinary session. Sending it a second time would spend

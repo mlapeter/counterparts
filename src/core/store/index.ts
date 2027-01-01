@@ -3318,6 +3318,8 @@ export class Store {
     model?: string | null;
     questions: readonly string[];
     shown: readonly string[];
+    /** One that came from another computer keeps its own moment (`core/sync/`). */
+    startedAt?: number;
   }): void {
     this.mutate("openReflection", () => {
       this.ops.run(
@@ -3329,7 +3331,7 @@ export class Store {
         input.scope ?? null,
         input.day,
         input.date ?? null,
-        this.nowFn(),
+        input.startedAt ?? this.nowFn(),
         modelOrNull(input.model ?? undefined),
         JSON.stringify(input.questions),
         JSON.stringify(input.shown),
@@ -3363,6 +3365,8 @@ export class Store {
       shareSession?: string | null;
       pageVersion?: number | null;
       detail?: Record<string, unknown>;
+      /** With `state: "reflected"`: when it was finished on the computer it came from. */
+      finishedAt?: number;
       ifShareState?: "none" | "offered" | "carried" | "told";
     },
   ): boolean {
@@ -3377,7 +3381,7 @@ export class Store {
                 share_state = ?, share_at = ?, share_session = ?, page_version = ?, detail = ?
           WHERE id = ?${patch.ifShareState === undefined ? "" : " AND share_state = ?"}`,
         patch.state ?? row.state,
-        patch.state === "reflected" ? at : row.finished_at,
+        patch.state === "reflected" ? (patch.finishedAt ?? at) : row.finished_at,
         patch.entry === undefined ? row.entry : patch.entry,
         patch.entryId === undefined ? row.entry_id : patch.entryId,
         patch.cites === undefined ? row.cites : JSON.stringify(patch.cites),
@@ -4028,6 +4032,8 @@ export class Store {
       date?: string | null;
       shown?: readonly string[];
       startedAt?: number;
+      /** With `state: "journaled"`: when it was finished on the computer it came from. */
+      finishedAt?: number;
     },
   ): void {
     this.mutate("updateDream", () => {
@@ -4041,7 +4047,7 @@ export class Store {
         state,
         patch.title === undefined ? row.title : patch.title,
         patch.journal === undefined ? row.journal : patch.journal,
-        patch.state === "journaled" ? at : row.finished_at,
+        patch.state === "journaled" ? (patch.finishedAt ?? at) : row.finished_at,
         patch.state === "undone" ? at : row.undone_at,
         patch.session === undefined ? row.session : patch.session,
         patch.day ?? row.day,

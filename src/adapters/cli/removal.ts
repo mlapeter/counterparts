@@ -1027,14 +1027,7 @@ export function ownerRemoval(
     () => {
       append("dark");
       for (const c of copyIds) append("dark", undefined, c);
-      // What sync keeps of it under the ids other computers know it by (`chaseRemoved` takes its own).
-      if (!syncIsOn(store)) return null;
-      return store.syncStep((t) => {
-        const ids = [...targets.map((x) => x.targetId), ...copyIds];
-        const names = ids.flatMap((id) => namesOf(store, id));
-        forgetWords(t, names, store.now());
-        return emptyQuoted(store, t, ids, names);
-      });
+      return outOfSync(store, [...targets.map((x) => x.targetId), ...copyIds]);
     },
     (did) => [...targets.flatMap((t) => eraseDrafts(store, t.targetId, over)), ...(did?.again ?? [])],
   );
@@ -1132,7 +1125,13 @@ export function ownerRemoval(
       const record = (stage: RemovalNote["stage"]): void => {
         store.appendRemovalRecord({ memoryId: e.id, stage, actor: request.actor, reason: `${request.reason} [with ${e.of}]` });
       };
-      store.withAction(() => record("dark"), () => eraseDrafts(store, e.id, over, e.of));
+      store.withAction(
+        () => {
+          record("dark");
+          return outOfSync(store, [e.id]);
+        },
+        (did) => [...eraseDrafts(store, e.id, over, e.of), ...(did?.again ?? [])],
+      );
       chaseRemoved(store, e.id, request.actor);
       record("complete");
       earlierGone += 1;
@@ -1521,3 +1520,13 @@ export function failureCode(err: unknown): string {
 }
 
 export { HELD_ERASE_WHY };
+
+/** What sync keeps of these goes: the entries that carry them, under every id other computers know them by, and the ones that only quote them. */
+function outOfSync(store: Store, ids: readonly string[]): ReturnType<typeof emptyQuoted> | null {
+  if (!syncIsOn(store)) return null;
+  return store.syncStep((t) => {
+    const names = ids.flatMap((id) => namesOf(store, id));
+    forgetWords(t, names, store.now());
+    return emptyQuoted(store, t, ids, names);
+  });
+}

@@ -25,6 +25,7 @@
  */
 import { HANDLERS } from "./handlers/index.js";
 import { isActionKind, payloadFault, readEnvelope } from "./kinds.js";
+import { nightCame } from "./night-door.js";
 import { readJson } from "./tables.js";
 import { ENTRY_FORMAT } from "./types.js";
 import { isLocked } from "../store/db.js";
@@ -144,6 +145,7 @@ class Run {
       return;
     }
     const a = read.action;
+    if (a.night !== undefined) nightCame(this.tables, a.night, a.computer);
     // Read once with its words gone, and here again with them: the account sends its own rows again to who came after
     // the words in its log ran out, some under the ids they had.
     if (a.payload !== null) this.tables.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'blank'", a.id);

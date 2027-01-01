@@ -17,7 +17,7 @@ None. A person has one brain; this is what lets one memory be in two places.
 - **Off is off.** With sync off the store does what it did before this module: `withAction(write)` is `write()`. Nobody is synced who didn't turn it on.
 - **Actions, not rows and not diffs**, with what the door carried over from an earlier memory in them (`as-written.ts`).
 - **The change and its action commit together** (`Store#withAction`), and so do what arrives and the cursor (`applyIncoming`).
-- **An id minted once** and reused on every retry. A night's results and the first merge's rows have ids fixed by what made them.
+- **An id minted once** and reused on every retry. The first merge's rows have ids fixed by what made them; a night's results keep theirs in the queue, under one claim (§11).
 - **One entry never stops the ones after it.** What can't be applied is kept, with its reason.
 - **Each computer does its own arithmetic.** Use marks are shared; lived days, strength, pruning and the duplicate pass are not.
 
@@ -105,5 +105,29 @@ Two seams to agree by message, not by editing: what the memory server tells a pe
 - **A store file carried to another computer** (`backup`, `export`, `import`) takes these tables along, so two computers would share one id. `import` has to clear them (D).
 - **Which lived day a date was** (A): the store keeps no such table. `livedDayStartAt` reads it off the event log, which is pruned.
 - **Clocks**: "the later one stands" trusts two computers'. `receivedAt` is there to notice one far off; nothing does yet.
-- **The page's words** name no memory, so an erase doesn't blank a `page.write` by itself (E).
 - **Waiting** has no end. An entry whose target never comes is counted, and shown by D's status.
+- **Person cards** (E): written by each computer whose own nights write them, for itself. One catches up by itself on whatever the nights it didn't have would have said (it reads what it hasn't read, not the last day). Cards travelling is a later piece.
+- **A dream's weights, links and replays** (E) stay on the computer that dreamed it, so only that one can take a night back.
+
+## 11. Nights
+
+`night-door.ts` (this store's side), `nights.ts` (with the account), `claude-code/night-claim.ts` (the nightly run).
+
+- **One claim per date**, for whoever asks the account first, and only for a computer that has read everything. It stands 45 minutes and is renewed by the rounds while the night goes on. Not reached: no dream here that night.
+- **Nobody hears half a night.** Its entries wait in the queue (`state = 'night'`) until the dream is written down, then go in one run, each marked with the date. The account refuses one from a computer whose claim is gone.
+- **A claim that ran out** is the next asker's. The computer that had it finds out at its next round, before it reads anything, and takes its own dream back. Its reflection and page are kept. A night of which some has arrived is nobody else's to take: the computer that had it was finished, and sends the rest when it is back. Until then the others may have a merged memory beside the ones it was made from.
+- **Others apply a night and work nothing out again.** A reflection's share is told once, wherever it is told first.
+- **My page, written on two computers**: the later stands, and the night's two authors are each given the sentences of the other that it lacks, once (`page.ts#pagesToJoin`). They say in `reason` what they brought in.
+- **Sync off**: no claim, no mark, nothing asked; the night goes as it always did.
+
+## 12. What can still hold an erased memory's words
+
+Each store searches what sync keeps as it erases its own copy, while it has the words (`quoted.ts`). No hash of them is kept, and the prints later entries carried of a wording or a page that said it (`saw`, `before`) go with it: `""` there is a print nobody kept, and the later change stands. An entry that NAMES the erased memory never lands after that: the log refuses it (`erased`), a store finds it `moot`. What is left is an entry that quotes the words and names no memory:
+
+| What starts it | How long it lasts | What ends it sooner |
+|---|---|---|
+| **The online memory never had the memory** (a folder kept on one computer, or it set the memory aside), and something that did travel quotes it | until the log lets that entry's words go: once every computer has read it, 30 days at most (B) | deleting or rewriting the memory that quotes it, which the delete's answer named |
+| **It arrives after the erase**, from a computer that never had the memory, or already on its way | the same | the same |
+| **My page says it**, in the page as it stands | until my page is next written: the next night at the latest, which cuts those sentences; with dreaming off, until somebody writes it | "remove it now", or editing the page |
+
+Outside sync, and as it was before it: earlier versions of other memories, my page, journal and handoffs in each store, the print of a memory's first wording on that memory's own row (`origin.spanHash`), the log of session text until it ages out, snapshots and backups until they are pruned, and memories that say it in their own right.
