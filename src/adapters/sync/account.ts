@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { SYNC_LEVEL } from "../../core/sync/types.js";
 import { TRANSPILED } from "../runtime.js";
 import { HttpLog, SyncStopped } from "./http-log.js";
+import { readSignIn } from "./sign-in-file.js";
 import type { FetchLike } from "./http-log.js";
 import type { Store } from "../../core/store/index.js";
 
@@ -18,6 +19,11 @@ export const INSTALL_SYNCS: boolean = !TRANSPILED;
 export const SYNC_SERVER = "https://app.counterparts.ai";
 
 export const realFetch: FetchLike = (url, init) => fetch(url, init);
+
+/** May anything here talk to an account for this store: an install that syncs, with sync on, and somebody signed in? */
+export function syncsHere(store: Store): boolean {
+  return INSTALL_SYNCS && !store.observer && store.syncRead((t) => t.on()) === true && readSignIn(store.dir) !== null;
+}
 
 /** What this computer is called on the account page. */
 export function computerName(): string {
