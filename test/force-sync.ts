@@ -56,7 +56,7 @@ Dreams.prototype.begin = function (input) {
   const last = this.lastDream();
   const date = input.at ?? store.today();
   if (!store.observer && store.syncRead((t) => t.on()) === true) {
-    const until = new Date(Date.parse(store.now()) + 3_600_000).toISOString();
+    const until = store.now() + 3_600_000;
     store.syncStep((t) => t.set("night.mine", JSON.stringify({ date, token: "test", until, since: store.now(), dream: last?.state === "begun" ? last.id : null, stage: "running" })));
   }
   return begin.call(this, input);
