@@ -48,7 +48,7 @@ export type MergeAnswer =
       /** The first delete waiting in the online memory as it was: the copy goes by then. 0: none. */
       readonly firstHold: number;
     }
-  | { readonly ok: false; readonly status: number; readonly key: "tooBig" | "failed" | "notEmpty"; readonly where?: string };
+  | { readonly ok: false; readonly status: number; readonly key: "tooBig" | "failed" | "notEmpty" | "syncing"; readonly where?: string };
 
 export interface MergeFileOptions {
   readonly embed: boolean;
@@ -65,7 +65,7 @@ export interface MergeFileOptions {
  * Neither is changed. Never throws.
  */
 export function mergeFile(scratch: string, base: string, other: string, cap: number, opts: MergeFileOptions): MergeAnswer {
-  const no = (status: number, key: "tooBig" | "failed" | "notEmpty", where?: string): MergeAnswer => ({ ok: false, status, key, ...(where === undefined ? {} : { where }) });
+  const no = (status: number, key: "tooBig" | "failed" | "notEmpty" | "syncing", where?: string): MergeAnswer => ({ ok: false, status, key, ...(where === undefined ? {} : { where }) });
   let into: Store | null = null;
   let from: Store | null = null;
   try {
@@ -89,6 +89,8 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     from = Store.open({ dir: fromDir, snapshotsDir, ...zone });
     // A store from before sync's tables can't be merged into: the older rule stands.
     if (into.syncRead(() => true) === null || from.syncRead(() => true) === null) return no(409, "notEmpty", "merge:format");
+    // A computer still in step with it would send the whole of its memory again, and undo the undoing.
+    if (opts.undo !== undefined && from.syncRead((t) => t.db.get("SELECT 1 FROM sync_computers WHERE left_at IS NULL")) !== undefined) return no(409, "syncing", "merge:syncing");
     const firstHold = Math.min(...into.holds().map((h) => h.at + REMOVAL_HOLD_MS));
     const with_ = { computer: computerOf(from), backup: () => existsSync(base) };
     const r: MergeStoresReport = opts.undo === undefined ? mergeStores(from, into, with_) : unmerge(from, into, { ...with_, mergedAt: opts.undo.mergedAt });
@@ -141,14 +143,35 @@ const folder = (tenant: string): string => join(tenant, BEFORE_MERGE);
  * write-ahead file is empty by now. Throws if it can't: then nothing is swapped.
  */
 export function keepBefore(tenant: string, db: string, at: number, firstHold: number): BeforeMerge {
+  const kept = makeBefore(tenant, at, firstHold, (to) => {
+    linkSync(db, to);
+    return true;
+  });
+  if (kept === null) throw new Error("the copy from before couldn't be kept");
+  return kept;
+}
+
+function makeBefore(tenant: string, at: number, firstHold: number, make: (to: string) => boolean): BeforeMerge | null {
   const dir = folder(tenant);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { mode: 0o700 });
   const until = Math.min(at + BEFORE_MERGE_MS, firstHold > 0 ? firstHold : Number.MAX_SAFE_INTEGER);
-  const kept = { db: join(dir, DATABASE_FILE), mergedAt: at, until };
+  const db = join(dir, DATABASE_FILE);
   writeFileSync(join(dir, INFO), JSON.stringify({ mergedAt: at, until }), { mode: 0o600 });
-  linkSync(db, kept.db);
-  return kept;
+  if (make(db)) return { db, mergedAt: at, until };
+  rmSync(dir, { recursive: true, force: true });
+  return null;
+}
+
+/**
+ * The same copy of a store that stays OPEN AND IN USE (an account whose first
+ * computer is about to send what it holds): a whole copy, since a second name
+ * would change with it. False: it couldn't be made, and nothing should arrive.
+ */
+export function copyBefore(tenant: string, store: Store, at: number): boolean {
+  if (beforeOf(tenant, at) !== null) return true;
+  const firstHold = Math.min(Number.MAX_SAFE_INTEGER, ...store.holds().map((h) => h.at + REMOVAL_HOLD_MS));
+  return makeBefore(tenant, at, firstHold, (to) => vacuumInto(join(store.dir, DATABASE_FILE), to).ok) !== null;
 }
 
 /**
