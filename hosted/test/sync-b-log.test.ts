@@ -10,13 +10,14 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { Store } from "../../src/core/store/index.js";
+import { openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
 import { FakeLog } from "../../src/core/sync/fake-log.js";
 import type { AccountLog, LogPage, NightClaim, Receipt } from "../../src/core/sync/log.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
 import { settle } from "../src/sync-copy.js";
-import { StoreLog } from "../src/sync-log.js";
+import { RECLAIM_KEY, StoreLog } from "../src/sync-log.js";
 import { tempRoot } from "./helpers.js";
 import { HOUR, action, hold, release, save } from "./sync-b-kit.js";
 
@@ -253,6 +254,25 @@ describe("the log in a person's store", () => {
       await settle(store);
       assert.ok(!/heron-\d/.test(file()), "no piece of it is left in the file or its write-ahead log");
       assert.equal((await pageOf(log)).entries.length, 4);
+    }));
+
+  test("erased words that couldn't be cleared yet are not forgotten: the store asks for a turn of its own", () =>
+    onStore(async ({ log, store }) => {
+      await add(log, save("mem_a", "heron one"), save("mem_b", "heron two"));
+      assert.equal(await settle(store), null);
+      await log.blank(await idOf(log), ["mem_a"]);
+      // The store's worker is writing.
+      const busy = openDb(paths.operational(store.dir));
+      busy.exec("BEGIN IMMEDIATE");
+      let again: number | null;
+      try {
+        again = await settle(store);
+      } finally {
+        busy.exec("ROLLBACK");
+        busy.close();
+      }
+      assert.ok(again !== null && again > Date.now());
+      assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), "1");
     }));
 
   test("the id of the online memory itself can't join as a computer", () =>
