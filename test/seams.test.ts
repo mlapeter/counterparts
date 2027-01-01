@@ -480,6 +480,9 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
       untagMemory: [seedId],
       // S2 (2026-12-20): a "same as" link, in v13's derivations table.
       linkSame: [seedId, "mem_x", "night"],
+      withAction: [() => 1, () => []],
+      syncStep: [() => 1],
+      creditMark: [{ memoryId: seedId, date: "2026-08-25", tier: "engaged", at: 0 }],
       recordTagMerge: ["tags", "tag", "night"],
       undoTagMerge: ["tags"],
       setSubjectKind: [seedId, "topic"],
