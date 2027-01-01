@@ -7,7 +7,7 @@
  * file opened as a chat host without hosted's setting shows a card at a chat's start, so the store is one that would.
  *
  * What it holds, over `/mcp`, the account's pages, the dashboard's views and both downloads: no start shows a card,
- * no answer says a night's fact, a save for someone's card is an ordinary memory and says nothing of cards, no tool
+ * no answer says a night's fact, a save for someone's card is an ordinary memory and says cards are off, no tool
  * writes a card or turns them on, and the store's switches, card records and facts are byte for byte what arrived.
  * It also pins what a leftover fact's own row reads as: a memory that opens by its id and is listed on the
  * dashboard and in the readable download, as on the hosted line before this, and nowhere else.
@@ -180,13 +180,11 @@ test("a store that arrived with person cards on shows none on hosted, writes non
   assert.ok(said.some((a) => a.includes(local.bakery) && a.includes("Quillfeather bakery")), "the memory a fact was written from is found");
   for (const handle of ["still open", "coming up", "last night", "deleted", "manual"]) await call("recall", { session, handle });
 
-  // A SAVE FOR SOMEONE'S CARD is an ordinary memory, and says nothing of cards (until 2026-12-31 it said they were
-  // switched off: words about a thing this service doesn't have).
+  // A SAVE FOR SOMEONE'S CARD is an ordinary memory, and says cards are off.
   const saved = await call("remember", { session, kind: "person", text: "Orsolya sings alto in the Thursday choir.", saidBy: "owner", people: ["Orsolya"] });
-  assert.equal(saved["stored"], true, JSON.stringify(saved));
-  assert.doesNotMatch(JSON.stringify(saved), /card/i);
+  assert.deepEqual(saved["card"], { onCard: false, person: "Orsolya", note: "Saved as an ordinary memory, not on a card: person cards are switched off." }, JSON.stringify(saved));
   const atEnd = await call("session_end", { session, memories: [{ text: "Benedek mends accordions on the side.", kind: "person", people: ["Benedek"], saidBy: "owner" }] });
-  assert.doesNotMatch(JSON.stringify(atEnd), /card/i);
+  assert.doesNotMatch(JSON.stringify(atEnd), /"onCard":true/);
   for (const name of ["status", "scope", "self_page"]) await call(name, { session });
 
   // NO TOOL WRITES A CARD OR TURNS THEM ON. The night's cards step is not served to a chat, with or without an answer.
@@ -197,9 +195,6 @@ test("a store that arrived with person cards on shows none on hosted, writes non
     assert.ok(text.includes('"reason":"night-run-only"') && text.includes('"stored":false'), text);
   }
   const listed = JSON.stringify((await rpc(mcp, "tools/list", {}, auth)).body);
-  // Nor does `people` promise one: the field is described without its card sentence here.
-  assert.match(listed, /each gets a person record\./);
-  assert.doesNotMatch(listed, /their card/i);
   assert.doesNotMatch(listed, /"(?:cards?|personCards?|showCards?|cardsShow|cardsWriting)"\s*:/i, "no tool takes a cards setting");
   for (const key of [CARDS_WRITING_KEY, CARDS_SHOW_KEY]) assert.ok(!listed.includes(key), key);
 

@@ -3204,32 +3204,3 @@ is a write and stands down. `still open`'s `check` line (look in the log first) 
   their paths were read and write nothing but what is guarded above.
 
 Tests: `test/observer-recall.test.ts`.
-
-## A repeat just past its day reads as the wake reads it (2026-12-31)
-
-A yearly reminder for December 31, read on January 1: the wake's "Coming up" said "1 day overdue" and recall's facts
-line said "due Fri 12-31, every December 31". Both were right by their own rule. The wake reads the occurrence whose
-window is open today (`prospective/windows.ts#recurringWindowAt`: the last one's grace days, cut where the next one's
-lead begins); `dueLine` read the next occurrence on or after today, which on January 1 is the one twelve months on,
-and `shortDate` drops a year that is this one. The same held for a monthly or weekly repeat in its grace days, at any
-time of year.
-
-**The wake's reading is the one kept**: a date that just went by and was not done is late, which is what a person
-means. `dueLine` now asks the same function, and whether that occurrence was closed as done (`closedOccurrence`, the
-firing row `closeOccurrence` writes). When it is still open the line says that occurrence, how many days late as the
-wake counts them, and the next one: `due Thu 2026-12-31, every December 31, 1 day overdue, next Fri 2027-12-31`
-(`FactItem.overdueDays`, `next`). After the grace (a week for a yearly or monthly one, three days for a weekly one),
-or once it is marked done, it is the next occurrence again. A window that took the row by a date still to come ("what's
-due next week") keeps that date.
-
-**A due date half a year off or more is written with its year** (`FACTS_DUE_WHOLE_DAYS`, `dueDateWords`), on the
-facts line, the title tail and "also due". On January 8, "due Fri 12-31" still read as the day just gone. Only due
-dates: every other date keeps `shortDate`.
-
-- **Left:** a one-off reminder past its day is said as before (`due Thu 2026-12-31`, and `, overdue` only in a list of
-  what is due by a day). Meaning mode's "still open" list (`meaning.ts`) names a repeat's next occurrence. The wake
-  lists only what may arrive (its eligibility rule) and drops a plain reminder once told; recall says overdue for any
-  repeat whose occurrence is open, as the `coming up` handle does for a told one.
-
-Test: `test/recall-year-turn-reminder.test.ts` (the SessionStart hook's wake and `recall`, on January 1, 4, 7 and 8,
-in three zones; marked done; monthly and weekly).

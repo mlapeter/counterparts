@@ -36,15 +36,6 @@ import { addDays, localDate } from "../src/core/time.js";
 const BUDGET = CLAUDE_CODE_BUDGET_BYTES;
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-/**
- * An "updated" stamp as the wake says it: a day of the wake's own year short (MM-DD), a day of another year whole
- * (`counterpart-wake-shape.ts`, so a 13-month-old item never reads as last month's). These tests run on the real clock
- * with dates days back, so for the first days of a year those days are last year's: they asked for MM-DD and failed
- * from 2027-01-01 UTC (the stores here are opened in UTC, so in every zone of the suite at once).
- */
-const stamped = (day: string, today: string): string => (day.slice(0, "YYYY".length) === today.slice(0, "YYYY".length) ? day.slice("YYYY-".length) : day);
-/** The same, where the test does not know the day: short or whole. */
-const STAMP = String.raw`(?:\d{4}-)?\d\d-\d\d`;
 const OWN = "aaaa1111-0000-4000-8000-000000000001";
 const OTHER = "bbbb2222-0000-4000-8000-000000000002";
 const READER = "cccc3333-0000-4000-8000-000000000003";
@@ -942,7 +933,7 @@ describe("Coming up", () => {
     expect(lines[1]).toContain("Ask about the hinge.");
     expect(wake).toContain(made.plain.replace(/\s+/g, " ").trim());
     // Open, so it says when it was last written (P8 §4).
-    expect(lines[2]).toMatch(new RegExp(`Cut the release … · updated ${STAMP} · settles when the release is cut`));
+    expect(lines[2]).toMatch(/Cut the release … · updated \d\d-\d\d · settles when the release is cut/);
     expect(lines.filter((l) => l.startsWith("- Due today"))).toHaveLength(1 + SHAPE.DUE_TODAY_SHOWN);
     // The bakery's due thing is its folder's work (FS1): counted in other folders, not due here.
     expect(block).toContain(`(4 more due today, 1 in other folders; recall "coming up")`);
@@ -1082,7 +1073,7 @@ describe("Coming up", () => {
     const lines = block.split("\n");
     expect(lines[1]).toBe(`- 3 days overdue · Ring the glazier [${plain}]`);
     // Open, so it says when it was last written (P8 §4).
-    expect(lines[2]).toBe(`- 4 days overdue · Hear back about the kiln part · updated ${stamped(learnedOn, today)} [${loose}]`);
+    expect(lines[2]).toMatch(new RegExp(`^- 4 days overdue · Hear back about the kiln part · updated \\d\\d-\\d\\d \\[${loose}\\]$`));
     // WK1 (2026-12-03): what passed has its own slot after the later dates, so it is listed, last.
     expect(lines[3]).toBe(`- Was ${addDays(today, -1).slice(5)} · The ferry timetable changed [${fact}]`);
     expect(block).not.toContain(planned);
@@ -1112,10 +1103,10 @@ describe("Still open", () => {
     const lines = block.split("\n");
     // Written today and never since: its age in hours says it (P8 §4, review of #958);
     // two hours ago was yesterday (UTC) in the first two hours of a day: its date then.
-    const newer = localDate(NOW - 2 * HOUR, "UTC") === localDate(NOW, "UTC") ? "(2 hours)" : `(updated ${stamped(localDate(NOW - 2 * HOUR, "UTC"), localDate(NOW, "UTC"))})`;
+    const newer = localDate(NOW - 2 * HOUR, "UTC") === localDate(NOW, "UTC") ? "(2 hours)" : `(updated ${localDate(NOW - 2 * HOUR, "UTC").slice(5)})`;
     expect(lines[1]).toStartWith(`- Newer open here ${newer} · settles when the supplier answers [mem_`);
     // Written on an earlier day and never since: its age is said as that day.
-    expect(lines[2]).toStartWith(`- Older open here … (updated ${stamped(localDate(NOW - 30 * HOUR, "UTC"), localDate(NOW, "UTC"))}) [mem_`);
+    expect(lines[2]).toMatch(/^- Older open here … \(updated \d\d-\d\d\) \[mem_/);
     expect(lines[3]).toContain("Personal thread");
     expect(block).not.toContain("Due and open");
     expect(section(wake, "Coming up:")).toContain("Due and open");

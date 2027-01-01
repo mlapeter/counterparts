@@ -11,8 +11,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadConfig, personCardsOption } from "../src/adapters/config.js";
-import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
-import { openServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { CARDS_WRITING_KEY, cardsWriting, setCardsWriting } from "../src/core/person-card.js";
 import { CARDS_SHOW_KEY, cardsShow } from "../src/core/person-cards-show.js";
@@ -102,47 +100,5 @@ test("a host's configuration file says it with one word, and nothing else does",
     const loaded = loadConfig(raw);
     expect(loaded.ok).toBe(true);
     expect(personCardsOption(loaded.config)).toEqual({});
-  }
-});
-
-/** One tool call through the MCP server, as a chat's client makes it: the answer's text. */
-async function said(server: ReturnType<typeof openServer>, name: string, args: Record<string, unknown>): Promise<string> {
-  const res = (await server.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } } as never)) as unknown as { result: { content: { text: string }[] } };
-  return res.result.content[0]?.text ?? "";
-}
-
-// 2026-12-31: on a host with no cards, "not on a card: person cards are switched off" was words about a thing the
-// person's product doesn't have. Through the door: `remember`, `session_end` and the tool list.
-test("a person-kind save on a host with person cards off is stored and says nothing of a card; the same save without the option still does", async () => {
-  const save = { kind: "person", title: "Odalys keeps bees", text: "Odalys keeps bees on the roof of the old print works.", people: ["Odalys"] };
-  const later = { text: "Teodor welds gates in a yard behind the station.", kind: "person", people: ["Teodor"] };
-
-  const hosted = openServer({ dir, host: CLAUDE_AI_HOST, env: {}, personCards: "off" });
-  try {
-    expect(hosted.counterpart.store.noCardsHere).toBe(true);
-    const session = /session ([0-9a-f-]{36})/.exec(await said(hosted, "wake", {}))![1]!;
-    const one = await said(hosted, "remember", { session, ...save });
-    expect(JSON.parse(one)).toMatchObject({ stored: true, people: [{ name: "Odalys", record: "new" }] });
-    expect(one.toLowerCase()).not.toContain("card");
-    const end = await said(hosted, "session_end", { session, memories: [later] });
-    expect(end).toContain("Teodor");
-    expect(end.toLowerCase()).not.toContain("card");
-    const list = JSON.stringify(await hosted.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" } as never));
-    expect(list).toContain("each gets a person record.");
-    expect(list).not.toContain("their card");
-  } finally {
-    hosted.counterpart.close();
-  }
-
-  // The same store, the same kind of save, opened as a host whose store decides: the card is spoken of as before.
-  const local = openServer({ dir, host: CLAUDE_AI_HOST, env: {} });
-  try {
-    expect(local.counterpart.store.noCardsHere).toBe(false);
-    const session = /session ([0-9a-f-]{36})/.exec(await said(local, "wake", {}))![1]!;
-    const one = JSON.parse(await said(local, "remember", { session, kind: "person", text: "Ilka repairs violins two streets from the river.", people: ["Ilka"] })) as { card?: { onCard: boolean; note?: string } };
-    expect(one.card).toMatchObject({ onCard: false, note: "Saved as an ordinary memory, not on a card: person cards are switched off." });
-    expect(JSON.stringify(await local.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" } as never))).toContain("One name with kind person: a fact for their card.");
-  } finally {
-    local.counterpart.close();
   }
 });

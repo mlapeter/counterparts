@@ -183,9 +183,7 @@ test("a memory with person cards moves in without them: no switch, no record, no
   assert.ok(found.includes(local.bakery) && found.includes("Quillfeather"), found);
   assert.ok(!found.includes("baker by trade"), found);
   const saved = await tool(mcp, "remember", { session, kind: "person", text: "Orsolya sings alto in the Thursday choir.", saidBy: "owner", people: ["Orsolya"] }, bearer(me.access));
-  // Stored, and nothing said of a card: this service has none (2026-12-31; until then it said they were switched off).
-  assert.equal(saved["stored"], true, JSON.stringify(saved));
-  assert.doesNotMatch(JSON.stringify(saved), /card/i);
+  assert.deepEqual(saved["card"], { onCard: false, person: "Orsolya", note: "Saved as an ordinary memory, not on a card: person cards are switched off." }, JSON.stringify(saved));
   // Her record came with the memory: the new one is linked to it, and no second record was made.
   const linked = await inside(r, me.storeId, (s) => s.counterpart.store.subjectLinksOf(String(saved["id"])).filter((l) => l.via === "named").map((l) => l.subjectId));
   assert.equal(linked.length, 1);

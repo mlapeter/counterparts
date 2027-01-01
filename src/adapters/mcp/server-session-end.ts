@@ -584,7 +584,7 @@ export async function depositEntries(
       ...factsEcho(result, facts),
       ...tagsEcho(result, tags),
       ...peopleEcho(result, peopleOf[n]),
-      ...cardEcho(result, server.counterpart.store.noCardsHere),
+      ...cardEcho(result),
       ...server["settledOf"](result, draft["how"] !== undefined, scope !== undefined),
       ...threadOf(result),
       ...holdsEcho(server.counterpart.store, result),

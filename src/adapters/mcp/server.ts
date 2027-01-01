@@ -315,7 +315,7 @@ import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, 
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { forChatGpt } from "./chatgpt-results.js";
-import { canonicalToolName, toolDefinitions, toolSpec, withCards, withoutCardWords } from "./tools.js";
+import { canonicalToolName, toolDefinitions, toolSpec, withCards } from "./tools.js";
 import type { ToolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
 import type { TranscriptsOption } from "./transcripts.js";
@@ -874,9 +874,7 @@ export class McpServer {
         const tier = withWriterTier(this.writerTier, this.host);
         // The person cards' child alone is served the `cards` phase: every other list is as it was.
         const served = ["cards", "card"].includes((this.env[NIGHT_CHILD_ENV] ?? "").trim()) ? (spec: ToolSpec): ToolSpec => tier(withCards(spec)) : tier;
-        // A host with no person cards (`Store#noCardsHere`): `people` is described without the card.
-        const listed = this.counterpart.store.noCardsHere ? (spec: ToolSpec): ToolSpec => withoutCardWords(served(spec)) : served;
-        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => listed(withTranscripts(spec)) : listed);
+        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => served(withTranscripts(spec)) : served);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
       }
@@ -2570,7 +2568,7 @@ export class McpServer {
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
       ...peopleEcho(deposit, people),
-      ...cardEcho(deposit, this.counterpart.store.noCardsHere),
+      ...cardEcho(deposit),
       ...this.settledOf(answered, args["how"] !== undefined),
       ...threadOf(deposit),
       ...holdsEcho(this.counterpart.store, deposit),
@@ -3072,7 +3070,7 @@ export class McpServer {
    */
   private cardAfterSettle(out: { readonly ok: boolean; readonly over?: string | null }): Record<string, unknown> {
     try {
-      if (!out.ok || typeof out.over !== "string" || this.observer || this.counterpart.store.noCardsHere) return {};
+      if (!out.ok || typeof out.over !== "string" || this.observer) return {};
       const took = placeTaken(this.counterpart.store, out.over);
       if (took === null) return {};
       const person = took.name === null || took.name === undefined ? {} : { person: took.name };

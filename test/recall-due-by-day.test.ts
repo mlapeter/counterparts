@@ -130,7 +130,7 @@ describe("no topic, a day or a period still to come", () => {
     // Sunday: Saturday's was missed, and the next is after the time asked.
     const missed = await ask("What do I have to do by Wednesday?", "2026-12-20T18:00:00Z");
     expect(missed.ids).toContain(weekly);
-    expect(missed.text).toContain("due Sat 12-19, every Saturday, 1 day overdue, next Sat 12-26");
+    expect(missed.text).toContain("due Sat 12-19, every Saturday, overdue");
   });
 
   test("overdue only while it is still owed: done, closed, or a fact whose day went by is not listed", async () => {

@@ -122,8 +122,7 @@ describe("a cold first chat on claude.ai meets", () => {
     const w1 = await call(url, "wake", {});
     const s1 = String(w1.structured["session"]);
     expect(w1.text).toContain(MEET_LINE_OPEN);
-    // 2026-12-31: the introduction is the offer's one line now, at the end of the reply.
-    expect(w1.text).toContain("as its last line, ONE short sentence that names Counterparts");
+    expect(w1.text).toContain("introduce yourself in one warm line");
     // GAUNTLET-R2 (item 4a): the introduction names no host.
     const intro = (await call(url, "meet", { session: s1 })).text;
     expect(intro).toContain(`"${FIRST_LINE_OPEN} a memory that's mine, so I can carry`);
@@ -236,43 +235,6 @@ describe("a cold first chat on claude.ai meets", () => {
       expect(help).toBeGreaterThan(0);
       expect(help).toBeLessThan(line.indexOf("at the end of your first reply"));
     }
-  });
-
-  // 2026-12-31: a stand-in first chat opened with the memory, though the line said "at the end". The order is spelled out.
-  test("a connector's first chat: the answer opens the reply, the offer is its one last line, and no tool call comes first", () => {
-    const web = offerLine("not_started", { web: true });
-    const at = (words: string): number => {
-      expect(web).toContain(words);
-      return web.indexOf(words);
-    };
-    // The order the line gives: help first, then the answer, then the offer, then what begins the meeting.
-    const help = at("your whole reply is for them, and the meeting can wait");
-    const answer = at("Otherwise answer what they wrote first: the reply opens with what they asked for, never with the memory, this note, or what you looked up or saved.");
-    const offer = at("Then offer them a first meeting: at the end of your first reply, never instead of answering them, as its last line, ONE short sentence that names Counterparts, and nothing else about memory in the reply");
-    const yes = at('Only a clear yes to the meeting itself begins it ("ok" or "thanks" about your answer is not one)');
-    expect(help).toBeLessThan(answer);
-    expect(answer).toBeLessThan(offer);
-    expect(offer).toBeLessThan(yes);
-    // Still the 12-26 offer: once, easy to skip, and theirs to lead with.
-    expect(web).toContain("Offered once and easy to skip: not a question they have to answer");
-    expect(web).toContain("If their first message is itself about the memory, or asks to meet you or asks you to introduce yourself");
-    expect(web).toContain("what they tell you that is worth keeping is still kept as usual, quietly");
-    // Nothing orders a call ahead of the answer (the directory's 2.D): the old "make the offer through it" is gone here.
-    expect(web).toContain("The offer is already recorded, so it needs no tool call.");
-    expect(web).not.toContain("make the offer through it");
-    expect(web).not.toContain("question dialog");
-    // The example is one sentence, and it names the product (the setup page says the first reply will).
-    const example = /something like "([^"]+)"/.exec(web)![1]!;
-    expect(example).toContain("Counterparts");
-    expect(example.split(/[.!?](?:\s|$)/).filter((x) => x.trim().length > 0).length).toBe(1);
-    // A local install and the repeat say where the reply starts too; the demo's line is as it was.
-    for (const line of [offerLine("not_started"), offerLine("later", { repeat: true })]) {
-      expect(line).toContain("at the end of your first reply, never instead of answering them and never as its opening (the reply opens with what they asked for, not with the memory, this note, or what you looked up or saved)");
-    }
-    expect(offerLine("not_started")).toContain("asked once, through the question dialog if the host has one, not also in prose");
-    const demo = offerLine("not_started", { web: true, demo: true });
-    expect(demo).toContain("Otherwise offer them a first meeting: at the end of your first reply, never instead of answering them, introduce yourself in one warm line and offer about five minutes");
-    expect(demo).not.toContain("never as its opening");
   });
 
   // Pinned, not fixed: claude.ai is a chat host (`desktop`), so the close already leaves the sidebar out.
