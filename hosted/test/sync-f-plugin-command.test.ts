@@ -33,8 +33,7 @@ after(async () => {
 });
 
 /** What the person does in the page that opened. */
-async function press(url: string, decision: "allow" | "deny"): Promise<void> {
-  const browser = new Browser(r.origin);
+async function press(browser: Browser, email: string, url: string, decision: "allow" | "deny"): Promise<void> {
   let res = await browser.go(url);
   for (let i = 0; i < 12; i += 1) {
     if (res.status === 200) {
@@ -45,7 +44,7 @@ async function press(url: string, decision: "allow" | "deny"): Promise<void> {
     }
     const at = new URL(res.headers.get("location") ?? "", r.origin);
     if (at.origin !== r.origin) return void (await fetch(at));
-    res = at.pathname === "/login" ? await signInByLink(r, browser, "someone@example.com", "", at.searchParams.get("next")!) : await browser.go(at.toString());
+    res = at.pathname === "/login" ? await signInByLink(r, browser, email, "", at.searchParams.get("next")!) : await browser.go(at.toString());
   }
   throw new Error(`the browser stopped at ${res.url}: ${String(res.status)}`);
 }
@@ -72,6 +71,7 @@ async function plugin(flavor: "core" | "directory"): Promise<string> {
 for (const flavor of ["core", "directory"] as const) {
   test(`${flavor}: on, off and now, each line as commands/sync.md holds it`, { skip: BUN ? false : "the plugins are built with Bun" }, async () => {
     const built = await plugin(flavor);
+    const browser = new Browser(r.origin);
     const md = readFileSync(join(built, "commands/sync.md"), "utf8");
     assert.match(md, /^disable-model-invocation: true$/m);
     const lines = [...md.matchAll(/^```\n(.+)\n```$/gm)].map((m) => m[1]!);
@@ -107,7 +107,7 @@ for (const flavor of ["core", "directory"] as const) {
         const url = readFileSync(opened, "utf8").trim();
         // The address can be read while the command still waits.
         shownFirst = text.includes(url);
-        if (shownFirst) pressed = press(url, decision);
+        if (shownFirst) pressed = press(browser, `${flavor}@example.com`, url, decision);
       }, 50);
       const code = await new Promise<number>((done) => p.once("close", (c) => done(c ?? -1)));
       clearInterval(look);
