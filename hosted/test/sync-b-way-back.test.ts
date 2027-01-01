@@ -12,7 +12,8 @@ import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { Store } from "../../src/core/store/index.js";
 import { importCommand } from "../src/main.js";
 import { BEFORE_MERGE } from "../src/move-in-merge.js";
-import { MOVE_IN_UNDO_WORDS } from "../src/pages.js";
+import { MOVE_IN_WORDS } from "../src/move-in.js";
+import { MOVE_IN_SCRIPT, MOVE_IN_UNDO_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
@@ -25,6 +26,15 @@ const recall = async (r: Rig, c: Connected): Promise<string> => JSON.stringify(a
 
 /** An online memory somebody has used, and one from a computer put together with it through the page. */
 async function merged(root: string): Promise<{ r: Rig; c: Connected; kept: string; words: string }> {
+  const { r, c, send } = await twoMemories(root, true);
+  const { status, words } = await send({ "x-put-together": "1" });
+  assert.equal(status, 200, words);
+  const { storeId } = r.app.accounts.person(r.app.accounts.personByIdentity("email", OWNER)!)!;
+  return { r, c, kept: join(tenantDir(r.app.tenants.root, storeId!), BEFORE_MERGE), words };
+}
+
+/** The two before that, and the page's upload. */
+async function twoMemories(root: string, sync: boolean): Promise<{ r: Rig; c: Connected; file: string; send: (headers?: Record<string, string>) => Promise<{ status: number; words: string; why?: string }> }> {
   const dir = join(root, "laptop");
   const laptop = Store.open({ dir, snapshotsDir: join(root, "snaps") });
   laptop.put({ type: "memory", kind: "fact", body: "The weather vane on the barn points the wrong way." });
@@ -32,15 +42,101 @@ async function merged(root: string): Promise<{ r: Rig; c: Connected; kept: strin
   const reader = Store.open({ dir, observer: true });
   const out = await moveUpExport(reader, { file: join(root, "mine"), version: "0.0.1" });
   reader.close();
-  const r = await rig(root, { moveIn: true });
+  const r = await rig(root, { moveIn: true, sync });
   const c = await connect(r, { email: OWNER });
   await firstCall(r, c);
-  const res = await c.browser.go("/account/import", { method: "POST", headers: { origin: r.origin, "content-type": "application/octet-stream", "x-csrf-token": csrfOf(await page(c)) }, body: new Uint8Array(readFileSync(out.file)) });
-  const { words } = (await res.json()) as { words: string };
-  assert.equal(res.status, 200, words);
-  const { storeId } = r.app.accounts.person(r.app.accounts.personByIdentity("email", OWNER)!)!;
-  return { r, c, kept: join(tenantDir(r.app.tenants.root, storeId!), BEFORE_MERGE), words };
+  const send = async (headers: Record<string, string> = {}): Promise<{ status: number; words: string; why?: string }> => {
+    const res = await c.browser.go("/account/import", { method: "POST", headers: { origin: r.origin, "content-type": "application/octet-stream", "x-csrf-token": csrfOf(await page(c)), ...headers }, body: new Uint8Array(readFileSync(out.file)) });
+    return { status: res.status, ...((await res.json()) as { words: string; why?: string }) };
+  };
+  return { r, c, file: out.file, send };
 }
+
+test("two memories are put together only on the person's word, and never with sync off", async () => {
+  for (const sync of [false, true]) {
+    const { root, remove } = tempRoot("sync-b-back");
+    const { r, c, file, send } = await twoMemories(root, sync);
+    const has = async (): Promise<boolean> => (await recall(r, c)).includes("points the wrong way");
+    try {
+      const asked = await send();
+      assert.equal(asked.status, 409);
+      assert.equal(asked.words, sync ? MOVE_IN_WORDS.chooseTogether : MOVE_IN_WORDS.notEmpty);
+      assert.equal(asked.why, sync ? "choose-together" : undefined);
+      // Only the page's own word for yes is one.
+      for (const no of ["0", "true", "1, 1", ""]) assert.equal((await send({ "x-put-together": no })).status, 409);
+      assert.equal(await has(), false);
+      if (!sync) assert.equal((await send({ "x-put-together": "1" })).words, MOVE_IN_WORDS.notEmpty);
+      assert.equal(await has(), false);
+    } finally {
+      await r.close();
+    }
+    // The operator's: the switch, and the word.
+    try {
+      const run = (args: string[], on: boolean): ReturnType<typeof importCommand> => importCommand(join(root, "data"), null, [OWNER, file, ...args], null, on);
+      assert.equal((await run(["--together"], false)).ok, false);
+      assert.equal((await run([], true)).ok, false);
+      if (sync) assert.equal((await run(["--together"], true)).ok, true);
+    } finally {
+      remove();
+    }
+  }
+});
+
+test("the page's script asks before it puts two together, and sends the choice only from that button", () => {
+  interface Fake {
+    hidden: boolean;
+    disabled: boolean;
+    textContent: string;
+    files: unknown[];
+    on: Record<string, (e: unknown) => void>;
+    addEventListener: (name: string, f: (e: unknown) => void) => void;
+    getAttribute: () => string;
+    querySelector: (q: string) => Fake;
+  }
+  const el = (): Fake => {
+    const e: Fake = { hidden: true, disabled: false, textContent: "", files: [], on: {}, addEventListener: (n, f) => void (e.on[n] = f), getAttribute: () => "token", querySelector: (q) => (q === "button" ? submit : input) };
+    return e;
+  };
+  const [form, submit, input, said, together, noscript] = [el(), el(), el(), el(), el(), el()] as const;
+  const ids: Record<string, Fake> = { "cp-move-in": form, "cp-move-in-said": said, "cp-move-in-together": together, "cp-move-in-noscript": noscript };
+  const sent: { headers: Record<string, string>; onload: () => void; responseText: string }[] = [];
+  class Xhr {
+    headers: Record<string, string> = {};
+    upload = {};
+    responseText = "";
+    onload = (): void => undefined;
+    open(): void {}
+    setRequestHeader(k: string, v: string): void {
+      this.headers[k] = v;
+    }
+    send(): void {
+      sent.push(this);
+    }
+  }
+  new Function("document", "XMLHttpRequest", MOVE_IN_SCRIPT)({ getElementById: (id: string) => ids[id] ?? null }, Xhr);
+  const answer = (said: object): void => {
+    sent.at(-1)!.responseText = JSON.stringify(said);
+    sent.at(-1)!.onload();
+  };
+  const press = (): void => form.on["submit"]!({ preventDefault: () => undefined });
+  input.files = [{}];
+  press();
+  assert.equal(sent[0]!.headers["X-Put-Together"], undefined);
+  answer({ ok: false, words: "It asks.", why: "choose-together" });
+  assert.deepEqual([said.textContent, together.hidden, submit.disabled], ["It asks.", false, false]);
+  input.on["change"]!({});
+  assert.equal(together.hidden, true, "another file, another question");
+  press();
+  answer({ ok: false, words: "It asks.", why: "choose-together" });
+  together.on["click"]!({});
+  assert.equal(together.hidden, true);
+  assert.equal(sent.at(-1)!.headers["X-Put-Together"], "1");
+  answer({ ok: true, words: "Done." });
+  assert.deepEqual([said.textContent, together.hidden], ["Done.", true]);
+  press();
+  answer({ ok: false, words: "Too big." });
+  assert.equal(together.hidden, true);
+});
 
 test("the page says what came of it and offers a way back, once; only its own form works", async () => {
   const { root, remove } = tempRoot("sync-b-back");

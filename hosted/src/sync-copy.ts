@@ -30,6 +30,7 @@ import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
 import type { Store } from "../../src/core/store/index.js";
+import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
 import { openReadOnly } from "./signups.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
@@ -143,6 +144,8 @@ function dropCopyOfErased(store: Store): void {
   looked.set(store, seq);
 }
 
+/** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
+const RECLAIM_KEYS = [RECLAIM_KEY, DELETE_KEY.RECLAIM] as const;
 /** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
 const RECLAIM_REST = 50;
@@ -159,7 +162,7 @@ const RECLAIM_REST = 50;
  * Otherwise when to try again.
  */
 function reclaim(store: Store): number | null {
-  if (store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined) return null;
+  if (store.syncRead((t) => RECLAIM_KEYS.some((k) => t.get(k) !== undefined)) !== true) return null;
   const began = Date.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
@@ -176,7 +179,7 @@ function reclaim(store: Store): number | null {
   } finally {
     db?.close();
   }
-  store.syncStep((t) => t.set(RECLAIM_KEY, null));
+  store.syncStep((t) => RECLAIM_KEYS.forEach((k) => t.set(k, null)));
   reclaimAfter.set(store, Date.now() + RECLAIM_REST * (Date.now() - began));
   return null;
 }
