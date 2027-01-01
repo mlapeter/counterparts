@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -14,6 +16,7 @@ import { after, before, test } from "node:test";
 import { runOnce } from "../../src/adapters/claude-code/bin/runner.js";
 import { run } from "../../src/adapters/cli/index.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
+import { computerName } from "../../src/adapters/sync/account.js";
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { NODE_HOOKS } from "../../src/adapters/runtime.js";
 import { readSignIn, signInPath, writeSignIn } from "../../src/adapters/sync/sign-in-file.js";
@@ -171,6 +174,9 @@ test("off: signed out, the memory whole, and what was done meanwhile goes when i
   assert.equal(readSignIn(dirOf("mini")), null);
   const again = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: before.refresh, client_id: before.client, resource: `${r.origin}/sync` }) });
   assert.equal(again.status, 400);
+  // The account knows it has left, so it waits for it no longer before its log lets words go (`hosted/CONTRACT.md` 52).
+  const left = await r.app.tenants.withTenant(r.app.accounts.liveStoreIds()[0]!, {}, async (_t, server) => server.counterpart.store.syncRead((t) => t.db.all<{ left_at: number | null }>("SELECT left_at FROM sync_computers WHERE left_at IS NOT NULL").length));
+  assert.equal(left, 1);
   const id = await remember("mini", "The ladder went back to the neighbour.");
   await on("mini");
   await cli("laptop", ["sync", "--now"]);
@@ -199,6 +205,32 @@ test("a browser that never comes back ends with a plain message, and nothing is 
   assert.notEqual(said.code, 0);
   assert.match(said.text, words("Not turned on: nobody finished signing in within 10 minutes. Run this again. Nothing was changed."));
   assert.match((await cli("waits", ["sync"])).text, words("Sync is off."));
+});
+
+test("this computer's name goes with the sign-in, where the person sees it, and with nothing after", async () => {
+  await cli("named", ["init"]);
+  const sent: { path: string; body: string }[] = [];
+  const spy: FetchLike = (url, init) => {
+    sent.push({ path: new URL(url).pathname, body: String(init?.body ?? "") });
+    return fetch(url, init);
+  };
+  assert.equal((await on("named", { fetch: spy })).code, 0);
+  assert.equal((JSON.parse(sent.find((x) => x.path === "/oauth/register")!.body) as { client_name: string }).client_name, computerName());
+  assert.deepEqual(sent.filter((x) => x.path.startsWith("/sync/") && "name" in (JSON.parse(x.body) as object)), []);
+});
+
+test("--port: the browser comes back to the one named, and one in use is said", async () => {
+  await cli("far", ["init"]);
+  const taken = createServer();
+  await new Promise<void>((done) => taken.listen(0, "127.0.0.1", done));
+  const port = String((taken.address() as AddressInfo).port);
+  const args = ["sync", "--on", "--server", r.origin, "--port", port];
+  const answer = new URL(r.origin).host;
+  assert.match((await cli("far", args, { answer })).text, words("another program is using that port"));
+  await new Promise((done) => taken.close(done));
+  const said = await cli("far", args, { answer });
+  assert.equal(said.code, 0, said.text);
+  assert.ok(decodeURIComponent(said.text).includes(`http://127.0.0.1:${port}/signed-in`));
 });
 
 test("another server than ours: named, agreed to by a person in the terminal, and refused with nobody there", async () => {

@@ -144,8 +144,7 @@ import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import { livedMemories } from "./move-in-stage.js";
-import { emptyLog } from "./sync-copy.js";
-import { StoreLog } from "./sync-log.js";
+import { emptyLog, hasLog } from "./sync-copy.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
@@ -505,18 +504,20 @@ export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string
   if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
   const accounts = new Accounts({ path: accountsPath });
   let emptied = 0;
-  const again: string[] = [];
+  const inUse: string[] = [];
+  const unread: string[] = [];
   const failed: string[] = [];
   try {
     for (const storeId of accounts.liveStoreIds()) {
       const dir = join(tenantDir(join(dataRoot, "tenants"), storeId), "store");
       // One set to be deleted is never opened, and goes whole within the day.
-      if (accounts.storeLocked(storeId) || !existsSync(join(dir, DATABASE_FILE))) continue;
+      if (accounts.storeLocked(storeId)) continue;
       try {
+        if (!hasLog(join(dir, DATABASE_FILE))) continue;
         const store = Store.open({ dir });
         try {
-          if (!new StoreLog(store).started()) continue;
-          if (!(await emptyLog(store))) again.push(storeTag(storeId));
+          const got = await emptyLog(store);
+          if (got !== "done") (got === "in use" ? inUse : unread).push(storeTag(storeId));
           emptied += 1;
         } finally {
           store.close();
@@ -530,10 +531,11 @@ export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string
   }
   const text = [
     `emptied the words of ${String(emptied)} sync log${emptied === 1 ? "" : "s"}; the memories are as they were`,
-    ...(again.length === 0 ? [] : [`in use just now, so their files still hold what was taken out (run this again): ${again.join(", ")}`]),
+    ...(inUse.length === 0 ? [] : [`in use just now, so their files still hold what was taken out (run this again): ${inUse.join(", ")}`]),
+    ...(unread.length === 0 ? [] : [`kept whole, entries their online memory was sent and hasn't read yet (HOSTED_SYNC on reads them): ${unread.join(", ")}`]),
     ...(failed.length === 0 ? [] : [`couldn't be opened (run this again): ${failed.join(", ")}`]),
   ].join("\n");
-  return { text, ok: again.length === 0 && failed.length === 0 };
+  return { text, ok: inUse.length + unread.length + failed.length === 0 };
 }
 
 /** The page's question, as the operator meets it. */
