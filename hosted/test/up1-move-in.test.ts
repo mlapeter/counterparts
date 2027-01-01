@@ -7,8 +7,10 @@
  * `/mcp` that find the local memories. Twice: into a store never opened, and
  * into one opened with only the starter memories (two branches of the swap).
  *
- * Refusals, each leaving the online store as it was: a store that holds lived
- * memories; another person's token, no session, another origin; a file over
+ * Into a store that holds lived memories the two are merged (2027-01-01;
+ * `sync-c-move-in.test.ts` has the rest of it).
+ *
+ * Refusals, each leaving the online store as it was: another person's token, no session, another origin; a file over
  * the store's limit (declared, and a gzip that inflates past it); an encrypted
  * export; a damaged file; a failure after staging (the hold released, the old
  * store still answering). The door is a 404 with the switch off, and the CSP
@@ -212,21 +214,17 @@ describe("UP1: a local memory moved in", () => {
     assert.equal(existsSync(join(tenantDir(r.app.tenants.root, me.storeId), "restored.marker")), false, "the index rebuilt at the first open");
   });
 
-  test("a store holding lived memories is refused with one sentence, and is left exactly as it was", async () => {
-    const { file } = await movedUpFile();
+  test("a store holding lived memories is never replaced: what was there stays, and the computer's comes in beside it", async () => {
+    const { file, heron } = await movedUpFile();
     const r = await app();
     const me = await person(r, "owner@example.com");
     const mcp = `${r.origin}/mcp`;
     const woke = await tool(mcp, "wake", {}, bearer(me.access));
     await tool(mcp, "remember", { session: String(woke["session"]), title: "Lighthouse", text: "The lighthouse keeper is called Ada." }, bearer(me.access));
-    await r.app.tenants.close(me.storeId);
-    const hash = sha(dbOf(r, me.storeId));
     const res = await upload(r, me.browser, await tokenOf(me), readFileSync(file));
-    assert.equal(res.status, 409);
-    assert.equal(res.body["words"], MOVE_IN_WORDS.notEmpty);
-    await r.app.tenants.close(me.storeId);
-    assert.equal(sha(dbOf(r, me.storeId)), hash);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.match(await recallText(r, me.access, "lighthouse keeper"), /Ada/);
+    assert.ok((await recallText(r, me.access, "heron mill pond")).includes(heron));
   });
 
   test("the wrong account: another person's token, no session, another origin, or a form post are refused; a person's own upload lands only in their own store", async () => {
@@ -549,8 +547,8 @@ describe("UP1: a local memory moved in", () => {
     assert.equal(existsSync(join(tenantDir(join(dataRoot, "tenants"), me.storeId), "restored.marker")), false, "opened once: the index rebuilt offline");
 
     out = await importCommand(dataRoot, null, ["big@example.com", file], null);
-    assert.equal(out.ok, false);
-    assert.equal(out.text, `refused: ${MOVE_IN_WORDS.notEmpty}`);
+    assert.equal(out.ok, true, "the same file again: merged with itself, and nothing is there twice");
+    assert.match(out.text, /^imported: 2 memories \(store [0-9a-f]{16}\)/);
     out = await importCommand(dataRoot, null, ["nobody@example.com", file], null);
     assert.equal(out.text, "refused: no account has that email.");
   });
@@ -910,9 +908,11 @@ describe("UP1 review (#939): a hostile file", () => {
     }
     for (const p of [changed, versioned]) {
       const res = await upload(r, p.browser, await tokenOf(p), readFileSync(file));
-      assert.equal(res.status, 409, JSON.stringify(res.body));
-      assert.equal(res.body["words"], MOVE_IN_WORDS.notEmpty);
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      // Merged, not replaced: the copy from before is what a merge leaves.
+      assert.equal(existsSync(join(tenantDir(r.app.tenants.root, p.storeId), "before-merge", "counterparts.sqlite")), true);
     }
+    assert.equal(existsSync(join(tenantDir(r.app.tenants.root, older.storeId), "before-merge")), false, "an empty one is replaced, as before");
   });
 
   test("M2: an account delete that starts during the swap wins: the move stands down, the delete waits for the hold, and the store's folder is gone after both", async () => {

@@ -85,6 +85,8 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     const with_ = { computer: computerOf(from), backup: () => existsSync(base) };
     const r: MergeStoresReport = opts.undo === undefined ? mergeStores(from, into, with_) : unmerge(from, into, { ...with_, mergedAt: opts.undo.mergedAt });
     if (!r.ok) return no(500, "failed", "merge:no-backup");
+    // A delete that can't be carried over would bring back what somebody deleted: then none of it is done.
+    if (r.aside.some((a) => a.kind === "hold" || a.kind === "erase")) return no(500, "failed", "merge:delete");
     from.close();
     from = null;
     into.close();
