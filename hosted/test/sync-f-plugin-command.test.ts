@@ -1,0 +1,152 @@
+/**
+ * `/counterparts:sync`, as both plugins carry it: every command line its file
+ * holds, run from the written plugin the way Claude Code's Bash tool would, on
+ * a temp home, against a server of the test's own. Two things stand in: that
+ * server's address for app.counterparts.ai, in the built copy alone (the
+ * command never names a server), and a script called `open` for the browser.
+ * Invented text.
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, before, test } from "node:test";
+
+import { openServer } from "../../src/adapters/mcp/index.js";
+import { SYNC_SERVER } from "../../src/adapters/sync/account.js";
+import { Store } from "../../src/core/store/index.js";
+import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
+
+const REPO = join(import.meta.dirname, "../..");
+const BUN = process.versions["bun"] !== undefined;
+let root: string;
+let r: Rig;
+before(async () => {
+  root = mkdtempSync(join(tmpdir(), "counterparts-sync-f-"));
+  r = await rig(join(root, "hosted"), { sync: true });
+});
+after(async () => {
+  await r.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** What the person does in the page that opened. */
+async function press(url: string, decision: "allow" | "deny"): Promise<void> {
+  const browser = new Browser(r.origin);
+  let res = await browser.go(url);
+  for (let i = 0; i < 12; i += 1) {
+    if (res.status === 200) {
+      const html = await res.text();
+      if (!html.includes("decision")) break;
+      res = await followAllow(browser, await browser.form(new URL(res.url).pathname, { csrf: csrfOf(html), decision }));
+      continue;
+    }
+    const at = new URL(res.headers.get("location") ?? "", r.origin);
+    if (at.origin !== r.origin) return void (await fetch(at));
+    res = at.pathname === "/login" ? await signInByLink(r, browser, "someone@example.com", "", at.searchParams.get("next")!) : await browser.go(at.toString());
+  }
+  throw new Error(`the browser stopped at ${res.url}: ${String(res.status)}`);
+}
+
+/** The plugin, written, with the test's server where Counterparts Online was. */
+async function plugin(flavor: "core" | "directory"): Promise<string> {
+  const { planBundle, writeBundle } = await import("../../tools/plugin-bundle/build.js");
+  const out = join(root, flavor);
+  writeBundle(planBundle(REPO, flavor), out);
+  let named = 0;
+  for (const f of readdirSync(join(out, "src"), { recursive: true }) as string[]) {
+    if (!f.endsWith(".js")) continue;
+    const file = join(out, "src", f);
+    const text = readFileSync(file, "utf8");
+    const swapped = text.replaceAll(`SYNC_SERVER = "${SYNC_SERVER}"`, `SYNC_SERVER = "${r.origin}"`);
+    if (swapped === text) continue;
+    named += 1;
+    writeFileSync(file, swapped);
+  }
+  assert.equal(named, 1, "the address is in one place");
+  return out;
+}
+
+for (const flavor of ["core", "directory"] as const) {
+  test(`${flavor}: on, off and now, each line as commands/sync.md holds it`, { skip: BUN ? false : "the plugins are built with Bun" }, async () => {
+    const built = await plugin(flavor);
+    const md = readFileSync(join(built, "commands/sync.md"), "utf8");
+    assert.match(md, /^disable-model-invocation: true$/m);
+    const lines = [...md.matchAll(/^```\n(.+)\n```$/gm)].map((m) => m[1]!);
+    const line = (end: string): string => {
+      const found = lines.filter((l) => l.endsWith(end));
+      assert.equal(found.length, 1, `${end}: ${lines.join(" | ")}`);
+      return found[0]!;
+    };
+    assert.equal(lines.length, 4);
+    for (const l of lines) assert.doesNotMatch(l, /--(server|port|dir)/);
+    // Nothing may run unasked but the look.
+    assert.match(/^allowed-tools: (.+)$/m.exec(md)![1]!, / sync\)$|" sync\)$/);
+
+    const home = join(root, `home-${flavor}`);
+    const bin = join(root, `bin-${flavor}`);
+    const opened = join(root, `opened-${flavor}`);
+    for (const d of [join(home, "project"), bin]) mkdirSync(d, { recursive: true });
+    for (const name of ["open", "xdg-open"]) {
+      writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$1" > "${opened}.part" && mv "${opened}.part" "${opened}"\n`);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const env = { HOME: home, PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, COUNTERPARTS_UPDATE_CHECK: "off", COUNTERPARTS_BINARY_DOWNLOAD: "off" };
+    const sh = async (command: string, input = "", over: Record<string, string> = {}, decision: "allow" | "deny" = "allow"): Promise<{ code: number; text: string; shownFirst: boolean }> => {
+      rmSync(opened, { force: true });
+      const p = spawn("sh", ["-c", command.replaceAll("${CLAUDE_PLUGIN_ROOT}", built)], { cwd: join(home, "project"), env: { ...env, ...over }, stdio: ["pipe", "pipe", "pipe"] });
+      p.stdin.end(input);
+      let text = "";
+      for (const s of [p.stdout, p.stderr]) s.on("data", (d: Buffer) => void (text += d.toString()));
+      let pressed: Promise<void> | null = null;
+      let shownFirst = false;
+      const look = setInterval(() => {
+        if (pressed !== null || !existsSync(opened)) return;
+        const url = readFileSync(opened, "utf8").trim();
+        // The address can be read while the command still waits.
+        shownFirst = text.includes(url);
+        if (shownFirst) pressed = press(url, decision);
+      }, 50);
+      const code = await new Promise<number>((done) => p.once("close", (c) => done(c ?? -1)));
+      clearInterval(look);
+      await pressed;
+      return { code, text, shownFirst };
+    };
+
+    // The plugin's first session makes the memory, as its own hook does.
+    const hooks = JSON.parse(readFileSync(join(built, "hooks/hooks.json"), "utf8")) as { hooks: Record<string, { hooks: { command: string }[] }[]> };
+    const wake = await sh(hooks.hooks["SessionStart"]![0]!.hooks[0]!.command, JSON.stringify({ hook_event_name: "SessionStart", session_id: "s1", cwd: join(home, "project"), source: "startup" }), { CLAUDE_PLUGIN_ROOT: built });
+    assert.equal(wake.code, 0, wake.text);
+    const store = join(home, ".counterparts", "store");
+    const server = openServer({ dir: store, session: "sess_f", scope: join(home, "project"), timeZone: "UTC" });
+    const id = String((await server.call("remember", { text: `The ${flavor} ladder is behind the shed.` })).structuredContent["id"]);
+    server.counterpart.close();
+
+    const look = await sh(line(" sync"));
+    assert.equal(look.code, 0, look.text);
+    assert.match(look.text, /Sync is off/);
+    assert.notEqual((await sh(line(" --now"))).code, 0);
+    assert.equal(existsSync(opened), false, "nothing opened, nobody asked");
+
+    const no = await sh(line(" --on"), "", {}, "deny");
+    assert.match(no.text, /Not turned on: you said no in the browser\. Nothing was changed\./);
+
+    const on = await sh(line(" --on"));
+    assert.equal(on.code, 0, on.text);
+    assert.equal(on.shownFirst, true);
+    assert.match(on.text, /Sync is on/);
+    assert.match(on.text, /a copy is in /);
+    const now = await sh(line(" --now"));
+    assert.equal(now.code, 0, now.text);
+    const read = Store.open({ dir: store, observer: true });
+    assert.notEqual(read.row(id), undefined);
+    assert.equal(read.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_queue WHERE state = 'queued'")?.n), 0);
+    read.close();
+
+    const off = await sh(line(" --off"));
+    assert.equal(off.code, 0, off.text);
+    assert.match(off.text, /Sync is off, and this computer is signed out/);
+  });
+}
