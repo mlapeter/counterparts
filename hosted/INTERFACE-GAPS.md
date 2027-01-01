@@ -465,8 +465,8 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 - **What waits outlives the last computer.** Entries the online memory can't add yet stay beside the log, words and all,
   after everybody has disconnected. The account page goes on saying so, and has the person's button to clear them. With `HOSTED_SYNC` off it has
   neither, and `sync-empty` leaves them.
-- **An entry of a kind this version doesn't know is cleared with the rest**, though it could be a newer version's way of
-  deleting something: the envelope doesn't say.
+- **Signing a computer in again gives it its network name back**, shown before it is allowed. A rename lasts as long as
+  the sign-in.
 - **The month is the log's own.** Backups hold what it held for about a day more (`backup.ts#SNAPSHOT_HOURS`). An entry
   the online memory can't add yet keeps its words there until it can, and so does one it hasn't read, which takes a store
   that fails at every turn.

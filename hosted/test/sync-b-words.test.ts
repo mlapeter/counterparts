@@ -18,6 +18,7 @@ import { syncRound } from "../../src/adapters/sync/round.js";
 import { holdForRemoval } from "../../src/core/removal-hold.js";
 import type { Store } from "../../src/core/store/index.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
+import { hashText } from "../../src/core/store/prose.js";
 import type { AccountLog } from "../../src/core/sync/log.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { computer as laptopStore } from "../../test/sync-d-fixture.js";
@@ -315,6 +316,34 @@ describe("and nobody misses anything", () => {
       }
     }));
 
+  test("an erase takes the fingerprint of the words too, out of a replacement that had read them; one sent after it stays on its computer, and the next go", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      const body = "The mooring code is on the blue card.";
+      const [code, other, late] = [await told(a, body), await told(a, "The mooring has a keypad now, by the gate."), await told(a, "The keypad is by the second gate, not the first.")];
+      await caughtUp(a, b);
+      a.m.did(() => void a.m.store.supersedeInto(code, other, "changed"));
+      await a.round();
+      const print = hashText(body);
+      assert.ok(await w.inLog(print), "it was there");
+      // Offline, the cabin replaces it with something else, and says one more thing.
+      b.m.did(() => void b.m.store.supersedeInto(code, late, "changed"));
+      const next = await told(b, "The cabin stove draws badly in an east wind.");
+      const at = Date.now() - 2 * DAY;
+      await a.append(hold(code, at), action("erase", { id: code, heldAt: at }));
+      await w.later(0);
+      await w.later(0);
+      assert.equal(await w.inLog(print), false);
+      assert.ok(!storeBytes(w.r).includes(print), "nor in the file");
+      await b.round();
+      assert.equal(await w.inLog(print), false);
+      assert.equal(await w.online((s) => s.readProse(next).body), "The cabin stove draws badly in an east wind.");
+      // The cabin read the erase first, so its own went empty. One that is already on its way is refused, with the reason.
+      assert.ok(!JSON.stringify(b.m.store.syncRead((t) => [t.db.all("SELECT action FROM sync_queue"), t.db.all("SELECT action FROM sync_aside")])).includes(print));
+      const sent = (await b.append(action("supersede", { old: code, by: late, saw: print, reason: "changed" }), save("mem_after", "The gull is back."))).body as { receipts: { state: string; reason?: string }[] };
+      assert.deepEqual(sent.receipts.map((x) => x.reason ?? x.state), ["erased", "accepted"]);
+    }));
+
   test("a search from the beginning is not a computer that missed something, and doesn't count as having read", () =>
     world(async (w) => {
       const a = await w.join("desk");
@@ -387,11 +416,13 @@ describe("the person clears what waits", () => {
       const odd = (id: string, words: string): AnyAction => ({ ...save(id, words), kind: "some.later.kind" }) as unknown as AnyAction;
       const [one, two] = [odd("mem_one", "The first lantern is blue."), odd("mem_two", "The second lantern is red.")];
       const undo = action("supersede.undo", { old: "mem_never", by: "mem_nor", reason: "asked" }, { needs: ["mem_never"] });
-      await a.append(one, two, undo);
+      // A newer version's delete, for all this one can tell.
+      const maybe = { ...action("erase", { id: "mem_never", heldAt: 5 }), kind: "some.later.delete" } as unknown as AnyAction;
+      await a.append(one, two, undo, maybe);
       const browser = a.signedIn.browser;
       const account = await (await browser.go("/account")).text();
-      assert.match(account, /3 changes from your computers are waiting/);
-      assert.ok(account.includes(`<a href="/account/waiting">`));
+      assert.match(account, /4 changes from your computers are waiting/);
+      assert.ok(account.includes(`<a href="/account/waiting">Clear 2 of them</a>`));
       const asked = await (await browser.go("/account/waiting")).text();
       assert.match(asked, /2 changes from your computers have been waiting to be added to this memory, the oldest since /);
       for (const words of [SYNC_CLEAR_WORDS.connected, SYNC_CLEAR_WORDS.how, SYNC_CLEAR_WORDS.kept, SYNC_CLEAR_WORDS.button(2)]) assert.ok(asked.includes(escapeHtml(words)), words);
@@ -400,7 +431,7 @@ describe("the person clears what waits", () => {
       // Arrives while the person reads.
       await a.append(odd("mem_three", "The third lantern is green."));
       const waits = (): Promise<string[]> => w.online((s) => s.syncRead((t) => t.db.all<{ action_id: string }>("SELECT action_id FROM sync_aside ORDER BY seq").map((x) => x.action_id))!);
-      assert.equal((await waits()).length, 4);
+      assert.equal((await waits()).length, 5);
 
       // Nobody else's: another person with this very page, and a form from elsewhere.
       const ben = await computer(w.r, "cmp_ben", { email: "ben@example.com" });
@@ -409,12 +440,12 @@ describe("the person clears what waits", () => {
       assert.equal((await ben.signedIn.browser.form("/account/waiting", fields)).status, 403);
       assert.equal((await browser.form("/account/waiting", { ...fields, csrf: "no" })).status, 403);
       for (const shown of ["", "x", "log.5", `${fields["shown"]!.split(".")[0]!}.`, fields["shown"]!.replace(/^./, "z")]) assert.match(await (await browser.form("/account/waiting", { ...fields, shown })).text(), /nothing was cleared/, shown);
-      assert.equal((await waits()).length, 4);
+      assert.equal((await waits()).length, 5);
 
       assert.match(await (await browser.form("/account/waiting", fields)).text(), /2 changes were cleared/);
       const left = await waits();
-      assert.equal(left.length, 2);
-      assert.ok(left.includes(undo.id) && !left.includes(one.id) && !left.includes(two.id));
+      assert.equal(left.length, 3);
+      assert.ok(left.includes(undo.id) && left.includes(maybe.id) && !left.includes(one.id) && !left.includes(two.id));
       assert.equal(await w.inLog("first lantern"), false);
       assert.ok(await w.inLog("third lantern"));
       const person = w.r.app.accounts.personByIdentity("email", ANN)!;

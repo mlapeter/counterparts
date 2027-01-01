@@ -331,10 +331,11 @@ describe("the log in a person's store", () => {
       const page = log.readPage(await idOf(log), 0, 200);
       assert.ok(page.ok);
       const payloads = page.entries.map((e) => (e.action as AnyAction).payload as object);
-      const bare = (x: object): object => ({ ...x, reason: 0, why: 0 });
+      const bare = (x: object): object => ({ ...x, reason: 0, why: 0, saw: 0 });
       assert.equal(JSON.stringify(page.entries).includes("heron"), false);
       assert.deepEqual(payloads.map(bare), acts.map((a) => bare(a.payload as object)));
       assert.equal((payloads[3] as { reason: string }).reason, "asked");
+      assert.equal((payloads[0] as { saw: string }).saw, "", "nor the fingerprint of what its writer had read");
       assert.equal(log.owesRows(0), false, "so nobody has missed anything");
     }));
 

@@ -18,6 +18,7 @@ import { MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_ENTRY_BYTES, MAX_REQUEST_BYTE
 import type { SyncRoute } from "../../src/core/sync/wire.js";
 import type { AppOptions } from "../src/app.js";
 import { errorLine } from "../src/server.js";
+import { openReadOnly } from "../src/signups.js";
 import { RESTORED_MARKER } from "../src/tenants.js";
 import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
@@ -446,6 +447,45 @@ describe("the switch", () => {
       const me = (await signInComputer(r, { browser: ai.browser })) as SignedIn;
       for (const route of EVERY) if (route !== "register") refused(await call(r.origin, me.access, route, good("cmp_ann", "log_x")[route]), 409, "not-registered");
       assert.deepEqual(Object.values(await inStore(r, ANN, syncRows)).flat(), []);
+    }));
+});
+
+describe("what a computer is called", () => {
+  test("seen before it is allowed, kept in the person's own memory alone, and theirs to change", () =>
+    world(async ({ r }) => {
+      const signIns = (): string => {
+        const db = openReadOnly(join(r.app.tenants.root, "..", "control", "oauth.sqlite"), false);
+        try {
+          return JSON.stringify(db.prepare("SELECT payload FROM oidc").all());
+        } finally {
+          db.close();
+        }
+      };
+      const ann = await computer(r, "cmp_ann", { email: ANN, name: "Anns-<b>Mac</b>\u202e" });
+      assert.ok(ann.signedIn.html.includes("it will be called <strong>Anns-&lt;b&gt;Mac&lt;/b&gt;</strong>"));
+      const account = async (c: Computer): Promise<string> => (await c.signedIn.browser.go("/account")).text();
+      const nameOf = async (): Promise<unknown> => ((await call(r.origin, ann.token, "computers")).body as { computers: { name: string }[] }).computers[0]!.name;
+      assert.ok((await account(ann)).includes("Sync: Anns-&lt;b&gt;Mac&lt;/b&gt;</strong>"));
+      assert.equal(await nameOf(), "Anns-<b>Mac</b>");
+      const [row] = await r.app.oauth.connections.computers(personOf(r, ANN).id);
+      assert.equal(row!.client, "a computer", "the sign-in's own record has let it go");
+
+      const ben = await computer(r, "cmp_ben", { email: BEN, name: "Bens-Mac" });
+      const rename = async (c: Computer, name: string): Promise<Response> => c.signedIn.browser.form("/account/computer-name", { csrf: csrfOf(await account(c)), id: row!.id, name });
+      assert.equal((await rename(ben, "Mine now")).status, 400, "nobody else's");
+      assert.equal((await rename(ann, " \u200b ")).status, 400);
+      assert.equal(await nameOf(), "Anns-<b>Mac</b>");
+      assert.equal((await rename(ann, "The desk")).status, 303);
+      assert.ok((await account(ann)).includes("Sync: The desk</strong>"));
+      assert.equal(await nameOf(), "The desk");
+      // It says it is here again, with whatever name.
+      await call(r.origin, ann.token, "register", { computer: "cmp_ann", name: "Anns-Mac", level: 1 });
+      assert.equal(await nameOf(), "The desk");
+      assert.ok(!signIns().includes("Anns-"), "nor in any other of its rows");
+      assert.ok(signIns().includes("client_id"));
+
+      await ann.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(await account(ann)), id: row!.id });
+      assert.equal(await inStore(r, ANN, (s) => s.syncRead((t) => t.db.get<{ name: string | null }>("SELECT name FROM sync_computers"))!.name), null);
     }));
 });
 

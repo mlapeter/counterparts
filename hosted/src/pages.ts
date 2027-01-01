@@ -53,7 +53,7 @@ import type { MoveInResult } from "./move-in.js";
 import type { Waiting } from "./sync-log.js";
 import type { CookieNames } from "./web.js";
 import type { Reason } from "./oauth-refusals.js";
-import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
+import { COPY_SCRIPT, Csrf, RateLimit, clientIp, computerLabel, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
 const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
@@ -87,6 +87,8 @@ export interface PagesOptions {
     list(personId: string): Promise<ConnectionView[]>;
     /** Their computers that sync: rows on the account page, and nothing else here. Absent: none. */
     computers?(personId: string): Promise<ConnectionView[]>;
+    /** False: that one isn't a computer of theirs that has synced. */
+    renameComputer?(personId: string, id: string, name: string): Promise<boolean>;
     /** What those computers sent that isn't part of this memory yet: how many entries, and since when. */
     waiting?(personId: string): Promise<Waiting | null>;
     /** Those the person may clear, of the ones they were shown (`Waiting.shown`): how many went, or null where it couldn't be done. */
@@ -789,13 +791,13 @@ export const SYNC_WAITING_WORDS = (n: number, since: string): string =>
   `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "is" : "are"} waiting to be added to this memory, ${n === 1 ? "" : "the oldest "}since ${since}. ${n === 1 ? "It is" : "They are"} kept until then.`;
 /** Clearing them (`/account/waiting`): said, asked once more, done. */
 export const SYNC_CLEAR_WORDS = {
-  link: "Clear what's waiting",
+  link: (n: number, of: number): string => (n === of ? (n === 1 ? "Clear it" : "Clear them") : `Clear ${String(n)} of them`),
   title: "Clear what's waiting?",
   lead: (n: number, since: string): string =>
     `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "has" : "have"} been waiting to be added to this memory${n === 1 ? "" : ", the oldest"} since ${since}.`,
   connected: "A computer is still connected, and what they're waiting for may still come from it. Waiting is usually the better choice.",
   how: "Clearing them can't be undone. They're taken out of your online memory and never added to it. A computer that already has them keeps them. Anything that arrives after this page was shown stays.",
-  kept: "Deletes and undos that are waiting aren't cleared.",
+  kept: "Deletes, undos and changes with no words in them aren't cleared, and go on waiting.",
   button: (n: number): string => (n === 1 ? "Clear it for good" : `Clear these ${String(n)} for good`),
   keep: "Keep waiting",
   done: (n: number): string => (n === 0 ? "Nothing that was on that page is still waiting, so nothing was cleared." : `${n === 1 ? "One change was" : `${String(n)} changes were`} cleared.`),
@@ -1913,7 +1915,7 @@ ${why(
       const newestOf = new Map<string, number>();
       for (const c of rows) newestOf.set(c.client, Math.max(newestOf.get(c.client) ?? 0, c.createdAt));
       // Said with or without a computer connected: what one sent before it left still waits.
-      const waitingHtml = waiting === null ? "" : `<p class="muted">${escapeHtml(SYNC_WAITING_WORDS(waiting.n, when(waiting.since)))}${waiting.clearable.n === 0 ? "" : ` <a href="/account/waiting">${escapeHtml(SYNC_CLEAR_WORDS.link)}</a>`}</p>\n`;
+      const waitingHtml = waiting === null ? "" : `<p class="muted">${escapeHtml(SYNC_WAITING_WORDS(waiting.n, when(waiting.since)))}${waiting.clearable.n === 0 ? "" : ` <a href="/account/waiting">${escapeHtml(SYNC_CLEAR_WORDS.link(waiting.clearable.n, waiting.n))}</a>`}</p>\n`;
       const rowsHtml =
         rows.length === 0
           ? waitingHtml
@@ -1921,7 +1923,7 @@ ${why(
               .map(
                 (c) =>
                   `<li><strong>${c.sync === true ? "Sync: " : ""}${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
-${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
+${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}${c.sync === true ? `<details><summary>Rename</summary><form method="post" action="/account/computer-name"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><label>Name <input type="text" name="name" value="${escapeHtml(c.client)}" maxlength="60" required autocomplete="off"></label> <button type="submit">Save</button></form></details>` : ""}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
               )
               .join("\n")}</ul>
 <p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
@@ -2352,7 +2354,7 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
       message(res, back.ok ? 200 : back.status, back.ok ? "Undone" : "Not undone", back.ok ? (back.words ?? MOVE_IN_WORDS.unmerged()) : back.words, { href: "/account#move-in", text: "Your account" });
       return true;
     }
-    if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/account/setup-done" || p === "/logout") && req.method === "POST") {
+    if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/account/computer-name" || p === "/account/setup-done" || p === "/logout") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       // Signing out is open to a pending delete too; the other two are not (R6).
@@ -2370,6 +2372,13 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
       if (p === "/account/setup-done") {
         opts.accounts.noteSetupDone(personId, "button");
         redirect(res, "/dashboard/");
+        return true;
+      }
+      if (p === "/account/computer-name") {
+        const name = computerLabel(form.get("name"));
+        const done = name !== null && (await opts.connections?.renameComputer?.(personId, form.get("id") ?? "", name)) === true;
+        if (done) redirect(res, "/account");
+        else message(res, 400, "Not renamed", name === null ? "Give it a name of up to 60 characters." : "That computer hasn't synced yet, or isn't connected any more.", { href: "/account", text: "Back" });
         return true;
       }
       if (p === "/account/disconnect") {

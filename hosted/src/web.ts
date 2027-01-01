@@ -443,3 +443,11 @@ export class RateLimit {
     for (const [k, v] of this.hits) if (!v.some((h) => h > t - this.windowMs)) this.hits.delete(k);
   }
 }
+
+/** Controls and direction marks. */
+export const NOT_IN_A_NAME = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
+/** A computer's name as a page may show it: no controls, no direction marks, 60 characters at most. */
+export function computerLabel(raw: unknown): string | null {
+  const t = typeof raw === "string" ? [...raw.replace(NOT_IN_A_NAME, "").trim()].slice(0, 60).join("") : "";
+  return t === "" ? null : t;
+}

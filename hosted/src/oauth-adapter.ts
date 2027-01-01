@@ -160,6 +160,19 @@ export class OidcStore {
     return this.db.get("SELECT 1 AS one FROM oidc WHERE grant_id = ? LIMIT 1", grantId) === undefined && this.lastUsed(grantId) === null;
   }
 
+  /**
+   * The name an app gave itself when it registered, taken out of its record: a computer's, once the person's own memory
+   * keeps it (`sync-door.ts`). Left alone where another account has signed in with the same app.
+   */
+  forgetClientName(grantId: string): void {
+    this.db.transaction(() => {
+      const g = this.db.get<{ account_id: string | null; client: string | null }>("SELECT account_id, json_extract(payload, '$.clientId') AS client FROM oidc WHERE model = 'Grant' AND key = ?", grantId);
+      if (g === undefined || g.client === null) return;
+      if (this.db.get("SELECT 1 AS one FROM oidc WHERE model = 'Grant' AND json_extract(payload, '$.clientId') = ? AND account_id IS NOT ?", g.client, g.account_id) !== undefined) return;
+      this.db.run("UPDATE oidc SET payload = json_remove(payload, '$.client_name') WHERE model = 'Client' AND key = ?", g.client);
+    });
+  }
+
   /** Every grant of one person (account delete, suspension). */
   revokeAccount(accountId: string): void {
     for (const g of this.grantsOf(accountId)) this.revokeGrant(g.id);

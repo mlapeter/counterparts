@@ -643,7 +643,12 @@ export function createApp(opts: AppOptions): App {
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     connections: {
       list: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]),
-      computers: (personId: string): Promise<ConnectionView[]> => oauth?.connections.computers(personId) ?? Promise.resolve([]),
+      computers: async (personId: string): Promise<ConnectionView[]> => {
+        const all = (await oauth?.connections.computers(personId)) ?? [];
+        const names = all.length === 0 ? null : await onLog(personId, (log) => log.names());
+        return all.map((c) => ({ ...c, client: names?.get(c.id) ?? c.client }));
+      },
+      renameComputer: async (personId: string, id: string, name: string): Promise<boolean> => (await onLog(personId, (log) => log.rename(id, name))) === true,
       waiting: (personId: string): Promise<Waiting | null> => onLog(personId, (log) => log.waiting()),
       clearWaiting: async (personId: string, shown: string): Promise<number | null> => {
         const n = await onLog(personId, (log) => log.clearWaiting(shown));
@@ -1374,7 +1379,7 @@ export function createApp(opts: AppOptions): App {
   if (hooks !== null) hooksForget = hooks.forget;
   const sync =
     opts.sync === true
-      ? syncDoor({ authenticate: o.authenticateSync, tenants, room: limits, onError, ...(opts.syncLimits === undefined ? {} : { limits: opts.syncLimits }), ...(opts.now === undefined ? {} : { now: opts.now }) })
+      ? syncDoor({ authenticate: o.authenticateSync, nameKept: o.nameKept, tenants, room: limits, onError, ...(opts.syncLimits === undefined ? {} : { limits: opts.syncLimits }), ...(opts.now === undefined ? {} : { now: opts.now }) })
       : null;
   // DEMO D1: the /try/ demo's frame, only when the entry point hands in its options.
   const demo =

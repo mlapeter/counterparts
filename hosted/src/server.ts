@@ -60,6 +60,8 @@ export interface Caller {
   readonly signIn?: string;
   /** The sync door only: this computer's sign-in, by the id the account page disconnects it with (`sync-log.ts#stillSignedIn`). */
   readonly connection?: string;
+  /** With it: the computer's name, as the person saw it when they allowed the sign-in. Absent once their memory keeps it. */
+  readonly computerName?: string;
 }
 
 /** Token → caller, or null. The token is never logged by anything here. */

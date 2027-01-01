@@ -80,9 +80,17 @@ const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'$
 const CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
 const NO_LONGER_KEPT = "(no longer kept)";
 
-/** What a person may clear while it waits: never a delete, nor the undo of anything. */
-const DELETES_AND_UNDOS: readonly ActionKind[] = ["hold", "release", "erase", "delete.found", "supersede.undo", "settle.undo", "night.undone"];
-const CLEARABLE = `(kind IS NULL OR kind NOT IN (${DELETES_AND_UNDOS.map((k) => `'${k}'`).join(", ")}))`;
+/** Never cleared by a person while it waits: a delete, or the undo of anything. */
+const DELETES_AND_UNDOS: ReadonlySet<string> = new Set<ActionKind>(["hold", "release", "erase", "delete.found", "supersede.undo", "settle.undo", "night.undone"]);
+/**
+ * May a person clear this entry while it waits? One that carries somebody's words. A kind this build doesn't know says
+ * whose words it has (`words`); with none, it may be a newer version's delete, and stays.
+ */
+function clearable(a: AnyAction | null): boolean {
+  if (a === null || DELETES_AND_UNDOS.has(a.kind)) return false;
+  const words = (WORDS_IN as Readonly<Record<string, string | undefined>>)[a.kind];
+  return (words !== undefined && words !== "none") || (Array.isArray(a.words) && a.words.length > 0);
+}
 
 /** Entries the online memory was sent and can't add yet (`StoreLog#waiting`). */
 export interface Waiting {
@@ -135,7 +143,8 @@ export class StoreLog implements AccountLog {
   }
 
   /**
-   * A COMPUTER JOINS, or says its name again. The first one starts the log and
+   * A COMPUTER JOINS, or comes back. Its name is the one the person saw when
+   * they allowed it, and theirs to change until they sign it in anew. The first one starts the log and
    * turns sync on for the online memory: signing in there is the person's say.
    * Null: that id is the online memory's own, so the store asking is a copy of it.
    */
@@ -150,12 +159,13 @@ export class StoreLog implements AccountLog {
       const now = this.store.now();
       t.db.run(
         `INSERT INTO sync_computers (id, name, level, first_at, seen_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, level = excluded.level, seen_at = excluded.seen_at, left_at = NULL`,
+         ON CONFLICT (id) DO UPDATE SET name = CASE WHEN ? THEN name ELSE excluded.name END, level = excluded.level, seen_at = excluded.seen_at, left_at = NULL`,
         c.computer,
         c.name,
         c.level,
         now,
         now,
+        c.connection !== undefined && t.get(SIGN_IN_KEY + c.computer) === c.connection ? 1 : 0,
       );
       this.signedInAs(t, c.computer, c.connection);
       return { log: identityOf(t), head: headOf(t), started };
@@ -177,11 +187,28 @@ export class StoreLog implements AccountLog {
     this.store.syncStep((t) => {
       for (const c of t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL")) {
         if (connections.includes(t.get(SIGN_IN_KEY + c.id) ?? "")) continue;
-        t.db.run("UPDATE sync_computers SET left_at = ? WHERE id = ?", this.store.now(), c.id);
+        t.db.run("UPDATE sync_computers SET left_at = ?, name = NULL WHERE id = ?", this.store.now(), c.id);
         t.set(SIGN_IN_KEY + c.id, null);
         // The last one: nobody is left to read the words, so they go at the end of this turn.
         if (!connected(t)) t.set(WORDS.LOOKED, LOOK_NOW);
       }
+    });
+  }
+
+  /** What the person's computers are called, by sign-in. */
+  names(): ReadonlyMap<string, string> {
+    return this.look((t) => new Map(t.db.all<{ id: string; name: string } & Row>("SELECT id, name FROM sync_computers WHERE left_at IS NULL AND name IS NOT NULL").flatMap((c) => {
+      const connection = t.get(SIGN_IN_KEY + c.id);
+      return connection === undefined ? [] : [[connection, c.name] as const];
+    })));
+  }
+
+  /** The person calls the computer signed in by `connection` something else. False: it isn't here. */
+  rename(connection: string, name: string): boolean {
+    return this.store.syncStep((t) => {
+      const c = t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL").find((x) => t.get(SIGN_IN_KEY + x.id) === connection);
+      if (c !== undefined) t.db.run("UPDATE sync_computers SET name = ? WHERE id = ?", name, c.id);
+      return c !== undefined;
     });
   }
 
@@ -316,15 +343,22 @@ export class StoreLog implements AccountLog {
     return { id: a.id, state: "accepted", seq, receivedAt };
   }
 
+  /** What is set aside or waiting here, still whole. `may`: a person may clear it. */
+  private kept(t: SyncTables): { readonly id: ActionId; readonly seq: number | null; readonly since: Instant; readonly may: boolean }[] {
+    return t.db
+      .all<{ action_id: string; seq: number | null; since: number; action: string } & Row>("SELECT action_id, seq, since, action FROM sync_aside WHERE blanked_at IS NULL")
+      .map((r) => ({ id: r.action_id, seq: r.seq, since: r.since, may: clearable(readJson(r.action)) }));
+  }
+
   /** What came from the computers and isn't part of the online memory yet. Null: nothing. */
   waiting(): Waiting | null {
     return this.look((t) => {
-      const all = `SELECT COUNT(*) AS n, MIN(since) AS since FROM sync_aside WHERE blanked_at IS NULL`;
-      const one = (sql: string): { n: number; since: number | null } => t.db.get<{ n: number; since: number | null } & Row>(sql) ?? { n: 0, since: null };
-      const [every, clearable] = [one(all), one(`${all} AND ${CLEARABLE}`)];
-      if (every.since === null) return null;
+      const rows = this.kept(t);
+      if (rows.length === 0) return null;
+      const may = rows.filter((r) => r.may);
+      const since = (of: typeof rows): Instant => Math.min(...of.map((r) => r.since));
       // Everything up to the online memory's cursor has been looked at, so what starts to wait after this has a higher number.
-      return { n: every.n, since: every.since, clearable: { n: clearable.n, since: clearable.since ?? every.since }, shown: `${identityOf(t)}.${String(t.cursor())}` };
+      return { n: rows.length, since: since(rows), clearable: { n: may.length, since: since(may.length === 0 ? rows : may) }, shown: `${identityOf(t)}.${String(t.cursor())}` };
     });
   }
 
@@ -338,12 +372,12 @@ export class StoreLog implements AccountLog {
       const [, log, to] = /^(.+)\.(\d{1,15})$/.exec(shown) ?? [];
       // Another life of the log since: its numbers mean nothing here.
       if (log === undefined || log !== t.get(STATE.LOG_IDENTITY)) return 0;
-      const rows = t.db.all<{ action_id: string; seq: number } & Row>(`SELECT action_id, seq FROM sync_aside WHERE blanked_at IS NULL AND ${CLEARABLE} AND seq <= ?`, Number(to));
+      const rows = this.kept(t).filter((r) => r.may && r.seq !== null && r.seq <= Number(to));
       for (const r of rows) {
-        t.letGo(r.action_id);
-        t.markApplied(r.action_id, r.seq, this.store.now(), "cleared");
+        t.letGo(r.id);
+        t.markApplied(r.id, r.seq, this.store.now(), "cleared");
       }
-      this.emptyEntries(t, rows.map((r) => r.action_id));
+      this.emptyEntries(t, rows.map((r) => r.id));
       if (rows.length > 0) t.set(RECLAIM_KEY, "1");
       return rows.length;
     });
@@ -552,10 +586,10 @@ function tooDeep(value: unknown): boolean {
   return false;
 }
 
-/** An entry that still does what it does, without its writer's reason for it. */
+/** An entry that still does what it does, without its writer's reason for it, or the fingerprint of what they had read (`saw`: empty is unknown). */
 function withoutWhy(a: AnyAction): AnyAction {
   const p = a.payload as unknown as Record<string, unknown> | null;
   if (p === null || typeof p !== "object") return a;
-  const said = Object.entries(p).map(([k, v]) => [k, (k === "reason" || k === "why") && typeof v === "string" && !CODE.test(v) ? NO_LONGER_KEPT : v]);
+  const said = Object.entries(p).map(([k, v]) => [k, k === "saw" ? "" : (k === "reason" || k === "why") && typeof v === "string" && !CODE.test(v) ? NO_LONGER_KEPT : v]);
   return { ...a, payload: Object.fromEntries(said) } as AnyAction;
 }

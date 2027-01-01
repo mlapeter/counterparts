@@ -30,7 +30,6 @@ import type { Store } from "../../src/core/store/index.js";
 import { ACTION_ID, isRef } from "../../src/core/sync/kinds.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_REQUEST_BYTES, SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../src/core/sync/wire.js";
 import type { SyncAnswer, SyncAsk, SyncErrorCode, SyncRoute } from "../../src/core/sync/wire.js";
-import { cleanLabel } from "./hooks-keys.js";
 import type { McpLimits } from "./limits.js";
 import { copyBefore } from "./move-in-merge.js";
 import { livedMemories } from "./move-in-stage.js";
@@ -169,14 +168,16 @@ const ANSWER: { readonly [R in Exclude<SyncRoute, "register">]: (log: StoreLog, 
   },
 };
 
-async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store, tenant: string, connection: string | undefined): Promise<unknown> {
+async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store, tenant: string, caller: Caller, nameKept?: (connection: string) => void): Promise<unknown> {
+  const { connection } = caller;
   const l = new StoreLog(store);
   if (route === "register") {
     const r = a as SyncAsk["register"];
     // Before the first computer's memories arrive: the online memory as it is, kept a day to go back to. Without it, nothing starts.
     if (!l.started() && livedMemories(join(store.dir, DATABASE_FILE)) > 0 && !copyBefore(tenant, store, Date.now())) throw new NoCopy();
-    const joined = l.register({ computer: r.computer, name: cleanLabel(r.name), level: r.level, ...(connection === undefined ? {} : { connection }) });
+    const joined = l.register({ computer: r.computer, name: caller.computerName ?? null, level: r.level, ...(connection === undefined ? {} : { connection }) });
     if (joined === null) throw new Refusal("account-id");
+    if (connection !== undefined && caller.computerName !== undefined) nameKept?.(connection);
     await drain(store);
     return { ...joined, head: (await l.identity()).head } satisfies SyncAnswer["register"];
   }
@@ -197,6 +198,8 @@ export interface SyncDoorOptions {
   readonly tenants: Tenants;
   /** The size limit, shared with `/mcp`. */
   readonly room: Pick<McpLimits, "full" | "grew">;
+  /** A computer's name is in the person's memory now (`Caller.computerName`). */
+  readonly nameKept?: (connection: string) => void;
   readonly limits?: { readonly perMinute?: number; readonly perHour?: number; readonly inFlight?: number };
   readonly now?: () => number;
   /** Told each error that became a 500 (or a 503 for the sign-in): where, the hashed store, the error. Never its message. A throw is swallowed. */
@@ -283,7 +286,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
       target.serial(async () => {
         const again = await check(token);
         if (again === null || again.personId !== caller.personId || again.storeId !== caller.storeId) throw new Refusal("token");
-        return answer(route, a, server.counterpart.store, tenantDir(opts.tenants.root, caller.storeId), again.connection);
+        return answer(route, a, server.counterpart.store, tenantDir(opts.tenants.root, caller.storeId), again, opts.nameKept);
       }),
     );
     if (route === "append") opts.room.grew(caller.storeId, body.length);
