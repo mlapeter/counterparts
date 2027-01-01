@@ -30,58 +30,41 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   const { store, tables, action } = ctx;
   const id = ctx.here(m.id);
   if (store.row(id) !== undefined) return { is: "already" };
+  // Its id is taken while a delete waits out its 24 hours: an undo brings it back, an erase makes this moot.
+  if (store.holdState(id) !== null) return { is: "waiting", reason: "on-a-delete" };
 
-  const earlier = (carried.earlier ?? []).filter((v) => v.body.trim().length > 0);
-  store.put(input(ctx, m, earlier[0], carried.strength));
-  // Its earlier words, each revised into the next, so the versions read here as they did there.
-  earlier.forEach((v, i) => {
-    const next = earlier[i + 1] ?? m;
-    store.revise(id, {
-      body: next.body,
-      title: next.title,
-      meta: metaHere(metaChange(v.meta, next.meta), ctx.here),
-      learnedOn: next.learnedOn,
-      ...(next.happenedOn === null ? {} : { happenedOn: next.happenedOn }),
-      eventDate: next.eventDate,
-      occurredOn: next.occurredOn,
-      saidBy: next.saidBy,
-      status: next.status,
-      ...(next.model === null ? {} : { model: next.model }),
-      reason: v.reason,
-      authoredAt: v.archivedAt,
-    });
-  });
-  if (earlier.length > 0) {
+  store.put(input(ctx, m));
+  const earlier = (carried.earlier ?? []).filter((v) => v.body.trim().length > 0).map((v) => ({ ...v, meta: metaHere(v.meta, ctx.here) }));
+  if (earlier.length > 0 || carried.strength !== undefined) {
+    store.adoptHistory(id, { earlier, ...(carried.strength === undefined ? {} : { strength: carried.strength }) });
     // Those changes were made there, not here.
     const stamps = stampsOf(store, tables, id);
     setStamps(store, tables, id, Object.fromEntries(Object.entries(stamps).map(([f, s]) => [f, [s[0], action.computer] as const])));
   }
-  if (carried.strength !== undefined && carried.strength.fade !== 1) store.updatePhysics(id, { fade: carried.strength.fade });
   if (m.confidence !== null) store.setBeliefFields(id, { confidence: m.confidence });
   addMarks(store, tables, id, m);
   if (m.type === "schema") linksWaitingFor(store, tables, id);
-  if (carried.archived !== undefined) store.archive(id, carried.archived);
+  if (carried.archived !== undefined) store.archive(id, carried.archived, { authoredAt: action.at });
   return { is: "applied" };
 }
 
-function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten, first: VersionAsWritten | undefined, s: StrengthCarried | undefined): PutInput {
+export function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten): PutInput {
   const { store, tables, action } = ctx;
-  const words = first ?? m;
   const scope = m.project === null ? null : folderOf(tables, m.project);
-  const { origin: _o, source: _s, ...bag } = metaHere(words.meta, ctx.here);
+  const { origin: _o, source: _s, ...bag } = metaHere(m.meta, ctx.here);
   return {
     id: m.id,
     type: m.type,
     kind: m.kind,
-    body: words.body,
-    ...some("title", words.title),
-    learnedOn: words.learnedOn,
-    ...some("happenedOn", words.happenedOn),
-    ...some("eventDate", words.eventDate),
-    ...some("occurredOn", words.occurredOn),
-    ...some("saidBy", words.saidBy),
-    ...some("status", words.status),
-    ...some("model", words.model),
+    body: m.body,
+    ...some("title", m.title),
+    learnedOn: m.learnedOn,
+    ...some("happenedOn", m.happenedOn),
+    ...some("eventDate", m.eventDate),
+    ...some("occurredOn", m.occurredOn),
+    ...some("saidBy", m.saidBy),
+    ...some("status", m.status),
+    ...some("model", m.model),
     authoredAt: action.at,
     meta: {
       ...bag,
@@ -96,9 +79,6 @@ function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten, f
     ...some("aboutBy", m.aboutBy),
     ...some("subjectKind", m.subjectKind),
     ...some("birthRoute", m.birthRoute),
-    ...(s === undefined
-      ? {}
-      : { physics: { uses: s.uses, reinforcedDays: s.reinforcedDays, consolidated: s.consolidated, promotedIdentity: s.promotedIdentity, protected: s.protected, legacy: s.legacy, lastUsedDay: store.livedDay() } }),
   };
 }
 
@@ -115,13 +95,6 @@ export function metaHere(meta: Readonly<Record<string, unknown>>, here: (id: Ref
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, at(x)]));
   };
   return at(meta) as Record<string, unknown>;
-}
-
-/** A revise merges `meta`, so a key the next words had dropped is set to null rather than left. */
-function metaChange(before: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const own = ["origin", "source", "build"];
-  const dropped = Object.keys(before).filter((k) => !(k in after) && !own.includes(k));
-  return Object.fromEntries([...dropped.map((k) => [k, null]), ...Object.entries(after).filter(([k]) => !own.includes(k))]);
 }
 
 /** This computer's folder for a project: the one seen last, when there are two. */

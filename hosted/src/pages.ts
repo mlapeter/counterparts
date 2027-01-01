@@ -70,6 +70,8 @@ export interface ConnectionView {
   readonly lastUsedAt: number | null;
   /** It still holds a live token (OB1): false means nothing can use it until it is connected again. */
   readonly active: boolean;
+  /** A computer signed in to sync (`oauth.ts#SYNC_SCOPE`), not an AI. */
+  readonly sync?: true;
 }
 
 export interface PagesOptions {
@@ -82,6 +84,8 @@ export interface PagesOptions {
   /** The person's connected AIs, and how to disconnect one (step 4). */
   readonly connections?: {
     list(personId: string): Promise<ConnectionView[]>;
+    /** Their computers that sync: rows on the account page, and nothing else here. Absent: none. */
+    computers?(personId: string): Promise<ConnectionView[]>;
     disconnect(personId: string, id: string): Promise<void>;
   };
   readonly now?: () => number;
@@ -1846,7 +1850,7 @@ ${why(
 }`;
       // ACC1 (12-03): the rows, live first, then the most recently used; a name two rows share gets "(older)" on all
       // but the newest. We can't see which of an AI's accounts a row is, so the page doesn't pretend to.
-      const rows = sortConnections(connections);
+      const rows = sortConnections([...connections, ...((await opts.connections?.computers?.(personId)) ?? [])]);
       const shared = new Set(rows.map((c) => c.client).filter((n, i, all) => all.indexOf(n) !== i));
       const newestOf = new Map<string, number>();
       for (const c of rows) newestOf.set(c.client, Math.max(newestOf.get(c.client) ?? 0, c.createdAt));
@@ -1856,8 +1860,8 @@ ${why(
           : `<ul class="cp-conns">${rows
               .map(
                 (c) =>
-                  `<li><strong>${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
-${c.active ? "" : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
+                  `<li><strong>${c.sync === true ? "Sync: " : ""}${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
+${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
               )
               .join("\n")}</ul>
 <p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>

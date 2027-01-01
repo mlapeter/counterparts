@@ -1,5 +1,6 @@
-/** A person's record, or any card, born on another computer (`card.save`). Builder D. */
-import { notBuilt } from "./not-built.js";
+/** Somebody's card made on another computer (`card.save`). Builder D. */
+import { bear } from "./birth.js";
 import type { Handler } from "../apply.js";
 
-export const cardSave: Handler<"card.save"> = notBuilt;
+// Owed: `merge/meet.ts#meetCard` (builder C) first, which knows a card of the same name.
+export const cardSave: Handler<"card.save"> = (ctx) => bear(ctx, ctx.payload.memory);

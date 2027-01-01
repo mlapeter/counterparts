@@ -59,6 +59,7 @@ import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { plantTold } from "../../src/core/told.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
 import { RefreshQueue } from "./refresh.js";
+import { StoreLog } from "./sync-log.js";
 
 /** 128 bits as lowercase hex: the only shape a store id may have. */
 export const STORE_ID = /^[0-9a-f]{32}$/;
@@ -202,6 +203,12 @@ export interface TenantsOptions {
    * and the demo runs no boundary that would publish a bundle); claude.ai's stay as published.
    */
   readonly wakeBudgetFor?: (storeId: string) => number | undefined;
+  /**
+   * Run at the end of every turn in a store's queue, before the next one and before the call's answer (sync:
+   * `sync-copy.ts#settle`). A throw is told to `onAfterTurnFailed` and never reaches the call. Absent: nothing runs.
+   */
+  readonly afterTurn?: (server: McpServer) => Promise<void>;
+  readonly onAfterTurnFailed?: (storeId: string, err: unknown) => void;
 }
 
 /** A store whose account is set to be deleted: kept as it was, and never opened (`TenantsOptions.locked`). */
@@ -354,7 +361,12 @@ export class Tenants {
       const serial: Serial = (call) =>
         h.serial(async () => {
           if (this.isLocked(storeId)) throw new StoreLocked();
-          return call();
+          if (this.opts.afterTurn === undefined) return call();
+          try {
+            return await call();
+          } finally {
+            await this.afterTurn(h);
+          }
         });
       return await fn({ server: h.server, serial }, h.server);
     } finally {
@@ -434,6 +446,18 @@ export class Tenants {
   }
 
   // ── internals ──────────────────────────────────────────────────────────────
+
+  private async afterTurn(h: Handle): Promise<void> {
+    try {
+      await this.opts.afterTurn?.(h.server);
+    } catch (err) {
+      try {
+        this.opts.onAfterTurnFailed?.(h.storeId, err);
+      } catch {
+        /* a log, not a gate */
+      }
+    }
+  }
 
   /** The store's budget for a wake (`TenantsOptions`), or undefined: its wakes are the bundle the worker published. */
   private budgetOf(storeId: string): number | undefined {
@@ -688,6 +712,10 @@ export class Tenants {
     if (!fresh && existsSync(marker)) {
       try {
         server.counterpart.store.rebuildCache();
+        // A log put back from a backup lacks what was added since, so no cursor means anything in it: a new one, which
+        // every computer fills again (`sync/log.ts`, 7). Whether or not sync is switched on; only an account with a log has one.
+        const log = new StoreLog(server.counterpart.store);
+        if (log.started()) log.empty();
       } catch (err) {
         server.counterpart.close();
         throw err;
