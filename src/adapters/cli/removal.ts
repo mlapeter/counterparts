@@ -1470,7 +1470,7 @@ export function sweepHeldRemovals(
     }
     try {
       // Deleted on another computer, and never here: nothing to remove, and its id stays barred.
-      if (store.row(hold.id) === undefined) {
+      if (store.row(hold.id) === undefined && store.syncRead((t) => t.computer()) !== null) {
         eraseAbsent(store, hold.id);
         erased.push({ id: hold.id, unchased: 0 });
         continue;

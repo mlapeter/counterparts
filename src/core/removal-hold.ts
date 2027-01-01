@@ -321,10 +321,10 @@ export function releaseTogether(store: Store, id: string, opts: { actor?: string
   const letGo = (x: string): "released" | "stands" | "no" => {
     const actor = opts.actor ?? "self";
     const stands = opts.undoing === undefined ? [] : asksOf(store, x).standing.filter((at) => opts.undoing?.has(at) !== true);
-    const why = store.removalRecord(x).filter((r) => r.stage === "held").at(-1)?.reason ?? HOLD_WHY;
+    const why = new Map(store.removalRecord(x).filter((r) => r.stage === "held").map((r) => [r.at, r.reason ?? HOLD_WHY]));
     if (store.appendRemovalRecord({ memoryId: x, stage: "released", actor, reason: HOLD_WHY }, { unless: () => !store.isHeld(x) }) === 0) return "no";
     // The earliest last: a second delete buys no second day, whichever one is undone.
-    for (const at of stands.reverse()) store.appendRemovalRecord({ memoryId: x, stage: "held", actor, reason: why }, { at });
+    for (const at of stands.reverse()) store.appendRemovalRecord({ memoryId: x, stage: "held", actor, reason: why.get(at) ?? HOLD_WHY }, { at });
     return stands.length > 0 ? "stands" : "released";
   };
   const went = letGo(id);
