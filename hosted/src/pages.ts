@@ -125,6 +125,9 @@ export interface PagesOptions {
   readonly moveIn?: {
     readonly precheck: (personId: string, declared: number | null) => Promise<MoveInResult | null>;
     readonly take: (personId: string, body: AsyncIterable<Buffer>, declared: number) => Promise<MoveInResult>;
+    /** Until when the last time two memories were put together can be undone, or null. */
+    readonly wayBack: (personId: string) => number | null;
+    readonly undo: (personId: string) => Promise<MoveInResult>;
   };
   /** Delete everything now: the account and memory erased at once (step 5). */
   readonly deleteAccount?: (personId: string) => Promise<void>;
@@ -768,7 +771,12 @@ export const EXPORT_SEND_MS = 30 * 60 * 1000;
 export const MOVE_UP_COMMAND = "counterparts export --move-up ~/my-memory";
 /** UP1: what goes and what doesn't, under Details. */
 export const MOVE_IN_DETAILS =
-  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. What it replaces here is only the starter memories every new account begins with. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+  "The file is your memory's database, not encrypted (this service has to read it), and it's checked before anything changes. Here it replaces nothing but the starter memories every new account begins with; if you've already saved memories here, the two are put together, and for a day you can undo that from this page. Your conversations' raw text never leaves your computer. Folders come along as they are.";
+/** Taking a move-in that joined two memories back (`move-in-merge.ts`, a day at most). */
+export const MOVE_IN_UNDO_WORDS = {
+  offer: (until: string): string => `Your computer's memory and this one were put together. Until ${until} you can undo that: this memory goes back to how it was before, and keeps what you've said and deleted since.`,
+  button: "Undo putting them together",
+} as const;
 /** UP1: how many tries at moving a memory in one person gets an hour, whatever became of them. */
 export const MOVE_IN_TRIES_PER_HOUR = 6;
 export const MOVE_IN_TRIES_WORDS = "That's a lot of tries in one hour. Wait an hour and try again, or write to us. Nothing was changed.";
@@ -1702,6 +1710,7 @@ ${switching}${form}`,
       const person = opts.accounts.person(personId)!;
       const wizKey = wizardKey(personId);
       const connections = (await opts.connections?.list(personId)) ?? [];
+      const wayBack = opts.moveIn?.wayBack(personId) ?? null;
       const token = escapeHtml(csrf.token(browser));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
       const { when, zoneName } = connectionTimes(person.timeZone);
@@ -1813,6 +1822,13 @@ ${
     ? ""
     : `<h2 id="move-in">${escapeHtml(MOVE_IN_WORDS.heading)}</h2>
 <p class="muted">${escapeHtml(MOVE_IN_WORDS.lead)}</p>
+${
+  wayBack === null
+    ? ""
+    : `<form method="post" action="/account/import/undo"><input type="hidden" name="csrf" value="${token}">
+<p>${escapeHtml(MOVE_IN_UNDO_WORDS.offer(when(wayBack)))}</p>
+<button type="submit">${escapeHtml(MOVE_IN_UNDO_WORDS.button)}</button></form>`
+}
 ${why(
   `<p class="muted">${escapeHtml(MOVE_IN_WORDS.steps)}</p>
 ${copyBox("move-up-command", MOVE_UP_COMMAND, "the command")}
@@ -2112,7 +2128,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       if (pre !== null) return answer(pre.ok ? 500 : pre.status, { ok: false, words: pre.ok ? MOVE_IN_WORDS.failed : pre.words }, true);
       const done = await door.take(personId, req as AsyncIterable<Buffer>, declared!);
       if (!done.ok) return answer(done.status, { ok: false, words: done.words }, true);
-      return answer(200, { ok: true, memories: done.memories, words: MOVE_IN_WORDS.done(done.memories, done.cards, done.cardFacts) }, false);
+      return answer(200, { ok: true, memories: done.memories, words: done.words ?? MOVE_IN_WORDS.done(done.memories, done.cards, done.cardFacts) }, false);
     }
     if ((p === "/account/export" || p === "/account/export-readable") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);
@@ -2240,6 +2256,19 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
 <p><a href="/account#hooks-keys">Back to your account</a></p>
 <script nonce="${nonce}">${COPY_SCRIPT}</script>`,
       });
+      return true;
+    }
+    if (p === "/account/import/undo" && req.method === "POST") {
+      if (opts.moveIn === undefined) return false;
+      const browser = parseCookies(req).get(names.browser);
+      const form = await readForm(req);
+      const personId = personOf(req);
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
+        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+        return true;
+      }
+      const back = await opts.moveIn.undo(personId);
+      message(res, back.ok ? 200 : back.status, back.ok ? "Undone" : "Not undone", back.ok ? (back.words ?? MOVE_IN_WORDS.unmerged) : back.words, { href: "/account#move-in", text: "Your account" });
       return true;
     }
     if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/account/setup-done" || p === "/logout") && req.method === "POST") {

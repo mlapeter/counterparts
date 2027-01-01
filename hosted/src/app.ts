@@ -73,6 +73,7 @@ import { openReadOnly } from "./signups.js";
 import { isLocked } from "../../src/core/store/db.js";
 import { onboarding } from "./onboarding.js";
 import { MOVE_IN_WORDS, MoveIn } from "./move-in.js";
+import { sweepBefore } from "./move-in-merge.js";
 import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
 import type { KeyWrapper, RecoverySealer } from "./keys.js";
 import type { SharedEmbedder, TenantsOptions } from "./tenants.js";
@@ -650,6 +651,8 @@ export function createApp(opts: AppOptions): App {
           moveIn: {
             precheck: (personId: string, declared: number | null) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.precheck(personId, declared)),
             take: (personId: string, body: AsyncIterable<Buffer>, declared: number) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.take(personId, body, declared)),
+            wayBack: (personId: string) => moveInRef?.wayBack(personId) ?? null,
+            undo: (personId: string) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.undo(personId)),
           },
         }
       : {}),
@@ -1076,6 +1079,14 @@ export function createApp(opts: AppOptions): App {
       }
     }
     return erased;
+  };
+  /** The copy of a memory from before a move-in was put together with it goes after its day, whether or not move-ins are switched on now. */
+  const sweepBeforeMerges = (): void => {
+    try {
+      sweepBefore(tenants.root, Date.now());
+    } catch (err) {
+      onError("tenant", null, err);
+    }
   };
   let retryTimer: ReturnType<typeof setInterval> | null = null;
   let uploadsTimer: ReturnType<typeof setInterval> | null = null;
@@ -1548,12 +1559,14 @@ export function createApp(opts: AppOptions): App {
       tenants.resumeRefreshes(accounts.liveStoreIds(), (id) => (accounts.storeLocked(id) ? null : {}));
       const clientsSwept = o.store.sweepClients();
       endExpiredReviewers();
+      sweepBeforeMerges();
       // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).
       await residentChat?.reload();
       if (retryTimer === null) {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
           void finishDueHolds();
+          sweepBeforeMerges();
           // A new store whose backup set-up failed isn't backed up until this finishes it (`Backups.finishSetups`).
           void backups?.finishSetups().then(({ finished, failed }) => {
             for (const [ids, name] of [[finished, "backup.ensure.finished"], [failed, "backup.ensure.failed"]] as const)

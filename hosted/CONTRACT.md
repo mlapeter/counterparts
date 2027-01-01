@@ -1247,6 +1247,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       prefix it used before (R1 §2): **verified by the local drill on 2026-12-04** (`drill.sh --local`, Litestream
       0.5.17, steps 13-16): a new LTX series from TXID 1, nothing of the old replica left, and a restore from the
       bucket afterwards held the moved-in memories and one written after the move. Not yet run against R2.
+    - **Put together with a memory already here, and undone** (2027-01-01, `src/move-in-merge.ts`): into a store that
+      holds memories the two are merged, and the database from before is kept a day at most in
+      `<tenant>/before-merge/`, in no backup and outside the size limit. The account page offers the way back while it
+      lasts (`POST /account/import/undo`, its own form only); `main.ts import <email> --undo` is the operator's. The
+      copy goes on hosted's ten-minute timer and at start-up, whether or not move-ins are switched on
+      (`test/sync-b-way-back.test.ts`).
     - **The operator's door** for a big one: `main.ts import <email> <file>`, refused beside a running server's
       mark (`SERVING_MARK`), the same code.
     - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
