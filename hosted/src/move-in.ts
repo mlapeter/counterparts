@@ -2,10 +2,14 @@
  * A LOCAL MEMORY MOVED IN (UP1, phase 1, 2026-12-03): "Bring your local memory"
  * on the account page, and the operator's `main.ts import` for a big one.
  *
- * PHASE 1 REPLACES, IT NEVER MERGES. A memory goes only into an online store
- * that is still empty: never opened, or holding nothing but the starter
- * memories as they were planted (`move-in-stage.ts#livedMemories`). Anything
- * else is refused with one sentence; merging two memories is a later design.
+ * INTO AN EMPTY ONLINE MEMORY IT REPLACES: one never opened, or holding nothing
+ * but the starter memories as they were planted (`move-in-stage.ts#livedMemories`).
+ *
+ * INTO ONE THAT HAS BEEN LIVED IN IT MERGES (2027-01-01): the two are put
+ * together in the child, on a copy, while the store is held shut, and the result
+ * goes in by the same rename. The database from before is kept a day, for
+ * `undo` (`move-in-merge.ts`). Which of the two it is, is decided on the closed
+ * file, so a store written to during the upload is never replaced.
  *
  * WHO AND WHICH STORE. The store is the signed-in person's own, read from the
  * session, never from the request, the file or anything in it. An account that
@@ -63,6 +67,8 @@ import { DATABASE_FILE } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Backups } from "./backup.js";
 import { QUOTA_CONTACT } from "./limits.js";
+import { beforeOf, dropBefore, keepFirst, sweepBefore } from "./move-in-merge.js";
+import type { MergeAnswer } from "./move-in-merge.js";
 import { livedMemories } from "./move-in-stage.js";
 import type { StageAnswer, StageRefusal } from "./move-in-stage.js";
 import { LITESTREAM_META, RESTORED_MARKER, oldLitestreamMeta, storeTag, tenantDir } from "./tenants.js";
@@ -86,11 +92,17 @@ export const MOVE_IN_CARDS_LEFT = (cards: number, facts = 0): string =>
 /** Every sentence the person can read from this module. Each ends saying whether anything changed. */
 export const MOVE_IN_WORDS = {
   heading: "Bring your local memory",
-  lead: "Move the memory Counterparts keeps on your computer into this online one. It goes only into an online memory that is still empty, and the one on your computer stays as it is.",
+  lead: "Move the memory Counterparts keeps on your computer into this online one. If the online one already holds memories, the two are put together. The one on your computer stays as it is.",
   steps: "On your computer, run the command below. It writes one file and says what is in it. Then choose that file here.",
   noScript: "This needs JavaScript in this page, to send the file.",
   done: (memories: number, cards = 0, cardFacts = 0) =>
     `Your memory is online: ${String(memories)} memor${memories === 1 ? "y" : "ies"} moved in.${cards > 0 ? ` ${MOVE_IN_CARDS_LEFT(cards, cardFacts)}` : ""} The copy on your computer stays as it was, as a backup. To stop Claude Code on that computer writing to it, run counterparts disconnect there; or keep both, as two separate memories.`,
+  merged: (memories: number, added: number, joined: number, aside: number, cards = 0) =>
+    `Your two memories are one now, online: ${String(memories)} memor${memories === 1 ? "y" : "ies"}, ${String(added)} of them new from your computer.${joined > 0 ? ` ${joined === 1 ? "One was" : `${String(joined)} were`} in both, and ${joined === 1 ? "is" : "are"} kept once.` : ""} Something told to both in different words may be there twice.${aside > 0 ? ` ${String(aside)} thing${aside === 1 ? "" : "s"} couldn't be brought over and ${aside === 1 ? "is" : "are"} still on your computer.` : ""}${cards > 0 ? ` ${MOVE_IN_CARDS_LEFT(cards)}` : ""} The copy on your computer stays as it was. If this looks wrong, write to ${QUOTA_CONTACT} within a day and we can put your online memory back as it was before, keeping what you've said and deleted since.`,
+  unmerged: "Your online memory is back as it was before the two were put together, with what you've said and deleted since. The copy on your computer stays as it was.",
+  noWayBack: "There is no copy from before to go back to: it is kept for a day, or less when something you deleted was due to be erased sooner. Nothing was changed.",
+  tooBigTogether: (limit: number) =>
+    `Together the two memories are bigger than your online memory's limit of ${mb(limit)}, so they weren't put together. Email ${QUOTA_CONTACT} from the address you signed up with to ask for a bigger limit, then try again. Nothing was changed.`,
   busy: "Another memory is being moved in right now. Try again in a minute. Nothing was changed.",
   notEmpty:
     "Your online memory already holds memories, and this would replace them, so it wasn't done. Download it first if you want to keep it, then write to us to start fresh; putting two memories together isn't possible yet. Nothing was changed.",
@@ -112,7 +124,7 @@ export const MOVE_IN_WORDS = {
 
 /** What moving in did, or why not: `status` is the HTTP answer for the page's request; `why` is for the log, never shown. */
 export type MoveInResult =
-  | { readonly ok: true; readonly memories: number; /** People whose card stayed on the computer; absent when there were none. */ readonly cards?: number; /** The facts left with them that the computer had counted as memories; absent when none. */ readonly cardFacts?: number }
+  | { readonly ok: true; readonly memories: number; /** People whose card stayed on the computer; absent when there were none. */ readonly cards?: number; /** The facts left with them that the computer had counted as memories; absent when none. */ readonly cardFacts?: number; /** What to say, when it isn't `done`'s: the two were put together, or taken apart. */ readonly words?: string }
   | { readonly ok: false; readonly status: number; readonly words: string; readonly why?: string };
 
 const refuse = (status: number, words: string, why?: string): MoveInResult => (why === undefined ? { ok: false, status, words } : { ok: false, status, words, why });
@@ -174,13 +186,14 @@ export function stageEnv(scratch: string, from: NodeJS.ProcessEnv = process.env)
   return env;
 }
 
-/** Run the staging child; its one JSON line, checked against the vocabulary, or "failed". Never throws. */
-async function runStageChild(scratch: string, upload: string, cap: number, embed: boolean, timeoutMs: number): Promise<StageAnswer> {
-  const failed: StageAnswer = { ok: false, status: 500, key: "failed", where: "child" };
-  return await new Promise<StageAnswer>((resolveAnswer) => {
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+/** Run the staging child; its one JSON line, or the word for how it failed. Never throws. */
+async function runChild(scratch: string, args: readonly string[], timeoutMs: number): Promise<Record<string, unknown> | "child" | "timeout"> {
+  return await new Promise((resolveAnswer) => {
     let out = "";
     let settled = false;
-    const done = (a: StageAnswer): void => {
+    const done = (a: Record<string, unknown> | "child" | "timeout"): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -188,41 +201,62 @@ async function runStageChild(scratch: string, upload: string, cap: number, embed
     };
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(process.execPath, [...scriptArgs(STAGE_SCRIPT), scratch, upload, String(cap), embed ? "1" : "0"], {
+      child = spawn(process.execPath, [...scriptArgs(STAGE_SCRIPT), scratch, ...args], {
         cwd: scratch,
         env: stageEnv(scratch),
         stdio: ["ignore", "pipe", "ignore"],
       });
     } catch {
-      resolveAnswer(failed);
+      resolveAnswer("child");
       return;
     }
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      done({ ok: false, status: 500, key: "failed", where: "timeout" });
+      done("timeout");
     }, timeoutMs);
     child.stdout?.on("data", (d: Buffer) => {
       if (out.length < 4096) out += d.toString("utf8");
     });
-    child.on("error", () => done(failed));
+    child.on("error", () => done("child"));
     child.on("close", () => {
       try {
-        const line = out.trim().split("\n").pop() ?? "";
-        const a = JSON.parse(line) as Record<string, unknown>;
-        const n = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-        if (a["ok"] === true && n(a["memories"]) && n(a["lived"]) && n(a["bytes"])) {
-          done({ ok: true, memories: a["memories"], lived: a["lived"], bytes: a["bytes"], ...(n(a["cards"]) && a["cards"] > 0 ? { cards: a["cards"] } : {}), ...(n(a["cardFacts"]) && a["cardFacts"] > 0 ? { cardFacts: a["cardFacts"] } : {}) });
-        } else if (a["ok"] === false && n(a["status"]) && STAGE_REFUSALS.includes(a["key"] as StageRefusal)) {
-          const where = typeof a["where"] === "string" && /^[\w.:-]{1,64}$/.test(a["where"]) ? a["where"] : undefined;
-          done(where === undefined ? { ok: false, status: a["status"], key: a["key"] as StageRefusal } : { ok: false, status: a["status"], key: a["key"] as StageRefusal, where });
-        } else {
-          done(failed);
-        }
+        const a = JSON.parse(out.trim().split("\n").pop() ?? "") as Record<string, unknown> | null;
+        done(a === null || typeof a !== "object" ? "child" : a);
       } catch {
-        done(failed);
+        done("child");
       }
     });
   });
+}
+
+/** Which check a refusal came from, when it is a word of ours. */
+const whereOf = (a: Record<string, unknown>): { where?: string } => (typeof a["where"] === "string" && /^[\w.:-]{1,64}$/.test(a["where"]) ? { where: a["where"] } : {});
+
+/** The staging child's answer, checked against the vocabulary, or "failed". */
+async function runStageChild(scratch: string, upload: string, cap: number, embed: boolean, timeoutMs: number): Promise<StageAnswer> {
+  const a = await runChild(scratch, [upload, String(cap), embed ? "1" : "0"], timeoutMs);
+  if (typeof a === "string") return { ok: false, status: 500, key: "failed", where: a };
+  if (a["ok"] === true && isCount(a["memories"]) && isCount(a["lived"]) && isCount(a["bytes"])) {
+    return { ok: true, memories: a["memories"], lived: a["lived"], bytes: a["bytes"], ...(isCount(a["cards"]) && a["cards"] > 0 ? { cards: a["cards"] } : {}), ...(isCount(a["cardFacts"]) && a["cardFacts"] > 0 ? { cardFacts: a["cardFacts"] } : {}) };
+  }
+  if (a["ok"] === false && isCount(a["status"]) && STAGE_REFUSALS.includes(a["key"] as StageRefusal)) return { ok: false, status: a["status"], key: a["key"] as StageRefusal, ...whereOf(a) };
+  return { ok: false, status: 500, key: "failed", where: "child" };
+}
+
+/** The same child, putting two staged stores together or taking them apart (`move-in-merge.ts#mergeFile`). */
+async function runMergeChild(
+  scratch: string,
+  cap: number,
+  embed: boolean,
+  timeoutMs: number,
+  what: { readonly base: string; readonly other: string; readonly timeZone?: string; readonly mergedAt?: number },
+): Promise<MergeAnswer> {
+  const a = await runChild(scratch, ["-", String(cap), embed ? "1" : "0", what.mergedAt === undefined ? "merge" : "undo", what.base, what.other, what.timeZone ?? "-", String(what.mergedAt ?? 0)], timeoutMs);
+  if (typeof a === "string") return { ok: false, status: 500, key: "failed", where: `merge:${a}` };
+  const counts = ["memories", "lived", "bytes", "added", "joined", "aside", "clashes", "firstHold"] as const;
+  if (a["ok"] === true && counts.every((k) => isCount(a[k]))) return { ok: true, ...(Object.fromEntries(counts.map((k) => [k, a[k]])) as Record<(typeof counts)[number], number>) };
+  if (a["ok"] === false && isCount(a["status"]) && ["tooBig", "failed", "notEmpty"].includes(String(a["key"]))) return { ok: false, status: a["status"], key: a["key"] as "tooBig" | "failed" | "notEmpty", ...whereOf(a) };
+  return { ok: false, status: 500, key: "failed", where: "merge:child" };
 }
 
 /**
@@ -285,7 +319,7 @@ export function errorClass(err: unknown): string {
 }
 
 /** Where a move-in was when it failed: a word of ours, for the log line and the audit row. */
-export type MoveInStage = "precheck" | "receive" | "stage" | "hold" | "close" | "pause" | "drop" | "wal" | "swap" | "resume" | "account";
+export type MoveInStage = "precheck" | "receive" | "stage" | "merge" | "hold" | "close" | "pause" | "drop" | "wal" | "swap" | "resume" | "account";
 
 /**
  * THE FILES MOVE, in `restore`'s order, with nothing holding the store (its
@@ -327,6 +361,10 @@ export interface MoveInOptions {
   readonly embed?: boolean;
   /** Tests: how long staging may run. */
   readonly stageTimeoutMs?: number;
+  /** Tests: the same for putting two together. */
+  readonly mergeTimeoutMs?: number;
+  /** Tests: the clock the copy from before a merge is kept by. */
+  readonly now?: () => number;
   /** Tests: the free bytes the volume has (default: `statfs`; a failure reads as none). */
   readonly freeBytes?: () => number;
   /** `detail`: a refusal's word, or a failure's `stage=<step> error=<class>`; never a message, a path, an id or the file's contents. */
@@ -336,6 +374,9 @@ export interface MoveInOptions {
 /** Bodies arriving at once, at most: each may take the quota's room on the volume. */
 export const MAX_RECEIVING = 2;
 
+/** How often the copies from before a merge are looked at. */
+export const SWEEP_BEFORE_EVERY_MS = 10 * 60 * 1000;
+
 /** The web door's half: the checks before a byte is read, the upload, the stage, the swap. */
 export class MoveIn {
   private busy = false;
@@ -343,6 +384,17 @@ export class MoveIn {
   private readonly opts: MoveInOptions;
   constructor(opts: MoveInOptions) {
     this.opts = opts;
+    this.sweep();
+    setInterval(() => this.sweep(), SWEEP_BEFORE_EVERY_MS).unref();
+  }
+
+  private now(): number {
+    return this.opts.now?.() ?? Date.now();
+  }
+
+  /** Copies from before a merge that have had their day go (`move-in-merge.ts`). */
+  sweep(): void {
+    sweepBefore(this.opts.tenants.root, this.now());
   }
 
   private quotaOf(storeId: string): number {
@@ -379,12 +431,6 @@ export class MoveIn {
     return { storeId };
   }
 
-  /** Does the store hold lived memories now? Read beside its handle (WAL: a reader never blocks it); no file is no. */
-  private holdsMemories(storeId: string): boolean {
-    const db = join(tenantDir(this.opts.tenants.root, storeId), "store", DATABASE_FILE);
-    return existsSync(db) && livedMemories(db) > 0;
-  }
-
   /**
    * EVERYTHING THAT CAN BE SAID BEFORE A BYTE OF THE BODY IS READ: the account,
    * the store's state, the declared length against the cap and the free space,
@@ -407,7 +453,6 @@ export class MoveIn {
     if (declared > cap) return this.refused(personId, ready.storeId, refuse(413, MOVE_IN_WORDS.tooBig(cap)), "too-big");
     // Staging a 100 MB store peaked at 410 MB of scratch (NOTES: the inflated file, the staged store, its copy's WAL, its cache): room for five times the cap, per body arriving.
     if (this.freeBytes() < 5 * cap * (this.receiving + 1)) return refuse(507, MOVE_IN_WORDS.noRoom);
-    if (this.holdsMemories(ready.storeId)) return this.refused(personId, ready.storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
     return null;
   }
 
@@ -462,7 +507,7 @@ export class MoveIn {
         ...(this.opts.stageTimeoutMs === undefined ? {} : { timeoutMs: this.opts.stageTimeoutMs }),
       });
       if ("ok" in staged) return this.refused(personId, storeId, staged, `staged-${"status" in staged ? String(staged.status) : "?"}${"why" in staged && staged.why !== undefined ? ` ${staged.why}` : ""}`);
-      return await this.swap(personId, storeId, staged, at);
+      return await this.swap(personId, storeId, { staged, scratch }, at);
     } catch (err) {
       return this.failed(personId, storeId, at.stage, err);
     } finally {
@@ -472,8 +517,12 @@ export class MoveIn {
   }
 
   /** The swap, with the store held shut (the module's steps 1-5). */
-  private async swap(personId: string, storeId: string, staged: Staged, at: { stage: MoveInStage }): Promise<MoveInResult> {
+  private async swap(personId: string, storeId: string, what: { readonly staged: Staged | null; readonly scratch: string }, at: { stage: MoveInStage }): Promise<MoveInResult> {
     const { accounts, tenants, backups } = this.opts;
+    const tenant = tenantDir(tenants.root, storeId);
+    let next!: Pick<Staged, "db" | "dir" | "memories" | "bytes">;
+    // How the two were put together. Null: the online memory was empty, and the file takes its place.
+    let merge: Extract<MergeAnswer, { ok: true }> | null = null;
     at.stage = "hold";
     const release = await tenants.hold(storeId);
     let paused = false;
@@ -487,7 +536,22 @@ export class MoveIn {
       if ("ok" in ready) return ready;
       if (ready.storeId !== storeId) return refuse(409, MOVE_IN_WORDS.failed);
       const db = join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE);
-      if (existsSync(db) && livedMemories(db) > 0) return this.refused(personId, storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
+      // A RETURN TO BEFORE A MERGE, A MERGE, OR THE FILE AS IT IS. The store stays shut from here to the rename, so
+      // what the child reads is what is there; everything up to the rename is in scratch.
+      const before = what.staged === null ? beforeOf(tenant, this.now()) : null;
+      if (what.staged === null && before === null) return refuse(409, MOVE_IN_WORDS.noWayBack);
+      if (what.staged === null || (existsSync(db) && livedMemories(db) > 0)) {
+        at.stage = "merge";
+        const cap = this.quotaOf(storeId);
+        const put = await runMergeChild(what.scratch, cap, this.opts.embed === true, this.opts.mergeTimeoutMs ?? STAGE_TIMEOUT_MS, {
+          ...(before === null ? { base: db, other: (what.staged as Staged).db } : { base: before.db, other: db, mergedAt: before.mergedAt }),
+          ...this.tenantOf(personId),
+        });
+        if (!put.ok) return this.refused(personId, storeId, refuse(put.status, put.key === "tooBig" ? MOVE_IN_WORDS.tooBigTogether(cap) : MOVE_IN_WORDS[put.key], put.where), put.where ?? "merge");
+        merge = put;
+        const dir = join(what.scratch, "merged");
+        next = { db: join(dir, DATABASE_FILE), dir, memories: put.memories, bytes: put.bytes };
+      } else next = what.staged;
       if (backups !== null) {
         // Set BEFORE the pause is awaited: a reload that fails after the store left the configuration must still
         // put it back (`resumeStore` on a store that never left is a no-op reload).
@@ -512,8 +576,11 @@ export class MoveIn {
       if ("ok" in still) return still;
       if (still.storeId !== storeId) return refuse(409, MOVE_IN_WORDS.failed);
       at.stage = "swap";
-      swapIn(tenants.root, storeId, staged);
+      // The one it replaces stays a day under another name. If it can't be kept, nothing is swapped.
+      if (merge !== null && what.staged !== null) keepFirst(tenant, db, this.now(), merge.firstHold);
+      swapIn(tenants.root, storeId, next);
       swapped = true;
+      if (what.staged === null) dropBefore(tenant);
       accounts.markOpened(storeId);
     } finally {
       if (paused && backups !== null) {
@@ -531,11 +598,13 @@ export class MoveIn {
       release();
     }
     if (!swapped) return this.failed(personId, storeId, "swap", "not-swapped");
-    accounts.audit(personId, storeId, "store.imported", `${String(staged.memories)} memories, ${String(staged.bytes)} bytes${staged.cards > 0 ? `, ${String(staged.cards)} person cards left behind` : ""}`);
+    const cards = what.staged?.cards ?? 0;
+    const cardFacts = what.staged?.cardFacts ?? 0;
+    accounts.audit(personId, storeId, "store.imported", `${String(next.memories)} memories, ${String(next.bytes)} bytes${cards > 0 ? `, ${String(cards)} person cards left behind` : ""}${merge === null ? "" : what.staged === null ? ", back to before the merge" : `, merged: ${String(merge.added)} added, ${String(merge.joined)} in both, ${String(merge.aside)} not placed, ${String(merge.clashes)} to look at`}`);
     this.tell("store.imported", storeId);
     // Opened once now, so the first call finds it open (its index was built in staging).
     // If the open below throws, the answer falls back to the staged count (`type = memory` rows, starter notes in).
-    let memories = staged.memories;
+    let memories = next.memories;
     try {
       // The home's count (MV1, `today.ts#homeCount`): the number the home says next ("Claude remembers N things"),
       // so the two agree. Starter notes apart, people and project cards in, the journal out.
@@ -543,7 +612,38 @@ export class MoveIn {
     } catch {
       /* the next call opens it */
     }
-    return { ok: true, memories, ...(staged.cards > 0 ? { cards: staged.cards } : {}), ...(staged.cardFacts > 0 ? { cardFacts: staged.cardFacts } : {}) };
+    const words = merge === null ? {} : { words: what.staged === null ? MOVE_IN_WORDS.unmerged : MOVE_IN_WORDS.merged(memories, merge.added, merge.joined, merge.aside, cards) };
+    return { ok: true, memories, ...(cards > 0 ? { cards } : {}), ...(cardFacts > 0 ? { cardFacts } : {}), ...words };
+  }
+
+  /** Until when this person's last merge can be taken back, or null. */
+  wayBack(personId: string): number | null {
+    const storeId = this.opts.accounts.person(personId)?.storeId ?? null;
+    return storeId === null ? null : (beforeOf(tenantDir(this.opts.tenants.root, storeId), this.now())?.until ?? null);
+  }
+
+  /** THE WAY BACK (`move-in-merge.ts`): the online memory as it was before the merge, with what was said and deleted since. Never throws. */
+  async undo(personId: string): Promise<MoveInResult> {
+    if (this.busy) return refuse(429, MOVE_IN_WORDS.busy);
+    this.busy = true;
+    const at: { stage: MoveInStage } = { stage: "precheck" };
+    let scratch: string | null = null;
+    let storeId: string | null = null;
+    try {
+      const ready = this.ready(personId);
+      if ("ok" in ready) return ready;
+      storeId = ready.storeId;
+      if (this.freeBytes() < 5 * this.quotaOf(storeId)) return refuse(507, MOVE_IN_WORDS.noRoom);
+      const scratchRoot = join(this.opts.dataRoot, "scratch");
+      mkdirSync(scratchRoot, { recursive: true, mode: 0o700 });
+      scratch = mkdtempSync(join(scratchRoot, "import-"));
+      return await this.swap(personId, storeId, { staged: null, scratch }, at);
+    } catch (err) {
+      return this.failed(personId, storeId, at.stage, err);
+    } finally {
+      if (scratch !== null) rmSync(scratch, { recursive: true, force: true });
+      this.busy = false;
+    }
   }
 
   private tell(name: "store.imported", storeId: string): void {
