@@ -25,6 +25,7 @@ import { DATABASE_FILE, REMOVAL_HOLD_MS, Store, vacuumInto } from "../../src/cor
 import { openDb } from "../../src/core/store/db.js";
 import { computerOf, mergeStores, unmerge } from "../../src/core/sync/merge/stores.js";
 import { livedMemories } from "./move-in-stage.js";
+import { openReadOnly } from "./signups.js";
 import type { MergeStoresReport } from "../../src/core/sync/merge/stores.js";
 
 /** The folder in a tenant's, beside `store/`. */
@@ -208,6 +209,34 @@ export function dropBefore(tenant: string): void {
   rmSync(folder(tenant), { recursive: true, force: true });
 }
 
+/**
+ * ERASED SINCE THE COPY WAS MADE ("delete now", or a computer's), and its words
+ * are still in the copy: the copy goes, and the way back with it. Words asked
+ * to be erased aren't kept a day longer for the sake of an undo.
+ */
+function dropCopyOfErased(tenant: string, now: number): void {
+  const before = beforeOf(tenant, now);
+  const live = join(tenant, "store", DATABASE_FILE);
+  if (before === null || !existsSync(live)) return;
+  try {
+    const gone = all(live, "SELECT DISTINCT r.memory_id AS id FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id WHERE r.stage IN ('dark', 'chased', 'complete') AND COALESCE(m.body, '') = ''", false);
+    if (gone.length === 0) return;
+    const kept = new Set(all(before.db, "SELECT id FROM memories WHERE body <> ''", true));
+    if (gone.some((id) => kept.has(id))) dropBefore(tenant);
+  } catch {
+    /* looked at again at the next sweep */
+  }
+}
+/** `still`: nobody writes to it. */
+function all(path: string, sql: string, still: boolean): string[] {
+  const db = openReadOnly(path, still);
+  try {
+    return (db.prepare(sql).all() as { id: string }[]).map((r) => r.id);
+  } finally {
+    db.close();
+  }
+}
+
 /** Every store's copy that has had its time goes. By the server's clock, whoever is or isn't signed in. */
 export function sweepBefore(tenantsRoot: string, now: number): number {
   let gone = 0;
@@ -219,7 +248,9 @@ export function sweepBefore(tenantsRoot: string, now: number): number {
   }
   for (const n of names) {
     const tenant = join(tenantsRoot, n);
-    if (existsSync(folder(tenant)) && beforeOf(tenant, now) === null) gone += 1;
+    if (!existsSync(folder(tenant))) continue;
+    dropCopyOfErased(tenant, now);
+    if (beforeOf(tenant, now) === null) gone += 1;
   }
   return gone;
 }

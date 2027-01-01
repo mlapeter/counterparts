@@ -14,10 +14,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
+import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
 import type { McpServer } from "../../src/adapters/mcp/index.js";
 import { DATABASE_FILE, Store } from "../../src/core/store/index.js";
 import { openDb } from "../../src/core/store/db.js";
+import { importCommand } from "../src/main.js";
 import { MOVE_IN_WORDS, MoveIn } from "../src/move-in.js";
 import { BEFORE_MERGE, BEFORE_MERGE_MS, beforeOf, sweepBefore } from "../src/move-in-merge.js";
 import { tenantDir } from "../src/tenants.js";
@@ -46,6 +49,7 @@ class Laptop {
   readonly dir = join(tmp.root, "laptop", "store");
   readonly server: McpServer = openServer({ dir: this.dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
   private n = 0;
+  readonly files: string[] = [];
   constructor() {
     closers.push(() => this.server.counterpart.close());
   }
@@ -64,6 +68,7 @@ class Laptop {
     try {
       const r = await moveUpExport(store, { file: join(tmp.root, "up", `mine-${String((this.n += 1))}`), version: "0.0.1" });
       assert.equal(r.reason, "");
+      this.files.push(r.file);
       return readFileSync(r.file);
     } finally {
       store.close();
@@ -106,14 +111,20 @@ class Online {
   async recall(question: string): Promise<string> {
     return JSON.stringify(await this.call("recall", { question, mode: "facts" }));
   }
+  /** With hosted's sync switch on, and the person having chosen to put the two together. */
   async bring(file: Buffer): Promise<{ status: number; body: Record<string, unknown> }> {
+    const door = this.door();
+    const r = (await door.precheck(this.personId, file.length, { together: true })) ?? (await door.take(this.personId, bytes(file), file.length, { together: true }));
+    return { status: r.ok ? 200 : r.status, body: { ...r } };
+  }
+  async byPage(file: Buffer): Promise<{ status: number; body: Record<string, unknown> }> {
     const token = csrfOf(await (await this.browser.go("/account")).text());
     const res = await this.browser.go("/account/import", { method: "POST", headers: { origin: this.r.origin, "content-type": "application/octet-stream", "x-csrf-token": token }, body: new Uint8Array(file) });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   }
   /** The same door with no page in front, for what the page has no button for yet. */
-  door(opts: { mergeTimeoutMs?: number; now?: () => number; quota?: number } = {}): MoveIn {
-    return new MoveIn({ dataRoot: join(tmp.root, "data"), accounts: this.r.app.accounts, tenants: this.r.app.tenants, backups: null, defaultQuota: opts.quota ?? 100 * 1024 * 1024, freeBytes: () => 1e12, ...opts });
+  door(opts: { merging?: boolean; mergeTimeoutMs?: number; now?: () => number; quota?: number } = {}): MoveIn {
+    return new MoveIn({ dataRoot: join(tmp.root, "data"), accounts: this.r.app.accounts, tenants: this.r.app.tenants, backups: null, defaultQuota: opts.quota ?? 100 * 1024 * 1024, freeBytes: () => 1e12, merging: true, ...opts });
   }
   async rows(): Promise<{ said: string[]; live: number }> {
     await this.r.app.tenants.close(this.storeId);
@@ -219,7 +230,7 @@ describe("a memory brought into an online one that has been lived in", () => {
     const was = sha(online.db);
     // Killed at the start, somewhere in the middle, and near the end of putting the two together.
     for (const mergeTimeoutMs of [1, 120, 300]) {
-      const r = await online.door({ mergeTimeoutMs }).take(online.personId, bytes(file), file.length);
+      const r = await online.door({ mergeTimeoutMs }).take(online.personId, bytes(file), file.length, { together: true });
       if (r.ok) {
         assert.ok(mergeTimeoutMs > 1);
         break;
@@ -239,10 +250,69 @@ describe("a memory brought into an online one that has been lived in", () => {
     const was = sha(online.db);
     const quota = statSync(online.db).size - 1;
     const door = online.door({ quota });
-    const r = await door.take(online.personId, bytes(file), file.length);
+    const r = await door.take(online.personId, bytes(file), file.length, { together: true });
     assert.equal(r.ok, false);
     assert.ok(!r.ok && r.status === 413 && [MOVE_IN_WORDS.tooBig(quota), MOVE_IN_WORDS.tooBigTogether(quota)].includes(r.words), JSON.stringify(r));
     assert.equal(sha(online.db), was);
+  });
+});
+
+describe("a memory that has been lived in is never merged into by accident", () => {
+  /** Refused in the words from before there was sync, and not a byte has changed. */
+  async function refusedAsBefore(online: Online, go: () => Promise<{ ok: boolean; words: string; status: number }>, words: string = MOVE_IN_WORDS.notEmpty): Promise<void> {
+    await online.r.app.tenants.close(online.storeId);
+    const was = sha(online.db);
+    const r = await go();
+    assert.deepEqual([r.ok, r.status, r.words], [false, 409, words]);
+    await online.r.app.tenants.close(online.storeId);
+    assert.equal(sha(online.db), was);
+    assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+  }
+  const both = async (d: MoveIn, online: Online, file: Buffer, together: boolean, pre: boolean): Promise<{ ok: boolean; words: string; status: number }> => {
+    const r = pre ? await d.precheck(online.personId, file.length, { together }) : await d.take(online.personId, bytes(file), file.length, { together });
+    assert.ok(r !== null && !r.ok, JSON.stringify(r));
+    return r;
+  };
+
+  test("the account page, sync off", async () => {
+    const { laptop, online } = await twoLives();
+    const file = await laptop.exported();
+    await refusedAsBefore(online, async () => {
+      const r = await online.byPage(file);
+      return { ok: r.body["ok"] === true, status: r.status, words: String(r.body["words"]) };
+    });
+  });
+
+  test("sync off: before a byte is read and after, even for someone who asked for it", async () => {
+    const { laptop, online } = await twoLives();
+    const file = await laptop.exported();
+    for (const pre of [true, false]) await refusedAsBefore(online, () => both(online.door({ merging: false }), online, file, true, pre));
+  });
+
+  test("sync on, and the person hasn't chosen: nothing is done, and they are told they can", async () => {
+    const { laptop, online } = await twoLives();
+    const file = await laptop.exported();
+    for (const pre of [true, false]) await refusedAsBefore(online, () => both(online.door(), online, file, false, pre), MOVE_IN_WORDS.chooseTogether);
+  });
+
+  test("the operator's import, sync off", async () => {
+    const { laptop, online } = await twoLives();
+    await laptop.exported();
+    await online.r.app.close();
+    const was = sha(online.db);
+    const out = await importCommand(join(tmp.root, "data"), null, ["owner@example.com", laptop.files[0]!], null);
+    assert.equal(out.ok, false);
+    assert.equal(out.text, `refused: ${MOVE_IN_WORDS.notEmpty}`);
+    assert.equal(sha(online.db), was);
+  });
+
+  test("a resident's, whatever is on and whoever asks", async () => {
+    const { laptop, online } = await twoLives();
+    const file = await laptop.exported();
+    const real = online.r.app.accounts.residents.list.bind(online.r.app.accounts.residents);
+    online.r.app.accounts.residents.list = () => [{ ...real()[0], personId: online.personId } as ReturnType<typeof real>[number]];
+    assert.equal(online.door().mayMerge(online.personId), false);
+    for (const pre of [true, false]) await refusedAsBefore(online, () => both(online.door(), online, file, true, pre));
   });
 });
 
@@ -339,6 +409,21 @@ describe("the way back", () => {
     assert.equal(online.door().wayBack(online.personId), null, "used once");
     const again = await online.door().undo(online.personId);
     assert.ok(!again.ok && again.words === MOVE_IN_WORDS.noWayBack);
+  });
+
+  test("something erased at once since then isn't kept in the copy: the copy goes at the next look", async () => {
+    const { laptop, online, choir } = await twoLives();
+    await online.bring(await laptop.exported());
+    const root = online.r.app.tenants.root;
+    assert.equal(sweepBefore(root, Date.now()), 0);
+    await online.r.app.tenants.close(online.storeId);
+    const store = Store.open({ dir: join(online.tenant, "store") });
+    holdForRemoval(store, choir);
+    sweepHeldRemovals(store, { now: Date.now() + 25 * 3_600_000 });
+    assert.equal(store.isErased(choir), true);
+    store.close();
+    assert.equal(sweepBefore(root, Date.now()), 1);
+    assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
   });
 
   test("not while a computer keeps in step with it: that would bring the same things in again", async () => {

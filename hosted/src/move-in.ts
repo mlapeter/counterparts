@@ -108,6 +108,8 @@ export const MOVE_IN_WORDS = {
   busy: "Another memory is being moved in right now. Try again in a minute. Nothing was changed.",
   notEmpty:
     "Your online memory already holds memories, and this would replace them, so it wasn't done. Download it first if you want to keep it, then write to us to start fresh; putting two memories together isn't possible yet. Nothing was changed.",
+  chooseTogether:
+    "Your online memory already holds memories, so nothing was done yet. The two can be put together: what is in both is kept once, nothing in either is lost, and you can undo it for a day. To do that, say so on this page and send the file again. Nothing was changed.",
   waiting: "Your online memory is waiting to be brought back from its backup, so nothing can move in yet. Try again later, or write to us. Nothing was changed.",
   notLive: "This account can't take a memory in now. Nothing was changed.",
   sample: "This is a sample account; a memory can't move into it. Nothing was changed.",
@@ -361,6 +363,12 @@ export interface MoveInOptions {
   readonly defaultQuota: number;
   /** Build vectors in staging with the static table, as this server's tenants do (it has an embedder). */
   readonly embed?: boolean;
+  /**
+   * MAY A FILE BE PUT TOGETHER WITH AN ONLINE MEMORY THAT HAS BEEN LIVED IN?
+   * Hosted's sync switch. Absent or false: refused, as it was before there was
+   * sync. True: still only when the person said so (`TakeOptions.together`).
+   */
+  readonly merging?: boolean;
   /** Tests: how long staging may run. */
   readonly stageTimeoutMs?: number;
   /** Tests: the same for putting two together. */
@@ -371,6 +379,11 @@ export interface MoveInOptions {
   readonly freeBytes?: () => number;
   /** `detail`: a refusal's word, or a failure's `stage=<step> error=<class>`; never a message, a path, an id or the file's contents. */
   readonly onEvent?: (name: "store.imported" | "store.import.refused" | "store.import.failed", store: string, detail?: string) => void;
+}
+
+export interface TakeOptions {
+  /** The person chose, knowing theirs holds memories, to have the two put together. */
+  readonly together?: boolean;
 }
 
 /** Bodies arriving at once, at most: each may take the quota's room on the volume. */
@@ -433,20 +446,37 @@ export class MoveIn {
     return { storeId };
   }
 
+  /** Does the store hold lived memories now? Read beside its handle (WAL: a reader never blocks it); no file is no. */
+  private holdsMemories(storeId: string): boolean {
+    const db = join(tenantDir(this.opts.tenants.root, storeId), "store", DATABASE_FILE);
+    return existsSync(db) && livedMemories(db) > 0;
+  }
+
+  /** Can this person be offered it at all? Never a resident: its memory is its own, and there is no page to undo it from. */
+  mayMerge(personId: string): boolean {
+    return this.opts.merging === true && !this.opts.accounts.residents.list().some((r) => r.personId === personId);
+  }
+
+  /** Why a file can't go into a memory that holds something, or null when the person chose it and may. */
+  private keepApart(personId: string, storeId: string, how: TakeOptions): MoveInResult | null {
+    if (!this.mayMerge(personId)) return this.refused(personId, storeId, refuse(409, MOVE_IN_WORDS.notEmpty), "not-empty");
+    return how.together === true ? null : this.refused(personId, storeId, refuse(409, MOVE_IN_WORDS.chooseTogether, "choose-together"), "choose-together");
+  }
+
   /**
    * EVERYTHING THAT CAN BE SAID BEFORE A BYTE OF THE BODY IS READ: the account,
    * the store's state, the declared length against the cap and the free space,
    * and whether another import runs. Null: go on to `take`.
    */
-  async precheck(personId: string, declared: number | null): Promise<MoveInResult | null> {
+  async precheck(personId: string, declared: number | null, how: TakeOptions = {}): Promise<MoveInResult | null> {
     try {
-      return this.prechecked(personId, declared);
+      return this.prechecked(personId, declared, how);
     } catch (err) {
       return this.failed(personId, null, "precheck", err);
     }
   }
 
-  private prechecked(personId: string, declared: number | null): MoveInResult | null {
+  private prechecked(personId: string, declared: number | null, how: TakeOptions): MoveInResult | null {
     if (this.busy || this.receiving >= MAX_RECEIVING) return refuse(429, MOVE_IN_WORDS.busy);
     const ready = this.ready(personId);
     if ("ok" in ready) return ready;
@@ -455,6 +485,7 @@ export class MoveIn {
     if (declared > cap) return this.refused(personId, ready.storeId, refuse(413, MOVE_IN_WORDS.tooBig(cap)), "too-big");
     // Staging a 100 MB store peaked at 410 MB of scratch (NOTES: the inflated file, the staged store, its copy's WAL, its cache): room for five times the cap, per body arriving.
     if (this.freeBytes() < 5 * cap * (this.receiving + 1)) return refuse(507, MOVE_IN_WORDS.noRoom);
+    if (this.holdsMemories(ready.storeId)) return this.keepApart(personId, ready.storeId, how);
     return null;
   }
 
@@ -474,7 +505,7 @@ export class MoveIn {
   }
 
   /** The whole move, after `precheck` said go: the body read here. Never throws. */
-  async take(personId: string, body: AsyncIterable<Buffer>, declared: number): Promise<MoveInResult> {
+  async take(personId: string, body: AsyncIterable<Buffer>, declared: number, how: TakeOptions = {}): Promise<MoveInResult> {
     if (this.busy || this.receiving >= MAX_RECEIVING) return refuse(429, MOVE_IN_WORDS.busy);
     const scratchRoot = join(this.opts.dataRoot, "scratch");
     let scratch: string | null = null;
@@ -509,7 +540,7 @@ export class MoveIn {
         ...(this.opts.stageTimeoutMs === undefined ? {} : { timeoutMs: this.opts.stageTimeoutMs }),
       });
       if ("ok" in staged) return this.refused(personId, storeId, staged, `staged-${"status" in staged ? String(staged.status) : "?"}${"why" in staged && staged.why !== undefined ? ` ${staged.why}` : ""}`);
-      return await this.swap(personId, storeId, { staged, scratch }, at);
+      return await this.swap(personId, storeId, { staged, scratch, how }, at);
     } catch (err) {
       return this.failed(personId, storeId, at.stage, err);
     } finally {
@@ -519,7 +550,7 @@ export class MoveIn {
   }
 
   /** The swap, with the store held shut (the module's steps 1-5). */
-  private async swap(personId: string, storeId: string, what: { readonly staged: Staged | null; readonly scratch: string }, at: { stage: MoveInStage }): Promise<MoveInResult> {
+  private async swap(personId: string, storeId: string, what: { readonly staged: Staged | null; readonly scratch: string; readonly how?: TakeOptions }, at: { stage: MoveInStage }): Promise<MoveInResult> {
     const { accounts, tenants, backups } = this.opts;
     const tenant = tenantDir(tenants.root, storeId);
     let next!: Pick<Staged, "db" | "dir" | "memories" | "bytes">;
@@ -542,7 +573,10 @@ export class MoveIn {
       // what the child reads is what is there; everything up to the rename is in scratch.
       const before = what.staged === null ? beforeOf(tenant, this.now()) : null;
       if (what.staged === null && before === null) return refuse(409, MOVE_IN_WORDS.noWayBack);
-      if (what.staged === null || (existsSync(db) && livedMemories(db) > 0)) {
+      const holds = this.holdsMemories(storeId);
+      const apart = what.staged !== null && holds ? this.keepApart(personId, storeId, what.how ?? {}) : null;
+      if (apart !== null) return apart;
+      if (what.staged === null || holds) {
         at.stage = "merge";
         const cap = this.quotaOf(storeId);
         const put = await runMergeChild(what.scratch, cap, this.opts.embed === true, this.opts.mergeTimeoutMs ?? STAGE_TIMEOUT_MS, {
