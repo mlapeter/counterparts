@@ -35,9 +35,10 @@ import type { ConnectionView, Pages } from "./pages.js";
 import { createHostedServer } from "./server.js";
 import { likeOf, OUR_ADDRESSES } from "./funnel.js";
 import { hooksDoor } from "./hooks-door.js";
-import { settle } from "./sync-copy.js";
+import { hasLog, settle } from "./sync-copy.js";
 import { syncDoor } from "./sync-door.js";
 import { StoreLog } from "./sync-log.js";
+import type { Waiting } from "./sync-log.js";
 import type { SyncDoorOptions } from "./sync-door.js";
 import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
@@ -618,8 +619,10 @@ export function createApp(opts: AppOptions): App {
   /** A turn on a person's log, where they have one. Null: they don't, or it couldn't be, which is reported. */
   const onLog = async <T>(personId: string, fn: (log: StoreLog) => T | Promise<T>): Promise<T | null> => {
     const storeId = accounts.person(personId)?.storeId ?? null;
-    if (storeId === null) return null;
+    if (opts.sync !== true || storeId === null) return null;
     try {
+      // Most have none, and are not opened for it.
+      if (!hasLog(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE))) return null;
       return await tenants.withTenant(storeId, {}, (target, server) =>
         target.serial(async () => {
           const log = new StoreLog(server.counterpart.store);
@@ -640,8 +643,18 @@ export function createApp(opts: AppOptions): App {
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     connections: {
       list: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]),
-      computers: (personId: string): Promise<ConnectionView[]> => oauth?.connections.computers(personId) ?? Promise.resolve([]),
-      waiting: (personId: string): Promise<{ n: number; since: number } | null> => onLog(personId, (log) => log.waiting()),
+      computers: async (personId: string): Promise<ConnectionView[]> => {
+        const all = (await oauth?.connections.computers(personId)) ?? [];
+        const names = all.length === 0 ? null : await onLog(personId, (log) => log.names());
+        return all.map((c) => ({ ...c, client: names?.get(c.id) ?? c.client }));
+      },
+      renameComputer: async (personId: string, id: string, name: string): Promise<boolean> => (await onLog(personId, (log) => log.rename(id, name))) === true,
+      waiting: (personId: string): Promise<Waiting | null> => onLog(personId, (log) => log.waiting()),
+      clearWaiting: async (personId: string, shown: string): Promise<number | null> => {
+        const n = await onLog(personId, (log) => log.clearWaiting(shown));
+        if (n !== null && n > 0) accounts.audit(personId, accounts.person(personId)?.storeId ?? null, "sync.waiting.cleared", `${String(n)} cleared`);
+        return n;
+      },
       disconnect: async (personId: string, id: string): Promise<void> => {
         const computer = (await oauth?.connections.computers(personId))?.some((c) => c.id === id) ?? false;
         await oauth?.connections.disconnect(personId, id);
@@ -1366,7 +1379,7 @@ export function createApp(opts: AppOptions): App {
   if (hooks !== null) hooksForget = hooks.forget;
   const sync =
     opts.sync === true
-      ? syncDoor({ authenticate: o.authenticateSync, tenants, room: limits, onError, ...(opts.syncLimits === undefined ? {} : { limits: opts.syncLimits }), ...(opts.now === undefined ? {} : { now: opts.now }) })
+      ? syncDoor({ authenticate: o.authenticateSync, nameKept: o.nameKept, tenants, room: limits, onError, ...(opts.syncLimits === undefined ? {} : { limits: opts.syncLimits }), ...(opts.now === undefined ? {} : { now: opts.now }) })
       : null;
   // DEMO D1: the /try/ demo's frame, only when the entry point hands in its options.
   const demo =

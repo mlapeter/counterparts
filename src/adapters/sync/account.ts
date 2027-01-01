@@ -33,5 +33,5 @@ export function computerName(): string {
 export function accountLog(store: Store, fetch: FetchLike, signal?: AbortSignal): HttpLog {
   const computer = store.syncRead((t) => t.computer()) ?? null;
   if (computer === null) throw new SyncStopped("signed-out");
-  return new HttpLog({ dir: store.dir, computer, name: computerName(), level: SYNC_LEVEL, fetch, ...(signal === undefined ? {} : { signal }) });
+  return new HttpLog({ dir: store.dir, computer, level: SYNC_LEVEL, fetch, ...(signal === undefined ? {} : { signal }) });
 }

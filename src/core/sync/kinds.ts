@@ -68,7 +68,8 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
     needs: (p) => [p.id],
     words: (p) => [p.id],
   },
-  supersede: { fields: { old: memoryRef, by: memoryRef, saw: text, reason: text }, needs: (p) => [p.old, p.by], words: none },
+  // `saw` is the fingerprint of the old one's words: gone with them.
+  supersede: { fields: { old: memoryRef, by: memoryRef, saw: text, reason: text }, needs: (p) => [p.old, p.by], words: (p) => [p.old] },
   "supersede.undo": { fields: { old: memoryRef, by: memoryRef, reason: text }, needs: (p) => [p.old], words: none },
   archive: { fields: { id: memoryRef, reason: text }, needs: (p) => [p.id], words: none },
 

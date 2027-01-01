@@ -1282,7 +1282,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       cleared at the end of the same turn (`VACUUM`; old backups age out as they do for any delete).
     - **Words stay in the log for a month at most** (`StoreLog#emptyOld`), whether or not anyone erases them. Looked at
       once a day, an entry's words go once the online memory and every connected computer have read them, or at 29 days,
-      read or not. Its place, id and kind stay, and every delete stays whole. The entries of a memory being deleted, or
+      read or not. Its place, id and kind stay (sent again with its words, it moves to the end, once), and every delete stays whole. The entries of a memory being deleted, or
       taken back from a delete, keep theirs for the whole time, since a computer that erased it is rebuilt from them.
       What only an entry says (an archive, a supersession) stays too, without its reason if that was in somebody's words.
       When the last computer is disconnected, or signs itself out, all of it goes at once.
@@ -1290,10 +1290,24 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       online memory's rows again (`sync-copy.ts#sendAgain`), and what it did while it was away still goes in. Entries
       the online memory was sent and can't add yet are kept there beside the log, sent again with the rows, and said on
       the account page with their date. A client that only searches the log says so (`looking`) and sets none of this off.
+    - **The person can clear what waits** (`/account/waiting`, asked once more there, CSRF; audited by count). Only what
+      was waiting when the page was shown, by its number in the log, never what came since, and only entries that carry words: never a delete, an
+      undo, or one of a kind this version doesn't know that names nobody's words, which is what a delete looks like. It leaves the online memory, the log and the file, and isn't taken again if it is sent again. A computer
+      that hasn't read it by then never gets it.
+    - **No fingerprint outlives its words.** An entry can say what its writer had read by a hash of it (`saw`). It goes
+      with the words, in an erase and at the month's end, and an empty one is read as unknown. An erase takes it
+      from later entries of a memory that had quoted the erased one and from the notes on my page too
+      (`src/core/sync/quoted.ts`, `page.ts`). What a store keeps outside sync is as it was (`src/core/sync/CONTRACT.md`). KNOWN REMAINDER: the id of a setting, a tag merge or a project the online
+      memory itself sends is made from its value with a secret key that is in the same file (`merge/rows.ts`). Whoever
+      holds that file holds the value too, so it stays.
+    - **A computer's name is the one the person saw when they allowed it.** It comes from the sign-in, never from a later
+      request, is theirs to change on the account page, and is kept in their own store only: the sign-in's record lets
+      it go once the store has it (`OidcStore#forgetClientName`). It goes when the computer leaves.
     - **The operator can empty every log at once** (`main.ts sync-empty`), for after the switch is turned off.
     - **The online memory is a copy like any other.** At the end of every turn in a store's queue, what was done there
       enters the log and what computers sent is applied; neither can fail the call it follows, and what couldn't be
-      applied is kept with its reason. A delete that came from a computer is put on the erase timer.
+      applied is kept with its reason. A delete that came from a computer is put on the erase timer. Its night is asked
+      for, sent and ended in the same turn (`src/core/sync/nights.ts`).
     - **Before the first computer's memories arrive**, an online memory that has been used is copied
       (`move-in-merge.ts#copyBefore`), to go back to for a day; if that can't be made, the log doesn't start. The way
       back opens once no computer syncs with it. Once a memory that copy holds is erased here, the copy goes too, and the

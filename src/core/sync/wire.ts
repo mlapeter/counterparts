@@ -83,8 +83,8 @@ export interface ComputerSeen {
 
 /** What each route takes, beside `v`. `computer`: who is asking, registered before. */
 export interface SyncAsk {
-  /** Turns the account's side on the first time. Again: a new name or level, nothing else. */
-  register: { readonly computer: ComputerId; readonly name?: string | null; readonly level: number };
+  /** Turns the account's side on the first time. Again: a new level, nothing else. Its name is from its sign-in, where the person saw it. */
+  register: { readonly computer: ComputerId; readonly level: number };
   computers: Record<never, never>;
   identity: Record<never, never>;
   append: { readonly computer: ComputerId; readonly log: LogId; readonly batch: readonly AnyAction[] };
