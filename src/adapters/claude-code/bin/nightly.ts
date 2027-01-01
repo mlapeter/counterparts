@@ -17,6 +17,8 @@ import { usePrivateUmask } from "../../private-umask.js";
 import { nightChildrenWords } from "../../../core/dream/index.js";
 
 import { NIGHT_KIND_ENV, NIGHT_RUN_ENV, openNightCounterpart, readKind, runNight } from "../night-run.js";
+import { realFetch } from "../../sync/account.js";
+import { nightRound } from "../night-claim.js";
 import { isEntryPoint, pinnedScope, pinnedSession, runnerConfig, runnerConfigChoice } from "./runner.js";
 
 async function main(): Promise<void> {
@@ -54,7 +56,7 @@ async function main(): Promise<void> {
     return;
   }
   const out = await runNight({
-    open: () => openNightCounterpart(config, log.event),
+    open: () => openNightCounterpart(config, log.event, choice.path),
     config,
     run,
     session,
@@ -62,6 +64,7 @@ async function main(): Promise<void> {
     kind: readKind(process.env[NIGHT_KIND_ENV]),
     configPath: choice.path,
     onEvent: log.event,
+    round: nightRound(realFetch),
   });
   log.end(out.state, {
     run: out.run,

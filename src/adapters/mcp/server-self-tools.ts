@@ -236,7 +236,7 @@ export async function dreamTool(server: McpServer, args: Record<string, unknown>
                 : out.reason === "nothing-new"
                   ? "Nothing new has been lived since the last dream."
                   : out.reason === "elsewhere"
-                    ? "Another computer of this person's has tonight's dream, or already dreamed it. What it does comes here by itself: there is nothing to do."
+                    ? "One of this person's computers already has tonight's dream: it is dreaming it, or has. What it does comes here by itself, and there is nothing to do."
                     : out.reason === "not-claimed"
                       ? "This memory syncs between the person's computers, and one of them dreams each night. This one has now asked for tonight, and hears at the next sync, usually when a turn or a session ends. Try again after that; if the account can't be reached, tonight is skipped and nothing is lost."
                       : "The dream did not begin.",

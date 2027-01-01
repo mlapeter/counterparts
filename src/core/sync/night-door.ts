@@ -75,6 +75,12 @@ export function nightElsewhere(store: Store, date: CalendarDate): Elsewhere | nu
   return not.why === "held" && not.until !== null && not.until <= store.now() ? null : not;
 }
 
+/** This date's night was taken from this computer, or never its own: nothing more of it is to be done here. */
+export function nightLost(store: Store, date: CalendarDate): boolean {
+  const not = kept<Elsewhere>(store, NIGHT.NOT);
+  return not !== null && not.date === date && nightMine(store)?.date !== date && not.by !== (store.syncRead((t) => t.computer()) ?? null);
+}
+
 /** Which computer dreamed this, when it was another one. */
 export const dreamedBy = (store: Store, dream: Ref): ComputerId | null => store.syncRead((t) => t.get(`${NIGHT.BY}${dream}`)) ?? null;
 

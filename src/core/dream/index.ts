@@ -967,7 +967,7 @@ export function dreamSkippedOf(run: Partial<Pick<NightRun, "children">>): CatchU
 
 /** That reason, in a few words for a person. */
 export function dreamSkippedWords(reason: CatchUpOnlyReason): string {
-  if (reason === "elsewhere") return "another of your computers has this night";
+  if (reason === "elsewhere") return "one of your computers already has this night";
   if (reason === "no-account") return "the account couldn't be reached, and with sync on only one computer dreams a night";
   return reason === "first-day" ? "a first day has no night behind it to dream on" : "too little new to dream on";
 }
