@@ -43,9 +43,11 @@ export type Receipt =
 /**
  * `too-late`: an undo that reached the account after the 24 hours (Mike,
  * 2027-01-01: an undo counts only once it is here). `erased`: words of a memory
- * that is already erased. `too-big`, `malformed`: what they say.
+ * that is already erased. `night-taken`: a result of a night (`night`) that is
+ * another computer's, running or done; with no claim on that date it is taken.
+ * `too-big`, `malformed`: what they say.
  */
-export type RefusedBecause = "too-late" | "erased" | "too-big" | "malformed";
+export type RefusedBecause = "too-late" | "erased" | "night-taken" | "too-big" | "malformed";
 
 /** `other-log`: the identity the caller named is not this log's any more. Nothing was done. */
 export interface OtherLog {

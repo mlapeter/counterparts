@@ -22,7 +22,7 @@ import { RESTORED_MARKER } from "../src/tenants.js";
 import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
-import { HOUR, action, asWritten, call, computer, hold, save, signInComputer } from "./sync-b-kit.js";
+import { HOUR, action, asWritten, call, computer, hold, release, save, signInComputer } from "./sync-b-kit.js";
 import type { Answered, Computer, SignedIn } from "./sync-b-kit.js";
 
 interface World {
@@ -538,6 +538,29 @@ describe("the online memory is a copy too", () => {
       assert.ok((r.app.accounts.removalDueAt(personOf(r, ANN).storeId) ?? Infinity) <= Date.now());
       assert.equal(await r.app.finishDueHolds(), 1);
       assert.equal(await inStore(r, ANN, (s) => s.isErased("mem_lamp00")), true);
+    }));
+
+  test("an erase the undo beat takes nothing, not even from what only quotes the memory; one it didn't beat takes both", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const WORDS = "the spare lamp oil is in the shed behind the ladder";
+      await ann.append(save("mem_lamp00", `Ann says ${WORDS}.`), save("mem_note00", `Told again on Sunday: ${WORDS}.`));
+      // The note moved on; what it used to say is in the log under its own name.
+      await inStore(r, ANN, (s) => s.revise("mem_note00", { body: "Told again on Sunday: look where the ladder is." }));
+      const said = async (): Promise<string[]> => (await entriesOf(ann)).filter((e) => JSON.stringify(e).includes(WORDS)).map((e) => String(e.action.kind));
+      const before = await said();
+      assert.ok(before.length >= 2, before.join());
+      const undone = Date.now() - 2 * HOUR;
+      await ann.append(hold("mem_lamp00", undone), release("mem_lamp00", undone), action("erase", { id: "mem_lamp00", heldAt: undone }));
+      await r.app.finishDueHolds();
+      assert.deepEqual(await said(), before);
+      assert.equal(await inStore(r, ANN, (s) => s.readProse("mem_lamp00").body), `Ann says ${WORDS}.`);
+
+      const at = Date.now() - HOUR;
+      await ann.append(hold("mem_lamp00", at), action("erase", { id: "mem_lamp00", heldAt: at }));
+      await r.app.finishDueHolds();
+      assert.deepEqual(await said(), []);
+      assert.equal(await inStore(r, ANN, (s) => s.readProse("mem_note00").body), "Told again on Sunday: look where the ladder is.");
     }));
 
   test("a delete waiting online is on the erase timer, whichever way it came", () =>
