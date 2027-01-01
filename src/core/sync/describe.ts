@@ -22,9 +22,11 @@ import { mergeDayArchive } from "./defaults.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
 import type { MemoryStatus, SaidBy } from "../store/marks.js";
+import { hashText } from "../store/prose.js";
+import { EARLIER_OF_META } from "../store/operational.js";
 import type { SubjectKind } from "../store/operational.js";
 import type { SyncTables } from "./tables.js";
-import type { ActionDraft, Instant, MemoryAsWritten, Payloads, Ref, WordsHash } from "./types.js";
+import type { ActionDraft, Instant, MemoryAsWritten, Payloads, ProjectAddress, Ref, WordsHash } from "./types.js";
 
 /** What `revise` was asked to change; its keys are `Payloads["revise"]`'s. */
 export interface RevisedWith {
@@ -60,6 +62,7 @@ export type Note =
   | { readonly did: "supported"; readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean }
   | { readonly did: "core"; readonly id: Ref; readonly action: "promoted" | "demoted" | "reaffirmed"; readonly reason: string | null; readonly actor: string }
   | { readonly did: "folder"; readonly folder: string; readonly project: Ref; readonly via: string; readonly joined: boolean }
+  | { readonly did: "told"; readonly id: Ref; readonly window: string; readonly state: "fired" | "suppressed" | "expired" }
   | { readonly did: "used"; readonly draft: ActionDraft<"use"> }
   | { readonly did: "setting"; readonly key: string; readonly value: string | null };
 
@@ -147,9 +150,13 @@ const DATES_WAS = "reminderWas";
 function draftsOf(store: Store, tables: SyncTables, note: Note): readonly ActionDraft[] {
   switch (note.did) {
     case "born":
-      return bornDrafts(store, note.id);
-    case "revised":
+      return bornDrafts(store, tables, note.id);
+    case "revised": {
+      const role = roleOf(store, note.id);
+      if (role === PAGE_ROLE) return pageDraft(store, note.id, note.saw, note.reason, note.at);
+      if (role === HANDOFF_ROLE) return handoffDraft(store, tables, note.id, note.saw, note.at);
       return [revisedDraft(store, note)];
+    }
     case "appended":
       return [{ kind: "journal.append", at: note.at, payload: { id: note.id, added: note.added, before: note.before, meta: travelMeta(note.meta), model: store.row(note.id)?.model ?? null } }];
     case "superseded":
@@ -159,7 +166,12 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       return note.by === null ? [] : [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason } }];
     case "archived":
       // The librarian's reasons stay here whoever's door they came through: every computer comes to them by itself.
-      return mergeDayArchive(note.reason) === "travels" ? [{ kind: "archive", at: note.at, payload: { id: note.id, reason: note.reason } }] : [];
+      if (mergeDayArchive(note.reason) !== "travels") return [];
+      if (roleOf(store, note.id) === HANDOFF_ROLE) {
+        const project = projectOf(store, tables, note.id);
+        return project === null ? [] : [{ kind: "handoff.retire", at: note.at, payload: { id: note.id, project, reason: note.reason } }];
+      }
+      return [{ kind: "archive", at: note.at, payload: { id: note.id, reason: note.reason } }];
     case "same":
       return [{ kind: "same", payload: { later: note.later, earlier: note.earlier, via: note.via } }];
     case "flagged": {
@@ -207,6 +219,8 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       const address = tables.addressOf(note.folder);
       return address === null || address === undefined ? [] : [{ kind: "project.join", payload: { address, project: note.project, via: note.via, joined: note.joined } }];
     }
+    case "told":
+      return [{ kind: "remind.told", payload: { id: note.id, window: note.window, on: store.today(), state: note.state } }];
     case "used":
       return [note.draft];
     case "setting":
@@ -215,16 +229,76 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
 }
 
 /** A memory, a card or a chapter that was born in this door, as it stands at its end. */
-function bornDrafts(store: Store, id: Ref): readonly ActionDraft[] {
+function bornDrafts(store: Store, tables: SyncTables, id: Ref): readonly ActionDraft[] {
   const memory = asWritten(store, id);
   const row = store.row(id);
   if (memory === null || row === undefined) return [];
   const at = row.created_at ?? store.now();
+  if (memory.type === "schema" && memory.meta["role"] === PAGE_ROLE) return pageDraft(store, id, null, null, at);
+  if (memory.type === "schema" && memory.meta["role"] === HANDOFF_ROLE) return handoffDraft(store, tables, id, null, at);
   const card = cardOf(memory);
   // Born into the core, or held there: a revision of a core memory takes its place (`revision.ts`).
   const gathered = row.promoted_identity === 1 || row.protected === 1 ? strengthAsWritten(store, id) : null;
   const strength = gathered === null ? {} : { strength: gathered };
   return [card === null ? { kind: "save", at, payload: { memory, ...strength } } : { kind: "card.save", at, payload: { memory, ...card, ...strength } }];
+}
+
+// ── the page and a handoff, which have kinds of their own ───────────────────
+
+/** `self/page.ts#SELF_PAGE_ROLE`. */
+const PAGE_ROLE = "page";
+/** `handoff/index.ts#HANDOFF_ROLE`. */
+const HANDOFF_ROLE = "handoff";
+
+function roleOf(store: Store, id: Ref): unknown {
+  return store.row(id)?.type === "schema" ? store.readProse(id).meta["role"] : undefined;
+}
+
+/** THE page, never by its id. Its trace and short version go with it, in its meta. */
+function pageDraft(store: Store, id: Ref, saw: WordsHash | null, reason: string | null, at: Instant): readonly ActionDraft[] {
+  const doc = store.readProse(id);
+  const cleared = doc.meta["cleared"] !== null && doc.meta["cleared"] !== undefined;
+  const by = doc.meta["by"];
+  const why = reason ?? doc.meta["reason"];
+  return [{
+    kind: "page.write",
+    at,
+    payload: {
+      title: doc.title ?? null, body: doc.body, saw, cleared, meta: travelMeta(doc.meta), model: store.row(id)?.model ?? null,
+      // Only the owner clears it, and a clear leaves the last writer's name on the row.
+      by: cleared || typeof by !== "string" ? "owner" : by, reason: typeof why === "string" ? why : "page",
+    },
+  }];
+}
+
+/** A handoff's folder by its git address. Null: it has none, and stays on this computer. */
+function projectOf(store: Store, tables: SyncTables, id: Ref): ProjectAddress | null {
+  const folder = store.readProse(id).meta["scope"];
+  const address = typeof folder === "string" ? tables.addressOf(folder) : null;
+  // Nobody has looked yet, so nothing can be said of it: the next send reads the rows again.
+  if (address === undefined) throw new Error("folder-not-looked-up");
+  return address;
+}
+
+function handoffDraft(store: Store, tables: SyncTables, id: Ref, saw: WordsHash | null, at: Instant): readonly ActionDraft[] {
+  const memory = asWritten(store, id);
+  // The words a rewrite kept go with the rewrite.
+  if (memory === null || typeof memory.meta[EARLIER_OF_META] === "string") return [];
+  const project = projectOf(store, tables, id);
+  if (project === null) {
+    tables.keepHere(id, "no-git-address", store.now());
+    return [];
+  }
+  const session = memory.meta["session"];
+  // Its title names the folder.
+  const untitled = (m: MemoryAsWritten): MemoryAsWritten => ({ ...m, title: null, project });
+  const kept = saw === null ? undefined : store.earlierHandoffs(id).find((e) => hashText(store.row(e.id)?.body ?? "") === saw);
+  const earlier = kept === undefined ? null : asWritten(store, kept.id);
+  return [{
+    kind: "handoff.write",
+    at,
+    payload: { memory: untitled(memory), project, session: typeof session === "string" ? session : null, rewrite: saw === null ? null : { saw, earlier: earlier === null ? null : untitled(earlier) } },
+  }];
 }
 
 /** What a card is called, or null for a memory that is no card. */

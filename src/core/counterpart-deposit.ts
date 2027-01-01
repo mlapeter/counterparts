@@ -577,8 +577,9 @@ export async function deposit(
       ...(quieted ? { remindQuieted: true as const } : {}),
     };
   });
-  if (!claimed && landed.memoryId !== null) claim(landed.memoryId);
-  return landed;
+  if (claimed || landed.memoryId === null) return landed;
+  claim(landed.memoryId);
+  return { ...landed, covers: gated.covers };
 }
 
 /**

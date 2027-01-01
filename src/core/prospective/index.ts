@@ -1124,20 +1124,25 @@ export class Prospective {
   claimCross(due: PlainDue, opts: { at: string; day?: number; session?: string }): boolean {
     if (this.observer) return false;
     try {
-      const seq = this.store.appendEvent({
-        name: PROSPECTIVE_PLAIN_CROSSED_EVENT,
-        day: opts.day ?? this.store.livedDay(),
-        ref: due.memoryId,
-        payload: {
-          window: due.windowKey,
-          precision: due.precision,
-          date: opts.at,
-          ...(isKnownSession(opts.session) ? { session: opts.session } : {}),
+      return this.store.withAction(
+        () => {
+          const seq = this.store.appendEvent({
+            name: PROSPECTIVE_PLAIN_CROSSED_EVENT,
+            day: opts.day ?? this.store.livedDay(),
+            ref: due.memoryId,
+            payload: {
+              window: due.windowKey,
+              precision: due.precision,
+              date: opts.at,
+              ...(isKnownSession(opts.session) ? { session: opts.session } : {}),
+            },
+            dedupKey: `${PROSPECTIVE_PLAIN_CROSSED_EVENT}:${due.memoryId}:${due.windowKey}`,
+          });
+          if (seq > 0) this.emit(PROSPECTIVE_PLAIN_CROSSED_EVENT, due.memoryId, { window: due.windowKey });
+          return seq > 0;
         },
-        dedupKey: `${PROSPECTIVE_PLAIN_CROSSED_EVENT}:${due.memoryId}:${due.windowKey}`,
-      });
-      if (seq > 0) this.emit(PROSPECTIVE_PLAIN_CROSSED_EVENT, due.memoryId, { window: due.windowKey });
-      return seq > 0;
+        (told) => (told ? [{ kind: "remind.told", payload: { id: due.memoryId, window: due.windowKey, on: opts.at, state: "fired", beat: "crossed" } }] : []),
+      );
     } catch {
       return false;
     }
@@ -1274,31 +1279,48 @@ export class Prospective {
     if (this.observer) return false;
     const day = opts.day ?? this.store.livedDay();
     try {
-      const seq = this.store.appendEvent({
-        name: PROSPECTIVE_PLAIN_EVENT,
-        day,
-        ref: due.memoryId,
-        payload: {
-          window: due.windowKey,
-          beat: due.beat,
-          precision: due.precision,
-          date: opts.at,
-          mode: "plain",
-          // Told after its day, inside its grace (2026-10-11): same latch, marked.
-          ...(due.late === true ? { late: true } : {}),
-          // The session it was told in, when the caller knows (2026-10-11).
-          ...(isKnownSession(opts.session) ? { session: opts.session } : {}),
+      return this.store.withAction(
+        () => {
+          const seq = this.store.appendEvent({
+            name: PROSPECTIVE_PLAIN_EVENT,
+            day,
+            ref: due.memoryId,
+            payload: {
+              window: due.windowKey,
+              beat: due.beat,
+              precision: due.precision,
+              date: opts.at,
+              mode: "plain",
+              // Told after its day, inside its grace (2026-10-11): same latch, marked.
+              ...(due.late === true ? { late: true } : {}),
+              // The session it was told in, when the caller knows (2026-10-11).
+              ...(isKnownSession(opts.session) ? { session: opts.session } : {}),
+            },
+            dedupKey: `${PROSPECTIVE_PLAIN_EVENT}:${due.memoryId}:${due.windowKey}:${due.beat}`,
+          });
+          if (seq > 0) {
+            this.emit("prospective.plain", due.memoryId, { window: due.windowKey, beat: due.beat, day });
+          }
+          return seq > 0;
         },
-        dedupKey: `${PROSPECTIVE_PLAIN_EVENT}:${due.memoryId}:${due.windowKey}:${due.beat}`,
-      });
-      if (seq > 0) {
-        this.emit("prospective.plain", due.memoryId, { window: due.windowKey, beat: due.beat, day });
-      }
-      return seq > 0;
+        (told) => (told ? [{ kind: "remind.told", payload: { id: due.memoryId, window: due.windowKey, on: opts.at, state: "fired", beat: due.beat } }] : []),
+      );
     } catch {
       // A lost mark costs this line, never the turn (§12 G12's budget).
       return false;
     }
+  }
+
+  /**
+   * ONE SAID OUTRIGHT ON ANOTHER COMPUTER (2027-01-01, sync): the same latch
+   * `claimPlain` and `claimCross` write here, so it isn't said again. True
+   * when it was not latched yet.
+   */
+  static toldElsewhere(store: Store, told: { memoryId: string; windowKey: string; beat: string; on: string }): boolean {
+    const crossed = told.beat === "crossed";
+    const name = crossed ? PROSPECTIVE_PLAIN_CROSSED_EVENT : PROSPECTIVE_PLAIN_EVENT;
+    const payload = { window: told.windowKey, precision: parseWindowKey(told.windowKey)?.precision ?? "day", date: told.on, elsewhere: true, ...(crossed ? {} : { beat: told.beat, mode: "plain" }) };
+    return store.appendEvent({ name, day: store.livedDayOn(told.on), ref: told.memoryId, payload, dedupKey: `${name}:${told.memoryId}:${told.windowKey}${crossed ? "" : `:${told.beat}`}` }) > 0;
   }
 
   /**

@@ -3217,16 +3217,18 @@ export class Counterpart {
     body: string,
     ctx: { scope: string; session?: string | null; model?: string | null; build?: string | null; day?: number },
   ): HandoffWrite {
-    return this.handoffBehind(
-      this.handoffs.write({
-        body,
-        scope: ctx.scope,
-        ...(ctx.session === undefined ? {} : { session: ctx.session }),
-        ...(ctx.model === undefined ? {} : { model: ctx.model }),
-        ...(ctx.build === undefined ? {} : { build: ctx.build }),
-        ...(ctx.day === undefined ? {} : { day: ctx.day }),
-      }),
-    );
+    return this.store.door(() => {
+      return this.handoffBehind(
+        this.handoffs.write({
+          body,
+          scope: ctx.scope,
+          ...(ctx.session === undefined ? {} : { session: ctx.session }),
+          ...(ctx.model === undefined ? {} : { model: ctx.model }),
+          ...(ctx.build === undefined ? {} : { build: ctx.build }),
+          ...(ctx.day === undefined ? {} : { day: ctx.day }),
+        }),
+      );
+    });
   }
 
   /**
@@ -3253,13 +3255,15 @@ export class Counterpart {
    * `session_end` tool's `retireHandoff` field. See `Handoffs.retire`.
    */
   retireHandoff(id: string, ctx: { scope: string; session?: string | null; day?: number }): HandoffWrite {
-    return this.handoffBehind(
-      this.handoffs.retire(id, {
-        scope: ctx.scope,
-        ...(ctx.session === undefined ? {} : { session: ctx.session }),
-        ...(ctx.day === undefined ? {} : { day: ctx.day }),
-      }),
-    );
+    return this.store.door(() => {
+      return this.handoffBehind(
+        this.handoffs.retire(id, {
+          scope: ctx.scope,
+          ...(ctx.session === undefined ? {} : { session: ctx.session }),
+          ...(ctx.day === undefined ? {} : { day: ctx.day }),
+        }),
+      );
+    });
   }
 
   // ── a deleted memory's mentions (DEL1, 2026-12-10, `self/mentions.ts`) ──
@@ -3306,6 +3310,14 @@ export class Counterpart {
    * written since is found too. Never throws; counts what it cut.
    */
   cutMentions(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }): { items: number; page: number; summaries: number; handoffs: number; chapters: number; settled: number; pageWaits: boolean } {
+    try {
+      return this.store.door(() => this.cutMentionsIn(opts));
+    } catch {
+      return { items: 0, page: 0, summaries: 0, handoffs: 0, chapters: 0, settled: 0, pageWaits: false };
+    }
+  }
+
+  private cutMentionsIn(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }): { items: number; page: number; summaries: number; handoffs: number; chapters: number; settled: number; pageWaits: boolean } {
     const out = { items: 0, page: 0, summaries: 0, handoffs: 0, chapters: 0, settled: 0, pageWaits: false };
     if (this.observer) return out;
     try {
@@ -3467,6 +3479,14 @@ export class Counterpart {
    * kind. Never throws.
    */
   cutTitlesOf(id: string, doc: { title?: string | null; body: string } | null): { chapters: number; summaries: number } {
+    try {
+      return this.store.door(() => this.cutTitlesOfIn(id, doc));
+    } catch {
+      return { chapters: 0, summaries: 0 };
+    }
+  }
+
+  private cutTitlesOfIn(id: string, doc: { title?: string | null; body: string } | null): { chapters: number; summaries: number } {
     const out = { chapters: 0, summaries: 0 };
     try {
       if (this.observer) return out;
@@ -3508,6 +3528,14 @@ export class Counterpart {
    * kept. The record for `id` goes. Counts what it restored. Never throws.
    */
   restoreTitlesOf(id: string): number {
+    try {
+      return this.store.door(() => this.restoreTitlesOfIn(id));
+    } catch {
+      return 0;
+    }
+  }
+
+  private restoreTitlesOfIn(id: string): number {
     try {
       if (this.observer) return 0;
       const record = readTitleCuts(this.store);
@@ -3552,12 +3580,14 @@ export class Counterpart {
    * `Handoffs.clear`.
    */
   clearHandoff(ctx: { scope: string; session?: string | null; day?: number }): HandoffWrite {
-    return this.handoffBehind(
-      this.handoffs.clear(ctx.scope, {
-        ...(ctx.session === undefined ? {} : { session: ctx.session }),
-        ...(ctx.day === undefined ? {} : { day: ctx.day }),
-      }),
-    );
+    return this.store.door(() => {
+      return this.handoffBehind(
+        this.handoffs.clear(ctx.scope, {
+          ...(ctx.session === undefined ? {} : { session: ctx.session }),
+          ...(ctx.day === undefined ? {} : { day: ctx.day }),
+        }),
+      );
+    });
   }
 
   /** A named, durable refusal raised by a door — see `Handoffs.refuseWrite`. */
@@ -4061,15 +4091,17 @@ export class Counterpart {
     for (const a of arrived) {
       if (!shown.has(a.memoryId)) continue;
       try {
-        const first = this.prospective.occurrenceUndelivered(a.memoryId, a.windowKey);
-        const fired = this.prospective.fire({
-          memoryId: a.memoryId,
-          windowKey: a.windowKey,
-          at,
-          day: decision.day,
-          sessionId: decision.sessionId,
+        this.store.door(() => {
+          const first = this.prospective.occurrenceUndelivered(a.memoryId, a.windowKey);
+          const fired = this.prospective.fire({
+            memoryId: a.memoryId,
+            windowKey: a.windowKey,
+            at,
+            day: decision.day,
+            sessionId: decision.sessionId,
+          });
+          if (fired.fired && first) this.creditOccurrence(a.memoryId, a.windowKey, decision.day, "quiet");
         });
-        if (fired.fired && first) this.creditOccurrence(a.memoryId, a.windowKey, decision.day, "quiet");
       } catch (err) {
         this.emit("counterpart.prospective.fire.failed", a.memoryId, { code: errCode(err) });
       }
@@ -4289,6 +4321,16 @@ export class Counterpart {
    * cannot both show it. Show the line only on true. Never throws.
    */
   claimPlainReminder(reminder: PlainDue & { readonly crossFrom?: string }, input: { at: string; day?: number; session?: string }): boolean {
+    try {
+      return this.store.door(() => this.claimPlainReminderIn(reminder, input));
+    } catch (err) {
+      // The door itself: the store was busy for as long as it waits.
+      this.emit("counterpart.prospective.plain.failed", reminder.memoryId, { code: errCode(err) });
+      return false;
+    }
+  }
+
+  private claimPlainReminderIn(reminder: PlainDue & { readonly crossFrom?: string }, input: { at: string; day?: number; session?: string }): boolean {
     if (this.observer) return false;
     try {
       const day = input.day ?? this.store.livedDay();
@@ -4886,7 +4928,8 @@ export class Counterpart {
       }
       if (opts.at !== undefined && row.event_date !== null) {
         try {
-          if (this.prospective.actedOn(id, opts.at, day).length > 0) actedOn.push(id);
+          const at = opts.at;
+          if (this.store.door(() => this.prospective.actedOn(id, at, day)).length > 0) actedOn.push(id);
         } catch (err) {
           // A lost stop costs one more polite footnote, never the credit (§12 G12).
           this.emit("counterpart.drewOn.actedOn.failed", id, { code: errCode(err) });
@@ -5663,15 +5706,17 @@ export class Counterpart {
    * Throws what the store throws (`FEELING_INVALID`).
    */
   addFeelings(memoryId: string, inputs: readonly FeelingInput[], opts: { model?: string } = {}): AddFeelingsResult {
-    // The emotion too (2026-09-28): an emotion that carries a phrase is split
-    // and its tail lands in `carried_by`, so it crosses the same scan.
-    const clean = inputs.map((f) => ({
-      ...f,
-      ...(typeof f.emotion === "string" ? { emotion: redactSecrets(f.emotion) } : {}),
-      ...(typeof f.carriedBy === "string" ? { carriedBy: redactSecrets(f.carriedBy) } : {}),
-      ...(typeof f.otherWord === "string" ? { otherWord: redactSecrets(f.otherWord) } : {}),
-    }));
-    return this.store.addFeelings(memoryId, clean, opts);
+    return this.store.door(() => {
+      // The emotion too (2026-09-28): an emotion that carries a phrase is split
+      // and its tail lands in `carried_by`, so it crosses the same scan.
+      const clean = inputs.map((f) => ({
+        ...f,
+        ...(typeof f.emotion === "string" ? { emotion: redactSecrets(f.emotion) } : {}),
+        ...(typeof f.carriedBy === "string" ? { carriedBy: redactSecrets(f.carriedBy) } : {}),
+        ...(typeof f.otherWord === "string" ? { otherWord: redactSecrets(f.otherWord) } : {}),
+      }));
+      return this.store.addFeelings(memoryId, clean, opts);
+    });
   }
 
   /**
@@ -5681,11 +5726,13 @@ export class Counterpart {
    * throws (`TRAIT_INVALID`).
    */
   addTraits(memoryId: string, inputs: readonly TraitInput[], opts: { model?: string } = {}): { ids: readonly string[]; repairs: readonly { index: number; note: string }[] } {
-    const clean = inputs.map((t) => ({
-      ...t,
-      ...(typeof t.carriedBy === "string" ? { carriedBy: redactSecrets(t.carriedBy) } : {}),
-    }));
-    return this.store.addTraits(memoryId, clean, opts);
+    return this.store.door(() => {
+      const clean = inputs.map((t) => ({
+        ...t,
+        ...(typeof t.carriedBy === "string" ? { carriedBy: redactSecrets(t.carriedBy) } : {}),
+      }));
+      return this.store.addTraits(memoryId, clean, opts);
+    });
   }
 
   /**
@@ -5695,26 +5742,30 @@ export class Counterpart {
    * land in the trail any more than in a body.
    */
   settleContradiction(input: SettleInput): SettleOutcome {
-    return settleContradiction(
-      this.store,
-      {
-        ...input,
-        ...(typeof input.why === "string" ? { why: redactSecrets(input.why) } : {}),
-      },
-      { retarget: this.retargetLinks },
-    );
+    return this.store.door(() => {
+      return settleContradiction(
+        this.store,
+        {
+          ...input,
+          ...(typeof input.why === "string" ? { why: redactSecrets(input.why) } : {}),
+        },
+        { retarget: this.retargetLinks },
+      );
+    });
   }
 
   /** Undo a settle (`reconsolidation.ts#undo`), the reason through the same scan. */
   undoContradiction(input: Parameters<typeof undoContradiction>[1]): UndoOutcome {
-    return undoContradiction(
-      this.store,
-      {
-        ...input,
-        ...(typeof input.why === "string" ? { why: redactSecrets(input.why) } : {}),
-      },
-      { retarget: this.retargetLinks },
-    );
+    return this.store.door(() => {
+      return undoContradiction(
+        this.store,
+        {
+          ...input,
+          ...(typeof input.why === "string" ? { why: redactSecrets(input.why) } : {}),
+        },
+        { retarget: this.retargetLinks },
+      );
+    });
   }
 
   /** SEAMS E for the one door (2026-10-11): a memory that leaves recall hands its links to the one that holds. */
@@ -5762,6 +5813,16 @@ export class Counterpart {
    * (nothing filed, as before). All of it off with `schemas.BELIEFS_BIRTH`.
    */
   sessionBelief(input: { memoryId: string; statement: string; about?: "me" | "us" }): {
+    ok: boolean;
+    reason: "born" | "near-duplicate" | "beliefs-off" | "observer" | "memory-unknown" | "not-testimony-choice-or-vivid" | "statement-required" | "limit-reached" | string;
+    id: string | null;
+    note?: string;
+    support?: { filed: true; route: string | null; weight: number } | { filed: false; reason: string };
+  } {
+    return this.store.door(() => this.sessionBeliefIn(input));
+  }
+
+  private sessionBeliefIn(input: { memoryId: string; statement: string; about?: "me" | "us" }): {
     ok: boolean;
     reason: "born" | "near-duplicate" | "beliefs-off" | "observer" | "memory-unknown" | "not-testimony-choice-or-vivid" | "statement-required" | "limit-reached" | string;
     id: string | null;
@@ -6146,9 +6207,11 @@ export class Counterpart {
    * either of us may retire a core memory, flagged or not.
    */
   demoteCore(id: string, opts: { reason: string; actor?: CoreDecisionActor }): { ok: boolean; reason: string } {
-    const out = retireCore(this.store, { id, reason: opts.reason, actor: opts.actor ?? "owner" });
-    if (out.ok) this.emit("counterpart.core.demoted", id, { day: this.store.livedDay() });
-    return out;
+    return this.store.door(() => {
+      const out = retireCore(this.store, { id, reason: opts.reason, actor: opts.actor ?? "owner" });
+      if (out.ok) this.emit("counterpart.core.demoted", id, { day: this.store.livedDay() });
+      return out;
+    });
   }
 
   /**
@@ -6158,9 +6221,11 @@ export class Counterpart {
    * is lifted and not raised again for what the memory is.
    */
   keepCore(id: string, opts: { why: string; actor?: CoreDecisionActor }): CoreDecision {
-    const out = keepCore(this.store, { id, why: opts.why, actor: opts.actor ?? "owner" });
-    if (out.ok) this.emit("counterpart.core.kept", id, { day: this.store.livedDay() });
-    return out;
+    return this.store.door(() => {
+      const out = keepCore(this.store, { id, why: opts.why, actor: opts.actor ?? "owner" });
+      if (out.ok) this.emit("counterpart.core.kept", id, { day: this.store.livedDay() });
+      return out;
+    });
   }
 
   /**
@@ -6180,16 +6245,20 @@ export class Counterpart {
 
   /** Joins `folder` to a project — by its name, or by another folder — as the owner, or the night on his yes. */
   joinProject(input: { folder: string; project: string; by: "owner" | "night" }): projectsPart.JoinOutcome {
-    const out = projectsPart.joinProject(this.store, input);
-    if (out.ok && out.changed) this.emit("counterpart.project.joined", out.project.id, { by: input.by, born: out.born });
-    return out;
+    return this.store.door(() => {
+      const out = projectsPart.joinProject(this.store, input);
+      if (out.ok && out.changed) this.emit("counterpart.project.joined", out.project.id, { by: input.by, born: out.born });
+      return out;
+    });
   }
 
   /** `folder` is its own project again. */
   leaveProject(folder: string): { left: string | null; folder: string } {
-    const out = projectsPart.leaveProject(this.store, folder);
-    if (out.left !== null) this.emit("counterpart.project.left", out.left, {});
-    return out;
+    return this.store.door(() => {
+      const out = projectsPart.leaveProject(this.store, folder);
+      if (out.left !== null) this.emit("counterpart.project.left", out.left, {});
+      return out;
+    });
   }
 
   /**
@@ -6212,6 +6281,10 @@ export class Counterpart {
    * not the reflection's, and the switch does not reach it.
    */
   markAbout(input: { id: string; mark: string; by: "owner" | "self"; why?: string | null; night?: boolean }): MarkAboutOutcome {
+    return this.store.door(() => this.markAboutIn(input));
+  }
+
+  private markAboutIn(input: { id: string; mark: string; by: "owner" | "self"; why?: string | null; night?: boolean }): MarkAboutOutcome {
     if (this.observer) return { ok: false, reason: "observer", detail: "This is an observer; it reads and changes nothing." };
     const mark = input.mark.trim();
     if (!(ABOUT_MARKS as readonly string[]).includes(mark)) {

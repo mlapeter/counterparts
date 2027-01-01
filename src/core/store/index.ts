@@ -1616,6 +1616,11 @@ export class Store {
     }
   }
 
+  /** A door an observer may stand at: it opens none and reads on. Anyone else's is `withAction`. */
+  door<T>(write: () => T, ..._synchronous: T extends PromiseLike<unknown> ? [never] : []): T {
+    return this.observer ? write() : (this.withAction as (w: () => T) => T)(write);
+  }
+
   /** A door is open and its writes wait for its end, so a file that says they landed is written after it. */
   recordingNow(): boolean {
     return this.recording;
@@ -4142,6 +4147,7 @@ export class Store {
         at,
       );
     });
+    if (entry.state !== "armed") this.note({ did: "told", id: entry.memoryId, window: entry.windowKey, state: entry.state });
     this.emit("store.prospective", entry.memoryId, {
       window: entry.windowKey,
       state: entry.state,
@@ -4318,6 +4324,8 @@ export class Store {
   }
 
   setMeta(key: string, value: string): void {
+    // One of the few a person answered for the whole memory (`SETTINGS_THAT_TRAVEL`) is a door of its own.
+    if (settingTravels(key) && this.doing === null && !this.applying) return this.door(() => this.setMeta(key, value));
     this.mutate("setMeta", () => {
       this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", key, value);
     });
@@ -4359,6 +4367,7 @@ export class Store {
    * map), where `getMeta` then `setMeta` would lose one of them.
    */
   updateMeta(key: string, fn: (current: string | undefined) => string | null | undefined): string | null | undefined {
+    if (settingTravels(key) && this.doing === null && !this.applying) return this.door(() => this.updateMeta(key, fn));
     const out = this.mutate("updateMeta", () => {
       const row = this.ops.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", key);
       const next = fn(row?.value);
@@ -5967,6 +5976,7 @@ export class Store {
     });
     if (out.doc !== null) {
       this.indexOne(out.doc);
+      if (out.minted) this.note({ did: "born", id: out.id });
       if (out.minted) this.emit("store.put", out.id, { type: "schema", kind: "fact", hash: hashText(out.doc.body) });
       else this.emit("store.self-subject.revived", out.id);
     }
