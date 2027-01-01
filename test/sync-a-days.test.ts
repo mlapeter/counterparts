@@ -78,7 +78,8 @@ test("sync on: another computer that hears those days ends with the same memorie
     const pageLands = !unlanded.some((x) => x.kind === "page.write" && x.reason === "not-built");
     expect(unlanded.filter((x) => pageLands || x.kind !== "page.write").map((x) => [x.kind, x.state, x.reason])).toEqual([]);
     expect(a.store.events().filter((e) => /untold|outside-a-door/.test(e.name)).map((e) => [e.name, e.data])).toEqual([]);
-    const notThePage = (c: typeof a): object => Object.fromEntries(Object.entries(picture(c)).filter(([, m]) => pageLands || (m as { meta?: { role?: string } }).meta?.role !== "page"));
+    // Each store makes its own page row, so only its words are compared, below.
+    const notThePage = (c: typeof a): object => Object.fromEntries(Object.entries(picture(c)).filter(([, m]) => (m as { meta?: { role?: string } }).meta?.role !== "page"));
     expect(notThePage(b)).toEqual(notThePage(a));
     expect(Object.keys(picture(b)).length).toBeGreaterThan(12);
     if (pageLands) expect(b.server.counterpart.selfPage()?.body).toBe(a.server.counterpart.selfPage()?.body);
