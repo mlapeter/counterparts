@@ -14,7 +14,7 @@
  * SYNC IS LEFT AS IT WAS. Where it was off it is off again after: only ids are
  * kept (what was taken, and which two ids are one memory), no words.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { releaseHold } from "../../removal-hold.js";
 import { exactCopiesOf } from "../../store/joined-copies.js";
@@ -110,6 +110,8 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
       if (!had.on) for (const r of kept) t.letGo(r.action_id);
       // Said to a log that isn't there.
       if (!had.on) for (const q of t.unsent(1_000_000)) if (!queued.has(q.action_id)) t.db.run("DELETE FROM sync_queue WHERE action_id = ?", q.action_id);
+      // Applied, and in no log: if the one it came into syncs, its other computers have still to hear of them (`queueRows`).
+      for (const id of ours) t.db.run("UPDATE sync_applied SET seq = NULL WHERE action_id = ?", id);
       restore(t, had.state);
       folders.forget(t);
     });
@@ -161,15 +163,18 @@ function earlierOfDeleted(from: Store, into: Store): Ref[] {
  * Here the same paths are kept on both sides, as a move into an empty memory
  * keeps them, so each folder with no address has a made-up one for as long as
  * this takes: a handoff, and a memory's folder, arrive under the path they had.
+ * It is random, in no action's id, and on neither side once this ends.
  */
 function nameFolders(from: Store, into: Store): { forget(t: SyncTables): void } {
   const folders = new Set<string>(from.folderProjects().map((f) => f.folder));
   for (const r of from.syncRead((t) => t.db.all<{ f: string }>("SELECT DISTINCT origin_scope AS f FROM memories WHERE origin_scope IS NOT NULL")) ?? []) folders.add(r.f);
   const added: string[] = [];
+  const made: string[] = [];
   const at = into.now();
   for (const folder of folders) {
     const known = from.syncRead((t) => t.addressOf(folder)) ?? into.syncRead((t) => t.addressOf(folder)) ?? null;
-    const address = known ?? `${MADE_UP}${createHash("sha256").update(folder).digest("hex").slice(0, 24)}`;
+    const address = known ?? `${MADE_UP}${randomBytes(12).toString("hex")}`;
+    if (known === null) made.push(folder);
     from.syncStep((t) => t.setAddress(folder, address, at));
     if (into.syncRead((t) => t.addressOf(folder)) !== address) {
       into.syncStep((t) => t.setAddress(folder, address, at));
@@ -178,6 +183,7 @@ function nameFolders(from: Store, into: Store): { forget(t: SyncTables): void } 
   }
   return {
     forget: (t) => {
+      from.syncStep((x) => made.forEach((f) => x.db.run("DELETE FROM sync_folders WHERE folder = ?", f)));
       for (const f of added) t.db.run("DELETE FROM sync_folders WHERE folder = ?", f);
       for (const table of ["memories", "versions"]) t.db.run(`UPDATE ${table} SET meta = json_remove(meta, '$.projectAddress') WHERE json_valid(meta) AND json_extract(meta, '$.projectAddress') LIKE ?`, `${MADE_UP}%`);
       t.db.run("DELETE FROM sync_state WHERE key LIKE ?", `project.${MADE_UP}%`);

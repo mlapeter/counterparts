@@ -17,6 +17,7 @@ import type { RoundReport } from "../src/adapters/sync/round.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct } from "../src/core/counterpart.js";
 import type { NightRun } from "../src/core/dream/index.js";
+import { openCloseSweep } from "../src/core/open-close.js";
 import { setCardsWriting } from "../src/core/person-card.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { nightMine } from "../src/core/sync/night-door.js";
@@ -613,4 +614,22 @@ test("cards: after nights that another computer had, this one's read everything 
   const ran = await nightly(a, { ...quiet, cards: async (call) => void (read = String((await call("dream", { phase: "cards" }))["read"])) });
   expect(ran.asked).toContain("cards");
   for (const text of said) expect(read).toContain(text);
+});
+
+test("an open item the night closed is closed on the other computer, and reopened there it is open on both", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  const ready = String((await a.remember({ text: "0.3.46 ready for the owner to publish: tarball built, sheet written.", about: "work", unresolved: true }))["id"]);
+  await rounds(a, b);
+  pass(24 * 60 * MINUTE);
+  for (const c of [a, b]) c.store.advanceClock(c.store.today());
+  await a.remember({ text: "0.3.50 released to npm; the shop install updated cleanly.", about: "work", status: "done" });
+  const swept = openCloseSweep(a.store, { day: a.store.livedDay(), budget: 10, apply: true });
+  expect(swept.closed.map((c) => c.id)).toEqual([ready]);
+  await rounds(a, b);
+  const open = (c: Computer): unknown => c.store.readProse(ready).meta["unresolved"];
+  expect(open(b)).toBe(false);
+  pass(MINUTE);
+  expect((await b.server.call("reflect", { phase: "reopen", reopen: [ready] })).isError ?? false).toBe(false);
+  await rounds(b, a);
+  expect([open(a), open(b)]).toEqual([true, true]);
 });
