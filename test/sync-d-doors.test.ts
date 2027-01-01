@@ -20,7 +20,7 @@ import { readSignIn, signInPath, writeSignIn } from "../src/adapters/sync/sign-i
 import { stopped, syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { Store } from "../src/core/store/index.js";
 import { planBundle, writeBundle } from "../tools/plugin-bundle/build.js";
-import { SYNC_TABLES } from "../src/core/sync/tables.js";
+import { STATE, SYNC_TABLES } from "../src/core/sync/tables.js";
 
 let root: string;
 beforeEach(() => void (root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-doors-"))));
@@ -164,6 +164,16 @@ test("each install is told the command it has", async () => {
   expect(code).toBe(0);
   expect(out.join("\n")).toContain("Sync is on");
   expect(out.join("\n")).toContain("`/counterparts:sync on`");
+});
+
+test("the online memory, which keeps the log and signs in nowhere, is not told to sign in", async () => {
+  const dir = join(root, "online");
+  await cli("init", "--dir", dir);
+  const store = Store.open({ dir });
+  store.syncStep((t) => (t.turnOn(), t.set(STATE.LOG_IDENTITY, "log_online")));
+  expect(syncFindings(store)).toMatchObject([{ severity: "green", fix: "" }]);
+  expect(JSON.stringify(syncFindings(store))).not.toContain("signed in");
+  store.close();
 });
 
 test("every way to stop has words, one it doesn't know included", () => {

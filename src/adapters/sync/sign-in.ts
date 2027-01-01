@@ -26,6 +26,8 @@ export interface SignInOptions {
   readonly fetch: FetchLike;
   /** Show the person the address, and open it if this computer can. */
   readonly show: (url: string) => void;
+  /** What this computer is called where the person allows it, and on their account page, where they can change it. */
+  readonly name: string;
   readonly waitMs?: number;
   /** A fixed port, for a computer with no browser whose port is forwarded. */
   readonly port?: number;
@@ -43,7 +45,7 @@ export async function signIn(o: SignInOptions): Promise<{ readonly ok: true; rea
   try {
     const redirect = `http://${LOOPBACK}:${String(back.port)}/signed-in`;
     const resource = `${o.origin}${SYNC_RESOURCE_PATH}`;
-    const client = await post(o, "/oauth/register", "application/json", JSON.stringify({ client_name: "Counterparts on this computer", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }));
+    const client = await post(o, "/oauth/register", "application/json", JSON.stringify({ client_name: o.name, redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }));
     const id = (client.said as Record<string, unknown> | null)?.["client_id"];
     if (client.why !== null || typeof id !== "string") return { ok: false, why: client.why ?? "refused" };
     o.show(

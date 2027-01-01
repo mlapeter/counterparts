@@ -132,6 +132,18 @@ describe("journals, links and replacements taken back", () => {
     expect(clashes(b)).toEqual([]);
   });
 
+  test("an addition that no longer says what it was added to, since an erase took that print, is added and is no clash", async () => {
+    const id = a.did(
+      () => a.store.put({ type: "episode", kind: "self", body: "We began with the flue." }),
+      (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }],
+    );
+    await meet(a, b);
+    a.did(() => a.store.appendBody(id, { body: "We began with the flue.\n\nThen lunch." }), () => [{ kind: "journal.append", payload: { id, added: "\n\nThen lunch.", before: "", meta: {}, model: null } }]);
+    await meet(a, b);
+    expect(b.store.readProse(id).body).toBe("We began with the flue.\n\nThen lunch.");
+    expect(clashes(b)).toEqual([]);
+  });
+
   test("two tellings are linked once, and a replacement taken back is live again", async () => {
     const [x, y] = [await save(a, "The tide turns at four."), await save(a, "At four the tide turns.")];
     const saw = a.store.row(x)!.content_hash;

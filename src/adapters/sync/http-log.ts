@@ -41,7 +41,6 @@ const EARLY_MS = 60_000;
 export interface HttpLogOptions {
   readonly dir: string;
   readonly computer: ComputerId;
-  readonly name: string | null;
   readonly level: number;
   readonly fetch: FetchLike;
   readonly signal?: AbortSignal;
@@ -57,7 +56,7 @@ export class HttpLog implements AccountLog {
 
   /** Make this computer known to the account. Harmless twice. */
   async register(): Promise<SyncAnswer["register"]> {
-    const r = await this.ask("register", { computer: this.o.computer, name: this.o.name, level: this.o.level });
+    const r = await this.ask("register", { computer: this.o.computer, level: this.o.level });
     this.last = r.log;
     return r;
   }
