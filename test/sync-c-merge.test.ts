@@ -271,6 +271,30 @@ describe("a whole life", () => {
     expect(starters).toBe(c.store.list().filter((id) => c.store.row(id)!.source === "told").length);
   });
 
+  test("what its folder keeps here stays, with the card only it names and the night that quotes it", async () => {
+    const c = await lived("a");
+    const SECRET = "Casimir is being let go at the end of the month.";
+    const fenced = await save(c, { title: "Work", text: SECRET, people: ["Casimir", "Odile"] });
+    const open_ = await save(c, { title: "Walnuts", text: "Odile can't eat walnuts.", people: ["Odile"] });
+    const night = (id: string, journal: string): void => {
+      c.store.openDream({ id, day: c.store.livedDay(), date: "2026-12-01", shown: [fenced, open_] });
+      c.store.updateDream(id, { state: "journaled", title: "A night", journal });
+    };
+    night("drm_aaaaaaaaaaaa", `I thought of this: ${SECRET} It stayed with me.`);
+    night("drm_bbbbbbbbbbbb", "Walnuts, and who can't have them.");
+    const { drafts, left } = readRows(c.store, { computer: "cmp_invented", heldBack: (id) => (id === fenced ? "fenced" : null) });
+    const all = JSON.stringify(drafts);
+    for (const no of [fenced, "Casimir", "let go at the end"]) expect([no, all.includes(no)]).toEqual([no, false]);
+    for (const yes of [open_, "drm_bbbbbbbbbbbb", "Odile"]) expect([yes, all.includes(yes)]).toEqual([yes, true]);
+    expect(left.filter((l) => l.why !== "starter").map((l) => l.why).sort()).toEqual(["fenced", "named-by-what-stays", "quotes-what-stays"]);
+    // Deleted, its id does go: it may have travelled before the folder was fenced.
+    c.now += 1_000;
+    await c.server.call("recall", { handle: fenced });
+    await c.server.call("remember", { remove: { id: fenced } });
+    expect(c.store.holdState(fenced)).not.toBeNull();
+    expect(readRows(c.store, { computer: "cmp_invented", heldBack: (id) => (id === fenced ? "fenced" : null) }).drafts.filter((d) => d.kind === "hold")).toHaveLength(1);
+  });
+
   test("arrives whole on a side that lived its own", async () => {
     const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
     const { corrected, folded } = await whole(a);

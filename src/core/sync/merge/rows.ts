@@ -76,6 +76,12 @@ const NO_LIMIT = 1_000_000_000;
 
 export interface ReadOptions {
   readonly computer: ComputerId;
+  /**
+   * WHAT STAYS ON THIS COMPUTER because of its folder: why, or null when it may
+   * go. Asked when a store sends to its person's other computers. Not for a
+   * file the person makes of their whole memory: that is everything they have.
+   */
+  readonly heldBack?: (id: Ref) => string | null;
   /** Tests: a smaller entry. */
   readonly roomBytes?: number;
 }
@@ -113,11 +119,16 @@ class Reader {
   private readonly store: Store;
   private readonly computer: ComputerId;
   private readonly room: number;
+  private readonly heldBack: (id: Ref) => string | null;
+  /** What its folder keeps here. */
+  private readonly kept = new Set<Ref>();
+  private keptSentences: readonly string[] | undefined;
 
   constructor(store: Store, opts: ReadOptions) {
     this.store = withDaysKept(store);
     this.computer = opts.computer;
     this.room = opts.roomBytes ?? ENTRY_ROOM_BYTES;
+    this.heldBack = opts.heldBack ?? ((): null => null);
     this.denied = new Set(store.deniedIds());
     this.held = store.holds().map((h) => {
       const doc = store.heldProse(h.id);
@@ -135,6 +146,13 @@ class Reader {
       })
       .sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
     const page = findPageRow(this.store);
+    for (const row of rows) {
+      if (row.id === page || this.roleOf(row) === "entity") continue;
+      const why = this.heldBack(row.id);
+      if (why === null) continue;
+      this.kept.add(row.id);
+      this.stays(row.id, why);
+    }
     const sent: MemoryRow[] = [];
     for (const cards of [true, false]) {
       for (const row of rows) if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
@@ -167,6 +185,7 @@ class Reader {
 
   // ── deletes ───────────────────────────────────────────────────────────────
 
+  /** Of what its folder keeps here as well: a delete is an id and a moment, no word, and may be of something that went before. */
   private deletes(): void {
     const gone = new Map<string, Instant>();
     for (const r of this.store.removalRecord()) if (["dark", "chased", "complete"].includes(r.stage) && !gone.has(r.memory_id)) gone.set(r.memory_id, r.at);
@@ -191,6 +210,7 @@ class Reader {
 
   /** One row into its action. False: it stays. */
   private one(row: MemoryRow): boolean {
+    if (this.kept.has(row.id)) return false;
     const why = this.reasonToStay(row);
     if (why !== null) {
       this.stays(row.id, why);
@@ -230,9 +250,24 @@ class Reader {
     if (row.source === TOLD_SOURCE && !this.store.versions(row.id).some((v) => !TOLD_REVISE_REASONS.includes(v.reason))) return "starter";
     // Each computer's nights write its own people's cards, from memories that do travel.
     if (isCardFact(row)) return "card-fact";
+    if (this.kept.size > 0 && this.roleOf(row) === "entity" && this.onlyKeptName(row.id)) return "named-by-what-stays";
     if (earlierHandoffOf(row) !== null) return null;
     if (row.archived === 1 && mergeDayArchive(row.archived_reason) !== "travels") return `librarian:${row.archived_reason ?? "unknown"}`;
     return null;
+  }
+
+  /** Does this text have a sentence of a memory its folder keeps here? */
+  private quotesKept(...text: readonly (string | null)[]): boolean {
+    if (this.kept.size === 0) return false;
+    this.keptSentences ??= [...this.kept].flatMap((id) => sentencesOf(this.store.row(id)?.body ?? "").map(plain).filter((s) => s.length >= 20));
+    const t = plain(text.filter((x) => x !== null).join("\n"));
+    return this.keptSentences.some((s) => t.includes(s));
+  }
+
+  /** A person or project that only memories staying here name: the card would say a name from them. */
+  private onlyKeptName(card: Ref): boolean {
+    const by = this.store.memoriesNaming(card, { archived: true });
+    return by.length > 0 && by.every((id) => this.kept.has(id));
   }
 
   /** A row's words without the sentences a delete's 24 hours hide. */
@@ -441,11 +476,15 @@ class Reader {
         this.stays(d.id, "names-a-deleted-memory");
         continue;
       }
+      if (this.quotesKept(d.title, d.journal)) {
+        this.stays(d.id, "quotes-what-stays");
+        continue;
+      }
       sentNights.add(d.id);
       this.put(`night_${d.id}`, d.started_at, {
         kind: "night",
         // An erased id is off the list: its erase has already taken it out of the journal here.
-        payload: { id: d.id, date: d.date ?? this.dayIn(d.started_at), startedAt: d.started_at, finishedAt: d.finished_at, title: d.title, journal: d.journal, shown: shown.filter((x) => !this.denied.has(x)), model: d.model, steps: 0 },
+        payload: { id: d.id, date: d.date ?? this.dayIn(d.started_at), startedAt: d.started_at, finishedAt: d.finished_at, title: d.title, journal: d.journal, shown: shown.filter((x) => !this.denied.has(x) && !this.kept.has(x)), model: d.model, steps: 0 },
       });
     }
     for (const r of store.reflections({ limit: NO_LIMIT }).reverse()) {
@@ -455,7 +494,11 @@ class Reader {
         this.stays(r.id, "names-a-deleted-memory");
         continue;
       }
-      const still = (l: readonly Ref[]): Ref[] => l.filter((x) => !this.denied.has(x));
+      if (this.quotesKept(r.entry, r.share)) {
+        this.stays(r.id, "quotes-what-stays");
+        continue;
+      }
+      const still = (l: readonly Ref[]): Ref[] => l.filter((x) => !this.denied.has(x) && !this.kept.has(x));
       const state = r.share_state === "offered" || r.share_state === "carried" || r.share_state === "told" ? r.share_state : "none";
       this.put(`reflection_${r.id}_${state}`, r.started_at, {
         kind: "reflection",
