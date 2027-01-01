@@ -486,6 +486,7 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * the page (`move-in.ts`): the same caps (the store's own limit), checks, staging and swap; with backups on, the
  * store's old replica goes and the configuration is rewritten, and the next `serve` replicates the new file.
  * Says a store's tag, never its id or the address; never the file's contents.
+ * Into a store that already holds memories the two are put together; `import <email> --undo` takes that back, for a day.
  */
 export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, args: string[], embedder: SharedEmbedder): Promise<{ text: string; ok: boolean }> {
   // RES1a: `resident:<name>` names a resident (`main.ts resident <name> add` first), which has no email: Reel's
@@ -507,7 +508,8 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
       ok: false,
     };
   }
-  if (!existsSync(file) || !statSync(file).isFile()) return { text: "refused: there is no file at that path.", ok: false };
+  const undo = resident === null && file === "--undo";
+  if (!undo && (!existsSync(file) || !statSync(file).isFile())) return { text: "refused: there is no file at that path.", ok: false };
   // A running server holds stores open and would never see this process's hold (UP1 review M4).
   try {
     refuseWhileServing(dataRoot, "import");
@@ -549,9 +551,13 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
         ? null
         : new Backups({ dataRoot, keys, objects: backup.objects, sealer: backup.sealer, bucket: backup.bucket, endpoint: backup.endpoint, sidecar: null, tenantDatabases: backup.tenantDatabases ?? [], serverDatabases: backup.serverDatabases ?? [], liveStores: () => accounts.liveStoreIds(), openedBefore: (id) => accounts.wasOpened(id), locked: (id) => accounts.storeLocked(id) });
     const moveIn = new MoveIn({ dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
-    const size = statSync(file).size;
     // A failure says where (`stage=wal error=busy`), as the server's log line does.
     const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories${r.cards === undefined ? "" : `; ${String(r.cards)} person cards left behind`}` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
+    if (undo) {
+      const back = await moveIn.undo(personId);
+      return { text: back.ok ? `put back as it was before the last import: ${String(back.memories)} memories; start the server to replicate it` : said(back), ok: back.ok };
+    }
+    const size = statSync(file).size;
     const pre = await moveIn.precheck(personId, size);
     if (pre !== null) return { text: said(pre), ok: false };
     const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size);

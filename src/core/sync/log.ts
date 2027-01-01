@@ -87,8 +87,11 @@ export interface AccountLog {
    * one in `words`, and keep each entry's number and envelope. Idempotent.
    * Later entries that name one are refused `erased`. An accepted `erase` does
    * the same by itself (6): this is for what goes without one.
+   *
+   * `entries`: and out of just these, by their own ids. That bars nothing later:
+   * it is for one that quotes an erased memory and doesn't name it.
    */
-  blank(log: LogId, memories: readonly Ref[]): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog>;
+  blank(log: LogId, memories: readonly Ref[], entries?: readonly ActionId[]): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog>;
 
   /** Empty it under a new identity. Every computer then sends what it has again. */
   reset(why: "asked" | "restored"): Promise<{ readonly log: LogId }>;
