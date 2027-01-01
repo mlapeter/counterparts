@@ -17,6 +17,7 @@ import { randomBytes } from "node:crypto";
 
 import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
+import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
 import { queueRows } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
@@ -184,6 +185,10 @@ class Round {
     this.did.landed += retryAside(this.store).length;
     this.opts.between?.();
     await this.send();
+    // An undo the account took: the memory is back here, and goes out again.
+    if (settleDeletes(this.store).released.length > 0) await this.send();
+    this.go();
+    await finishDeletes(this.store, this.log);
   }
 
   /** Before each call: the time, the switch, and that this is still the only round. */

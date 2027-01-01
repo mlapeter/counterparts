@@ -24,7 +24,7 @@ export interface SyncState {
   /** Other computers' that wait for something, and those set aside. */
   readonly waiting: Readonly<Record<string, number>>;
   readonly aside: Readonly<Record<string, number>>;
-  /** Times two computers changed one thing. */
+  /** Times two computers changed one thing. What came of a delete is told where it was asked for (`core/sync/deletes.ts`). */
   readonly clashes: number;
 }
 
@@ -41,7 +41,7 @@ export function syncState(store: Store): SyncState {
       refused: count("SELECT reason, COUNT(*) AS n FROM sync_queue WHERE state = 'refused' GROUP BY reason ORDER BY n DESC"),
       waiting: count("SELECT reason, COUNT(*) AS n FROM sync_aside WHERE state = 'waiting' GROUP BY reason ORDER BY n DESC"),
       aside: count("SELECT reason, COUNT(*) AS n FROM sync_aside WHERE state = 'aside' GROUP BY reason ORDER BY n DESC"),
-      clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL")?.n ?? 0,
+      clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
   return { ...(read ?? { on: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), signedIn: signIn !== null, server: signIn?.origin ?? null };
@@ -94,9 +94,7 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now">): str
   if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
-  const late = s.refused["too-late"] ?? 0;
-  if (late > 0) out.push(`${n(late, "undo of a delete", "undos of deletes")} reached your account after the 24 hours, so the delete stands.`);
-  const kept = sum(s.refused) - big - late - (s.refused["erased"] ?? 0);
+  const kept = sum(s.refused) - big - (s.refused["too-late"] ?? 0) - (s.refused["erased"] ?? 0);
   if (kept > 0) out.push(`${n(kept, "change", "changes")} couldn't be sent, and only this computer has ${kept === 1 ? "it" : "them"}.`);
   const folder = s.waiting["no-folder-for-project"] ?? 0;
   if (folder > 0) out.push(`${n(folder, "handoff waits", "handoffs wait")} for a project you haven't opened on this computer.`);
