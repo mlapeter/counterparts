@@ -1597,7 +1597,10 @@ export class Store {
       try {
         result = this.recording ? this.mutate("withAction", inner) : inner();
       } catch (err) {
-        if (this.recording) this.undone?.();
+        if (this.recording) {
+          this.indexBack();
+          this.undone?.();
+        }
         throw err;
       }
       outer.take(mine);
@@ -1621,6 +1624,7 @@ export class Store {
       return result;
     }
     this.recording = true;
+    this.touched.clear();
     let result: T;
     try {
       result = this.mutate("withAction", () => {
@@ -1629,7 +1633,7 @@ export class Store {
         return out;
       });
     } catch (err) {
-      this.toIndex.clear();
+      this.indexBack();
       this.undone?.();
       throw err;
     } finally {
@@ -1650,22 +1654,39 @@ export class Store {
   private undone: (() => void) | null = null;
 
   /**
-   * THE WORD INDEX IS ANOTHER FILE, which a door's transaction doesn't cover:
-   * written while the door is open, it would find a memory the door then undid.
-   * So a door's index writes wait for its commit, and a cut between the two
-   * leaves what one between `put`'s commit and its index write always has.
+   * THE WORD INDEX IS ANOTHER FILE, which a door's transaction doesn't cover.
+   * It is written at once all the same, because a save looks for its own words
+   * before it is done (does it retell an older memory, or update one?), and put
+   * back when the door is undone. A process killed in between leaves words with
+   * no memory, which no search answers with.
    */
-  private readonly toIndex = new Map<string, "in" | "out">();
+  private readonly touched = new Set<string>();
+  /** Those the index would not take while the door was open (not a lock: `deferIndex`): tried once more when the memory is saved, and a throw then is the caller's, as it is without a door. */
+  private readonly toIndex = new Set<string>();
 
   private indexAfter(): void {
     const waiting = [...this.toIndex];
     this.toIndex.clear();
-    for (const [id, way] of waiting) {
-      const row = this.row(id);
-      if (way === "out") this.deindexOne(id);
-      // Undone on its own inside the door: it was never there.
-      else if (row !== undefined) this.indexOne(this.docOf(row));
+    this.touched.clear();
+    for (const id of waiting) this.indexAsItStands(id);
+  }
+
+  /** What the undone door wrote to the index, as the rows stand now. Never throws: the door's own error is the one to hear. */
+  private indexBack(): void {
+    for (const id of this.touched) {
+      try {
+        this.indexAsItStands(id);
+      } catch {
+        /* the worker's catch-up, or the next rebuild */
+      }
     }
+    this.toIndex.clear();
+  }
+
+  private indexAsItStands(id: string): void {
+    const row = this.isDenied(id) ? undefined : this.row(id);
+    if (row === undefined || row.archived === 1 || row.superseded_by !== null) deindexDoc(this.cache, id);
+    else this.indexOneNow(this.docOf(row));
   }
 
   /** A door an observer may stand at: it opens none and reads on. Anyone else's is `withAction`. */
@@ -7714,14 +7735,15 @@ export class Store {
    * other failure still throws, as before.
    */
   private indexOne(doc: ProseDoc): void {
-    if (this.recording) {
-      this.toIndex.set(doc.id, "in");
-      return;
-    }
+    if (this.recording) this.touched.add(doc.id);
     try {
       this.indexOneNow(doc);
     } catch (err) {
-      if (!isLocked(err)) throw err;
+      if (!isLocked(err)) {
+        if (!this.recording) throw err;
+        this.toIndex.add(doc.id);
+        return;
+      }
       this.deferIndex(doc.id, errorCode(err));
     }
   }
@@ -7747,10 +7769,7 @@ export class Store {
    * worker brings box 3 in line with what the row IS by then (`reindexPending`).
    */
   private deindexOne(id: string): void {
-    if (this.recording) {
-      this.toIndex.set(id, "out");
-      return;
-    }
+    if (this.recording) this.touched.add(id);
     try {
       deindexDoc(this.cache, id);
     } catch (err) {
