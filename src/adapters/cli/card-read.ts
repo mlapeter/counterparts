@@ -43,7 +43,7 @@ export interface CardReadCommandInput {
 
 export async function cardReadCommand(input: CardReadCommandInput): Promise<number> {
   const { config, io } = input;
-  const open = input.open ?? ((): Counterpart => openNightCounterpart(config));
+  const open = input.open ?? ((): Counterpart => openNightCounterpart(config, undefined, input.configPath));
   let person: { readonly id: string; readonly name: string };
   const c = open();
   try {

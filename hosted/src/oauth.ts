@@ -125,6 +125,8 @@ export interface OAuthOptions {
   readonly arrivalPage?: true | readonly string[];
   /** Sync's sign-in (`SYNC_SCOPE`). Off: its resource is refused as any unknown one is. */
   readonly sync?: boolean;
+  /** A computer signed itself out of sync (`/oauth/revoke`, by its own token): whose. Awaited; a throw is swallowed. */
+  readonly onSyncSignOut?: (personId: string) => Promise<void>;
   /** Totals: how often that page is shown, and how often the connect then finishes (`link-counts.ts`). */
   readonly arrivalCounts?: Pick<LinkCounts, "arrivalShown" | "arrivalFinished">;
 }
@@ -638,6 +640,18 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       /* a note, not a gate */
     }
   });
+  if (opts.onSyncSignOut !== undefined) {
+    const signedOut = opts.onSyncSignOut;
+    interface Ended { readonly oidc?: { readonly route?: string; readonly client?: { readonly clientId: string }; readonly entities?: Record<string, { readonly clientId?: string; readonly accountId?: string; readonly scope?: string } | undefined> }; readonly status?: number }
+    (provider.use as unknown as (mw: (ctx: Ended, next: () => Promise<void>) => Promise<void>) => void).call(provider, async (ctx, next) => {
+      await next();
+      if (ctx.oidc?.route !== "revocation" || ctx.status !== 200) return;
+      const token = ctx.oidc.entities?.["RefreshToken"] ?? ctx.oidc.entities?.["AccessToken"];
+      // Only the app's own token, as below.
+      if (token?.accountId === undefined || token.clientId !== ctx.oidc.client?.clientId || token.scope !== SYNC_SCOPE) return;
+      await signedOut(token.accountId).catch(() => undefined);
+    });
+  }
   // Log only: when a connection ends here, or a refresh is refused (`onConnection`). Read inside the library: never throw.
   // The app's word is one of ours (`appWord`); an app the library doesn't know is `unknown`, never what its request said.
   // Refusals are thinned as the door's no-token 401s are (`saidAt`), known apps and unknown ones counted apart (`n=`).

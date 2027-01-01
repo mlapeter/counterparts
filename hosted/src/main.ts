@@ -27,6 +27,7 @@
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts start-over <storeId>   (a store that never reached the bucket)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts import <email> <file>   (UP1: a `counterparts export --move-up` file on the volume
  *                                         into that account's EMPTY store; server stopped; `quota` first for a big one)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts sync-empty   (every word out of the sync logs, after HOSTED_SYNC is switched off)
  *
  * Write-only backups (WB1; keys.ts, keyops.ts; docs/hosted/RUNBOOK.md, Write-only backups):
  *
@@ -111,6 +112,7 @@ import { fileURLToPath } from "node:url";
 
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { openDb } from "../../src/core/store/db.js";
+import { Store } from "../../src/core/store/index.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { isEntryPoint } from "../../src/adapters/mcp/bin/serve.js";
@@ -137,11 +139,13 @@ import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
 import { openReadOnly, signupsCommand } from "./signups.js";
 import { litestreamOpsCommand } from "./litestream-ops.js";
-import { STORE_ID, Tenants, storeTag } from "./tenants.js";
+import { STORE_ID, Tenants, storeTag, tenantDir } from "./tenants.js";
 import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import { livedMemories } from "./move-in-stage.js";
+import { emptyLog } from "./sync-copy.js";
+import { StoreLog } from "./sync-log.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
@@ -490,6 +494,52 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * Into a store that already holds memories it is refused. With `HOSTED_SYNC=1` and `--together` (the person's own
  * choice, asked for) the two are put together; `import <email> --undo` takes that back, for a day, switch or no switch.
  */
+/**
+ * `main.ts sync-empty`: every word out of every account's sync log, now. For after `HOSTED_SYNC` is switched off, when
+ * nothing of sync runs and so nothing empties them in time. Beside a running server or without one. The memories stay, and
+ * so does each entry's place, and every delete; with sync on again a computer that had missed some is sent them from its online memory.
+ * Says counts, and a store by its tag.
+ */
+export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string; ok: boolean }> {
+  const accountsPath = join(dataRoot, "control", "accounts.sqlite");
+  if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
+  const accounts = new Accounts({ path: accountsPath });
+  let emptied = 0;
+  const again: string[] = [];
+  const failed: string[] = [];
+  try {
+    for (const storeId of accounts.liveStoreIds()) {
+      const dir = join(tenantDir(join(dataRoot, "tenants"), storeId), "store");
+      // One set to be deleted is never opened, and goes whole within the day.
+      if (accounts.storeLocked(storeId) || !existsSync(join(dir, DATABASE_FILE))) continue;
+      try {
+        const store = Store.open({ dir });
+        try {
+          if (!new StoreLog(store).started()) continue;
+          if (!(await emptyLog(store))) again.push(storeTag(storeId));
+          emptied += 1;
+        } finally {
+          store.close();
+        }
+      } catch {
+        failed.push(storeTag(storeId));
+      }
+    }
+  } finally {
+    accounts.close();
+  }
+  const text = [
+    `emptied the words of ${String(emptied)} sync log${emptied === 1 ? "" : "s"}; the memories are as they were`,
+    ...(again.length === 0 ? [] : [`in use just now, so their files still hold what was taken out (run this again): ${again.join(", ")}`]),
+    ...(failed.length === 0 ? [] : [`couldn't be opened (run this again): ${failed.join(", ")}`]),
+  ].join("\n");
+  return { text, ok: again.length === 0 && failed.length === 0 };
+}
+
+/** The page's question, as the operator meets it. */
+const CHOOSE_TOGETHER =
+  "this online memory is in use already. Ask its person whether the two should be put together; if so, run this again with --together (they can undo it for up to a day). Nothing was changed.";
+
 export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, given: string[], embedder: SharedEmbedder, sync = false): Promise<{ text: string; ok: boolean }> {
   const together = given.includes("--together");
   const args = given.filter((a) => a !== "--together");
@@ -556,7 +606,7 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
         : new Backups({ dataRoot, keys, objects: backup.objects, sealer: backup.sealer, bucket: backup.bucket, endpoint: backup.endpoint, sidecar: null, tenantDatabases: backup.tenantDatabases ?? [], serverDatabases: backup.serverDatabases ?? [], liveStores: () => accounts.liveStoreIds(), openedBefore: (id) => accounts.wasOpened(id), locked: (id) => accounts.storeLocked(id) });
     const moveIn = new MoveIn({ merging: sync, dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
     // A failure says where (`stage=wal error=busy`), as the server's log line does.
-    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories${r.cards === undefined ? "" : `; ${String(r.cards)} person cards left behind`}` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
+    const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories${r.cards === undefined ? "" : `; ${String(r.cards)} person cards left behind`}` : `refused: ${r.why === "choose-together" ? CHOOSE_TOGETHER : r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
     if (undo) {
       const back = await moveIn.undo(personId);
       return { text: back.ok ? `put back as it was before the last import: ${String(back.memories)} memories; start the server to replicate it` : said(back), ok: back.ok };
@@ -1445,7 +1495,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${out.text}\n`);
     return;
   }
-  if (command === "invite" || command === "spots" || command === "demo" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import" || command === "resident") {
+  if (command === "invite" || command === "spots" || command === "demo" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import" || command === "sync-empty" || command === "resident") {
     // None may make a control database on a volume that isn't the bucket's
     // (prepareVolume); `invite` needs the backups named or BACKUPS=off said
     // (the #653 review, L6), so it can never skip that check by accident.
@@ -1480,6 +1530,12 @@ async function main(): Promise<void> {
     if (command === "import") {
       // UP1: a big local memory moved in by the operator, the server stopped (`hold`), as `restore` runs.
       const out = await importCommand(read.dataRoot, configured, rest, openEmbedder(withEmbedderDefault({})), process.env["HOSTED_SYNC"] === "1");
+      process.stdout.write(`${out.text}\n`);
+      if (!out.ok) process.exitCode = 1;
+      return;
+    }
+    if (command === "sync-empty") {
+      const out = await syncEmptyCommand(read.dataRoot);
       process.stdout.write(`${out.text}\n`);
       if (!out.ok) process.exitCode = 1;
       return;
@@ -1689,7 +1745,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command !== "serve" && command !== "migrate-keys" && command !== "recover-keys" && command !== "restore") {
-    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, litestream-ops, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo, resident${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
+    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, litestream-ops, restore, start-over, import, sync-empty, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo, resident${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
     process.exitCode = 1;
     return;
   }

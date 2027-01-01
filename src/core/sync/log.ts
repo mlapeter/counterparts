@@ -80,8 +80,15 @@ export interface AccountLog {
   /** In the order given. `log`: the identity the caller thinks it is talking to. */
   append(log: LogId, batch: readonly AnyAction[]): Promise<{ readonly ok: true; readonly receipts: readonly Receipt[] } | OtherLog>;
 
-  /** Entries after `after`, oldest first. A blanked one is among them, in its place, with a null payload. */
-  read(log: LogId, after: Cursor, limit?: number): Promise<LogPage | OtherLog>;
+  /**
+   * Entries after `after`, oldest first. A blanked one is among them, in its place, with a null payload.
+   *
+   * WORDS STAY IN THE LOG FOR A MONTH AT MOST. An older entry is blanked, so one
+   * that reads from before it is a computer that is new or was long away, and the
+   * account sends its own rows again, after everything else, for it to find.
+   * `looking`: this is a search and not such a computer; it gets what there is.
+   */
+  read(log: LogId, after: Cursor, limit?: number, how?: { readonly looking?: boolean }): Promise<LogPage | OtherLog>;
 
   /**
    * TAKE THE WORDS OF THESE MEMORIES OUT of every entry whose envelope names

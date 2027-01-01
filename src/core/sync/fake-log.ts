@@ -73,7 +73,7 @@ export class FakeLog implements AccountLog {
     return { id: a.id, state: "accepted", seq, receivedAt };
   }
 
-  async read(log: LogId, after: Cursor, limit = 200): Promise<LogPage | OtherLog> {
+  async read(log: LogId, after: Cursor, limit = 200, _how?: { readonly looking?: boolean }): Promise<LogPage | OtherLog> {
     if (log !== this.log) return this.other();
     const rest = this.entries.filter((e) => e.seq > after);
     const entries = rest.slice(0, limit).map((e): LogEntry => ({ ...e, action: wire(e.action) }));

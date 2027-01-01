@@ -112,7 +112,9 @@ import { awakeMeter } from "./awake.js";
 import type { AwakeMeter } from "./awake.js";
 import { DEFAULT_HOST_COMMAND, KILL_GRACE_MS, PERMISSION_MODE, REAP_GRACE_MS, startChild } from "./child.js";
 import { runCatchUp } from "./night-catch-up.js";
-import { foldersOn, readScopes, scopesPath } from "../scopes.js";
+import { fenceBeside, fenceStore, foldersOn, readScopes, scopesPath } from "../scopes.js";
+import { NightClaimed } from "./night-claim.js";
+import type { NightRound } from "./night-claim.js";
 import type { CatchUpReport } from "./night-catch-up.js";
 import { childFailure } from "./child-error.js";
 import type { ChildFailure } from "./child-error.js";
@@ -635,6 +637,10 @@ export interface NightRunInput {
   readonly now?: () => number;
   /** The process log's (`adapters/log/`), for what the store does not write. */
   readonly onEvent?: (e: CounterpartEvent) => void;
+  /** One round with the account (`night-claim.ts`). Absent, a store with sync on is given no night here. */
+  readonly round?: NightRound;
+  /** TESTS ONLY: how the claim waits between two rounds. */
+  readonly wait?: (ms: number) => Promise<void>;
   /** TESTS ONLY: what tells this run it slept; absent, `awake.ts#awakeMeter`. */
   readonly awake?: (onSlept: (ms: number) => void) => AwakeMeter;
 }
@@ -678,14 +684,18 @@ export async function runNight(input: NightRunInput): Promise<NightRun> {
     noteSlept(input, ms);
   };
   const meter = input.awake?.(onSlept) ?? awakeMeter({ onSlept });
+  const claim = new NightClaimed(input.open, input.round, input.date, input.wait);
   try {
-    return await theNight(input, meter);
+    return await theNight(input, meter, claim);
   } finally {
+    claim.stop();
     meter.stop();
+    // What came last (the reflection, the tags, the page) goes now: a computer may be shut before its next turn.
+    await claim.settle();
   }
 }
 
-async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightRun> {
+async function theNight(input: NightRunInput, meter: AwakeMeter, claim: NightClaimed): Promise<NightRun> {
   const now = input.now ?? ((): number => Date.now());
   const startedAt = now();
   let date = input.date ?? "";
@@ -806,6 +816,11 @@ async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightR
     if (input.kind.owedAsNew === true && !dreamDueAfterCatchUp(input)) {
       return catchUpOnlyEnd({ ...input, kind: { kind: "night", dreamSkipped: "too-little-new" } }, report, children, ended, (d) => (date = d));
     }
+    // ONE OF A PERSON'S COMPUTERS DREAMS THE NIGHT, with sync on (`night-claim.ts`): asked after the catch-up,
+    // so what it wrote up is in the account too. With sync off, always this one's.
+    const has = await claim.claim();
+    if (has !== "mine") return catchUpOnlyEnd({ ...input, kind: { kind: "night", dreamSkipped: has } }, report, children, ended, (d) => (date = d));
+    claim.keep();
   }
 
   // A FOLDER SETTING THAT WON'T READ HOLDS THE NIGHT (2026-10-30): every folder is
@@ -900,6 +915,16 @@ async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightR
   if (!one.started) {
     const missing = one.spawnCode === "ENOENT";
     return ended({ state: "could-not-start", reason: missing ? "no-claude" : "spawn-failed", detail: one.spawnCode ?? one.error, code: null });
+  }
+
+  // THE DREAM GOES TO THE ACCOUNT as soon as it is written down (`night-claim.ts`), and a night that went to
+  // another computer while this one slept ends here: its dream is taken back, and the rest is the other's.
+  if (input.kind.kind === "night") {
+    await claim.settle();
+    if (claim.lost()) {
+      children.splice(0, children.length, ...children.filter((c) => c.child !== "dream"));
+      return catchUpOnlyEnd({ ...input, kind: { kind: "night", dreamSkipped: "elsewhere" } }, null, children, ended, (d) => (date = d));
+    }
   }
 
   // THE REFLECTION, A CHILD OF ITS OWN (2026-10-11): after the dream's child
@@ -1776,8 +1801,8 @@ export function pruneNightTranscripts(dataDir: string | undefined, configPath: s
 
 /** The store as the run's process opens it — the hook's options, no embedder.
  *  `onEvent` is the process log's (`adapters/log/`), when there is one. */
-export function openNightCounterpart(config: AdapterConfig, onEvent?: (e: CounterpartEvent) => void): Counterpart {
-  return Counterpart.open({
+export function openNightCounterpart(config: AdapterConfig, onEvent?: (e: CounterpartEvent) => void, configPath?: string): Counterpart {
+  const counterpart = Counterpart.open({
     ...(config.dataDir === undefined ? {} : { dir: config.dataDir }),
     ...(config.snapshots?.dir === undefined ? {} : { snapshotsDir: config.snapshots.dir }),
     ...(config.injectionBudgetBytes === undefined ? {} : { budgetBytes: config.injectionBudgetBytes }),
@@ -1793,4 +1818,8 @@ export function openNightCounterpart(config: AdapterConfig, onEvent?: (e: Counte
     toldSurface: "local",
     ...(onEvent === undefined ? {} : { onEvent }),
   });
+  // Which folders keep their memories here, for sync (`core/store`, `fenceWith`).
+  if (configPath === undefined) fenceBeside(counterpart.store, counterpart.store.dir);
+  else fenceStore(counterpart.store, configPath);
+  return counterpart;
 }

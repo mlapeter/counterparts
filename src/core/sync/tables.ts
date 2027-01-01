@@ -354,6 +354,10 @@ export class SyncTables {
 
   turnOff(): void {
     this.set(STATE.ON, null);
+    // A night going on here is nobody's but this computer's from now on (`night-door.ts`): its claim is let go, and what
+    // it did so far are ordinary changes, for when sync is on again.
+    this.db.run("UPDATE sync_queue SET state = 'queued', action = json_remove(action, '$.night') WHERE state IN ('queued', 'night') AND json_valid(action)");
+    this.db.run("DELETE FROM sync_state WHERE key IN ('night.want', 'night.mine', 'night.not')");
   }
 
   computer(): ComputerId | null {

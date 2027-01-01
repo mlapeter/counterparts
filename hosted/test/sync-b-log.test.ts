@@ -297,7 +297,7 @@ describe("the log in a person's store", () => {
   test("erased words that couldn't be cleared yet are not forgotten: the store asks for a turn of its own", () =>
     onStore(async ({ log, store }) => {
       await add(log, save("mem_a", "heron one"), save("mem_b", "heron two"));
-      assert.equal(await settle(store), null);
+      assert.equal(await settle(store), NOON + 24 * HOUR, "otherwise only the day's look at how long words have been here");
       await log.blank(await idOf(log), ["mem_a"]);
       // The store's worker is writing.
       const busy = openDb(paths.operational(store.dir));
@@ -309,7 +309,7 @@ describe("the log in a person's store", () => {
         busy.exec("ROLLBACK");
         busy.close();
       }
-      assert.ok(again !== null && again > Date.now());
+      assert.equal(again, NOON + HOUR / 6);
       assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), "1");
     }));
 

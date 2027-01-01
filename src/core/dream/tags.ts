@@ -191,6 +191,11 @@ export function screenNightTags(raw: unknown): string[] {
  * recorded ask. `run` names the night in every record.
  */
 export function applyTagsAnswer(store: Store, answer: TagsAnswer, ctx: { readonly run: string }): TagsApplied {
+  // One door: with sync on, the person's other computers get the tags too.
+  return store.door(() => applied(store, answer, ctx));
+}
+
+function applied(store: Store, answer: TagsAnswer, ctx: { readonly run: string }): TagsApplied {
   if (!SCHEMAS.TAGS_NIGHT) return { on: false, memories: 0, tags: 0, merged: 0, notSame: 0, kinds: 0, refused: ["tagging is switched off tonight"] };
   const ask = askOf(store, ctx.run);
   if (ask === null) return { on: true, memories: 0, tags: 0, merged: 0, notSame: 0, kinds: 0, refused: ["nothing was asked in this run: read the ask first (phase \"tags\" with no answers)"] };
@@ -389,7 +394,7 @@ export function undoTagNight(store: Store, run?: string): { readonly nights: rea
   if (i < 0) return null;
   const sinceAt = i === 0 ? 0 : (nights[i - 1] as TagNight).at + 1;
   const reached = nights.slice(i);
-  const out = undoNightTags(store, sinceAt, { runs: reached.map((n) => n.run) });
+  const out = store.door(() => undoNightTags(store, sinceAt, { runs: reached.map((n) => n.run) }));
   for (const n of reached) {
     store.updateMeta(`${TAGS_NIGHT_PREFIX}${n.run}`, (cur) => {
       if (cur === undefined) return undefined;
