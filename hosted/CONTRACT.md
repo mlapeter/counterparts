@@ -1280,6 +1280,17 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **An erase takes the words out as the account accepts it**, whether or not its sender is heard from again, unless
       the account had taken an undo of that same delete inside its 24 hours, by its own clock. The freed pages are
       cleared at the end of the same turn (`VACUUM`; old backups age out as they do for any delete).
+    - **Words stay in the log for a month at most** (`StoreLog#emptyOld`), whether or not anyone erases them. Looked at
+      once a day, an entry's words go once the online memory and every connected computer have read them, or at 29 days,
+      read or not. Its place, id and kind stay, and every delete stays whole. The entries of a memory being deleted, or
+      taken back from a delete, keep theirs for the whole time, since a computer that erased it is rebuilt from them.
+      What only an entry says (an archive, a supersession) stays too, without its reason if that was in somebody's words.
+      When the last computer is disconnected, or signs itself out, all of it goes at once.
+    - **Nobody misses anything by it.** A computer that reads on from before what was emptied, or is new, is sent the
+      online memory's rows again (`sync-copy.ts#sendAgain`), and what it did while it was away still goes in. Entries
+      the online memory was sent and can't add yet are kept there beside the log, sent again with the rows, and said on
+      the account page with their date. A client that only searches the log says so (`looking`) and sets none of this off.
+    - **The operator can empty every log at once** (`main.ts sync-empty`), for after the switch is turned off.
     - **The online memory is a copy like any other.** At the end of every turn in a store's queue, what was done there
       enters the log and what computers sent is applied; neither can fail the call it follows, and what couldn't be
       applied is kept with its reason. A delete that came from a computer is put on the erase timer.

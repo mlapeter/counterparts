@@ -244,3 +244,71 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       for (const s of [a.store, b.store, w.online]) assert.deepEqual(s.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.blank.%'")), []);
     }));
 });
+
+describe("a night that was shown the memory, and says its words", () => {
+  const real = async (w: World, ...cs: Computer[]): Promise<void> => {
+    for (const c of [...cs, ...cs]) {
+      const r = await syncRound(c.store, () => w.log, { between: () => void sweepHeldRemovals(c.store, { now: c.now }) });
+      assert.equal(r.stopped, null);
+      await w.turn();
+    }
+  };
+  const call = async (c: Computer, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await c.server.call(tool, args));
+  /** A dream that says it in a gist and its journal, and a reflection that says it. `until`: what happens before the dream is written down. */
+  async function dreamed(w: World, a: Computer, ids: readonly Ref[], until: () => Promise<void> = async () => undefined): Promise<{ dream: string; reflection: string }> {
+    await call(a, "dream", { phase: "begin" });
+    await real(w, a);
+    const dream = String((await call(a, "dream", { phase: "begin" }))["dream"]);
+    assert.match(dream, /^drm_/);
+    await call(a, "dream", { phase: "propose", dream, changes: [{ action: "gist", text: `Odile looks after things: ${WORDS}`, sources: ids }] });
+    await until();
+    await call(a, "dream", { phase: "journal", dream, title: "The blue watering can", text: `I dreamed about Odile. ${WORDS}` });
+    const reflection = String((await call(a, "reflect", { phase: "begin", dream }))["reflection"]);
+    await call(a, "reflect", { phase: "finish", reflection, entry: `What stays with me: ${WORDS} She trusts me with it.`, cites: [...ids], share: { text: `I dreamed about Odile. ${WORDS}`, cites: [...ids] } });
+    return { dream, reflection };
+  }
+  /** What says it too is deleted with it, as a person would who is told of it. */
+  const saying = (c: Computer): Ref[] => [...c.store.list({ type: "memory" }), ...c.store.list({ type: "episode" })].filter((id) => !c.store.isErased(id) && !c.store.isHeld(id) && JSON.stringify(c.store.readProse(id)).toLowerCase().includes(MARK));
+  const GATE = "Odile repaints the garden gate every third spring, and sands it first.";
+
+  test("deleted after the night went everywhere: no computer's journal, reflection or file says it, nor the log", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const c of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+      const ids = [await save(a, WORDS), await save(a, GATE)];
+      await real(w, a, b);
+      const night = await dreamed(w, a, ids);
+      await real(w, a, b);
+      assert.match(b.store.dream(night.dream)?.journal ?? "", /blue watering can/);
+      assert.match(b.store.reflection(night.reflection)?.share ?? "", /blue watering can/);
+      await removeIt(b, ids[0]!);
+      for (const id of saying(b)) await removeIt(b, id);
+      await real(w, b, a);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await real(w, a, b);
+      for (const s of [a.store, b.store, w.online]) {
+        assert.equal(JSON.stringify([s.dream(night.dream), s.reflection(night.reflection)]).toLowerCase().includes(MARK), false);
+        assert.deepEqual(holding(s.dir, MARK), []);
+      }
+      assert.equal(await w.inLog(MARK), false);
+    }));
+
+  test("erased in the middle of the night: what waited to go out doesn't say it", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const c of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+      const ids = [await save(a, WORDS), await save(a, GATE)];
+      await real(w, a, b);
+      const waits = (): string => JSON.stringify(a.store.syncRead((t) => t.db.all("SELECT kind, action FROM sync_queue WHERE state = 'night'")) ?? []).toLowerCase();
+      await dreamed(w, a, ids, async () => {
+        assert.ok(waits().includes(MARK));
+        await removeIt(a, ids[0]!);
+        for (const id of saying(a)) await removeIt(a, id);
+        w.pass(DAY + HOUR);
+        sweepHeldRemovals(a.store, { now: a.now });
+        assert.ok(a.store.isErased(ids[0]!));
+        assert.equal(waits().includes(MARK), false);
+      });
+    }));
+});

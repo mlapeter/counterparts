@@ -13,8 +13,9 @@ import { Store } from "../../src/core/store/index.js";
 import { importCommand } from "../src/main.js";
 import { BEFORE_MERGE } from "../src/move-in-merge.js";
 import { MOVE_IN_WORDS } from "../src/move-in.js";
-import { MOVE_IN_SCRIPT, MOVE_IN_UNDO_WORDS } from "../src/pages.js";
+import { MOVE_IN_DETAILS, MOVE_IN_DETAILS_TOGETHER, MOVE_IN_LEAD_APART, MOVE_IN_SCRIPT, MOVE_IN_UNDO_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
+import { escapeHtml } from "../src/web.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
@@ -58,6 +59,10 @@ test("two memories are put together only on the person's word, and never with sy
     const { r, c, file, send } = await twoMemories(root, sync);
     const has = async (): Promise<boolean> => (await recall(r, c)).includes("points the wrong way");
     try {
+      // The page promises only what the switch allows, in today's words where it is off.
+      const html = await page(c);
+      for (const [words, shown] of [[MOVE_IN_WORDS.lead, sync], [MOVE_IN_DETAILS_TOGETHER, sync], [MOVE_IN_LEAD_APART, !sync], [MOVE_IN_DETAILS, !sync]] as const) assert.equal(html.includes(escapeHtml(words)), shown, words);
+      assert.equal(html.includes("Put the two together</button>"), sync);
       const asked = await send();
       assert.equal(asked.status, 409);
       assert.equal(asked.words, sync ? MOVE_IN_WORDS.chooseTogether : MOVE_IN_WORDS.notEmpty);
@@ -74,11 +79,40 @@ test("two memories are put together only on the person's word, and never with sy
     try {
       const run = (args: string[], on: boolean): ReturnType<typeof importCommand> => importCommand(join(root, "data"), null, [OWNER, file, ...args], null, on);
       assert.equal((await run(["--together"], false)).ok, false);
-      assert.equal((await run([], true)).ok, false);
+      const plain = await run([], true);
+      assert.ok(!plain.ok && plain.text.includes("--together"), plain.text);
       if (sync) assert.equal((await run(["--together"], true)).ok, true);
     } finally {
       remove();
     }
+  }
+});
+
+test("a memory that moved in from a laptop's folders goes whole to a computer that joins after", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const dir = join(root, "laptop");
+  const laptop = Store.open({ dir, snapshotsDir: join(root, "snaps") });
+  const bodies = ["/work/kiln", "/work/boats", null].map((folder, i) => `Shelf ${String(i)} holds the spare rope${folder === null ? "" : ` for ${folder}`}.`);
+  laptop.put({ type: "memory", kind: "fact", body: bodies[0]!, origin: { scope: "/work/kiln" }, meta: { scope: "/work/kiln" } });
+  laptop.put({ type: "memory", kind: "fact", body: bodies[1]!, origin: { scope: "/work/boats" } });
+  laptop.put({ type: "memory", kind: "fact", body: bodies[2]! });
+  laptop.close();
+  const reader = Store.open({ dir, observer: true });
+  const out = await moveUpExport(reader, { file: join(root, "mine"), version: "0.0.1" });
+  reader.close();
+  const r = await rig(root, { moveIn: true, sync: true });
+  try {
+    const c = await connect(r, { email: OWNER });
+    const sent = await c.browser.go("/account/import", { method: "POST", headers: { origin: r.origin, "content-type": "application/octet-stream", "x-csrf-token": csrfOf(await page(c)) }, body: new Uint8Array(readFileSync(out.file)) });
+    assert.equal(sent.status, 200, await sent.text());
+    const desk = await computer(r, "cmp_desk", { email: OWNER });
+    const read = await desk.ask("read", { after: 0 });
+    for (const body of bodies) assert.ok(read.text.includes(body), body);
+    const { storeId } = r.app.accounts.person(r.app.accounts.personByIdentity("email", OWNER)!)!;
+    assert.equal(await r.app.tenants.withTenant(storeId!, {}, async (_t, server) => server.counterpart.store.syncRead((t) => t.get("log.left"))), undefined, "nothing stayed behind");
+  } finally {
+    await r.close();
+    remove();
   }
 });
 

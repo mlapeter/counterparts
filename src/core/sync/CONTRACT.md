@@ -115,7 +115,7 @@ Two seams to agree by message, not by editing: what the memory server tells a pe
 
 - **One claim per date**, for whoever asks the account first, and only for a computer that has read everything. It stands 45 minutes and is renewed by the rounds while the night goes on. Not reached: no dream here that night.
 - **Nobody hears half a night.** Its entries wait in the queue (`state = 'night'`) until the dream is written down, then go in one run, each marked with the date. The account refuses one from a computer whose claim is gone.
-- **A claim that ran out** is the next asker's. The computer that had it finds out at its next round, before it reads anything, and takes its own dream back. If some of it had already arrived, the rest follows as ordinary changes instead, and both nights stand. Its reflection and page are kept either way.
+- **A claim that ran out** is the next asker's. The computer that had it finds out at its next round, before it reads anything, and takes its own dream back. Its reflection and page are kept. A night of which some has arrived is nobody else's to take: the computer that had it was finished, and sends the rest when it is back. Until then the others may have a merged memory beside the ones it was made from.
 - **Others apply a night and work nothing out again.** A reflection's share is told once, wherever it is told first.
 - **My page, written on two computers**: the later stands, and the night's two authors are each given the sentences of the other that it lacks, once (`page.ts#pagesToJoin`). They say in `reason` what they brought in.
 - **Sync off**: no claim, no mark, nothing asked; the night goes as it always did.

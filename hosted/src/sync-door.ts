@@ -36,7 +36,7 @@ import { copyBefore } from "./move-in-merge.js";
 import { livedMemories } from "./move-in-stage.js";
 import { bearer } from "./server.js";
 import type { Authenticate, Caller, ErrorWhere, Route } from "./server.js";
-import { drain } from "./sync-copy.js";
+import { drain, sendAgain } from "./sync-copy.js";
 import { StoreLog } from "./sync-log.js";
 import { StoreLocked, StoreNeedsRestore, storeTag, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
@@ -111,7 +111,7 @@ const FIELDS: { readonly [R in SyncRoute]: { readonly [F in keyof SyncAsk[R]]-?:
   computers: {},
   identity: {},
   append: { computer, log, batch: Array.isArray },
-  read: { computer, log, after: cursor, limit: maybe(whole(1_000_000)) },
+  read: { computer, log, after: cursor, limit: maybe(whole(1_000_000)), looking: maybe((v) => typeof v === "boolean") },
   blank: { computer, log, memories: (v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every(isRef), entries: maybe((v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every((id) => typeof id === "string" && ACTION_ID.test(id))) },
   reset: { computer, log },
   claimNight: { computer, log, date, cursor, forMs: whole(Number.MAX_SAFE_INTEGER) },
@@ -182,7 +182,9 @@ async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store
   }
   if (!l.started()) throw new Refusal("not-registered");
   const who = (a as { computer?: string }).computer;
-  if (who !== undefined && !l.seen(who, route === "read" ? (a as SyncAsk["read"]).after : undefined, connection)) throw new Refusal("not-registered");
+  const reads = route === "read" && (a as SyncAsk["read"]).looking !== true ? (a as SyncAsk["read"]).after : undefined;
+  if (who !== undefined && !l.seen(who, reads, connection)) throw new Refusal("not-registered");
+  if (reads !== undefined && l.owesRows(reads)) await sendAgain(store);
   await drain(store);
   return ANSWER[route as Exclude<SyncRoute, "register">](l, a as never);
 }

@@ -15,7 +15,8 @@
  *
  * A computer that can't reach the account gets no claim and skips its night
  * (`claude-code/night-run.ts`). A claim runs out by itself, and then the next
- * to ask has it: a computer that died over its night had sent nothing.
+ * to ask has it: a computer that died over its night had sent nothing. One that
+ * stopped while sending keeps it (`NIGHT.CAME`), and sends the rest when it is back.
  *
  * A LOST NIGHT'S REFLECTION IS KEPT, and the page with it: they are lived, not
  * dreamed, and were said on a computer the person uses.
@@ -115,6 +116,16 @@ export async function nightsAfter(store: Store, log: AccountLog): Promise<boolea
     await log.endNight(at.log, { date: has.date, token: has.token, how: "given-back" });
   }
   for (let i = 0; i < ASKS; i++) {
+    // SOME OF ANOTHER'S NIGHT IS HERE ALREADY: it was whole, and the rest comes when that computer is back. A second
+    // dream on half of it would say the same things twice, so this date is had, whether or not its claim still stands.
+    const came = (store.syncRead((t) => t.get(NIGHT.CAME)) ?? "").split(" ");
+    if (came[0] === want) {
+      store.syncStep((t) => {
+        t.set(NIGHT.WANT, null);
+        t.set(NIGHT.NOT, JSON.stringify({ date: want, why: "done", by: came[1] ?? null, until: null }));
+      });
+      return more;
+    }
     const asked = store.now();
     const cursor = store.syncRead((t) => t.cursor()) ?? 0;
     const r = await log.claimNight(at.log, { date: want, computer: at.me, cursor, forMs: CLAIM_MS });

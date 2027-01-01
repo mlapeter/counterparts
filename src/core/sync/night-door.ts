@@ -26,6 +26,8 @@ export const NIGHT = {
   MINE: "night.mine",
   /** What the account last answered when it was not this computer's (`Elsewhere`). */
   NOT: "night.not",
+  /** `<date> <computer>`: the last night another computer's entries came from. */
+  CAME: "night.came",
   /** + a dream's id: the computer that dreamed it, when that isn't this one. */
   BY: "night.by.",
 } as const;
@@ -134,6 +136,11 @@ export function dreamWritten<T>(store: Store, dream: Ref, write: () => T): T {
     keepMine(t, { ...mine, stage: "whole" });
     return out;
   });
+}
+
+/** An entry of another computer's night came in. */
+export function nightCame(t: SyncTables, date: CalendarDate, computer: ComputerId): void {
+  if (computer !== t.computer() && (t.get(NIGHT.CAME) ?? "") < date) t.set(NIGHT.CAME, `${date} ${computer}`);
 }
 
 /** Entries that waited for a night that isn't to be told of. */

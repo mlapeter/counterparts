@@ -568,12 +568,14 @@ describe("the online memory is a copy too", () => {
       const ann = await computer(r, "cmp_ann", { email: ANN });
       await ann.append(save("mem_a", "The lamp oil is in the shed."));
       const { storeId } = personOf(r, ANN);
+      // The other thing the timer is set for, out of the way: the day's look at how long words have been here.
+      await inStore(r, ANN, (s) => s.syncStep((t) => t.set("log.words.looked", `${String(Date.now() + 72 * HOUR)} 0 1`)));
       // As a handler leaves it: no chat passed, so nothing told the timer.
       const held = await inStore(r, ANN, (s) => holdForRemoval(s, "mem_a"));
       assert.equal(held.ok, true);
-      assert.equal(r.app.accounts.removalDueAt(storeId), null);
       await call(r.origin, ann.token, "identity");
-      assert.ok((r.app.accounts.removalDueAt(storeId) ?? 0) > Date.now() + 23 * HOUR);
+      const due = r.app.accounts.removalDueAt(storeId) ?? 0;
+      assert.ok(due > Date.now() + 23 * HOUR && due < Date.now() + 25 * HOUR);
     }));
 
   test("one entry the online memory can't apply is set aside there, and the next ones are applied", () =>

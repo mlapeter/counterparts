@@ -10,7 +10,6 @@
  * With sync off none of this runs, and the night goes as it always did.
  */
 import { askNight, mayDream, nightElsewhere, nightLost } from "../../core/sync/night-door.js";
-import { sweepHeldRemovals } from "../cli/removal.js";
 import { accountLog, syncsHere } from "../sync/account.js";
 import { syncRound } from "../sync/round.js";
 import type { Counterpart } from "../../core/counterpart.js";
@@ -34,11 +33,11 @@ const TIMES = {
   OFFLINE_TRIES: 3,
 } as const;
 
-/** The real one. A store that can't sync from here (signed out, or an install that doesn't) answers as one that can't reach its account. */
+/** The real one. What is due to be erased is left to the worker, the one process beside the console that may. A store that can't sync from here (signed out, or an install that doesn't) answers as one that can't reach its account. */
 export function nightRound(fetch: FetchLike): NightRound {
   return async ({ store }) => {
     if (!syncsHere(store)) return "signed-out";
-    return (await syncRound(store, () => accountLog(store, fetch), { between: () => void sweepHeldRemovals(store) })).stopped;
+    return (await syncRound(store, () => accountLog(store, fetch))).stopped;
   };
 }
 
