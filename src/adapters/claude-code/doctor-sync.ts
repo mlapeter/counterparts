@@ -12,7 +12,7 @@ export function syncFindings(store: Store): Finding[] {
   if (!s.on) return [];
   const aside = Object.values(s.aside).reduce((a, b) => a + b, 0);
   const long = s.trouble !== null && store.now() - s.trouble.since > QUIET_MS;
-  const amber = syncNeedsYou(s) || long || aside > 0;
+  const amber = syncNeedsYou(s) || long || aside > 0 || s.heldForFolders > 0;
   const fix = s.trouble === null ? (s.signedIn ? "" : stopped("signed-out").fix) : stopped(s.trouble.code).fix;
   return [
     finding("sync", amber ? "amber" : "green", "Sync", [syncLine(s, store), ...syncNotes(s, store)].join(" "), fix ?? (amber ? "Run `counterparts sync --now` to try it now" : ""), {
@@ -21,6 +21,7 @@ export function syncFindings(store: Store): Finding[] {
       toSend: s.toSend,
       waiting: Object.values(s.waiting).reduce((a, b) => a + b, 0),
       aside,
+      heldForFolders: s.heldForFolders,
       stopped: s.trouble?.code ?? null,
     }),
   ];

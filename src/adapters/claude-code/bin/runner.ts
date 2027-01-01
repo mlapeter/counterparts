@@ -89,7 +89,7 @@ import type { MetaReader } from "../transcripts-wiring.js";
 import { claudeCodeProjectsDir } from "../host-transcripts.js";
 import { refreshTranscripts } from "../../transcripts.js";
 import type { HostAid } from "../../transcripts.js";
-import { scopesPath } from "../../scopes.js";
+import { fenceBeside, fenceStore, scopesPath } from "../../scopes.js";
 // THE ERASE AFTER A CHAT'S HOLD (HD1): the one import of the console's removal
 // outside `adapters/cli/` on local, pinned by `test/cli.test.ts`.
 import { accountLog, realFetch } from "../../sync/account.js";
@@ -415,6 +415,8 @@ export async function runOnce(input: {
   /** The configuration this run read: the sidebar's status file is written
    *  beside it once the run is done (`adapters/sidebar-status.ts`). Absent: none. */
   sidebarConfigPath?: string;
+  /** The configuration this run reads; the folder settings sit beside it. Absent: the one beside the store. */
+  configPath?: string;
   /** THE DAILY UPDATE CHECK (U1b): the configuration this run read (its
    *  `updates.json` goes beside it), the fetch to make the one request with,
    *  and the environment its switches are read from. Absent: no check — a
@@ -496,6 +498,9 @@ export async function runOnce(input: {
     build: input.build === undefined ? installedVersion() : input.build,
     onEvent: (e) => emit(e.name, { ...(e.data ?? {}) }),
   });
+  // Which folders keep their memories here, for sync (`core/store`, `fenceWith`).
+  if (input.configPath === undefined) fenceBeside(counterpart.store, config.dataDir);
+  else fenceStore(counterpart.store, input.configPath);
   // ONE DATE FOR THE WHOLE RUN, resolved before the first step that could
   // record anything. The `sweep.gate` row carries it; so must every failure row,
   // or a replay with a pinned date would dedup against the wall clock instead.
@@ -1105,6 +1110,7 @@ async function main(): Promise<void> {
   try {
     const report = await runOnce({
       config,
+      configPath: choice.path,
       bootMs,
       signal: controller.signal,
       ...(pinnedSession() === null ? {} : { session: pinnedSession() as string }),
@@ -1116,7 +1122,8 @@ async function main(): Promise<void> {
       // The update check: never in the directory flavor, which reads nothing
       // of Claude Code's and sends nothing anywhere (`runtime.ts#TRANSPILED`).
       ...(TRANSPILED ? {} : { updateCheck: workerUpdateCheck(choice.path) }),
-      sync: { fetch: realFetch, ...(process.env[SYNC_ONLY_ENV] === "1" ? { only: true } : {}) },
+      // Nor does the directory flavor sync, whatever the store says: another install may have turned it on.
+      ...(TRANSPILED ? {} : { sync: { fetch: realFetch, ...(process.env[SYNC_ONLY_ENV] === "1" ? { only: true } : {}) } }),
       // Transcript search (P8 lane S): the spans always; Claude Code's own files
       // when the switch is on and the person was told (read per run).
       transcripts: {
