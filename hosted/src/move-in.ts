@@ -97,9 +97,10 @@ export const MOVE_IN_WORDS = {
   noScript: "This needs JavaScript in this page, to send the file.",
   done: (memories: number, cards = 0, cardFacts = 0) =>
     `Your memory is online: ${String(memories)} memor${memories === 1 ? "y" : "ies"} moved in.${cards > 0 ? ` ${MOVE_IN_CARDS_LEFT(cards, cardFacts)}` : ""} The copy on your computer stays as it was, as a backup. To stop Claude Code on that computer writing to it, run counterparts disconnect there; or keep both, as two separate memories.`,
-  merged: (memories: number, added: number, joined: number, aside: number, cards = 0) =>
-    `Your two memories are one now, online: ${String(memories)} memor${memories === 1 ? "y" : "ies"}, ${String(added)} of them new from your computer.${joined > 0 ? ` ${joined === 1 ? "One was" : `${String(joined)} were`} in both, and ${joined === 1 ? "is" : "are"} kept once.` : ""} Something told to both in different words may be there twice.${aside > 0 ? ` ${String(aside)} thing${aside === 1 ? "" : "s"} couldn't be brought over and ${aside === 1 ? "is" : "are"} still on your computer.` : ""}${cards > 0 ? ` ${MOVE_IN_CARDS_LEFT(cards)}` : ""} The copy on your computer stays as it was. If this looks wrong, you can undo it from your account page for a day, or less if something you deleted is due to be erased sooner: your online memory goes back to how it was, keeping what you've said and deleted since.`,
-  unmerged: "Your online memory is back as it was before the two were put together, with what you've said and deleted since. The copy on your computer stays as it was.",
+  merged: (memories: number, added: number, joined: number, aside: number, cards = 0, alsoEarlier = 0) =>
+    `Your two memories are one now, online: ${String(memories)} memor${memories === 1 ? "y" : "ies"}, ${String(added)} of them new from your computer.${joined > 0 ? ` ${joined === 1 ? "One was" : `${String(joined)} were`} in both, and ${joined === 1 ? "is" : "are"} kept once.` : ""} Something told to both in different words may be there twice.${aside > 0 ? ` ${String(aside)} thing${aside === 1 ? "" : "s"} couldn't be brought over and ${aside === 1 ? "is" : "are"} still on your computer.` : ""}${alsoEarlier > 0 ? ` Something you deleted on your computer is also an earlier version of ${alsoEarlier === 1 ? "a memory" : `${String(alsoEarlier)} memories`} here, which stay${alsoEarlier === 1 ? "s" : ""}.` : ""}${cards > 0 ? ` ${MOVE_IN_CARDS_LEFT(cards)}` : ""} The copy on your computer stays as it was. If this looks wrong, you can undo it from your account page for a day, or less if something you deleted is due to be erased sooner: your online memory goes back to how it was, keeping what you've said and deleted since.`,
+  unmerged: (aside = 0) =>
+    `Your online memory is back as it was before the two were put together, with what you've said, corrected and deleted since.${aside > 0 ? ` ${String(aside)} small thing${aside === 1 ? "" : "s"} from since then couldn't be kept.` : ""} The copy on your computer stays as it was.`,
   noWayBack: "There is no copy from before to go back to: it is kept for a day, or less when something you deleted was due to be erased sooner. Nothing was changed.",
   syncing: "A computer of yours keeps its memory in step with this one, so putting this one back would only bring the same things in again. Disconnect that computer first, then undo. Nothing was changed.",
   tooBigTogether: (limit: number) =>
@@ -254,7 +255,7 @@ async function runMergeChild(
 ): Promise<MergeAnswer> {
   const a = await runChild(scratch, ["-", String(cap), embed ? "1" : "0", what.mergedAt === undefined ? "merge" : "undo", what.base, what.other, what.timeZone ?? "-", String(what.mergedAt ?? 0)], timeoutMs);
   if (typeof a === "string") return { ok: false, status: 500, key: "failed", where: `merge:${a}` };
-  const counts = ["memories", "lived", "bytes", "added", "joined", "aside", "clashes", "firstHold"] as const;
+  const counts = ["memories", "lived", "bytes", "added", "joined", "aside", "stayed", "alsoEarlier", "clashes", "firstHold"] as const;
   if (a["ok"] === true && counts.every((k) => isCount(a[k]))) return { ok: true, ...(Object.fromEntries(counts.map((k) => [k, a[k]])) as Record<(typeof counts)[number], number>) };
   if (a["ok"] === false && isCount(a["status"]) && ["tooBig", "failed", "notEmpty", "syncing"].includes(String(a["key"]))) return { ok: false, status: a["status"], key: a["key"] as "tooBig" | "failed" | "notEmpty" | "syncing", ...whereOf(a) };
   return { ok: false, status: 500, key: "failed", where: "merge:child" };
@@ -601,7 +602,7 @@ export class MoveIn {
     if (!swapped) return this.failed(personId, storeId, "swap", "not-swapped");
     const cards = what.staged?.cards ?? 0;
     const cardFacts = what.staged?.cardFacts ?? 0;
-    accounts.audit(personId, storeId, "store.imported", `${String(next.memories)} memories, ${String(next.bytes)} bytes${cards > 0 ? `, ${String(cards)} person cards left behind` : ""}${merge === null ? "" : what.staged === null ? ", back to before the merge" : `, merged: ${String(merge.added)} added, ${String(merge.joined)} in both, ${String(merge.aside)} not placed, ${String(merge.clashes)} to look at`}`);
+    accounts.audit(personId, storeId, "store.imported", `${String(next.memories)} memories, ${String(next.bytes)} bytes${cards > 0 ? `, ${String(cards)} person cards left behind` : ""}${merge === null ? "" : what.staged === null ? ", back to before the merge" : `, merged: ${String(merge.added)} added, ${String(merge.joined)} in both, ${String(merge.aside)} not placed, ${String(merge.stayed)} stayed, ${String(merge.clashes)} to look at`}`);
     this.tell("store.imported", storeId);
     // Opened once now, so the first call finds it open (its index was built in staging).
     // If the open below throws, the answer falls back to the staged count (`type = memory` rows, starter notes in).
@@ -613,7 +614,7 @@ export class MoveIn {
     } catch {
       /* the next call opens it */
     }
-    const words = merge === null ? {} : { words: what.staged === null ? MOVE_IN_WORDS.unmerged : MOVE_IN_WORDS.merged(memories, merge.added, merge.joined, merge.aside, cards) };
+    const words = merge === null ? {} : { words: what.staged === null ? MOVE_IN_WORDS.unmerged(merge.aside) : MOVE_IN_WORDS.merged(memories, merge.added, merge.joined, merge.aside, cards, merge.alsoEarlier) };
     return { ok: true, memories, ...(cards > 0 ? { cards } : {}), ...(cardFacts > 0 ? { cardFacts } : {}), ...words };
   }
 

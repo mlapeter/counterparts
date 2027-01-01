@@ -275,7 +275,7 @@ class Reader {
     return parts;
   }
 
-  private dateOf(at: Instant): CalendarDate {
+  private dayIn(at: Instant): CalendarDate {
     return localDate(at, this.store.zone());
   }
 
@@ -295,11 +295,20 @@ class Reader {
     const elsewhere = (m: MemoryAsWritten): MemoryAsWritten => ({ ...m, title: `Handoff — ${project}`, project });
     const memory = elsewhere(written);
     const at = handoffAuthorship(this.store, row.id)?.at ?? bornAt(row);
-    this.put(`handoff_${now}`, at, { kind: "handoff.write", payload: { memory, project, session, rewrite: null } });
-    for (const e of this.store.earlierHandoffs(row.id)) {
-      const earlier = this.denied.has(e.id) ? null : asWritten(this.store, e.id);
-      if (earlier !== null) this.put(`handoff_${now}_${e.id}`, at, { kind: "handoff.write", payload: { memory, project, session, rewrite: { saw: hashText(earlier.body), earlier: elsewhere(earlier) } } });
-    }
+    // Each earlier version as the handoff it was, oldest first, then the next written over it: as it was lived.
+    const was = this.store
+      .earlierHandoffs(row.id)
+      .flatMap((e) => {
+        const m = this.denied.has(e.id) ? null : asWritten(this.store, e.id);
+        return m === null || this.tellsOfHeld(m.body) ? [] : [{ m: elsewhere(m), at: Math.min(handoffAuthorship(this.store, e.id)?.at ?? bornAt(this.store.row(e.id) as MemoryRow), at) }];
+      })
+      .sort((x, y) => x.at - y.at || (x.m.id < y.m.id ? -1 : 1));
+    const all = [...was.map((w) => ({ body: w.m.body, at: w.at, key: `${now}_${w.m.id}` })), { body: memory.body, at, key: now }];
+    all.forEach((step, i) => {
+      const over = i === 0 ? null : (was[i - 1] as { m: MemoryAsWritten }).m;
+      const rewrite = over === null ? null : { saw: hashText(over.body), earlier: over };
+      this.put(`handoff_${step.key}`, step.at, { kind: "handoff.write", payload: { memory: { ...memory, body: step.body }, project, session, rewrite } });
+    });
     if (row.archived === 1) this.put(`retire_${row.id}`, row.updated_at ?? at, { kind: "handoff.retire", payload: { id: row.id, project, reason: row.archived_reason ?? "handoff-cleared" } });
     this.going.add(row.id);
     return true;
@@ -329,7 +338,7 @@ class Reader {
     for (const w of store.prospectiveFor(id)) {
       if (w.state !== "fired" && w.state !== "suppressed" && w.state !== "expired") continue;
       const at = w.updated_at ?? w.created_at ?? bornAt(row);
-      this.put(`told_${id}_${w.window_key}`, at, { kind: "remind.told", payload: { id, window: w.window_key, on: this.dateOf(at), state: w.state } });
+      this.put(`told_${id}_${w.window_key}`, at, { kind: "remind.told", payload: { id, window: w.window_key, on: this.dayIn(at), state: w.state } });
     }
     if (row.type !== "schema") return;
     for (const s of store.supportOf(id)) {
@@ -436,7 +445,7 @@ class Reader {
       this.put(`night_${d.id}`, d.started_at, {
         kind: "night",
         // An erased id is off the list: its erase has already taken it out of the journal here.
-        payload: { id: d.id, date: d.date ?? this.dateOf(d.started_at), startedAt: d.started_at, finishedAt: d.finished_at, title: d.title, journal: d.journal, shown: shown.filter((x) => !this.denied.has(x)), model: d.model, steps: 0 },
+        payload: { id: d.id, date: d.date ?? this.dayIn(d.started_at), startedAt: d.started_at, finishedAt: d.finished_at, title: d.title, journal: d.journal, shown: shown.filter((x) => !this.denied.has(x)), model: d.model, steps: 0 },
       });
     }
     for (const r of store.reflections({ limit: NO_LIMIT }).reverse()) {

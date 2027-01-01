@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { FakeLog } from "../src/core/sync/fake-log.js";
-import { queueRows } from "../src/core/sync/merge/queue.js";
+import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
 import { isLaterPart, readRows } from "../src/core/sync/merge/rows.js";
 import type { QueuedRows } from "../src/core/sync/merge/queue.js";
 import type { Ref } from "../src/core/sync/types.js";
@@ -150,11 +150,13 @@ describe("two memories that lived apart", () => {
   test("running it twice changes nothing", async () => {
     const { laptop, phone } = await twoLives();
     await firstMerge(laptop, phone);
-    await firstMerge(laptop, phone);
     const was = [laptop, phone].map(picture);
     const head = (await log.identity()).head;
+    // The one memory that was in both has a second title in its history now, so each side says it once more.
+    expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([1, 1]);
+    expect((await log.identity()).head).toBe(head + 2);
+    expect([laptop, phone].map(picture)).toEqual(was);
     expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([0, 0]);
-    expect((await log.identity()).head).toBe(head);
     expect([laptop, phone].map(picture)).toEqual(was);
   });
 
@@ -217,6 +219,85 @@ async function receiveFrom(c: Computer): Promise<void> {
   const r = applyIncoming(c.store, page);
   if (!r.ok) throw new Error(r.reason);
 }
+
+describe("a whole life", () => {
+  /** Everything a store keeps that travels, made through its tools, or its own door where no tool makes it alone. */
+  async function whole(c: Computer): Promise<{ stays: [Ref, string][]; corrected: Ref; folded: Ref }> {
+    const { store, server } = c;
+    const call = async (tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      c.now += 60_000;
+      return (await server.call(tool, args)).structuredContent;
+    };
+    store.syncStep((t) => t.setAddress(`/work/${c.name}`, "github.com/someone/kiln", c.now));
+    const boat = await save(c, { title: "Boat", text: "The boat is moored at the north pier.", tags: ["boat"] });
+    await save(c, { title: "Boat", text: "The boat is moored at the south pier.", updates: boat, how: "corrected" });
+    await save(c, { title: "Harbour office", text: "Call the harbour office about the winter berth.", event_date: "2026-12-05", remind: "plain" });
+    await save(c, { title: "Kiln shelves", text: "Ottoline brought the spare kiln shelves round on Saturday.", people: ["Ottoline"] });
+    await call("chapter", { text: "We spent the morning on the flue, and I liked how patient the work was.", title: "The flue", summary: "A patient morning fitting the kiln's flue." });
+    await call("chapter", { text: "Later the draught was wrong and we took it apart again." });
+    await call("session_end", { handoff: "Next: refit the flue collar, then test the draught." });
+    await call("session_end", { handoff: "Next: test the draught; the collar is on." });
+    const x = await save(c, { title: "Opening hours", text: "The pottery opens at nine on Mondays." });
+    const y = await save(c, { title: "Monday hours", text: "The pottery opens at ten on Mondays, they said." });
+    store.flagContradiction({ id: "ctr_0123456789ab", x, y, source: "night", day: store.livedDay() });
+    const one = await save(c, { title: "The heron", text: "A heron nests by the mill pond every April." });
+    const two = await save(c, { title: "Heron again", text: "There's a heron at the pond by the mill each spring." });
+    store.linkSame(two, one, "night" as never);
+    const folded = await save(c, { title: "Old note", text: "A note a night had already folded into another." });
+    store.archive(folded, "pruned");
+    const put = await save(c, { title: "Parked", text: "A memory the person took out of recall themselves." });
+    store.archive(put, "deleted-mention");
+    store.setMeta("onboarding.done", "1");
+    return { stays: [[folded, "librarian:pruned"]], corrected: boat, folded };
+  }
+
+  test("is read into actions that are all well made, and only what should stay does", async () => {
+    const { payloadFault, readEnvelope } = await import("../src/core/sync/kinds.js");
+    const { strayIn } = await import("../src/core/sync/travel.js");
+    const c = await lived("a");
+    const { stays } = await whole(c);
+    const { drafts, left } = readRows(c.store, { computer: "cmp_invented" });
+    for (const d of drafts) {
+      const a = JSON.parse(JSON.stringify(envelope(d, "cmp_invented", c.now)));
+      expect([d.id, readEnvelope(a).ok, payloadFault(d.kind, a.payload), strayIn(a.payload)]).toEqual([d.id, true, null, null]);
+    }
+    expect(new Set(drafts.map((d) => d.id)).size).toBe(drafts.length);
+    const kinds = new Set(drafts.map((d) => d.kind));
+    for (const k of ["save", "card.save", "handoff.write", "supersede", "archive", "same", "flag", "settle", "setting"]) expect([k, kinds.has(k as never)]).toEqual([k, true]);
+    const starters = left.filter((l) => l.why === "starter").length;
+    expect(left.filter((l) => l.why !== "starter").map((l) => [l.id, l.why])).toEqual(stays);
+    expect(starters).toBe(c.store.list().filter((id) => c.store.row(id)!.source === "told").length);
+  });
+
+  test("arrives whole on a side that lived its own", async () => {
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    const { corrected, folded } = await whole(a);
+    b.store.syncStep((t) => t.setAddress("/home/b/kiln", "github.com/someone/kiln", NOON));
+    await save(b, { title: "Choir on Thursdays", text: "Choir practice moved to Thursdays at the old library." });
+    await firstMerge(a, b);
+    expect(unlanded(b)).toEqual([]);
+    expect(refused(a)).toEqual([]);
+    const { asWritten } = await import("../src/core/sync/as-written.js");
+    const { plain } = await import("./sync-d-fixture.js");
+    for (const id of a.store.list()) {
+      const row = a.store.row(id)!;
+      if (id === folded || row.source === "told") continue;
+      const there = b.store.row(id);
+      expect([id, row.title, there?.body]).toEqual([id, row.title, row.body]);
+      expect([id, there!.archived, there!.archived_reason, there!.superseded_by]).toEqual([id, row.archived, row.archived_reason, row.superseded_by]);
+      // A handoff's title and folder are each computer's own.
+      if (!row.title!.startsWith("Handoff")) expect(plain(asWritten(b.store, id))).toEqual(plain(asWritten(a.store, id)));
+      expect(b.store.versions(id).map((v) => v.body)).toEqual(a.store.versions(id).map((v) => v.body));
+    }
+    expect(b.store.row(corrected)!.archived).toBe(1);
+    expect(b.store.contradictions({ limit: 9 }).map((x) => x.id).sort()).toEqual(a.store.contradictions({ limit: 9 }).map((x) => x.id).sort());
+    const hand = a.store.list().find((id) => a.store.row(id)!.body === "Next: test the draught; the collar is on.")!;
+    expect(b.store.earlierHandoffs(hand).map((e) => b.store.row(e.id)!.body)).toEqual(["Next: refit the flue collar, then test the draught."]);
+    const was = picture(b);
+    await firstMerge(a, b);
+    expect(picture(b)).toEqual(was);
+  });
+});
 
 describe("the copy from before", () => {
   test("is made once, before anything arrives; when it can't be, nothing of sync has changed", async () => {

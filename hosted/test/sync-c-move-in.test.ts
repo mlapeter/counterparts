@@ -258,7 +258,7 @@ describe("the way back", () => {
 
     const r = await online.door().undo(online.personId);
     assert.ok(r.ok, JSON.stringify(r));
-    assert.equal(r.words, MOVE_IN_WORDS.unmerged);
+    assert.equal(r.words, MOVE_IN_WORDS.unmerged());
     const now = await online.rows();
     assert.ok(!(await online.recall("glaze kiln flue landlord")).includes(kiln), "the computer's is out again");
     assert.ok((await online.recall("choir practice library")).includes(choir));
