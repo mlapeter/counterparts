@@ -76,6 +76,7 @@ import { isLocked, openDb } from "../../core/store/db.js";
 import { claimHold, dueHolds, nextHoldAt, removalRefusal } from "../../core/removal-hold.js";
 import { DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
+import { emptyQuotedHere, keepPrints } from "../../core/sync/quoted.js";
 import type {
   ProseDoc,
   OwnerRemovalOutcome,
@@ -1025,6 +1026,7 @@ export function ownerRemoval(
       append("dark");
       for (const c of copyIds) append("dark", undefined, c);
       // What sync keeps of it under the ids other computers know it by (`chaseRemoved` takes its own).
+      keepPrints(store, [...targets.map((t) => t.targetId), ...copyIds]);
       const others = targets.flatMap((t) => namesOf(store, t.targetId).slice(1));
       if (others.length > 0) store.syncStep((t) => forgetWords(t, others, store.now()));
     },
@@ -1123,7 +1125,7 @@ export function ownerRemoval(
       const record = (stage: RemovalNote["stage"]): void => {
         store.appendRemovalRecord({ memoryId: e.id, stage, actor: request.actor, reason: `${request.reason} [with ${e.of}]` });
       };
-      store.withAction(() => record("dark"), () => eraseDrafts(store, e.id, over, e.of));
+      store.withAction(() => (keepPrints(store, [e.id]), record("dark")), () => eraseDrafts(store, e.id, over, e.of));
       chaseRemoved(store, e.id, request.actor);
       record("complete");
       earlierGone += 1;
@@ -1221,6 +1223,16 @@ export function ownerRemoval(
   // the owner" items, titles and weighed words, kept in meta for the day. Let
   // go whole, before the checkpoint below; the next turn builds them again.
   if (forgetOwedItems(store)) chased.push("meta wake.owner.items (the turn lane's cached lists)");
+
+  // WHAT SYNC STILL HAS TO SEND, OR SET ASIDE, THAT QUOTES IT under another
+  // memory's id. The account's log is searched when this computer next speaks
+  // to it (`core/sync/quoted.ts`).
+  try {
+    const n = emptyQuotedHere(store);
+    if (n > 0) chased.push(`sync(${String(n)} kept to send or set aside quoted it)`);
+  } catch {
+    unchased.push("sync (what is kept to send to your other computers may still quote it)");
+  }
 
   // THE WRITE-AHEAD LOG IS A SURFACE, and the floor is what made it one.
   //
