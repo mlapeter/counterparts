@@ -1295,7 +1295,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       undo, or one of a kind this version doesn't know that names nobody's words, which is what a delete looks like. It leaves the online memory, the log and the file, and isn't taken again if it is sent again. A computer
       that hasn't read it by then never gets it.
     - **No fingerprint outlives its words.** An entry can say what its writer had read by a hash of it (`saw`). It goes
-      with the words, in an erase and at the month's end, and an empty one is read as unknown.
+      with the words, in an erase and at the month's end, and an empty one is read as unknown. NOT YET TRUE of an entry
+      about another memory that had quoted the erased one, nor of the notes `page.stands` and `page.apart` keep
+      (`src/core/sync/quoted.ts`, `page.ts`). KNOWN REMAINDER: the id of a setting, a tag merge or a project the online
+      memory itself sends is made from its value with a secret key that is in the same file (`merge/rows.ts`). Whoever
+      holds that file holds the value too, so it stays.
     - **A computer's name is the one the person saw when they allowed it.** It comes from the sign-in, never from a later
       request, is theirs to change on the account page, and is kept in their own store only: the sign-in's record lets
       it go once the store has it (`OidcStore#forgetClientName`). It goes when the computer leaves.
