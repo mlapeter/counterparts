@@ -19,7 +19,7 @@ import type { SyncRoute } from "../../src/core/sync/wire.js";
 import type { AppOptions } from "../src/app.js";
 import { errorLine } from "../src/server.js";
 import { RESTORED_MARKER } from "../src/tenants.js";
-import { rpc, tempRoot, tool } from "./helpers.js";
+import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 import { HOUR, action, asWritten, call, computer, hold, save, signInComputer } from "./sync-b-kit.js";
@@ -386,6 +386,22 @@ describe("the switch", () => {
     await world(async ({ r }) => assert.deepEqual(await docs(r), off));
   });
 
+  test("the real server: HOSTED_SYNC=1 and nothing else opens it", async () => {
+    for (const [value, status] of [[undefined, 404], ["true", 404], ["1", 401]] as const) {
+      const { root, remove } = tempRoot("sync-b-serve");
+      const port = await freePort();
+      const origin = `http://127.0.0.1:${String(port)}`;
+      const served = await spawnServe({ HOME: root, PATH: process.env["PATH"] ?? "/usr/bin:/bin", COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", MAIL: "log", HOSTED_DATA_ROOT: join(root, "volume"), PUBLIC_ORIGIN: origin, PORT: String(port), BACKUPS: "off", ...(value === undefined ? {} : { HOSTED_SYNC: value }) }, 60_000);
+      try {
+        assert.ok(served.up, served.stderr());
+        assert.equal((await call(origin, "nope", "identity")).status, status, String(value));
+      } finally {
+        await served.stop();
+        remove();
+      }
+    }
+  });
+
   test("on, an account no computer has joined still gains no row, and asking about it makes none", () =>
     world(async ({ r }) => {
       const ai = await connect(r, { email: ANN });
@@ -411,8 +427,7 @@ describe("the online memory is a copy too", () => {
       assert.equal((await entriesOf(ann)).length, 1, "it came from the log, so it isn't sent there again");
     }));
 
-  // Builder A's: `remember` tells the recorder. It passes with that merged (tried 2027-01-01).
-  test.skip("what an AI saves online, through `remember`, is there for the computers", () =>
+  test("what an AI saves online, through `remember`, is there for the computers", () =>
     world(async ({ r }) => {
       const ann = await computer(r, "cmp_ann", { email: ANN });
       const ai = await connect(r, { browser: ann.signedIn.browser });
