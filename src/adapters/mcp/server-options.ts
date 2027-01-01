@@ -8,6 +8,7 @@ import { canonicalScope } from "../sessions.js";
 
 /** What reading the two stamps said: fine, or one of the three refusals. */
 import type { TranscriptsOption } from "./transcripts.js";
+import type { AccountLog } from "../../core/sync/log.js";
 
 export type SchemaVerdict =
   | { readonly kind: "ok" }
@@ -175,6 +176,13 @@ export interface McpServerOptions {
    * `WakeHere.withoutHandoffs`). `session_end`'s handoff field is unchanged.
    */
   nights?: "first-chat" | "host";
+  /**
+   * THE ACCOUNT'S LOG, for a host that holds it (2027-01-01, sync): hosted
+   * passes its own, so a night run through the `dream` tool is claimed there
+   * and no other computer runs it too. Absent, as on a computer, where the
+   * worker claims it: no claim is made from here.
+   */
+  syncLog?: AccountLog;
   /** The package version on disk now (`sessions.ts#manifestVersionOnDisk`),
    *  injectable so the update line is provable without reinstalling. */
   manifestVersion?: () => string | null;

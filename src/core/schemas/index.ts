@@ -320,6 +320,8 @@ export class Schemas {
    * difference is a fact rather than a silence. Nothing prints it yet.
    */
   private load(): void {
+    // A door that was undone takes its new cards with it, out of here too.
+    this.store.whenUndone(() => this.reload());
     // Asked BEFORE the scan: a commit that lands during it moves the mark past
     // this one, so the next `catchUp` looks again rather than calling it seen.
     const mark = this.store.changeMark();
@@ -342,6 +344,17 @@ export class Schemas {
       this.take(id, row);
     }
     this.caughtUpAt = mark;
+  }
+
+  /** Forget every row held here and read them again. */
+  private reload(): void {
+    for (const id of this.meta.keys()) {
+      this.index.unregister(id);
+      this.faded.unregister(id);
+    }
+    for (const held of [this.meta, this.byEntity, this.exact, this.namedOnly, this.walked, this.notElements, this.notBeliefs]) held.clear();
+    Object.assign(this.skips, { removed: 0, unaccounted: [] });
+    this.load();
   }
 
   /**

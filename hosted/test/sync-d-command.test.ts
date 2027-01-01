@@ -30,6 +30,8 @@ before(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-command-"));
   r = await rig(join(root, "hosted"), { sync: true });
   browser = new Browser(r.origin);
+  // The install's own file, beside every store here: the folder settings are looked for next to it.
+  writeFileSync(join(root, "claude-code.json"), "{}");
 });
 after(async () => {
   await r.close();

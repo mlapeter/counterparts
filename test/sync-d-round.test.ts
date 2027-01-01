@@ -63,6 +63,21 @@ const same = (...cs: Computer[]): void => {
   for (const c of cs.slice(1)) expect({ who: c.name, holds: picture(c) }).toEqual({ who: c.name, holds: picture(cs[0]!) });
 };
 
+test("with folder settings that can't be read nothing of a folder is sent, it says so, and it goes once they can", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  a.store.fenceWith(() => null);
+  const id = await save(a, "The kiln needs two hours to cool.");
+  await round(a);
+  await round(b);
+  expect(b.store.row(id)).toBeUndefined();
+  expect(notes(a)).toContain("1 memory waits on this computer: the folder settings");
+  a.store.fenceWith(() => false);
+  await round(a);
+  await round(b);
+  expect(b.store.row(id)).toBeDefined();
+  expect(notes(a)).not.toContain("folder settings");
+});
+
 describe("a round", () => {
   test("brings two computers to the same memory, in small pages, and again changes nothing", async () => {
     const [a, b] = [await add("a"), await add("b")];

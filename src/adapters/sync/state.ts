@@ -3,6 +3,9 @@
  * `counterparts status` and doctor. Read from the store alone, with no network.
  * Counts and reasons, never a memory's words.
  */
+import { join } from "node:path";
+
+import { scopesPath } from "../scopes.js";
 import { localDate, localTime, readableDate } from "../../core/time.js";
 import { TRANSPILED } from "../runtime.js";
 import { ROUND, troubleOf } from "./round.js";
@@ -20,6 +23,8 @@ export interface SyncState {
   readonly trouble: Trouble | null;
   /** This computer's changes still to send. */
   readonly toSend: number;
+  /** Memories that wait because the folder settings can't be read. */
+  readonly heldForFolders: number;
   /** Reason → how many. This computer's that will not travel. */
   readonly refused: Readonly<Record<string, number>>;
   /** Other computers' that wait for something, and those set aside. */
@@ -45,7 +50,7 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), signedIn: signIn !== null, server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
 }
 
 const SIGN_IN = "Run `counterparts sync --on` to sign in again";
@@ -89,13 +94,17 @@ export const NO_SYNC_HERE =
   "This install came from Claude's plugin directory: it sends nothing anywhere, so it doesn't sync. The one from npm does: `npm install -g counterparts`, then `counterparts sync --on`. Both can use this same memory.";
 
 /** What is not simply fine, one line each. Empty: everything is. */
-export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now">, sendsNothing = TRANSPILED): string[] {
+export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir">, sendsNothing = TRANSPILED): string[] {
   const out: string[] = sendsNothing ? [NO_SYNC_HERE] : [];
   if (s.on && s.trouble !== null) {
     const t = stopped(s.trouble.code);
     out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
   } else if (s.on && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
   if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
+  if (s.heldForFolders > 0) {
+    const file = scopesPath(join(store.dir, "..", "claude-code.json"));
+    out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: the folder settings (${file}) can't be read, so which folders keep theirs here can't be told. Nothing of them was sent. Once that file is right, they go.`);
+  }
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
   const kept = sum(s.refused) - big - (s.refused["too-late"] ?? 0) - (s.refused["erased"] ?? 0);
