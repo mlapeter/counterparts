@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
-import { isLaterPart, readRows } from "../src/core/sync/merge/rows.js";
+import { draftsOf, isLaterPart, readRows } from "../src/core/sync/merge/rows.js";
 import type { QueuedRows } from "../src/core/sync/merge/queue.js";
 import type { Ref } from "../src/core/sync/types.js";
 import { computer, picture } from "./sync-d-fixture.js";
@@ -301,6 +301,7 @@ describe("a whole life", () => {
     const id = await save(a, { title: "Work", text: SECRET, people: ["Casimir"] });
     a.store.fenceWith((folder) => folder === "/work/a");
     b.store.fenceWith(() => false);
+    expect(draftsOf(a.store, id, { computer: "cmp_invented" })).toEqual([]);
     await save(b, { title: "Walnuts", text: "Odile can't eat walnuts.", people: ["Odile"] });
     for (let i = 0; i < 2; i += 1) {
       const [r] = await firstMerge(a, b);
@@ -366,6 +367,16 @@ describe("two counterparts", () => {
     const was = [a, b].map(picture);
     await firstMerge(a, b);
     expect([a, b].map(picture)).toEqual(was);
+  });
+
+  test("until nights can arrive, one is set aside on the other side with its reason, and is whole where it was", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    a.store.openDream({ id: "drm_aaaaaaaaaaaa", day: a.store.livedDay(), date: "2026-12-01", shown: [] });
+    a.store.updateDream("drm_aaaaaaaaaaaa", { state: "journaled", title: "A night", journal: "The pond was still." });
+    await firstMerge(a, b);
+    expect(a.store.dreams({ limit: 9 }).map((d) => d.journal)).toEqual(["The pond was still."]);
+    const arrived = b.store.dreams({ limit: 9 }).length === 1;
+    expect(unlanded(b)).toEqual(arrived ? [] : [["night", "aside", "not-built"]]);
   });
 
   // Waits for the night and reflection handlers (builder E). Run with --todo.

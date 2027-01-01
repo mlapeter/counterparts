@@ -94,10 +94,10 @@ export function readRows(store: Store, opts: ReadOptions): RowsRead {
 /**
  * ONE MEMORY, card, chapter or handoff as the actions that make it, with its
  * history: several only when that is too long for one entry. Empty: it stays
- * here, or there is nothing to read. Its links to others aren't among them.
+ * here (its folder's say is asked), or there is nothing to read. Its links to others aren't among them.
  */
 export function draftsOf(store: Store, id: Ref, opts: ReadOptions): readonly ActionDraft[] {
-  return new Reader(store, opts).readOne(id);
+  return new Reader(store, { heldBack: (x) => store.heldBack(x), ...opts }).readOne(id);
 }
 
 /** Does this action bring only more of a long history, the memory itself having gone in the first part? */
@@ -149,9 +149,8 @@ class Reader {
     const page = findPageRow(this.store);
     for (const row of rows) {
       if (row.id === page || this.roleOf(row) === "entity") continue;
-      const why = this.heldBack(row.id);
-      // A handoff kept for want of a git address: its folder may have one by now (`handoff`).
-      if (why === null || (why === NO_ADDRESS && this.roleOf(row) === HANDOFF_ROLE)) continue;
+      const why = this.mayGo(row);
+      if (why === null) continue;
       this.kept.add(row.id);
       this.stays(row.id, why);
     }
@@ -170,8 +169,15 @@ class Reader {
 
   readOne(id: Ref): readonly ActionDraft[] {
     const row = this.readable(id);
-    if (row !== null && id !== findPageRow(this.store)) this.one(row);
+    if (row !== null && id !== findPageRow(this.store) && this.mayGo(row) === null) this.one(row);
     return this.drafts;
+  }
+
+  /** Null, or why its folder keeps it here. A handoff kept for want of a git address: its folder may have one by now (`handoff`). */
+  private mayGo(row: MemoryRow): string | null {
+    if (this.roleOf(row) === "entity") return null;
+    const why = this.heldBack(row.id);
+    return why === NO_ADDRESS && this.roleOf(row) === HANDOFF_ROLE ? null : why;
   }
 
   private readable(id: Ref): MemoryRow | null {
