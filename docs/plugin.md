@@ -365,6 +365,18 @@ release commit adds the sidebar's entry, [RELEASING.md](RELEASING.md)):
   repository's page) and the full flavor keep the separate files;
   `test/plugin-core-web.test.ts` starts core's dashboard from a written bundle and fetches
   every file the page loads.
+  **Its server side is bundled too, from 2027-01-01** (sync had taken core to 497 files; 154
+  after). It had stayed TypeScript, file for file, because the code takes a tree of `.js`
+  modules for the directory flavor, which never reads `~/.claude.json` and makes no update
+  check, and npm's doctor looks for that flavor's `runtime.js`. So core is bundled with each
+  module's own URL kept at its `.ts` path: the launcher, `runtime.ts` and every flavor check
+  read what they read before. All the JavaScript is under `src/chunks/` (an entry at its
+  path there, `src/chunks/adapters/mcp/bin/serve.js`); the six scripts something starts by
+  path keep a `.ts` stub of one import. Nothing is minified and each module is headed by its
+  source's path, so a place in the log (`chunks/chunk-1a2b3c4d.js:123`) can be read there;
+  the comments are in this repository only. Node no longer strips types at every start: a
+  prompt's hook went from about 455 to 195 ms on Node 22 (164 to 152 on Bun).
+  `test/plugin-core-js.test.ts` starts the written plugin through its launcher on both.
 - `counterparts-sidebar`: the mod, built with `--flavor sidebar` from `hooks/sidebar/`
   as its root. Its plugin.json lists `counterparts` under `dependencies`, so installing
   it installs memory too. It has no MCP server, no command hooks and no commands, so

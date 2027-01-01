@@ -12,13 +12,13 @@
  * dashboard binds loopback on a free port and is stopped at the end.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
-import { EXTERNAL, externalSpecifiers, MARK, resolveExternals } from "../tools/plugin-bundle/bundle-js.js";
-import { bundlePaths, DASHBOARD_WEB, JOINED_SHEET_URL, planBundle, REPO, WEB_CHUNK_DIR, webBundleProblems, writeBundle } from "../tools/plugin-bundle/build.js";
+import { CHUNK_DIR, EXTERNAL, externalSpecifiers, MARK, resolveExternals } from "../tools/plugin-bundle/bundle-js.js";
+import { bundlePaths, DASHBOARD_WEB, isBundled, JOINED_SHEET_URL, planBundle, REPO, WEB_CHUNK_DIR, webBundleProblems, writeBundle } from "../tools/plugin-bundle/build.js";
 
 const core = planBundle(REPO, "core");
 const corePaths = bundlePaths(core);
@@ -68,8 +68,8 @@ describe("the plan", () => {
     expect(posix.normalize(posix.join(posix.dirname(at), spec))).toBe(THREE);
   });
 
-  test("core is otherwise the full flavor less the sidebar; the full flavor keeps the page's separate files", () => {
-    const rest = (paths: readonly string[]): string[] => paths.filter((p) => !isPage(p) && p !== `${DASHBOARD_WEB}/app.html`);
+  test("core is otherwise the full flavor less the sidebar and its bundled server side; the full flavor keeps the page's separate files", () => {
+    const rest = (paths: readonly string[]): string[] => paths.filter((p) => !isPage(p) && p !== `${DASHBOARD_WEB}/app.html` && !isBundled(p) && !p.startsWith(`${CHUNK_DIR}/`));
     expect(rest(corePaths)).toEqual(rest(fullPaths).filter((p) => !p.startsWith("hooks/sidebar/")));
     expect(full.copied).toContain(`${DASHBOARD_WEB}/app.js`);
     expect(full.copied).toContain(`${DASHBOARD_WEB}/shared/api.js`);
@@ -135,22 +135,21 @@ describe("the real path: core's own dashboard, from the written bundle", () => {
     writeBundle(core, out);
     const home = join(work, "home");
     mkdirSync(home, { recursive: true });
-    const script = join(work, "serve.ts");
-    writeFileSync(
-      script,
-      [
-        "const [root, dir] = process.argv.slice(2);",
-        'const { Counterpart } = await import(`${root}/src/core/counterpart.ts`);',
-        "Counterpart.open({ dir }).close();",
-        'const { startDashboard } = await import(`${root}/src/adapters/dashboard/web/server.ts`);',
-        "const running = await startDashboard({ dir, port: 0 });",
-        'console.log(`PORT ${running.port}`);',
-        "",
-      ].join("\n"),
-    );
-    child = spawn(process.execPath, ["--no-install", script, out, join(work, "store")], {
+    // The console as the plugin runs it: no module of the bundle is a file to import.
+    const console_ = [join(out, "src/adapters/plugin-run.sh"), "cli"];
+    const env = {
+      HOME: home,
+      PATH: process.env["PATH"] ?? "",
+      COUNTERPARTS_RUNTIME: process.execPath,
+      COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1",
+      COUNTERPARTS_UPDATE_CHECK: "off",
+    };
+    const store = join(work, "store");
+    const made = spawnSync("sh", [...console_, "init", "--dir", store], { cwd: work, env, encoding: "utf8", timeout: 30_000 });
+    if (made.status !== 0) throw new Error(`init failed: ${made.stdout}${made.stderr}`);
+    child = spawn("sh", [...console_, "dashboard", "--dir", store, "--port", "0", "--no-open"], {
       cwd: work,
-      env: { HOME: home, PATH: process.env["PATH"] ?? "", COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off" },
+      env,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -161,7 +160,7 @@ describe("the real path: core's own dashboard, from the written bundle", () => {
       const timer = setTimeout(() => fail(new Error(`the dashboard did not start in 30s\nstdout: ${stdout}\nstderr: ${err}`)), 30_000);
       child!.stdout!.on("data", (c: Buffer) => {
         stdout += String(c);
-        const m = /PORT (\d+)/.exec(stdout);
+        const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(stdout);
         if (m !== null) {
           clearTimeout(timer);
           ok(`http://127.0.0.1:${m[1]}`);

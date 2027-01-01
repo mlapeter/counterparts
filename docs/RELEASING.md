@@ -281,6 +281,10 @@ the directory steps say so; see the list below.
   renames the chunks it touches. Claude Code installs each plugin version into its own
   folder (`plugins/cache/<marketplace>/<plugin>/<version>`), so a renamed chunk never
   meets a stale one.
+- From 2027-01-01 core's server-side JavaScript is bundled as well, under `src/chunks/`
+  (plugin.md, "Two plugins"): the first core build after it replaces about 340 files, so that
+  release's diff on the bundle repository's `main` is near-total, once. Chunk names follow
+  the rule above.
 - `claude plugin validate <sidebar clone>` is required, every split release:
   `test/plugin-split.test.ts`'s check that runs Claude Code is skipped where `claude` isn't
   installed (CI).
@@ -298,7 +302,7 @@ Each empties its clone (keeping `.git`) and writes the bundle. Check each with
 from the split on; and `--bundle=directory`), and `build.ts --check <clone>` against a
 second build, with the flavor written there: `--flavor core` and `--flavor sidebar` from
 the split on (no flavor means full, which the tripwire refuses then), no flavor before it,
-and `--flavor directory` only when the directory steps call for it (bundled bytes depend on the Bun version: the directory flavor's, and core's too since #952 bundled its dashboard JS, so run `--check` on the same Bun as the build), then commit them
+and `--flavor directory` only when the directory steps call for it (bundled bytes depend on the Bun version: the directory flavor's, and core's too, its dashboard since #952 and its server side since 2027-01-01, so run `--check` on the same Bun as the build), then commit them
 there. When the sidebar changed, compare `validate`'s hooks, calls and env lines with the
 README's "What it can reach" (`tools/plugin-bundle/bundle-readme.md`, one block per
 flavor; `tools/plugin-bundle/sidebar-readme.md` for the sidebar plugin) and update both. At
