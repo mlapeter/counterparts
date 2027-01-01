@@ -249,7 +249,7 @@ export function moveUpLines(r: MoveUpReport, owed: number | null): string[] {
     lines.push(`It uses ${mb(r.bytes)} of the ${mb(r.quotaBytes)} an online memory may hold.`);
   }
   lines.push(
-    'Next: sign in at Counterparts Online, open your account page, and use "Bring your local memory". It only goes into an online memory that is still empty; the memory here stays as it is.',
+    'Next: sign in at Counterparts Online, open your account page, and use "Bring your local memory". If the online memory already holds memories, the two are put together there; the memory here stays as it is.',
   );
   return lines;
 }
