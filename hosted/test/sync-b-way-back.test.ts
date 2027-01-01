@@ -88,6 +88,34 @@ test("two memories are put together only on the person's word, and never with sy
   }
 });
 
+test("a memory that moved in from a laptop's folders goes whole to a computer that joins after", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const dir = join(root, "laptop");
+  const laptop = Store.open({ dir, snapshotsDir: join(root, "snaps") });
+  const bodies = ["/work/kiln", "/work/boats", null].map((folder, i) => `Shelf ${String(i)} holds the spare rope${folder === null ? "" : ` for ${folder}`}.`);
+  laptop.put({ type: "memory", kind: "fact", body: bodies[0]!, origin: { scope: "/work/kiln" }, meta: { scope: "/work/kiln" } });
+  laptop.put({ type: "memory", kind: "fact", body: bodies[1]!, origin: { scope: "/work/boats" } });
+  laptop.put({ type: "memory", kind: "fact", body: bodies[2]! });
+  laptop.close();
+  const reader = Store.open({ dir, observer: true });
+  const out = await moveUpExport(reader, { file: join(root, "mine"), version: "0.0.1" });
+  reader.close();
+  const r = await rig(root, { moveIn: true, sync: true });
+  try {
+    const c = await connect(r, { email: OWNER });
+    const sent = await c.browser.go("/account/import", { method: "POST", headers: { origin: r.origin, "content-type": "application/octet-stream", "x-csrf-token": csrfOf(await page(c)) }, body: new Uint8Array(readFileSync(out.file)) });
+    assert.equal(sent.status, 200, await sent.text());
+    const desk = await computer(r, "cmp_desk", { email: OWNER });
+    const read = await desk.ask("read", { after: 0 });
+    for (const body of bodies) assert.ok(read.text.includes(body), body);
+    const { storeId } = r.app.accounts.person(r.app.accounts.personByIdentity("email", OWNER)!)!;
+    assert.equal(await r.app.tenants.withTenant(storeId!, {}, async (_t, server) => server.counterpart.store.syncRead((t) => t.get("log.left"))), undefined, "nothing stayed behind");
+  } finally {
+    await r.close();
+    remove();
+  }
+});
+
 test("the page's script asks before it puts two together, and sends the choice only from that button", () => {
   interface Fake {
     hidden: boolean;

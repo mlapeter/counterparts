@@ -5,19 +5,25 @@
  * Invented words only. Hermetic.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import type { McpServer } from "../../src/adapters/mcp/index.js";
+import { scriptArgs } from "../../src/adapters/runtime.js";
 import { syncRound } from "../../src/adapters/sync/round.js";
 import { holdForRemoval } from "../../src/core/removal-hold.js";
 import type { Store } from "../../src/core/store/index.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import type { AccountLog } from "../../src/core/sync/log.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { computer as laptopStore } from "../../test/sync-d-fixture.js";
 import type { Computer as Machine } from "../../test/sync-d-fixture.js";
-import { syncEmptyCommand } from "../src/main.js";
 import { SYNC_WAITING_WORDS } from "../src/pages.js";
+import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
 import { tempRoot } from "./helpers.js";
 import { csrfOf, rig } from "./oauth-rig.js";
@@ -324,20 +330,52 @@ describe("and nobody misses anything", () => {
 });
 
 describe("switched off after use", () => {
-  test("the operator empties every log with one command, beside the running server, and sync on again loses nothing", () =>
-    world(async (w) => {
-      const a = await w.join("desk");
-      const id = await told(a, "The ferry bell was cast in spring.");
-      await a.round();
-      assert.ok(await w.inLog("ferry bell"));
-      const out = await syncEmptyCommand(join(w.root, "data"));
-      assert.ok(out.ok, out.text);
-      assert.match(out.text, /^emptied the words of 1 sync log; the memories are as they were$/);
-      assert.equal(await w.inLog("ferry bell"), false);
-      assert.equal(await w.online((s) => s.readProse(id).body), "The ferry bell was cast in spring.");
-      assert.equal((await syncEmptyCommand(join(w.root, "data"))).ok, true, "twice is fine");
-      const c = await w.join("new");
-      await c.round();
-      assert.equal(c.says(id), "The ferry bell was cast in spring.");
-    }));
+  test("the operator's one command, in its own process beside the running server, empties every log; an erase still does while it's off; and on again, nothing is lost", async () => {
+    const { root, remove } = tempRoot("sync-b-off");
+    const data = join(root, "data");
+    const fact = (r: Rig, fn: (s: Store, server: McpServer) => void | Promise<void>): Promise<void> =>
+      r.app.tenants.withTenant(r.app.accounts.person(r.app.accounts.personByIdentity("email", ANN)!)!.storeId!, {}, (target, server) => target.serial(async () => fn(server.counterpart.store, server)));
+    const log = (s: Store): string => JSON.stringify(s.syncRead((t) => t.db.all("SELECT action FROM sync_log")));
+    const empty = (): { status: number | null; stdout: string; stderr: string } =>
+      spawnSync(process.execPath, [...scriptArgs(fileURLToPath(new URL("../src/main.ts", import.meta.url))), "sync-empty"], { env: { PATH: process.env["PATH"] ?? "", HOME: root, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", HOSTED_DATA_ROOT: data, PUBLIC_ORIGIN: "http://127.0.0.1", MAIL: "log", BACKUPS: "off" }, encoding: "utf8", timeout: 60_000 });
+    let r = await rig(root, { sync: true });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      await c.append(save("mem_bell", "The ferry bell was cast in spring."), save("mem_code", "The mooring code is on the blue card."));
+      await c.ask("read", { after: 0 });
+      await r.close();
+
+      // The bad day.
+      r = await rig(root, {});
+      assert.equal((await call(r.origin, c.token, "identity")).status, 404);
+      await fact(r, (s) => {
+        assert.ok(log(s).includes("mooring code"));
+        assert.equal(holdForRemoval(s, "mem_code").ok, true);
+        sweepHeldRemovals(s, { now: Date.now() + DAY + HOUR });
+        assert.ok(s.isErased("mem_code"));
+        assert.ok(!log(s).includes("mooring code"), "an erase, with sync off");
+        assert.ok(log(s).includes("ferry bell"));
+      });
+      const out = empty();
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(out.stdout, "emptied the words of 1 sync log; the memories are as they were\n");
+      await fact(r, (s) => {
+        assert.ok(!log(s).includes("ferry bell"));
+        assert.equal(s.readProse("mem_bell").body, "The ferry bell was cast in spring.");
+      });
+      const files = [DATABASE_FILE, `${DATABASE_FILE}-wal`].map((f) => join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", f)).filter((f) => existsSync(f));
+      assert.ok(files.every((f) => !readFileSync(f).includes("mooring code")), "nor in the file");
+      assert.equal(empty().status, 0, "twice is fine");
+      await r.close();
+
+      r = await rig(root, { sync: true });
+      const late = await computer(r, "cmp_late", { email: ANN });
+      const got = (await late.ask("read", { after: 0 })).text;
+      assert.ok(got.includes("ferry bell"));
+      assert.ok(!got.includes("mooring code"));
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
 });
