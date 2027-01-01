@@ -72,6 +72,7 @@ function withDaysKept(store: Store): Store {
   return Object.create(store, { dateOfLivedDay: { value: dateOfLivedDay } }) as Store;
 }
 
+const NO_ADDRESS = "no-git-address";
 const NO_LIMIT = 1_000_000_000;
 
 export interface ReadOptions {
@@ -149,7 +150,8 @@ class Reader {
     for (const row of rows) {
       if (row.id === page || this.roleOf(row) === "entity") continue;
       const why = this.heldBack(row.id);
-      if (why === null) continue;
+      // A handoff kept for want of a git address: its folder may have one by now (`handoff`).
+      if (why === null || (why === NO_ADDRESS && this.roleOf(row) === HANDOFF_ROLE)) continue;
       this.kept.add(row.id);
       this.stays(row.id, why);
     }
@@ -245,12 +247,15 @@ class Reader {
   }
 
   private reasonToStay(row: MemoryRow): string | null {
-    if (this.store.syncRead((t) => t.staysHere(row.id)) === true) return "on-this-computer";
+    const here = this.store.syncRead((t) => t.whyHere(row.id)) ?? null;
+    const role = this.roleOf(row);
+    if (role === "entity") {
+      if ((here !== null || this.kept.size > 0) && this.onlyKeptName(row.id, here !== null)) return "named-by-what-stays";
+    } else if (here !== null && !(here === NO_ADDRESS && role === HANDOFF_ROLE)) return here;
     // A starter as it was planted. One whose words somebody changed is theirs, and goes.
     if (row.source === TOLD_SOURCE && !this.store.versions(row.id).some((v) => !TOLD_REVISE_REASONS.includes(v.reason))) return "starter";
     // Each computer's nights write its own people's cards, from memories that do travel.
     if (isCardFact(row)) return "card-fact";
-    if (this.kept.size > 0 && this.roleOf(row) === "entity" && this.onlyKeptName(row.id)) return "named-by-what-stays";
     if (earlierHandoffOf(row) !== null) return null;
     if (row.archived === 1 && mergeDayArchive(row.archived_reason) !== "travels") return `librarian:${row.archived_reason ?? "unknown"}`;
     return null;
@@ -265,9 +270,9 @@ class Reader {
   }
 
   /** A person or project that only memories staying here name: the card would say a name from them. */
-  private onlyKeptName(card: Ref): boolean {
+  private onlyKeptName(card: Ref, unnamed: boolean): boolean {
     const by = this.store.memoriesNaming(card, { archived: true });
-    return by.length > 0 && by.every((id) => this.kept.has(id));
+    return by.length === 0 ? unnamed : by.every((id) => this.kept.has(id));
   }
 
   /** A row's words without the sentences a delete's 24 hours hide. */
@@ -319,7 +324,7 @@ class Reader {
     const scope = typeof meta["scope"] === "string" ? meta["scope"] : row.origin_scope;
     const project = scope === null ? null : (this.store.syncRead((t) => t.addressOf(scope)) ?? null);
     if (project === null) {
-      this.stays(row.id, "no-git-address");
+      this.stays(row.id, NO_ADDRESS);
       return false;
     }
     // Its earlier words go with the handoff they are of.

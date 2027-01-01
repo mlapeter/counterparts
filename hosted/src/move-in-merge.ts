@@ -20,6 +20,7 @@ import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, sta
 import { join } from "node:path";
 
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
+import { NO_FOLDER_SETTINGS } from "../../src/adapters/scopes.js";
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { DATABASE_FILE, REMOVAL_HOLD_MS, Store, vacuumInto } from "../../src/core/store/index.js";
 import { openDb } from "../../src/core/store/db.js";
@@ -93,6 +94,8 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     const zone = opts.timeZone === undefined ? {} : { timeZone: opts.timeZone };
     const snapshotsDir = join(scratch, "snapshots");
     into = Store.open({ dir, snapshotsDir, ...zone });
+    // Folder settings are a computer's: what an online memory holds has travelled already.
+    into.fenceWith(NO_FOLDER_SETTINGS);
     from = Store.open({ dir: fromDir, snapshotsDir, ...zone });
     // A store from before sync's tables can't be merged into: the older rule stands.
     if (into.syncRead(() => true) === null || from.syncRead(() => true) === null) return no(409, "notEmpty", "merge:format");
