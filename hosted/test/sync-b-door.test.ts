@@ -326,14 +326,14 @@ describe("signing a computer in", () => {
       assert.equal((await call(r.origin, yes.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
       await yes.browser.form("/account/disconnect", { csrf: csrfOf(page), id: mine!.id });
       refused(await call(r.origin, yes.access, "identity"), 401, "token");
-      const row = async (): Promise<unknown[]> => inStore(r, ANN, (s) => s.syncRead((t) => t.db.all("SELECT left_at IS NULL AS here FROM sync_computers")) ?? []);
-      assert.deepEqual(await row(), [{ here: 0 }], "the log knows it left");
+      const here = async (): Promise<number[]> => inStore(r, ANN, (s) => (s.syncRead((t) => t.db.all<{ here: number }>("SELECT left_at IS NULL AS here FROM sync_computers")) ?? []).map((c) => c.here));
+      assert.deepEqual(await here(), [0], "the log knows it left");
       // Signed in again, it is a stranger until it registers.
       const back = (await signInComputer(r, { browser: yes.browser })) as SignedIn;
       const { log } = (await call(r.origin, back.access, "identity")).body as { log: string };
       refused(await call(r.origin, back.access, "read", { computer: "cmp_ann", log, after: 0 }), 409, "not-registered");
       assert.equal((await call(r.origin, back.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
-      assert.deepEqual(await row(), [{ here: 1 }]);
+      assert.deepEqual(await here(), [1]);
     }));
 
   test("only an app on this computer, asking for sync alone, for the sync address", () =>
