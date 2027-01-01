@@ -180,6 +180,38 @@ describe("a memory brought into an online one that has been lived in", () => {
     assert.equal((await online.rows()).live, once.live + 1);
   });
 
+  test("a memory's folder and a handoff come under the folder they had, and no made-up address stays", async () => {
+    const { laptop, online } = await twoLives();
+    const store = laptop.server.counterpart.store;
+    const NEXT = "Next: test the draught; the collar is on.";
+    const inFolder = openServer({ dir: laptop.dir, session: "sess_kiln", scope: "/work/kiln", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json") });
+    await inFolder.call("session_end", { handoff: "Next: refit the flue collar." });
+    await inFolder.call("session_end", { handoff: NEXT });
+    const filed = String((await inFolder.call("remember", { title: "Collar size", text: "The flue collar is six inches across." })).structuredContent["id"]);
+    inFolder.counterpart.close();
+    const first = store.list().find((id) => store.row(id)?.body === NEXT)!;
+    const scope = (JSON.parse(String(store.row(first)?.meta)) as { scope: string }).scope;
+    assert.ok(scope.startsWith("/"));
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    await online.r.app.tenants.close(online.storeId);
+    const there = Store.open({ dir: join(online.tenant, "store"), observer: true });
+    try {
+      assert.equal(there.row(first)?.body, NEXT);
+      assert.equal((JSON.parse(String(there.row(first)?.meta)) as Record<string, unknown>)["scope"], scope);
+      assert.equal(there.row(filed)?.origin_scope, store.row(filed)?.origin_scope);
+      assert.equal(there.row(filed)?.origin_scope, scope);
+      const db = openDb(online.db);
+      try {
+        for (const t of ["memories", "versions", "sync_folders", "sync_state"]) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${t}`)).includes("same-person.invalid"), t);
+      } finally {
+        db.close();
+      }
+    } finally {
+      there.close();
+    }
+  });
+
   test("stopped part way, nothing has changed, and sending it again does the whole of it", async () => {
     const { laptop, online, kiln } = await twoLives();
     const file = await laptop.exported();
@@ -243,7 +275,45 @@ describe("what was deleted", () => {
   });
 });
 
+describe("what was deleted, and is an earlier version online", () => {
+  test("the memory corrected from those words stays, and the person is told", async () => {
+    const { laptop, online } = await twoLives();
+    const OLD = "The bakery on the corner opens at eight.";
+    const id = await laptop.remember({ title: "Bakery", text: OLD });
+    const there = await online.remember({ title: "The bakery", text: OLD });
+    await online.r.app.tenants.close(online.storeId);
+    const store = Store.open({ dir: join(online.tenant, "store") });
+    store.revise(there, { body: "The bakery on the corner opens at seven." } as never);
+    store.close();
+    await laptop.remove(id);
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(JSON.stringify(res.body).includes("also an earlier version of a memory here"), JSON.stringify(res.body));
+    assert.ok((await online.recall("bakery corner opens")).includes("opens at seven"));
+  });
+});
+
 describe("the way back", () => {
+  test("a delete taken back after the merge stays taken back", async () => {
+    const { laptop, online } = await twoLives();
+    const dentist = await online.remember({ title: "Dentist", text: "The dentist is on the second floor above the bakery." });
+    await online.recall("dentist floor bakery");
+    assert.equal((await online.call("delete_memory", { id: dentist }))["ok"], true);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    await online.call("recall", { handle: "deleted" });
+    const back = await online.call("delete_memory", { id: dentist, undo: true });
+    const r = await online.door().undo(online.personId);
+    assert.ok(r.ok, JSON.stringify(r));
+    await online.r.app.tenants.close(online.storeId);
+    const store = Store.open({ dir: join(online.tenant, "store"), observer: true });
+    try {
+      assert.equal(store.holdState(dentist), null, JSON.stringify(back));
+      assert.equal(store.row(dentist)?.body, "The dentist is on the second floor above the bakery.");
+    } finally {
+      store.close();
+    }
+  });
+
   test("for a day the online memory can be put back as it was, with what was said and deleted since", async () => {
     const { laptop, online, kiln, choir } = await twoLives();
     const dentist = await online.remember({ title: "Dentist", text: "The dentist is on the second floor above the bakery." });

@@ -179,7 +179,7 @@ function nameFolders(from: Store, into: Store): { forget(t: SyncTables): void } 
   return {
     forget: (t) => {
       for (const f of added) t.db.run("DELETE FROM sync_folders WHERE folder = ?", f);
-      t.db.run("UPDATE memories SET meta = json_remove(meta, '$.projectAddress') WHERE json_valid(meta) AND json_extract(meta, '$.projectAddress') LIKE ?", `${MADE_UP}%`);
+      for (const table of ["memories", "versions"]) t.db.run(`UPDATE ${table} SET meta = json_remove(meta, '$.projectAddress') WHERE json_valid(meta) AND json_extract(meta, '$.projectAddress') LIKE ?`, `${MADE_UP}%`);
       t.db.run("DELETE FROM sync_state WHERE key LIKE ?", `project.${MADE_UP}%`);
     },
   };

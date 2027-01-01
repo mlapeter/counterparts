@@ -243,6 +243,8 @@ describe("a whole life", () => {
     const one = await save(c, { title: "The heron", text: "A heron nests by the mill pond every April." });
     const two = await save(c, { title: "Heron again", text: "There's a heron at the pond by the mill each spring." });
     store.linkSame(two, one, "night" as never);
+    const pier = await save(c, { title: "Pier tickets", text: "Pier tickets cost four pounds this season." });
+    store.supersede(pier, { type: "memory", kind: "semantic", title: "Pier tickets", body: "Pier tickets cost five pounds this season.", salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } } as never);
     const folded = await save(c, { title: "Old note", text: "A note a night had already folded into another." });
     store.archive(folded, "pruned");
     const put = await save(c, { title: "Parked", text: "A memory the person took out of recall themselves." });
@@ -296,6 +298,46 @@ describe("a whole life", () => {
     const was = picture(b);
     await firstMerge(a, b);
     expect(picture(b)).toEqual(was);
+  });
+});
+
+describe("two counterparts", () => {
+  test("that each had a page: the later stands on both, and the other is in its history", async () => {
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    const write = async (c: Computer, body: string): Promise<void> => {
+      await c.server.call("self_page", {});
+      const r = (await c.server.call("self_page", { body, reason: "kept up" })).structuredContent;
+      expect([c.name, r["stored"]]).toEqual([c.name, true]);
+    };
+    await write(a, "I keep the garden notes.");
+    await write(a, "I keep the garden notes, and the gate.");
+    await write(b, "I keep the kitchen accounts.");
+    await firstMerge(a, b);
+    for (const c of [a, b]) {
+      expect([c.name, unlanded(c)]).toEqual([c.name, []]);
+      expect(c.server.counterpart.self.page()?.body).toBe("I keep the kitchen accounts.");
+      const history = c.server.counterpart.self.pageVersions().map((v) => v.body);
+      expect(history).toContain("I keep the garden notes, and the gate.");
+      expect(history).toContain("I keep the garden notes.");
+    }
+    const was = [a, b].map(picture);
+    await firstMerge(a, b);
+    expect([a, b].map(picture)).toEqual(was);
+  });
+
+  // Waits for the night and reflection handlers (builder E). Run with --todo.
+  test.todo("that each had a night on one date: both nights and both reflections are on both", async () => {
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    for (const c of [a, b]) {
+      const id = await save(c, { title: `The heron of ${c.name}`, text: `A heron nests by the mill pond near ${c.name}.` });
+      c.store.openDream({ id: `drm_${c.name.repeat(12)}`, day: c.store.livedDay(), date: "2026-12-01", shown: [id] });
+      c.store.updateDream(`drm_${c.name.repeat(12)}`, { state: "journaled", title: `A night of ${c.name}`, journal: `The pond was still, over at ${c.name}.` });
+    }
+    await firstMerge(a, b);
+    for (const c of [a, b]) {
+      expect([c.name, unlanded(c)]).toEqual([c.name, []]);
+      expect(c.store.dreams({ limit: 9 }).map((d) => [d.date, d.title]).sort()).toEqual([["2026-12-01", "A night of a"], ["2026-12-01", "A night of b"]]);
+    }
   });
 });
 
@@ -439,6 +481,19 @@ describe("what was deleted", () => {
     }
     // By the first ask's clock: the merge buys it no second day.
     expect(b.store.holdState(theirs)?.at).toBe(heldAt);
+  });
+
+  test("a copy the other side's night had joined to its own goes too", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const mine = await save(a, { title: "Odile's move", text: FACT });
+    const theirs = await save(b, { title: "Odile and the coast", text: FACT });
+    const copy = b.store.put({ type: "memory", kind: "semantic", title: "Odile, again", body: FACT, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } } as never);
+    b.store.setMeta(`sleep.merged.${copy}`, JSON.stringify({ originalId: theirs, reason: "identical-content-hash", day: 1 }));
+    b.store.archive(copy, "merged");
+    a.now += HOUR;
+    await remove(a, mine);
+    await firstMerge(a, b);
+    for (const id of [theirs, copy]) expect([id === copy, b.store.deniedIds().includes(id)]).toEqual([id === copy, true]);
   });
 
   test("an undo inside the day brings back both", async () => {
