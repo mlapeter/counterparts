@@ -186,7 +186,10 @@ class Round {
     this.rows();
     await this.receive();
     // After an update, what an older build couldn't read; and what waits for a folder or an undo, which no entry brings.
-    this.did.landed += retryAside(this.store).length;
+    for (let n = -1; n !== 0; this.did.landed += n) {
+      this.go();
+      n = retryAside(this.store).length;
+    }
     this.opts.between?.();
     await this.send();
     // An undo the account took: the memory is back here, and goes out again.
