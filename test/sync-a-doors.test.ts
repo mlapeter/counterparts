@@ -186,7 +186,7 @@ test("what a door wrote is found inside it, and a door undone inside another lea
   s.door(() => {
     kept = put("The kiln needs a flue.");
     expect(words()).toEqual([old, kept].sort());
-    expect(() => s.door(() => {
+    expect(() => s.door((): void => {
       s.archive(old, "corrected");
       put("The skiff needs an oar.");
       expect(words()).toHaveLength(2);
