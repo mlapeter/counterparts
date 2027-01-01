@@ -24,6 +24,7 @@ import { pendingKeys, shownBody } from "../../self/mentions.js";
 import { claimKey, clearedMarker, cutSentences, findPageRow } from "../../self/page.js";
 import { isCardFact } from "../../store/card-fact.js";
 import { earlierHandoffOf } from "../../store/index.js";
+import { createHmac, randomBytes } from "node:crypto";
 import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
@@ -70,6 +71,16 @@ function withDaysKept(store: Store): Store {
     return date;
   };
   return Object.create(store, { dateOfLivedDay: { value: dateOfLivedDay } }) as Store;
+}
+
+/** `sync_state`, and never sent: what makes an id from words on this computer one nobody can guess the words from. */
+const SECRET = "merge.secret";
+function secretOf(store: Store): string {
+  const had = store.syncRead((t) => t.get(SECRET));
+  if (had !== undefined && had !== null) return had;
+  const made = randomBytes(32).toString("hex");
+  if (!store.observer) store.syncStep((t) => t.set(SECRET, made));
+  return made;
 }
 
 const NO_ADDRESS = "no-git-address";
@@ -123,6 +134,7 @@ class Reader {
   private readonly heldBack: (id: Ref) => string | null;
   /** What its folder keeps here. */
   private readonly kept = new Set<Ref>();
+  private secret: string | undefined;
   private keptSentences: readonly string[] | undefined;
 
   constructor(store: Store, opts: ReadOptions) {
@@ -186,6 +198,15 @@ class Reader {
   }
   private put(what: string, at: Instant, draft: ActionDraft): void {
     this.drafts.push({ ...draft, id: mergeActionId(this.computer, what.replace(/[^A-Za-z0-9_.:-]/g, "-")), at } as ActionDraft);
+  }
+  /**
+   * For something with no id of its own. An id outlives an erase, so it is never
+   * a plain hash of words, or of a path: those can be guessed and tried. The same
+   * words give the same id here, and only here.
+   */
+  private markOf(...words: readonly string[]): string {
+    this.secret ??= secretOf(this.store);
+    return createHmac("sha256", this.secret).update(JSON.stringify(words)).digest("hex").slice(0, 24);
   }
   private stays(id: Ref, why: string): void {
     this.left.push({ id, why });
@@ -447,6 +468,7 @@ class Reader {
       { v: row, at: row.updated_at ?? bornAt(row) },
     ];
     let saw: string | null = null;
+    const times = new Map<Instant, number>();
     for (const { v, at } of said) {
       if (v.body === "") continue;
       const body = keys.size === 0 ? v.body : cutSentences(v.body, (s) => keys.has(claimKey(s))).body;
@@ -457,9 +479,11 @@ class Reader {
       }
       // A short version, and what the claims rest on, are of the whole text: once cut, they are not this one's.
       const { short: _short, trace: _trace, ...rest } = meta;
-      // By its moment and its words: another computer's page taken in here renumbers the versions.
       const hash = hashText(body);
-      this.put(`page_${String(at)}_${hash.slice(0, 24)}`, at, {
+      // By its moment: another computer's page taken in here renumbers the versions. Never by its words (`markOf`).
+      const nth = (times.get(at) ?? 0) + 1;
+      times.set(at, nth);
+      this.put(`page_${String(at)}${nth === 1 ? "" : `_${String(nth)}`}`, at, {
         kind: "page.write",
         payload: {
           title: v.title, body, saw, by: typeof meta["by"] === "string" ? meta["by"] : "session", reason: typeof meta["reason"] === "string" ? meta["reason"] : "",
@@ -533,12 +557,12 @@ class Reader {
       const one = store.getMeta(key);
       const found: [string, string][] = key.endsWith(".") ? [...store.metaWithPrefix(key)] : one === undefined ? [] : [[key, one]];
       // No row says when a setting was made, so it goes as the oldest thing there is: one made since stands.
-      for (const [k, value] of found) this.put(`setting_${hashText(`${k}\0${value}`).slice(0, 24)}`, 0, { kind: "setting", payload: { key: k, value } });
+      for (const [k, value] of found) this.put(`setting_${this.markOf(k, value)}`, 0, { kind: "setting", payload: { key: k, value } });
     }
-    for (const t of store.tagMerges()) this.put(`tags_${hashText(`${t.alias}\0${t.tag}`).slice(0, 24)}`, t.created_at, { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: false } });
+    for (const t of store.tagMerges()) this.put(`tags_${this.markOf(t.alias, t.tag)}`, t.created_at, { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: false } });
     for (const f of store.folderProjects()) {
       const address = store.syncRead((t) => t.addressOf(f.folder)) ?? null;
-      if (address !== null && this.going.has(f.project_id)) this.put(`project_${hashText(address).slice(0, 24)}_${f.project_id}`, f.created_at, { kind: "project.join", payload: { address, project: f.project_id, via: f.via, joined: true } });
+      if (address !== null && this.going.has(f.project_id)) this.put(`project_${this.markOf(address)}_${f.project_id}`, f.created_at, { kind: "project.join", payload: { address, project: f.project_id, via: f.via, joined: true } });
     }
     type Use = { memory_id: string; date: string; tier: Payloads["use"]["tier"]; session: string | null; cued: number; at: number };
     for (const u of store.syncRead((t) => t.db.all<Use>("SELECT * FROM sync_uses ORDER BY date, memory_id")) ?? []) {

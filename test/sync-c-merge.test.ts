@@ -315,6 +315,43 @@ describe("a whole life", () => {
     expect([entries.length > 2_000, entries.includes("Casimir")]).toEqual([true, false]);
   });
 
+  test("no action's id can be guessed back to a path or to words, and asked again it is the same", async () => {
+    const { createHash } = await import("node:crypto");
+    const c = await lived("a");
+    await whole(c);
+    await c.server.call("self_page", {});
+    await c.server.call("self_page", { body: "I keep the garden notes.", reason: "kept up" });
+    c.store.setMeta("onboarding.answers", "Call me Ottoline.");
+    c.store.recordTagMerge("boats", "boat", "owner");
+    const read = (): string[] => readRows(c.store, { computer: "cmp_invented" }).drafts.map((d) => String(d.id));
+    const ids = read();
+    expect(read()).toEqual(ids);
+    const said = ["/work/a", "github.com/someone/kiln", "boats", "boat", "boats\0boat", "onboarding.answers\0Call me Ottoline.", "Call me Ottoline.", ...everyWording(c)];
+    for (const w of said) for (const how of ["hex", "base64url"] as const) {
+      const h = createHash("sha256").update(w).digest(how).slice(0, 12);
+      expect([w, ids.filter((id) => id.includes(h))]).toEqual([w, []]);
+    }
+    for (const k of ["_page_", "_setting_", "_tags_"]) expect([k, ids.some((id) => id.includes(k))]).toEqual([k, true]);
+  });
+
+  test("one store into another that syncs: the address made up for a folder is nowhere after, and no path is queued", async () => {
+    const { computerOf, mergeStores } = await import("../src/core/sync/merge/stores.js");
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    await a.server.call("session_end", { handoff: "Next: test the draught; the collar is on." });
+    await save(a, { title: "Collar size", text: "The flue collar is six inches across." });
+    b.store.syncStep((t) => void t.turnOn());
+    const r = mergeStores(a.store, b.store, { computer: computerOf(a.store), backup: () => true });
+    expect([r.ok, b.store.list().some((id) => b.store.row(id)!.body.startsWith("Next: test the draught"))]).toEqual([true, true]);
+    for (const c of [a, b]) {
+      const all = c.store.syncRead((t) => t.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").map(({ name }) => JSON.stringify(t.db.all(`SELECT * FROM "${name}"`))).join("\n"))!;
+      expect([c.name, all.includes("same-person.invalid")]).toEqual([c.name, false]);
+    }
+    const queued = b.store.syncRead((t) => t.unsent(10_000))!.map((q) => q.action);
+    // What came in is for its other computers too.
+    expect(queued.filter((q) => q.includes("The flue collar is six inches across."))).toHaveLength(1);
+    expect(queued.filter((q) => q.includes("/work/"))).toEqual([]);
+  });
+
   test("arrives whole on a side that lived its own", async () => {
     const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
     const { corrected, folded } = await whole(a);
