@@ -9,6 +9,7 @@
  * before (`strength`).
  */
 import { FROM_COMPUTER_META } from "../defaults.js";
+import { isRef } from "../kinds.js";
 import { setStamps, stampsOf } from "./land.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
@@ -38,7 +39,7 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
     store.revise(id, {
       body: next.body,
       title: next.title,
-      meta: metaChange(v.meta, next.meta),
+      meta: metaHere(metaChange(v.meta, next.meta), ctx.here),
       learnedOn: next.learnedOn,
       ...(next.happenedOn === null ? {} : { happenedOn: next.happenedOn }),
       eventDate: next.eventDate,
@@ -67,7 +68,7 @@ function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten, f
   const { store, tables, action } = ctx;
   const words = first ?? m;
   const scope = m.project === null ? null : folderOf(tables, m.project);
-  const { origin: _o, source: _s, ...bag } = words.meta;
+  const { origin: _o, source: _s, ...bag } = metaHere(words.meta, ctx.here);
   return {
     id: m.id,
     type: m.type,
@@ -103,6 +104,17 @@ function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten, f
 
 export function some<K extends string, V>(key: K, value: V | null | undefined): { [P in K]?: V } {
   return (value === null || value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+}
+
+/** A bag with every id in it called what it is called here: a belief's card (`entityId`), what a fold was made from. */
+export function metaHere(meta: Readonly<Record<string, unknown>>, here: (id: Ref) => Ref): Record<string, unknown> {
+  const at = (v: unknown): unknown => {
+    if (isRef(v)) return here(v);
+    if (Array.isArray(v)) return v.map(at);
+    if (typeof v !== "object" || v === null) return v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, at(x)]));
+  };
+  return at(meta) as Record<string, unknown>;
 }
 
 /** A revise merges `meta`, so a key the next words had dropped is set to null rather than left. */

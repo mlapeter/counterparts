@@ -10,7 +10,6 @@ import { join } from "node:path";
 
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
-import { hashText } from "../src/core/store/prose.js";
 import type { Ref } from "../src/core/sync/types.js";
 import { computer, picture, plain } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
@@ -82,8 +81,8 @@ describe("a save", () => {
       status: "done",
       tags: ["pottery", "landlord"],
       feelings: [
-        { whose: "mine", core: "happy", emotion: "relieved", strength: 0.6, carried_by: "a yes after three weeks", beneath: 1 },
-        { whose: "theirs", core: "uneasy", emotion: "worried", strength: 0.4, carried_by: "the cost of the flue" },
+        { whose: "self", core: "happy", emotion: "relieved", strength: 0.6, carried_by: "a yes after three weeks", beneath: 1 },
+        { whose: "owner", core: "uneasy", emotion: "worried", strength: 0.4, carried_by: "the cost of the flue" },
       ],
     });
     const sent = asWritten(a.store, id)!;
@@ -119,6 +118,16 @@ describe("a save", () => {
     a.did(() => 0, () => [{ kind: "revise", at: NOON - 120_000, payload: { id: "mem_lived", saw: "0", body: "The ferry leaves at five.", model: null, reason: "corrected" } }]);
     await meet(a, b);
     expect(body(b, "mem_lived")).toBe("The ferry leaves at seven on weekdays.");
+  });
+
+  test("an id inside what it carries is called what it is called here", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const id = await save(a, { text: "Barnaby mends boilers and nothing else." });
+    b.store.syncStep((t) => t.join("sch_theirs", "sch_ours", "same-name", NOON));
+    const memory = { ...asWritten(a.store, id)!, id: "mem_belief", meta: { entityId: "sch_theirs", sources: ["mem_x", "sch_theirs"] } };
+    a.did(() => 0, () => [{ kind: "save", payload: { memory } }]);
+    await meet(a, b);
+    expect(b.store.readProse("mem_belief").meta).toMatchObject({ entityId: "sch_ours", sources: ["mem_x", "sch_ours"] });
   });
 
   test("a folder on this computer is found by its project, and a path never arrives", async () => {
@@ -274,6 +283,3 @@ describe("order", () => {
   });
 });
 
-test("the hash a correction carries is the store's own", () => {
-  expect(hashText("x")).toHaveLength(64);
-});

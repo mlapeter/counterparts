@@ -30,7 +30,7 @@ export interface Computer {
 export async function computer(root: string, name: string, log: AccountLog, now: number): Promise<Computer> {
   const dir = join(root, name);
   const self = { now } as { now: number };
-  const server = openServer({ dir, session: `sess_${name}`, scope: `/work/${name}`, now: () => self.now, timeZone: "UTC" } as Parameters<typeof openServer>[0]);
+  const server = openServer({ dir, session: `sess_${name}`, scope: `/work/${name}`, storeNow: () => self.now, timeZone: "UTC" });
   const store = server.counterpart.store;
   findable(store);
   const { log: id } = await log.identity();
