@@ -3800,7 +3800,7 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     // and one meta read. Never red, and makes no request: not at session start.
     ...(input.budgetMs !== undefined ? [] : [["updates", (): Finding[] => updateFindings(input, store)] as const]),
     // 2027-01-01: one memory on several computers. Silent while it is off; a few counts while it is on.
-    ["sync", () => syncFindings(store)],
+    ["sync", () => syncFindings(store, input.install)],
     // P8 lane S (2026-12-06): Claude Code's transcripts read or not, and the
     // search index's counts. Never red; opens a cache file: not at session start.
     ...(unread || input.budgetMs !== undefined ? [] : [["transcripts", (): Finding[] => transcriptsFindings(input, store)] as const]),
@@ -3893,7 +3893,7 @@ export function updateFindings(input: DoctorInput, store: Store): Finding[] {
           "updates",
           "green",
           UPDATES_TITLE,
-          "This copy makes no update check and sends nothing anywhere; 30 days after its release, the wake says once that a newer one may be out.",
+          "This copy makes no update check, and sends nothing unless you turn on sync; 30 days after its release, the wake says once that a newer one may be out.",
           "",
           { switch: "none", transpiled: true },
         ),

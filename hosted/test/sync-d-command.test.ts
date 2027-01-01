@@ -6,9 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { runOnce } from "../../src/adapters/claude-code/bin/runner.js";
@@ -30,6 +30,8 @@ before(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-command-"));
   r = await rig(join(root, "hosted"), { sync: true });
   browser = new Browser(r.origin);
+  // The install's own file, beside every store here: the folder settings are looked for next to it.
+  writeFileSync(join(root, "claude-code.json"), "{}");
 });
 after(async () => {
   await r.close();
@@ -55,19 +57,19 @@ async function press(url: string, decision: "allow" | "deny" = "allow"): Promise
 }
 
 const dirOf = (name: string): string => join(root, name);
-async function cli(name: string, args: string[], over: { press?: "allow" | "deny"; fetch?: FetchLike } = {}): Promise<{ code: number; text: string }> {
+async function cli(name: string, args: string[], over: { press?: "allow" | "deny" | "never"; fetch?: FetchLike; answer?: string } = {}): Promise<{ code: number; text: string }> {
   const out: string[] = [];
   let pressed: Promise<void> = Promise.resolve();
   const code = await run([...args, "--dir", dirOf(name)], {
-    io: { out: (l) => out.push(l), err: (l) => out.push(l) },
+    io: { out: (l) => out.push(l), err: (l) => out.push(l), ...(over.answer === undefined ? {} : { prompt: async () => over.answer as string }) },
     env: {},
     home: join(root, "home"),
-    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), open: (url) => void (pressed = press(url, over.press)) },
+    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), ...(over.press === "never" ? { waitMs: 50 } : {}), open: (url) => void (pressed = over.press === "never" ? Promise.resolve() : press(url, over.press)) },
   });
   await pressed;
   return { code, text: out.join("\n") };
 }
-const on = (name: string, over = {}): ReturnType<typeof cli> => cli(name, ["sync", "--on", "--server", r.origin], over);
+const on = (name: string, over = {}): ReturnType<typeof cli> => cli(name, ["sync", "--on", "--server", r.origin], { answer: new URL(r.origin).host, ...over });
 async function remember(name: string, text: string): Promise<string> {
   const server = openServer({ dir: dirOf(name), session: `sess_${name}`, scope: dirOf(name), timeZone: "UTC" });
   try {
@@ -94,7 +96,7 @@ test("on, on a second computer, and what one remembers the other has", async () 
   assert.ok(said.text.includes("Sync is on with 127.0.0.1"), said.text);
   assert.equal(said.code, 0);
   // The way back: this memory as it was, sync and all it brings left out.
-  const copy = /as it was is in (.+)/.exec(said.text)![1]!;
+  const copy = /a copy is in (.+?), until/.exec(said.text)![1]!;
   const was = Store.open({ dir: copy, observer: true });
   assert.notEqual(was.row(early), undefined);
   assert.equal(was.syncRead((t) => t.on()), false);
@@ -192,4 +194,122 @@ test("the worker as its own process, the way a hook starts it", async () => {
   await worker("laptop");
   await worker("mini", { COUNTERPARTS_SYNC_ONLY: "1" });
   assert.equal(holds("mini", id), true);
+});
+
+test("a browser that never comes back ends with a plain message, and nothing is on", async () => {
+  await cli("waits", ["init"]);
+  const said = await on("waits", { press: "never" });
+  assert.notEqual(said.code, 0);
+  assert.match(said.text, words("Not turned on: nobody finished signing in within 10 minutes. Run this again. Nothing was changed."));
+  assert.match((await cli("waits", ["sync"])).text, words("Sync is off."));
+});
+
+test("another server than ours: named, agreed to by a person in the terminal, and refused with nobody there", async () => {
+  await cli("careful", ["init"]);
+  const never: FetchLike = () => assert.fail("nothing may be sent");
+  const args = ["sync", "--on", "--server", r.origin];
+  const nobody = await cli("careful", args, { fetch: never });
+  assert.match(nobody.text, words(`to ${r.origin}, which is not Counterparts Online`));
+  assert.match(nobody.text, words("a person has to agree to that address"));
+  assert.match((await cli("careful", args, { fetch: never, answer: "yes" })).text, words("that wasn't the address"));
+  assert.match((await cli("careful", ["sync", "--on", "--server", "http://example.com"], { fetch: never, answer: "example.com" })).text, words("takes an https address"));
+});
+
+test("off with no network, and an undo that waited for the account: the memory is back and the command ends well", async () => {
+  const id = await remember("mini", "The rope in the shed is too short.");
+  await cli("mini", ["sync", "--now"]);
+  const server = openServer({ dir: dirOf("mini"), session: "sess_undo", scope: dirOf("mini"), timeZone: "UTC" });
+  await server.call("recall", { ids: [id] });
+  await server.call("remember", { remove: { id } });
+  server.counterpart.close();
+  await cli("mini", ["sync", "--now"]);
+  const again = openServer({ dir: dirOf("mini"), session: "sess_undo2", scope: dirOf("mini"), timeZone: "UTC" });
+  await again.call("recall", { handle: "deleted" });
+  await again.call("remember", { remove: { id, undo: true } });
+  assert.notEqual(again.counterpart.store.holdState(id), null);
+  again.counterpart.close();
+  const off = await cli("mini", ["sync", "--off"], { fetch: () => Promise.reject(new Error("no network")) });
+  assert.equal(off.code, 0);
+  assert.match(off.text, words("is back here"));
+  const store = Store.open({ dir: dirOf("mini"), observer: true });
+  assert.equal(store.holdState(id), null);
+  store.close();
+});
+
+test("an erase reaches the account, and its words leave the log", async () => {
+  await on("mini");
+  const id = await remember("laptop", "The marzipan heron is under the third step.");
+  await cli("laptop", ["sync", "--now"]);
+  await cli("mini", ["sync", "--now"]);
+  assert.equal(holds("mini", id), true);
+  const said = await cli("laptop", ["remove", id, "--confirm"], { answer: id });
+  assert.equal(said.code, 0, said.text);
+  const seen: string[] = [];
+  const spy: FetchLike = async (url, init) => {
+    const res = await fetch(url, init);
+    if (url.endsWith("/sync/read")) seen.push(await res.clone().text());
+    return res;
+  };
+  await cli("laptop", ["sync", "--now"]);
+  await cli("mini", ["sync", "--now"], { fetch: spy });
+  const store = Store.open({ dir: dirOf("mini"), observer: true });
+  assert.equal(store.isErased(id), true);
+  store.close();
+  // A new computer reads the whole log: the words are in none of it.
+  await cli("late", ["init"]);
+  await on("late", { fetch: spy });
+  assert.ok(seen.join("").includes(id));
+  assert.ok(!seen.join("").includes("marzipan"));
+  assert.equal(holds("late", id), false);
+});
+
+test("the plugin directory's build, as it is installed: signs in, and one round each way", { skip: process.versions["bun"] === undefined ? "that build runs on Bun" : false }, async () => {
+  const { bundleDirectoryJs, planBundle, writeBundle } = await import("../../tools/plugin-bundle/build.js");
+  const repo = join(import.meta.dirname, "../..");
+  const plan = planBundle(repo, "directory");
+  const built = join(root, "flavor");
+  writeBundle(plan, built);
+  // The console's own entry reads a terminal; this one more entry of the same bundle lets a test be the person.
+  const { outputs, problems } = bundleDirectoryJs(repo, [...new Set([...plan.bundled!.entries, "src/adapters/cli/index.ts"])]);
+  assert.deepEqual(problems, []);
+  for (const [f, text] of Object.entries(outputs)) {
+    mkdirSync(dirname(join(built, f)), { recursive: true });
+    writeFileSync(join(built, f), text);
+  }
+  const script = join(root, "person.mjs");
+  writeFileSync(
+    script,
+    `const { run } = await import(${JSON.stringify(join(built, "src/adapters/cli/index.js"))});
+const io = { out: (l) => console.log(l), err: (l) => console.log(l), prompt: async () => ${JSON.stringify(new URL(r.origin).host)} };
+process.exit(await run(process.argv.slice(2), { io, env: {}, home: ${JSON.stringify(join(root, "home"))}, sync: { open: (url) => console.log("OPEN " + url) } }));`,
+  );
+  const env = { PATH: process.env["PATH"], HOME: join(root, "home") };
+  const person = async (...args: string[]): Promise<{ code: number; text: string }> => {
+    const p = spawn(process.execPath, ["--no-install", script, ...args, "--dir", dirOf("plugin")], { env, stdio: ["ignore", "pipe", "inherit"] });
+    let text = "";
+    let pressed: Promise<void> | null = null;
+    p.stdout.on("data", (d: Buffer) => {
+      text += d.toString();
+      const url = /^OPEN (\S+)\n/m.exec(text)?.[1];
+      if (url !== undefined) pressed ??= press(url);
+    });
+    const code = await new Promise<number>((done) => p.once("close", (c) => done(c ?? -1)));
+    await pressed;
+    return { code, text };
+  };
+  const there = await remember("laptop", "The sieve hangs behind the pantry door.");
+  await cli("laptop", ["sync", "--now"]);
+  await person("init");
+  const on = await person("sync", "--on", "--server", r.origin);
+  assert.equal(on.code, 0, on.text);
+  assert.equal(holds("plugin", there), true);
+
+  // Then its worker, as its hook starts it.
+  const here = await remember("plugin", "The good scissors are in the sewing tin.");
+  const config = join(root, "plugin.json");
+  writeFileSync(config, JSON.stringify({ dataDir: dirOf("plugin"), snapshots: { daily: false } }));
+  const w = spawn(process.execPath, ["--no-install", join(built, "src/adapters/claude-code/bin/runner.js")], { env: { ...env, COUNTERPARTS_CONFIG: config, COUNTERPARTS_DATA_DIR: dirOf("plugin") }, stdio: "ignore" });
+  assert.equal(await new Promise((done) => w.once("exit", done)), 0);
+  await cli("laptop", ["sync", "--now"]);
+  assert.equal(holds("laptop", here), true);
 });

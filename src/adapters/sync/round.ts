@@ -200,6 +200,8 @@ class Round {
 
   /** The store's own rows, when they are owed. Nothing is forgotten by a cut: the note goes only after. */
   private rows(): void {
+    // What waited because the folder settings couldn't be read: asked again, and read below when it may go.
+    this.store.settleHeldFolders();
     const owed = this.store.syncRead((t) => ({ why: t.get(ROUND.ROWS_OWED), gap: t.get(STATE.GAP_SINCE) }));
     if (owed == null || (owed.why === undefined && owed.gap === undefined)) return;
     queueRows(this.store, { again: owed.why === "again" });

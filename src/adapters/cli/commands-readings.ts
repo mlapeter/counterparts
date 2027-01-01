@@ -855,7 +855,7 @@ export function statusCommand(
     if (beganSaid !== null) say(`Began: ${beganSaid}`);
     // One memory on several computers: a line while it is on, and none for a store that never used it.
     const sync = syncState(store);
-    const syncSaid = sync.ever ? [syncLine(sync, store), ...syncNotes(sync, store)].join(" ") : null;
+    const syncSaid = sync.ever ? [syncLine(sync, store), ...syncNotes(sync, store, undefined, installRoute(env))].join(" ") : null;
     if (syncSaid !== null) say(syncSaid);
     const asides = [
       "Memories is the number the wake preface states; the journal does not decay.",

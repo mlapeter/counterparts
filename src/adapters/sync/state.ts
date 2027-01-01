@@ -3,7 +3,13 @@
  * `counterparts status` and doctor. Read from the store alone, with no network.
  * Counts and reasons, never a memory's words.
  */
+import { join } from "node:path";
+
+import { scopesPath } from "../scopes.js";
 import { localDate, localTime, readableDate } from "../../core/time.js";
+import { installRoute } from "../plugin.js";
+import type { InstallRoute } from "../plugin.js";
+import { INSTALL_SYNCS } from "./account.js";
 import { ROUND, troubleOf } from "./round.js";
 import { readSignIn } from "./sign-in-file.js";
 import type { Store } from "../../core/store/index.js";
@@ -19,6 +25,8 @@ export interface SyncState {
   readonly trouble: Trouble | null;
   /** This computer's changes still to send. */
   readonly toSend: number;
+  /** Memories that wait because the folder settings can't be read. */
+  readonly heldForFolders: number;
   /** Reason → how many. This computer's that will not travel. */
   readonly refused: Readonly<Record<string, number>>;
   /** Other computers' that wait for something, and those set aside. */
@@ -44,7 +52,20 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), signedIn: signIn !== null, server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
+}
+
+/**
+ * THE COMMAND THIS PERSON HAS: who came by the plugin has `/counterparts:sync`
+ * inside Claude Code and no `counterparts` in a terminal. Every line here is
+ * written with the terminal's and passes through this before it is shown.
+ */
+export function inTheirWords(text: string, route: InstallRoute = installRoute(process.env)): string {
+  if (route === "npm") return text;
+  return text.replaceAll(/`counterparts sync(?: --(on|off|now))?`/g, (terminal: string, what?: string) => {
+    const typed = `\`/counterparts:sync${what === undefined ? "" : ` ${what}`}\``;
+    return route === "plugin" ? typed : `${terminal} (or ${typed} in Claude Code)`;
+  });
 }
 
 const SIGN_IN = "Run `counterparts sync --on` to sign in again";
@@ -58,7 +79,7 @@ export const STOPPED: Readonly<Record<string, { readonly words: string; readonly
   locked: { words: "your online account is set to be deleted, so it is closed", fix: "Cancel that on your account page, or turn sync off with `counterparts sync --off`" },
   "no-sync": { words: "the server answered, and has no sync", fix: "Try again later; if it goes on, write to support@counterparts.ai" },
   version: { words: "your online account needs a newer Counterparts than this one", fix: "Update Counterparts on this computer" },
-  "account-id": { words: "this memory is a copy of your online one and still carries its id", fix: "Bring it in with `counterparts import <file>`, which gives it an id of its own, then turn sync on" },
+  "account-id": { words: "this memory is a copy of your online one and still carries its id", fix: "Turn sync off and on again, which gives it an id of its own: `counterparts sync --off`, then `counterparts sync --on`" },
 };
 const LATER = { words: "the account couldn't take it just now", fix: null };
 const OURS = { words: "something went wrong on this computer's side", fix: "If it is still here tomorrow, write to support@counterparts.ai" };
@@ -84,17 +105,25 @@ export function syncLine(s: SyncState, store: Pick<Store, "zone" | "now">): stri
   return `Sync is on${s.server === null ? "" : ` with ${new URL(s.server).host}`}, ${upTo}.`;
 }
 
+export const NO_SYNC_HERE =
+  "This install doesn't sync. The one from npm does: run `npm install -g counterparts` in a terminal, then `counterparts sync --on` there. Both can use this same memory.";
+
 /** What is not simply fine, one line each. Empty: everything is. */
-export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now">): string[] {
-  const out: string[] = [];
+export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir">, syncs = INSTALL_SYNCS, route?: InstallRoute): string[] {
+  const out: string[] = syncs ? [] : [NO_SYNC_HERE];
   if (s.on && s.trouble !== null) {
     const t = stopped(s.trouble.code);
     out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
   } else if (s.on && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
   if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
+  if (s.heldForFolders > 0) {
+    const file = scopesPath(join(store.dir, "..", "claude-code.json"));
+    out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: the folder settings (${file}) can't be read, so which folders keep theirs here can't be told. Nothing of them was sent. Once that file is right, they go.`);
+  }
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
-  const kept = sum(s.refused) - big - (s.refused["too-late"] ?? 0) - (s.refused["erased"] ?? 0);
+  // Told elsewhere, or put right by itself: an undo that came too late, what was erased meanwhile, a night another computer took over.
+  const kept = sum(s.refused) - big - ["too-late", "erased", "night-taken"].reduce((k, r) => k + (s.refused[r] ?? 0), 0);
   if (kept > 0) out.push(`${n(kept, "change", "changes")} couldn't be sent, and only this computer has ${kept === 1 ? "it" : "them"}.`);
   const folder = s.waiting["no-folder-for-project"] ?? 0;
   if (folder > 0) out.push(`${n(folder, "handoff waits", "handoffs wait")} for a project you haven't opened on this computer.`);
@@ -105,7 +134,7 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now">): str
   const odd = sum(s.aside) - newer;
   if (odd > 0) out.push(`${n(odd, "change", "changes")} from your other computers couldn't be used here. ${odd === 1 ? "It is" : "They are"} kept, with the reason.`);
   if (s.clashes > 0) out.push(`${n(s.clashes, "time", "times")} two computers changed the same thing. One version is in use; the other is kept.`);
-  return out;
+  return out.map((l) => (l === NO_SYNC_HERE ? l : inTheirWords(l, route)));
 }
 
 /** Does a person have something to do? */
