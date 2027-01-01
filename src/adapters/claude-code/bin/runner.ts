@@ -97,6 +97,7 @@ import { noteFolder } from "../../sync/folders.js";
 import type { FetchLike as FetchLikeSync } from "../../sync/http-log.js";
 import { readSignIn } from "../../sync/sign-in-file.js";
 import { syncRound } from "../../sync/round.js";
+import { endWayBack } from "../../sync/way-back.js";
 import { sweepHeldRemovals } from "../../cli/removal.js";
 import { dataDir, describeGuardRefusal } from "../../../core/store/index.js";
 import type { CacheVacuumReport, Store } from "../../../core/store/index.js";
@@ -511,6 +512,10 @@ export async function runOnce(input: {
   // Fail closed: a store that will not say whether the person said stop is read as stop.
   const updatesAsked = input.updateCheck === undefined ? false : askedOff(counterpart.store, { failClosed: true });
   steps.lap("open");
+
+  // The copy from before sync, on its day, whether sync is still on or not.
+  const ended = endWayBack(counterpart.store, input.now?.());
+  if (ended !== "none") emit("sync.way-back", { ended });
 
   const syncNow = async (): Promise<void> => {
     const sync = input.sync;
