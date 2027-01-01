@@ -593,6 +593,8 @@ export class McpServer {
   private readonly wakeNotice: ((opts: { night: boolean }) => string | null) | undefined;
   private readonly removalOpts: NonNullable<McpServerOptions["removal"]>;
   private readonly nights: NonNullable<McpServerOptions["nights"]>;
+  /** The account's log, when this host holds it (`McpServerOptions.syncLog`); `dream` claims its night there. */
+  readonly syncLog: McpServerOptions["syncLog"] | null;
   private readonly manifestVersion: () => string | null;
   private readonly pluginVersion: () => string | null;
   private readonly env: Readonly<Record<string, string | undefined>>;
@@ -619,6 +621,7 @@ export class McpServer {
     this.wakeNotice = opts.wakeNotice;
     this.removalOpts = opts.removal ?? {};
     this.nights = opts.nights ?? "first-chat";
+    this.syncLog = opts.syncLog ?? null;
     this.manifestVersion = opts.manifestVersion ?? manifestVersionOnDisk;
     this.env = opts.env ?? process.env;
     this.pluginVersion =
