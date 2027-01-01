@@ -39,6 +39,7 @@ import {
   escapeInvisible,
   joinSheets,
   largeFiles,
+  leftOutInUse,
   planBundle,
   sheetProblems,
   traceFiles,
@@ -404,11 +405,8 @@ describe("the directory flavor", () => {
     const sources = traced.filter((p) => p.startsWith("src/") && p.endsWith(".ts") && !p.endsWith(".d.ts"));
     // Nothing the trace did not reach (what ships is the trace's to say).
     for (const i of bundled.inputs) expect(traced).toContain(i);
-    // A traced source left out is one whose imports of it are all type-only:
-    // as JavaScript it is empty.
-    const left = sources.filter((s) => !bundled.inputs.includes(s));
-    const t = new Bun.Transpiler({ loader: "ts", tsconfig: { compilerOptions: { verbatimModuleSyntax: true } } as unknown as string });
-    for (const s of left) expect([s, t.transformSync(readFileSync(join(REPO, s), "utf8")).replace(/export\s*\{\s*\};?/g, "").trim()]).toEqual([s, ""]);
+    // A traced source left out is one whose imports of it are all type-only.
+    expect(leftOutInUse(REPO, sources, bundled.inputs)).toEqual([]);
     expect(bundled.inputs.length).toBeGreaterThan(300);
   });
 

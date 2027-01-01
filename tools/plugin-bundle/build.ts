@@ -781,6 +781,20 @@ export function bundleProblems(
   return problems;
 }
 
+/** Each traced source the bundle left out although a module it holds imports
+ *  it for its code, not for its types alone: `<module> imports <source>`. */
+export function leftOutInUse(repo: string, sources: readonly string[], inputs: readonly string[]): string[] {
+  const left = new Set(sources.filter((s) => !inputs.includes(s)));
+  const t = new Bun.Transpiler({ loader: "ts", tsconfig: { compilerOptions: { verbatimModuleSyntax: true } } as unknown as string });
+  return inputs.filter(isBundled).flatMap((i) =>
+    t
+      .scanImports(readFileSync(join(repo, i), "utf8").replace(/^#!.*\n/, "\n"))
+      .map((m) => (m.path.startsWith(".") ? resolveModule(repo, i, m.path) : null))
+      .filter((to): to is string => to !== null && left.has(to))
+      .map((to) => `${i} imports ${to}`),
+  );
+}
+
 /**
  * The invisible and control characters the directory's validator holds ("Invisible
  * characters in a string or comment"): C0 controls but tab, newline and return; DEL

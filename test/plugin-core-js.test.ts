@@ -12,12 +12,12 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
 import { CHUNK_DIR, MARK, bundleSync, entryOutput, entryStub, markModuleUrl } from "../tools/plugin-bundle/bundle-js.js";
-import { REPO, bunOnlyProblems, bundlePaths, isBundled, planBundle, traceFiles, writeBundle } from "../tools/plugin-bundle/build.js";
+import { REPO, bunOnlyProblems, bundlePaths, isBundled, leftOutInUse, planBundle, traceFiles, writeBundle } from "../tools/plugin-bundle/build.js";
 
 const core = planBundle(REPO, "core");
 const paths = bundlePaths(core);
@@ -35,11 +35,13 @@ const SCRIPTS = [
 function findNode(): string | null {
   const versions = (dir: string, tail: string): string[] => (existsSync(dir) ? readdirSync(dir).map((v) => join(dir, v, tail)) : []);
   const tools = process.env["RUNNER_TOOL_CACHE"];
+  const onPath = Bun.which("node") ?? "";
   const tries = [
-    Bun.which("node") ?? "",
+    onPath,
     "/opt/homebrew/bin/node",
     "/usr/local/bin/node",
-    ...versions(join(homedir(), ".nvm/versions/node"), "bin/node"),
+    // nvm's other versions, beside the one on PATH (the suite's HOME may be a throwaway).
+    ...(onPath.includes("/.nvm/") ? versions(join(onPath, "../../.."), "bin/node") : []),
     ...(tools === undefined ? [] : [...versions(join(tools, "node"), "x64/bin/node"), ...versions(join(tools, "node"), "arm64/bin/node")]),
   ];
   for (const t of tries) {
@@ -83,10 +85,9 @@ describe("the plan", () => {
     const sources = traceFiles(REPO, "core").files.filter(isBundled);
     const inputs = core.bundled!.inputs;
     expect(inputs.filter((i) => isBundled(i) && !sources.includes(i))).toEqual([]);
-    const t = new Bun.Transpiler({ loader: "ts", tsconfig: { compilerOptions: { verbatimModuleSyntax: true } } as unknown as string });
-    for (const s of sources.filter((x) => !inputs.includes(x))) {
-      expect([s, t.transformSync(readFileSync(join(REPO, s), "utf8")).replace(/export\s*\{\s*\};?/g, "").trim()]).toEqual([s, ""]);
-    }
+    expect(leftOutInUse(REPO, sources, inputs)).toEqual([]);
+    // The check can see one: a module every other leans on, taken out.
+    expect(leftOutInUse(REPO, sources, inputs.filter((i) => i !== "src/adapters/runtime.ts")).length).toBeGreaterThan(5);
     const named = [...SCRIPTS, ...js].flatMap((f) =>
       [...core.generated[f]!.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)"(\.{1,2}\/[^"]+)"/g)].map((m) => posix.join(posix.dirname(f), m[1]!)),
     );
@@ -146,6 +147,7 @@ describe("written, started by its own launcher", () => {
             COUNTERPARTS_UPDATE_CHECK: "off",
             COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1",
             COUNTERPARTS_CONFIG: config,
+            COUNTERPARTS_DATA_DIR: store,
           },
         });
       const install = launch(["cli", "install", "--config", config, "--name", "Loop", "--no-connect"]);
