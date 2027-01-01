@@ -433,7 +433,8 @@ export function openCloseSweep(store: Store, input: OpenCloseInput): OpenCloseOu
 function writeClose(store: Store, c: NightClose, day: number): boolean {
   const by: NightClosedBy = { by: "night", day, rule: c.rule, shows: c.shows, why: c.why };
   try {
-    store.revise(c.id, { meta: { [UNRESOLVED_META_KEY]: false, [THREAD_CLOSED_BY_META_KEY]: by }, reason: "thread-closed" });
+    // A door of its own, so the person's other computers show it closed too.
+    store.door(() => void store.revise(c.id, { meta: { [UNRESOLVED_META_KEY]: false, [THREAD_CLOSED_BY_META_KEY]: by }, reason: "thread-closed" }));
   } catch {
     return false;
   }

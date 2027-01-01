@@ -33,7 +33,7 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
     const refused: LeftBehind[] = [];
     let queued = 0;
     // A row another computer's reader sent here, and that hasn't changed since, is in the log already.
-    const theirs = opts.again === true ? new Set<string>() : new Set(tables.db.all<{ id: string }>("SELECT action_id AS id FROM sync_applied WHERE action_id LIKE 'mrg%'").map((r) => whatOf(r.id)));
+    const theirs = opts.again === true ? new Set<string>() : new Set(tables.db.all<{ id: string }>("SELECT action_id AS id FROM sync_applied WHERE seq IS NOT NULL AND action_id LIKE 'mrg%'").map((r) => whatOf(r.id)));
     for (const draft of drafts) {
       if (theirs.has(whatOf(draft.id as string)) && !tables.seen(draft.id as string)) continue;
       const action = envelope(draft, computer, at);
