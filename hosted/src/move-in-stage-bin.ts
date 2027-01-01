@@ -21,6 +21,7 @@ if (scratch === undefined || upload === undefined || !Number.isSafeInteger(cap) 
 } else if ((mode === "merge" || mode === "undo") && base !== undefined && other !== undefined) {
   const r = mergeFile(scratch, base, other, cap, {
     embed: embedArg === "1",
+    heapLimitBytes: STAGE_HEAP_LIMIT_BYTES,
     ...(zone === undefined || zone === "-" ? {} : { timeZone: zone }),
     ...(mode === "undo" ? { undo: { mergedAt: Number(mergedAt) } } : {}),
   });

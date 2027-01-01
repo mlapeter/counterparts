@@ -361,7 +361,7 @@ function cardsIn(raw: RawDb, meta: ReadonlyMap<string, string | null>, memoryCol
     // (`Store#deniedIds`'s rule, on the file's own rows).
     const retired = memoryCols.includes("archived") ? "archived" : "0";
     const denied = ["memory_id", "stage", "seq"].every((c) => removalCols.includes(c))
-      ? ` OR id IN (SELECT memory_id FROM up.removal_record NOT INDEXED WHERE stage IN ('dark', 'chased', 'complete') UNION SELECT memory_id FROM up.removal_record NOT INDEXED GROUP BY memory_id HAVING COALESCE(MAX(CASE WHEN stage = 'held' THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage = 'released' THEN seq END), 0))`
+      ? ` OR id IN (SELECT memory_id FROM up.removal_record NOT INDEXED GROUP BY memory_id HAVING COALESCE(MAX(CASE WHEN stage IN ('dark', 'chased', 'complete') THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage = 'restored' THEN seq END), 0) OR COALESCE(MAX(CASE WHEN stage = 'held' THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage IN ('released', 'restored') THEN seq END), 0))`
       : "";
     for (const r of rows<{ id: unknown; meta: unknown; retired: unknown }>(raw, `SELECT id, meta, (${retired} IS NOT 0${denied}) AS retired FROM up.memories NOT INDEXED WHERE instr(COALESCE(meta, ''), '"card"') > 0${dreamed}`)) {
       const card = typeof r.id === "string" && typeof r.meta === "string" ? cardFactOf({ meta: r.meta }) : null;

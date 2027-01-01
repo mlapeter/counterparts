@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { DATABASE_FILE, REMOVAL_HOLD_MS, Store, vacuumInto } from "../../src/core/store/index.js";
+import { openDb } from "../../src/core/store/db.js";
 import { computerOf, mergeStores } from "../../src/core/sync/merge/stores.js";
 import { unmerge } from "../../src/core/sync/merge/undo.js";
 import { livedMemories } from "./move-in-stage.js";
@@ -52,6 +53,8 @@ export type MergeAnswer =
 export interface MergeFileOptions {
   readonly embed: boolean;
   readonly timeZone?: string;
+  /** Set SQLite's heap limit (process-wide: only ever in the child). */
+  readonly heapLimitBytes?: number;
   /** Absent: a merge. Else the way back from the one made then. */
   readonly undo?: { readonly mergedAt: number };
 }
@@ -75,6 +78,11 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     const db = join(dir, DATABASE_FILE);
     if (!vacuumInto(base, db).ok) return no(500, "failed", "merge:copy");
     if (!vacuumInto(other, join(fromDir, DATABASE_FILE)).ok) return no(500, "failed", "merge:copy-other");
+    if (opts.heapLimitBytes !== undefined) {
+      const c = openDb(db);
+      c.exec(`PRAGMA hard_heap_limit = ${String(Math.floor(opts.heapLimitBytes))}`);
+      c.close();
+    }
     const zone = opts.timeZone === undefined ? {} : { timeZone: opts.timeZone };
     const snapshotsDir = join(scratch, "snapshots");
     into = Store.open({ dir, snapshotsDir, ...zone });
