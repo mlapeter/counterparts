@@ -1,0 +1,288 @@
+/**
+ * The round (`adapters/sync/round.ts`): several computers over one log, in the
+ * order real ones meet. Each has its own store and memory server; the log is
+ * the in-memory one. Invented text; hermetic.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/folders.js";
+import { SyncStopped } from "../src/adapters/sync/http-log.js";
+import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
+import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
+import { asWritten } from "../src/core/sync/as-written.js";
+import { FakeLog } from "../src/core/sync/fake-log.js";
+import type { AccountLog } from "../src/core/sync/log.js";
+import type { AnyAction, Ref } from "../src/core/sync/types.js";
+import { MAX_ENTRY_BYTES } from "../src/core/sync/wire.js";
+import { computer, picture } from "./sync-d-fixture.js";
+import type { Computer } from "./sync-d-fixture.js";
+
+const NOON = Date.UTC(2026, 11, 1, 12);
+const DAY = 86_400_000;
+let root: string;
+let log: FakeLog;
+let open: Computer[];
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-round-"));
+  open = [];
+  log = new FakeLog(() => Math.max(NOON, ...open.map((c) => c.now)));
+});
+afterEach(() => {
+  for (const c of open) c.server.counterpart.close();
+  rmSync(root, { recursive: true, force: true });
+});
+async function add(name: string, now = NOON): Promise<Computer> {
+  const c = await computer(root, name, log, now);
+  open.push(c);
+  return c;
+}
+const round = (c: Computer, opts: RoundOptions = {}, over: Partial<AccountLog> = {}): Promise<RoundReport> =>
+  syncRound(c.store, () => ({ ...through(log), ...over }), opts);
+function through(l: FakeLog): AccountLog {
+  return {
+    identity: () => l.identity(),
+    append: (...x) => l.append(...x),
+    read: (...x) => l.read(...x),
+    blank: (...x) => l.blank(...x),
+    reset: (...x) => l.reset(...x),
+    claimNight: (...x) => l.claimNight(...x),
+    endNight: (...x) => l.endNight(...x),
+  };
+}
+/** A save, and its entry where the door didn't record one itself. */
+async function save(c: Computer, text: string): Promise<Ref> {
+  const before = unsent(c).length;
+  const id = String((await c.remember({ text }))["id"]);
+  if (unsent(c).length === before) c.did(() => undefined, () => [{ kind: "save", at: c.store.row(id)!.created_at!, payload: { memory: asWritten(c.store, id)! } }]);
+  return id;
+}
+function correct(c: Computer, id: Ref, body: string): void {
+  const saw = c.store.row(id)!.content_hash;
+  const before = unsent(c).length;
+  c.did(() => c.store.revise(id, { body, reason: "correction" }), () => (unsent(c).length > before ? [] : [{ kind: "revise", payload: { id, saw, set: { body }, model: null, reason: "correction" } }]));
+}
+const unsent = (c: Computer): AnyAction[] => (c.store.syncRead((t) => t.unsent(10_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
+const state = (c: Computer, key: string): string | undefined => c.store.syncRead((t) => t.get(key)) ?? undefined;
+const same = (...cs: Computer[]): void => {
+  for (const c of cs.slice(1)) expect({ who: c.name, holds: picture(c) }).toEqual({ who: c.name, holds: picture(cs[0]!) });
+};
+
+describe("a round", () => {
+  test("brings two computers to the same memory, in small pages, and again changes nothing", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const ids = [await save(a, "The kiln needs two hours to cool."), await save(a, "The glaze is kept under the stairs."), await save(b, "The tide table hangs by the door.")];
+    correct(a, ids[0]!, "The kiln needs three hours to cool.");
+    for (const c of [a, b, a]) expect((await round(c, { batch: 1 })).stopped).toBeNull();
+    expect(Object.keys(picture(a)).sort()).toEqual(expect.arrayContaining([...ids].sort()));
+    same(a, b);
+    for (const c of [a, b]) expect(await round(c)).toMatchObject({ stopped: null, landed: 0, sent: 0 });
+  });
+
+  test("off, or with no account to reach, leaves everything as it was and catches up later", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const id = await save(a, "The kiln needs two hours to cool.");
+    const offline = { read: () => Promise.reject(new SyncStopped("offline")) };
+    expect((await round(a, {}, offline)).stopped).toBe("offline");
+    const first = JSON.parse(state(a, ROUND.TROUBLE)!) as { since: number };
+    a.now += DAY;
+    expect((await round(a, {}, offline)).stopped).toBe("offline");
+    // How long it has been going on, not when it was last tried.
+    expect(JSON.parse(state(a, ROUND.TROUBLE)!)).toMatchObject({ code: "offline", since: first.since, at: a.now });
+    expect(unsent(a)).toHaveLength(1);
+    a.store.syncStep((t) => t.turnOff());
+    expect((await round(a)).stopped).toBe("off");
+    a.store.syncStep((t) => t.turnOn());
+    expect((await round(a)).stopped).toBeNull();
+    expect(state(a, ROUND.TROUBLE)).toBeUndefined();
+    await round(b);
+    expect(b.store.row(id)).toBeDefined();
+  });
+
+  test("an answer that never came: sent again, it is one entry", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    await save(a, "The kiln needs two hours to cool.");
+    const lost = { append: async (l: string, x: readonly AnyAction[]) => (await log.append(l, x), Promise.reject(new SyncStopped("offline"))) as never };
+    expect((await round(a, {}, lost)).stopped).toBe("offline");
+    // It may have arrived, and the queue says so.
+    expect(a.store.syncRead((t) => t.unsent())?.[0]?.tried_at).toBe(a.now);
+    expect(await round(a)).toMatchObject({ stopped: null, sent: 1 });
+    expect((await log.identity()).head).toBe(1);
+    await round(b);
+    same(a, b);
+  });
+
+  test("one too big stays with its reason, and the ones after it go", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const big = a.store.put({ type: "memory", kind: "fact", body: "The long list of glazes." });
+    a.did(() => undefined, () => [{ kind: "save", payload: { memory: { ...asWritten(a.store, big)!, body: "x".repeat(MAX_ENTRY_BYTES) } } }]);
+    const id = await save(a, "The glaze is kept under the stairs.");
+    expect(await round(a)).toMatchObject({ stopped: null, sent: 1, refused: 1 });
+    expect(a.store.syncStep((t) => t.db.all("SELECT reason FROM sync_queue WHERE state = 'refused'"))).toEqual([{ reason: "too-big" }]);
+    await round(b);
+    expect(b.store.row(id)).toBeDefined();
+    expect(a.store.row(big)).toBeDefined();
+  });
+
+  test("a full account still takes a delete, and the rest waits", async () => {
+    const a = await add("a");
+    const id = await save(a, "The glaze is kept under the stairs.");
+    await round(a);
+    await save(a, "The tide table hangs by the door.");
+    a.did(() => undefined, () => [{ kind: "hold", payload: { id, heldAt: a.now, with: null, unnamed: false } }]);
+    const full = { append: (l: string, x: readonly AnyAction[]) => (x.every((e) => e.kind === "hold") ? log.append(l, x) : Promise.reject(new SyncStopped("full"))) };
+    expect(await round(a, {}, full)).toMatchObject({ stopped: "full", sent: 1 });
+    expect(unsent(a).map((q) => q.kind)).toEqual(["save"]);
+    expect(await round(a)).toMatchObject({ stopped: null, sent: 1 });
+  });
+
+  test("two at once: the second stands aside, and a lease left by a killed one runs out", async () => {
+    const a = await add("a");
+    await save(a, "The glaze is kept under the stairs.");
+    const [x, y] = await Promise.all([round(a), round(a)]);
+    expect([x.stopped, y.stopped]).toEqual([null, "busy"]);
+    a.store.syncStep((t) => t.set(ROUND.LEASE, `gone ${String(Date.now() + 1_000)}`));
+    expect((await round(a)).stopped).toBe("busy");
+    a.store.syncStep((t) => t.set(ROUND.LEASE, `gone ${String(Date.now() - 1)}`));
+    expect((await round(a)).stopped).toBeNull();
+  });
+
+  test("an entry nobody here can read is set aside, a broken one too, and the rest carry on", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const raw = (id: string, kind: string, payload: unknown): AnyAction => ({ id, computer: "cmp_later", at: NOON, format: 1, kind, needs: [], words: [], payload }) as never;
+    await log.append((await log.identity()).log, [raw("act_new", "hologram", { any: 1 }), raw("act_bad", "save", { memory: { id: 7 } })]);
+    const id = await save(a, "The tide table hangs by the door.");
+    await round(a);
+    expect((await round(b)).stopped).toBeNull();
+    expect(b.store.row(id)).toBeDefined();
+    expect(b.store.syncRead((t) => t.aside().map((x) => [x.action_id, x.reason.split(":")[0]]))).toEqual([["act_new", "unknown-kind"], ["act_bad", "payload"]]);
+  });
+});
+
+test("a server that never follows its own log stops the round, and doesn't hold it", async () => {
+  const a = await add("a");
+  const odd = { read: async () => ({ ok: false, reason: "other-log", log: `log_${String(Math.random()).slice(2)}` }) as never };
+  expect((await round(a, {}, odd)).stopped).toBe("unreadable");
+});
+
+describe("computers that come and go", () => {
+  test("a week offline, both writing: caught up in one round each", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const id = await save(a, "The kiln needs two hours to cool.");
+    await round(a);
+    await round(b);
+    for (let d = 0; d < 7; d += 1) {
+      a.now += DAY;
+      b.now = a.now + 60_000;
+      await save(a, `On day ${String(d)} the harbour was full of ${["herring", "cod", "crab", "mackerel", "squid", "plaice", "eels"][d]!}.`);
+      await save(b, `The ${["first", "second", "third", "fourth", "fifth", "sixth", "seventh"][d]!} letter to the boatyard went out.`);
+      await round(a);
+    }
+    correct(a, id, "The kiln needs three hours to cool.");
+    correct(b, id, "The kiln needs four hours to cool.");
+    await round(a);
+    await round(b);
+    await round(a);
+    same(a, b);
+    expect(a.store.readProse(id).body).toContain("four");
+    expect(a.store.versions(id).map((v) => v.body).join()).toContain("three");
+    // A third, from the log alone.
+    const c = await add("c", a.now + DAY);
+    await round(c, { batch: 3 });
+    same(a, c);
+  });
+
+  test("a computer put back from an older backup takes back what it had itself sent since", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    await save(a, "The kiln needs two hours to cool.");
+    await round(a);
+    a.server.counterpart.close();
+    cpSync(a.dir, join(root, "backup"), { recursive: true });
+    open = open.filter((c) => c !== a);
+    const later = await reopen("a", a.now);
+    const since = await save(later, "The glaze is kept under the stairs.");
+    await round(later);
+    later.server.counterpart.close();
+    open = open.filter((c) => c !== later);
+    rmSync(a.dir, { recursive: true, force: true });
+    cpSync(join(root, "backup"), a.dir, { recursive: true });
+    const back = await reopen("a", later.now);
+    expect(back.store.row(since)).toBeUndefined();
+    await round(back);
+    await round(b);
+    expect(back.store.row(since)).toBeDefined();
+    same(back, b);
+  });
+  async function reopen(name: string, now: number): Promise<Computer> {
+    const c = await computer(root, name, log, now, { keep: true });
+    open.push(c);
+    return c;
+  }
+
+  test("sync turned on over a memory that was already lived in, then the account's log emptied: nothing is lost", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    a.store.syncStep((t) => t.turnOff());
+    const old = String((await a.remember({ text: "The kiln was bought at an auction in spring." }))["id"]);
+    expect(unsent(a)).toEqual([]);
+    turnOn(a.store, (await log.identity()).log);
+    await round(a);
+    await round(b);
+    expect(b.store.row(old)).toBeDefined();
+    const since = await save(b, "The tide table hangs by the door.");
+    await round(b);
+    await log.reset("restored");
+    await round(a);
+    await round(b);
+    await round(a);
+    same(a, b);
+    expect(a.store.row(since)).toBeDefined();
+    const c = await add("c");
+    await round(c);
+    for (const id of [old, since]) expect(c.store.row(id)).toBeDefined();
+  });
+});
+
+describe("a folder by its git address", () => {
+  const repo = (name: string, config: string): string => {
+    const at = join(root, name);
+    mkdirSync(join(at, ".git"), { recursive: true });
+    writeFileSync(join(at, ".git", "config"), config);
+    return at;
+  };
+
+  test("every way of writing one remote is one address, and a secret in it is dropped", () => {
+    for (const url of ["git@github.com:Someone/Kiln.git", "https://github.com/someone/kiln", "https://me:s3cret@github.com/someone/kiln.git", "ssh://git@github.com:22/someone/kiln.git/"]) expect(normalAddress(url)).toBe("github.com/someone/kiln");
+    for (const url of ["/srv/git/kiln.git", "file:///srv/git/kiln.git", "../kiln", "C:\\work\\kiln"]) expect(normalAddress(url)).toBeNull();
+  });
+
+  test("a repository, a folder inside one, a worktree of one, and one with no remote", () => {
+    const at = repo("kiln", '[core]\n\tbare = false\n[remote "upstream"]\n\turl = https://github.com/other/kiln\n[remote "origin"]\n\turl = git@github.com:someone/kiln.git\n');
+    mkdirSync(join(at, "packages", "glaze"), { recursive: true });
+    mkdirSync(join(at, ".git", "worktrees", "second"), { recursive: true });
+    writeFileSync(join(at, ".git", "worktrees", "second", "commondir"), "../..\n");
+    mkdirSync(join(root, "second"));
+    writeFileSync(join(root, "second", ".git"), `gitdir: ${join(at, ".git", "worktrees", "second")}\n`);
+    expect(gitAddress(at)).toBe("github.com/someone/kiln");
+    expect(gitAddress(join(at, "packages", "glaze"))).toBe("github.com/someone/kiln#packages/glaze");
+    expect(gitAddress(join(root, "second"))).toBe("github.com/someone/kiln");
+    expect(gitAddress(repo("alone", "[core]\n"))).toBeNull();
+  });
+
+  test("a handoff that waited for its project lands once the folder is known", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const [there, here] = ["there", "here"].map((n) => repo(n, '[remote "origin"]\n\turl = https://github.com/someone/kiln\n')) as [string, string];
+    expect(noteFolder(a.store, there)).toBe(true);
+    const before = unsent(a).length;
+    const h = a.server.counterpart.handoffs.write({ scope: there, body: "The flue is half done.", session: "s1" });
+    if (unsent(a).length === before) a.did(() => undefined, () => [{ kind: "handoff.write", payload: { memory: { ...asWritten(a.store, h.id!)!, title: null }, project: "github.com/someone/kiln", session: "s1", rewrite: null } }]);
+    await round(a);
+    await round(b);
+    expect(b.server.counterpart.handoffs.readAll(here)).toEqual([]);
+    expect(noteFolder(b.store, here)).toBe(true);
+    await round(b);
+    expect(b.server.counterpart.handoffs.readAll(here).map((x) => x.body)).toEqual(["The flue is half done."]);
+  });
+});

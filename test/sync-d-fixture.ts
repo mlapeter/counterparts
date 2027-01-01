@@ -28,17 +28,20 @@ export interface Computer {
   receive(limit?: number): Promise<ApplyReport[]>;
 }
 
-export async function computer(root: string, name: string, log: AccountLog, now: number): Promise<Computer> {
+export async function computer(root: string, name: string, log: AccountLog, now: number, opts: { readonly keep?: boolean } = {}): Promise<Computer> {
   const dir = join(root, name);
   const self = { now } as { now: number };
   const server = openServer({ dir, session: `sess_${name}`, scope: `/work/${name}`, storeNow: () => self.now, timeZone: "UTC" });
   const store = server.counterpart.store;
   findable(store);
   const { log: id } = await log.identity();
-  store.syncStep((t) => {
-    t.turnOn();
-    t.follow(id);
-  });
+  // `keep`: a store that was here before, as it is.
+  if (opts.keep !== true) {
+    store.syncStep((t) => {
+      t.turnOn();
+      t.follow(id);
+    });
+  }
   return Object.assign(self, {
     name,
     dir,

@@ -40,6 +40,8 @@ export const ROUND = {
 
 /** Longer than one request can take, so a live round always renews in time. */
 export const LEASE_MS = 3 * 60_000;
+/** New logs followed in one round. */
+const MAX_RESTARTS = 3;
 /** Room in a request for what is around the entries. */
 const ENVELOPE_ROOM = 64 * 1024;
 
@@ -159,6 +161,7 @@ class Lease {
 
 class Round {
   private readonly started = performance.now();
+  private restarts = 0;
   private readonly store: Store;
   private readonly log: AccountLog;
   private readonly lease: Lease;
@@ -192,7 +195,7 @@ class Round {
   /** The store's own rows, when they are owed. Nothing is forgotten by a cut: the note goes only after. */
   private rows(): void {
     const owed = this.store.syncRead((t) => ({ why: t.get(ROUND.ROWS_OWED), gap: t.get(STATE.GAP_SINCE) }));
-    if (owed === undefined || (owed.why === undefined && owed.gap === undefined)) return;
+    if (owed == null || (owed.why === undefined && owed.gap === undefined)) return;
     queueRows(this.store, { again: owed.why === "again" });
     this.store.syncStep((t) => {
       if (t.get(ROUND.ROWS_OWED) === owed.why) t.set(ROUND.ROWS_OWED, null);
@@ -212,6 +215,8 @@ class Round {
       const page = await this.log.read(at.log, at.cursor, this.opts.batch ?? MAX_BATCH);
       if (!page.ok || at.cursor > page.head) {
         // Emptied, or put back from a backup: a new life of the log, read from its start and given everything again.
+        // A server that says so every time would otherwise keep this going for ever.
+        if (++this.restarts > MAX_RESTARTS) throw new SyncStopped("unreadable");
         this.store.syncStep((t) => {
           startOver(t, page.log);
           t.set(ROUND.ROWS_OWED, "again");
