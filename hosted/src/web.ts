@@ -208,7 +208,7 @@ export const PAGE_STYLE = [
   "[hidden]{display:none!important}",
   // A "Why?" / "Details" fold: the reasons and edge cases, closed, small, under what they explain.
   ".cp-why{margin:.25rem 0 1rem}.cp-why>summary{display:inline-flex;align-items:center;gap:.35rem;font:600 13px/1.4 var(--sans);color:var(--ink-2);list-style:none}.cp-why>summary::-webkit-details-marker{display:none}",
-  ".cp-why>summary::before{content:\"i\";display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border:1px solid var(--field);border-radius:999px;font:700 11px/1 var(--sans)}",
+  ".cp-why>summary::before{content:\"i\";flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border:1px solid var(--field);border-radius:999px;font:700 11px/1 var(--sans)}",
   ".cp-why[open]>summary{margin-bottom:.5rem}.cp-why p{font-size:.9em}",
   // TURN ON: claude.ai's message, the button and its quiet copy button in one row.
   ".cp-turn-on{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem}.cp-turn-on button{margin:0}",
