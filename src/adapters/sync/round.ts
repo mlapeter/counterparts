@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto";
 import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
+import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
 import { queueRows } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
@@ -179,6 +180,9 @@ class Round {
   }
 
   async run(): Promise<void> {
+    // A night this computer lost while it slept is taken back before the other's is read.
+    this.go();
+    await nightsBefore(this.store, this.log);
     this.rows();
     await this.receive();
     // After an update, what an older build couldn't read; and what waits for a folder or an undo, which no entry brings.
@@ -189,6 +193,9 @@ class Round {
     if (settleDeletes(this.store).released.length > 0) await this.send();
     this.go();
     await finishDeletes(this.store, this.log);
+    // A finished night is ended, and one that is asked for is claimed, now that everything is read.
+    this.go();
+    if (await nightsAfter(this.store, this.log)) await this.send();
   }
 
   /** Before each call: the time, the switch, and that this is still the only round. */

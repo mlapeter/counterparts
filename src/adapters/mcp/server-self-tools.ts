@@ -1,4 +1,6 @@
 /** `McpServer`'s `dream`, `reflect` and `self_page` tools, and the page writer's binding (bodies moved out of `server.ts`, 2026-10-11; the class keeps a delegate for each). */
+import { askNight, mayDream } from "../../core/sync/night-door.js";
+import { nightsAfter } from "../../core/sync/nights.js";
 import { NIGHT_FIELD_SHAPES } from "./tools.js";
 import { NIGHT_CHILD_ENV, NIGHT_RUN_ENV } from "../spawn.js";
 import { readSession } from "../sessions.js";
@@ -41,7 +43,7 @@ const NOT_THIS_SESSION = "That dream belongs to another session: pass `session` 
  * refused under observer stance with the rest, because a dream it launched
  * could do nothing there.
  */
-export function dreamTool(server: McpServer, args: Record<string, unknown>): ToolResult {
+export async function dreamTool(server: McpServer, args: Record<string, unknown>): Promise<ToolResult> {
   const phase = args["phase"];
   if (server.observer) return server["standDown"]("dream");
   const bound = server["requireBoundSession"](args["session"], "dream");
@@ -167,7 +169,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         const id = night.id;
         const theDream = dreamOf(night);
         const out = dreams.undo(id);
-        if (!out.ok) return refused(out.reason, "Nothing was undone.");
+        if (!out.ok) return refused(out.reason, out.reason === "dreamed-elsewhere" ? `Nothing was undone: ${theDream} was dreamed on another computer of this person's, and only that one can take it back. Ask there.` : "Nothing was undone.");
         server["emit"]("mcp.dream", undefined, { phase: "undo", session, reversed: out.reversed, kept: out.kept });
         const kept = out.kept === 0 ? "" : ` ${String(out.kept)} merge${out.kept === 1 ? " was" : "s were"} left as they are: the merged memory changed since, and bringing its originals back would duplicate it.`;
         const stays = staysAfterUndo(server.counterpart, night);
@@ -217,6 +219,12 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         // session still holds is answered `nothing-to-say` here, when the
         // writer comes before the dream in the run.
         if (nightOrder().indexOf("writer") < nightOrder().indexOf("dream")) server.counterpart.closeNightWriter({ session, phase: "the dream" });
+        // WITH SYNC ON, ONE COMPUTER DREAMS THE NIGHT (`core/sync/nights.ts`): asked for here. The online memory holds
+        // the account's log and has its answer at once; anywhere else the next sync brings it, and a chat can't start one.
+        if (!mayDream(server.counterpart.store, at)) {
+          askNight(server.counterpart.store, at);
+          if (server.syncLog != null) await nightsAfter(server.counterpart.store, server.syncLog);
+        }
         const out = dreams.begin({ session, scope: server.scope, ...(model === undefined ? {} : { model }) });
         if (!out.ok) {
           return refused(
@@ -227,7 +235,11 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
                 ? "Another session's dream is under way; it has the day."
                 : out.reason === "nothing-new"
                   ? "Nothing new has been lived since the last dream."
-                  : "The dream did not begin.",
+                  : out.reason === "elsewhere"
+                    ? "Another computer of this person's has tonight's dream, or already dreamed it. What it does comes here by itself: there is nothing to do."
+                    : out.reason === "not-claimed"
+                      ? "This memory syncs between the person's computers, and one of them dreams each night. This one has now asked for tonight, and hears at the next sync, usually when a turn or a session ends. Try again after that; if the account can't be reached, tonight is skipped and nothing is lost."
+                      : "The dream did not begin.",
           );
         }
         if (nightOrder().indexOf("writer") < nightOrder().indexOf("dream")) cutMentionsAfterWriter(server, session);

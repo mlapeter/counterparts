@@ -248,6 +248,7 @@ import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
+import { pagesToJoin } from "./sync/page.js";
 import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, readCuesAhead, summaryLessPage } from "./counterpart-wake-shape.js";
 import { listedCues } from "./counterpart-coming-up.js";
 import { comingUpAt } from "./counterpart-coming-up-lane.js";
@@ -6671,6 +6672,7 @@ export class Counterpart {
     const setDownsBack = this.self.setDownsBack(this.self.page()?.body ?? null).filter((t) => !closed.has(t.id) && (t.by_memory === undefined || !closed.has(t.by_memory)));
     // WHAT A DELETE ASKED TO BE WRITTEN WITHOUT (DEL1): the page's own sentences, by their keys.
     const forget = this.mentionedOnPage();
+    const apart = pagesToJoin(this.store, "writer", !SELF_TUNABLES.PAGE_SPLIT);
     return fitNightWriter(
       (budgetBytes) => this.pageWriterInput({ about: input.about, budgetBytes, max: NIGHT_WRITER_MEMORY_MAX, setDownsBack }),
       (built) => {
@@ -6681,6 +6683,7 @@ export class Counterpart {
           session: input.session,
           pageInline: true,
           forget,
+          ...(apart.length === 0 ? {} : { apart }),
           room: reserve === null ? this.self.tunables.PAGE_ROOM_BYTES : reserve.room,
           ...(reserve === null || reserve.held === 0 ? {} : { reserve: { held: reserve.held, full: reserve.full, first: reserve.first } }),
         });

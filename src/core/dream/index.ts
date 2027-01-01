@@ -75,6 +75,7 @@ import {
   splitNote,
   statusOf,
 } from "../store/index.js";
+import { dreamStep, dreamUndone, dreamWritten, dreamedBy, mayDream, nightElsewhere, nightIs } from "../sync/night-door.js";
 import type { AboutMark, AboutSetter, DreamChangeRow, DreamRow, DreamShownRow, FeelingInput, MemoryRow, MemoryStatus, ProseDoc, SaidBy, Store } from "../store/index.js";
 import { TUNABLES as PHYSICS } from "../physics/index.js";
 import { addDays, isDay } from "../time.js";
@@ -305,7 +306,11 @@ export type DreamRefusal =
   | "unknown-dream"
   | "not-this-session"
   | "dream-closed"
-  | "no-such-part";
+  | "no-such-part"
+  /** With sync on: another computer has this date's night, or had it. */
+  | "elsewhere"
+  /** With sync on: this computer hasn't been given the night yet. */
+  | "not-claimed";
 
 /** `associate.ProposeReport`, structurally — what a proposed link did. */
 export interface DreamLinkReport {
@@ -850,7 +855,9 @@ export interface DreamStatus {
     /** The owner's setting is `off`. */
     | "off"
     /** A dream is open and was busy lately: a run is under way. */
-    | "dreaming-now";
+    | "dreaming-now"
+    /** With sync on: another computer has this date's night, or had it. */
+    | "elsewhere";
   /** The owner's setting, read with the gate. */
   readonly setting: DreamingSetting;
   /** `newSince` is a floor: the per-prompt gate stopped counting at `MIN_NEW`. */
@@ -945,8 +952,11 @@ export interface DreamOffer {
  * WHY A NIGHT RUNS FOR ITS CATCH-UP ALONE (2026-10-11): the two gate reasons
  * that leave a dream not due without anything having run or been asked today —
  * too little new since the last dream, or a store on its first lived day.
+ * With sync on, two more (2027-01-01, `core/sync/nights.ts`): another computer
+ * of this person's has the night, or the account that says whose it is couldn't
+ * be reached. What this computer's own sessions owe is written up all the same.
  */
-export const CATCH_UP_ONLY_REASONS = ["too-little-new", "first-day"] as const;
+export const CATCH_UP_ONLY_REASONS = ["too-little-new", "first-day", "elsewhere", "no-account"] as const;
 export type CatchUpOnlyReason = (typeof CATCH_UP_ONLY_REASONS)[number];
 
 /** The reason a night skipped its dream for the catch-up alone, read off its children; null for any other run. */
@@ -957,6 +967,8 @@ export function dreamSkippedOf(run: Partial<Pick<NightRun, "children">>): CatchU
 
 /** That reason, in a few words for a person. */
 export function dreamSkippedWords(reason: CatchUpOnlyReason): string {
+  if (reason === "elsewhere") return "another of your computers has this night";
+  if (reason === "no-account") return "the account couldn't be reached, and with sync on only one computer dreams a night";
   return reason === "first-day" ? "a first day has no night behind it to dream on" : "too little new to dream on";
 }
 
@@ -1306,6 +1318,10 @@ export class Dreams {
     // A store on its first lived day has no night behind it yet: "I haven't
     // dreamed since …" needs a since.
     if (day < 1) return { ...base, reason: "first-day" };
+    // ANOTHER COMPUTER'S NIGHT (2027-01-01): dreamed there, or being dreamed. Its reflection is that computer's to finish too.
+    if ((dreamedToday && last !== null && dreamedBy(this.store, last.id) !== null) || (!dreamedToday && nightElsewhere(this.store, at) !== null)) {
+      return { ...base, reason: setting === "off" ? "off" : "elsewhere" };
+    }
     if (dreamedToday) {
       // DREAMED, BUT THE REFLECTION WAS CUT OFF: the line starts the
       // reflection alone, under the same latch and the same cap.
@@ -1850,11 +1866,16 @@ export class Dreams {
     const at = input.at ?? this.ctx.today();
     const last = this.lastDream();
     if (last !== null && last.state === "journaled" && this.onDay(last, at, day)) return { ok: false, reason: "dreamed-today" };
+    // ONE NIGHT FOR ALL OF A PERSON'S COMPUTERS, with sync on (`core/sync/nights.ts`).
+    if (!mayDream(this.store, at)) return { ok: false, reason: nightElsewhere(this.store, at) === null ? "not-claimed" : "elsewhere" };
     if (last !== null && last.state === "begun") {
       const busy = !this.abandoned(last);
       if (busy && last.session !== null && last.session !== input.session) return { ok: false, reason: "dreaming-now" };
       const made = this.store.dreamChanges(last.id).length;
-      if (made > 0 && (busy || this.resumable(last, at))) return this.resume(last, input, at, day);
+      if (made > 0 && (busy || this.resumable(last, at))) {
+        nightIs(this.store, last.id);
+        return this.resume(last, input, at, day);
+      }
       // Begun and never did anything (a crash, an agent that gave up): closed,
       // and a fresh one opens. One that did something and is past resuming
       // stands as it is, and new-since counts from it.
@@ -1881,6 +1902,7 @@ export class Dreams {
       model: input.model ?? null,
       shown: composed.shown,
     });
+    nightIs(this.store, id);
     this.index(id, composed, packed.later, aliases);
     // The replay lays its faint trails as the bundle opens (no model call). A
     // resumed dream does not lay them again: a re-proposal would only refresh
@@ -2114,7 +2136,7 @@ export class Dreams {
     input.changes.forEach((change, index) => {
       let r: Omit<ChangeResult, "index">;
       try {
-        r = this.apply(dream, shown, change);
+        r = dreamStep(this.store, dream.id, () => this.apply(dream, shown, change));
       } catch (err) {
         r = { action: String(change.action), ok: false, reason: refusalOf(err) };
       }
@@ -2721,7 +2743,8 @@ export class Dreams {
     const words = this.words(input.text, dream, false, DREAM_TUNABLES.MAX_JOURNAL_CHARS);
     if (!words.ok) return { ok: false, reason: words.reason, detail: `The journal was not written — ${words.detail} Send it again.` };
     const title = redactTitle((input.title ?? "").trim(), input.text).slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS) || firstLine(words.text);
-    this.store.updateDream(dream.id, { state: "journaled", title, journal: words.text });
+    const text = words.text;
+    dreamWritten(this.store, dream.id, () => this.store.updateDream(dream.id, { state: "journaled", title, journal: text }));
     const counts = this.counts(dream.id);
     this.record(DREAM_JOURNALED_EVENT, dream.id, { chars: words.text.length, ...counts });
     const said = [...(words.cut ? [`The journal was kept to its first ${String(DREAM_TUNABLES.MAX_JOURNAL_CHARS)} characters.`] : []), ...((input.title ?? "").trim().length > DREAM_TUNABLES.MAX_TITLE_CHARS ? [titleNote()] : [])];
@@ -2811,6 +2834,16 @@ export class Dreams {
    */
   undo(id: string): { ok: boolean; reason: string; reversed: number; kept: number; cards?: CardsUndone } {
     if (this.ctx.observer) return { ok: false, reason: "observer", reversed: 0, kept: 0 };
+    // What it needs (weights, links, replays) is only on the computer that dreamed it.
+    if (dreamedBy(this.store, id) !== null) return { ok: false, reason: "dreamed-elsewhere", reversed: 0, kept: 0 };
+    this.putAway = [];
+    return dreamUndone(this.store, id, () => this.undoIn(id), () => this.putAway);
+  }
+
+  /** What an undo archived, for the person's other computers. */
+  private putAway: { id: string; reason: string }[] = [];
+
+  private undoIn(id: string): { ok: boolean; reason: string; reversed: number; kept: number; cards?: CardsUndone } {
     const dream = this.store.dream(id);
     if (dream === undefined) return { ok: false, reason: "unknown-dream", reversed: 0, kept: 0 };
     let reversed = 0;
@@ -3975,6 +4008,7 @@ export class Dreams {
     if (row === undefined || row.archived === 1) return;
     try {
       this.store.archive(id, DREAM_UNDONE_REASON);
+      this.putAway.push({ id, reason: DREAM_UNDONE_REASON });
     } catch {
       /* removed since */
     }

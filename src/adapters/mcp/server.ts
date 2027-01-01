@@ -5968,7 +5968,7 @@ export class McpServer {
     return sessionEndPart.chapterTool(this, args);
   }
 
-  private dreamTool(args: Record<string, unknown>): ToolResult {
+  private dreamTool(args: Record<string, unknown>): Promise<ToolResult> {
     return selfTools.dreamTool(this, args);
   }
 

@@ -222,7 +222,9 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
         io.err(
           out.reason === "observer"
             ? "refused: this console is an observer; it reads and changes nothing. Nothing was undone."
-            : `refused: ${out.reason}. Nothing was undone.`,
+            : out.reason === "dreamed-elsewhere"
+              ? `refused: dream ${undoId} was dreamed on another of your computers, and only that one can take it back. Run this there. Nothing was undone.`
+              : `refused: ${out.reason}. Nothing was undone.`,
         );
         return EXIT.refused;
       }

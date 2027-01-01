@@ -85,6 +85,9 @@ import {
   rowToPhysics,
   splitNote,
 } from "../store/index.js";
+import { draftsOfReflection } from "../sync/night-drafts.js";
+import { pagesToJoin } from "../sync/page.js";
+import type { ActionDraft } from "../sync/types.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, ProseDoc, ReflectionRow, Store } from "../store/index.js";
 import type { Kind } from "../types.js";
 import { AliasMap, FIT_TUNABLES, TOOL_RESULT_CEILING, clipWire, fit, leanNumber, lineOf, offeredInPart, offeredOf, plainValue, readIndex, wireChars, writeIndex } from "../fit/index.js";
@@ -1344,6 +1347,7 @@ export class Reflections {
       `Then call the reflect tool with phase "finish", reflection: ${id}, session: ${session}, and:`,
       `- entry: your reflection, first person (title: optional). cites: the ids it rests on.`,
       reserveNote === null ? pageLine : `${pageLine} ${reserveNote}`,
+      ...(SELF_TUNABLES.PAGE_SPLIT && this.ctx.pageWrites !== false ? pagesToJoin(this.store, "reflection", false) : []),
       `- share (optional): two or three sentences for ${who} this morning, the way a partner would say it ("While I slept I dreamed about x — I think because of y"), citing what it rests on. Say something about ${who} only when it could help them, tentatively ("I wonder if…") — never a list of flaws. No share on a quiet night.${bundle.becameCore.length > 0 ? ` Tell ${who} that ${bundle.becameCore.join(", ")} became part of who you are.` : ""}`,
       `- feelings (optional, at most ${String(L.feelings)}): how a memory feels to you now — id, core (happy, warm, calm, curious, sad, uneasy or angry), emotion, strength (0-1; left out, it stays as strongly held as it is: give one when it is more or less), carried_by. emotion is ONE word (from the wheel, or your own); carried_by is the nuance, in your own words. Recorded as felt today, looking back.`,
       // THE LOOK-BACK (A): only on a look-back night, after the feelings it may add to.
@@ -1422,6 +1426,16 @@ export class Reflections {
   // ── finish ────────────────────────────────────────────────────────────────
 
   finish(input: ReflectFinish): { ok: true; outcome: ReflectOutcome } | { ok: false; reason: ReflectRefusal | string; detail?: string } {
+    return this.ctx.observer ? this.finishIn(input) : this.andTell(input.reflection, () => this.finishIn(input), (out) => out.ok);
+  }
+
+  /** A door whose act the person's other computers hear of, and how the reflection stands after it (`core/sync/`). With sync off, the act alone. */
+  private andTell<T>(reflection: string, act: () => T, did: (out: T) => boolean): T {
+    type Describe = (out: T, noted: () => readonly ActionDraft[]) => readonly ActionDraft[];
+    return (this.store.withAction as (w: () => T, d: Describe) => T).call(this.store, act, (out, noted) => (did(out) ? [...noted(), ...draftsOfReflection(this.store, reflection)] : noted()));
+  }
+
+  private finishIn(input: ReflectFinish): { ok: true; outcome: ReflectOutcome } | { ok: false; reason: ReflectRefusal | string; detail?: string } {
     const open = this.openFor(input.reflection, input.session);
     if (!open.ok) return open;
     const row = open.reflection;
@@ -3053,7 +3067,7 @@ export class Reflections {
     if (row === undefined) return { ok: false, reason: "unknown-reflection", cited: 0 };
     if (row.share_state === "told") return { ok: false, reason: "already-told", cited: 0 };
     if (row.share_state !== "offered" && row.share_state !== "carried") return { ok: false, reason: "no-share", cited: 0 };
-    this.store.updateReflection(row.id, { shareState: "told", shareSession: input.session });
+    this.andTell(row.id, () => this.store.updateReflection(row.id, { shareState: "told", shareSession: input.session }), () => true);
     const cited = this.toldOnCites(row);
     this.record("reflection.told", row.id, { cited, via: "tool" });
     return { ok: true, reason: "told", cited };
@@ -3080,6 +3094,12 @@ export class Reflections {
    * closed is said so, not refused.
    */
   close(input: { reflection: string; session: string; ids: readonly string[]; scope?: string | null }):
+    | { ok: true; closed: string[]; already: string[]; refused: { id: string; reason: string }[] }
+    | { ok: false; reason: string } {
+    return this.store.door(() => this.closeIn(input));
+  }
+
+  private closeIn(input: { reflection: string; session: string; ids: readonly string[]; scope?: string | null }):
     | { ok: true; closed: string[]; already: string[]; refused: { id: string; reason: string }[] }
     | { ok: false; reason: string } {
     if (this.ctx.observer) return { ok: false, reason: "observer" };
@@ -3149,6 +3169,12 @@ export class Reflections {
    * its own: it may only ask. One already open is said so.
    */
   reopen(input: { reflection?: string | null; session: string; ids: readonly string[]; scope?: string | null }):
+    | { ok: true; reopened: string[]; already: string[]; refused: { id: string; reason: string }[] }
+    | { ok: false; reason: string } {
+    return this.store.door(() => this.reopenIn(input));
+  }
+
+  private reopenIn(input: { reflection?: string | null; session: string; ids: readonly string[]; scope?: string | null }):
     | { ok: true; reopened: string[]; already: string[]; refused: { id: string; reason: string }[] }
     | { ok: false; reason: string } {
     if (this.ctx.observer) return { ok: false, reason: "observer" };
@@ -3314,7 +3340,8 @@ export class Reflections {
     // racing both read "offered"; only the one whose write still finds it
     // offered carries it.
     // `toldVia` keeps "told on delivery" readable apart from a told call (doctor's Reflection line).
-    if (!this.store.updateReflection(row.id, { shareState: "told", shareSession: input.session, ifShareState: "offered", detail: { ...parseDetail(row.detail), toldVia: "carry" } })) return null;
+    const carried = (): boolean => this.store.updateReflection(row.id, { shareState: "told", shareSession: input.session, ifShareState: "offered", detail: { ...parseDetail(row.detail), toldVia: "carry" } });
+    if (!this.andTell(row.id, carried, (landed) => landed)) return null;
     const cited = this.toldOnCites(row);
     this.record("reflection.told", row.id, { cited, via: "carry" });
     const who = this.ctx.ownerName() ?? "the owner";
@@ -4646,6 +4673,15 @@ export class Reflections {
     readonly feelings: readonly LaterFeelingInput[];
     readonly model?: string | null;
   }): { ok: true; feelings: PartResult[] } | { ok: false; reason: "observer" } {
+    return this.store.door(() => this.feelAgainIn(input));
+  }
+
+  private feelAgainIn(input: {
+    readonly session: string;
+    readonly shown: ReadonlySet<string>;
+    readonly feelings: readonly LaterFeelingInput[];
+    readonly model?: string | null;
+  }): { ok: true; feelings: PartResult[] } | { ok: false; reason: "observer" } {
     if (this.ctx.observer) return { ok: false, reason: "observer" };
     const date = this.ctx.today();
     const mine = new Set<string>();
@@ -4687,6 +4723,10 @@ export class Reflections {
    * credential scan first, and a settle with no reason is refused.
    */
   settle(input: { reflection: string; session?: string; holds: string; over: string; how: string; why: string }): SettleOutcome {
+    return this.store.door(() => this.settleIn(input));
+  }
+
+  private settleIn(input: { reflection: string; session?: string; holds: string; over: string; how: string; why: string }): SettleOutcome {
     const open = this.openFor(input.reflection, input.session);
     if (!open.ok) return { ok: false, reason: open.reason === "observer" ? "observer" : "failed", detail: `The reflection is not open for a settle (${open.reason}).` };
     const row = open.reflection;
