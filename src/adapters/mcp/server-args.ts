@@ -768,10 +768,14 @@ export function peopleEcho(deposit: DepositResult, sent: readonly string[] | und
 /**
  * What became of a fact written for a person's card (`dream/cards.ts#sayOnCard`): on it, with what it took the place
  * of, or saved as an ordinary memory and why. Nothing when the write was not one.
+ *
+ * `noCards` (2026-12-31, `Store#noCardsHere`): the host has no person cards, so the save says nothing of one. The
+ * memory is stored either way, and "not on a card: person cards are switched off" told somebody on claude.ai about a
+ * thing that product doesn't have. A store whose own person switched cards off still gets the line.
  */
-export function cardEcho(deposit: DepositResult): Record<string, unknown> {
+export function cardEcho(deposit: DepositResult, noCards = false): Record<string, unknown> {
   const c = deposit.deposited ? deposit.card : undefined;
-  if (c === undefined) return {};
+  if (c === undefined || noCards) return {};
   const name = c.name ?? (deposit.people ?? []).find((p) => p.id !== null && p.id === c.person)?.name ?? null;
   if (!c.on) return { card: { onCard: false, ...(name === null ? {} : { person: name }), ...(c.off === undefined ? { note: `Saved as an ordinary memory, not on a card: ${c.why}.` } : { off: c.off, note: `The fact it changed came off the card, and this did not take its place: ${c.why}.` }) } };
   return {

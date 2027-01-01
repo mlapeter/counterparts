@@ -488,11 +488,28 @@ const TAGS_PROPERTY = {
  * beside `kind: person` is a fact about that person, and goes on their card
  * at once (`dream/cards.ts#sayOnCard`).
  */
+const PEOPLE_CARD_WORDS = " One name with kind person: a fact for their card.";
 const PEOPLE_PROPERTY = {
   type: "array",
   items: { type: "string" },
-  description: "Real names or handles of people or AIs only: each gets a person record. One name with kind person: a fact for their card.",
+  description: `Real names or handles of people or AIs only: each gets a person record.${PEOPLE_CARD_WORDS}`,
 } as const;
+
+/**
+ * `people` as a host with no person cards lists it (2026-12-31, `Store#noCardsHere`; hosted): the same field without
+ * the sentence about a card, on `remember` and on each `session_end` entry. Every other tool, and every other host's
+ * list, is as it was.
+ */
+export function withoutCardWords(spec: ToolSpec): ToolSpec {
+  if (spec.name !== "remember" && spec.name !== "session_end") return spec;
+  const strip = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(strip)
+      : v !== null && typeof v === "object"
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "description" && typeof x === "string" ? x.replace(PEOPLE_CARD_WORDS, "") : strip(x)]))
+        : v;
+  return { ...spec, inputSchema: strip(spec.inputSchema) as ToolSpec["inputSchema"] };
+}
 
 /** The claim `remember` and `session_end` share for the three fields (v12). */
 const WRITE_FACTS_PRIVILEGE: Privilege = {

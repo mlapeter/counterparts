@@ -843,6 +843,13 @@ export class Store {
   /** Settings read as unset here: person cards' two switches, on a host with no cards (`StoreOptions.personCards`). */
   private readonly unread: ReadonlySet<string>;
 
+  /**
+   * This opener's host has no person cards at all (`StoreOptions.personCards: "off"`), which is not the same as a store
+   * whose person switched them off: there they exist and the words for them make sense. What speaks to a model asks
+   * this before saying "card" (2026-12-31).
+   */
+  readonly noCardsHere: boolean;
+
   private constructor(opts: StoreOptions) {
     // The guard runs on EVERY path, explicit or defaulted — an explicit `dir`
     // reaching mkdirSync unchecked is how a test once deposited a skeleton
@@ -851,7 +858,8 @@ export class Store {
     this.dir = assertSafeDataDir(opts.dir ?? dataDir());
     this.observer = isObserver(opts);
     this.retentionDays = opts.retentionDays ?? DEFAULT_RETENTION_DAYS;
-    this.unread = new Set(opts.personCards === "off" ? PERSON_CARD_SWITCHES : []);
+    this.noCardsHere = opts.personCards === "off";
+    this.unread = new Set(this.noCardsHere ? PERSON_CARD_SWITCHES : []);
     this.embed = opts.embed;
     this.wordNormFn = opts.embed?.wordNorm;
     this.nowFn = opts.now ?? Date.now;
