@@ -53,6 +53,19 @@
  * the server looks for on disk, three.js) stays a file of its own, imported
  * by its path from the file that now holds the import.
  *
+ * CORE, BUNDLED AS THE `.ts` TREE IT WAS (2027-01-01, for file room: 497 files).
+ * A tree of `.js` modules IS the directory flavor to the code that runs in it
+ * (`runtime.ts#TRANSPILED`: it never reads `~/.claude.json`, makes no update
+ * check) and to an npm install's doctor (`host-wiring.ts#pluginStandsDown`, by
+ * `src/adapters/runtime.js`), and core is neither. So its request says
+ * `moduleExt: ".ts"`, which keeps every module's own URL the `.ts` path its
+ * source has, and `entryDir`, which puts the JavaScript of every entry, given or
+ * promoted, under `src/chunks/` at its source's path below `src/`. What starts
+ * a script by its path (the launcher's `.mjs` files, a hook spawning its
+ * worker) finds a stub at that `.ts` path (`entryStub`), one import of it:
+ * nothing but the stubs goes through Node's type stripping, and no `.js` lands
+ * where another install looks for one.
+ *
  * CHUNK NAMES FROM MEMBERSHIP. Bun names a chunk by a hash of its content;
  * each is renamed `chunk-<hash of its sorted module paths>.js`
  * (`chunkName`), so an edit inside a module leaves every name alone and a
@@ -89,6 +102,24 @@ export interface BundleRequest {
   /** Repository-relative modules kept out of the bundle, each imported by its
    *  path from the file that holds the import (browser only). */
   readonly external?: readonly string[];
+  /** The extension each module's own URL keeps: `.js` (the default, the
+   *  directory flavor) or `.ts` (core, whose modules go on reading as source). */
+  readonly moduleExt?: ".js" | ".ts";
+  /** Where the entries' JavaScript lands, each at its path below `src/`
+   *  (core: `CHUNK_DIR`). Default: at its source's own path. */
+  readonly entryDir?: string;
+}
+
+/** Where an entry's JavaScript lands: its source's own path as `.js`, or that path under `entryDir` in place of `src/`. Pure. */
+export function entryOutput(rel: string, entryDir?: string): string {
+  const js = rel.replace(/\.ts$/, ".js");
+  return entryDir === undefined ? js : js.replace(/^src\//, `${entryDir}/`);
+}
+
+/** The file at a script's own `.ts` path in a tree whose JavaScript is under `entryDir`: one import of it. Pure. */
+export function entryStub(rel: string, entryDir: string): string {
+  const to = posix.relative(posix.dirname(rel), entryOutput(rel, entryDir));
+  return `// ${rel}, bundled: its JavaScript is in the file below (tools/plugin-bundle/bundle-js.ts).\nimport ${JSON.stringify(to.startsWith(".") ? to : `./${to}`)};\n`;
 }
 
 /** What an external module's specifier becomes before bundling. */
@@ -105,13 +136,13 @@ export interface BundleResult {
 }
 
 /** A module's source with `import.meta.url` as its mark. Pure. */
-export function markModuleUrl(rel: string, text: string): { text: string; problems: string[] } {
+export function markModuleUrl(rel: string, text: string, ext: ".js" | ".ts" = ".js"): { text: string; problems: string[] } {
   const problems: string[] = [];
   for (const m of text.matchAll(/\bimport\.meta\.(\w+)/g)) {
     if (m[1] !== "url") problems.push(`${rel} reads import.meta.${m[1]}, which the bundle does not keep per module`);
   }
-  const js = rel.replace(/\.ts$/, ".js");
-  return { text: text.replace(/\bimport\.meta\.url\b/g, `${MARK}(${JSON.stringify(js)})`), problems };
+  const own = rel.replace(/\.ts$/, ext);
+  return { text: text.replace(/\bimport\.meta\.url\b/g, `${MARK}(${JSON.stringify(own)})`), problems };
 }
 
 /** A module's relative imports of an external module as `EXTERNAL<its
@@ -216,6 +247,8 @@ interface BuildOptions {
   readonly target: "bun" | "browser";
   readonly chunkDir: string;
   readonly external: readonly string[];
+  readonly moduleExt: ".js" | ".ts";
+  readonly entryDir: string | undefined;
 }
 
 /** Which sources carry a mark for their own URL: `.ts`, and in the browser `.js` too. */
@@ -228,14 +261,15 @@ async function buildOnce(repo: string, entries: readonly string[], problems: str
   const external = new Set(opts.external);
   const r = await Bun.build({
     entrypoints: entries.map((e) => join(repo, e)),
-    root: repo,
+    // `[dir]` is the entry's folder from here.
+    root: opts.entryDir === undefined ? repo : join(repo, "src"),
     target: opts.target,
     format: "esm",
     splitting: true,
     minify: false,
     sourcemap: "none",
     metafile: true,
-    naming: { entry: "[dir]/[name].[ext]", chunk: `${opts.chunkDir}/chunk-[hash].[ext]`, asset: `${opts.chunkDir}/[name]-[hash].[ext]` },
+    naming: { entry: `${opts.entryDir === undefined ? "" : `${opts.entryDir}/`}[dir]/[name].[ext]`, chunk: `${opts.chunkDir}/chunk-[hash].[ext]`, asset: `${opts.chunkDir}/[name]-[hash].[ext]` },
     plugins: [
       {
         name: "module-url",
@@ -246,7 +280,7 @@ async function buildOnce(repo: string, entries: readonly string[], problems: str
           b.onResolve({ filter: new RegExp(`^${EXTERNAL}`) }, (args) => ({ path: args.path, external: true }));
           b.onLoad({ filter: marked(opts.target) }, (args) => {
             const rel = posix.relative(repo.split("\\").join("/"), args.path.split("\\").join("/"));
-            const marked = markModuleUrl(rel, externalSpecifiers(rel, readFileSync(args.path, "utf8"), external));
+            const marked = markModuleUrl(rel, externalSpecifiers(rel, readFileSync(args.path, "utf8"), external), opts.moduleExt);
             for (const p of marked.problems) {
               if (seenProblems.has(p)) continue;
               seenProblems.add(p);
@@ -324,7 +358,8 @@ export function renameChunks(
 ): Record<string, string> {
   const rename = new Map<string, string>();
   for (const path of Object.keys(outputs)) {
-    if (!path.startsWith(`${chunkDir}/`)) continue;
+    // Bun's own names only: core's entries sit under this folder too, by their paths.
+    if (posix.dirname(path) !== chunkDir || !/^chunk-[0-9a-z]{8}\.js$/.test(posix.basename(path))) continue;
     const modules = membership[path];
     if (modules === undefined) {
       problems.push(`${path}: the metafile names no modules for it`);
@@ -357,7 +392,7 @@ export async function bundle(req: BundleRequest): Promise<BundleResult> {
   // sources one way to the bundler and another way in the metafile.
   const repo = realpathSync(req.repo);
   const entries = new Set(req.entries);
-  const opts: BuildOptions = { target: req.target ?? "bun", chunkDir: req.chunkDir ?? CHUNK_DIR, external: req.external ?? [] };
+  const opts: BuildOptions = { target: req.target ?? "bun", chunkDir: req.chunkDir ?? CHUNK_DIR, external: req.external ?? [], moduleExt: req.moduleExt ?? ".js", entryDir: req.entryDir };
   for (let round = 0; ; round++) {
     const built = await buildOnce(repo, [...entries].sort(), problems, opts);
     if (built === null) return { outputs: {}, inputs: [], entries: [...entries].sort(), problems };
@@ -391,7 +426,10 @@ export async function bundle(req: BundleRequest): Promise<BundleResult> {
         if (out.includes(EXTERNAL)) problems.push(`${path} still holds an external import the build did not resolve`);
         outputs[path] = out;
       }
-      for (const e of entries) if (outputs[e.replace(/\.ts$/, ".js")] === undefined) problems.push(`the entry ${e} came out at no ${e.replace(/\.ts$/, ".js")}`);
+      for (const e of entries) {
+        const at = entryOutput(e, opts.entryDir);
+        if (outputs[at] === undefined) problems.push(`the entry ${e} came out at no ${at}`);
+      }
       // A bundled module the marks do not cover (a `.js` the server shares with
       // the browser, `dashboard/web/shared/dates.js`) must not read its own URL.
       for (const i of Object.keys(built.meta.inputs)) {
