@@ -25,7 +25,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { Store } from "../../src/core/store/index.js";
-import { isRef } from "../../src/core/sync/kinds.js";
+import { ACTION_ID, isRef } from "../../src/core/sync/kinds.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_REQUEST_BYTES, SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../src/core/sync/wire.js";
 import type { SyncAnswer, SyncAsk, SyncErrorCode, SyncRoute } from "../../src/core/sync/wire.js";
 import { cleanLabel } from "./hooks-keys.js";
@@ -97,7 +97,7 @@ const FIELDS: { readonly [R in SyncRoute]: { readonly [F in keyof SyncAsk[R]]-?:
   identity: {},
   append: { computer, log, batch: Array.isArray },
   read: { computer, log, after: cursor, limit: maybe(whole(1_000_000)) },
-  blank: { computer, log, memories: (v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every(isRef) },
+  blank: { computer, log, memories: (v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every(isRef), entries: maybe((v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every((id) => typeof id === "string" && ACTION_ID.test(id))) },
   reset: { computer, log },
   claimNight: { computer, log, date, cursor, forMs: whole(Number.MAX_SAFE_INTEGER) },
   endNight: { computer, log, date, token: like(/^[0-9a-f]{1,64}$/), how: (v) => v === "done" || v === "given-back" },
@@ -142,7 +142,7 @@ const ANSWER: { readonly [R in Exclude<SyncRoute, "register">]: (log: StoreLog, 
   identity: (l) => l.identity(),
   append: (l, a) => l.append(a.log, a.batch),
   read: (l, a) => l.read(a.log, a.after, a.limit),
-  blank: (l, a) => l.blank(a.log, a.memories),
+  blank: (l, a) => l.blank(a.log, a.memories, a.entries),
   reset: async (l, a) => {
     const { log: now } = await l.identity();
     return a.log === now ? { ok: true, log: (await l.reset("asked")).log } : { ok: false, reason: "other-log", log: now };

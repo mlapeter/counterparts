@@ -37,9 +37,9 @@ import { presence } from "../../src/core/sync/apply.js";
 import { readEnvelope } from "../../src/core/sync/kinds.js";
 import { deleteIn } from "../../src/core/sync/log.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt } from "../../src/core/sync/log.js";
-import { STATE, blankWords, readJson } from "../../src/core/sync/tables.js";
+import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
-import type { AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "../../src/core/sync/types.js";
+import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "../../src/core/sync/types.js";
 import { CLAIM_MAX_MS, CLAIM_MIN_MS, MAX_BATCH, MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
 import type { ComputerSeen } from "../../src/core/sync/wire.js";
 
@@ -130,8 +130,8 @@ export class StoreLog implements AccountLog {
     return this.readPage(log, after, limit);
   }
 
-  async blank(log: LogId, memories: readonly Ref[]): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog> {
-    return this.step(log, (t) => ({ ok: true, blanked: this.erase(t, memories) }));
+  async blank(log: LogId, memories: readonly Ref[], entries: readonly ActionId[] = []): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog> {
+    return this.step(log, (t) => ({ ok: true, blanked: this.emptyEntries(t, entries) + this.erase(t, memories) }));
   }
 
   /** Night claims stay: a night that was dreamed is not dreamed again because the log was emptied. */
@@ -238,6 +238,19 @@ export class StoreLog implements AccountLog {
     }
     if (anywhere > 0) t.set(RECLAIM_KEY, "1");
     return inLog;
+  }
+
+  /** Take the words out of just these entries. Nothing is barred by it. */
+  private emptyEntries(t: SyncTables, entries: readonly ActionId[]): number {
+    let n = 0;
+    for (const id of entries) {
+      const a = readJson(t.db.get<{ action: string } & Row>("SELECT action FROM sync_log WHERE action_id = ? AND blanked_at IS NULL", id)?.action ?? "");
+      if (a === null) continue;
+      t.db.run("UPDATE sync_log SET action = ?, blanked_at = ? WHERE action_id = ?", JSON.stringify(blanked(a)), this.store.now(), id);
+      n += 1;
+    }
+    if (n > 0) t.set(RECLAIM_KEY, "1");
+    return n;
   }
 
   /** Erased by an entry or a `blank` here, or by the online memory itself. */
