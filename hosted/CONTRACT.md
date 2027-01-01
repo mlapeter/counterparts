@@ -1290,6 +1290,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       online memory's rows again (`sync-copy.ts#sendAgain`), and what it did while it was away still goes in. Entries
       the online memory was sent and can't add yet are kept there beside the log, sent again with the rows, and said on
       the account page with their date. A client that only searches the log says so (`looking`) and sets none of this off.
+    - **The person can clear what waits** (`/account/waiting`, asked once more there, CSRF; audited by count). Only what
+      was waiting when the page was shown, by its number in the log, never what came since, and never a delete or an
+      undo. It leaves the online memory, the log and the file, and isn't taken again if it is sent again. A computer
+      that hasn't read it by then never gets it.
     - **The operator can empty every log at once** (`main.ts sync-empty`), for after the switch is turned off.
     - **The online memory is a copy like any other.** At the end of every turn in a store's queue, what was done there
       enters the log and what computers sent is applied; neither can fail the call it follows, and what couldn't be

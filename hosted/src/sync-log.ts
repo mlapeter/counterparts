@@ -80,6 +80,20 @@ const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'$
 const CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
 const NO_LONGER_KEPT = "(no longer kept)";
 
+/** What a person may clear while it waits: never a delete, nor the undo of anything. */
+const DELETES_AND_UNDOS: readonly ActionKind[] = ["hold", "release", "erase", "delete.found", "supersede.undo", "settle.undo", "night.undone"];
+const CLEARABLE = `(kind IS NULL OR kind NOT IN (${DELETES_AND_UNDOS.map((k) => `'${k}'`).join(", ")}))`;
+
+/** Entries the online memory was sent and can't add yet (`StoreLog#waiting`). */
+export interface Waiting {
+  readonly n: number;
+  readonly since: Instant;
+  /** Those of them the person may clear, and since when. */
+  readonly clearable: { readonly n: number; readonly since: Instant };
+  /** Which ones these are, for `clearWaiting`. */
+  readonly shown: string;
+}
+
 /** In `sync_state`. */
 const WORDS = {
   /** When the log was last looked through, its head then, and whether any words were left. */
@@ -302,11 +316,36 @@ export class StoreLog implements AccountLog {
     return { id: a.id, state: "accepted", seq, receivedAt };
   }
 
-  /** What came from the computers and isn't part of the online memory yet: how many entries, and since when. */
-  waiting(): { readonly n: number; readonly since: Instant } | null {
+  /** What came from the computers and isn't part of the online memory yet. Null: nothing. */
+  waiting(): Waiting | null {
     return this.look((t) => {
-      const w = t.db.get<{ n: number; since: number | null } & Row>("SELECT COUNT(*) AS n, MIN(since) AS since FROM sync_aside WHERE blanked_at IS NULL");
-      return w === undefined || w.since === null ? null : { n: w.n, since: w.since };
+      const all = `SELECT COUNT(*) AS n, MIN(since) AS since FROM sync_aside WHERE blanked_at IS NULL`;
+      const one = (sql: string): { n: number; since: number | null } => t.db.get<{ n: number; since: number | null } & Row>(sql) ?? { n: 0, since: null };
+      const [every, clearable] = [one(all), one(`${all} AND ${CLEARABLE}`)];
+      if (every.since === null) return null;
+      // Everything up to the online memory's cursor has been looked at, so what starts to wait after this has a higher number.
+      return { n: every.n, since: every.since, clearable: { n: clearable.n, since: clearable.since ?? every.since }, shown: `${identityOf(t)}.${String(t.cursor())}` };
+    });
+  }
+
+  /**
+   * THE PERSON CLEARS WHAT WAITS (main, 2027-01-01): out of the online memory and
+   * out of the log, and not taken again. Only what was waiting when they were
+   * shown it (`Waiting.shown`), and never a delete or an undo. How many went.
+   */
+  clearWaiting(shown: string): number {
+    return this.store.syncStep((t) => {
+      const [, log, to] = /^(.+)\.(\d{1,15})$/.exec(shown) ?? [];
+      // Another life of the log since: its numbers mean nothing here.
+      if (log === undefined || log !== t.get(STATE.LOG_IDENTITY)) return 0;
+      const rows = t.db.all<{ action_id: string; seq: number } & Row>(`SELECT action_id, seq FROM sync_aside WHERE blanked_at IS NULL AND ${CLEARABLE} AND seq <= ?`, Number(to));
+      for (const r of rows) {
+        t.letGo(r.action_id);
+        t.markApplied(r.action_id, r.seq, this.store.now(), "cleared");
+      }
+      this.emptyEntries(t, rows.map((r) => r.action_id));
+      if (rows.length > 0) t.set(RECLAIM_KEY, "1");
+      return rows.length;
     });
   }
 

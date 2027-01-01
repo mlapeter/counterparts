@@ -50,6 +50,7 @@ import type { Route } from "./server.js";
 import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
+import type { Waiting } from "./sync-log.js";
 import type { CookieNames } from "./web.js";
 import type { Reason } from "./oauth-refusals.js";
 import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
@@ -87,7 +88,9 @@ export interface PagesOptions {
     /** Their computers that sync: rows on the account page, and nothing else here. Absent: none. */
     computers?(personId: string): Promise<ConnectionView[]>;
     /** What those computers sent that isn't part of this memory yet: how many entries, and since when. */
-    waiting?(personId: string): Promise<{ readonly n: number; readonly since: number } | null>;
+    waiting?(personId: string): Promise<Waiting | null>;
+    /** Those the person may clear, of the ones they were shown (`Waiting.shown`): how many went, or null where it couldn't be done. */
+    clearWaiting?(personId: string, shown: string): Promise<number | null>;
     disconnect(personId: string, id: string): Promise<void>;
   };
   readonly now?: () => number;
@@ -784,6 +787,20 @@ export const MOVE_IN_LEAD_APART =
 /** What a computer sent and this memory couldn't take in yet: waiting for something else to arrive, or from a newer version. */
 export const SYNC_WAITING_WORDS = (n: number, since: string): string =>
   `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "is" : "are"} waiting to be added to this memory, ${n === 1 ? "" : "the oldest "}since ${since}. ${n === 1 ? "It is" : "They are"} kept until then.`;
+/** Clearing them (`/account/waiting`): said, asked once more, done. */
+export const SYNC_CLEAR_WORDS = {
+  link: "Clear what's waiting",
+  title: "Clear what's waiting?",
+  lead: (n: number, since: string): string =>
+    `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "has" : "have"} been waiting to be added to this memory${n === 1 ? "" : ", the oldest"} since ${since}.`,
+  connected: "A computer is still connected, and what they're waiting for may still come from it. Waiting is usually the better choice.",
+  how: "Clearing them can't be undone. They're taken out of your online memory and never added to it. A computer that already has them keeps them. Anything that arrives after this page was shown stays.",
+  kept: "Deletes and undos that are waiting aren't cleared.",
+  button: (n: number): string => (n === 1 ? "Clear it for good" : `Clear these ${String(n)} for good`),
+  keep: "Keep waiting",
+  done: (n: number): string => (n === 0 ? "Nothing that was on that page is still waiting, so nothing was cleared." : `${n === 1 ? "One change was" : `${String(n)} changes were`} cleared.`),
+  failed: "They couldn't be cleared just now. Nothing was changed. Try again in a minute.",
+};
 /** Taking a move-in that joined two memories back (`move-in-merge.ts`, a day at most). */
 export const MOVE_IN_UNDO_WORDS = {
   offer: (until: string): string => `Your computer's memory and this one were put together. Until ${until} you can undo that: this memory goes back to how it was before, and keeps what you've said and deleted since.`,
@@ -1896,7 +1913,7 @@ ${why(
       const newestOf = new Map<string, number>();
       for (const c of rows) newestOf.set(c.client, Math.max(newestOf.get(c.client) ?? 0, c.createdAt));
       // Said with or without a computer connected: what one sent before it left still waits.
-      const waitingHtml = waiting === null ? "" : `<p class="muted">${escapeHtml(SYNC_WAITING_WORDS(waiting.n, when(waiting.since)))}</p>\n`;
+      const waitingHtml = waiting === null ? "" : `<p class="muted">${escapeHtml(SYNC_WAITING_WORDS(waiting.n, when(waiting.since)))}${waiting.clearable.n === 0 ? "" : ` <a href="/account/waiting">${escapeHtml(SYNC_CLEAR_WORDS.link)}</a>`}</p>\n`;
       const rowsHtml =
         rows.length === 0
           ? waitingHtml
@@ -2287,6 +2304,39 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
 <p><a href="/account#hooks-keys">Back to your account</a></p>
 <script nonce="${nonce}">${COPY_SCRIPT}</script>`,
       });
+      return true;
+    }
+    if (p === "/account/waiting" && req.method === "GET") {
+      req.resume();
+      const browser = browserOf(req, res);
+      const personId = personOf(req);
+      const waiting = personId === null ? null : ((await opts.connections?.waiting?.(personId)) ?? null);
+      if (personId === null || waiting === null || waiting.clearable.n === 0) {
+        redirect(res, "/account");
+        return true;
+      }
+      const { n, since } = waiting.clearable;
+      const { when } = connectionTimes(opts.accounts.person(personId)!.timeZone);
+      const connected = ((await opts.connections?.computers?.(personId)) ?? []).some((c) => c.active);
+      const say = [...(connected ? [SYNC_CLEAR_WORDS.connected] : []), SYNC_CLEAR_WORDS.how, ...(waiting.n > n ? [SYNC_CLEAR_WORDS.kept] : [])];
+      page(res, 200, {
+        title: SYNC_CLEAR_WORDS.title,
+        body: `<h1>${escapeHtml(SYNC_CLEAR_WORDS.title)}</h1><p>${escapeHtml(SYNC_CLEAR_WORDS.lead(n, when(since)))}</p>
+${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
+<form method="post" action="/account/waiting"><input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}"><input type="hidden" name="shown" value="${escapeHtml(waiting.shown)}"><button type="submit">${escapeHtml(SYNC_CLEAR_WORDS.button(n))}</button></form>
+<p><a href="/account">${escapeHtml(SYNC_CLEAR_WORDS.keep)}</a></p>`,
+      });
+      return true;
+    }
+    if (p === "/account/waiting" && req.method === "POST") {
+      const form = await readForm(req);
+      const personId = personOf(req);
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(parseCookies(req).get(names.browser), form.get("csrf")) || personId === null) {
+        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+        return true;
+      }
+      const n = (await opts.connections?.clearWaiting?.(personId, form.get("shown") ?? "")) ?? null;
+      message(res, n === null ? 503 : 200, n === null ? "Not cleared" : n === 0 ? "Nothing cleared" : "Cleared", n === null ? SYNC_CLEAR_WORDS.failed : SYNC_CLEAR_WORDS.done(n), { href: "/account", text: "Your account" });
       return true;
     }
     if (p === "/account/import/undo" && req.method === "POST") {

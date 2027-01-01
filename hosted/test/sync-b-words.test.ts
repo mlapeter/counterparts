@@ -23,10 +23,10 @@ import type { AnyAction } from "../../src/core/sync/types.js";
 import { computer as laptopStore } from "../../test/sync-d-fixture.js";
 import type { Computer as Machine } from "../../test/sync-d-fixture.js";
 import { syncEmptyCommand } from "../src/main.js";
-import { SYNC_WAITING_WORDS } from "../src/pages.js";
+import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
-import { tempRoot } from "./helpers.js";
+import { formFields, tempRoot } from "./helpers.js";
 import { csrfOf, rig } from "./oauth-rig.js";
 import type { Browser, Rig } from "./oauth-rig.js";
 import { HOUR, action, call, computer, hold, release, save } from "./sync-b-kit.js";
@@ -377,6 +377,74 @@ describe("and nobody misses anything", () => {
       await c.append(save("mem_later", "The slip is for small boats."));
       await c.round();
       assert.equal(c.says("mem_later"), "The slip is for small boats.");
+    }));
+});
+
+describe("the person clears what waits", () => {
+  test("asked twice and told what it does; only what was on the page goes, out of the log and the file too, and it is not taken again", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      const odd = (id: string, words: string): AnyAction => ({ ...save(id, words), kind: "some.later.kind" }) as unknown as AnyAction;
+      const [one, two] = [odd("mem_one", "The first lantern is blue."), odd("mem_two", "The second lantern is red.")];
+      const undo = action("supersede.undo", { old: "mem_never", by: "mem_nor", reason: "asked" }, { needs: ["mem_never"] });
+      await a.append(one, two, undo);
+      const browser = a.signedIn.browser;
+      const account = await (await browser.go("/account")).text();
+      assert.match(account, /3 changes from your computers are waiting/);
+      assert.ok(account.includes(`<a href="/account/waiting">`));
+      const asked = await (await browser.go("/account/waiting")).text();
+      assert.match(asked, /2 changes from your computers have been waiting to be added to this memory, the oldest since /);
+      for (const words of [SYNC_CLEAR_WORDS.connected, SYNC_CLEAR_WORDS.how, SYNC_CLEAR_WORDS.kept, SYNC_CLEAR_WORDS.button(2)]) assert.ok(asked.includes(escapeHtml(words)), words);
+      assert.ok(!asked.includes("lantern"));
+      const fields = formFields(asked, "/account/waiting")!;
+      // Arrives while the person reads.
+      await a.append(odd("mem_three", "The third lantern is green."));
+      const waits = (): Promise<string[]> => w.online((s) => s.syncRead((t) => t.db.all<{ action_id: string }>("SELECT action_id FROM sync_aside ORDER BY seq").map((x) => x.action_id))!);
+      assert.equal((await waits()).length, 4);
+
+      // Nobody else's: another person with this very page, and a form from elsewhere.
+      const ben = await computer(w.r, "cmp_ben", { email: "ben@example.com" });
+      const his = await (await ben.signedIn.browser.go("/account")).text();
+      assert.match(await (await ben.signedIn.browser.form("/account/waiting", { ...fields, csrf: csrfOf(his) })).text(), /nothing was cleared/);
+      assert.equal((await ben.signedIn.browser.form("/account/waiting", fields)).status, 403);
+      assert.equal((await browser.form("/account/waiting", { ...fields, csrf: "no" })).status, 403);
+      for (const shown of ["", "x", "log.5", `${fields["shown"]!.split(".")[0]!}.`, fields["shown"]!.replace(/^./, "z")]) assert.match(await (await browser.form("/account/waiting", { ...fields, shown })).text(), /nothing was cleared/, shown);
+      assert.equal((await waits()).length, 4);
+
+      assert.match(await (await browser.form("/account/waiting", fields)).text(), /2 changes were cleared/);
+      const left = await waits();
+      assert.equal(left.length, 2);
+      assert.ok(left.includes(undo.id) && !left.includes(one.id) && !left.includes(two.id));
+      assert.equal(await w.inLog("first lantern"), false);
+      assert.ok(await w.inLog("third lantern"));
+      const person = w.r.app.accounts.personByIdentity("email", ANN)!;
+      const file = join(tenantDir(w.r.app.tenants.root, w.r.app.accounts.person(person)!.storeId!), "store", DATABASE_FILE);
+      await w.later(0);
+      for (const f of [file, `${file}-wal`].filter((x) => existsSync(x))) assert.ok(!readFileSync(f).includes("first lantern"));
+
+      // Sent again, now or after the log let its words go, and for a new computer: it is gone for good.
+      await a.append(one);
+      await w.later(40 * DAY);
+      await a.append(one);
+      const c = await w.join("new");
+      await c.round();
+      assert.equal(await w.inLog("first lantern"), false);
+      assert.equal((await waits()).includes(one.id), false);
+      assert.match(await (await browser.form("/account/waiting", fields)).text(), /nothing was cleared/, "the same page twice");
+    }));
+
+  test("with no computer left it says nothing of one, and there is no page with nothing to clear", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      const browser = a.signedIn.browser;
+      assert.equal((await browser.go("/account/waiting")).headers.get("location"), "/account");
+      await a.append(action("mark.tags", { id: "mem_later", added: [{ tag: "boats", via: "said" }], removed: [] }, { needs: ["mem_later"] }));
+      const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+      await browser.form("/account/disconnect", { csrf: csrfOf(await (await browser.go("/account")).text()), id: row!.id });
+      const asked = await (await browser.go("/account/waiting")).text();
+      assert.ok(!asked.includes(escapeHtml(SYNC_CLEAR_WORDS.connected)) && !asked.includes(escapeHtml(SYNC_CLEAR_WORDS.kept)));
+      assert.match(await (await browser.form("/account/waiting", formFields(asked, "/account/waiting")!)).text(), /One change was cleared/);
+      assert.ok(!(await (await browser.go("/account")).text()).includes("waiting to be added"));
     }));
 });
 

@@ -38,6 +38,7 @@ import { hooksDoor } from "./hooks-door.js";
 import { hasLog, settle } from "./sync-copy.js";
 import { syncDoor } from "./sync-door.js";
 import { StoreLog } from "./sync-log.js";
+import type { Waiting } from "./sync-log.js";
 import type { SyncDoorOptions } from "./sync-door.js";
 import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
@@ -643,7 +644,12 @@ export function createApp(opts: AppOptions): App {
     connections: {
       list: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]),
       computers: (personId: string): Promise<ConnectionView[]> => oauth?.connections.computers(personId) ?? Promise.resolve([]),
-      waiting: (personId: string): Promise<{ n: number; since: number } | null> => onLog(personId, (log) => log.waiting()),
+      waiting: (personId: string): Promise<Waiting | null> => onLog(personId, (log) => log.waiting()),
+      clearWaiting: async (personId: string, shown: string): Promise<number | null> => {
+        const n = await onLog(personId, (log) => log.clearWaiting(shown));
+        if (n !== null && n > 0) accounts.audit(personId, accounts.person(personId)?.storeId ?? null, "sync.waiting.cleared", `${String(n)} cleared`);
+        return n;
+      },
       disconnect: async (personId: string, id: string): Promise<void> => {
         const computer = (await oauth?.connections.computers(personId))?.some((c) => c.id === id) ?? false;
         await oauth?.connections.disconnect(personId, id);
