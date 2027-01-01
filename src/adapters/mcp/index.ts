@@ -198,6 +198,7 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.wakeNotice === undefined ? {} : { wakeNotice: opts.wakeNotice }),
     ...(opts.removal === undefined ? {} : { removal: opts.removal }),
     ...(opts.nights === undefined ? {} : { nights: opts.nights }),
+    ...(opts.syncLog === undefined ? {} : { syncLog: opts.syncLog }),
     ...(opts.manifestVersion === undefined ? {} : { manifestVersion: opts.manifestVersion }),
     ...(opts.pluginVersion === undefined ? {} : { pluginVersion: opts.pluginVersion }),
     ...(opts.env === undefined ? {} : { env: opts.env }),

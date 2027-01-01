@@ -53,6 +53,7 @@
  * allowed to fail out loud.
  */
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -616,6 +617,49 @@ export function foldersOn(file: string): (scope: string) => boolean {
     }
     return on;
   };
+}
+
+/**
+ * WHICH FOLDERS KEEP THEIR MEMORIES ON THIS COMPUTER (2027-01-01, sync), for
+ * `Store#fenceWith`: one set to `observer` or `off`, by the same longest-prefix
+ * rule. Not a `paused` one: a pause is for now, and keeping a memory here is for
+ * good. Null when the file, or an entry that could be this folder's, will not
+ * read: whether it is fenced can't be told, so the store holds what it is asked about until it can. Read again at every ask,
+ * which is once per new memory.
+ */
+export function foldersFenced(file: string): (scope: string) => boolean | null {
+  return (scope) => {
+    try {
+      const read = readScopes(file);
+      if (read.error !== null) return null;
+      const mode = lookupScope(read.registry, scope).mode;
+      if (mode === "observer" || mode === "off") return true;
+      // An entry that was refused (a mistyped `off`) could have been about this folder, or is about one that can't be named.
+      const at = canonicalScopePath(scope);
+      const could = (key: string): boolean => {
+        if (!key.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(key) && !isPseudoScope(key)) return true;
+        const k = canonicalScopePath(key);
+        return at === k || at.startsWith(k.endsWith(sep) ? k : `${k}${sep}`);
+      };
+      return read.refused.some((r) => could(r.key)) ? null : false;
+    } catch {
+      return null;
+    }
+  };
+}
+
+/** For a store that has no folder settings at all, as hosted's: nothing in it stays for its folder. */
+export const NO_FOLDER_SETTINGS = (): boolean => false;
+
+/** `fenceStore` for an opener that knows only the store: the configuration beside it, when one is there. */
+export function fenceBeside(store: Parameters<typeof fenceStore>[0], dir: string): void {
+  const config = join(dir, "..", "claude-code.json");
+  fenceStore(store, existsSync(config) ? config : undefined);
+}
+
+/** The line every opener of a store that may write owes it (`test/sync-a-fence.test.ts` looks for it). `configPath`: the host's own; the settings sit beside it. With none to name, memories wait. */
+export function fenceStore(store: { fenceWith(fenced: (folder: string) => boolean | null): void }, configPath: string | undefined): void {
+  if (configPath !== undefined && configPath.length > 0) store.fenceWith(foldersFenced(scopesPath(configPath)));
 }
 
 /**

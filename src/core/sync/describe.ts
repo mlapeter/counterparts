@@ -17,6 +17,8 @@
  *   notes are dropped. Doors opened inside it still speak for themselves.
  *   A STEP THAT FAILED and was undone takes its notes with it.
  */
+import { isAbsolute } from "node:path";
+
 import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
 import { travelMeta } from "./travel.js";
@@ -215,6 +217,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     case "core":
       return [{ kind: "mark.core", payload: { id: note.id, action: note.action, reason: note.reason, actor: note.actor } }];
     case "folder": {
+      if (store.folderFenced(note.folder) !== false) return [];
       // By git address or not at all: a folder's path never leaves.
       const address = tables.addressOf(note.folder);
       return address === null || address === undefined ? [] : [{ kind: "project.join", payload: { address, project: note.project, via: note.via, joined: note.joined } }];
@@ -229,7 +232,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
 }
 
 /** A memory, a card or a chapter that was born in this door, as it stands at its end. */
-function bornDrafts(store: Store, tables: SyncTables, id: Ref): readonly ActionDraft[] {
+export function bornDrafts(store: Store, tables: SyncTables, id: Ref): readonly ActionDraft[] {
   const memory = asWritten(store, id);
   const row = store.row(id);
   if (memory === null || row === undefined) return [];
@@ -274,7 +277,8 @@ function pageDraft(store: Store, id: Ref, saw: WordsHash | null, reason: string 
 /** A handoff's folder by its git address. Null: it has none, and stays on this computer. */
 function projectOf(store: Store, tables: SyncTables, id: Ref): ProjectAddress | null {
   const folder = store.readProse(id).meta["scope"];
-  const address = typeof folder === "string" ? tables.addressOf(folder) : null;
+  // A chat's place ("claude.ai") is no folder, and has no address to look for.
+  const address = typeof folder === "string" && isAbsolute(folder) ? tables.addressOf(folder) : null;
   // Nobody has looked yet, so nothing can be said of it: the next send reads the rows again.
   if (address === undefined) throw new Error("folder-not-looked-up");
   return address;
@@ -299,6 +303,11 @@ function handoffDraft(store: Store, tables: SyncTables, id: Ref, saw: WordsHash 
     at,
     payload: { memory: untitled(memory), project, session: typeof session === "string" ? session : null, rewrite: saw === null ? null : { saw, earlier: earlier === null ? null : untitled(earlier) } },
   }];
+}
+
+/** A person's card, or a project's. */
+export function isCard(row: { readonly type: string; readonly meta: string }): boolean {
+  return row.type === "schema" && row.meta.includes('"role":"entity"');
 }
 
 /** What a card is called, or null for a memory that is no card. */
