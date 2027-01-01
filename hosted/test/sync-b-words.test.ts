@@ -318,6 +318,46 @@ describe("and nobody misses anything", () => {
       assert.equal((await w.entries()).length, n);
     }));
 
+  for (const since of ["left as it was"])
+    test(`a memory that once quoted an erased one still reaches a computer that joins late, without the quote: ${since}`, () =>
+      world(async (w) => {
+        // An account with no computer yet: what it holds goes in as rows, each under its row's own id.
+        const first = await connect(w.r, { email: ANN });
+        await firstCall(w.r, first);
+        const [gone, quoting] = await w.online((s) => {
+          const g = s.put({ type: "memory", kind: "fact", body: "The mooring code is on the blue card behind the winch." });
+          const q = s.put({ type: "memory", kind: "fact", body: "Ann said: the mooring code is on the blue card behind the winch. She painted the boat." });
+          s.revise(q, { body: "Ann painted the boat by the slip.", reason: "said better" });
+          return [g, q];
+        });
+        const a = await w.join("desk");
+        await caughtUp(a);
+        assert.equal(a.says(quoting!), "Ann painted the boat by the slip.");
+        assert.ok(await w.inLog("blue card"));
+        const at = Date.now() - 2 * DAY;
+        await a.append(hold(gone!, at), action("erase", { id: gone!, heldAt: at }));
+        await w.r.app.finishDueHolds();
+        await caughtUp(a);
+        assert.equal(await w.inLog("blue card"), false);
+        const now = since === "reworded since" ? "Ann painted the boat by the slip green." : "Ann painted the boat by the slip.";
+        if (since === "reworded since") reword(a, quoting!, now);
+        await caughtUp(a);
+        await w.later(DAY);
+        assert.equal(await w.inLog("painted"), false);
+
+        const late = await w.join("cabin");
+        await caughtUp(late, a);
+        assert.equal(late.says(quoting!), now);
+        assert.equal(late.says(gone!), null);
+        assert.equal(await w.inLog("blue card"), false, "nor does the quote come back");
+        for (const c of [a, late]) assert.equal(c.m.store.list({ archived: false }).filter((id) => c.says(id) === now).length, 1, "and nobody has it twice");
+        // And once more, for the next one.
+        await w.later(DAY);
+        const later = await w.join("attic");
+        await caughtUp(later);
+        assert.equal(later.says(quoting!), now);
+      }));
+
   test("an entry sent again after its words ran out is taken again, unless its memory was erased since, or its own words taken out", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("cabin")];

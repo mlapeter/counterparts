@@ -75,6 +75,7 @@ function sendSome(store: Store): boolean {
     // What the memory held before its log began, or before the log was emptied. Marked done only after: cut short, it runs again, and makes the same ids.
     const { left } = queueRows(store, fill === "again" ? { again: true } : {});
     store.syncStep((t) => {
+      log.freshIds(t);
       t.set(FILL_KEY, null);
       t.set(LEFT_KEY, left.length === 0 ? null : JSON.stringify(left));
     });
