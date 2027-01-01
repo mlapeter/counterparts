@@ -95,6 +95,7 @@ import { scopesPath } from "../../scopes.js";
 import { accountLog, realFetch } from "../../sync/account.js";
 import { noteFolder } from "../../sync/folders.js";
 import type { FetchLike as FetchLikeSync } from "../../sync/http-log.js";
+import { readSignIn } from "../../sync/sign-in-file.js";
 import { syncRound } from "../../sync/round.js";
 import { sweepHeldRemovals } from "../../cli/removal.js";
 import { dataDir, describeGuardRefusal } from "../../../core/store/index.js";
@@ -509,6 +510,8 @@ export async function runOnce(input: {
   const syncNow = async (): Promise<void> => {
     const sync = input.sync;
     if (sync === undefined || counterpart.store.syncRead((t) => t.on()) !== true) return;
+    // Nobody signed in here: a person's computer says so by itself (`sync/state.ts`), and the online memory is its own account.
+    if (readSignIn(counterpart.store.dir) === null) return;
     try {
       if (input.scope !== undefined) noteFolder(counterpart.store, input.scope);
       const r = await syncRound(counterpart.store, () => accountLog(counterpart.store, sync.fetch, input.signal), {
