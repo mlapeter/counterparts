@@ -46,6 +46,8 @@ export interface SignInAsk {
   readonly browser?: Browser;
   /** What the person presses. Default `allow`. */
   readonly decision?: string;
+  /** What happens in that browser between the page being shown and the press. */
+  readonly meanwhile?: (browser: Browser) => Promise<void>;
 }
 
 export interface SignedIn {
@@ -56,6 +58,12 @@ export interface SignedIn {
   readonly scope: string | undefined;
   /** The Allow page as it was shown. */
   readonly html: string;
+}
+
+/** The same browser, signed out and in again as somebody else. */
+export async function switchTo(r: Rig, browser: Browser, email: string): Promise<void> {
+  await browser.form("/logout", { csrf: csrfOf(await (await browser.go("/account")).text()) });
+  await signInByLink(r, browser, email, "", "/account");
 }
 
 /** Everything the command line does to sign a computer in: registration, PKCE, the browser, the code. `{ refused }`: the error it was sent back with. */
@@ -77,6 +85,7 @@ export async function signInComputer(r: Rig, ask: SignInAsk = {}): Promise<Signe
       html = await res.text();
       const to = new URL(res.url).pathname;
       if (!html.includes("decision")) break;
+      await ask.meanwhile?.(browser);
       res = await followAllow(browser, await browser.form(to, { csrf: csrfOf(html), decision: ask.decision ?? "allow" }));
       continue;
     }

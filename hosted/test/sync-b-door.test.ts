@@ -21,9 +21,9 @@ import { errorLine } from "../src/server.js";
 import { openReadOnly } from "../src/signups.js";
 import { RESTORED_MARKER } from "../src/tenants.js";
 import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
-import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
+import { Browser, bearer, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
-import { HOUR, action, asWritten, call, computer, hold, release, save, signInComputer } from "./sync-b-kit.js";
+import { HOUR, action, asWritten, call, computer, hold, release, save, signInComputer, switchTo } from "./sync-b-kit.js";
 import type { Answered, Computer, SignedIn } from "./sync-b-kit.js";
 
 interface World {
@@ -341,6 +341,19 @@ describe("signing a computer in", () => {
       refused(await call(r.origin, back.access, "read", { computer: "cmp_ann", log, after: 0 }), 409, "not-registered");
       assert.equal((await call(r.origin, back.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
       assert.deepEqual(await here(), [1]);
+    }));
+
+  test("a page that named one person joins nobody else's account: signed in as another before the press, it is refused, as are their other forms", () =>
+    world(async ({ r }) => {
+      const browser = new Browser(r.origin);
+      await signInByLink(r, browser, "ann@example.com", "", "/account");
+      const csrf = csrfOf(await (await browser.go("/account")).text());
+      const got = await signInComputer(r, { browser, meanwhile: (b) => switchTo(r, b, "ben@example.com") });
+      assert.ok("refused" in got && got.html.includes("ann@example.com"));
+      assert.match(got.refused, /^403 [\s\S]*opened for a different account than the one signed in now/);
+      const ben = r.app.accounts.personByIdentity("email", "ben@example.com")!;
+      assert.deepEqual(await r.app.oauth.connections.computers(ben), []);
+      for (const [path, fields] of [["/account/computer-name", { id: "x", name: "y" }], ["/account/waiting", { shown: "x" }]] as const) assert.equal((await browser.form(path, { csrf, ...fields })).status, 403, path);
     }));
 
   test("only an app on this computer, asking for sync alone, for the sync address", () =>
