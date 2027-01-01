@@ -89,8 +89,8 @@ class Online {
     this.personId = r.app.accounts.sessionPerson([...c.browser.jar].find(([k]) => k.startsWith("cp_session|"))?.[1].v ?? null)!;
     this.storeId = r.app.accounts.person(this.personId)!.storeId!;
   }
-  static async open(): Promise<Online> {
-    const r = await rig(tmp.root, { moveIn: true });
+  static async open(sync = true): Promise<Online> {
+    const r = await rig(tmp.root, { moveIn: true, sync });
     closers.push(() => r.close());
     return new Online(r, await connect(r, { email: "owner@example.com", invite: r.app.accounts.createInvite().code }));
   }
@@ -111,15 +111,13 @@ class Online {
   async recall(question: string): Promise<string> {
     return JSON.stringify(await this.call("recall", { question, mode: "facts" }));
   }
-  /** With hosted's sync switch on, and the person having chosen to put the two together. */
+  /** Through the account page with hosted's sync on, the person having pressed "Put the two together". */
   async bring(file: Buffer): Promise<{ status: number; body: Record<string, unknown> }> {
-    const door = this.door();
-    const r = (await door.precheck(this.personId, file.length, { together: true })) ?? (await door.take(this.personId, bytes(file), file.length, { together: true }));
-    return { status: r.ok ? 200 : r.status, body: { ...r } };
+    return this.byPage(file, { "x-put-together": "1" });
   }
-  async byPage(file: Buffer): Promise<{ status: number; body: Record<string, unknown> }> {
+  async byPage(file: Buffer, more: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
     const token = csrfOf(await (await this.browser.go("/account")).text());
-    const res = await this.browser.go("/account/import", { method: "POST", headers: { origin: this.r.origin, "content-type": "application/octet-stream", "x-csrf-token": token }, body: new Uint8Array(file) });
+    const res = await this.browser.go("/account/import", { method: "POST", headers: { origin: this.r.origin, "content-type": "application/octet-stream", "x-csrf-token": token, ...more }, body: new Uint8Array(file) });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   }
   /** The same door with no page in front, for what the page has no button for yet. */
@@ -145,9 +143,9 @@ async function* bytes(b: Buffer): AsyncGenerator<Buffer> {
 }
 
 const KEY = "The spare key is with the neighbour at number nine.";
-async function twoLives(): Promise<{ laptop: Laptop; online: Online; kiln: string; choir: string }> {
+async function twoLives(sync = true): Promise<{ laptop: Laptop; online: Online; kiln: string; choir: string }> {
   const laptop = new Laptop();
-  const online = await Online.open();
+  const online = await Online.open(sync);
   const kiln = await laptop.remember({ title: "The kiln flue", text: "The glaze kiln needs a new flue; the landlord said yes in writing." });
   await laptop.remember({ title: "Spare key", text: KEY });
   const choir = await online.remember({ title: "Choir on Thursdays", text: "Choir practice moved to Thursdays at the old library." });
@@ -223,6 +221,40 @@ describe("a memory brought into an online one that has been lived in", () => {
     }
   });
 
+  test("two pages and two nights on one date: both nights are there, the later page stands, and the other is in its history", async () => {
+    const { laptop, online } = await twoLives();
+    const night = (store: Store, n: string): void => {
+      store.openDream({ id: `drm_${n.repeat(12)}`, day: store.livedDay(), date: "2026-12-01", shown: [] });
+      store.updateDream(`drm_${n.repeat(12)}`, { state: "journaled", title: `A night of ${n}`, journal: `The pond was still, over at ${n}.` });
+    };
+    const page = async (dir: string, body: string): Promise<void> => {
+      const s = openServer({ dir, session: "sess_page", scope: "/work/kiln", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json") });
+      await s.call("self_page", {});
+      const r = (await s.call("self_page", { body, reason: "kept up" })).structuredContent as Record<string, unknown>;
+      assert.equal(r["stored"], true, JSON.stringify(r));
+      s.counterpart.close();
+    };
+    await page(laptop.dir, "I keep the garden notes.");
+    night(laptop.server.counterpart.store, "a");
+    await online.r.app.tenants.close(online.storeId);
+    await page(join(online.tenant, "store"), "I keep the kitchen accounts.");
+    const own = Store.open({ dir: join(online.tenant, "store") });
+    night(own, "b");
+    own.close();
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(!String(res.body["words"]).includes("couldn't be brought"), String(res.body["words"]));
+    await online.r.app.tenants.close(online.storeId);
+    const s = openServer({ dir: join(online.tenant, "store"), session: "sess_look", scope: "/work/kiln", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json") });
+    try {
+      assert.deepEqual(s.counterpart.store.dreams({ limit: 9 }).map((d) => d.title).sort(), ["A night of a", "A night of b"]);
+      assert.equal(s.counterpart.self.page()?.body, "I keep the kitchen accounts.");
+      assert.ok(s.counterpart.self.pageVersions().some((v) => v.body === "I keep the garden notes."));
+    } finally {
+      s.counterpart.close();
+    }
+  });
+
   test("stopped part way, nothing has changed, and sending it again does the whole of it", async () => {
     const { laptop, online, kiln } = await twoLives();
     const file = await laptop.exported();
@@ -274,13 +306,19 @@ describe("a memory that has been lived in is never merged into by accident", () 
     return r;
   };
 
-  test("the account page, sync off", async () => {
-    const { laptop, online } = await twoLives();
-    const file = await laptop.exported();
-    await refusedAsBefore(online, async () => {
-      const r = await online.byPage(file);
-      return { ok: r.body["ok"] === true, status: r.status, words: String(r.body["words"]) };
-    });
+  test("the account page: sync off, even with the button's own header; and sync on, without it", async () => {
+    for (const [sync, more, words] of [[false, { "x-put-together": "1" }, MOVE_IN_WORDS.notEmpty], [true, {}, MOVE_IN_WORDS.chooseTogether]] as const) {
+      const { laptop, online } = await twoLives(sync);
+      const file = await laptop.exported();
+      await refusedAsBefore(online, async () => {
+        const r = await online.byPage(file, more);
+        return { ok: r.body["ok"] === true, status: r.status, words: String(r.body["words"]) };
+      }, words);
+      await online.r.close();
+      laptop.server.counterpart.close();
+      tmp.remove();
+      tmp = tempRoot("sync-c");
+    }
   });
 
   test("sync off: before a byte is read and after, even for someone who asked for it", async () => {
