@@ -315,4 +315,18 @@ describe("who I am", () => {
     expect(standing(a)).toEqual([[1, "reaffirmed"], [0, "demoted"]]);
     expect(standing(b)).toEqual(standing(a));
   });
+
+  test("a belief I come to in a session, and what bears it out, on both", async () => {
+    const id = idOf(await remember(a, "She said you and I are at our best when we argue it out.", { title: "Arguing", about: "us", saidBy: "owner" }));
+    await same();
+    const had = queue(a).length;
+    const born = a.server.counterpart.sessionBelief({ memoryId: id, statement: "We are at our best when we argue it out.", about: "us" });
+    expect([born.ok, born.reason]).toEqual([true, "born"]);
+    expect(queue(a).slice(had).map((x) => x.kind)).toContain("save");
+    await same();
+    expect(b.store.readProse(born.id!).body).toBe(a.store.readProse(born.id!).body);
+    const held = (c: Computer): unknown => c.store.supportOf(born.id!).map((r) => [r.memoryId, r.stance]);
+    expect(held(a)).toEqual([[id, "support"]]);
+    expect(held(b)).toEqual(held(a));
+  });
 });
