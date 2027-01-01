@@ -361,6 +361,8 @@ export interface MoveInOptions {
   readonly embed?: boolean;
   /** Tests: how long staging may run. */
   readonly stageTimeoutMs?: number;
+  /** Tests: the same for putting two together. */
+  readonly mergeTimeoutMs?: number;
   /** Tests: the clock the copy from before a merge is kept by. */
   readonly now?: () => number;
   /** Tests: the free bytes the volume has (default: `statfs`; a failure reads as none). */
@@ -541,7 +543,7 @@ export class MoveIn {
       if (what.staged === null || (existsSync(db) && livedMemories(db) > 0)) {
         at.stage = "merge";
         const cap = this.quotaOf(storeId);
-        const put = await runMergeChild(what.scratch, cap, this.opts.embed === true, this.opts.stageTimeoutMs ?? STAGE_TIMEOUT_MS, {
+        const put = await runMergeChild(what.scratch, cap, this.opts.embed === true, this.opts.mergeTimeoutMs ?? STAGE_TIMEOUT_MS, {
           ...(before === null ? { base: db, other: (what.staged as Staged).db } : { base: before.db, other: db, mergedAt: before.mergedAt }),
           ...this.tenantOf(personId),
         });

@@ -515,8 +515,11 @@ export interface RemovalNote {
    * `erasing` (HD1 fix round): the sweep's CLAIM on a held memory, appended in
    * one transaction just before its erase; an undo is refused once it exists,
    * and a second eraser that finds it does nothing.
+   * `restored` (sync, 2027-01-01): an erase lifted because the person's undo of
+   * that delete had reached their account in time (`Store#liftErase`, the only
+   * writer). A build older than this one doesn't read it and keeps the id denied.
    */
-  stage: "held" | "released" | "erasing" | "requested" | "dark" | "chased" | "complete";
+  stage: "held" | "released" | "erasing" | "requested" | "dark" | "chased" | "complete" | "restored";
   actor: string;
   reason?: string;
 }

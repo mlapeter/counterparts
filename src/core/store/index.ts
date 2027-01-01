@@ -98,6 +98,7 @@ import {
   runningBuild,
   settingsInForce,
   withBuild,
+  CARD_TOMBSTONE_PREFIX,
 } from "./operational.js";
 import { NOT_CARD_FACT, PERSON_CARD_SWITCHES, idsOnCards, isCardFact } from "./card-fact.js";
 import type { BuildLogLine } from "./operational.js";
@@ -538,7 +539,11 @@ export const REMOVAL_HOLD_MS = 24 * 60 * 60 * 1000;
  * the rule is written once.
  */
 const HELD_HAVING =
-  "COALESCE(MAX(CASE WHEN stage = 'held' THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage = 'released' THEN seq END), 0)";
+  "COALESCE(MAX(CASE WHEN stage = 'held' THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage IN ('released', 'restored') THEN seq END), 0)";
+
+/** And taken dark since it was last brought back, if it ever was (`liftErase`). */
+const ERASED_HAVING =
+  "COALESCE(MAX(CASE WHEN stage IN ('dark', 'chased', 'complete') THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage = 'restored' THEN seq END), 0)";
 
 /** What one `Store#vacuumCache` came to (L1 step 2, 2026-12-01). */
 export interface CacheVacuumReport {
@@ -646,6 +651,7 @@ export const WRITE_METHODS = [
   "setRanking",
   "pruneSupersededVersions",
   "appendRemovalRecord",
+  "liftErase",
   "rebuildCache",
   "pruneDeadIndex",
   // v7 cache (2026-10-19, an experiment): the worker's re-stem of the word index.
@@ -4970,6 +4976,30 @@ export class Store {
   }
 
   /**
+   * LIFT ONE ERASE, AND THE ID IS FREE AGAIN (sync; the coordinator's ruling, 2027-01-01): a computer that was offline
+   * erased a memory whose undo the person's account had already taken. Nothing else may lift an erase, so the caller
+   * (`core/sync/deletes.ts`) holds that undo in its hands, and this refuses an id that isn't erased from a delete made at
+   * exactly `heldAt`.
+   *
+   * INSIDE THE WRITE THAT PUTS THE MEMORY BACK, and only there: the stripped row goes, and whatever points at the id
+   * (an older memory it took the place of) is checked when that write ends. Nothing put back: nothing lifted.
+   */
+  liftErase(id: string, heldAt: number): boolean {
+    return this.mutate("liftErase", () => {
+      const row = this.row(id);
+      if (!this.isErased(id) || !this.removalRecord(id).some((r) => r.stage === "held" && r.at === heldAt)) return false;
+      if (row !== undefined && !rowTombstoned(row)) return false;
+      this.ops.exec("PRAGMA defer_foreign_keys = ON");
+      this.ops.run("DELETE FROM versions WHERE memory_id = ?", id);
+      this.ops.run("DELETE FROM memories WHERE id = ?", id);
+      this.ops.run("DELETE FROM removal_tombstone WHERE memory_id = ?", id);
+      this.ops.run("DELETE FROM meta WHERE key = ?", `${CARD_TOMBSTONE_PREFIX}${id}`);
+      this.appendRemovalRecord({ memoryId: id, stage: "restored", actor: "self", reason: "undone in time on another computer" });
+      return true;
+    });
+  }
+
+  /**
    * Box 3 only. Deleting the cache file and calling this must lose nothing
    * canonical; what cannot be recomputed is declared and counted (§5 G8).
    */
@@ -6637,9 +6667,7 @@ export class Store {
   deniedIds(): string[] {
     const ids = this.ops
       .all<{ memory_id: string }>(
-        `SELECT DISTINCT memory_id FROM removal_record WHERE stage IN ('dark', 'chased', 'complete')
-         UNION
-         SELECT memory_id FROM removal_record GROUP BY memory_id HAVING ${HELD_HAVING}`,
+        `SELECT memory_id FROM removal_record GROUP BY memory_id HAVING ${ERASED_HAVING} OR ${HELD_HAVING}`,
       )
       .map((r) => r.memory_id);
     return this.withEarlierHandoffs(ids);
@@ -6671,10 +6699,7 @@ export class Store {
   deniedIdsAsOf(seq: number): string[] {
     const ids = this.ops
       .all<{ memory_id: string }>(
-        `SELECT DISTINCT memory_id FROM removal_record WHERE seq <= ? AND stage IN ('dark', 'chased', 'complete')
-         UNION
-         SELECT memory_id FROM removal_record WHERE seq <= ? GROUP BY memory_id HAVING ${HELD_HAVING}`,
-        seq,
+        `SELECT memory_id FROM removal_record WHERE seq <= ? GROUP BY memory_id HAVING ${ERASED_HAVING} OR ${HELD_HAVING}`,
         seq,
       )
       .map((r) => r.memory_id);
@@ -6696,8 +6721,8 @@ export class Store {
         `WITH g AS (
            SELECT memory_id,
                   MAX(CASE WHEN stage = 'held' THEN seq END) AS hs,
-                  COALESCE(MAX(CASE WHEN stage = 'released' THEN seq END), 0) AS rs,
-                  SUM(CASE WHEN stage IN ('dark', 'chased', 'complete') THEN 1 ELSE 0 END) AS fin
+                  COALESCE(MAX(CASE WHEN stage IN ('released', 'restored') THEN seq END), 0) AS rs,
+                  (${ERASED_HAVING}) AS fin
              FROM removal_record ${id === undefined ? "" : "WHERE memory_id = ?"} GROUP BY memory_id)
          SELECT g.memory_id AS id, h.at AS at,
                 (SELECT COUNT(*) FROM removal_record e WHERE e.memory_id = g.memory_id AND e.stage = 'erasing' AND e.seq > g.hs) AS claims,
@@ -6708,6 +6733,11 @@ export class Store {
         ...(id === undefined ? [] : [id]),
       )
       .map((r) => ({ id: r.id, at: r.at, claims: r.claims, claimedAt: r.claimed_at }));
+  }
+
+  /** Was it erased, and not brought back since? An erase for a memory that never got here counts: it bars the id. */
+  isErased(id: string): boolean {
+    return this.ops.get<{ dark: number | null }>(`SELECT (${ERASED_HAVING}) AS dark FROM removal_record WHERE memory_id = ?`, id)?.dark === 1;
   }
 
   /** One id's active hold (`holds()`'s row), or null when it is not on one. */
@@ -7112,13 +7142,13 @@ export class Store {
 
   private isRecordedDenied(id: string): boolean {
     // `deniedIds()`'s two clauses, for one id: taken dark, or on a hold (HD1).
-    const denied = this.ops.get<{ dark: number; held: number | null }>(
-      `SELECT SUM(CASE WHEN stage IN ('dark','chased','complete') THEN 1 ELSE 0 END) AS dark,
+    const denied = this.ops.get<{ dark: number | null; held: number | null }>(
+      `SELECT (${ERASED_HAVING}) AS dark,
               (${HELD_HAVING}) AS held
          FROM removal_record WHERE memory_id = ?`,
       id,
     );
-    return (denied?.dark ?? 0) > 0 || denied?.held === 1;
+    return denied?.dark === 1 || denied?.held === 1;
   }
 
   private refuseIfDenied(id: string): void {

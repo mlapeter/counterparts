@@ -112,7 +112,7 @@ class Online {
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   }
   /** The same door with no page in front, for what the page has no button for yet. */
-  door(opts: { stageTimeoutMs?: number; now?: () => number; quota?: number } = {}): MoveIn {
+  door(opts: { mergeTimeoutMs?: number; now?: () => number; quota?: number } = {}): MoveIn {
     return new MoveIn({ dataRoot: join(tmp.root, "data"), accounts: this.r.app.accounts, tenants: this.r.app.tenants, backups: null, defaultQuota: opts.quota ?? 100 * 1024 * 1024, freeBytes: () => 1e12, ...opts });
   }
   async rows(): Promise<{ said: string[]; live: number }> {
@@ -185,11 +185,14 @@ describe("a memory brought into an online one that has been lived in", () => {
     const file = await laptop.exported();
     await online.r.app.tenants.close(online.storeId);
     const was = sha(online.db);
-    // Staging is done in the same time it is given to merge: cut in one or the other, whichever it reaches.
-    for (const ms of [1, 250, 600]) {
-      const r = await online.door({ stageTimeoutMs: ms }).take(online.personId, bytes(file), file.length);
-      if (r.ok) break;
-      assert.equal(r.status, 500);
+    // Killed at the start, somewhere in the middle, and near the end of putting the two together.
+    for (const mergeTimeoutMs of [1, 120, 300]) {
+      const r = await online.door({ mergeTimeoutMs }).take(online.personId, bytes(file), file.length);
+      if (r.ok) {
+        assert.ok(mergeTimeoutMs > 1);
+        break;
+      }
+      assert.equal(r.why, "merge:timeout");
       assert.equal(sha(online.db), was);
       assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
     }
@@ -208,6 +211,35 @@ describe("a memory brought into an online one that has been lived in", () => {
     assert.equal(r.ok, false);
     assert.ok(!r.ok && r.status === 413 && [MOVE_IN_WORDS.tooBig(quota), MOVE_IN_WORDS.tooBigTogether(quota)].includes(r.words), JSON.stringify(r));
     assert.equal(sha(online.db), was);
+  });
+});
+
+describe("what was deleted", () => {
+  test("on the computer: the same words online go too, and what was deleted online doesn't come back from the computer", async () => {
+    const { laptop, online } = await twoLives();
+    const MOVE = "Odile is moving to the coast in the spring.";
+    const local = await laptop.remember({ title: "Odile's move", text: MOVE });
+    const there = await online.remember({ title: "Odile and the coast", text: MOVE });
+    const BOAT = "The blue rowing boat was sold to a family from the next village.";
+    await laptop.remember({ title: "The rowing boat", text: BOAT });
+    const sold = await online.remember({ title: "Boat sold", text: BOAT });
+    await laptop.remove(local);
+    await online.recall("blue rowing boat sold");
+    assert.equal((await online.call("delete_memory", { id: sold }))["ok"], true);
+
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(!(await online.recall("Odile moving coast spring")).includes("moving to the coast"));
+    assert.ok(!(await online.recall("blue rowing boat sold family")).includes("sold to a family"));
+    await online.r.app.tenants.close(online.storeId);
+    const store = Store.open({ dir: join(online.tenant, "store"), observer: true });
+    try {
+      assert.equal(store.holdState(there)?.at, laptop.server.counterpart.store.holdState(local)?.at, "by the first ask's clock");
+    } finally {
+      store.close();
+    }
+    // The copy from before goes when the online delete is due, not a day after the merge.
+    assert.ok(online.door().wayBack(online.personId)! < Date.now() + BEFORE_MERGE_MS);
   });
 });
 
