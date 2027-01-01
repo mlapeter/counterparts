@@ -443,6 +443,24 @@ describe("the online memory is a copy too", () => {
       assert.equal((await inStore(r, ANN, syncRows))["sync_queue"]!.filter((q) => (q as { sent_at: unknown }).sent_at === null).length, 0);
     }));
 
+  test("what the online memory already held is in the log from the first computer on, and in the new log after a reset", () =>
+    world(async ({ r }) => {
+      const ai = await connect(r, { email: ANN });
+      await firstCall(r, ai);
+      const words = "Likes a walk by the river before breakfast.";
+      const ann = await computer(r, "cmp_ann", { browser: ai.browser });
+      const told = async (log: string): Promise<{ n: number; head: number }> => {
+        const { body } = await call(r.origin, ann.token, "read", { computer: "cmp_ann", log, after: 0 });
+        return { n: (body.entries as unknown[]).filter((e) => JSON.stringify(e).includes(words)).length, head: body.head as number };
+      };
+      const first = await told(ann.log);
+      assert.equal(first.n, 1);
+      const { log } = (await ann.ask("reset")).body as { log: string };
+      const second = await told(log);
+      assert.equal(second.n, 1);
+      assert.ok(second.head > first.head);
+    }));
+
   test("a delete waiting online is on the erase timer, whichever way it came", () =>
     world(async ({ r }) => {
       const ann = await computer(r, "cmp_ann", { email: ANN });
@@ -494,7 +512,7 @@ describe("the online memory is a copy too", () => {
         assert.deepEqual(Object.values(await inStore(second, BEN, syncRows)).flat(), []);
         const back = await computer(second, "cmp_ann", { email: ANN });
         assert.notEqual(back.log, ann.log);
-        assert.equal((await back.ask("read", { after: 0 })).body.entries.length, 0);
+        assert.deepEqual(((await back.ask("read", { after: 0 })).body.entries as { action: { words: string[] } }[]).map((e) => e.action.words), [["mem_a"]], "filled again from what came back");
         assert.equal((await call(second.origin, back.token, "read", { computer: "cmp_ann", log: ann.log, after: 1 })).body.reason, "other-log");
       } finally {
         await second.close();

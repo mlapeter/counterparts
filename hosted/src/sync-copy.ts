@@ -29,6 +29,9 @@ import { paths } from "../../src/core/store/paths.js";
 import type { Store } from "../../src/core/store/index.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
 
+/** In `sync_state`: rows of the online memory that could not be made into entries, by id, each with its reason's code. */
+export const LEFT_KEY = "log.left";
+
 /** How long a reclaim that failed waits before it is tried again. */
 const RECLAIM_RETRY_MS = 10 * 60 * 1000;
 
@@ -42,8 +45,11 @@ export async function drain(store: Store): Promise<void> {
   const fill = store.syncRead((t) => t.get(FILL_KEY));
   if (typeof fill === "string") {
     // What the memory held before its log began, or before the log was emptied. Marked done only after: cut short, it runs again, and makes the same ids.
-    queueRows(store, fill === "again" ? { again: true } : {});
-    store.syncStep((t) => t.set(FILL_KEY, null));
+    const { left } = queueRows(store, fill === "again" ? { again: true } : {});
+    store.syncStep((t) => {
+      t.set(FILL_KEY, null);
+      t.set(LEFT_KEY, left.length === 0 ? null : JSON.stringify(left));
+    });
   }
   for (;;) {
     const rows = store.syncRead((t) => t.unsent(MAX_BATCH)) ?? [];
