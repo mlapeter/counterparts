@@ -6,6 +6,8 @@ import { join } from "node:path";
 
 import { Store } from "../src/core/store/index.js";
 import { strengthAsWritten } from "../src/core/sync/as-written.js";
+import { nightClosedOf, reopenedFromNight } from "../src/core/open-close.js";
+import { strayIn, travelMeta } from "../src/core/sync/travel.js";
 import { payloadFault } from "../src/core/sync/kinds.js";
 import type { StrengthCarried, VersionAsWritten } from "../src/core/sync/types.js";
 
@@ -165,4 +167,11 @@ describe("what a memory had gathered elsewhere", () => {
     for (const k of ["uses", "reinforced_days", "returns", "return_days", "fade"] as const) expect(b.row(id)?.[k]).toBe(a.row(id)![k]);
     expect(b.livedDay() - b.row(id)!.last_used_day).toBe(a.livedDay() - a.row(id)!.last_used_day);
   });
+});
+
+test("a night's close travels without the lived day it was on, which is another date elsewhere", () => {
+  const bag = { threadClosedBy: { by: "night", day: 37, why: "it was done" }, threadReopenedBy: "night:37", note: "day 37" };
+  expect(travelMeta(bag)).toEqual({ threadClosedBy: { by: "night", why: "it was done" }, threadReopenedBy: "night:", note: "day 37" });
+  expect([reopenedFromNight(travelMeta(bag)), nightClosedOf(travelMeta(bag))?.why]).toEqual([true, "it was done"]);
+  expect(strayIn({ meta: bag })).toBe("meta.threadClosedBy.day");
 });
