@@ -1,0 +1,116 @@
+/**
+ * HOW SYNC IS DOING, in words a person would use: for `counterparts sync`,
+ * `counterparts status` and doctor. Read from the store alone, with no network.
+ * Counts and reasons, never a memory's words.
+ */
+import { localDate, localTime, readableDate } from "../../core/time.js";
+import { ROUND, troubleOf } from "./round.js";
+import { readSignIn } from "./sign-in-file.js";
+import type { Store } from "../../core/store/index.js";
+import type { Trouble } from "./round.js";
+
+export interface SyncState {
+  readonly on: boolean;
+  /** Was it ever on here? */
+  readonly ever: boolean;
+  readonly signedIn: boolean;
+  readonly server: string | null;
+  readonly doneAt: number | null;
+  readonly trouble: Trouble | null;
+  /** This computer's changes still to send. */
+  readonly toSend: number;
+  /** Reason → how many. This computer's that will not travel. */
+  readonly refused: Readonly<Record<string, number>>;
+  /** Other computers' that wait for something, and those set aside. */
+  readonly waiting: Readonly<Record<string, number>>;
+  readonly aside: Readonly<Record<string, number>>;
+  /** Times two computers changed one thing. */
+  readonly clashes: number;
+}
+
+export function syncState(store: Store): SyncState {
+  const signIn = readSignIn(store.dir);
+  const read = store.syncRead((t) => {
+    const count = (sql: string): Record<string, number> => Object.fromEntries(t.db.all<{ reason: string | null; n: number }>(sql).map((r) => [r.reason ?? "unknown", r.n]));
+    return {
+      on: t.on(),
+      ever: t.computer() !== null,
+      doneAt: Number(t.get(ROUND.DONE_AT) ?? 0) || null,
+      trouble: troubleOf(t),
+      toSend: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_queue WHERE state = 'queued'")?.n ?? 0,
+      refused: count("SELECT reason, COUNT(*) AS n FROM sync_queue WHERE state = 'refused' GROUP BY reason ORDER BY n DESC"),
+      waiting: count("SELECT reason, COUNT(*) AS n FROM sync_aside WHERE state = 'waiting' GROUP BY reason ORDER BY n DESC"),
+      aside: count("SELECT reason, COUNT(*) AS n FROM sync_aside WHERE state = 'aside' GROUP BY reason ORDER BY n DESC"),
+      clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL")?.n ?? 0,
+    };
+  });
+  return { ...(read ?? { on: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), signedIn: signIn !== null, server: signIn?.origin ?? null };
+}
+
+const SIGN_IN = "Run `counterparts sync --on` to sign in again";
+
+/** What stopped it, and what a person can do: null when there is nothing to do but wait. */
+export const STOPPED: Readonly<Record<string, { readonly words: string; readonly fix: string | null }>> = {
+  offline: { words: "the account couldn't be reached", fix: null },
+  "signed-out": { words: "this computer isn't signed in", fix: SIGN_IN },
+  token: { words: "this computer isn't signed in any more", fix: SIGN_IN },
+  full: { words: "your online memory is full, so new changes wait on this computer (deletes still go through)", fix: "Make room in your online memory, or write to support@counterparts.ai for more" },
+  locked: { words: "your online account is set to be deleted, so it is closed", fix: "Cancel that on your account page, or turn sync off with `counterparts sync --off`" },
+  "no-sync": { words: "the server answered, and has no sync", fix: "Try again later; if it goes on, write to support@counterparts.ai" },
+  version: { words: "your online account needs a newer Counterparts than this one", fix: "Update Counterparts on this computer" },
+  "account-id": { words: "this memory is a copy of your online one and still carries its id", fix: "Bring it in with `counterparts import <file>`, which gives it an id of its own, then turn sync on" },
+};
+const LATER = { words: "the account couldn't take it just now", fix: null };
+const OURS = { words: "something went wrong on this computer's side", fix: "If it is still here tomorrow, write to support@counterparts.ai" };
+
+export function stopped(code: string): { readonly words: string; readonly fix: string | null } {
+  if (Object.hasOwn(STOPPED, code)) return STOPPED[code] as { words: string; fix: string | null };
+  return ["rate-limited", "in-flight", "auth-down", "restoring"].includes(code) || code === "failed" ? LATER : OURS;
+}
+
+const n = (k: number, one: string, many: string): string => `${String(k)} ${k === 1 ? one : many}`;
+const sum = (r: Readonly<Record<string, number>>): number => Object.values(r).reduce((a, b) => a + b, 0);
+
+/** `today at 3:10 pm`, `30 Dec at 3:10 pm`. */
+function when(at: number, store: Pick<Store, "zone" | "now">): string {
+  const day = localDate(at, store.zone());
+  return `${day === localDate(store.now(), store.zone()) ? "today" : readableDate(day)} at ${localTime(at, store.zone())}`;
+}
+
+/** The first line: on or off, and since when it is up to date. */
+export function syncLine(s: SyncState, store: Pick<Store, "zone" | "now">): string {
+  if (!s.on) return s.ever ? "Sync is off. This memory is whole, and changes stay on this computer." : "Sync is off. This memory is only on this computer.";
+  const upTo = s.doneAt === null ? "not finished its first time yet" : `last up to date ${when(s.doneAt, store)}`;
+  return `Sync is on${s.server === null ? "" : ` with ${new URL(s.server).host}`}, ${upTo}.`;
+}
+
+/** What is not simply fine, one line each. Empty: everything is. */
+export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now">): string[] {
+  const out: string[] = [];
+  if (s.on && s.trouble !== null) {
+    const t = stopped(s.trouble.code);
+    out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
+  } else if (s.on && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
+  if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
+  const big = s.refused["too-big"] ?? 0;
+  if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
+  const late = s.refused["too-late"] ?? 0;
+  if (late > 0) out.push(`${n(late, "undo of a delete", "undos of deletes")} reached your account after the 24 hours, so the delete stands.`);
+  const kept = sum(s.refused) - big - late - (s.refused["erased"] ?? 0);
+  if (kept > 0) out.push(`${n(kept, "change", "changes")} couldn't be sent, and only this computer has ${kept === 1 ? "it" : "them"}.`);
+  const folder = s.waiting["no-folder-for-project"] ?? 0;
+  if (folder > 0) out.push(`${n(folder, "handoff waits", "handoffs wait")} for a project you haven't opened on this computer.`);
+  const wait = sum(s.waiting) - folder;
+  if (wait > 0) out.push(`${n(wait, "change", "changes")} from your other computers ${wait === 1 ? "waits" : "wait"} for something that hasn't arrived yet.`);
+  const newer = (s.aside["newer-format"] ?? 0) + (s.aside["unknown-kind"] ?? 0);
+  if (newer > 0) out.push(`${n(newer, "change was", "changes were")} made by a newer Counterparts. ${newer === 1 ? "It is" : "They are"} kept, and will be read once this computer is updated.`);
+  const odd = sum(s.aside) - newer;
+  if (odd > 0) out.push(`${n(odd, "change", "changes")} from your other computers couldn't be used here. ${odd === 1 ? "It is" : "They are"} kept, with the reason.`);
+  if (s.clashes > 0) out.push(`${n(s.clashes, "time", "times")} two computers changed the same thing. One version is in use; the other is kept.`);
+  return out;
+}
+
+/** Does a person have something to do? */
+export function syncNeedsYou(s: SyncState): boolean {
+  return s.on && (!s.signedIn || (s.trouble !== null && stopped(s.trouble.code).fix !== null));
+}
