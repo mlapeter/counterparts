@@ -152,6 +152,7 @@ import {
   writeNeighbours,
   decodeVector,
   deindexDoc,
+  forgetDoc,
   docFrequency,
   embeddingCount,
   indexDoc,
@@ -549,6 +550,14 @@ export interface CacheVacuumReport {
 
 /** Box 2 `meta`: ids whose index write found box 3 locked, for the worker (`Store#reindexPending`). A JSON array. */
 export const INDEX_PENDING_META_KEY = "cacheIndexPending";
+/** Set while an erase is between its first rewrite and the index (`Store#noteRows`): found already there, the whole index is rebuilt. */
+const ERASING_META_KEY = "cacheErasing";
+
+/** `Store#noteRows`. */
+export interface EraseMark {
+  readonly whole: boolean;
+  readonly rows: ReadonlyMap<string, string>;
+}
 /** At most this many wait; beyond it the oldest fall to the vector backfill (and a rebuild for their words). */
 const INDEX_PENDING_MAX = 1000;
 
@@ -633,6 +642,7 @@ export const WRITE_METHODS = [
   "pruneSupersededVersions",
   "appendRemovalRecord",
   "rebuildCache",
+  "reindexSince",
   "pruneDeadIndex",
   // v7 cache (2026-10-19, an experiment): the worker's re-stem of the word index.
   "restemIndex",
@@ -4547,6 +4557,74 @@ export class Store {
       }
     }
     return seq;
+  }
+
+  /**
+   * AN ERASE BEGINS: what every row said, by its hash, before any of it is
+   * rewritten, for `reindexSince` to compare. An erase changes more rows than
+   * the erased one (a reflection that quoted it is blanked by plain SQL, an old
+   * memory it replaced comes back), so it is the rows that are asked, not a list
+   * somebody keeps. One cut short leaves its note, and the next rebuilds the lot.
+   */
+  noteRows(): EraseMark {
+    const whole = this.getMeta(ERASING_META_KEY) !== undefined;
+    if (!whole) this.setMeta(ERASING_META_KEY, String(this.nowFn()));
+    return { whole, rows: this.rowsAsIndexed() };
+  }
+
+  /**
+   * THE ERASED WORDS OUT OF BOX 3 (2027-01-01). Until then each erase rebuilt
+   * the whole index: seconds in a large memory, with everyone on the server
+   * waiting. Now what is denied goes from every table, and each row the erase
+   * changed is indexed again as it stands, or goes if it isn't live. Its old
+   * vector goes too: it was made of the old words.
+   *
+   * THE BYTES ARE NOT THIS METHOD'S, and never were the rebuild's: a deleted row
+   * stays legible in its page until the `VACUUM` and the checkpoint that follow
+   * (`cli/removal.ts#chaseWriteAheadLog`), which write the file anew from live
+   * rows alone. This sees to it that no live row holds the words.
+   *
+   * The whole index is rebuilt as before when an earlier erase never got here,
+   * or the index isn't one this build wrote throughout.
+   */
+  reindexSince(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+    this.assertWritable("reindexSince");
+    const terms = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", TERMS_META_KEY)?.value;
+    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION) {
+      const report = this.rebuildCache();
+      this.updateMeta(ERASING_META_KEY, () => null);
+      return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
+    }
+    const now = this.rowsAsIndexed();
+    const denied = new Set(this.deniedIds());
+    const changed = new Set<string>();
+    for (const [id, was] of mark.rows) if (now.get(id) !== was) changed.add(id);
+    for (const id of now.keys()) if (!mark.rows.has(id)) changed.add(id);
+    let reindexed = 0;
+    this.cache.transaction(() => {
+      for (const id of denied) forgetDoc(this.cache, id);
+      for (const id of changed) {
+        if (denied.has(id)) continue;
+        forgetDoc(this.cache, id);
+        const row = this.row(id);
+        if (row === undefined || row.archived === 1 || row.superseded_by !== null) continue;
+        const text = indexTextOf(row.title, row.body);
+        const vec = this.embed && !noVector(row.type, parseMeta(row.meta, id)["role"]) ? this.embed(text) : null;
+        indexDoc(this.cache, id, text, vec ?? undefined);
+        reindexed += 1;
+      }
+    });
+    this.updateMeta(ERASING_META_KEY, () => null);
+    this.emit("cache.erased", undefined, { removed: denied.size, reindexed });
+    return { rebuilt: false, removed: denied.size, reindexed };
+  }
+
+  private rowsAsIndexed(): Map<string, string> {
+    return new Map(
+      this.ops
+        .all<{ id: string; was: string }>("SELECT id, content_hash || '|' || archived || '|' || COALESCE(superseded_by, '') || '|' || length(body) || '|' || COALESCE(title, '') AS was FROM memories")
+        .map((r) => [r.id, r.was]),
+    );
   }
 
   /**

@@ -35,8 +35,8 @@
  *      row, its BODY and every archived version's body, its edges, its
  *      prospective windows, the gate rows that name it, the hash on its
  *      deposit rows, and its own content pointers; `origin_ref` stays) by `chaseRemoved` on the store's owner-op seam, which
- *      appends the `chased` stage inside its own transaction; box 3 by a
- *      rebuild that skips and logs the denied id. *(Until the floor — schema
+ *      appends the `chased` stage inside its own transaction; box 3 by
+ *      `Store#reindexSince`, which takes out every denied id. *(Until the floor — schema
  *      v6, 2026-09-20 — there was a box 1 to chase here as well: the memory's
  *      prose file and every archived version file. The words are columns now,
  *      so they go with the row, in one transaction; see `reclaim` below for
@@ -1001,7 +1001,7 @@ export function ownerRemoval(
   // there is nothing left to match on. It never enters the plan, the report or
   // any record — the seam receives a FUNCTION, not a string (§16 G15).
   const doomedBodies = new Map<string, string>();
-  /** With its title, for the cue words' chase after the cache rebuild (R3). Never recorded. */
+  /** With its title, for the cue words' chase after the index's (R3). Never recorded. */
   let doomedText = "";
   // Through a hold too (HD1): the sweep's erase of a held memory strikes its
   // span by content when the mint recorded no hash, and sweeps its cue words.
@@ -1012,6 +1012,9 @@ export function ownerRemoval(
     doomedText += `${doomed.title ?? ""}\n${doomed.body}\n`;
   }
   /* null: already gone; the hashes are the chase then, or nothing is */
+
+  // What every row says now: the erase changes some of them, and the index follows (`Store#reindexSince`).
+  const before = store.noteRows();
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
   append("dark");
@@ -1177,15 +1180,15 @@ export function ownerRemoval(
     unchased.push(`journal (threw) — the markdown copy may still be under ${JOURNAL_STILL_THERE}`);
   }
 
-  // Box 3: the rebuild skips every denied id and LOGS the skip, so the cache
-  // comes back without the memory and with a record that it was left out.
+  // Box 3: every denied id goes from it, and each row the chase rewrote is indexed again as it stands.
+  // The bytes go with the VACUUM below.
   try {
-    store.rebuildCache();
+    store.reindexSince(before);
     chased.push("cache");
     // ITS WORDS AS LEARNED CUES (review of #613, R3 cue learning): a word of
     // this memory's that no memory holds any more must not live on as a cue
     // to another memory (`cue_edges` keeps index terms, and only ones the
-    // index held: kept true after the removal). Asked after the rebuild,
+    // index held: kept true after the removal). Asked after that,
     // which is what says the index no longer holds them.
     const terms = indexTerms(doomedText);
     if (terms.length > 0) {
@@ -1264,7 +1267,7 @@ export function chaseWriteAheadLog(dir: string, chased: string[], unchased: stri
   //
   // The first draft checkpointed box 2 and called the surface done. Box 3 is
   // also in WAL and also holds the removed memory's text — as `doc_tokens`
-  // rows, rewritten by the `rebuildCache()` one step earlier — and the OLD
+  // rows, taken out by `reindexSince` one step earlier — and the OLD
   // pages sit in `cache/cache.sqlite` until something folds them over.
   // Reviewer B found the words there in 3 of 5 runs of one shape while the
   // console printed `unchased: nothing`: the owner told the directory was
