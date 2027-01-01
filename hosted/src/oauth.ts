@@ -996,7 +996,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
         page(res, 200, {
           title: "Allow sync",
           body: `<h1>Sync this computer with your memory?</h1>
-<p>${escapeHtml(label)} is asking to <strong>keep this computer&rsquo;s Counterparts memory and your online memory the same</strong>.</p>
+<p>This comes from ${escapeHtml(label)}. It&rsquo;s asking to <strong>keep this computer&rsquo;s Counterparts memory and your online memory the same</strong>.</p>
 <p>It can read everything in your online memory, and what is saved, changed or deleted on either one happens on the other. The text of this computer&rsquo;s memories will be kept in your online account.</p>
 <p class="muted">Allow this only if you just started it yourself, on this computer. You can disconnect it any time from your account page.</p>
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">

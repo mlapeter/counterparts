@@ -48,7 +48,7 @@ export class FakeLog implements AccountLog {
 
   private take(raw: AnyAction): Receipt {
     const read = readEnvelope(wire(raw));
-    if (!read.ok) return { id: String(raw.id), state: "refused", reason: "malformed" };
+    if (!read.ok) return { id: String((raw as { id?: unknown } | null)?.id ?? ""), state: "refused", reason: "malformed" };
     const a = read.action;
     const had = this.byId.get(a.id);
     if (had !== undefined) return { id: a.id, state: "already", ...had };
