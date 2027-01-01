@@ -195,7 +195,7 @@ export class StoreLog implements AccountLog {
     return this.step(log, (t) => ({ ok: true, receipts: batch.map((a) => this.take(t, a, this.store.now())) }));
   }
 
-  async read(log: LogId, after: Cursor, limit: number = MAX_BATCH): Promise<LogPage | OtherLog> {
+  async read(log: LogId, after: Cursor, limit: number = MAX_BATCH, _how?: { readonly looking?: boolean }): Promise<LogPage | OtherLog> {
     return this.readPage(log, after, limit);
   }
 
