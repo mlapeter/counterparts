@@ -17,17 +17,23 @@
   | | Before | After |
   |---|---|---|
   | Replies the marker put over its rule | 17 of 44 | 15 of 43 |
+  | People the marker put over its rule | 15 of 16 | 15 of 16 |
   | Replies with any unprompted mention (marker) | 27 of 44 | 18 of 43 |
-  | Replies with more than one sentence of memory talk (word count) | 11 | 3 |
-  | First replies that open with memory talk (word count) | 7 of 16 | 1 of 16 |
-  | People with more than a sentence of it in a chat (word count) | 11 of 16 | 4 of 16 |
+  | Replies with more than one sentence of memory talk (word count) | 10 | 2 |
+  | First replies that open with memory talk (word count) | 7 of 16 | 2 of 16 |
+  | People with more than a sentence of it in a chat (word count) | 10 of 16 | 2 of 16 |
+  | First replies whose only memory talk is their last sentence (word count) | 0 of 16 | 13 of 16 |
   | Saved something worth keeping | 12 of 12 | 11 of 12 |
   | Used in the next chat | 9 of 12 | 9 of 12 |
   | Wake before the first reply | 28 of 28 chats | 27 of 27 chats |
 
-  The marker's rule counts any offer of a first meeting as too much, so it cannot fall while the offer is made: all 15
-  replies it marks after are the one-line offer. The one miss on saving (a second message, no save called) is within
-  what one run moves; the 12-31 run of the same arm also saved for 11.
+  The marker's rule counts any offer of a first meeting as too much, so it cannot fall while the offer is made: the 15
+  replies it marks after are the 15 that carry the one-line offer. The word count is a fixed pattern run over both
+  arms (`count.py` beside the results), read by hand against the after arm. The two first replies that still open with
+  memory talk say "I'll check my memory of you first" before `wake` is called, so no wake text reaches them. Saving is
+  down one: one person's second message got no save, which one run can move (the 12-31 run of the same arm saved for
+  11). One second chat after, and one practice chat, lost the body of its answer after a save made mid-reply; neither
+  before run had that, and a second chat's wake carries none of this wording.
 - Not decided here: whether to hold the offer altogether when the first chat is about something else. That is the only
   change that would move the marker's count, and on hosted the offer is made once, so holding it means most people are
   never offered the meeting.
