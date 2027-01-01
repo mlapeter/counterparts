@@ -273,8 +273,8 @@ describe("an undo", () => {
     expect(await found(a, id)).toBe(false);
     pass(2 * HOUR);
     await rounds(a, b);
-    for (const c of [a, b]) expect(await found(c, id)).toBe(true);
     expect(news(a)).toContain("in time");
+    for (const c of [a, b]) expect(await found(c, id)).toBe(true);
     deleteNews(a.store).told();
     expect(news(a)).toBe("");
     pass(3 * DAY);
@@ -372,8 +372,8 @@ describe("an undo", () => {
     expect(await remove(a, id, true)).toMatchObject({ reason: "waits-for-account" });
     await b.send();
     await rounds(a, b);
-    for (const c of [a, b]) expect(await found(c, id)).toBe(false);
     expect(news(a)).toContain("also deleted on another computer");
+    for (const c of [a, b]) expect(await found(c, id)).toBe(false);
     expect(await remove(a, id, true)).toMatchObject({ reason: "waits-for-account" });
     await rounds(a, b);
     for (const c of [a, b]) expect(await found(c, id)).toBe(true);
