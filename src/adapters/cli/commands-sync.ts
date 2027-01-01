@@ -109,10 +109,14 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   if (before.on && before.signedIn) {
     io.out("Sync is already on here. Syncing now.");
     const r = await round(store, io, fetch);
-    tell(store, io);
-    return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
+    // Signed out from the account page, or too long away: go on, and sign in again.
+    if (r.stopped !== "token" && r.stopped !== "signed-out") {
+      tell(store, io);
+      return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
+    }
+    io.out("This computer isn't signed in any more.");
   }
-  const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : SYNC_SERVER);
+  const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : (before.server ?? SYNC_SERVER));
   const port = parsed.flags["port"] === undefined ? undefined : Number(parsed.flags["port"]);
   if (origin === null || (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65_536))) {
     io.err(origin === null ? "refused: --server takes an https address." : "refused: --port takes a number from 1 to 65535.");

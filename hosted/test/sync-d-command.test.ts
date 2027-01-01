@@ -15,7 +15,7 @@ import { openServer } from "../../src/adapters/mcp/index.js";
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { readSignIn, signInPath, writeSignIn } from "../../src/adapters/sync/sign-in-file.js";
 import { Store } from "../../src/core/store/index.js";
-import { Browser, csrfOf, rig, signInByLink } from "./oauth-rig.js";
+import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const EMAIL = "someone@example.com";
@@ -37,20 +37,15 @@ async function press(url: string, decision: "allow" | "deny" = "allow"): Promise
   for (let i = 0; i < 12; i += 1) {
     if (res.status === 200) {
       const html = await res.text();
-      if (!html.includes("decision")) {
-        // The hand-back page: the browser goes on to this computer's own port.
-        const to = /http:\/\/127\.0\.0\.1:\d+\/signed-in[^"'<\s]*/.exec(html.replaceAll("&amp;", "&"))?.[0];
-        if (to !== undefined) await fetch(to);
-        return;
-      }
-      res = await browser.form(new URL(res.url).pathname, { csrf: csrfOf(html), decision });
+      if (!html.includes("decision")) break;
+      res = await followAllow(browser, await browser.form(new URL(res.url).pathname, { csrf: csrfOf(html), decision }));
       continue;
     }
     const at = new URL(res.headers.get("location") ?? "", r.origin);
     if (at.origin !== r.origin) return void (await fetch(at));
     res = at.pathname === "/login" ? await signInByLink(r, browser, EMAIL, "", at.searchParams.get("next")!) : await browser.go(at.toString());
   }
-  throw new Error("the browser went round in circles");
+  throw new Error(`the browser stopped at ${res.url}: ${String(res.status)}`);
 }
 
 const dirOf = (name: string): string => join(root, name);
@@ -61,7 +56,7 @@ async function cli(name: string, args: string[], over: { press?: "allow" | "deny
     io: { out: (l) => out.push(l), err: (l) => out.push(l) },
     env: {},
     home: join(root, "home"),
-    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), open: (url) => (browser = press(url, over.press)) },
+    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), open: (url) => void (browser = press(url, over.press)) },
   });
   await browser;
   return { code, text: out.join("\n") };
@@ -135,8 +130,8 @@ test("a token that ran out is renewed, and each is used once", async () => {
 }, 60_000);
 
 test("taken back on the account page: it says so, keeps everything, and goes on after signing in again", async () => {
-  const person = r.app.accounts.byEmail(EMAIL)!;
-  for (const c of await r.app.oauth.connections.computers(person.id)) await r.app.oauth.connections.disconnect(person.id, c.id);
+  const { personId } = (await r.app.oauth.authenticateSync(readSignIn(dirOf("laptop"))!.access))!;
+  for (const c of await r.app.oauth.connections.computers(personId)) await r.app.oauth.connections.disconnect(personId, c.id);
   const id = await remember("laptop", "The blue bowl cracked in the second firing.");
   const said = await cli("laptop", ["sync", "--now"]);
   expect(said.code).not.toBe(0);
