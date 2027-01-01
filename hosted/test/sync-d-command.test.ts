@@ -16,6 +16,7 @@ import { after, before, test } from "node:test";
 import { runOnce } from "../../src/adapters/claude-code/bin/runner.js";
 import { run } from "../../src/adapters/cli/index.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
+import { computerName } from "../../src/adapters/sync/account.js";
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { NODE_HOOKS } from "../../src/adapters/runtime.js";
 import { readSignIn, signInPath, writeSignIn } from "../../src/adapters/sync/sign-in-file.js";
@@ -201,6 +202,18 @@ test("a browser that never comes back ends with a plain message, and nothing is 
   assert.notEqual(said.code, 0);
   assert.match(said.text, words("Not turned on: nobody finished signing in within 10 minutes. Run this again. Nothing was changed."));
   assert.match((await cli("waits", ["sync"])).text, words("Sync is off."));
+});
+
+test("this computer's name goes with the sign-in, where the person sees it, and with nothing after", async () => {
+  await cli("named", ["init"]);
+  const sent: { path: string; body: string }[] = [];
+  const spy: FetchLike = (url, init) => {
+    sent.push({ path: new URL(url).pathname, body: String(init?.body ?? "") });
+    return fetch(url, init);
+  };
+  assert.equal((await on("named", { fetch: spy })).code, 0);
+  assert.equal((JSON.parse(sent.find((x) => x.path === "/oauth/register")!.body) as { client_name: string }).client_name, computerName());
+  assert.deepEqual(sent.filter((x) => x.path.startsWith("/sync/") && "name" in (JSON.parse(x.body) as object)), []);
 });
 
 test("--port: the browser comes back to the one named, and one in use is said", async () => {

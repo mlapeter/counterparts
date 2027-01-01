@@ -191,9 +191,10 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   io.out("Keeping this memory the same on all your computers:");
   io.out("  What you save, correct or delete here happens on the others, and the other way round.");
   io.out("  The text of your memories is then also kept in your online account. Turning it off leaves the memory here whole.");
-  io.out(`  This computer shows there as "${computerName()}".`);
+  io.out(`  This computer shows there as "${computerName()}". You can change that name on your account page.`);
   const signed = await signIn({
     origin,
+    name: computerName(),
     fetch,
     ...(port === undefined ? {} : { port }),
     ...(waitMs === undefined ? {} : { waitMs }),

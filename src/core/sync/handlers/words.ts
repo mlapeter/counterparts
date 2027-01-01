@@ -100,7 +100,8 @@ export const journalAppend: Handler<"journal.append"> = ({ store, action, payloa
   if (payload.added === "" || (!inOrder && body.endsWith(payload.added))) return { is: "already" };
   store.appendBody(id, { body: body + payload.added, meta: metaHere(payload.meta, here), ...some("model", payload.model), authoredAt: action.at });
   // Not the words it was added to: an earlier part was set aside, or cut by a delete. These are kept, at the end.
-  return inOrder ? { is: "applied" } : { is: "applied", clash: { what: "journal-out-of-order", stands: id } };
+  // No print of what it was added to (an erase took it): nothing to compare.
+  return inOrder || payload.before === "" ? { is: "applied" } : { is: "applied", clash: { what: "journal-out-of-order", stands: id } };
 };
 
 /** Two memories that disagree, found on another computer (`flag`). One pair of memories is one question. Builder D. */

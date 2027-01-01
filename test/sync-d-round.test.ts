@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/folders.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
+import { run } from "../src/adapters/cli/index.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
@@ -96,6 +97,27 @@ test("a delete beats a correction made apart, whichever reaches the account firs
     for (const c of [a, b]) expect([c.name, c.store.isErased(id)]).toEqual([c.name, true]);
     const page = await log.read((await log.identity()).log, 0, 10_000);
     expect(JSON.stringify(page)).not.toContain(`hours to cool, ${first}`);
+  }
+});
+
+test("a replacement that waits, here or set aside, keeps no print of the old words once they are erased", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  const [old, by] = [await save(a, "The kiln needs two hours to cool."), await save(a, "The kiln needs a whole night to cool.")];
+  const print = a.store.row(old)!.content_hash;
+  await round(a);
+  await round(b);
+  a.did(() => a.store.supersedeInto(old, by, "replaced"));
+  const keeps = (c: Computer): boolean => JSON.stringify(c.store.syncRead((t) => ["sync_queue", "sync_aside", "sync_state", "sync_clashes"].map((x) => t.db.all(`SELECT * FROM ${x}`)))).includes(print);
+  expect(keeps(a)).toBe(true);
+  // On the other it is set aside: it came with a newer format.
+  const sent = unsent(a).find((x) => x.kind === "supersede")!;
+  await log.append((await log.identity()).log, [{ ...sent, id: "act_newer", format: 99 }]);
+  await round(b);
+  expect(keeps(b)).toBe(true);
+  for (const c of [a, b]) {
+    const io = { out: () => undefined, err: () => undefined, prompt: async () => old };
+    expect(await run(["remove", old, "--confirm", "--dir", c.dir], { io, now: () => c.now })).toBe(0);
+    expect([c.name, keeps(c)]).toEqual([c.name, false]);
   }
 });
 
