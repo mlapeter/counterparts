@@ -9,7 +9,8 @@
  *   already   its id was applied here, made here, or is being kept: nothing
  *   aside     it can't be read, or it is newer than this build
  *   blank     its words were erased: its id is noted
- *   moot      what it changes was erased here: its id is noted
+ *   moot      what it changes, or any memory whose words it carries, was erased
+ *             here: its id is noted and nothing of it is kept, whatever its kind
  *   waiting   what it changes isn't here yet, or is on a delete's 24 hours
  *   applied   the handler did it, in a savepoint of its own
  *   aside     the handler threw or said no: its savepoint is undone
@@ -138,7 +139,8 @@ class Run {
     if (!read.ok) {
       // No id to know it by, so it is known by its place.
       if (this.tables.seen(unreadable)) this.counts.already += 1;
-      else this.keep(unreadable, raw, { is: "aside", reason: `unreadable:${read.why}`, retry: false }, seq, receivedAt);
+      // None of it is kept: nothing says whose words it carries, so an erase could never find them.
+      else this.keep(unreadable, null, { is: "aside", reason: `unreadable:${read.why}`, retry: false }, seq, receivedAt);
       return;
     }
     const a = read.action;
@@ -193,6 +195,8 @@ class Run {
   }
 
   private decide(a: AnyAction, seq: number | null, receivedAt: Instant | null): Outcome | "blank" | "moot" {
+    // First, whatever else is wrong with it: an entry kept aside would bring an erased memory's words back.
+    if (a.payload !== null && a.words.some((r) => presence(this.store, this.tables, r) === "gone")) return "moot";
     if (a.format > ENTRY_FORMAT) return { is: "aside", reason: "newer-format", retry: true };
     if (!isActionKind(a.kind)) return { is: "aside", reason: "unknown-kind", retry: true };
     if (a.payload === null) return "blank";

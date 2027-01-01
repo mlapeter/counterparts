@@ -1531,9 +1531,11 @@ export class Store {
    * process while `write` ran: recorded just after instead, in its own write.
    *
    * For a caller with sync on: everything in `write` is one transaction, so it
-   * is synchronous, and nothing slow (an embedder) belongs in it.
+   * is synchronous, and nothing slow (an embedder) belongs in it. A `write`
+   * that returns a promise doesn't compile: it would commit before it wrote.
+   * Files aren't in the transaction (the buffer's ledger): write those after.
    */
-  withAction<T>(write: () => T, describe: (result: T) => readonly ActionDraft[]): T {
+  withAction<T>(write: () => T, describe: (result: T) => readonly ActionDraft[], ..._synchronous: T extends PromiseLike<unknown> ? [never] : []): T {
     if (this.observer) this.assertWritable("withAction");
     if (this.applying) return write();
     const queue = (result: T): void => {

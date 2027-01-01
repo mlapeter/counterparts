@@ -236,6 +236,30 @@ describe("the one way in", () => {
     expect(r.counts.moot).toBe(1);
   });
 
+  test("words of a memory erased here are kept nowhere when they arrive afterwards, whatever brings them", async () => {
+    const log = new FakeLog(() => clock);
+    const s = await synced(log);
+    const id = s.put({ type: "memory", kind: "fact", body: "The locker combination." });
+    s.appendRemovalRecord({ memoryId: id, stage: "dark", actor: "self" });
+    chaseRemoved(s, id);
+    const other = s.put({ type: "memory", kind: "fact", body: "Something else." });
+    const settle = { pair: "ctr_1", a: other, b: id };
+    const late: AnyAction[] = [
+      save(id, "The locker combination."),
+      { ...save(id, "The locker combination."), id: newActionId(), kind: "hologram" },
+      { ...save(id, "The locker combination."), id: newActionId(), format: ENTRY_FORMAT + 1 },
+      { ...save(id, "x"), id: newActionId(), payload: { memory: "The locker combination." } },
+      { ...save("mem_new", "x"), id: newActionId(), kind: "settle", needs: [other, id], words: [other, id], payload: { ...settle, note: "The locker combination." } },
+    ];
+    await send(log, ...late);
+    const p = await page(log);
+    const torn: LogPage = { ...p, entries: [...p.entries, { seq: 6, receivedAt: 0, action: { body: "The locker combination." } }], through: 6 };
+    expect(applied(s, torn, {}).counts).toMatchObject({ moot: 5, aside: 1, applied: 0 });
+    const d = new Database(paths.operational(join(root, "here")), { readonly: true });
+    for (const t of SYNC_TABLES) expect(JSON.stringify(d.query(`SELECT * FROM ${t}`).all())).not.toContain("locker");
+    d.close();
+  });
+
   test("a page cut off halfway leaves nothing, and is read again whole", async () => {
     const log = new FakeLog(() => clock);
     const s = await synced(log);
@@ -296,6 +320,13 @@ describe("recording what a door did", () => {
     expect(() => s.withAction(() => s.put({ type: "memory", kind: "fact", body: "Neither." }), () => { throw new Error("cut"); })).toThrow("cut");
     expect(bodies(s)).toEqual(["Together."]);
     expect(s.syncRead((t) => t.unsent())).toHaveLength(1);
+  });
+
+  test("a write that returns a promise doesn't compile", () => {
+    const s = store();
+    // @ts-expect-error it would commit before it wrote
+    const never = (): unknown => s.withAction(async () => s.put({ type: "memory", kind: "fact", body: "Late." }), () => []);
+    expect(typeof never).toBe("function");
   });
 
   test("what arrives is not recorded as done here, and what was done here comes back as nothing", async () => {

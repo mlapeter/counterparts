@@ -3,8 +3,9 @@
  * Both who records (a door, right after its write) and who reads a whole store
  * (the first merge) make it here, so the two cannot send different things.
  *
- * Read AFTER the door is done with the memory: what it carried over from an
- * earlier one (feelings, a date, the three fields) is on the row by then.
+ * It holds what is on the row when it is read. What a door adds after the save
+ * has gone (`remember`'s feelings, nudges and about mark come after its deposit
+ * returns) is an action of its own: `mark.feelings`, `mark.traits`, `mark.about`.
  */
 import { rowToSalience } from "../store/operational.js";
 import { travelMeta } from "./travel.js";

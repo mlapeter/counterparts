@@ -11,8 +11,9 @@
  *   computer, and so does everything done to it later. Taking the fence down
  *   later sends nothing by itself.
  *
- *   A FACT TRUE OF ONE COMPUTER ONLY ("installed here") travels like any other:
- *   nothing in a memory says it is one. The `save` handler keeps the envelope's
+ *   A FACT TRUE OF ONE COMPUTER ONLY ("installed here") travels like any other,
+ *   the one default here that isn't "it stays": nothing in a memory says it is
+ *   one, so keeping them back would mean guessing, and losing real ones. The `save` handler keeps the envelope's
  *   computer in its meta (`FROM_COMPUTER_META`), which is how a reader can tell.
  *
  *   UNDOING A NIGHT works on the computer that ran it. Anywhere else the undo
@@ -56,7 +57,7 @@ export const MERGE_DAY_ARCHIVES: Readonly<Record<string, "travels" | "stays" | "
   "pressure-undone": "travels",
   "handoff-cleared": "travels",
   "removed-by-owner": "erase",
-  "deleted-mention": "erase",
+  "deleted-mention": "travels",
   "handoff-duplicate": "stays",
   "revised-by-pressure": "stays",
   "episode-regrown": "stays",

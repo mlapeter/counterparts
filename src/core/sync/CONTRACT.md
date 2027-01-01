@@ -6,7 +6,7 @@
 
 ## 1. Purpose
 
-One memory on a person's several computers. Each keeps the whole of it and works offline. What somebody does (a save, a correction, a delete, a use) is recorded as an ACTION and travels through one ordered log on their account.
+One memory on a person's several computers. Each keeps the whole of it and works offline. What somebody does (a save, a correction, a delete, a use) becomes an ACTION, and the account keeps all of them in one order.
 
 ## 2. Brain analog
 
@@ -35,7 +35,7 @@ None. A person has one brain; this is what lets one memory be in two places.
 - **G4** An unknown kind, a newer entry, one that can't be read, one that throws: set aside, the cursor moves on. A fault of the disk or the lock stops the page instead, and nothing of it lands.
 - **G5** What arrives is never recorded as done here.
 - **G6** Recording never fails a write. A draft that holds a path or a lived day loses its payload and is kept `refused`; the memory is saved.
-- **G7** An erase empties the erased memory's words in every kept entry, by the envelope's `words`, in the erase's own transaction (`blankWords`).
+- **G7** An erase empties the erased memory's words in every kept entry, by the envelope's `words`, in the erase's own transaction (`blankWords`). One that arrives later with those words is `moot`, whatever its kind, and nothing of it is kept. `words` is all or nothing: a page or a journal that names an erased memory goes whole.
 - **G8** A store restored from an older backup takes back what it had itself sent since: only ids in `sync_applied` count as known, never "my own computer's".
 - **G9** An older build writing to a synced store isn't refused, and leaves when it began (`gapSince`), so a newer one can send those rows.
 
@@ -45,7 +45,10 @@ None. A person has one brain; this is what lets one memory be in two places.
 
 - **Adding a kind**: `types.ts#Payloads`, `kinds.ts#KINDS`, a handler file, `handlers/index.ts`. It does not compile until all four have it. `ENTRY_FORMAT` goes up only when an existing payload changes meaning.
 - **A handler** is synchronous, puts every id through `ctx.here()`, passes `action.at` as `authoredAt`, and answers in codes, never the payload's words. It runs in a savepoint; the word index is written outside it, so a handler that writes and then says no can leave an index row with no memory (readers skip it; `pruneDeadIndex` clears it).
-- **A door** wraps what it does in `withAction`. With sync on that is one transaction: synchronous, no embedder call inside. It may hold several store writes and describe several actions.
+- **A door** wraps what it does in `withAction`. With sync on that is one transaction: synchronous, no embedder call inside. It may hold several store writes and describe several actions. Three things about `remember`, read off `counterpart-deposit.ts` and `mcp/server.ts`:
+  - every `await` of a deposit comes before its mint, so mint to last write can be one `withAction`;
+  - the proposal ledger is a file and doesn't roll back. Today it is claimed right after the mint (`settleProposal`): inside `withAction`, a later throw would leave words claimed and no memory. Claim it after `withAction` returns;
+  - feelings, nudges and the about mark are written after the deposit returns, so they are actions of their own, in a `withAction` each.
 - **SQL of your own** goes in your own file over `tables.db`, on `sync_*` tables only.
 
 ## 7. Store format 16
@@ -73,7 +76,7 @@ None of these tables goes along in a move-in. `SHIPPED_STORE_FORMAT` stays 15 un
 
 ## 8. Defaults picked where there was no rule
 
-In `defaults.ts`, each open to change. A handoff with no git address, and a memory saved in a fenced folder, stay on their computer. A fact true of one computer travels, with that computer's id on it. A night is undone on the computer that ran it. Three kinds of named setting travel: the first meeting being done, its answers, and "these two tags are not the same". On merge day an archive by a person or a session travels, a delete goes as a delete, and the librarian's stay.
+In `defaults.ts`, each open to change. A handoff with no git address, and a memory saved in a fenced folder, stay on their computer. A fact true of one computer travels, with that computer's id on it. A night is undone on the computer that ran it. Three kinds of named setting travel: the first meeting being done, its answers, and "these two tags are not the same". On merge day an archive by a person or a session travels (so does a summary that told only of a deleted memory), a delete goes as a delete, and the librarian's stay.
 
 ## 9. FILE OWNERSHIP
 
@@ -81,11 +84,11 @@ Five builders, no file with two. What isn't listed belongs to nobody: ask before
 
 | | Owns |
 |---|---|
-| **A. Recording, and the migration** | `src/core/store/**`. In this directory: `types.ts`, `kinds.ts`, `tables.ts`, `record.ts`, `travel.ts`, `defaults.ts`, `as-written.ts` (frozen: another builder who needs a change asks A). The write doors that record: `src/core/counterpart*.ts`, `mint.ts`, `revision.ts`, `reconsolidation.ts`, `core/handoff/`, `core/prospective/`, `core/schemas/`, `core/onboarding.ts`, `src/adapters/mcp/**`, and the write commands in `src/adapters/cli/` that no one else has below. `creditMark`'s arithmetic. |
-| **B. The account's log** | `log.ts`, `fake-log.ts`. All of `hosted/` but C's files, the HTTP routes and `app.ts` included. New: `hosted/src/sync-log.ts` over `sync_log`, `sync_refs`, `sync_nights`, `sync_computers`. |
+| **A. Recording, and the migration** | `src/core/store/**`. In this directory: `types.ts`, `kinds.ts`, `tables.ts`, `record.ts`, `travel.ts`, `defaults.ts`, `as-written.ts` (frozen: another builder who needs a change asks A). The write doors that record: `src/core/counterpart*.ts`, `mint.ts`, `revision.ts`, `reconsolidation.ts`, `core/remember/`, `core/self/**` but E's files, `core/handoff/`, `core/prospective/`, `core/schemas/`, `core/onboarding.ts`, `src/adapters/mcp/**`, `src/adapters/scopes.ts` (and who calls `keepHere` for a fenced folder), and the write commands in `src/adapters/cli/` that no one else has below. `creditMark`'s arithmetic. |
+| **B. The account's log** | `log.ts` (frozen: D and E build on it, so a change is agreed with them), `fake-log.ts`. All of `hosted/` but C's files, the HTTP routes and `app.ts` included. New: `hosted/src/sync-log.ts` over `sync_log`, `sync_refs`, `sync_nights`, `sync_computers`. |
 | **C. The first merge** | New `merge/` in this directory (reads a store's rows into drafts, pairs what is plainly the same). `hosted/src/move-in.ts`, `move-in-stage.ts`, `move-in-stage-bin.ts` and their tests. `src/adapters/cli/move-up.ts`, `export.ts`. |
-| **D. Ongoing sync, sign-in** | `apply.ts`, `handlers/index.ts`, `handlers/not-built.ts` and every handler but E's. New `src/adapters/sync/**` (the log over HTTPS, sender, receiver, sign-in, a folder's git address). The command list: `cli/commands.ts`, `cli/help.ts`, new `cli/commands-sync.ts`; `cli/commands-import.ts`. The worker's wiring: `claude-code/bin/runner.ts`, `adapters/lifecycle.ts`. Doctor and status lines (`claude-code/doctor*.ts`). |
-| **E. Deletes and nights** | Handlers `hold`, `release`, `erase`, `delete-found`, `page-write`, `night`, `reflection`, `night-undone`. New `deletes.ts` and `nights.ts` here. `src/core/removal-hold.ts`, `other-words.ts`, `src/adapters/cli/removal.ts`, `commands-remove.ts`; `src/core/dream/**`; `src/core/self/page.ts`; `claude-code/night-*.ts`. E records its own doors in those files. |
+| **D. Ongoing sync, sign-in** | `apply.ts`, `handlers/index.ts`, `handlers/not-built.ts` and every handler but E's. New `src/adapters/sync/**` (the log over HTTPS, sender, receiver, sign-in, a folder's git address). The command list: `cli/commands.ts`, `cli/help.ts`, new `cli/commands-sync.ts`; `cli/commands-import.ts`. The worker's wiring: `claude-code/bin/runner.ts`, `adapters/lifecycle.ts`, `claude-code/hooks.ts`. Doctor and status lines (`claude-code/doctor*.ts`). |
+| **E. Deletes and nights** | Handlers `hold`, `release`, `erase`, `delete-found`, `page-write`, `night`, `reflection`, `night-undone`. New `deletes.ts` and `nights.ts` here. `src/core/removal-hold.ts`, `other-words.ts`, `src/adapters/cli/removal.ts`, `commands-remove.ts`; `src/core/dream/**`, `src/core/sleep/**` (the night's "same as" link); `page.ts`, `mentions.ts` and `deleted-titles.ts` in `src/core/self/`; `claude-code/night-*.ts`. E records its own doors in those files. |
 
 Two seams to agree by message, not by editing: what the memory server tells a person about a delete found elsewhere (E writes the words in `deletes.ts`, A calls them from `mcp/`), and when the worker asks for a night (E exports it from `nights.ts`, D calls it from `runner.ts`).
 
