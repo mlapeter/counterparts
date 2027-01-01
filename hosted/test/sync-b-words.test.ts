@@ -28,7 +28,7 @@ import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
 import { formFields, tempRoot } from "./helpers.js";
-import { csrfOf, rig } from "./oauth-rig.js";
+import { connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Browser, Rig } from "./oauth-rig.js";
 import { HOUR, action, call, computer, hold, release, save } from "./sync-b-kit.js";
 import type { Computer } from "./sync-b-kit.js";
@@ -207,6 +207,49 @@ describe("words leave the log", () => {
 });
 
 describe("and nobody misses anything", () => {
+  test("a turn's end that fails is tried again soon without anyone coming, and what can't be applied doesn't keep old words here", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      await w.join("lost");
+      await told(a, "The ferry bell was cast in the old foundry.");
+      await a.round();
+      const id = w.r.app.accounts.liveStoreIds()[0]!;
+      const fault = (sql: string): Promise<void> => w.online((s) => void s.syncStep((t) => t.db.run(sql)));
+      // Emptying them fails, at the timer's own turn.
+      await fault("CREATE TRIGGER broken BEFORE UPDATE OF action ON sync_log BEGIN SELECT RAISE(ABORT, 'no'); END");
+      await w.later(30 * DAY);
+      const due = w.r.app.accounts.removalDueAt(id);
+      assert.ok(due !== null && due > Date.now() && due <= Date.now() + 10 * 60_000, String(due));
+      await fault("DROP TRIGGER broken");
+      // Something new can't be applied here, at every turn. The old words go all the same.
+      await fault("CREATE TRIGGER broken BEFORE INSERT ON sync_applied BEGIN SELECT RAISE(ABORT, 'no'); END");
+      await a.append(save("mem_new", "The new bell is brass."));
+      await w.later(DAY);
+      assert.equal(await w.inLog("old foundry"), false);
+      assert.ok(await w.inLog("bell is brass"), "nobody has read this one");
+      assert.ok(w.r.app.accounts.removalDueAt(id) !== null);
+    }));
+
+  test("a start gives every store that has a log a turn, whatever was due before: a time with the switch off loses nothing", async () => {
+    const { root, remove } = tempRoot("sync-b-start");
+    try {
+      const first = await rig(root, { sync: true });
+      await computer(first, "cmp_ann", { email: ANN });
+      await firstCall(first, await connect(first, { email: "ben@example.com" }));
+      const [ann, ben] = [ANN, "ben@example.com"].map((e) => first.app.accounts.person(first.app.accounts.personByIdentity("email", e)!)!.storeId!) as [string, string];
+      for (const id of [ann, ben]) first.app.accounts.setRemovalDue(id, null);
+      await first.close();
+      for (const sync of [false, true]) {
+        const next = await rig(root, { sync });
+        await next.app.start();
+        assert.deepEqual([ann, ben].map((id) => next.app.accounts.removalDueAt(id) !== null), [sync, false]);
+        await next.close();
+      }
+    } finally {
+      remove();
+    }
+  });
+
   test("a computer back after the limit gets what it missed, and what it did meanwhile survives and reaches the others", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("cabin")];
