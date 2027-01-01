@@ -123,16 +123,16 @@ export class OidcStore {
     this.db.run("DELETE FROM oidc WHERE expires_at IS NOT NULL AND expires_at <= ?", this.now());
   }
 
-  /** The live grants of one person: id, client id, issued-at (ms). */
-  grantsOf(accountId: string): { id: string; clientId: string; createdAt: number }[] {
+  /** The live grants of one person: id, client id, issued-at (ms). `resources`: what it opens, by address. */
+  grantsOf(accountId: string): { id: string; clientId: string; createdAt: number; resources: string[] }[] {
     const rows = this.db.all<{ key: string; payload: string }>(
       "SELECT key, payload FROM oidc WHERE model = 'Grant' AND account_id = ? AND (expires_at IS NULL OR expires_at > ?)",
       accountId,
       this.now(),
     );
     return rows.map((r) => {
-      const p = JSON.parse(r.payload) as { clientId: string; iat?: number };
-      return { id: r.key, clientId: p.clientId, createdAt: (p.iat ?? 0) * 1000 };
+      const p = JSON.parse(r.payload) as { clientId: string; iat?: number; resources?: Record<string, unknown> };
+      return { id: r.key, clientId: p.clientId, createdAt: (p.iat ?? 0) * 1000, resources: Object.keys(p.resources ?? {}) };
     });
   }
 

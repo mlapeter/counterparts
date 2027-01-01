@@ -46,6 +46,9 @@ import type { ComputerSeen } from "../../src/core/sync/wire.js";
 /** In `sync_state`: the online memory's own rows are still to be queued. `first`, or `again` after a reset (`sync-copy.ts`). */
 export const FILL_KEY = "log.fill";
 
+/** In `sync_state`: words were taken out, and the file's freed pages still hold them (`sync-copy.ts#reclaim`). */
+export const RECLAIM_KEY = "log.reclaim";
+
 interface NightRow extends Row {
   state: string;
   computer: string;
@@ -133,10 +136,16 @@ export class StoreLog implements AccountLog {
 
   /** Night claims stay: a night that was dreamed is not dreamed again because the log was emptied. */
   async reset(_why: "asked" | "restored"): Promise<{ readonly log: LogId }> {
+    return this.empty();
+  }
+
+  /** `reset`, without the promise. */
+  empty(): { readonly log: LogId } {
     return this.store.syncStep((t) => {
       t.db.run("DELETE FROM sync_log"); // the numbers go on from where they were: AUTOINCREMENT keeps its own count
       t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND how IN ('words', 'hold')");
       t.db.run("UPDATE sync_computers SET cursor = 0");
+      t.set(RECLAIM_KEY, "1");
       this.newIdentity(t, "again");
       return { log: identityOf(t) };
     });
@@ -197,6 +206,7 @@ export class StoreLog implements AccountLog {
     const no = (reason: "too-late" | "erased" | "too-big"): Receipt => ({ id: a.id, state: "refused", reason });
     const had = t.db.get<{ seq: number; received_at: number } & Row>("SELECT seq, received_at FROM sync_log WHERE action_id = ?", a.id);
     if (had !== undefined) return { id: a.id, state: "already", seq: had.seq, receivedAt: had.received_at };
+    if (tooDeep(a)) return { id: a.id, state: "refused", reason: "malformed" };
     const json = JSON.stringify(a);
     const bytes = Buffer.byteLength(json, "utf8");
     if (bytes > MAX_ENTRY_BYTES) return no("too-big");
@@ -225,6 +235,7 @@ export class StoreLog implements AccountLog {
       this.ref(t, "", m, "erased");
       blankWords(t.db, m, this.store.now());
     }
+    t.set(RECLAIM_KEY, "1");
     return emptied() - before;
   }
 
@@ -314,4 +325,14 @@ function other(log: LogId): OtherLog {
 function claimedId(raw: unknown): string {
   const id = raw !== null && typeof raw === "object" ? (raw as { id?: unknown }).id : undefined;
   return typeof id === "string" ? id.slice(0, 200) : "";
+}
+
+/** Nested past anything a door writes. Writing it out again could overflow the stack, here or in whatever reads it next, and stop the entries after it. */
+function tooDeep(value: unknown): boolean {
+  let level: unknown[] = [value];
+  for (let depth = 0; level.length > 0; depth += 1) {
+    if (depth > 64) return true;
+    level = level.flatMap((v) => (v !== null && typeof v === "object" ? Object.values(v).filter((x) => x !== null && typeof x === "object") : []));
+  }
+  return false;
 }

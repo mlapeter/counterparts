@@ -27,6 +27,7 @@ import * as querystring from "node:querystring";
 import Provider, { errors } from "oidc-provider";
 import type { Configuration, KoaContextWithOIDC } from "oidc-provider";
 
+import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../src/core/sync/wire.js";
 import type { Accounts } from "./accounts.js";
 import { cimdFetch } from "./egress.js";
 import type { CimdFetch } from "./egress.js";
@@ -45,6 +46,17 @@ import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
 export const SCOPE = "memory";
+/**
+ * SIGNING A COMPUTER IN TO SYNC (`OAuthOptions.sync`, off by default): `scope=sync` for the resource `<origin>/sync`,
+ * a scope and an audience of their own. The sync door can read a person's whole log and empty it, so an AI's token
+ * (`memory`, for `/mcp`) is no good there, and a computer's is no good at `/mcp`. Two things keep an AI from being
+ * given one: only an app that returns to this computer may have it (`isLoopbackOnly`), and no discovery document
+ * names it, so an app that asks for everything on offer never asks. The Allow page says in its own words what it is.
+ */
+export { SYNC_SCOPE };
+export function syncResourceUrl(publicOrigin: string): string {
+  return `${publicOrigin}${SYNC_RESOURCE_PATH}`;
+}
 export const ACCESS_TTL_S = 60 * 60;
 export const REFRESH_TTL_S = 30 * 24 * 60 * 60;
 /** No absolute cap in the beta (Q11): a grant outlives any refresh token by far. */
@@ -111,6 +123,8 @@ export interface OAuthOptions {
    * Allow page, the hand-back and the nudge are as before it.
    */
   readonly arrivalPage?: true | readonly string[];
+  /** Sync's sign-in (`SYNC_SCOPE`). Off: its resource is refused as any unknown one is. */
+  readonly sync?: boolean;
   /** Totals: how often that page is shown, and how often the connect then finishes (`link-counts.ts`). */
   readonly arrivalCounts?: Pick<LinkCounts, "arrivalShown" | "arrivalFinished">;
 }
@@ -142,8 +156,15 @@ export interface OAuth {
   /** Metadata, the Allow page, and the library's endpoints. */
   readonly route: Route;
   readonly authenticate: Authenticate;
+  /** The sync door's: a computer's token, never an AI's. Null for every token while `sync` is off. */
+  readonly authenticateSync: Authenticate;
   readonly connections: {
+    /** The person's AIs. A computer signed in to sync isn't one, so nothing that asks "is an AI connected?" counts it. */
     list(personId: string): Promise<ConnectionView[]>;
+    /** Does any of their AIs still hold a token? */
+    working(personId: string): boolean;
+    /** The sign-ins of their computers that sync (`SYNC_SCOPE`), for the account page's rows. */
+    computers(personId: string): Promise<ConnectionView[]>;
     disconnect(personId: string, id: string): Promise<void>;
   };
   /** Every connection of one person (account delete, suspension). */
@@ -430,7 +451,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   const secure = origin.startsWith("https://");
   const store = new OidcStore(opts.storePath);
   const RESOURCE = resourceUrl(origin);
+  const SYNC_RESOURCE = opts.sync === true ? syncResourceUrl(origin) : null;
   const { accounts, pages } = opts;
+  /** A computer's sign-in to sync, whether or not sync is switched on now. */
+  const forSync = (g: { readonly resources: readonly string[] }): boolean => g.resources.includes(syncResourceUrl(origin));
 
   // Signing keys: no ID tokens are issued (`openid` is never granted: a client
   // that asks for it, as ChatGPT does, has it recorded as declined at Allow, CG2)
@@ -565,6 +589,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         defaultResource: () => RESOURCE,
         useGrantedResource: () => true,
         getResourceServerInfo: (_ctx: unknown, resource: string) => {
+          if (resource === SYNC_RESOURCE) return { scope: SYNC_SCOPE, audience: resource, accessTokenFormat: "opaque", accessTokenTTL: ACCESS_TTL_S };
           if (!isOurResource(resource, origin)) throw new errors.InvalidTarget("resource must be this server's /mcp");
           return { scope: SCOPE, audience: resource, accessTokenFormat: "opaque", accessTokenTTL: ACCESS_TTL_S };
         },
@@ -602,7 +627,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   // Idempotent (`skipNudge` touches only a nudge not yet settled). Emitted inside the library: never throw.
   (provider.on as (name: string, listener: (ctx: unknown) => void) => unknown).call(provider, "grant.success", (ctx: unknown) => {
     try {
-      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown; grantId?: unknown } } } }).oidc;
+      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown; grantId?: unknown; resource?: unknown } } } }).oidc;
+      // A computer signed in to sync is not an AI connected.
+      if (SYNC_RESOURCE !== null && oidc?.entities?.AuthorizationCode?.resource === SYNC_RESOURCE) return;
       const accountId = oidc?.params?.grant_type === "authorization_code" ? oidc.entities?.AuthorizationCode?.accountId : undefined;
       if (typeof accountId === "string") accounts.skipNudge(accountId);
       const grantId = typeof accountId === "string" ? oidc?.entities?.AuthorizationCode?.grantId : undefined;
@@ -936,6 +963,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
     }
     const redirectUri = String(params["redirect_uri"] ?? "");
     const label = allowName(client.clientId, client.redirectUris ?? [], client.clientName);
+    const syncAsked = SYNC_RESOURCE !== null && params["resource"] === SYNC_RESOURCE;
     if (req.method === "GET") {
       // `form-action 'self'` (page()'s default): the answer to the form is our own page (`handBack`), never a redirect to the app.
       // ACC2 (12-04): whose memory, in bold beside the buttons, and "Use a different email" as the form's third answer
@@ -946,7 +974,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
       // for someone with a live connection (a Reconnect or another AI: /account is then the connected view, no steps).
       // No link: the person's own tab is where the steps are, and /account would not show them.
       const kind = connectionKind(client.clientId, client.redirectUris ?? []);
-      const firstConnect = kind !== undefined && client.clientId !== CLAUDE_CODE_CLIENT_ID && !store.grantsOf(personId).some((g) => store.grantActive(g.id));
+      const firstConnect = kind !== undefined && client.clientId !== CLAUDE_CODE_CLIENT_ID && !store.grantsOf(personId).some((g) => !forSync(g) && store.grantActive(g.id));
       // DIR3 (12-15): someone who signed up without the site (Claude's connectors directory) has no Counterparts
       // page to go back to. For claude.ai they get where the instructions block is and, when it's offered to them,
       // the plugin, one line each, opening in a new tab so this sign-in stays put. A site sign-up, and any
@@ -963,6 +991,24 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
               : `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n`) +
             (opts.pluginOffered?.(personId) === true ? `<p class="muted">${escapeHtml(DIRECTORY_WORDS.plugin)} <a href="${escapeHtml(pluginStepUrl(origin))}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.pluginLink)}</a></p>\n` : "")
           : "";
+      // A computer signing in to sync: what it asks is more than an AI's read and add, so it is said as what it is.
+      if (syncAsked) {
+        page(res, 200, {
+          title: "Allow sync",
+          body: `<h1>Sync this computer with your memory?</h1>
+<p>${escapeHtml(label)} is asking to <strong>keep this computer&rsquo;s Counterparts memory and your online memory the same</strong>.</p>
+<p>It can read everything in your online memory, and what is saved, changed or deleted on either one happens on the other. The text of this computer&rsquo;s memories will be kept in your online account.</p>
+<p class="muted">Allow this only if you just started it yourself, on this computer. You can disconnect it any time from your account page.</p>
+<form method="post" action="/oauth/allow/${escapeHtml(uid)}">
+<input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
+<p class="cp-account">It will sync with <strong>${escapeHtml(person.email ?? "")}</strong>&rsquo;s memory.</p>
+<button type="submit" name="decision" value="allow">Allow</button>
+<button type="submit" name="decision" value="deny">Deny</button>
+<p class="muted">Not you? <button type="submit" name="decision" value="switch">Use a different email</button></p>
+</form>`,
+        });
+        return;
+      }
       const comeBack = arrivalNext ? pointer : !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
       page(res, 200, {
         title: "Allow access",
@@ -1019,6 +1065,20 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // `memory` (`askForMemory`), so this is what names something else (`admin`, `openid admin`), or
     // a sign-in pushed by PAR (POST to authorize is not served: the library's enableHttpPostMethods is off).
     const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
+    if (syncAsked) {
+      if (requested.length !== 1 || requested[0] !== SYNC_SCOPE || !isLoopbackOnly(client.redirectUris)) {
+        await handBack(req, res, { error: "access_denied", error_description: `${ONLY_SCOPE_DESCRIPTION} ${SYNC_SCOPE} here, to an app on your own computer` });
+        return;
+      }
+      for (const g of store.grantsOf(personId)) if (g.clientId === client.clientId && store.neverIssued(g.id)) store.revokeGrant(g.id);
+      const grant = new provider.Grant({ accountId: personId, clientId: client.clientId });
+      grant.addResourceScope(SYNC_RESOURCE, SYNC_SCOPE);
+      if (details.session?.accountId !== undefined && details.session.accountId !== personId) await leaveLibraryLogin(details);
+      const grantId = await grant.save();
+      accounts.audit(personId, null, "oauth.sync.allowed", client.clientId.slice(0, 120));
+      await handBack(req, res, { login: { accountId: personId }, consent: { grantId } });
+      return;
+    }
     if (!requested.includes(SCOPE)) {
       await handBack(req, res, { error: "access_denied", error_description: `${ONLY_SCOPE_DESCRIPTION} ${SCOPE}` });
       return;
@@ -1303,11 +1363,12 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
 
   // ── the resource server side ──────────────────────────────────────────────
 
-  const authenticate: Authenticate = async (token: string): Promise<Caller | null> => {
+  /** An access token's person, when it is for a resource `ours` takes and carries `scope`. */
+  const callerOf = async (token: string, ours: (audience: unknown) => boolean, scope: string): Promise<Caller | null> => {
     const at = await provider.AccessToken.find(token);
     if (at === undefined || at.isExpired) return null;
-    if (!isOurResource(at.aud, origin)) return null;
-    if (!String(at.scope ?? "").split(" ").includes(SCOPE)) return null;
+    if (!ours(at.aud)) return null;
+    if (!String(at.scope ?? "").split(" ").includes(scope)) return null;
     if (at.grantId === undefined || (await provider.Grant.find(at.grantId)) === undefined) return null;
     const personId = at.accountId;
     if (personId === undefined || !accounts.isLive(personId)) return null;
@@ -1321,25 +1382,32 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}) };
   };
 
+  const authenticate: Authenticate = (token) => callerOf(token, (aud) => isOurResource(aud, origin), SCOPE);
+  const authenticateSync: Authenticate = async (token) => (SYNC_RESOURCE === null ? null : callerOf(token, (aud) => aud === SYNC_RESOURCE, SYNC_SCOPE));
+
+  const viewOf = async (grants: ReturnType<OidcStore["grantsOf"]>): Promise<ConnectionView[]> => {
+    const out: ConnectionView[] = [];
+    for (const g of grants) {
+      // A CIMD client (an https client id) is labelled by its host with no
+      // lookup: `Client.find` would FETCH its document, and an account page
+      // must not depend on someone else's server.
+      const client = /^https:\/\//i.test(g.clientId) ? undefined : await provider.Client.find(g.clientId).catch(() => undefined);
+      out.push({
+        id: g.id,
+        client: client === undefined ? connectionName(g.clientId, []) : connectionName(client.clientId, client.redirectUris ?? [], client.clientName),
+        ...((k) => (k === undefined ? {} : { kind: k }))(client === undefined ? connectionKind(g.clientId, []) : connectionKind(client.clientId, client.redirectUris ?? [])),
+        createdAt: g.createdAt,
+        lastUsedAt: store.lastUsed(g.id),
+        active: store.grantActive(g.id),
+        ...(forSync(g) ? { sync: true as const } : {}),
+      });
+    }
+    return out.sort((a, b) => b.createdAt - a.createdAt);
+  };
   const connections = {
-    async list(personId: string): Promise<ConnectionView[]> {
-      const out: ConnectionView[] = [];
-      for (const g of store.grantsOf(personId)) {
-        // A CIMD client (an https client id) is labelled by its host with no
-        // lookup: `Client.find` would FETCH its document, and an account page
-        // must not depend on someone else's server.
-        const client = /^https:\/\//i.test(g.clientId) ? undefined : await provider.Client.find(g.clientId).catch(() => undefined);
-        out.push({
-          id: g.id,
-          client: client === undefined ? connectionName(g.clientId, []) : connectionName(client.clientId, client.redirectUris ?? [], client.clientName),
-          ...((k) => (k === undefined ? {} : { kind: k }))(client === undefined ? connectionKind(g.clientId, []) : connectionKind(client.clientId, client.redirectUris ?? [])),
-          createdAt: g.createdAt,
-          lastUsedAt: store.lastUsed(g.id),
-          active: store.grantActive(g.id),
-        });
-      }
-      return out.sort((a, b) => b.createdAt - a.createdAt);
-    },
+    list: (personId: string): Promise<ConnectionView[]> => viewOf(store.grantsOf(personId).filter((g) => !forSync(g))),
+    working: (personId: string): boolean => store.grantsOf(personId).some((g) => !forSync(g) && store.grantActive(g.id)),
+    computers: (personId: string): Promise<ConnectionView[]> => viewOf(store.grantsOf(personId).filter(forSync)),
     async disconnect(personId: string, id: string): Promise<void> {
       // Only this person's grant: an id from someone else's page does nothing.
       if (store.grantAccount(id) !== personId) return;
@@ -1353,6 +1421,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     store,
     route,
     authenticate,
+    authenticateSync,
     connections,
     revokeAll: (personId) => store.revokeAccount(personId),
     pendingLabel: async (uid) => {
