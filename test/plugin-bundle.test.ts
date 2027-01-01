@@ -103,7 +103,10 @@ const FILE_MARGIN = 510;
 // modules, a few a week, person cards among them (`card-words.ts` the latest). Its margin moved to 440, 72 under the
 // real limit of 512. WHEN IT REACHES 440, don't add 20 again: first see which small modules belong together (the
 // person-card ones are a natural start) or bundle them, and only then raise it.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 440, sidebar: 250 };
+// 2027-01-01: sync took core to 497, and its server side is bundled now (test/plugin-core-js.test.ts): 154 files.
+// Its margin is 220: a new module adds a chunk at most, often none, while a change that brought back one file per
+// module would fail here.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 220, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {
