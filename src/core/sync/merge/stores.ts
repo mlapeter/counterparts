@@ -16,6 +16,7 @@
  */
 import { createHash } from "node:crypto";
 
+import { releaseHold } from "../../removal-hold.js";
 import { exactCopiesOf } from "../../store/joined-copies.js";
 import { applyIncoming } from "../apply.js";
 import { mergeActionId } from "../record.js";
@@ -25,7 +26,7 @@ import { envelope, queueRows } from "./queue.js";
 import { readRows } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionDraft, AnyAction, ComputerId, LogId, Ref } from "../types.js";
+import type { ActionDraft, AnyAction, ComputerId, Instant, LogId, MemoryAsWritten, Ref } from "../types.js";
 import type { LeftBehind } from "./rows.js";
 
 export interface MergeStoresOptions {
@@ -33,7 +34,7 @@ export interface MergeStoresOptions {
   readonly computer: ComputerId;
   /** Make a copy of `into` that outlives this, and say so. Anything but true: nothing is changed. */
   readonly backup: () => boolean;
-  /** Only these actions. The way back carries over only what was done since (`undo.ts`). */
+  /** Only these actions. The way back carries over only what was done since (`unmerge`). */
   readonly only?: (draft: ActionDraft) => boolean;
   readonly pageSize?: number;
 }
@@ -49,6 +50,11 @@ export type MergeStoresReport =
       /** What couldn't be placed: the kind and why. It is still where it came from. */
       readonly aside: readonly { readonly id: string; readonly kind: string; readonly why: string }[];
       readonly left: readonly LeftBehind[];
+      /**
+       * Memories here that were corrected from words the other side has since deleted: the deleted words are one of
+       * their earlier versions. In one memory a delete names these and leaves them; so does this.
+       */
+      readonly alsoEarlier: readonly Ref[];
       /** Pairs to look at: both sides had changed one thing. */
       readonly clashes: number;
     }
@@ -63,6 +69,7 @@ export function computerOf(store: Store): ComputerId {
 export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions): MergeStoresReport {
   if (!opts.backup()) return { ok: false, reason: "no-backup" };
   const before = into.countMemories({ type: "memory", archived: false });
+  const folders = nameFolders(from, into);
   const read = readRows(from, { computer: opts.computer });
   const left = [...read.left];
   const drafts = opts.only === undefined ? [...read.drafts] : read.drafts.filter(opts.only);
@@ -104,12 +111,13 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
       // Said to a log that isn't there.
       if (!had.on) for (const q of t.unsent(1_000_000)) if (!queued.has(q.action_id)) t.db.run("DELETE FROM sync_queue WHERE action_id = ?", q.action_id);
       restore(t, had.state);
+      folders.forget(t);
     });
   }
   // An account whose log has begun: what came in goes to its other computers.
   if (had.on) left.push(...queueRows(into).left);
   const now = into.syncRead((t) => ({ same: count(t, "sync_same"), clashes: count(t, "sync_clashes") }))!;
-  return { ok: true, before, after: into.countMemories({ type: "memory", archived: false }), joined: now.same - had.same, aside, left, clashes: now.clashes - had.clashes };
+  return { ok: true, before, after: into.countMemories({ type: "memory", archived: false }), joined: now.same - had.same, aside, left, alsoEarlier: earlierOfDeleted(from, into), clashes: now.clashes - had.clashes };
 }
 
 /**
@@ -134,9 +142,96 @@ function twinsOfDeleted(from: Store, into: Store, computer: ComputerId): ActionD
   return out;
 }
 
+/** Live memories here with a deleted memory's words as an earlier version. */
+function earlierOfDeleted(from: Store, into: Store): Ref[] {
+  const out = new Set<Ref>();
+  for (const h of from.holds()) {
+    const body = from.heldProse(h.id)?.body ?? "";
+    if (body === "") continue;
+    for (const r of into.syncRead((t) => t.db.all<{ id: Ref }>("SELECT DISTINCT memory_id AS id FROM versions WHERE body = ?", body)) ?? []) {
+      if (r.id !== h.id && into.holdState(r.id) === null && into.row(r.id)?.archived === 0) out.add(r.id);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * ONE PERSON'S FOLDERS, ON THE WAY TO ANOTHER STORE OF THEIRS. Between computers
+ * a folder goes as its project's git address, and one without an address stays.
+ * Here the same paths are kept on both sides, as a move into an empty memory
+ * keeps them, so each folder with no address has a made-up one for as long as
+ * this takes: a handoff, and a memory's folder, arrive under the path they had.
+ */
+function nameFolders(from: Store, into: Store): { forget(t: SyncTables): void } {
+  const folders = new Set<string>(from.folderProjects().map((f) => f.folder));
+  for (const r of from.syncRead((t) => t.db.all<{ f: string }>("SELECT DISTINCT origin_scope AS f FROM memories WHERE origin_scope IS NOT NULL")) ?? []) folders.add(r.f);
+  const added: string[] = [];
+  const at = into.now();
+  for (const folder of folders) {
+    const known = from.syncRead((t) => t.addressOf(folder)) ?? into.syncRead((t) => t.addressOf(folder)) ?? null;
+    const address = known ?? `${MADE_UP}${createHash("sha256").update(folder).digest("hex").slice(0, 24)}`;
+    from.syncStep((t) => t.setAddress(folder, address, at));
+    if (into.syncRead((t) => t.addressOf(folder)) !== address) {
+      into.syncStep((t) => t.setAddress(folder, address, at));
+      added.push(folder);
+    }
+  }
+  return {
+    forget: (t) => {
+      for (const f of added) t.db.run("DELETE FROM sync_folders WHERE folder = ?", f);
+      for (const table of ["memories", "versions"]) t.db.run(`UPDATE ${table} SET meta = json_remove(meta, '$.projectAddress') WHERE json_valid(meta) AND json_extract(meta, '$.projectAddress') LIKE ?`, `${MADE_UP}%`);
+      t.db.run("DELETE FROM sync_state WHERE key LIKE ?", `project.${MADE_UP}%`);
+    },
+  };
+}
+const MADE_UP = "same-person.invalid/";
+
 const KEYS: readonly string[] = [STATE.ON, STATE.COMPUTER, STATE.LOG, STATE.CURSOR, STATE.WRITER_LEVEL, STATE.GAP_SINCE];
 const stateOf = (t: SyncTables): ReadonlyMap<string, string | undefined> => new Map(KEYS.map((k) => [k, t.get(k)]));
 function restore(t: SyncTables, was: ReadonlyMap<string, string | undefined>): void {
   for (const [k, v] of was) t.set(k, v ?? null);
 }
 const count = (t: SyncTables, table: string): number => t.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)?.n ?? 0;
+
+// ── the way back ────────────────────────────────────────────────────────────
+
+/**
+ * THE WAY BACK FROM A MERGE: the copy made just before it, with what was done
+ * since carried over to it. So a wrong merge is taken out whole, and the two
+ * things a plain restore would do don't happen: nothing said since is lost, and
+ * nothing deleted since comes back.
+ *
+ * CARRIED: memories, people, chapters and handoffs made since; corrections,
+ * feelings and chapters added to ones from before; deletes made since and
+ * deletes taken back since; the page, nights and what was settled since.
+ *
+ * NOT CARRIED: tags and links added since to a memory from before, and what its
+ * use since added to its strength. None of those says when it was made.
+ *
+ * `before`: a copy of the copy, changed in place. `now`: the merged store, only read. `mergedAt`: when they were put together.
+ */
+export function unmerge(now: Store, before: Store, opts: Omit<MergeStoresOptions, "only"> & { readonly mergedAt: Instant }): MergeStoresReport {
+  // Read first: what was there then, against what it has become.
+  const grown = (m: MemoryAsWritten): boolean => {
+    const was = before.row(m.id)?.body;
+    return m.type === "episode" && was !== undefined && was !== m.body && m.body.startsWith(was);
+  };
+  const out = mergeStores(now, before, { ...opts, only: (d) => since(d, opts.mergedAt, grown) });
+  // A delete that was waiting then, and that the person has taken back since, would be erased at its old time.
+  if (out.ok) for (const h of before.holds()) if (takenBack(now, h.id, opts.mergedAt)) releaseHold(before, h.id);
+  return out;
+}
+
+function takenBack(now: Store, id: Ref, since: Instant): boolean {
+  return now.holdState(id) === null && !now.isErased(id) && now.removalRecord(id).some((r) => r.stage === "released" && r.at >= since);
+}
+
+/** Was this made, or made different, after the merge? */
+function since(d: ActionDraft, at: Instant, grown: (m: MemoryAsWritten) => boolean): boolean {
+  if ((d.at ?? 0) >= at) return true;
+  const p = d.payload as { memory?: MemoryAsWritten; earlier?: readonly { archivedAt: Instant }[] };
+  // A memory from before, corrected since: its last earlier wording stopped standing when it was.
+  if ((p.earlier ?? []).some((v) => v.archivedAt >= at)) return true;
+  const m = p.memory;
+  return m !== undefined && ([...m.feelings, ...m.traits].some((f) => f.at >= at) || grown(m));
+}

@@ -12,7 +12,7 @@
 import { SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_RESOURCE_PATH, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../core/sync/wire.js";
 import { forgetSignIn, readSignIn, writeSignIn } from "./sign-in-file.js";
 import type { AccountLog, Cursor, LogPage, NightClaim, OtherLog } from "../../core/sync/log.js";
-import type { AnyAction, CalendarDate, ComputerId, LogId, Ref } from "../../core/sync/types.js";
+import type { ActionId, AnyAction, CalendarDate, ComputerId, LogId, Ref } from "../../core/sync/types.js";
 import type { SyncAnswer, SyncAsk, SyncErrorCode, SyncRoute } from "../../core/sync/wire.js";
 import type { SignIn } from "./sign-in-file.js";
 
@@ -76,8 +76,8 @@ export class HttpLog implements AccountLog {
     return this.ask("read", { computer: this.o.computer, log, after, ...(limit === undefined ? {} : { limit }) });
   }
 
-  blank(log: LogId, memories: readonly Ref[]): Promise<SyncAnswer["blank"]> {
-    return this.ask("blank", { computer: this.o.computer, log, memories });
+  blank(log: LogId, memories: readonly Ref[], entries?: readonly ActionId[]): Promise<SyncAnswer["blank"]> {
+    return this.ask("blank", { computer: this.o.computer, log, memories, ...(entries === undefined ? {} : { entries }) });
   }
 
   async reset(_why: "asked" | "restored"): Promise<{ readonly log: LogId }> {

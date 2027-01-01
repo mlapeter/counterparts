@@ -141,6 +141,7 @@ import { STORE_ID, Tenants, storeTag } from "./tenants.js";
 import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
+import { livedMemories } from "./move-in-stage.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
@@ -486,9 +487,12 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * the page (`move-in.ts`): the same caps (the store's own limit), checks, staging and swap; with backups on, the
  * store's old replica goes and the configuration is rewritten, and the next `serve` replicates the new file.
  * Says a store's tag, never its id or the address; never the file's contents.
- * Into a store that already holds memories the two are put together; `import <email> --undo` takes that back, for a day.
+ * Into a store that already holds memories it is refused. With `HOSTED_SYNC=1` and `--together` (the person's own
+ * choice, asked for) the two are put together; `import <email> --undo` takes that back, for a day, switch or no switch.
  */
-export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, args: string[], embedder: SharedEmbedder): Promise<{ text: string; ok: boolean }> {
+export async function importCommand(dataRoot: string, backup: AppBackupOptions | null, given: string[], embedder: SharedEmbedder, sync = false): Promise<{ text: string; ok: boolean }> {
+  const together = given.includes("--together");
+  const args = given.filter((a) => a !== "--together");
   // RES1a: `resident:<name>` names a resident (`main.ts resident <name> add` first), which has no email: Reel's
   // store moves in through the same checks, staging, swap and backup configuration as an account's.
   // A resident's starter notes must be chosen (`--starter-notes keep|hosted`): hosted's first open would otherwise put
@@ -550,17 +554,23 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
       backup === null || keys === null
         ? null
         : new Backups({ dataRoot, keys, objects: backup.objects, sealer: backup.sealer, bucket: backup.bucket, endpoint: backup.endpoint, sidecar: null, tenantDatabases: backup.tenantDatabases ?? [], serverDatabases: backup.serverDatabases ?? [], liveStores: () => accounts.liveStoreIds(), openedBefore: (id) => accounts.wasOpened(id), locked: (id) => accounts.storeLocked(id) });
-    const moveIn = new MoveIn({ dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
+    const moveIn = new MoveIn({ merging: sync, dataRoot, accounts, tenants, backups, defaultQuota: STORE_QUOTA_BYTES, embed: embedder !== undefined && embedder !== null });
     // A failure says where (`stage=wal error=busy`), as the server's log line does.
     const said = (r: MoveInResult): string => (r.ok ? `imported: ${String(r.memories)} memories${r.cards === undefined ? "" : `; ${String(r.cards)} person cards left behind`}` : `refused: ${r.words}${r.status === 500 && r.why !== undefined ? ` (${r.why})` : ""}`);
     if (undo) {
       const back = await moveIn.undo(personId);
       return { text: back.ok ? `put back as it was before the last import: ${String(back.memories)} memories; start the server to replicate it` : said(back), ok: back.ok };
     }
+    // Two memories are put together for a person, who can undo it. A resident's import has no undo, so one in use refuses.
+    const own = resident === null ? null : (accounts.person(personId)?.storeId ?? null);
+    const ownDb = own === null ? null : join(dataRoot, "tenants", own, "store", DATABASE_FILE);
+    if (ownDb !== null && existsSync(ownDb) && livedMemories(ownDb) > 0) {
+      return { text: "refused: this resident's memory is in use already, and an import would mix the two. Nothing was changed.", ok: false };
+    }
     const size = statSync(file).size;
-    const pre = await moveIn.precheck(personId, size);
+    const pre = await moveIn.precheck(personId, size, { together });
     if (pre !== null) return { text: said(pre), ok: false };
-    const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size);
+    const r = await moveIn.take(personId, createReadStream(file) as AsyncIterable<Buffer>, size, { together });
     kept = r.ok;
     const storeId = accounts.person(personId)?.storeId;
     return { text: `${said(r)}${r.ok && storeId !== null && storeId !== undefined ? ` (store ${storeTag(storeId)}); start the server to replicate it` : ""}`, ok: r.ok };
@@ -1469,7 +1479,7 @@ async function main(): Promise<void> {
     }
     if (command === "import") {
       // UP1: a big local memory moved in by the operator, the server stopped (`hold`), as `restore` runs.
-      const out = await importCommand(read.dataRoot, configured, rest, openEmbedder(withEmbedderDefault({})));
+      const out = await importCommand(read.dataRoot, configured, rest, openEmbedder(withEmbedderDefault({})), process.env["HOSTED_SYNC"] === "1");
       process.stdout.write(`${out.text}\n`);
       if (!out.ok) process.exitCode = 1;
       return;

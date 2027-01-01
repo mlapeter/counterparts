@@ -34,9 +34,8 @@ import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { Row } from "../../src/core/store/db.js";
 import { presence } from "../../src/core/sync/apply.js";
-import { readEnvelope } from "../../src/core/sync/kinds.js";
-import { deleteIn } from "../../src/core/sync/log.js";
-import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt } from "../../src/core/sync/log.js";
+import { deleteIn, readEnvelope } from "../../src/core/sync/kinds.js";
+import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "../../src/core/sync/types.js";
@@ -111,11 +110,11 @@ export class StoreLog implements AccountLog {
     });
   }
 
-  /** The person disconnected this sign-in: the computer that used it last has left. It joins again by registering. */
-  leave(connection: string): void {
+  /** These are the person's sign-ins that still stand: a computer whose last one isn't among them has left. It joins again by registering. */
+  stillSignedIn(connections: readonly string[]): void {
     this.store.syncStep((t) => {
       for (const c of t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL")) {
-        if (t.get(SIGN_IN_KEY + c.id) !== connection) continue;
+        if (connections.includes(t.get(SIGN_IN_KEY + c.id) ?? "")) continue;
         t.db.run("UPDATE sync_computers SET left_at = ? WHERE id = ?", this.store.now(), c.id);
         t.set(SIGN_IN_KEY + c.id, null);
       }
@@ -223,9 +222,11 @@ export class StoreLog implements AccountLog {
     const read = readEnvelope(raw);
     if (!read.ok) return { id: claimedId(raw), state: "refused", reason: "malformed" };
     const a = read.action;
-    const no = (reason: "too-late" | "erased" | "too-big"): Receipt => ({ id: a.id, state: "refused", reason });
+    const no = (reason: RefusedBecause): Receipt => ({ id: a.id, state: "refused", reason });
     const had = t.db.get<{ seq: number; received_at: number } & Row>("SELECT seq, received_at FROM sync_log WHERE action_id = ?", a.id);
     if (had !== undefined) return { id: a.id, state: "already", seq: had.seq, receivedAt: had.received_at };
+    // Half a night from a computer that slept while another took it over would stand beside the whole one.
+    if (a.night !== undefined && t.db.get("SELECT 1 FROM sync_nights WHERE date = ? AND computer <> ?", a.night, a.computer) !== undefined) return no("night-taken");
     if (tooDeep(a)) return { id: a.id, state: "refused", reason: "malformed" };
     const json = JSON.stringify(a);
     const bytes = Buffer.byteLength(json, "utf8");

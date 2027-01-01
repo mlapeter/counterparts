@@ -32,7 +32,10 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
     const at = store.now();
     const refused: LeftBehind[] = [];
     let queued = 0;
+    // A row another computer's reader sent here, and that hasn't changed since, is in the log already.
+    const theirs = opts.again === true ? new Set<string>() : new Set(tables.db.all<{ id: string }>("SELECT action_id AS id FROM sync_applied WHERE action_id LIKE 'mrg%'").map((r) => whatOf(r.id)));
     for (const draft of drafts) {
+      if (theirs.has(whatOf(draft.id as string)) && !tables.seen(draft.id as string)) continue;
       const action = envelope(draft, computer, at);
       const stray = strayIn(action.payload);
       // Never sent with a folder's path or a lived day in it. Named, so it is not a silent loss.
@@ -42,6 +45,9 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
     return { queued, left: [...left, ...refused] };
   });
 }
+
+/** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
+const whatOf = (id: string): string => id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, "");
 
 /** A draft of the reader's as the entry it becomes. */
 export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {

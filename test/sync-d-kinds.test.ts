@@ -12,6 +12,7 @@ import { DATE_MOVED_TO_META, dateWasPatch } from "../src/core/prospective/index.
 import { supersede, undo } from "../src/core/reconsolidation.js";
 import { asWritten, feelingAsWritten, traitAsWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
+import { Prospective } from "../src/core/prospective/index.js";
 import type { ActionDraft, Ref } from "../src/core/sync/types.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
@@ -244,6 +245,16 @@ describe("reminders", () => {
     told(b);
     await meet(b, a);
     expect(a.store.prospectiveFor(id)).toMatchObject([{ fires: 1 }]);
+  });
+
+  test("a day told in plain words on one is told already on the other", async () => {
+    const id = await reminder();
+    const today = a.store.today();
+    a.did(() => undefined, () => [{ kind: "remind.told", payload: { id, window: `d:${today}`, on: today, state: "fired", beat: "day" } }]);
+    await meet(a, b);
+    const latch = { memoryId: id, windowKey: `d:${today}`, beat: "day", on: today };
+    expect(Prospective.toldElsewhere(b.store, latch)).toBe(false);
+    expect(Prospective.toldElsewhere(b.store, { ...latch, beat: "opens" })).toBe(true);
   });
 });
 
