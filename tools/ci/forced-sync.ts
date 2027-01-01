@@ -17,6 +17,9 @@ import { split, testFiles } from "./suite-parts.js";
 const SYNC_OFF = "it says a fresh store has nothing to mend, and a store that syncs with no account signed in has";
 const ONE_THREAD = "its two processes are one thread, so the second can't wait for the first to finish its write; two real ones are in test/sync-a-days.test.ts";
 
+const NO_ACCOUNT = "it starts the real bin/nightly.ts as its own process, which has no account to give it the night; with one, test/sync-e-nights.test.ts";
+const FINISH = "the finish is one write with sync on, so one cut short takes its births back, and the retry may make them";
+
 /** file, the test's own name, why. */
 export const EXPECTED: readonly (readonly [file: string, test: string, why: string])[] = [
   ["test/doctor.test.ts", "exits 0 when nothing is red", SYNC_OFF],
@@ -24,6 +27,15 @@ export const EXPECTED: readonly (readonly [file: string, test: string, why: stri
   ["test/doctor.test.ts", "day 1: the first boundary is today's and the night run has not finished, so Sweep, Sleep, Backfill and Snapshots say so in green", SYNC_OFF],
   ["test/handoff-written-again.test.ts", "two processes on one session's handoff: the words the second replaces are the first's, and both are kept", ONE_THREAD],
   ["test/hold-local.test.ts", "R1, the review's probe: two due holds, the second undone while the first is being erased — the second survives whole", ONE_THREAD],
+  ["test/night-child-error-text.test.ts", "end to end through bin/nightly.ts, the stand-in first on PATH: the row says signed out", NO_ACCOUNT],
+  ["test/reflect-beliefs.test.ts", "the births budget is on the row at each birth: a finish cut short after its births cannot birth past it on retry", FINISH],
+  ["test/night-holes.test.ts", "`claude -p`, then the Agent SDK, pass and spend nothing; a person's prompt starts the one night", NO_ACCOUNT],
+  ["test/night-holes.test.ts", "a person's background session (cli, ATTENDED=0): the night starts, and nothing is told or claimed for nobody", NO_ACCOUNT],
+  ["test/night-holes.test.ts", "a host this code has never heard of (claude-brand-new, ATTENDED=0): the night starts, and nothing is told or claimed for nobody", NO_ACCOUNT],
+  ["test/night-holes.test.ts", "an editor the host's list missed (claude-vscode, ATTENDED=0): the night starts, and nothing is told or claimed for nobody", NO_ACCOUNT],
+  ["test/dreaming-headless.test.ts", "the real entry point composes, starts the stub with the pinned session, and records the run", NO_ACCOUNT],
+  ["test/dreaming-headless.test.ts", "a process under umask 022 that set 077 and starts nightly.ts the hook's way: the stub claude reads 0022", NO_ACCOUNT],
+  ["test/night-usage.test.ts", "the real entry point records each child's tokens and, switched on, keeps their output", NO_ACCOUNT],
 ];
 
 const plain = (s: string): string =>
