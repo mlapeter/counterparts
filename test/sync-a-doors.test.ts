@@ -175,3 +175,32 @@ test("a night's close travels without the lived day it was on, which is another 
   expect([reopenedFromNight(travelMeta(bag)), nightClosedOf(travelMeta(bag))?.why]).toEqual([true, "it was done"]);
   expect(strayIn({ meta: bag })).toBe("meta.threadClosedBy.day");
 });
+
+test("what a door wrote is found inside it, and a door undone inside another leaves no words behind", () => {
+  const s = store();
+  s.syncStep((t) => t.turnOn());
+  const put = (body: string): string => s.put({ type: "memory", kind: "fact", body });
+  const words = (): string[] => s["cache"].all<{ id: string }>("SELECT DISTINCT memory_id AS id FROM doc_tokens").map((r) => r.id).sort();
+  const old = put("The ferry leaves at seven.");
+  let kept = "";
+  s.door(() => {
+    kept = put("The kiln needs a flue.");
+    expect(words()).toEqual([old, kept].sort());
+    expect(() => s.door(() => {
+      s.archive(old, "corrected");
+      put("The skiff needs an oar.");
+      expect(words()).toHaveLength(2);
+      throw new Error("no");
+    })).toThrow("no");
+  });
+  expect(words()).toEqual([old, kept].sort());
+  expect(() => s.syncStep(() => {
+    put("The stall opens at nine.");
+    throw new Error("no");
+  })).toThrow("no");
+  expect(words()).toEqual([old, kept].sort());
+  // Nothing is left open: another writer of the index isn't kept waiting.
+  const other = store();
+  other.put({ type: "memory", kind: "fact", body: "Written beside it." });
+  expect([words().length, other.pendingIndexIds()]).toEqual([3, []]);
+});

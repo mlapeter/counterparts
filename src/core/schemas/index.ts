@@ -934,8 +934,14 @@ export class Schemas {
       },
       () => this.heldUnseen(name, kept),
     );
-    // A card the night's tally makes is told of like one a save makes: what is written on it later names it (`core/sync/`).
-    const id = this.store.door(write);
+    const from = input.from;
+    // A card the night's tally makes is told of like one a save makes: what is written on it later names it. But not
+    // one whose every memory keeps to this computer, which would say a name from them (`core/sync/`, a fenced folder).
+    const id = from === undefined ? write() : this.store.door(() => {
+      const born = write();
+      if (born !== null) this.store.keepWithThese(born, from);
+      return born;
+    });
     if (id === null) {
       // Taken in, and judged again against the index as it now stands: the
       // other card, a collision, or a birth without the aliases it took. That
@@ -2484,7 +2490,7 @@ export class Schemas {
           return m === undefined ? "" : `${m.title ?? ""}\n${m.body}`;
         })
         .join("\n");
-      const out = this.mention({ name: n.name, kind: kindForName(n), source, chunkRef: `names:${day}:${i}`, day });
+      const out = this.mention({ name: n.name, kind: kindForName(n), source, chunkRef: `names:${day}:${i}`, day, from: n.memories });
       if (out.born && out.id !== null) {
         attempts += 1;
         born.push(out.id);
@@ -2711,7 +2717,8 @@ export class Schemas {
       // class): two processes' cycles on one day both read the tally before
       // either wrote, so the "no topic holds it yet" check runs inside the
       // insert's own transaction (`Store#putUnless`).
-      const write = (): string | null => this.store.putUnless(
+      // Not told of (`core/sync/`): each computer makes its own from the same tags, and these may be a fenced folder's.
+      const id = this.store.putUnless(
         {
           type: "schema",
           kind: "entity",
@@ -2727,7 +2734,6 @@ export class Schemas {
           return t.words.some((w) => now.has(w));
         },
       );
-      const id = this.store.door(write);
       if (id === null) {
         refuse("a-topic-already");
         continue;

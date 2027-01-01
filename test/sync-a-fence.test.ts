@@ -104,6 +104,34 @@ describe("a folder that keeps its memories", () => {
   });
 });
 
+test("a card the night makes from a name said only in a folder that keeps its memories stays; one a travelling memory says too goes", async () => {
+  settings("observer");
+  const { store, schemas } = s.counterpart;
+  const said = ["Dinner at the harbour with Ottoline, who wants to try the new ferry.", "I asked Ottoline about the night shifts; Ottoline likes them.", "Booked the ferry for two, and Ottoline picked the window seats.", "Talked with Ottoline about the spare kiln shelves."];
+  const put = (body: string, scope: string, day: number): string => store.put({ type: "memory", kind: "fact", body, origin: { scope }, physics: { birthDay: day, lastUsedDay: day } });
+  said.forEach((body, i) => put(body, "/work/shed", i + 1));
+  const [one] = schemas.birthsFromNames(5).born;
+  expect(store.readProse(one!).title).toBe("Ottoline");
+  expect([why(one!), queue()]).toEqual(["fenced", []]);
+  // Somebody else, said in both kinds of folder.
+  said.forEach((body, i) => put(body.replaceAll("Ottoline", "Casimir"), i === 0 ? "/work/quay" : "/work/shed", i + 1));
+  const [two] = schemas.birthsFromNames(6).born;
+  expect(why(two!)).toBeNull();
+  expect(queue().map((a) => a.kind)).toEqual(["card.save"]);
+  expect(JSON.stringify(queue())).not.toContain("Ottoline");
+});
+
+test("a topic the night makes from a kept folder's tags is not told of", async () => {
+  settings("observer");
+  const { store, schemas } = s.counterpart;
+  for (let i = 0; i < 12; i++) {
+    const id = store.put({ type: "memory", kind: "fact", body: `Note ${String(i)} about the shed.`, origin: { scope: "/work/shed", session: `sess_${String(i)}` }, physics: { birthDay: i + 1, lastUsedDay: i + 1 }, salience: { novelty: 0.5, relevance: 0.6, emotional: 0.5, predictive: 0.5, claimed: 0.7 } });
+    store.tagMemory(id, ["pottery"], "writer");
+  }
+  expect(schemas.birthsFromTags(13).born).toHaveLength(1);
+  expect(queue()).toEqual([]);
+});
+
 test("a store nobody gave folder settings holds back what has a folder, and sends what has none", () => {
   const store = Store.open({ dir: join(root, "bare") });
   try {

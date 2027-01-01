@@ -62,7 +62,7 @@ import type { TraitRepair } from "./traits.js";
 import type { TraitInput, TraitRead, TraitRow, TraitSource } from "./traits.js";
 import { PARTIAL_RETURN_SOURCES, USE_TIER_WEIGHT, creditReturn, creditUse, partialSourceOf, sal } from "../physics/index.js";
 import type { CreditOutcome, ReturnOutcome, UseTier } from "../physics/index.js";
-import type { Db, Statement, WalFold } from "./db.js";
+import type { Db, Hold, Statement, WalFold } from "./db.js";
 import { BUSY_TIMEOUT_MS, foldWal, isLocked, wroteOn } from "./db.js";
 export { dropTriggersAndViews, readImmutable } from "./db.js";
 import { StoreError } from "./errors.js";
@@ -155,6 +155,7 @@ import {
   writeNeighbours,
   decodeVector,
   deindexDoc,
+  forgetAvgDocLen,
   docFrequency,
   embeddingCount,
   indexDoc,
@@ -1595,12 +1596,9 @@ export class Store {
       // Undone alone when it throws and the outer door goes on; its notes go with it.
       let result: T;
       try {
-        result = this.recording ? this.mutate("withAction", inner) : inner();
+        result = this.recording ? this.together("withAction", inner) : inner();
       } catch (err) {
-        if (this.recording) {
-          this.indexBack();
-          this.undone?.();
-        }
+        if (this.recording) this.undone?.();
         throw err;
       }
       outer.take(mine);
@@ -1620,27 +1618,22 @@ export class Store {
     };
     if (!syncOn(this.ops)) {
       const result = run();
-      if (syncOn(this.ops)) this.mutate("withAction", () => queue(result));
+      if (syncOn(this.ops)) this.together("withAction", () => queue(result));
       return result;
     }
     this.recording = true;
-    this.touched.clear();
-    let result: T;
     try {
-      result = this.mutate("withAction", () => {
+      return this.together("withAction", () => {
         const out = run();
         queue(out);
         return out;
       });
     } catch (err) {
-      this.indexBack();
       this.undone?.();
       throw err;
     } finally {
       this.recording = false;
     }
-    this.indexAfter();
-    return result;
   }
 
   /**
@@ -1654,33 +1647,80 @@ export class Store {
   private undone: (() => void) | null = null;
 
   /**
-   * THE WORD INDEX IS ANOTHER FILE, which a door's transaction doesn't cover.
-   * It is written at once all the same, because a save looks for its own words
-   * before it is done (does it retell an older memory, or update one?), and put
-   * back when the door is undone. A process killed in between leaves words with
-   * no memory, which no search answers with.
+   * A TRANSACTION THAT TAKES THE WORD INDEX WITH IT. The index is another file,
+   * and it is written while the door is open, because a save looks for its own
+   * words before it is done (does it retell an older memory, or update one?).
+   * So its writes are held in a transaction of their own, from the first of
+   * them, and end with the door: undone with it, or by a process killed half-way.
+   * Left behind, they would make the same words saved again look already known.
+   *
+   * The index ends just before the store: cut between the two, an erased
+   * memory's words are gone, and the worst left is words no memory has.
    */
-  private readonly touched = new Set<string>();
-  /** Those the index would not take while the door was open (not a lock: `deferIndex`): tried once more when the memory is saved, and a throw then is the caller's, as it is without a door. */
-  private readonly toIndex = new Set<string>();
-
-  private indexAfter(): void {
-    const waiting = [...this.toIndex];
-    this.toIndex.clear();
-    this.touched.clear();
-    for (const id of waiting) this.indexAsItStands(id);
+  private together<T>(site: WriteMethod, fn: () => T): T {
+    const outer = this.indexing;
+    if (outer !== null) {
+      try {
+        return this.mutate(site, fn);
+      } catch (err) {
+        // Undone alone, and the door round it goes on.
+        this.indexBack(outer);
+        throw err;
+      }
+    }
+    const mine: Indexing = { hold: null, touched: new Set(), late: new Set() };
+    this.indexing = mine;
+    let out: T;
+    let kept = false;
+    try {
+      out = this.mutate(site, () => {
+        const done = fn();
+        try {
+          mine.hold?.keep();
+          kept = mine.hold !== null;
+        } catch (err) {
+          for (const id of mine.touched) this.deferIndex(id, errorCode(err));
+        }
+        return done;
+      });
+    } catch (err) {
+      this.indexing = null;
+      mine.hold?.drop();
+      forgetAvgDocLen(this.cache);
+      if (kept) this.indexBack(mine);
+      throw err;
+    }
+    this.indexing = null;
+    for (const id of mine.late) this.indexAsItStands(id);
+    return out;
   }
+  private indexing: Indexing | null = null;
 
-  /** What the undone door wrote to the index, as the rows stand now. Never throws: the door's own error is the one to hear. */
-  private indexBack(): void {
-    for (const id of this.touched) {
+  /** What was undone had written to the index, as the rows stand now. Never throws: the door's own error is the one to hear. */
+  private indexBack(of: Indexing): void {
+    for (const id of of.touched) {
       try {
         this.indexAsItStands(id);
       } catch {
         /* the worker's catch-up, or the next rebuild */
       }
     }
-    this.toIndex.clear();
+    of.late.clear();
+  }
+
+  /** The index is the open door's to write now; false: locked, and the id waits for the worker (`deferIndex`). */
+  private indexHeld(id: string): boolean {
+    const now = this.indexing;
+    if (now === null) return true;
+    try {
+      now.hold ??= this.cache.hold();
+    } catch (err) {
+      if (!isLocked(err)) throw err;
+      this.deferIndex(id, errorCode(err));
+      return false;
+    }
+    now.touched.add(id);
+    return true;
   }
 
   private indexAsItStands(id: string): void {
@@ -1789,6 +1829,14 @@ export class Store {
     if (why !== null && !travels) for (const id of cards) tables.keepHere(id, why, this.nowFn());
   }
 
+  /** A card made from memories already saved stays when every one of them does (`keepFenced` is for those of one save). */
+  keepWithThese(card: string, from: readonly string[]): void {
+    if (this.observer || !syncOn(this.ops)) return;
+    const whys = from.map((id) => this.heldBack(id));
+    const why = whys.includes(FOLDERS_UNREAD) ? FOLDERS_UNREAD : whys[0];
+    if (why !== undefined && why !== null && whys.every((w) => w !== null)) this.syncStep((t) => t.keepHere(card, why, this.nowFn()));
+  }
+
   /** What `draft` names that stayed only because nothing that travels had named it: its cards go first. */
   private release(tables: SyncTables, draft: ActionDraft): readonly ActionDraft[] {
     const people = (draft.payload as { memory?: { subjects?: readonly string[] } }).memory?.subjects ?? [];
@@ -1849,7 +1897,7 @@ export class Store {
    */
   syncStep<T>(fn: (tables: SyncTables) => T, opts: { applying?: boolean } = {}): T {
     const was = this.applying;
-    return this.mutate("syncStep", () => {
+    return this.together("syncStep", () => {
       this.applying = was || opts.applying === true;
       try {
         return fn(new SyncTables(this.ops));
@@ -7741,13 +7789,13 @@ export class Store {
    * other failure still throws, as before.
    */
   private indexOne(doc: ProseDoc): void {
-    if (this.recording) this.touched.add(doc.id);
+    if (!this.indexHeld(doc.id)) return;
     try {
       this.indexOneNow(doc);
     } catch (err) {
       if (!isLocked(err)) {
-        if (!this.recording) throw err;
-        this.toIndex.add(doc.id);
+        if (this.indexing === null || !this.recording) throw err;
+        this.indexing.late.add(doc.id);
         return;
       }
       this.deferIndex(doc.id, errorCode(err));
@@ -7775,7 +7823,7 @@ export class Store {
    * worker brings box 3 in line with what the row IS by then (`reindexPending`).
    */
   private deindexOne(id: string): void {
-    if (this.recording) this.touched.add(id);
+    if (!this.indexHeld(id)) return;
     try {
       deindexDoc(this.cache, id);
     } catch (err) {
@@ -7982,6 +8030,13 @@ const EDGE_UPSERT = `INSERT INTO edges (src, dst, weight, last_day, created_at, 
  */
 export function storeExists(dir: string = dataDir()): boolean {
   return existsSync(paths.operational(dir)) || preRowsMarkersIn(dir).length > 0;
+}
+
+/** The word index while a door is open (`Store#together`). `late`: what it would not take, and not for a lock; tried once more when the memory is saved, and a throw then is the caller's, as it is without a door. */
+interface Indexing {
+  hold: Hold | null;
+  readonly touched: Set<string>;
+  readonly late: Set<string>;
 }
 
 /** The folder a row was written in; a handoff keeps its own in its meta. "" when it has none. */

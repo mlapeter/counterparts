@@ -2046,7 +2046,7 @@ describe("observer mode is enforced at the store seam", () => {
   test("the WRITE_METHODS list is total: every stand-down site is in it, and vice versa", () => {
     const src = readFileSync(join(STORE_SRC, "index.ts"), "utf8");
     const sites = new Set<string>();
-    for (const m of src.matchAll(/this\.(?:mutate|assertWritable)\(\s*"([a-zA-Z]+)"/g)) {
+    for (const m of src.matchAll(/this\.(?:mutate|together|assertWritable)\(\s*"([a-zA-Z]+)"/g)) {
       sites.add(m[1] as string);
     }
     expect([...sites].sort()).toEqual([...WRITE_METHODS].sort());
