@@ -619,6 +619,26 @@ export function foldersOn(file: string): (scope: string) => boolean {
 }
 
 /**
+ * WHICH FOLDERS KEEP THEIR MEMORIES ON THIS COMPUTER (2027-01-01, sync), for
+ * `Store#fenceWith`: one set to `observer` or `off`, by the same longest-prefix
+ * rule. Not a `paused` one: a pause is for now, and keeping a memory here is for
+ * good. A file that will not read fences every folder, since which were fenced
+ * can't be told. Read again at every ask, which is once per new memory.
+ */
+export function foldersFenced(file: string): (scope: string) => boolean {
+  return (scope) => {
+    try {
+      const read = readScopes(file);
+      if (read.error !== null) return true;
+      const mode = lookupScope(read.registry, scope).mode;
+      return mode === "observer" || mode === "off";
+    } catch {
+      return true;
+    }
+  };
+}
+
+/**
  * THIS directory's OWN entry — never an ancestor's, and found by canonical
  * path rather than by string key, so a hand-edited `/tmp/x` is the same entry
  * as a written `/private/tmp/x`.

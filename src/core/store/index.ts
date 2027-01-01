@@ -1586,7 +1586,13 @@ export class Store {
         return result;
       };
       // Undone alone when it throws and the outer door goes on; its notes go with it.
-      const result = this.recording ? this.mutate("withAction", inner) : inner();
+      let result: T;
+      try {
+        result = this.recording ? this.mutate("withAction", inner) : inner();
+      } catch (err) {
+        if (this.recording) this.undone?.();
+        throw err;
+      }
       outer.take(mine);
       return result;
     }
@@ -1605,14 +1611,50 @@ export class Store {
       return result;
     }
     this.recording = true;
+    let result: T;
     try {
-      return this.mutate("withAction", () => {
-        const result = run();
-        queue(result);
-        return result;
+      result = this.mutate("withAction", () => {
+        const out = run();
+        queue(out);
+        return out;
       });
+    } catch (err) {
+      this.toIndex.clear();
+      this.undone?.();
+      throw err;
     } finally {
       this.recording = false;
+    }
+    this.indexAfter();
+    return result;
+  }
+
+  /**
+   * ASKED WHEN A DOOR WAS UNDONE: whoever keeps rows in memory (the cards'
+   * index, `schemas/`) reads them again, or it would go on naming one that was
+   * never saved. One slot.
+   */
+  whenUndone(fn: (() => void) | null): void {
+    this.undone = fn;
+  }
+  private undone: (() => void) | null = null;
+
+  /**
+   * THE WORD INDEX IS ANOTHER FILE, which a door's transaction doesn't cover:
+   * written while the door is open, it would find a memory the door then undid.
+   * So a door's index writes wait for its commit, and a cut between the two
+   * leaves what one between `put`'s commit and its index write always has.
+   */
+  private readonly toIndex = new Map<string, "in" | "out">();
+
+  private indexAfter(): void {
+    const waiting = [...this.toIndex];
+    this.toIndex.clear();
+    for (const [id, way] of waiting) {
+      const row = this.row(id);
+      if (way === "out") this.deindexOne(id);
+      // Undone on its own inside the door: it was never there.
+      else if (row !== undefined) this.indexOne(this.docOf(row));
     }
   }
 
@@ -1661,13 +1703,16 @@ export class Store {
   fenceWith(fenced: ((folder: string) => boolean) | null): void {
     this.fenced = fenced;
   }
+  /** Does this folder keep its memories here? False when no host has said (`fenceWith`). The first merge asks it of memories saved before sync. */
+  folderFenced(folder: string): boolean {
+    return folder !== "" && this.fenced !== null && this.fenced(folder);
+  }
   private fenced: ((folder: string) => boolean) | null = null;
 
   private keepFenced(tables: SyncTables, born: readonly string[]): void {
     if (this.fenced === null) return;
     for (const id of born) {
-      const folder = this.row(id)?.origin_scope ?? null;
-      if (folder !== null && folder !== "" && this.fenced(folder)) tables.keepHere(id, "fenced", this.nowFn());
+      if (this.folderFenced(this.row(id)?.origin_scope ?? "")) tables.keepHere(id, "fenced", this.nowFn());
     }
   }
 
@@ -2280,6 +2325,8 @@ export class Store {
       beliefSlot?: boolean;
     } = {},
   ): CreditOutcome & { ret: ReturnOutcome | null } {
+    // A use is an act of its own, whoever asked: recorded with or without a door round it.
+    if (this.doing === null && !this.applying) return this.door(() => this.reinforce(id, day, tier, opts));
     const outcome = this.mutate("reinforce", () => {
       const row = this.requireRow(id);
       let physics = rowToPhysics(row);
@@ -2292,7 +2339,7 @@ export class Store {
         const unchanged = { uses: physics.uses, lastUsedDay: physics.lastUsedDay, reinforcedDays: physics.reinforcedDays ?? 0 };
         return { credited: false, reason: "a-belief" as const, w: 0, next: unchanged, ret: null };
       }
-      const upgradeFrom = opts.upgradeFrom ?? this.partialToday(id, day, row.last_used_day, tier);
+      const upgradeFrom = opts.upgradeFrom ?? this.partialToday(id, day, row.last_used_day, tier) ?? this.usedElsewhere(id, day, row.last_used_day, tier);
       // THE WRITING SESSION (2026-10-24, R2; physics `OWN_WRITE_GATE`): a fact
       // only the row holds, handed to physics as the display is. The session
       // that wrote it is its origin, or the writer of a write-up
@@ -2364,6 +2411,7 @@ export class Store {
         else if (partial !== null && (ret.reason === "already-returned-today" || ret.reason === "birth-day")) {
           this.writeReturn(id, day, { ...ret, weight: 0 }, null, opts.session ?? null);
         }
+        this.markUse(id, day, tier, opts, ret);
       }
       return { ...verdict, ret };
     });
@@ -2378,23 +2426,99 @@ export class Store {
     return outcome;
   }
 
+  /** A use credited here, as the day's shared mark (sync). It goes out only when it is the day's strongest. */
+  private markUse(id: string, day: number, tier: UseTier, opts: { cued?: boolean; session?: string | null }, ret: ReturnOutcome | null): void {
+    const tables = new SyncTables(this.ops);
+    if (this.applying || !tables.on()) return;
+    const on = this.dateOfLivedDay(day) ?? this.today();
+    const at = this.nowFn();
+    const session = opts.session ?? null;
+    const cued = opts.cued === true;
+    if (!tables.addUse({ memoryId: id, date: on, tier, at, computer: tables.computer(), session, cued })) return;
+    this.ops.run("UPDATE sync_uses SET credited_tier = ?, credited_day = ? WHERE memory_id = ? AND date = ?", tier, day, id, on);
+    const onDisplay = ret?.reason === "on-display" ? { onDisplay: true } : {};
+    this.note({ did: "used", draft: { kind: "use", at, payload: { id, on, tier, session, cued, ...onDisplay } } });
+  }
+
+  /** The tier another computer's mark was credited at on `day`, when this use is above it: the day's one credit is lifted, not refused. */
+  private usedElsewhere(id: string, day: number, lastUsedDay: number, tier: UseTier): UseTier | undefined {
+    if (lastUsedDay !== day) return undefined;
+    const tables = new SyncTables(this.ops);
+    if (!tables.on()) return undefined;
+    const from = this.ops.get<{ credited_tier: string }>(
+      "SELECT credited_tier FROM sync_uses WHERE memory_id = ? AND credited_day = ? AND credited_tier IS NOT NULL AND computer IS NOT ? ORDER BY date DESC LIMIT 1",
+      id, day, tables.computer(),
+    )?.credited_tier as UseTier | undefined;
+    return from !== undefined && USE_TIER_WEIGHT[tier] > USE_TIER_WEIGHT[from] ? from : undefined;
+  }
+
   /**
    * A USE ON A DATE, from whichever computer it happened on (2027-01-01, Mike:
    * uses travel, one mark per memory per day, joined across computers). The
-   * marks are shared and the arithmetic is each store's own: this joins the
-   * mark to the day's, the stronger standing, in any order and any number of
-   * times. `credited` is what this store's physics made of it.
+   * marks are shared and the arithmetic is each store's own. Any order, any
+   * number of times.
    *
-   * `credited` IS NULL FOR NOW: the mark is kept with `credited_tier` empty,
-   * and the crediting (which of this store's lived days a date was, a mark that
-   * comes late, a stronger one after a weaker) is the write path's to fill in.
-   * Nothing calls this yet; `reinforce` is as it was.
+   * WHAT THIS STORE MAKES OF ONE: the computer it happened on has already asked
+   * whether it counts (its own writing session, a belief, its birth day), so it
+   * isn't asked again here. A date new to this store adds its weight and a
+   * reinforced day; a stronger mark for a date already credited adds the
+   * difference. It lands on the lived day that date was here, and one that
+   * comes late never moves `last_used_day` back. Two dates can be one lived day
+   * here (this computer was off), and both count, as they do where they were
+   * lived.
+   *
+   * REFUSED, the mark still kept: a date whose lived day holds a credit no mark
+   * explains, which is one from before sync was on. `credited` is null with
+   * sync off, and when nothing changed.
    */
-  creditMark(mark: UseMark): { readonly changed: boolean; readonly credited: CreditOutcome | null } {
+  creditMark(mark: UseMark & { readonly onDisplay?: boolean }): { readonly changed: boolean; readonly credited: CreditOutcome | null } {
     return this.mutate("creditMark", () => {
-      this.requireRow(mark.memoryId);
-      return { changed: new SyncTables(this.ops).addUse(mark), credited: null };
+      const row = this.requireRow(mark.memoryId);
+      const tables = new SyncTables(this.ops);
+      const changed = tables.addUse(mark);
+      const use = tables.use(mark.memoryId, mark.date);
+      if (!changed || use === undefined || !tables.on()) return { changed, credited: null };
+      const from = use.credited_tier as UseTier | null;
+      const w = USE_TIER_WEIGHT[mark.tier];
+      const gain = w - (from === null ? 0 : USE_TIER_WEIGHT[from]);
+      const day = use.credited_day ?? Math.max(row.birth_day, this.livedDayOn(mark.date));
+      const unchanged = { uses: row.uses, lastUsedDay: row.last_used_day, reinforcedDays: row.reinforced_days };
+      // The same tier, told by an earlier use: the mark is joined, the credit stands.
+      if (gain <= 0) return { changed, credited: { credited: false, reason: w <= 0 ? "ignorable-tier" as const : "already-credited-today" as const, w, next: unchanged } };
+      if (from === null && day === row.last_used_day && row.reinforced_days > 0 && this.ops.get("SELECT 1 FROM sync_uses WHERE memory_id = ? AND credited_day = ?", mark.memoryId, day) === undefined) {
+        return { changed, credited: { credited: false, reason: "already-credited-today" as const, w, next: unchanged } };
+      }
+      const next = { uses: row.uses + gain, lastUsedDay: Math.max(row.last_used_day, day), reinforcedDays: row.reinforced_days + (from === null ? 1 : 0) };
+      this.ops.run("UPDATE memories SET uses = ?, last_used_day = ?, reinforced_days = ? WHERE id = ?", next.uses, next.lastUsedDay, next.reinforcedDays, mark.memoryId);
+      this.ops.run("UPDATE sync_uses SET credited_tier = ?, credited_day = ? WHERE memory_id = ? AND date = ?", mark.tier, day, mark.memoryId, mark.date);
+      this.returnFromMark(mark, day, from);
+      return { changed, credited: { credited: true, reason: "credited" as const, w, next } };
     });
+  }
+
+  /** The return an arriving use earns here, spaced from what stood before its day; none on a day that has one. */
+  private returnFromMark(mark: UseMark & { readonly onDisplay?: boolean }, day: number, from: UseTier | null): void {
+    const id = mark.memoryId;
+    const lifted = from === null ? null : partialSourceOf(from);
+    if (lifted !== null) {
+      this.ops.run("DELETE FROM returns WHERE memory_id = ? AND day = ? AND source = ?", id, day, lifted);
+      this.recomputeReturns(id);
+    }
+    const all = this.returnsOf(id);
+    if (all.some((r) => r.day === day && r.source !== "dream")) return;
+    const last = (of: (source: string) => boolean): number | null => all.filter((r) => r.day < day && of(r.source)).reduce<number | null>((m, r) => Math.max(m ?? r.day, r.day), null);
+    const lane = (s: string): boolean => s === "awake" || s === "reflection";
+    const partial = partialSourceOf(mark.tier);
+    const ret = creditReturn(
+      { ...rowToPhysics(this.requireRow(id)), lastReturnDay: last(lane), lastDreamDay: last((s) => s === "dream") },
+      day,
+      {
+        source: partial ?? "awake",
+        since: last((s) => !lane(s) && s !== "dream"),
+        ...(partial === null ? { tierWeight: USE_TIER_WEIGHT[mark.tier], onDisplay: mark.onDisplay === true } : {}),
+      },
+    );
+    if (ret.counted) this.writeReturn(id, day, ret, null, mark.session ?? null);
   }
 
   /**
@@ -7462,6 +7586,10 @@ export class Store {
    * other failure still throws, as before.
    */
   private indexOne(doc: ProseDoc): void {
+    if (this.recording) {
+      this.toIndex.set(doc.id, "in");
+      return;
+    }
     try {
       this.indexOneNow(doc);
     } catch (err) {
@@ -7491,6 +7619,10 @@ export class Store {
    * worker brings box 3 in line with what the row IS by then (`reindexPending`).
    */
   private deindexOne(id: string): void {
+    if (this.recording) {
+      this.toIndex.set(id, "out");
+      return;
+    }
     try {
       deindexDoc(this.cache, id);
     } catch (err) {

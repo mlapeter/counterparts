@@ -83,6 +83,7 @@ import type { Band, Kind } from "../../core/types.js";
 import { UNBOUND_SESSION, isKnownSession } from "../../core/types.js";
 import { recordHandleResolution } from "../expansions.js";
 import {
+  foldersFenced,
   canonicalScopePath,
   foldersOn,
   lookupScope,
@@ -652,6 +653,7 @@ export class McpServer {
     // in that wait. The store asks this before each write it makes for this
     // server, and a stale stamp refuses the write (and so the call) there.
     this.counterpart.store.guardWrites((site) => this.writeGuard(site));
+    if (this.scopesFile !== null) this.counterpart.store.fenceWith(foldersFenced(this.scopesFile));
   }
 
   /** The place a call files under: the Claude Code session's directory for a
