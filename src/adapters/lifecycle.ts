@@ -127,7 +127,8 @@ import {
 import type { ElsewhereListed } from "../core/counterpart-wake-shape.js";
 import { cardsShow, namedCards, recordStartCards } from "../core/person-cards-show.js";
 import type { FolderOn, SessionPhase } from "./sessions.js";
-import { planSpawn, spawnDetached } from "./spawn.js";
+import { SYNC_ONLY_ENV, planSpawn, spawnDetached } from "./spawn.js";
+import { noteFolder } from "./sync/folders.js";
 import type { SpawnOutcome, Spawner } from "./spawn.js";
 
 /** A turn as the host reports it. `source` is what makes G10/G11 decidable;
@@ -2454,6 +2455,37 @@ export class Lifecycle implements HostLifecycle {
       // The process log's week (`adapters/log/`), by the dates in its file names.
       const logs = pruneLog(dir, localDate(this.nowFn(), this.counterpart.store.zone()));
       if (logs > 0) this.emit("adapter.log.pruned", { removed: logs });
+      this.syncAtStart(input);
+    }
+  }
+
+  /**
+   * SYNC AT A SESSION'S START (2027-01-01): what another computer did since
+   * comes in beside the first turn, in a worker that does only that. The hook
+   * waits for nothing: it reads a folder's git files and starts a process.
+   * With sync off it is one read.
+   */
+  private syncAtStart(input: SessionInput): void {
+    const store = this.counterpart.store;
+    try {
+      if (store.syncRead((t) => t.on()) !== true) return;
+      // Before the session's first write: a handoff goes by its project's address.
+      if (isDirectoryScope(input.scope)) noteFolder(store, input.scope);
+      const plan = planSpawn({
+        config: this.config,
+        command: this.command,
+        args: this.args,
+        priorFailures: 0,
+        scope: input.scope,
+        ...(this.configPath === undefined || this.configPath.length === 0 ? {} : { configPath: this.configPath }),
+      });
+      if (!plan.ok) return;
+      spawnDetached({ ...plan, env: { ...plan.env, [SYNC_ONLY_ENV]: "1" } }, {
+        ...(this.spawner === undefined ? {} : { spawner: this.spawner }),
+        onEvent: (name, data) => this.emit(name, data),
+      });
+    } catch (err) {
+      this.emit("adapter.sync.start", { ok: false, code: err instanceof Error ? err.name : "UNKNOWN" });
     }
   }
 

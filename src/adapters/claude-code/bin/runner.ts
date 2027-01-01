@@ -92,6 +92,10 @@ import type { HostAid } from "../../transcripts.js";
 import { scopesPath } from "../../scopes.js";
 // THE ERASE AFTER A CHAT'S HOLD (HD1): the one import of the console's removal
 // outside `adapters/cli/` on local, pinned by `test/cli.test.ts`.
+import { accountLog, realFetch } from "../../sync/account.js";
+import { noteFolder } from "../../sync/folders.js";
+import type { FetchLike as FetchLikeSync } from "../../sync/http-log.js";
+import { syncRound } from "../../sync/round.js";
 import { sweepHeldRemovals } from "../../cli/removal.js";
 import { dataDir, describeGuardRefusal } from "../../../core/store/index.js";
 import type { CacheVacuumReport, Store } from "../../../core/store/index.js";
@@ -116,7 +120,7 @@ import { loadConfig, retentionClocks, withBudgetDefault, withEmbedderDefault } f
 import type { AdapterConfig } from "../../config.js";
 import { identityCacheFor, openEmbedder } from "../index.js";
 import type { LiveEmbedder } from "../embed-client.js";
-import { DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, WATCHDOG_ENV } from "../../spawn.js";
+import { DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, SYNC_ONLY_ENV, WATCHDOG_ENV } from "../../spawn.js";
 import { backfillVectors, laggedSemantic } from "../vectors.js";
 import type { BackfillReport, LagReport } from "../vectors.js";
 import { removeSidebarStatus, sidebarInstalled, writeSidebarStatus } from "../../sidebar-status.js";
@@ -154,7 +158,7 @@ export interface RunReport {
   readonly ran: boolean;
   /** `ran` covers the keyless run too: the day HAPPENED, minus the sweep. The
    *  step that did not is named on the durable `sweep.gate` row, not here. */
-  readonly reason: "ran" | "no-data-dir" | "observer" | "failed";
+  readonly reason: "ran" | "sync-only" | "no-data-dir" | "observer" | "failed";
   readonly swept: number;
   readonly minted: number;
   readonly code: string | null;
@@ -194,7 +198,7 @@ export interface RetentionJobReport {
   /** `ran` — it planned and pruned (possibly nothing); `already-ran` — this
    *  date's row exists, or another worker holds this date's latch, so this run
    *  did nothing; `observer` / `failed` — named. */
-  readonly reason: "ran" | "already-ran" | "observer" | "failed";
+  readonly reason: "ran" | "sync-only" | "already-ran" | "observer" | "failed";
   readonly date: string;
   readonly report: RetentionReport | null;
   /** Whether the `remember.prune` row landed. */
@@ -358,6 +362,8 @@ const STEP_CPU_FROM_MS = 5;
  */
 /** The worker's budget for the transcript index, per run (P8 lane S): a run follows every boundary, so the rest waits for the next. */
 export const TRANSCRIPT_WORKER_BUDGET_MS = 3_000;
+/** The longest a round goes on starting requests; a big first one is finished over several runs. */
+export const SYNC_BUDGET_MS = 60_000;
 
 export function stepClock(): {
   lap: (step: string) => void;
@@ -430,6 +436,13 @@ export async function runOnce(input: {
     readonly host?: (captured: readonly string[], meta: MetaReader, aid: HostAid) => TranscriptSource | null;
     readonly budgetMs?: number;
   };
+  /**
+   * SYNC (2027-01-01, `adapters/sync/round.ts`): one round with the account when
+   * this store has it on, before the cycle, so the wake rendered there has what
+   * came in. `only`: nothing else is done (a session has just started).
+   * Absent: no network, whatever the store says (a test, an embedder, hosted).
+   */
+  sync?: { readonly fetch: FetchLikeSync; readonly only?: boolean };
   /** How long this process took to reach `main()`, for the `runner.steps` row. */
   bootMs?: number;
   /** The wall clock the hold sweep reads (HD1). Absent: the store's. Injected
@@ -492,6 +505,35 @@ export async function runOnce(input: {
   // Fail closed: a store that will not say whether the person said stop is read as stop.
   const updatesAsked = input.updateCheck === undefined ? false : askedOff(counterpart.store, { failClosed: true });
   steps.lap("open");
+
+  const syncNow = async (): Promise<void> => {
+    const sync = input.sync;
+    if (sync === undefined || counterpart.store.syncRead((t) => t.on()) !== true) return;
+    try {
+      if (input.scope !== undefined) noteFolder(counterpart.store, input.scope);
+      const r = await syncRound(counterpart.store, () => accountLog(counterpart.store, sync.fetch, input.signal), {
+        budgetMs: SYNC_BUDGET_MS,
+        between: () => {
+          sweepHeldRemovals(counterpart.store, { ...(input.now === undefined ? {} : { now: input.now() }), onEvent: emit });
+        },
+      });
+      emit("runner.sync", { ...r });
+    } catch (err) {
+      emit("sync.threw", { code: err instanceof Error ? err.name : "UNKNOWN" });
+    }
+    steps.lap("sync");
+  };
+  if (input.sync?.only === true) {
+    await syncNow();
+    try {
+      counterpart.refreshWake({ at: today });
+    } catch (err) {
+      noteFailure(counterpart, emit, err instanceof Error ? err.name : "UNKNOWN", "wake", today);
+    }
+    counterpart.close();
+    emit("runner.steps", { ...steps.row() });
+    return { ran: true, reason: "sync-only", swept: 0, minted: 0, code: null, lag: null, backfill: null, snapshot: null, retention: null };
+  }
 
   let lag: LagReport | null = null;
   let backfill: BackfillReport | null = null;
@@ -588,6 +630,9 @@ export async function runOnce(input: {
     noteFailure(counterpart, emit, err instanceof Error ? err.name : "UNKNOWN", "read-indexes", today);
   }
   steps.lap("indexes");
+
+  // 0f. SYNC, when it is on: read, then send.
+  await syncNow();
 
   // Step 4's answer, filled in the `finally` below and joined to whichever of
   // the two results the boundary produced. A `let` rather than a fourth return
@@ -1068,6 +1113,7 @@ async function main(): Promise<void> {
       // The update check: never in the directory flavor, which reads nothing
       // of Claude Code's and sends nothing anywhere (`runtime.ts#TRANSPILED`).
       ...(TRANSPILED ? {} : { updateCheck: workerUpdateCheck(choice.path) }),
+      sync: { fetch: realFetch, ...(process.env[SYNC_ONLY_ENV] === "1" ? { only: true } : {}) },
       // Transcript search (P8 lane S): the spans always; Claude Code's own files
       // when the switch is on and the person was told (read per run).
       transcripts: {
