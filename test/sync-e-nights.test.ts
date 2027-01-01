@@ -12,7 +12,7 @@ import { runNight } from "../src/adapters/claude-code/night-run.js";
 import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
-import { syncRound } from "../src/adapters/sync/round.js";
+import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundReport } from "../src/adapters/sync/round.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct } from "../src/core/counterpart.js";
@@ -244,7 +244,7 @@ describe("a claimer that stops", () => {
     same(a, b);
   });
 
-  test("dies while its night is going out: what arrived stands, the rest follows as ordinary changes, and nothing is there twice", async () => {
+  test("stops while its night is going out: nobody dreams that night again, and the rest comes when it is back", async () => {
     const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
     const ids = await lived(a, b, c);
     const mine = await given(a);
@@ -261,16 +261,17 @@ describe("a claimer that stops", () => {
     expect((await syncRound(a.store, () => cut, { batch: 1 })).stopped).toBe("offline");
     expect((await logged()).filter((x) => x.night !== undefined)).toHaveLength(1);
     pass(CLAIM_MS + MINUTE);
-    const d = await given(b);
-    await journal(b, d);
-    await rounds(b, a, b, c, a);
+    await begin(b);
+    await rounds(b);
+    expect((await begin(b))["reason"]).toBe("elsewhere");
+    await rounds(a, b, c);
     for (const x of [a, b, c]) {
       expect(merged(x)).toHaveLength(1);
       expect(out(x, ids.one) && out(x, ids.two)).toBe(true);
-      expect(x.store.dream(d)?.state).toBe("journaled");
       expect(x.store.dream(mine)?.state).toBe("journaled");
     }
-    expect((a.store.syncRead((t) => t.db.all("SELECT 1 FROM sync_queue WHERE state = 'refused'")) ?? [])).toEqual([]);
+    expect(nightMine(a.store)).toBeNull();
+    expect(a.store.syncRead((t) => t.db.all("SELECT 1 FROM sync_queue WHERE state = 'refused'")) ?? []).toEqual([]);
     same(a, b, c);
   });
 
@@ -353,6 +354,25 @@ describe("taking a night back", () => {
     await rounds(b);
     expect((await begin(b))["reason"]).toBe("elsewhere");
   });
+});
+
+test("sync turned off in the middle of a night: the dream goes on here, and is there for the others when it is on again", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  const ids = await lived(a, b);
+  const d = await given(a);
+  await merge(a, d, ids);
+  a.store.syncStep((t) => t.turnOff());
+  await journal(a, d);
+  expect(a.store.dream(d)?.state).toBe("journaled");
+  turnOn(a.store, (await log.identity()).log);
+  for (let i = 0; i < 4; i += 1) {
+    await rounds(a, b);
+    pass(11 * MINUTE);
+  }
+  expect(a.store.dream(d)?.state).toBe("journaled");
+  for (const c of [a, b]) expect(merged(c)).toHaveLength(1);
+  expect(b.store.dream(d)?.state).toBe("journaled");
+  same(a, b);
 });
 
 test("with sync off a night begins at once, and nothing is noted", async () => {

@@ -62,14 +62,14 @@ export async function catchUpCommand(input: CatchUpCommandInput): Promise<number
   let report: CatchUpReport | null;
   try {
     report = await runCatchUp({
-      open: () => openNightCounterpart(config, log.event),
+      open: () => openNightCounterpart(config, log.event, input.configPath),
       config,
       ...(input.configPath === undefined ? {} : { configPath: input.configPath }),
       run,
       scope,
       seat: claudeCodeSeat({
         config,
-        open: () => openNightCounterpart(config, log.event),
+        open: () => openNightCounterpart(config, log.event, input.configPath),
         now: input.now,
         baseEnv: input.env,
         ...(input.configPath === undefined ? {} : { configPath: input.configPath }),
