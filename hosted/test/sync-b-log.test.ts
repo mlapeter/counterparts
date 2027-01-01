@@ -104,6 +104,18 @@ for (const [name, bench] of LOGS) {
         assert.deepEqual(states(await add(log, save("mem_a", "heron third"))), ["refused:erased"]);
       }));
 
+    test("one entry can be blanked by its own id, which bars nothing: what quotes an erased memory without naming it", () =>
+      bench(async ({ log }) => {
+        const [quoting, other] = [save("mem_a", "what was said of the heron"), save("mem_a", "heron, told again")];
+        await add(log, quoting, other);
+        assert.deepEqual(await log.blank(await idOf(log), [], [quoting.id, "act_unknown"]), { ok: true, blanked: 1 });
+        assert.deepEqual(await log.blank(await idOf(log), [], [quoting.id]), { ok: true, blanked: 0 });
+        const seen = await text(log);
+        assert.ok(!seen.includes("what was said") && seen.includes("told again"));
+        assert.deepEqual(states(await add(log, quoting, save("mem_a", "as it stands now"))), ["already", "accepted"]);
+        assert.ok(!(await text(log)).includes("what was said"));
+      }));
+
     test("an erase takes the words out as it is accepted, though its sender never comes back", () =>
       bench(async ({ log }) => {
         await add(log, save("mem_a", "heron words"), hold("mem_a", NOON));

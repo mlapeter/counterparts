@@ -218,6 +218,32 @@ async function receiveFrom(c: Computer): Promise<void> {
   if (!r.ok) throw new Error(r.reason);
 }
 
+describe("the copy from before", () => {
+  test("is made once, before anything arrives; when it can't be, nothing of sync has changed", async () => {
+    const { copyFirst } = await import("../src/core/sync/merge/first.js");
+    const { snapshot } = await import("../src/adapters/cli/snapshot.js");
+    const c = await lived("laptop");
+    expect(copyFirst(c.store, () => "nowhere")).toEqual({ is: "empty" });
+    const id = await save(c, { title: "The garden gate", text: "The garden gate sticks when it rains." });
+    const before = picture(c);
+    expect(copyFirst(c.store, () => null)).toEqual({ is: "failed" });
+    expect(copyFirst(c.store, () => { throw new Error("full"); })).toEqual({ is: "failed" });
+    expect(picture(c)).toEqual(before);
+    const target = join(root, "snapshots", "before");
+    const copy = (): string | null => (snapshot(c.store, target).ok ? target : null);
+    expect(copyFirst(c.store, copy)).toMatchObject({ is: "made", where: target });
+    await save(c, { title: "The gate again", text: "The gate was planed and no longer sticks." });
+    expect(copyFirst(c.store, () => { throw new Error("asked twice"); })).toMatchObject({ is: "had", where: target });
+    const { Store } = await import("../src/core/store/index.js");
+    const back = Store.open({ dir: target, observer: true });
+    try {
+      expect(back.list({ type: "memory" })).toEqual([id]);
+    } finally {
+      back.close();
+    }
+  });
+});
+
 describe("a long history", () => {
   test("too big for one entry goes in several, and every version arrives once", async () => {
     const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];

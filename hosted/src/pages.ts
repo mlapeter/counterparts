@@ -776,6 +776,7 @@ export const MOVE_IN_DETAILS =
 export const MOVE_IN_UNDO_WORDS = {
   offer: (until: string): string => `Your computer's memory and this one were put together. Until ${until} you can undo that: this memory goes back to how it was before, and keeps what you've said and deleted since.`,
   button: "Undo putting them together",
+  syncing: "First disconnect the computer that syncs with it, in your connections, or it would bring the same things in again.",
 } as const;
 /** UP1: how many tries at moving a memory in one person gets an hour, whatever became of them. */
 export const MOVE_IN_TRIES_PER_HOUR = 6;
@@ -1711,6 +1712,7 @@ ${switching}${form}`,
       const wizKey = wizardKey(personId);
       const connections = (await opts.connections?.list(personId)) ?? [];
       const wayBack = opts.moveIn?.wayBack(personId) ?? null;
+      const computers = (await opts.connections?.computers?.(personId)) ?? [];
       const token = escapeHtml(csrf.token(browser));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
       const { when, zoneName } = connectionTimes(person.timeZone);
@@ -1825,7 +1827,9 @@ ${
 ${
   wayBack === null
     ? ""
-    : `<form method="post" action="/account/import/undo"><input type="hidden" name="csrf" value="${token}">
+    : computers.length > 0
+      ? `<p>${escapeHtml(MOVE_IN_UNDO_WORDS.offer(when(wayBack)))} ${escapeHtml(MOVE_IN_UNDO_WORDS.syncing)}</p>`
+      : `<form method="post" action="/account/import/undo"><input type="hidden" name="csrf" value="${token}">
 <p>${escapeHtml(MOVE_IN_UNDO_WORDS.offer(when(wayBack)))}</p>
 <button type="submit">${escapeHtml(MOVE_IN_UNDO_WORDS.button)}</button></form>`
 }
@@ -1866,7 +1870,7 @@ ${why(
 }`;
       // ACC1 (12-03): the rows, live first, then the most recently used; a name two rows share gets "(older)" on all
       // but the newest. We can't see which of an AI's accounts a row is, so the page doesn't pretend to.
-      const rows = sortConnections([...connections, ...((await opts.connections?.computers?.(personId)) ?? [])]);
+      const rows = sortConnections([...connections, ...computers]);
       const shared = new Set(rows.map((c) => c.client).filter((n, i, all) => all.indexOf(n) !== i));
       const newestOf = new Map<string, number>();
       for (const c of rows) newestOf.set(c.client, Math.max(newestOf.get(c.client) ?? 0, c.createdAt));

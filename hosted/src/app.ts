@@ -37,6 +37,7 @@ import { likeOf, OUR_ADDRESSES } from "./funnel.js";
 import { hooksDoor } from "./hooks-door.js";
 import { settle } from "./sync-copy.js";
 import { syncDoor } from "./sync-door.js";
+import { StoreLog } from "./sync-log.js";
 import type { SyncDoorOptions } from "./sync-door.js";
 import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
@@ -610,6 +611,21 @@ export function createApp(opts: AppOptions): App {
   // DEMO D2: the demo is made after the pages (it needs the delete path); the pages reach it through this.
   let demoRef: Demo | null = null;
   const linkCounts = new LinkCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") });
+  /** A computer's sign-in to sync was disconnected: its account's log knows it as gone. The sign-in has ended whatever happens here. */
+  const computerLeft = async (personId: string, connection: string): Promise<void> => {
+    const storeId = accounts.person(personId)?.storeId ?? null;
+    if (storeId === null) return;
+    try {
+      await tenants.withTenant(storeId, {}, (target, server) =>
+        target.serial(async () => {
+          const log = new StoreLog(server.counterpart.store);
+          if (log.started()) log.leave(connection);
+        }),
+      );
+    } catch (err) {
+      onError("tenant", storeTag(storeId), err);
+    }
+  };
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -620,7 +636,11 @@ export function createApp(opts: AppOptions): App {
     connections: {
       list: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]),
       computers: (personId: string): Promise<ConnectionView[]> => oauth?.connections.computers(personId) ?? Promise.resolve([]),
-      disconnect: (personId: string, id: string): Promise<void> => oauth?.connections.disconnect(personId, id) ?? Promise.resolve(),
+      disconnect: async (personId: string, id: string): Promise<void> => {
+        const computer = (await oauth?.connections.computers(personId))?.some((c) => c.id === id) ?? false;
+        await oauth?.connections.disconnect(personId, id);
+        if (computer) await computerLeft(personId, id);
+      },
     },
     // ACC2: the app a pending sign-in is for, for "Use a different email"'s sign-in line.
     pendingLabel: (uid: string): Promise<string | null> => oauth?.pendingLabel(uid) ?? Promise.resolve(null),

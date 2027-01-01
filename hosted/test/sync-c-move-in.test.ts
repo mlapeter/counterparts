@@ -271,6 +271,27 @@ describe("the way back", () => {
     assert.ok(!again.ok && again.words === MOVE_IN_WORDS.noWayBack);
   });
 
+  test("not while a computer keeps in step with it: that would bring the same things in again", async () => {
+    const { laptop, online } = await twoLives();
+    await online.bring(await laptop.exported());
+    await online.r.app.tenants.close(online.storeId);
+    const register = (left: number | null): void => {
+      const db = openDb(online.db);
+      try {
+        db.run("INSERT OR REPLACE INTO sync_computers (id, name, level, first_at, seen_at, left_at) VALUES ('cmp_invented', NULL, 1, 1, 1, ?)", left);
+      } finally {
+        db.close();
+      }
+    };
+    register(null);
+    const r = await online.door().undo(online.personId);
+    assert.ok(!r.ok && r.words === MOVE_IN_WORDS.syncing, JSON.stringify(r));
+    assert.notEqual(online.door().wayBack(online.personId), null, "still there for after it is disconnected");
+    await online.r.app.tenants.close(online.storeId);
+    register(2);
+    assert.ok((await online.door().undo(online.personId)).ok);
+  });
+
   test("the copy goes after a day, and by the time a delete in it is due", async () => {
     const { laptop, online } = await twoLives();
     const at = Date.now();

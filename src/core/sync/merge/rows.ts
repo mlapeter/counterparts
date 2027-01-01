@@ -55,6 +55,23 @@ export interface RowsRead {
 /** One entry may be 1 MiB of JSON on the account, envelope and all. Room is left for the envelope. */
 export const ENTRY_ROOM_BYTES = 900 * 1024;
 
+/**
+ * The store, telling each lived day's date once. Every memory asks it, most
+ * share a few hundred days, and each answer is a scan (10,000 memories took 12
+ * seconds, nearly all of it here). Good for one read of the rows, no longer.
+ */
+function withDaysKept(store: Store): Store {
+  const dates = new Map<number, string | null>();
+  const dateOfLivedDay = (day: number): string | null => {
+    const had = dates.get(day);
+    if (had !== undefined) return had;
+    const date = store.dateOfLivedDay(day);
+    dates.set(day, date);
+    return date;
+  };
+  return Object.create(store, { dateOfLivedDay: { value: dateOfLivedDay } }) as Store;
+}
+
 const NO_LIMIT = 1_000_000_000;
 
 export interface ReadOptions {
@@ -98,7 +115,7 @@ class Reader {
   private readonly room: number;
 
   constructor(store: Store, opts: ReadOptions) {
-    this.store = store;
+    this.store = withDaysKept(store);
     this.computer = opts.computer;
     this.room = opts.roomBytes ?? ENTRY_ROOM_BYTES;
     this.denied = new Set(store.deniedIds());
