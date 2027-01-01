@@ -1,0 +1,185 @@
+/**
+ * TWO MEMORIES PUT TOGETHER: a move-in into an online memory that has been
+ * lived in (sync, 2027-01-01). Before, it was refused. `core/sync/merge/` says
+ * what becomes one and what stays two; here is where it runs and how it is
+ * undone.
+ *
+ * IN THE STAGING CHILD, ON A COPY. The online store is held shut and its file
+ * only read; the merge is made on a copy in scratch, and the result takes the
+ * store's place by the move-in's own one rename. Stopped anywhere before that,
+ * nothing has changed, and the same file sent again does the whole of it.
+ *
+ * THE WAY BACK. At the rename the old database isn't deleted: it gets a second
+ * name, `<tenant>/before-merge/counterparts.sqlite`, for 24 hours. Undoing puts
+ * it back with what was said and deleted since carried over (`unmerge`). A day
+ * and no more, and less when a delete in it is due sooner: what a person
+ * deletes is gone everywhere a day later, this copy too. It is in no backup,
+ * and an account's delete takes it with the folder.
+ */
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
+import { withEmbedderDefault } from "../../src/adapters/config.js";
+import { DATABASE_FILE, REMOVAL_HOLD_MS, Store, vacuumInto } from "../../src/core/store/index.js";
+import { computerOf, mergeStores } from "../../src/core/sync/merge/stores.js";
+import { unmerge } from "../../src/core/sync/merge/undo.js";
+import { livedMemories } from "./move-in-stage.js";
+import type { MergeStoresReport } from "../../src/core/sync/merge/stores.js";
+
+/** The folder in a tenant's, beside `store/`. */
+export const BEFORE_MERGE = "before-merge";
+export const BEFORE_MERGE_MS = 24 * 60 * 60 * 1000;
+const INFO = "merge.json";
+
+export type MergeAnswer =
+  | {
+      readonly ok: true;
+      readonly memories: number;
+      readonly lived: number;
+      readonly bytes: number;
+      /** New to the online memory, and how many it had already in the same words. */
+      readonly added: number;
+      readonly joined: number;
+      /** What couldn't be placed. It is still on the computer. */
+      readonly aside: number;
+      readonly clashes: number;
+      /** The first delete waiting in the online memory as it was: the copy goes by then. 0: none. */
+      readonly firstHold: number;
+    }
+  | { readonly ok: false; readonly status: number; readonly key: "tooBig" | "failed" | "notEmpty"; readonly where?: string };
+
+export interface MergeFileOptions {
+  readonly embed: boolean;
+  readonly timeZone?: string;
+  /** Absent: a merge. Else the way back from the one made then. */
+  readonly undo?: { readonly mergedAt: number };
+}
+
+/**
+ * `other` (an upload rebuilt by staging, or for the way back the merged store
+ * itself) into a copy of the database `base`, built in `<scratch>/merged`.
+ * Neither is changed. Never throws.
+ */
+export function mergeFile(scratch: string, base: string, other: string, cap: number, opts: MergeFileOptions): MergeAnswer {
+  const no = (status: number, key: "tooBig" | "failed" | "notEmpty", where?: string): MergeAnswer => ({ ok: false, status, key, ...(where === undefined ? {} : { where }) });
+  let into: Store | null = null;
+  let from: Store | null = null;
+  try {
+    const dir = join(scratch, "merged");
+    const fromDir = join(scratch, "other");
+    for (const d of [dir, fromDir]) {
+      rmSync(d, { recursive: true, force: true });
+      mkdirSync(d, { mode: 0o700 });
+    }
+    const db = join(dir, DATABASE_FILE);
+    if (!vacuumInto(base, db).ok) return no(500, "failed", "merge:copy");
+    if (!vacuumInto(other, join(fromDir, DATABASE_FILE)).ok) return no(500, "failed", "merge:copy-other");
+    const zone = opts.timeZone === undefined ? {} : { timeZone: opts.timeZone };
+    const snapshotsDir = join(scratch, "snapshots");
+    into = Store.open({ dir, snapshotsDir, ...zone });
+    from = Store.open({ dir: fromDir, snapshotsDir, ...zone });
+    // A store from before sync's tables can't be merged into: the older rule stands.
+    if (into.syncRead(() => true) === null || from.syncRead(() => true) === null) return no(409, "notEmpty", "merge:format");
+    const firstHold = Math.min(...into.holds().map((h) => h.at + REMOVAL_HOLD_MS));
+    const with_ = { computer: computerOf(from), backup: () => existsSync(base) };
+    const r: MergeStoresReport = opts.undo === undefined ? mergeStores(from, into, with_) : unmerge(from, into, { ...with_, mergedAt: opts.undo.mergedAt });
+    if (!r.ok) return no(500, "failed", "merge:no-backup");
+    from.close();
+    from = null;
+    into.close();
+    // Its word index and vectors, built here, not on the server's loop.
+    const embedder = opts.embed ? openEmbedder(withEmbedderDefault({})) : null;
+    into = Store.open({ dir, snapshotsDir, ...zone, ...(embedder === null ? {} : { embed: embedder.embed }) });
+    into.rebuildCache();
+    into.close();
+    into = null;
+    for (const side of [`${db}-wal`, `${db}-shm`]) {
+      if (side.endsWith("-wal") && existsSync(side) && statSync(side).size > 0) return no(500, "failed", "merge:wal");
+      rmSync(side, { force: true });
+    }
+    const bytes = statSync(db).size;
+    if (opts.undo === undefined && bytes > cap) return no(413, "tooBig", "merge:together");
+    return { ok: true, memories: r.after, lived: livedMemories(db), bytes, added: Math.max(0, r.after - r.before), joined: r.joined, aside: r.aside.length, clashes: r.clashes, firstHold: Number.isFinite(firstHold) ? firstHold : 0 };
+  } catch {
+    return no(500, "failed", "merge:threw");
+  } finally {
+    for (const s of [from, into]) {
+      try {
+        s?.close();
+      } catch {
+        /* the scratch goes either way */
+      }
+    }
+  }
+}
+
+// ── the copy from before ────────────────────────────────────────────────────
+
+export interface BeforeMerge {
+  readonly db: string;
+  readonly mergedAt: number;
+  /** When it goes. */
+  readonly until: number;
+}
+
+const folder = (tenant: string): string => join(tenant, BEFORE_MERGE);
+
+/**
+ * KEEP the database about to be replaced, under a second name on the same
+ * volume: no copying, and the rename over its first name leaves this one. Its
+ * write-ahead file is empty by now. Throws if it can't: then nothing is swapped.
+ */
+export function keepBefore(tenant: string, db: string, at: number, firstHold: number): BeforeMerge {
+  const dir = folder(tenant);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { mode: 0o700 });
+  const until = Math.min(at + BEFORE_MERGE_MS, firstHold > 0 ? firstHold : Number.MAX_SAFE_INTEGER);
+  const kept = { db: join(dir, DATABASE_FILE), mergedAt: at, until };
+  writeFileSync(join(dir, INFO), JSON.stringify({ mergedAt: at, until }), { mode: 0o600 });
+  linkSync(db, kept.db);
+  return kept;
+}
+
+/**
+ * The copy to go back to. After a second move-in it is still the first one's,
+ * while that lasts: "before" means before any of it.
+ */
+export function keepFirst(tenant: string, db: string, at: number, firstHold: number): BeforeMerge {
+  return beforeOf(tenant, at) ?? keepBefore(tenant, db, at, firstHold);
+}
+
+/** The copy, while it may still be used. One past its time, or that says nothing readable, is removed. */
+export function beforeOf(tenant: string, now: number): BeforeMerge | null {
+  const dir = folder(tenant);
+  if (!existsSync(dir)) return null;
+  try {
+    const v = JSON.parse(readFileSync(join(dir, INFO), "utf8")) as { mergedAt?: unknown; until?: unknown };
+    const db = join(dir, DATABASE_FILE);
+    if (typeof v.mergedAt === "number" && typeof v.until === "number" && now < v.until && existsSync(db)) return { db, mergedAt: v.mergedAt, until: v.until };
+  } catch {
+    /* removed below */
+  }
+  dropBefore(tenant);
+  return null;
+}
+
+export function dropBefore(tenant: string): void {
+  rmSync(folder(tenant), { recursive: true, force: true });
+}
+
+/** Every store's copy that has had its time goes. By the server's clock, whoever is or isn't signed in. */
+export function sweepBefore(tenantsRoot: string, now: number): number {
+  let gone = 0;
+  let names: string[] = [];
+  try {
+    names = readdirSync(tenantsRoot);
+  } catch {
+    return 0;
+  }
+  for (const n of names) {
+    const tenant = join(tenantsRoot, n);
+    if (existsSync(folder(tenant)) && beforeOf(tenant, now) === null) gone += 1;
+  }
+  return gone;
+}
