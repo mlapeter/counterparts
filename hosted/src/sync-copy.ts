@@ -1,0 +1,120 @@
+/**
+ * THE ONLINE MEMORY IS A COPY TOO. What a person's AI does online is queued in
+ * their store by the same doors as on a computer (`Store#withAction`), and has
+ * to enter the log; what their computers send has to be applied here. A
+ * computer does both over HTTPS. The online memory has the log in its own file,
+ * so it does them in place:
+ *
+ *   drain     its queue into the log, one page a transaction: an entry is in
+ *             the log and marked sent, or neither
+ *   catch up  the log from its own cursor through `applyIncoming`
+ *
+ * WHEN: at the end of every turn in a store's queue (`Tenants`, `afterTurn`),
+ * whichever door the turn was for, and a drain before each sync route reads or
+ * adds, so the log never lacks what was done online before it.
+ *
+ * NOTHING HERE CAN FAIL THE CALL IT FOLLOWS. Entries a computer sent are in the
+ * log by then and their receipts stand; what couldn't be applied is tried again
+ * at the next turn, from the same cursor.
+ *
+ * A STORE WHOSE ACCOUNT HAS NO LOG is left exactly as it was: one read.
+ */
+import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
+import { queueRows } from "../../src/core/sync/merge/queue.js";
+import { MAX_BATCH } from "../../src/core/sync/wire.js";
+import { openDb } from "../../src/core/store/db.js";
+import { paths } from "../../src/core/store/paths.js";
+import type { Store } from "../../src/core/store/index.js";
+import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
+
+/** How long a reclaim that failed waits before it is tried again. */
+const RECLAIM_RETRY_MS = 10 * 60 * 1000;
+
+/** Other stores' calls run between two pages: every one of them shares this process's one thread. */
+const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
+
+/** Everything this store has done into its log. Inside the store's turn. */
+export async function drain(store: Store): Promise<void> {
+  const log = new StoreLog(store);
+  if (!log.started()) return;
+  const fill = store.syncRead((t) => t.get(FILL_KEY));
+  if (typeof fill === "string") {
+    // What the memory held before its log began, or before the log was emptied. Marked done only after: cut short, it runs again, and makes the same ids.
+    queueRows(store, fill === "again" ? { again: true } : {});
+    store.syncStep((t) => t.set(FILL_KEY, null));
+  }
+  for (;;) {
+    const rows = store.syncRead((t) => t.unsent(MAX_BATCH)) ?? [];
+    if (rows.length === 0) return;
+    store.syncStep((t) => {
+      for (const row of rows) {
+        // It reached the account when it was done here, not when this turn came round: an undo made in time stays in time.
+        const got = log.take(t, parsed(row.action), row.queued_at);
+        if (got.state === "refused") t.markRefused(row.action_id, got.reason, store.now());
+        else t.markSent(row.action_id, row.rev, got.seq, store.now());
+      }
+    });
+    if (rows.length < MAX_BATCH) return;
+    await breathe();
+  }
+}
+
+/** What the log has and this store hasn't read yet, applied. Inside the store's turn. */
+async function catchUp(store: Store): Promise<void> {
+  const log = new StoreLog(store);
+  for (;;) {
+    const at = store.syncRead((t) => ({ log: t.log() ?? "", cursor: t.cursor() }));
+    if (at === null) return;
+    const page = log.readPage(at.log, at.cursor, MAX_BATCH);
+    if (!page.ok || page.entries.length === 0) return;
+    const did = applyIncoming(store, page);
+    if (!did.ok || !page.more) return;
+    await breathe();
+  }
+}
+
+/** Stores whose set-aside entries this process has tried again since they opened. */
+const retried = new WeakSet<Store>();
+
+/** The whole turn's end. Throws what a disk or a lock throws, for the caller to report. */
+export async function settle(store: Store): Promise<void> {
+  if (!new StoreLog(store).started()) return;
+  if (!retried.has(store)) {
+    retried.add(store);
+    // After a deploy: what the build before couldn't apply.
+    retryAside(store);
+  }
+  await drain(store);
+  await catchUp(store);
+  reclaim(store);
+}
+
+const reclaimAfter = new WeakMap<Store, number>();
+
+/**
+ * ERASED WORDS LEAVE THE FILE, not only the rows: a page an UPDATE freed still
+ * holds them (store CONTRACT G17; the console's removal does the same for its
+ * own). On a connection of its own, as there. The write-ahead log is folded
+ * when it can be; with backups running that is Litestream's to do.
+ */
+function reclaim(store: Store): void {
+  if (store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined || Date.now() < (reclaimAfter.get(store) ?? 0)) return;
+  reclaimAfter.set(store, Date.now() + RECLAIM_RETRY_MS);
+  const db = openDb(paths.operational(store.dir));
+  try {
+    db.exec("VACUUM");
+    db.get("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+  store.syncStep((t) => t.set(RECLAIM_KEY, null));
+  reclaimAfter.delete(store);
+}
+
+function parsed(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,265 @@
+/**
+ * THE ACCOUNT'S LOG, its promises (`src/core/sync/log.ts`), held to by both
+ * that exist: the one over a person's store (`sync-log.ts`) and the in-memory
+ * one the other builders test with. One suite, so they can't drift apart.
+ * Then what only the real one has: its file, its size, its restarts.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+
+import { Store } from "../../src/core/store/index.js";
+import { paths } from "../../src/core/store/paths.js";
+import { FakeLog } from "../../src/core/sync/fake-log.js";
+import type { AccountLog, LogPage, NightClaim, Receipt } from "../../src/core/sync/log.js";
+import type { AnyAction } from "../../src/core/sync/types.js";
+import { MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
+import { settle } from "../src/sync-copy.js";
+import { StoreLog } from "../src/sync-log.js";
+import { tempRoot } from "./helpers.js";
+import { HOUR, action, hold, release, save } from "./sync-b-kit.js";
+
+const NOON = Date.UTC(2026, 11, 1, 12);
+
+interface Bench {
+  readonly log: AccountLog;
+  readonly clock: { at: number };
+  readonly store: Store | null;
+  readonly dir: string;
+}
+
+async function onStore(run: (b: Bench & { readonly log: StoreLog; readonly store: Store }) => Promise<void>): Promise<void> {
+  const { root, remove } = tempRoot("sync-b-log");
+  const clock = { at: NOON };
+  const dir = join(root, "store");
+  const store = Store.open({ dir, snapshotsDir: join(root, "snaps"), now: () => clock.at, timeZone: "UTC" });
+  try {
+    const log = new StoreLog(store);
+    log.register({ computer: "cmp_laptop", name: "Laptop", level: 1 });
+    await run({ log, clock, store, dir });
+  } finally {
+    store.close();
+    remove();
+  }
+}
+
+const LOGS: readonly [string, (run: (b: Bench) => Promise<void>) => Promise<void>][] = [
+  ["over a person's store", onStore],
+  ["in memory", async (run) => {
+    const clock = { at: NOON };
+    await run({ log: new FakeLog(() => clock.at), clock, store: null, dir: "" });
+  }],
+];
+
+const idOf = async (l: AccountLog): Promise<string> => (await l.identity()).log;
+async function add(l: AccountLog, ...batch: AnyAction[]): Promise<readonly Receipt[]> {
+  const r = await l.append(await idOf(l), batch);
+  assert.ok(r.ok);
+  return r.receipts;
+}
+async function pageOf(l: AccountLog, after = 0, limit?: number): Promise<LogPage> {
+  const p = await l.read(await idOf(l), after, limit);
+  assert.ok(p.ok);
+  return p;
+}
+const text = async (l: AccountLog): Promise<string> => JSON.stringify(await pageOf(l));
+const states = (rs: readonly Receipt[]): string[] => rs.map((r) => (r.state === "refused" ? `refused:${r.reason}` : r.state));
+
+for (const [name, bench] of LOGS) {
+  describe(`an account's log, ${name}`, () => {
+    test("one order; the same entry again adds nothing, in the same batch or a later one, and says where it stands", () =>
+      bench(async ({ log, clock }) => {
+        const [a, b] = [save("mem_a", "a"), save("mem_b", "b")];
+        assert.deepEqual(states(await add(log, a, b, a)), ["accepted", "accepted", "already"]);
+        clock.at += HOUR;
+        const again = await add(log, b, save("mem_c", "c"));
+        assert.deepEqual(again[0], { id: b.id, state: "already", seq: 2, receivedAt: NOON });
+        assert.equal(again[1]!.state, "accepted");
+        assert.deepEqual((await pageOf(log)).entries.map((e) => e.seq), [1, 2, 3]);
+      }));
+
+    test("read in pages from a cursor, and every entry comes back as it was sent, a kind this build doesn't know included", () =>
+      bench(async ({ log }) => {
+        const sent = [save("mem_a", "a"), { ...save("mem_b", "b"), kind: "some.later.kind", extra: { kept: true } } as unknown as AnyAction, save("mem_c", "c")];
+        await add(log, ...sent);
+        const first = await pageOf(log, 0, 2);
+        assert.deepEqual([first.through, first.head, first.more], [2, 3, true]);
+        const second = await pageOf(log, first.through, 2);
+        assert.deepEqual([second.through, second.more], [3, false]);
+        assert.deepEqual([...first.entries, ...second.entries].map((e) => e.action), JSON.parse(JSON.stringify(sent)));
+        const none = await pageOf(log, 3);
+        assert.deepEqual([none.entries.length, none.through, none.more], [0, 3, false]);
+      }));
+
+    test("blanking keeps an entry's place and number and takes its words, and no entry brings them back", () =>
+      bench(async ({ log }) => {
+        await add(log, save("mem_a", "heron words"), save("mem_b", "b"), action("revise", { id: "mem_a", saw: "", body: "heron again", model: null, reason: "corrected" }));
+        assert.deepEqual(await log.blank(await idOf(log), ["mem_a"]), { ok: true, blanked: 2 });
+        assert.deepEqual(await log.blank(await idOf(log), ["mem_a"]), { ok: true, blanked: 0 });
+        const p = await pageOf(log);
+        assert.deepEqual(p.entries.map((e) => e.seq), [1, 2, 3]);
+        assert.ok(!JSON.stringify(p).includes("heron"));
+        assert.deepEqual(states(await add(log, save("mem_a", "heron third"))), ["refused:erased"]);
+      }));
+
+    test("an erase takes the words out as it is accepted, though its sender never comes back", () =>
+      bench(async ({ log }) => {
+        await add(log, save("mem_a", "heron words"), hold("mem_a", NOON));
+        assert.ok((await text(log)).includes("heron"));
+        assert.deepEqual(states(await add(log, action("erase", { id: "mem_a", heldAt: NOON }))), ["accepted"]);
+        assert.ok(!(await text(log)).includes("heron"));
+        assert.deepEqual(states(await add(log, save("mem_a", "heron words"))), ["refused:erased"]);
+      }));
+
+    test("an undo and an erase of one delete: whichever the account had first stands", () =>
+      bench(async ({ log, clock }) => {
+        // The undo first, in time: the erase is an entry and empties nothing.
+        await add(log, save("mem_a", "heron a"), hold("mem_a", NOON));
+        clock.at += 23 * HOUR;
+        assert.deepEqual(states(await add(log, release("mem_a", NOON), action("erase", { id: "mem_a", heldAt: NOON }))), ["accepted", "accepted"]);
+        assert.ok((await text(log)).includes("heron a"));
+        // The erase first: the undo is refused, and the words are gone.
+        await add(log, save("mem_b", "heron b"), hold("mem_b", clock.at));
+        assert.deepEqual(states(await add(log, action("erase", { id: "mem_b", heldAt: clock.at }), release("mem_b", clock.at))), ["accepted", "refused:too-late"]);
+        assert.ok(!(await text(log)).includes("heron b"));
+      }));
+
+    test("an undo that reaches the account late stops nothing, whatever time it says it was made", () =>
+      bench(async ({ log, clock }) => {
+        await add(log, save("mem_a", "heron a"), hold("mem_a", NOON));
+        clock.at += 25 * HOUR;
+        assert.deepEqual(states(await add(log, { ...release("mem_a", NOON), at: NOON + 1 })), ["refused:too-late"]);
+        await add(log, action("erase", { id: "mem_a", heldAt: NOON }));
+        assert.ok(!(await text(log)).includes("heron"));
+      }));
+
+    test("an undo covers its own delete: a new one after it, or an erase that doesn't say which, takes the words", () =>
+      bench(async ({ log, clock }) => {
+        for (const id of ["mem_a", "mem_b"]) await add(log, save(id, `heron ${id}`), hold(id, NOON), release(id, NOON));
+        clock.at += HOUR;
+        await add(log, hold("mem_a", clock.at), action("erase", { id: "mem_a", heldAt: clock.at }));
+        assert.ok(!(await text(log)).includes("heron mem_a"));
+        assert.ok((await text(log)).includes("heron mem_b"));
+        await add(log, action("erase", { id: "mem_b", heldAt: null }));
+        assert.ok(!(await text(log)).includes("heron"));
+      }));
+
+    test("emptied, it is another log: old cursors are refused, and what was erased, undone or dreamed still is", () =>
+      bench(async ({ log }) => {
+        await add(log, save("mem_a", "heron a"), save("mem_b", "heron b"), hold("mem_b", NOON), release("mem_b", NOON));
+        await log.blank(await idOf(log), ["mem_a"]);
+        const old = await idOf(log);
+        const won = (await log.claimNight(old, { date: "2026-12-01", computer: "cmp_laptop", cursor: 4, forMs: HOUR })) as NightClaim & { won: true };
+        assert.equal(await log.endNight(old, { date: "2026-12-01", token: won.token, how: "done" }), true);
+        const { log: now } = await log.reset("asked");
+        assert.notEqual(now, old);
+        const refusal = { ok: false, reason: "other-log", log: now };
+        assert.deepEqual(await log.read(old, 0), refusal);
+        assert.deepEqual(await log.append(old, [save("mem_c", "c")]), refusal);
+        assert.deepEqual(await log.blank(old, ["mem_b"]), refusal);
+        assert.deepEqual((await pageOf(log)).entries, []);
+        assert.deepEqual(states(await add(log, save("mem_a", "heron a"), save("mem_b", "heron b"), action("erase", { id: "mem_b", heldAt: NOON }))), ["refused:erased", "accepted", "accepted"]);
+        assert.ok((await text(log)).includes("heron b"));
+        assert.ok((await pageOf(log)).entries[0]!.seq > 4, "numbers are never given twice");
+        assert.equal(((await log.claimNight(now, { date: "2026-12-01", computer: "cmp_mini", cursor: 99, forMs: HOUR })) as { why: string }).why, "done");
+      }));
+
+    test("a night is one computer's: first come, kept by asking again, taken over once it lapses, given back or done once", () =>
+      bench(async ({ log, clock }) => {
+        await add(log, save("mem_a", "a"));
+        const id = await idOf(log);
+        const ask = async (computer: string, cursor = 1): Promise<NightClaim> => (await log.claimNight(id, { date: "2026-12-01", computer, cursor, forMs: HOUR })) as NightClaim;
+        const why = (c: NightClaim): string => (c.won ? `won:${String(c.again)}` : c.why);
+        const token = (c: NightClaim): string => (c.won ? c.token : "");
+        assert.equal(why(await ask("cmp_a", 0)), "behind");
+        const a = await ask("cmp_a");
+        assert.equal(why(a), "won:false");
+        assert.equal(why(await ask("cmp_b")), "held");
+        const kept = await ask("cmp_a", 0);
+        assert.deepEqual([why(kept), token(kept)], ["won:true", token(a)]);
+        clock.at += 2 * HOUR;
+        const b = await ask("cmp_b");
+        assert.equal(why(b), "won:false");
+        assert.equal(await log.endNight(id, { date: "2026-12-01", token: token(a), how: "done" }), false);
+        assert.equal(await log.endNight(id, { date: "2026-12-01", token: token(b), how: "given-back" }), true);
+        const c = await ask("cmp_a");
+        assert.equal(why(c), "won:false");
+        assert.equal(await log.endNight(id, { date: "2026-12-01", token: token(c), how: "done" }), true);
+        assert.equal(await log.endNight(id, { date: "2026-12-01", token: token(c), how: "done" }), false);
+        assert.equal(why(await ask("cmp_a")), "done");
+      }));
+
+    test("an entry that doesn't read is refused alone, and the others of its batch are taken", () =>
+      bench(async ({ log }) => {
+        const bad = [null, 7, [], {}, { ...save("mem_x", "x"), id: "nope" }, { ...save("mem_x", "x"), words: ["../x"] }, { ...save("mem_x", "x"), computer: "x" }] as unknown as AnyAction[];
+        const got = await add(log, save("mem_a", "a"), ...bad, save("mem_b", "b"));
+        assert.deepEqual(states(got), ["accepted", ...bad.map(() => "refused:malformed"), "accepted"]);
+        assert.equal((await pageOf(log)).entries.length, 2);
+      }));
+  });
+}
+
+describe("the log in a person's store", () => {
+  test("an entry over the limit is refused by name, never cut short; one just under it comes back whole", () =>
+    onStore(async ({ log }) => {
+      const big = save("mem_a", "x".repeat(MAX_ENTRY_BYTES));
+      const fits = save("mem_b", "y".repeat(MAX_ENTRY_BYTES - 2_000));
+      assert.deepEqual(states(await add(log, big, fits)), ["refused:too-big", "accepted"]);
+      assert.deepEqual((await pageOf(log)).entries.map((e) => e.action), [JSON.parse(JSON.stringify(fits))]);
+    }));
+
+  test("a page stops at its bytes and says there is more, and always gives one", () =>
+    onStore(async ({ log }) => {
+      for (let i = 0; i < 6; i += 1) await add(log, save(`mem_${String(i)}`, "z".repeat(900_000)));
+      const seen: number[] = [];
+      for (let after = 0, more = true; more; ) {
+        const p = await pageOf(log, after);
+        assert.ok(p.entries.length > 0);
+        assert.ok(p.entries.length === 1 || JSON.stringify(p.entries.map((e) => e.action)).length <= MAX_PAGE_BYTES + 200);
+        seen.push(...p.entries.map((e) => e.seq));
+        ({ through: after, more } = p);
+      }
+      assert.deepEqual(seen, [1, 2, 3, 4, 5, 6]);
+    }));
+
+  test("nested past sense, an entry is refused and the log goes on", () =>
+    onStore(async ({ log }) => {
+      const deep = JSON.parse(`${"[".repeat(5_000)}${"]".repeat(5_000)}`) as unknown;
+      assert.deepEqual(states(await add(log, { ...save("mem_a", "a"), payload: { deep } } as unknown as AnyAction, save("mem_b", "b"))), ["refused:malformed", "accepted"]);
+    }));
+
+  test("a batch cut off half way left nothing, and sent again is whole", () =>
+    onStore(async ({ log, store }) => {
+      const batch = [save("mem_a", "a"), save("mem_b", "b"), save("mem_c", "c")];
+      const id = await idOf(log);
+      // The disk gives up on the third.
+      store.syncStep((t) => t.db.run("CREATE TRIGGER cut BEFORE INSERT ON sync_log WHEN NEW.action_id = '" + batch[2]!.id + "' BEGIN SELECT RAISE(ABORT, 'cut'); END"));
+      await assert.rejects(log.append(id, batch));
+      assert.deepEqual((await pageOf(log)).entries, []);
+      store.syncStep((t) => t.db.run("DROP TRIGGER cut"));
+      assert.deepEqual(states(await add(log, ...batch)), ["accepted", "accepted", "accepted"]);
+      assert.deepEqual(states(await add(log, ...batch)), ["already", "already", "already"]);
+    }));
+
+  test("erased words leave the file itself, not only the rows, at the end of the turn", () =>
+    onStore(async ({ log, store, dir }) => {
+      // Long enough to sit on pages of its own, which an UPDATE frees and doesn't clear.
+      const words = Array.from({ length: 4_000 }, (_, i) => `heron-${String(i)}`).join(" ");
+      await add(log, save("mem_a", words), save("mem_b", "b"));
+      const file = (): string => [paths.operational(dir), `${paths.operational(dir)}-wal`].map((f) => { try { return readFileSync(f, "latin1"); } catch { return ""; } }).join("");
+      assert.ok(file().includes("heron-2000"));
+      await add(log, hold("mem_a", NOON), action("erase", { id: "mem_a", heldAt: NOON }));
+      await settle(store);
+      assert.ok(!/heron-\d/.test(file()), "no piece of it is left in the file or its write-ahead log");
+      assert.equal((await pageOf(log)).entries.length, 4);
+    }));
+
+  test("the id of the online memory itself can't join as a computer", () =>
+    onStore(async ({ log, store }) => {
+      const mine = store.syncRead((t) => t.computer())!;
+      assert.equal(log.register({ computer: mine, name: null, level: 1 }), null);
+      assert.deepEqual(log.computers().computers.map((c) => c.id), ["cmp_laptop"]);
+      assert.equal(log.computers().account, mine);
+    }));
+});

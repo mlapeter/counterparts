@@ -85,6 +85,7 @@
  *                      (S2). Unset: neither; a relay keeps only its provenance
  *   HOSTED_WELCOME_CONNECTING  "1": a sign-up inside a claude.ai connect gets the welcome for someone already
  *                      connecting (DIR1, email.ts#connectingWelcomeMail). Unset: the welcome as before (DIR3's)
+ *   HOSTED_SYNC        "1": a person's computers can sync with their online memory (sync-door.ts, /sync/*). Unset: a 404
  *   HOSTED_HOOKS_DOOR  "1": the hooks door (/hooks/wake) and the account page's hooks keys (PLG1). Unset: both a 404
  *   HOSTED_HOOKS_PLUGIN_DOWNLOAD  "1": the account page's "Download the plugin" (the claude.ai cloud plugin with a
  *                      new hooks key inside, counted against the five; cloud-plugin.ts) for every account
@@ -1894,6 +1895,8 @@ async function main(): Promise<void> {
     // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,
+    // SYNC (2027-01-01): off unless set to 1.
+    ...(env["HOSTED_SYNC"] === "1" ? { sync: true } : {}),
     // TRY-REVIEW (2026-12-17): the demo's owner-only review page, for the accounts HOSTED_ADMIN_ACCOUNTS names.
     ...(admin.adminAccounts === undefined ? {} : { adminAccounts: admin.adminAccounts }),
     // DEMO D1 (2026-12-15): the /try/ demo's doors, /demo/*.

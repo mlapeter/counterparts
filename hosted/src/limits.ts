@@ -155,6 +155,21 @@ export class McpLimits {
     return bytes;
   }
 
+  private quotaFor(storeId: string): number {
+    return this.opts.quotaOf?.(storeId) ?? this.quotaBytes;
+  }
+
+  /** Has this store reached its size limit? */
+  full(storeId: string): boolean {
+    return this.bytesOf(storeId) >= this.quotaFor(storeId);
+  }
+
+  /** So many bytes were just added (the sync door): a measured size is trusted for a minute, and a minute of batches is a lot. */
+  grew(storeId: string, bytes: number): void {
+    const hit = this.sizes.get(storeId);
+    if (hit !== undefined) hit.bytes += bytes;
+  }
+
   /**
    * The refusal for one message, or null to let it through. Only `tools/call`
    * is ever refused. The call counts against the rate whether or not the size
@@ -185,8 +200,8 @@ export class McpLimits {
     // `body`, `short`, `summary` (the #653 review, L3) and anything new all write.
     const reads = QUOTA_FREE_TOOLS.has(name) || (name === "self_page" && Object.keys(a).every((k) => SELF_PAGE_READ_ARGS.has(k)));
     if (reads) return null;
-    const quota = this.opts.quotaOf?.(storeId) ?? this.quotaBytes;
-    if (this.bytesOf(storeId) < quota) return null;
+    if (!this.full(storeId)) return null;
+    const quota = this.quotaFor(storeId);
     return {
       reason: "store-full",
       response: refusal(request.id, {

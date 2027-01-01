@@ -15,9 +15,14 @@
  *   4. It takes a kind it doesn't know. It reads envelopes, not payloads.
  *   5. One person's log is reached only as that person. The methods take no
  *      user: whoever hands out an `AccountLog` has already decided whose.
- *   6. A log that was reset, or put back from a backup, has a NEW identity, so
+ *   6. An erase takes that memory's words out of every entry as it is accepted,
+ *      and no later entry may bring them. Except an erase for a delete (the
+ *      same memory, the same `heldAt`) whose undo the log had already taken
+ *      in time by its own clock: that one is an entry like any other.
+ *   7. A log that was reset, or put back from a backup, has a NEW identity, so
  *      no cursor from before means anything in it.
  */
+import { isRef } from "./kinds.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "./types.js";
 
 /** After everything up to this number. 0 is the beginning. */
@@ -80,7 +85,8 @@ export interface AccountLog {
   /**
    * TAKE THE WORDS OF THESE MEMORIES OUT of every entry whose envelope names
    * one in `words`, and keep each entry's number and envelope. Idempotent.
-   * Later entries that name one are refused `erased`.
+   * Later entries that name one are refused `erased`. An accepted `erase` does
+   * the same by itself (6): this is for what goes without one.
    */
   blank(log: LogId, memories: readonly Ref[]): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog>;
 
@@ -95,4 +101,11 @@ export interface AccountLog {
 
   /** It is finished (nobody runs that date again) or given back. False: the token is not the standing claim's. */
   endNight(log: LogId, end: { readonly date: CalendarDate; readonly token: string; readonly how: "done" | "given-back" }): Promise<boolean | OtherLog>;
+}
+
+/** The delete a `hold`, `release` or `erase` is about: the only payloads a log reads. Null for any other, and for one that names no memory. */
+export function deleteIn(a: AnyAction): { readonly kind: "hold" | "release" | "erase"; readonly id: Ref; readonly heldAt: Instant | null } | null {
+  if (a.kind !== "hold" && a.kind !== "release" && a.kind !== "erase") return null;
+  const p = a.payload as { id?: unknown; heldAt?: unknown } | null;
+  return isRef(p?.id) ? { kind: a.kind, id: p.id, heldAt: typeof p.heldAt === "number" ? p.heldAt : null } : null;
 }
