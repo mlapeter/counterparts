@@ -28,7 +28,7 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
   const computer = store.syncRead((t) => (t.on() ? t.computer() : null)) ?? null;
   if (computer === null) return { queued: 0, left: [] };
   return store.syncStep((tables) => {
-    const { drafts, left } = readRows(store, { computer, heldBack: (id) => store.heldBack(id) });
+    const { drafts, left } = readRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
     const at = store.now();
     const refused: LeftBehind[] = [];
     let queued = 0;
