@@ -144,7 +144,8 @@ class Run {
       return;
     }
     const a = read.action;
-    // Passed here without its words, and sent again with them (`log.ts`, `read`). An erased memory's is still moot.
+    // Read once with its words gone, and here again with them: the account sends its own rows again to who came after
+    // the words in its log ran out, some under the ids they had.
     if (a.payload !== null) this.tables.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'blank'", a.id);
     if (this.tables.seen(a.id)) {
       this.counts.already += 1;

@@ -42,7 +42,7 @@ export function spokenOver<K extends ActionKind>({ tables, action, seq }: ApplyC
 /** This computer's own of a kind that the log has, or will have, after `seq`. */
 export function ownAfter(tables: SyncTables, kind: ActionKind, seq: number): AnyAction[] {
   return tables.db
-    .all<{ action: string }>("SELECT action FROM sync_queue WHERE kind = ? AND (state = 'queued' OR (state = 'sent' AND seq > ?)) ORDER BY n", kind, seq)
+    .all<{ action: string }>("SELECT action FROM sync_queue WHERE kind = ? AND (state IN ('queued', 'night') OR (state = 'sent' AND seq > ?)) ORDER BY n", kind, seq)
     .flatMap((r) => readJson(r.action) ?? []);
 }
 
