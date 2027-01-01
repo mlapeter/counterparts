@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/folders.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
+import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
@@ -77,6 +78,25 @@ test("with folder settings that can't be read nothing of a folder is sent, it sa
   await round(b);
   expect(b.store.row(id)).toBeDefined();
   expect(notes(a)).not.toContain("folder settings");
+});
+
+test("a delete beats a correction made apart, whichever reaches the account first, and both end erased", async () => {
+  for (const first of ["delete", "correction"] as const) {
+    const [a, b] = [await add(`a-${first}`), await add(`b-${first}`)];
+    const swept = (c: Computer): Promise<RoundReport> => round(c, { between: () => void sweepHeldRemovals(c.store, { now: c.now }) });
+    const id = await save(a, `The kiln needs two hours to cool, ${first}.`);
+    for (const c of [a, b]) await swept(c);
+    await a.server.call("recall", { ids: [id] });
+    await a.server.call("remember", { remove: { id } });
+    expect(a.store.holdState(id)).not.toBeNull();
+    correct(b, id, `The kiln needs three hours to cool, ${first}.`);
+    for (const c of first === "delete" ? [a, b, a] : [b, a, b]) expect((await swept(c)).stopped).toBeNull();
+    for (const c of open) c.now += DAY + 3_600_000;
+    for (const c of [a, b, a, b]) await swept(c);
+    for (const c of [a, b]) expect([c.name, c.store.isErased(id)]).toEqual([c.name, true]);
+    const page = await log.read((await log.identity()).log, 0, 10_000);
+    expect(JSON.stringify(page)).not.toContain(`hours to cool, ${first}`);
+  }
 });
 
 test("an entry read with its words gone, and sent again with them, lands", async () => {

@@ -10,6 +10,7 @@ import { localDate, localTime, readableDate } from "../../core/time.js";
 import { installRoute } from "../plugin.js";
 import type { InstallRoute } from "../plugin.js";
 import { INSTALL_SYNCS } from "./account.js";
+import { STATE } from "../../core/sync/tables.js";
 import { ROUND, troubleOf } from "./round.js";
 import { readSignIn } from "./sign-in-file.js";
 import type { Store } from "../../core/store/index.js";
@@ -17,6 +18,8 @@ import type { Trouble } from "./round.js";
 
 export interface SyncState {
   readonly on: boolean;
+  /** Is this the online memory itself? It keeps the log, and signs in nowhere. */
+  readonly account: boolean;
   /** Was it ever on here? */
   readonly ever: boolean;
   readonly signedIn: boolean;
@@ -42,6 +45,7 @@ export function syncState(store: Store): SyncState {
     const count = (sql: string): Record<string, number> => Object.fromEntries(t.db.all<{ reason: string | null; n: number }>(sql).map((r) => [r.reason ?? "unknown", r.n]));
     return {
       on: t.on(),
+      account: t.get(STATE.LOG_IDENTITY) !== undefined,
       ever: t.computer() !== null,
       doneAt: Number(t.get(ROUND.DONE_AT) ?? 0) || null,
       trouble: troubleOf(t),
@@ -52,7 +56,7 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
 }
 
 /**
@@ -100,6 +104,7 @@ function when(at: number, store: Pick<Store, "zone" | "now">): string {
 
 /** The first line: on or off, and since when it is up to date. */
 export function syncLine(s: SyncState, store: Pick<Store, "zone" | "now">): string {
+  if (s.account) return "This is the online memory: it keeps what your computers sync.";
   if (!s.on) return s.ever ? "Sync is off. This memory is whole, and changes stay on this computer." : "Sync is off. This memory is only on this computer.";
   const upTo = s.doneAt === null ? "not finished its first time yet" : `last up to date ${when(s.doneAt, store)}`;
   return `Sync is on${s.server === null ? "" : ` with ${new URL(s.server).host}`}, ${upTo}.`;
@@ -114,7 +119,7 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   if (s.on && s.trouble !== null) {
     const t = stopped(s.trouble.code);
     out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
-  } else if (s.on && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
+  } else if (s.on && !s.account && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
   if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
   if (s.heldForFolders > 0) {
     const file = scopesPath(join(store.dir, "..", "claude-code.json"));
@@ -139,5 +144,5 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
 
 /** Does a person have something to do? */
 export function syncNeedsYou(s: SyncState): boolean {
-  return s.on && (!s.signedIn || (s.trouble !== null && stopped(s.trouble.code).fix !== null));
+  return s.on && !s.account && (!s.signedIn || (s.trouble !== null && stopped(s.trouble.code).fix !== null));
 }

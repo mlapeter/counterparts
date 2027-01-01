@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -199,6 +201,20 @@ test("a browser that never comes back ends with a plain message, and nothing is 
   assert.notEqual(said.code, 0);
   assert.match(said.text, words("Not turned on: nobody finished signing in within 10 minutes. Run this again. Nothing was changed."));
   assert.match((await cli("waits", ["sync"])).text, words("Sync is off."));
+});
+
+test("--port: the browser comes back to the one named, and one in use is said", async () => {
+  await cli("far", ["init"]);
+  const taken = createServer();
+  await new Promise<void>((done) => taken.listen(0, "127.0.0.1", done));
+  const port = String((taken.address() as AddressInfo).port);
+  const args = ["sync", "--on", "--server", r.origin, "--port", port];
+  const answer = new URL(r.origin).host;
+  assert.match((await cli("far", args, { answer })).text, words("another program is using that port"));
+  await new Promise((done) => taken.close(done));
+  const said = await cli("far", args, { answer });
+  assert.equal(said.code, 0, said.text);
+  assert.ok(decodeURIComponent(said.text).includes(`http://127.0.0.1:${port}/signed-in`));
 });
 
 test("another server than ours: named, agreed to by a person in the terminal, and refused with nobody there", async () => {
