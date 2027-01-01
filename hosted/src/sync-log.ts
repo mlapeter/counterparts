@@ -34,8 +34,7 @@ import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { Row } from "../../src/core/store/db.js";
 import { presence } from "../../src/core/sync/apply.js";
-import { readEnvelope } from "../../src/core/sync/kinds.js";
-import { deleteIn } from "../../src/core/sync/log.js";
+import { deleteIn, readEnvelope } from "../../src/core/sync/kinds.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt } from "../../src/core/sync/log.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
@@ -111,11 +110,11 @@ export class StoreLog implements AccountLog {
     });
   }
 
-  /** The person disconnected this sign-in: the computer that used it last has left. It joins again by registering. */
-  leave(connection: string): void {
+  /** These are the person's sign-ins that still stand: a computer whose last one isn't among them has left. It joins again by registering. */
+  stillSignedIn(connections: readonly string[]): void {
     this.store.syncStep((t) => {
       for (const c of t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL")) {
-        if (t.get(SIGN_IN_KEY + c.id) !== connection) continue;
+        if (connections.includes(t.get(SIGN_IN_KEY + c.id) ?? "")) continue;
         t.db.run("UPDATE sync_computers SET left_at = ? WHERE id = ?", this.store.now(), c.id);
         t.set(SIGN_IN_KEY + c.id, null);
       }

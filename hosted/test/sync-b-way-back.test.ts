@@ -17,7 +17,7 @@ import { tenantDir } from "../src/tenants.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
-import { HOUR, computer, save } from "./sync-b-kit.js";
+import { HOUR, action, computer, hold, save } from "./sync-b-kit.js";
 
 const OWNER = "owner@example.com";
 const page = async (c: Connected): Promise<string> => (await c.browser.go("/account")).text();
@@ -83,6 +83,53 @@ test("the first computer to sync leaves the same way back, open once that comput
     assert.ok(!(await recall(r, c)).includes("points the wrong way"));
     const own = JSON.stringify(await tool(`${r.origin}/mcp`, "recall", { question: "walk by the river" }, bearer(c.access)));
     assert.ok(own.includes("before breakfast"), "what was said online is still there");
+  } finally {
+    await r.close();
+    remove();
+  }
+});
+
+test("an erase that came from a computer doesn't leave its words in the copy: the way back goes with them", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const r = await rig(root, { moveIn: true, sync: true });
+  try {
+    const c = await connect(r, { email: OWNER });
+    await firstCall(r, c);
+    const laptop = await computer(r, "cmp_laptop", { browser: c.browser });
+    const { storeId } = r.app.accounts.person(r.app.accounts.personByIdentity("email", OWNER)!)!;
+    const kept = join(tenantDir(r.app.tenants.root, storeId!), BEFORE_MERGE);
+    const erase = async (id: string): Promise<void> => {
+      // Deleted there long before the two met, and due now.
+      const heldAt = Date.now() - 23.9 * HOUR;
+      assert.equal((await laptop.append(hold(id, heldAt), action("erase", { id, heldAt }))).status, 200);
+      await r.app.finishDueHolds();
+    };
+    await laptop.append(save("mem_vane", "The weather vane on the barn points the wrong way."));
+    await erase("mem_vane");
+    assert.ok(existsSync(kept), "it never held that one");
+    const entries = (await laptop.ask("read", { after: 0 })).body.entries as { action: { words: string[] } }[];
+    const river = entries.find((e) => JSON.stringify(e).includes("walk by the river"))!.action.words[0]!;
+    await erase(river);
+    assert.ok(!existsSync(kept));
+  } finally {
+    await r.close();
+    remove();
+  }
+});
+
+test("a computer cut off by a delete of the account, since undone, doesn't bar the way back", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const r = await rig(root, { moveIn: true, sync: true });
+  try {
+    const c = await connect(r, { email: OWNER });
+    await firstCall(r, c);
+    await computer(r, "cmp_laptop", { browser: c.browser });
+    const personId = r.app.accounts.personByIdentity("email", OWNER)!;
+    await r.app.scheduleDelete(personId);
+    assert.ok(r.app.keepAccount(personId));
+    const again = await connect(r, { email: OWNER });
+    const undone = await again.browser.form("/account/import/undo", formFields(await page(again), "/account/import/undo")!);
+    assert.equal(undone.status, 200, await undone.text());
   } finally {
     await r.close();
     remove();

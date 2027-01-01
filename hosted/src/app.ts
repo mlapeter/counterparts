@@ -611,15 +611,15 @@ export function createApp(opts: AppOptions): App {
   // DEMO D2: the demo is made after the pages (it needs the delete path); the pages reach it through this.
   let demoRef: Demo | null = null;
   const linkCounts = new LinkCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") });
-  /** A computer's sign-in to sync was disconnected: its account's log knows it as gone. The sign-in has ended whatever happens here. */
-  const computerLeft = async (personId: string, connection: string): Promise<void> => {
+  /** A person's log hears which of their computers can still sync: one disconnected, or cut off with the rest by a delete since undone, has left. */
+  const noteComputersLeft = async (personId: string): Promise<void> => {
     const storeId = accounts.person(personId)?.storeId ?? null;
     if (storeId === null) return;
     try {
       await tenants.withTenant(storeId, {}, (target, server) =>
         target.serial(async () => {
           const log = new StoreLog(server.counterpart.store);
-          if (log.started()) log.leave(connection);
+          if (log.started()) log.stillSignedIn(((await oauth?.connections.computers(personId)) ?? []).map((c) => c.id));
         }),
       );
     } catch (err) {
@@ -639,7 +639,7 @@ export function createApp(opts: AppOptions): App {
       disconnect: async (personId: string, id: string): Promise<void> => {
         const computer = (await oauth?.connections.computers(personId))?.some((c) => c.id === id) ?? false;
         await oauth?.connections.disconnect(personId, id);
-        if (computer) await computerLeft(personId, id);
+        if (computer) await noteComputersLeft(personId);
       },
     },
     // ACC2: the app a pending sign-in is for, for "Use a different email"'s sign-in line.
@@ -672,7 +672,10 @@ export function createApp(opts: AppOptions): App {
             precheck: (personId: string, declared: number | null) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.precheck(personId, declared)),
             take: (personId: string, body: AsyncIterable<Buffer>, declared: number) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.take(personId, body, declared)),
             wayBack: (personId: string) => moveInRef?.wayBack(personId) ?? null,
-            undo: (personId: string) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.undo(personId)),
+            undo: async (personId: string) => {
+              await noteComputersLeft(personId);
+              return moveInRef === null ? { ok: false as const, status: 503, words: MOVE_IN_WORDS.failed } : moveInRef.undo(personId);
+            },
           },
         }
       : {}),
