@@ -141,7 +141,7 @@ export async function computer(r: Rig, id: string, ask: SignInAsk = {}): Promise
   const signedIn = await signInComputer(r, ask);
   if ("refused" in signedIn) throw new Error(`sign-in refused: ${signedIn.refused}`);
   const token = signedIn.access;
-  const joined = await call(r.origin, token, "register", { computer: id, name: id, level: 1 });
+  const joined = await call(r.origin, token, "register", { computer: id, level: 1 });
   if (joined.status !== 200) throw new Error(`register: ${String(joined.status)} ${joined.text}`);
   const { log } = joined.body as { log: string };
   const named = (fields: Record<string, unknown>): Record<string, unknown> => ({ computer: id, log, ...fields });

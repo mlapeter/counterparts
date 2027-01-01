@@ -65,7 +65,7 @@ const refused = (a: Answered, status: number, code: string): void => assert.deep
 
 /** One good call to every route, for `id`, on `log`. */
 const good = (id: string, log: string): Record<SyncRoute, Record<string, unknown>> => ({
-  register: { computer: id, name: "Desk", level: 1 },
+  register: { computer: id, level: 1 },
   computers: {},
   identity: {},
   append: { computer: id, log, batch: [] },
@@ -106,7 +106,7 @@ describe("whose log", () => {
         }
       }
       // Registering under her computer's id makes a computer of his own, in his own account.
-      assert.equal((await call(r.origin, ben.token, "register", { computer: "cmp_ann", name: "x", level: 1 })).body.log, ben.log);
+      assert.equal((await call(r.origin, ben.token, "register", { computer: "cmp_ann", level: 1 })).body.log, ben.log);
       assert.equal((await ben.ask("identity")).status, 400, "and identity takes no names at all");
       assert.deepEqual((await call(r.origin, ben.token, "identity")).body, { log: ben.log, head: 0 });
       // Her entry's id, her memory's id, her night: in his account they are all new, or nothing.
@@ -478,8 +478,9 @@ describe("what a computer is called", () => {
       assert.equal((await rename(ann, "The desk")).status, 303);
       assert.ok((await account(ann)).includes("Sync: The desk</strong>"));
       assert.equal(await nameOf(), "The desk");
-      // It says it is here again, with whatever name.
-      await call(r.origin, ann.token, "register", { computer: "cmp_ann", name: "Anns-Mac", level: 1 });
+      // It says it is here again; a name sent with that is not a thing it can say.
+      assert.equal((await call(r.origin, ann.token, "register", { computer: "cmp_ann", level: 1 })).status, 200);
+      refused(await call(r.origin, ann.token, "register", { computer: "cmp_ann", name: "Anns-Mac", level: 1 }), 400, "bad-request");
       assert.equal(await nameOf(), "The desk");
       assert.ok(!signIns().includes("Anns-"), "nor in any other of its rows");
       assert.ok(signIns().includes("client_id"));
