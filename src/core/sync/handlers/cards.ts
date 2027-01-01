@@ -1,7 +1,13 @@
-/** A card changed on another computer (`card.revise`). Other names are joined; the rest is the later change (`land.ts`). Builder D. */
+/** CARDS and what rests on them. */
+import { meetCard } from "../merge/meet.js";
+import { bear } from "./birth.js";
 import { landFields } from "./land.js";
 import type { Handler } from "../apply.js";
 
+/** Somebody's card made on another computer (`card.save`): one that is here already, by id or by name (`merge/meet.ts`), or a new one. Builder D. */
+export const cardSave: Handler<"card.save"> = (ctx) => meetCard(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength });
+
+/** A card changed on another computer (`card.revise`). Other names are joined; the rest is the later change (`land.ts`). Builder D. */
 export const cardRevise: Handler<"card.revise"> = (ctx) => {
   const { store, action, payload: p, here } = ctx;
   const id = here(p.id);
@@ -19,4 +25,14 @@ export const cardRevise: Handler<"card.revise"> = (ctx) => {
   const kind = p.subjectKind !== undefined && (store.row(id)?.subject_kind ?? null) !== p.subjectKind;
   if (kind) store.setSubjectKind(id, p.subjectKind ?? null);
   return { is: landed.changed || kind ? "applied" : "already", ...(landed.contested ? { clash: { what: "two-corrections", stands: id } } : {}) };
+};
+
+/** What a belief rests on, filed or taken off on another computer (`support`). Each store counts the weight itself. Builder D. */
+export const support: Handler<"support"> = ({ store, payload: p, here, gone }) => {
+  const [belief, memory] = [here(p.belief), here(p.memory)];
+  if (gone.length > 0 || belief === memory) return { is: "already" };
+  const done = p.filed
+    ? store.fileSupport({ beliefId: belief, memoryId: memory, stance: p.stance, route: p.route, day: store.livedDay(), weight: 0 })
+    : store.unfileSupport(belief, memory);
+  return { is: done ? "applied" : "already" };
 };

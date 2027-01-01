@@ -1,4 +1,5 @@
 /** The readings: `status`, `doctor`, `probe`, `fired`, `log` and `coverage` (moved out of `commands.ts`, 2026-10-11). */
+import { syncLine, syncNotes, syncState } from "../sync/state.js";
 import { existsSync, statSync } from "node:fs";
 import { isDay, localDate, localTime, resolveZone, startOfLocalDay, todayIn } from "../../core/time.js";
 import { homedir } from "node:os";
@@ -852,6 +853,10 @@ export function statusCommand(
               : `   ·   the previous store is parked at ${previous}, untouched`
           }`;
     if (beganSaid !== null) say(`Began: ${beganSaid}`);
+    // One memory on several computers: a line while it is on, and none for a store that never used it.
+    const sync = syncState(store);
+    const syncSaid = sync.ever ? [syncLine(sync, store), ...syncNotes(sync, store)].join(" ") : null;
+    if (syncSaid !== null) say(syncSaid);
     const asides = [
       "Memories is the number the wake preface states; the journal does not decay.",
       "counterparts doctor grades all of this; counterparts mechanisms says which mechanisms are working.",
@@ -923,6 +928,7 @@ export function statusCommand(
           { label: "Removed", value: String(removals.length) },
           { label: "Permanent", value: String(permanent.length) },
           ...(beganSaid === null ? [] : [{ label: "Began", value: beganSaid }]),
+          ...(syncSaid === null ? [] : [{ label: "Sync", value: syncSaid }]),
         ],
       },
     ];
