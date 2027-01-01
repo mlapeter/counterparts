@@ -6,6 +6,7 @@ import type { McpServer } from "../src/adapters/mcp/index.js";
 import { applyIncoming } from "../src/core/sync/apply.js";
 import type { ApplyReport } from "../src/core/sync/apply.js";
 import { asWritten } from "../src/core/sync/as-written.js";
+import { noteSent } from "../src/core/sync/handlers/order.js";
 import type { AccountLog } from "../src/core/sync/log.js";
 import type { ActionDraft, AnyAction, MemoryAsWritten } from "../src/core/sync/types.js";
 import type { Store } from "../src/core/store/index.js";
@@ -60,7 +61,10 @@ export async function computer(root: string, name: string, log: AccountLog, now:
       store.syncStep((t) => {
         r.receipts.forEach((x, i) => {
           if (x.state === "refused") t.markRefused(x.id, x.reason, self.now);
-          else t.markSent(x.id, queued[i]!.rev, x.seq, self.now);
+          else {
+            noteSent(t, JSON.parse(queued[i]!.action) as AnyAction, x.seq);
+            t.markSent(x.id, queued[i]!.rev, x.seq, self.now);
+          }
         });
       });
     },

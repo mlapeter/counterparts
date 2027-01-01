@@ -11,7 +11,7 @@ export const remindTold: Handler<"remind.told"> = ({ store, payload: p, here }) 
   if (window === null) return { is: "aside", reason: "window-unreadable", retry: false };
   const had = store.prospectiveFor(id).find((r) => r.window_key === p.window);
   const day = p.on === store.today() ? store.livedDay() : store.livedDayOn(p.on);
-  const state = had !== undefined && (RANK[had.state] ?? 0) > (RANK[p.state] ?? 0) ? had.state : p.state;
+  const state = had !== undefined && (RANK[had.state] ?? 0) > (RANK[p.state] ?? 0) ? (had.state as typeof p.state) : p.state;
   // Said on both computers the same day is said once.
   const said = p.state === "fired" && had?.last_fired_day !== day;
   if (had !== undefined && had.state === state && !said) return { is: "already" };
