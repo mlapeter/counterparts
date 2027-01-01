@@ -145,6 +145,27 @@ test("status and doctor: silent until it is used, then plain, and a stop says wh
   expect(said).not.toContain("not-a-real");
 });
 
+test("each install is told the command it has", async () => {
+  const dir = join(root, "elsewhere");
+  await cli("init", "--dir", dir);
+  const store = Store.open({ dir });
+  store.syncStep((t) => t.turnOn());
+  expect(syncNotes(syncState(store), store, true, "npm").join(" ")).toContain("Run `counterparts sync --on` to sign in again");
+  expect(syncNotes(syncState(store), store, true, "plugin").join(" ")).toContain("Run `/counterparts:sync on` to sign in again");
+  expect(syncFindings(store, "plugin")).toMatchObject([{ fix: "Run `/counterparts:sync on` to sign in again" }]);
+  expect(JSON.stringify(syncFindings(store, "plugin"))).not.toContain("counterparts sync");
+  store.close();
+  // The plugin's console, with no terminal and no --dir: the memory the hooks use, by the configuration.
+  const home = join(root, "home");
+  mkdirSync(join(home, ".counterparts"), { recursive: true });
+  writeFileSync(join(home, ".counterparts", "claude-code.json"), JSON.stringify({ dataDir: dir }));
+  const out: string[] = [];
+  const code = await run(["sync"], { io: { out: (l) => out.push(l), err: (l) => out.push(l) }, env: { CLAUDE_PLUGIN_ROOT: join(import.meta.dir, "..") }, home });
+  expect(code).toBe(0);
+  expect(out.join("\n")).toContain("Sync is on");
+  expect(out.join("\n")).toContain("`/counterparts:sync on`");
+});
+
 test("every way to stop has words, one it doesn't know included", () => {
   for (const code of ["offline", "signed-out", "token", "full", "locked", "no-sync", "version", "account-id", "rate-limited", "restoring", "unreadable", "toString"]) {
     expect(stopped(code).words.length).toBeGreaterThan(10);
