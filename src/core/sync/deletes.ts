@@ -4,7 +4,8 @@
  * WHAT EACH COMPUTER DOES. A delete hides the memory on all of them as soon as
  * they hear of it, and each erases its own copy through its own removal
  * (the console's own), 24 hours after the FIRST ask or when another
- * says it has erased it. An `erase` is recorded with the words going, never
+ * says it has erased it. Each counts those hours on its own clock, from when it
+ * heard, and the account from when it took the delete (`delete-state.ts#countsFrom`). An `erase` is recorded with the words going, never
  * before, so it is always final.
  *
  * AN UNDO AND AN ERASE THAT MISSED EACH OTHER (the coordinator's ruling,
@@ -21,7 +22,7 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, asksOf, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, sentState } from "./delete-state.js";
+import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, asksOf, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, namesOf, onAccount, sentState } from "./delete-state.js";
 import { emptyPages } from "./quoted.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
@@ -82,7 +83,7 @@ function tell(store: Store, tables: SyncTables, drafts: readonly ActionDraft[]):
 // ── what arrives ────────────────────────────────────────────────────────────
 
 /** A delete made on another computer. One for a memory that isn't here bars its id. */
-export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"]): Outcome {
+export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], receivedAt: Instant | null): Outcome {
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   const asks = asksOf(store, id);
@@ -93,11 +94,18 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"]):
   if (row !== undefined && isSelfPageRow(store, id)) return { is: "aside", reason: "is-the-self-page", retry: false };
   const why = p.with !== null ? `${WITH}${tables.here(p.with)}` : p.unnamed ? UNNAMED : HOLD_WHY;
   const from = store.removalSeq();
+  // The account goes by when it took the delete, which is what an undo is judged by there.
+  const at = onAccount(store) ? (receivedAt ?? store.now()) : store.now();
+  // Everything that went with it here too: a copy, a fact on a card.
+  const heard = (): void => {
+    for (const r of store.removalRecord()) if (r.seq > from && r.stage === "held" && r.at === p.heldAt) heardAt(tables, r.memory_id, r.at, at);
+  };
   const held = (at: Instant, reason: string): void => void store.appendRemovalRecord({ memoryId: id, stage: "held", actor: "self", reason }, { at });
   if (now !== null) {
     // Deleted on both, each unheard by the other. The earliest last: a second delete buys no second day.
     const first = store.removalRecord(id).filter((r) => r.stage === "held").at(-1)?.reason ?? HOLD_WHY;
     held(p.heldAt, `${why}${ELSEWHERE}`);
+    heard();
     if (p.heldAt > now.at) held(now.at, first);
     return { is: "applied" };
   }
@@ -105,6 +113,7 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"]):
   const beside = p.with !== null && store.row(tables.here(p.with)) !== undefined;
   if (beside || row === undefined) held(p.heldAt, `${why}${ELSEWHERE}`);
   else placeHold(store, id, { at: p.heldAt, actor: "self", why, elsewhere: true });
+  heard();
   if (row === undefined) return { is: "applied" };
   // Copies and facts only this computer had joined to it, and its other names: the rest hear of those from here.
   tell(store, tables, holdDraftsSince(store, from).filter((d) => d.kind === "hold" && d.payload.id !== p.id));

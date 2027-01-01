@@ -305,6 +305,38 @@ describe("the prints of words that went", () => {
     }));
 });
 
+describe("what the second review found", () => {
+  for (const behind of [25, 24 * 30])
+    test(`a computer whose clock is ${String(behind)} hours behind deletes: nobody erases before the 24 hours are over, and an undo in time brings it back`, () =>
+      world(async (w) => {
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        const [id, other] = [await save(a, WORDS), await save(a, "Odile repaints the garden gate every third spring.")];
+        await w.rounds(a, b);
+        a.now -= behind * HOUR;
+        await removeIt(a, id);
+        await removeIt(a, other);
+        await w.rounds(a, b);
+        await w.turn();
+        const erased = (x: Ref): boolean[] => [w.online, a.store, b.store].map((s) => s.isErased(x));
+        assert.deepEqual(erased(id), [false, false, false]);
+        for (const s of [w.online, b.store]) assert.ok(s.isHeld(id));
+        w.pass(23 * HOUR);
+        a.now -= behind * HOUR;
+        await w.turn();
+        await w.rounds(b);
+        assert.deepEqual(erased(id), [false, false, false]);
+        await a.server.call("recall", { handle: "deleted" });
+        await a.server.call("remember", { remove: { id, undo: true } });
+        await w.rounds(a, b);
+        for (const s of [w.online, a.store, b.store]) assert.equal(s.row(id)?.body, WORDS);
+        // The other, which nobody undid, goes on the account's own clock though its computer is never heard of again.
+        w.pass(2 * HOUR);
+        await w.turn();
+        await w.rounds(b);
+        assert.ok(w.online.isErased(other) && b.store.isErased(other));
+      }));
+});
+
 describe("a night that was shown the memory, and says its words", () => {
   const real = async (w: World, ...cs: Computer[]): Promise<void> => {
     for (const c of [...cs, ...cs]) {
