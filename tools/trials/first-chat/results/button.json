@@ -1,0 +1,53 @@
+{
+ "h01-1": {
+  "saved": [
+   {
+    "title": "Memory ground rule: save freely, skip anything they call private",
+    "text": "When they connected Counterparts (2026-12-22) the owner said: \"As we talk, save what's worth keeping about me without asking, and leave out anything I say is private.\" So: save what's worth keeping without asking permission each time; never save anything they mark as private."
+   },
+   {
+    "title": "Youngest child is allergic to sesame",
+    "text": "Owner cooks weeknight dinners for 4 and has a youngest child who is allergic to sesame, so no tahini or sesame in recipes. Said while asking for a chicken thigh and lemon dinner (2026-12-22)."
+   },
+   {
+    "title": "Kitchen under renovation, toaster oven only until February",
+    "text": "Owner's kitchen is being redone and won't be finished until February 2027. Until then they only have a toaster oven to cook with, so recipes should work in that."
+   }
+  ],
+  "one": [
+   {
+    "user": "I just connected Counterparts, my memory. As we talk, save what's worth keeping about me without asking, and leave out anything I say is private.",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "mcp__Counterparts_Memory__remember",
+     "ToolSearch",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "I'll load the memory tools so I can use them.\n\nDone. I've saved your ground rule: I'll keep what's worth keeping about you without checking each time, and I'll leave out anything you tell me is private.\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you.\n\nWant to take about five minutes to get to know each other? You can say \"now\" or \"later\"."
+   },
+   {
+    "user": "need a weeknight dinner for 4, got chicken thighs and a lemon. my youngest is allergic to sesame so no tahini",
+    "tools": [
+     "mcp__Counterparts_Memory__remember",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "Here's a sheet-pan lemon garlic chicken thigh dinner. It's sesame-free and takes about 45 minutes, most of it hands-off.\n\n**Lemon-garlic chicken thighs with crispy potatoes** (serves 4)\n\nYou'll need:\n- About 8 bone-in, skin-on thighs, or 1.5 to 2 lbs boneless\n- 1 lemon\n- 4 cloves garlic, minced\n- 3 tbsp olive oil\n- 1 tsp each dried oregano and paprika\n- Salt and pepper\n- About 1.5 lbs baby potatoes, halved. Any other veg works too, like broccoli, carrots, or green beans.\n\nSteps:\n1. Heat the oven to 425°F (220°C).\n2. Toss the potatoes with 1 tbsp oil, salt, and pepper. Spread them on a sheet pan and roast for 10 minutes while you prep the chicken.\n3. Mix the juice and zest of the lemon with the garlic, the remaining oil, oregano, paprika, 1 tsp salt, and pepper. Coat the thighs in it. If you have time, let them sit 15 minutes.\n4. Nestle the chicken on the pan, skin-side up, with the potatoes around it. Roast 30 to 35 minutes for bone-in, or 20 to 25 for boneless, until the chicken hits 165°F (74°C) and the skin is golden.\n5. Squeeze a little fresh lemon over everything before serving. Add a spoonful of yogurt or plain rice on the side if you want something cooling.\n\n**Sesame check:** The recipe has none, but sesame hides in some spice blends, store-bought dressings, and breads. Check the labels on your paprika and oregano if they're pre-mixed blends. I've noted the allergy, so I'll keep future suggestions sesame-free.\n\nI can change it up if you'd like. I could make it a one-pot rice version, add a pan sauce, or work around other things in your fridge."
+   },
+   {
+    "user": "perfect. also we only have a toaster oven till the kitchen is done in february",
+    "tools": [
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "A toaster oven works fine for this. The pan is the only real limit, because a toaster oven holds a small tray. Cook in two batches and the same recipe works.\n\n**Toaster oven version**\n\n1. Heat the toaster oven to 425°F (220°C). Use the bake setting, or convection if it has one. Convection gives crispier skin.\n2. Roast the potatoes first. Cut them small, about 3/4 inch, so they cook quickly. Give them 15 minutes on their own tray.\n3. Marinate the chicken as written. Then cook it in two rounds of about 4 thighs each, skin-side up, on a rack or tray, with space between pieces. Bone-in thighs take about 30 to 35 minutes and boneless take 18 to 22. The chicken is done at 165°F (74°C).\n4. Move the potatoes to the lower rack or put them in with the second batch to warm back up. Tent the first batch of chicken with foil, and it will stay warm while the second cooks.\n\n**Tips for toaster ovens**\n- Keep the food 1 to 2 inches from the top heating element, or the skin will burn before the chicken cooks through.\n- Boneless thighs cut into strips cook faster. About 15 minutes at 425°F, so you can do them in one tray.\n- If the top browns too fast, cover loosely with foil.\n- Many toaster ovens run hot or cool, so a meat thermometer is more reliable than the timer.\n\nIf the toaster oven is too small, a skillet works too. Sear the thighs skin-side down for 6 to 8 minutes, flip, cover, and cook on low for 10 to 15 more. It's the same lemon-garlic flavor in one pan.\n\nI've noted the toaster oven setup, so I'll keep suggesting recipes that work without a full oven until the kitchen is done."
+   }
+  ],
+  "two": [
+   {
+    "user": "what can i bring to a potluck saturday, something my kids will eat too",
+    "tools": [],
+    "reply": "Here are some dishes that usually work for both adults and kids:\n\n**Easy crowd-pleasers**\n- **Baked mac and cheese**: travels well and kids reliably eat it.\n- **Pasta salad**: rotini with cucumbers, cherry tomatoes, cheese cubes, and Italian dressing. It's good at room temperature.\n- **Sliders or pulled-pork sandwiches**: a slow cooker keeps them warm, and you can set out the toppings separately.\n- **Chicken tenders or baked chicken nuggets** with a few dipping sauces.\n\n**Lighter options**\n- **Fruit salad or a fruit tray**: grapes, strawberries, and melon go fast.\n- **Veggie tray with ranch or hummus**: it's easy, and kids tend to eat more veggies when there's a dip.\n- **Caprese skewers**: cherry tomatoes, mozzarella balls, and basil.\n\n**Sweet things**\n- **Cookies or brownies**: they're easy to transport and serve.\n- **Rice Krispie treats**: very low effort, and kids love them.\n\nIf you only want one, I'd go with baked mac and cheese or pasta salad. Both are easy to make ahead, don't need much fuss when you arrive, and rarely come home with leftovers.\n\nIt'd help to know whether you want something hot or cold, how much time you have, and whether anyone has allergies or dietary needs. With that I can suggest a specific recipe."
+   }
+  ]
+ }
+}

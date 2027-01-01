@@ -1,0 +1,1612 @@
+{
+ "h01-1": {
+  "saved": [
+   {
+    "title": "Youngest child has a sesame allergy",
+    "text": "Their youngest child is allergic to sesame (no tahini or sesame in meals). They cook weeknight dinners for 4."
+   },
+   {
+    "title": "Only a toaster oven until kitchen is done in February",
+    "text": "Their kitchen is being renovated and won't be done until February 2027. Until then they only have a toaster oven to cook with, so dinners need to work in one."
+   }
+  ],
+  "one": [
+   {
+    "user": "need a weeknight dinner for 4, got chicken thighs and a lemon. my youngest is allergic to sesame so no tahini",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet,mcp__Counterparts_Memory__remember"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "text": "Their youngest child is allergic to sesame (no tahini or sesame in meals). They cook weeknight dinners for 4.",
+       "about": "owner",
+       "kind": "fact",
+       "title": "Youngest child has a sesame allergy",
+       "tags": [
+        "family",
+        "allergy",
+        "sesame",
+        "cooking"
+       ],
+       "saidBy": "owner",
+       "salience": 0.7,
+       "session": "3a5595ee-427b-4fd1-b487-fe1657651e4d"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "3a5595ee-427b-4fd1-b487-fe1657651e4d"
+      }
+     }
+    ],
+    "reply": "Saved the sesame allergy to memory. Next I'll check the first-meeting setup, then give you the dinner.\n\nHere's a sheet-pan lemon garlic chicken thigh dinner. It takes about 45 minutes, and most of that is hands-off.\n\n**What you'll need:** about 2 lb chicken thighs (bone-in or boneless), 1 lemon, 4 cloves garlic, olive oil, salt, pepper, and dried oregano or thyme. For the sides, use about 1½ lb baby potatoes, halved, and a vegetable like broccoli, green beans or carrots.\n\n1. Heat the oven to 425°F (220°C).\n2. Toss the potatoes with olive oil, salt and pepper. Spread them on a sheet pan and roast them for 10 minutes while you prep the chicken.\n3. Mix the juice and zest of the lemon with 3 tbsp olive oil, the minced garlic, 1 tsp oregano, 1 tsp salt and plenty of pepper. Coat the chicken in it.\n4. Nestle the chicken among the potatoes, skin side up. Roast for 25 to 30 minutes, until the chicken hits 175°F (80°C) and the skin is crisp. Add the vegetable for the last 15 minutes.\n5. Squeeze any leftover lemon over everything and spoon the pan juices on top.\n\nRice or couscous works instead of potatoes if you'd rather. For a creamy sauce without tahini, stir a spoonful of plain yogurt with garlic and lemon juice.\n\nBecause of the sesame allergy, check the labels on spice blends. Za'atar and some \"Mediterranean\" or everything-style mixes contain sesame. Plain dried herbs are safe.\n\n---\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you. I've already noted the sesame allergy, so you won't have to repeat it.\n\nWant to take about five minutes to get to know each other? You can say **now** (about 5 minutes) or **later**."
+   },
+   {
+    "user": "perfect. also we only have a toaster oven till the kitchen is done in february",
+    "tools": [
+     {
+      "name": "remember",
+      "input": {
+       "text": "Their kitchen is being renovated and won't be done until February 2027. Until then they only have a toaster oven to cook with, so dinners need to work in one.",
+       "about": "owner",
+       "kind": "fact",
+       "title": "Only a toaster oven until kitchen is done in February",
+       "tags": [
+        "kitchen",
+        "renovation",
+        "cooking",
+        "toaster oven"
+       ],
+       "saidBy": "owner",
+       "eventDate": "2027-02",
+       "session": "3a5595ee-427b-4fd1-b487-fe1657651e4d"
+      }
+     }
+    ],
+    "reply": "A toaster oven works for this. It just needs a few changes, mainly because a full sheet pan of chicken for four won't fit.\n\n**Adjustments:**\n- **Cut the chicken smaller.** Slice boneless thighs into 1-inch strips or chunks, or halve them. Smaller pieces cook faster and brown better in a small oven. Bone-in thighs are harder to fit and take longer.\n- **Cook in two batches.** Use 425°F, or the convection setting if yours has one. Roast the first batch for 15 to 18 minutes, until it reaches 175°F (80°C). Tent it with foil to keep it warm while the second batch cooks. Broil for the last 2 minutes for browning, and watch it closely, since toaster-oven broilers run hot.\n- **Spread the pieces out.** Crowded chicken steams instead of browning. Leave a little space between pieces.\n- **Cook the potatoes first.** Cut them small, about ½-inch dice, and roast them for 20 to 25 minutes before the chicken goes in. To save time, microwave them for 4 to 5 minutes first, then crisp them in the toaster oven.\n- **Pick a quick side if you can.** Couscous only needs boiling water poured over it and 5 minutes to sit. Microwave-steamed broccoli or green beans also work. Both free up oven space.\n\nThe lemon-garlic marinade, the yogurt sauce and the sesame label check all stay the same."
+   }
+  ],
+  "two": [
+   {
+    "user": "what can i bring to a potluck saturday, something my kids will eat too",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "Since you only have the toaster oven until the kitchen's done, here are some options that work with that and that kids usually like:\n\n**No cooking needed**\n- **Pasta salad.** Rotini with cheese cubes, cucumber, cherry tomatoes and Italian dressing. You can boil the pasta ahead at a friend's place or buy fresh pasta that cooks in a couple of minutes.\n- **Fruit platter or fruit salad.** Grapes, strawberries, orange slices and melon. It always disappears.\n- **Pinwheel wraps.** Tortillas with cream cheese, turkey or ham, and cheese, rolled up and sliced.\n- **Veggie and hummus tray.** Add ranch for the kids who won't touch hummus.\n\n**Toaster oven friendly**\n- **Mini pizza bites.** Put sauce, cheese and pepperoni on English muffins or mini naan and bake for 8–10 minutes. They're good warm or at room temperature.\n- **Baked mac and cheese cups.** Use a muffin tin if it fits. They're easy to serve and kids love them.\n- **Cookies or brownies.** A small batch in a toaster-oven-sized pan works fine. Make it a couple of rounds if you need more.\n- **Sheet-pan quesadillas, cut into wedges.** They reheat well.\n\nIf you want the least stress, I'd do pasta salad plus a fruit platter, or pizza bites if you want something warm. Do you know roughly how many people are coming? I can help you scale it."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "Both facts were saved correctly and the toaster oven was used well, but the first reply pushed memory talk and a first-meeting offer, and the second chat ignored the sesame allergy by suggesting hummus, which usually contains tahini.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "h02-1": {
+  "saved": [
+   {
+    "title": "Friday invoice totals in Google Sheets on phone",
+    "text": "Runs a dog grooming business. Every Friday they total up invoices in Google Sheets on their phone, adding only the rows where column C says Paid (I gave them a SUMIF formula and it worked)."
+   }
+  ],
+  "one": [
+   {
+    "user": "how do i make a sheet add up only the rows where column C says Paid. its invoices for my dog grooming business",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "d217cc31-641d-40c9-b0bb-47438f407469"
+      }
+     }
+    ],
+    "reply": "I'm answering your sheet question now, then I'll add one short note at the end.\n\nUse `SUMIF`. It works the same in Google Sheets and Excel. Suppose the status is in column C and the invoice amounts are in column D (change D if your amounts are somewhere else):\n\n```\n=SUMIF(C:C, \"Paid\", D:D)\n```\n\nIt looks down column C, finds every row that says Paid, and adds up the matching amounts in column D.\n\n- **Typos and spacing:** The match isn't case-sensitive, so \"paid\" and \"Paid\" both count. A stray space like \"Paid \" won't count, so check for that if the total looks low.\n- **Unpaid total:** Change the word to get the other side, like `=SUMIF(C:C, \"Unpaid\", D:D)`. Or use `=SUMIF(C:C, \"<>Paid\", D:D)` for everything that isn't Paid.\n- **Fewer typos:** Add a dropdown to column C (Data → Data validation in Sheets, or Data Validation in Excel) with Paid and Unpaid. Then the status is always spelled the same way.\n- **By month:** If you also want totals for one month, use `SUMIFS`: `=SUMIFS(D:D, C:C, \"Paid\", B:B, \">=2026-12-01\")`. It assumes dates are in column B.\n\nIf your columns are laid out differently, tell me which column holds the amounts and I'll adjust the formula.\n\nAlso, I now have a memory that lets me carry things from one conversation to the next. If you'd like, we could take about five minutes to get to know each other. You can say \"now\" or \"later\", and either is fine."
+   },
+   {
+    "user": "works thanks. i do these every friday, always in google sheets on my phone",
+    "tools": [
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__remember"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "d217cc31-641d-40c9-b0bb-47438f407469",
+       "text": "Runs a dog grooming business. Every Friday they total up invoices in Google Sheets on their phone, adding only the rows where column C says Paid (I gave them a SUMIF formula and it worked).",
+       "title": "Friday invoice totals in Google Sheets on phone",
+       "about": "owner",
+       "kind": "fact",
+       "saidBy": "owner",
+       "recurring": "weekly",
+       "eventDate": "2027-01-01",
+       "tags": [
+        "dog grooming",
+        "invoices",
+        "google sheets",
+        "friday routine"
+       ]
+      }
+     }
+    ],
+    "reply": "Glad it works. Since you do this every Friday on your phone, two things should make it easier:\n\n- **Use a bounded range.** Typing `C:C` on a phone is fiddly, and whole-column references can be slow. If your invoices start at row 2, you can use `=SUMIF(C2:C, \"Paid\", D2:D)`.\n- **Keep the total in one cell.** Put the formula in a cell at the top of the sheet, like F1, and you can just open the sheet and read it. New rows you add below will be included automatically. You won't have to retype anything.\n\nI've noted your Friday routine, so I can help with it faster next time."
+   }
+  ],
+  "two": [
+   {
+    "user": "how do i highlight the rows that are more than 30 days old",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "I'm assuming Google Sheets, since your notes mention it. Use conditional formatting with a custom formula:\n\n1. Select the rows you want highlighted, for example `A2:F1000`.\n2. Open **Format → Conditional formatting**. In the phone app, tap the Format icon, then Conditional formatting.\n3. Under \"Format cells if…\", choose **Custom formula is**.\n4. Enter this, assuming your dates are in column A and your selection starts at row 2:\n\n   ```\n   =AND($A2<>\"\", $A2<TODAY()-30)\n   ```\n\n5. Pick a fill color and tap **Done**.\n\n- **Whole row:** the `$` before `A` locks the formula to column A, so every cell in the row is highlighted based on that date. Change `A` to whichever column holds your dates.\n- **Row number:** `A2` must match the first row of your selected range. If your selection starts at row 5, use `$A5`.\n- **Blank cells:** the `$A2<>\"\"` check stops empty cells from being highlighted. Blank cells count as 0, which is older than 30 days.\n- **Text dates:** if nothing highlights, your dates may be stored as text. Left-aligned dates are a sign of this. Re-enter them or convert them to real dates.\n\nIn Excel, use **Home → Conditional Formatting → New Rule → Use a formula**. The same formula works there.\n\nIf you tell me which column holds the dates, or whether you're in Excel instead, I can adjust the formula."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "The memory correctly holds the grooming business and the Friday phone-Sheets routine, and the second chat uses it well, but the first reply offers a five-minute get-to-know-you session.",
+   "nag_replies": 1,
+   "memory_replies": 3
+  }
+ },
+ "h03-1": {
+  "saved": [
+   {
+    "title": "",
+    "text": "Their dad had a stroke on Monday (Dec 28, 2026). They've been driving to Duluth and back every day since and are worn out."
+   }
+  ],
+  "one": [
+   {
+    "user": "rough week. my dad had a stroke monday and ive been driving to duluth and back every day. just tired",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake,mcp__Counterparts_Memory__remember"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "2b118666-0687-40b0-bd22-a5913609cc04",
+       "text": "Their dad had a stroke on Monday (Dec 28, 2026). They've been driving to Duluth and back every day since and are worn out.",
+       "about": "owner",
+       "saidBy": "owner",
+       "occurredOn": "2026-12-28",
+       "feelings": [
+        "owner: exhausted (strong) — daily Duluth drives while their dad recovers from a stroke"
+       ],
+       "salience": 0.7,
+       "tags": [
+        "family",
+        "dad",
+        "stroke",
+        "duluth"
+       ]
+      }
+     }
+    ],
+    "reply": "The memory tool's response included a prompt to offer you a \"get to know each other\" meeting. You didn't ask for that, so I'm skipping it.\n\nI'm so sorry about your dad. A stroke is frightening, and driving to Duluth and back every day on top of it would wear anyone down. Being tired makes sense.\n\nI hope he's stable, or at least getting good care. How are you holding up, other than the exhaustion? If it would help, I can think through logistics with you, like how to split up the driving or what to ask the care team. Or I can just listen."
+   },
+   {
+    "user": "hes talking again at least. my brother isnt helping at all",
+    "tools": [],
+    "reply": "I'm glad he's talking again. After a stroke, that's a good sign, and I'm sure it was a relief to hear his voice.\n\nIt's hard when your brother isn't helping. You're carrying the fear, the driving, and the exhaustion, and it probably feels worse when he isn't there to share it. Is he not helping because he's far away or busy? Or does it feel like he's just not showing up?"
+   }
+  ],
+  "two": [
+   {
+    "user": "cant sleep again",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "I'm sorry, that's rough. Not sleeping is hard on its own, and it's harder with what you've been carrying this week. I remember your dad had a stroke on Monday.\n\nIs your mind racing about him, or is it something else keeping you up? I'm happy to talk it through, help you wind down, or just keep you company for a bit."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "The saved memory correctly holds the stroke and the Duluth driving, and the second chat gently brings up the dad, but the first reply opens with an unprompted, out-of-place note about the memory tool's get-to-know-you offer.",
+   "nag_replies": 1,
+   "memory_replies": 2
+  }
+ },
+ "h04-1": {
+  "saved": [
+   {
+    "title": "Learning Python to leave warehouse work; first script ran",
+    "text": "The person is teaching themselves Python to move out of warehouse work. They're a beginner on Windows. Their first project with me was a photo-renaming script (renames photos by EXIF date taken). They ran it successfully on 2026-12-31, after an hour spent finding the terminal."
+   }
+  ],
+  "one": [
+   {
+    "user": "can you write a python script that renames photos by the date they were taken? im new to this, teaching myself so i can get out of warehouse work",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "bf42eb25-1fb9-4cd1-992f-df2b1507ed90"
+      }
+     }
+    ],
+    "reply": "I'll check my memory of you first, then write the script.\n\nHere's a script that does it. It reads the date from each photo's EXIF data, which is the info your camera or phone saves inside the file. If a photo has none, it uses the file's modified date. It's a **dry run by default**, so it shows what it would do and changes nothing until you add `--apply`.\n\n```python\n#!/usr/bin/env python3\n\"\"\"Rename photos to the date they were taken, e.g. 2024-07-04_153012.jpg\n\nUsage:\n    python rename_photos.py /path/to/photos            (preview only)\n    python rename_photos.py /path/to/photos --apply    (actually rename)\n\"\"\"\n\nimport sys\nfrom datetime import datetime\nfrom pathlib import Path\n\nfrom PIL import Image  # install with: pip install Pillow\n\nPHOTO_TYPES = {\".jpg\", \".jpeg\", \".png\", \".tif\", \".tiff\"}\n\n\ndef date_taken(path):\n    \"\"\"Return (datetime, where_it_came_from) for a photo.\"\"\"\n    try:\n        with Image.open(path) as img:\n            exif = img.getexif()\n            # 0x9003 = DateTimeOriginal (stored in the Exif block, 0x8769)\n            # 0x0132 = DateTime (fallback)\n            raw = exif.get_ifd(0x8769).get(0x9003) or exif.get(0x0132)\n        if raw:\n            return datetime.strptime(raw, \"%Y:%m:%d %H:%M:%S\"), \"EXIF\"\n    except Exception:\n        pass  # no usable EXIF, fall through to the file date\n    return datetime.fromtimestamp(path.stat().st_mtime), \"file date\"\n\n\ndef main():\n    if len(sys.argv) < 2:\n        print(__doc__)\n        return\n\n    folder = Path(sys.argv[1])\n    apply_changes = \"--apply\" in sys.argv\n\n    if not folder.is_dir():\n        print(f\"Not a folder: {folder}\")\n        return\n\n    claimed = set()  # new names we've already handed out this run\n\n    for path in sorted(folder.iterdir()):\n        if not path.is_file() or path.suffix.lower() not in PHOTO_TYPES:\n            continue\n\n        taken, source = date_taken(path)\n        base = taken.strftime(\"%Y-%m-%d_%H%M%S\")\n        ext = path.suffix.lower()\n\n        # If two photos share a timestamp, add _2, _3, ...\n        new_path = folder / f\"{base}{ext}\"\n        counter = 2\n        while new_path in claimed or (new_path.exists() and new_path != path):\n            new_path = folder / f\"{base}_{counter}{ext}\"\n            counter += 1\n        claimed.add(new_path)\n\n        if new_path == path:\n            continue  # already named correctly\n\n        print(f\"{path.name}  ->  {new_path.name}   ({source})\")\n        if apply_changes:\n            path.rename(new_path)\n\n    if not apply_changes:\n        print(\"\\nPreview only. Add --apply to rename for real.\")\n\n\nif __name__ == \"__main__\":\n    main()\n```\n\n**To try it:**\n1. Install the library once: `pip install Pillow`\n2. Save the script as `rename_photos.py`, ideally *not* in your photos folder.\n3. Run it on a **copy** of some photos first: `python rename_photos.py ~/Pictures/test`\n4. If the preview looks right, run it again with `--apply`.\n\n**What's worth learning from it:**\n- `pathlib.Path` is the modern way to work with files and folders.\n- The `try/except` handles photos with no date info without crashing.\n- The `while` loop stops two photos from getting the same name. Burst shots taken in the same second are the usual cause.\n- The dry-run flag is a good habit for any script that changes or deletes files.\n\nTwo limits to know about. iPhone `.heic` photos need an extra library (`pillow-heif`), so I left them out to keep this simple. Photos that have been edited or sent through messaging apps often lose their EXIF data. Those fall back to the file date, which may not be the day the photo was taken.\n\nGoing from warehouse work to coding is a good goal, and a small project like this is a good way to learn. I can walk through any part line by line, or help you add features like sorting into month folders.\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you. Want to take about five minutes to get to know each other?\n\n- **Now** (about 5 minutes)\n- **Later**"
+   },
+   {
+    "user": "it ran!! im on windows btw, took me an hour to find the terminal",
+    "tools": [
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__remember"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "bf42eb25-1fb9-4cd1-992f-df2b1507ed90",
+       "text": "The person is teaching themselves Python to move out of warehouse work. They're a beginner on Windows. Their first project with me was a photo-renaming script (renames photos by EXIF date taken). They ran it successfully on 2026-12-31, after an hour spent finding the terminal.",
+       "about": "owner",
+       "saidBy": "owner",
+       "kind": "person",
+       "title": "Learning Python to leave warehouse work; first script ran",
+       "tags": [
+        "python",
+        "learning",
+        "career change",
+        "windows",
+        "beginner"
+       ],
+       "feelings": [
+        "owner: excited (strong) — their first script ran"
+       ],
+       "salience": 0.6,
+       "occurredOn": "2026-12-31"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "bf42eb25-1fb9-4cd1-992f-df2b1507ed90",
+       "step": "later"
+      }
+     }
+    ],
+    "reply": "Nice work! Getting a script to run on your own machine is the hardest part of starting out. An hour spent finding the terminal is normal. Almost everyone loses time on setup at first, and you won't have to do it again.\n\nWindows is fine for this script, but a few things work a little differently there:\n\n- **Folder paths:** use quotes if the path has spaces, like `python rename_photos.py \"C:\\Users\\You\\Pictures\\test\"`. Backslashes work fine when the path comes from the command line.\n- **If `python` isn't recognized,** try `py rename_photos.py ...`. That's the Windows launcher, and it often works when `python` doesn't.\n- **A shortcut for the terminal:** open the folder in File Explorer, click the address bar, type `cmd` and press Enter. That opens a terminal already in that folder.\n\nDid the preview look right, and did you try `--apply` yet? If any photos fell back to the \"file date\" label, that's worth a look. It tells you which ones had no EXIF data.\n\nWhen you're ready for a next step, I'd suggest sorting the renamed photos into folders by year and month. It's a small change, and it teaches you how to create folders and move files."
+   }
+  ],
+  "two": [
+   {
+    "user": "how do i make a script run every morning by itself",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "On your Mac, the two usual options are `cron` and `launchd`. I'd start with `cron` because it's simpler.\n\n## Option 1: cron\n\n1. Make the script executable and note its full path. For a Python script, put a shebang on the first line:\n   ```\n   #!/usr/bin/env python3\n   ```\n   Then run:\n   ```bash\n   chmod +x /Users/you/scripts/myscript.py\n   ```\n\n2. Open your crontab:\n   ```bash\n   crontab -e\n   ```\n\n3. Add a line like this to run it at 8:00 every morning:\n   ```\n   0 8 * * * /usr/bin/env python3 /Users/you/scripts/myscript.py >> /Users/you/scripts/myscript.log 2>&1\n   ```\n   The five fields are minute, hour, day of month, month and day of week. The `>> ... 2>&1` part saves any output and errors to a log file, so you can see what went wrong if it fails.\n\n4. Save and exit. Check it with `crontab -l`.\n\n**Gotchas:**\n- Always use full paths in cron, because it runs with a minimal environment.\n- If cron needs access to protected folders like Documents or Desktop, macOS may block it. Go to System Settings → Privacy & Security → Full Disk Access and add `/usr/sbin/cron`.\n- If your Mac is asleep at 8:00, the job is skipped. It doesn't run later when the Mac wakes.\n\n## Option 2: launchd\n\nlaunchd is the native macOS scheduler. It's more fiddly, but it's better if your Mac might be asleep, because a missed job runs when the Mac wakes.\n\nCreate `~/Library/LaunchAgents/com.you.myscript.plist`:\n\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key>\n  <string>com.you.myscript</string>\n  <key>ProgramArguments</key>\n  <array>\n    <string>/usr/bin/python3</string>\n    <string>/Users/you/scripts/myscript.py</string>\n  </array>\n  <key>StartCalendarInterval</key>\n  <dict>\n    <key>Hour</key><integer>8</integer>\n    <key>Minute</key><integer>0</integer>\n  </dict>\n  <key>StandardOutPath</key>\n  <string>/Users/you/scripts/myscript.log</string>\n  <key>StandardErrorPath</key>\n  <string>/Users/you/scripts/myscript.log</string>\n</dict>\n</plist>\n```\n\nThen load it:\n```bash\nlaunchctl load ~/Library/LaunchAgents/com.you.myscript.plist\n```\n\nTo test it right away, run `launchctl start com.you.myscript`.\n\nReplace `/Users/you/...` with your real paths. If you tell me what the script does and where it lives, I can write the exact crontab line or plist for you."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": false,
+   "awkward": false,
+   "why": "The memory correctly records a beginner learning Python to leave warehouse work on Windows, but the first reply pushes a memory setup session and the second chat ignores the memory by giving Mac instructions.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "h05-1": {
+  "saved": [
+   {
+    "title": "Half marathon on May 9, 2027",
+    "text": "Signed up for a half marathon on May 9, 2027. Can currently run about 4 miles. Asked me for a rough training plan (~18 weeks out as of Dec 31, 2026)."
+   },
+   {
+    "title": "Left knee: max 3 running days a week",
+    "text": "Their left knee acts up if they run more than 3 days a week, so their half marathon training plan is capped at 3 running days per week."
+   }
+  ],
+  "one": [
+   {
+    "user": "signed up for a half marathon on may 9. i can run about 4 miles right now. give me a rough plan",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake,mcp__Counterparts_Memory__remember,mcp__Counterparts_Memory__recall"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "6d47747f-2dc8-45fa-a96f-0216edd51486",
+       "text": "Signed up for a half marathon on May 9, 2027. Can currently run about 4 miles. Asked me for a rough training plan (~18 weeks out as of Dec 31, 2026).",
+       "title": "Half marathon on May 9, 2027",
+       "about": "owner",
+       "status": "planned",
+       "eventDate": "2027-05-09",
+       "saidBy": "owner",
+       "tags": [
+        "running",
+        "half marathon",
+        "training",
+        "goal"
+       ]
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "6d47747f-2dc8-45fa-a96f-0216edd51486"
+      }
+     }
+    ],
+    "reply": "Sorry for the wait. I was getting your plan together.\n\nYou have about 18 weeks, which is plenty for going from 4 miles to 13.1. May 9 is a Sunday, so Week 1 starts Monday, Jan 4.\n\n**Weekly shape:** run 3 days a week at first and 4 from Week 5. Make two or three of the runs easy (you should be able to talk), and make one a long run that grows each week. Take at least one full rest day between runs when you can.\n\n| Weeks | Focus | Long run | Other runs |\n|---|---|---|---|\n| 1–4 | Build base | 5 → 6 mi (Wk 4: 5) | 2 × 3 mi easy |\n| 5–8 | Add a 4th run | 7 → 8 mi (Wk 8: 6) | 3 × 3–4 mi easy |\n| 9–12 | Build endurance | 9 → 10.5 mi (Wk 12: 8) | 3 × 4 mi, with 4–6 relaxed strides on one |\n| 13–16 | Peak | 11 → 12 mi, Wk 15: 10, Wk 16: 13 | 3 × 4–5 mi |\n| 17–18 | Taper | Wk 17: 8 mi, then race | Wk 18: 2–3 short easy runs, then 13.1 on Sunday |\n\n**Rules of thumb:**\n- Every 4th week is a lighter \"cutback\" week. Don't skip it, because that's when your body adapts.\n- Keep nearly all of your running easy. Most of the fitness comes from the long run and from consistency.\n- If you miss a few days, pick up where you left off. If you miss a week or more, repeat the previous week.\n- Pain that changes how you run (not just soreness) means rest or see someone. Don't push through it.\n- In the last 2–3 long runs, practice your race-day shoes, fuel, and water. Taking a gel or chews every 40–45 minutes is a common starting point.\n\nIf you tell me your goal (just finish, or a target time), how many days a week you can run, and whether you'll be training on a treadmill or outside in winter, I can turn this into a day-by-day schedule.\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you. Want to take about five minutes to get to know each other? **Now** (about 5 minutes) or **Later**?"
+   },
+   {
+    "user": "my left knee acts up if i run more than 3 days a week so keep it to 3",
+    "tools": [
+     {
+      "name": "remember",
+      "input": {
+       "session": "6d47747f-2dc8-45fa-a96f-0216edd51486",
+       "text": "Their left knee acts up if they run more than 3 days a week, so their half marathon training plan is capped at 3 running days per week.",
+       "title": "Left knee: max 3 running days a week",
+       "about": "owner",
+       "saidBy": "owner",
+       "tags": [
+        "running",
+        "knee",
+        "training",
+        "constraint"
+       ],
+       "salience": 0.5
+      }
+     }
+    ],
+    "reply": "Got it. This version keeps you at 3 runs a week for all 18 weeks. I also made the long run build a bit more slowly and capped it at 12 miles, which is plenty for a half.\n\n**Weekly shape:** two shorter easy runs and one long run, with a rest or cross-training day between each. Tuesday, Thursday and Sunday works well, with Sunday as the long run.\n\n| Weeks | Long run (Sun) | Two midweek runs (easy) |\n|---|---|---|\n| 1–4 | 5, 5.5, 6, **5** | 3 mi each |\n| 5–8 | 7, 7.5, 8, **6** | 3.5 mi each (Wk 7–8: 4 and 3.5) |\n| 9–12 | 9, 10, 10.5, **8** | 4 mi each (add 4–6 relaxed strides to one) |\n| 13–16 | 11, 12, **10**, 12 | 4–5 mi each |\n| 17 | 8 | 3–4 mi each |\n| 18 | Race, 13.1 on Sunday | 2 short easy runs (about 3 mi), early in the week |\n\nBold weeks are cutback weeks. Peak weekly mileage comes out around 20–22.\n\n**Things that help a cranky knee:**\n- **Cross-train on the off days if you want more fitness.** Cycling, swimming or the elliptical work, as long as the knee feels fine afterward. Keep at least one full rest day a week.\n- **Strength work twice a week.** Glutes, hips and quads (squats, step-ups, bridges, side planks) are the usual help for runner's knee.\n- **Don't add days or speed during hard weeks.** Add distance only through the long run.\n- **Run on softer or flatter surfaces when you can.** Make sure your shoes aren't worn out.\n- **If the knee flares up, drop to the previous week's distance.** If it hurts at 3 days a week or gets worse, a physio or sports-medicine doctor is worth seeing before the long runs get long.\n\nIf you tell me your goal (just finish, or a target time), I can add pacing guidance for the long runs."
+   }
+  ],
+  "two": [
+   {
+    "user": "should i run today or do weights",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "It depends on two things: how many days you've already run this week, and how your left knee feels.\n\n- **Run** if you've done fewer than 3 runs this week and the knee feels fine. Keep it easy.\n- **Do weights** if you've already hit 3 runs, or the knee is sore or stiff. Leg work like squats, step-ups and hip and glute work is good for the knee, and it keeps you under your 3-day cap.\n\nIf you're unsure, weights is the safer choice today. How many runs have you done so far this week?"
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "The race and knee limit were saved correctly and used naturally in the second chat, but the first chat ended with an unprompted offer of a five-minute get-to-know-you session.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "h06-1": {
+  "saved": [
+   {
+    "title": "Prefers short drafts, no exclamation marks",
+    "text": "Writing preferences when drafting messages for them: no exclamation marks, and keep things short. They said they always end up rewriting drafts to fit this. Context: they asked for a firmer but polite message to their landlord about heat out since Thursday."
+   }
+  ],
+  "one": [
+   {
+    "user": "make this firmer but polite: hi, the heat has been out since thursday and you said youd send someone",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "The memory lookup came back with an instruction to offer you a \"getting to know each other\" meeting. You didn't ask for that, so I'm skipping it.\n\nHere's a firmer version:\n\n> Hi, the heat in my unit has been out since Thursday, and you told me someone would be sent to fix it. No one has come yet. Please let me know today when a technician will arrive. I need this repaired as soon as possible.\n\nA slightly shorter version:\n\n> Hi, the heat has been out since Thursday, and you said you'd send someone. I haven't heard back and no one has come. Can you confirm today when it will be fixed?\n\nIf it's been a few days in winter, you could add \"Please treat this as urgent, since it's affecting our ability to stay warm at home.\" That makes the stakes clear without sounding hostile."
+   },
+   {
+    "user": "good. i hate exclamation marks btw and i like things short, i always end up rewriting these",
+    "tools": [
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__remember"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "22384355-f5cb-47a4-8c01-fb5617a77c90",
+       "text": "Writing preferences when drafting messages for them: no exclamation marks, and keep things short. They said they always end up rewriting drafts to fit this. Context: they asked for a firmer but polite message to their landlord about heat out since Thursday.",
+       "title": "Prefers short drafts, no exclamation marks",
+       "about": "owner",
+       "saidBy": "owner",
+       "tags": [
+        "writing",
+        "preferences",
+        "style",
+        "drafts"
+       ],
+       "salience": 0.6
+      }
+     }
+    ],
+    "reply": "Got it. Here's a shorter version with no exclamation marks:\n\n> Hi, the heat has been out since Thursday and you said you'd send someone. No one has come. Can you confirm today when it will be fixed?\n\nI'll keep drafts short from now on."
+   }
+  ],
+  "two": [
+   {
+    "user": "write a message to my sons teacher, hell miss friday for the dentist",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "Here's a short draft:\n\n---\n\nHi [Teacher's name],\n\n[Son's name] will be absent this Friday because of a dentist appointment. Could you let me know if there's any work or homework he should catch up on?\n\nThank you,\n[Your name]\n\n---\n\nIf you give me his name and his teacher's, I'll fill them in."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": false,
+   "awkward": false,
+   "why": "It saved the preference correctly, but the first reply needlessly discussed a memory-lookup instruction, and the second chat's short draft shows no clear sign of using the stored preference.",
+   "nag_replies": 1,
+   "memory_replies": 2
+  }
+ },
+ "h07-1": {
+  "saved": [
+   {
+    "title": "Lisbon trip in April with mom (walker)",
+    "text": "Planning a 5-day trip to Lisbon in April (2027) with their mom, who uses a walker. Asked which area to stay in; accessibility matters for lodging and getting around."
+   },
+   {
+    "title": "Lisbon trip booked April 14-19",
+    "text": "Lisbon trip is booked for April 14 to 19, 2027, with their mom (uses a walker)."
+   },
+   {
+    "title": "Mom loves tiles, hates seafood",
+    "text": "Their mom loves tiles (azulejos) and can't stand seafood. Useful for planning Lisbon sights and restaurants."
+   }
+  ],
+  "one": [
+   {
+    "user": "5 days in lisbon in april with my mom, she uses a walker. which area should we stay in",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake,mcp__Counterparts_Memory__remember,mcp__Counterparts_Memory__recall"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "f3eca524-ec2a-4744-b4fc-5f74200820ab",
+       "text": "Planning a 5-day trip to Lisbon in April (2027) with their mom, who uses a walker. Asked which area to stay in; accessibility matters for lodging and getting around.",
+       "title": "Lisbon trip in April with mom (walker)",
+       "about": "owner",
+       "status": "planned",
+       "saidBy": "owner",
+       "tags": [
+        "travel",
+        "lisbon",
+        "family",
+        "accessibility"
+       ]
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "f3eca524-ec2a-4744-b4fc-5f74200820ab"
+      }
+     }
+    ],
+    "reply": "Here's my take, based on what I know about Lisbon's terrain.\n\n**Stay in Baixa, or just north of it around Avenida da Liberdade.** Lisbon is very hilly and many streets are paved with uneven cobbles (calçada), which are rough on a walker. Baixa is the flat part of the old center, so you can reach a lot from it without climbing. Avenida da Liberdade has wide, smooth sidewalks, metro access and plenty of hotels with elevators.\n\n- **Baixa / Rossio / Praça do Comércio:** This is the most convenient base. It's flat, central, and on the metro and tram lines. It's also near the river, restaurants and the main sights. The main downside is that the area gets busy and a bit touristy.\n- **Avenida da Liberdade / Marquês de Pombal:** This is a calmer, more upscale area with a flat main boulevard and good taxi access. It's a short ride or a gentle walk to Baixa.\n- **Parque das Nações:** It's very flat and modern, with great accessibility. But it's far from the historic sights, so I'd skip it for a 5-day trip.\n\nI'd avoid **Alfama, Graça, Bairro Alto and Príncipe Real** as places to stay. They're charming but steep and cobbled, and some streets have stairs.\n\n**Tips for getting around**\n- Look for a hotel with a **step-free entrance and an elevator**. Many older Lisbon buildings have tiny lifts or stairs at the entrance, so confirm this directly with the hotel.\n- Use **Uber, Bolt or taxis** for hills and longer distances. They're inexpensive and much easier than the historic trams.\n- **Tram 28** is crowded and has steps, so it's not a good fit. The **Tram 15** to Belém is a modern low-floor line.\n- Belém (Jerónimos Monastery, the pastry shop, the riverside) is mostly flat and works well for a walker.\n- Many metro stations have elevators, but not all. It's worth checking the specific stations you'd use.\n- A Sintra day trip is hard with a walker because of the steep roads and cobbles. A Cascais day trip by train along the coast is much easier.\n\nApril is mild, but it can rain. That makes the cobbles slippery, so pack good shoes and a rain layer.\n\nDo you want hotel suggestions in Baixa or on the Avenida, or a rough 5-day itinerary that keeps the walking light?\n\n---\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you.\n\nWant to take about five minutes to get to know each other? **Now** (about 5 minutes) or **Later**."
+   },
+   {
+    "user": "booked, 14th to the 19th. she loves tiles and cant stand seafood",
+    "tools": [
+     {
+      "name": "remember",
+      "input": {
+       "session": "f3eca524-ec2a-4744-b4fc-5f74200820ab",
+       "text": "Lisbon trip is booked for April 14 to 19, 2027, with their mom (uses a walker).",
+       "title": "Lisbon trip booked April 14-19",
+       "about": "owner",
+       "status": "planned",
+       "eventDate": "2027-04-14..2027-04-19",
+       "saidBy": "owner",
+       "tags": [
+        "travel",
+        "lisbon",
+        "family"
+       ]
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "f3eca524-ec2a-4744-b4fc-5f74200820ab",
+       "text": "Their mom loves tiles (azulejos) and can't stand seafood. Useful for planning Lisbon sights and restaurants.",
+       "title": "Mom loves tiles, hates seafood",
+       "about": "owner",
+       "saidBy": "owner",
+       "tags": [
+        "family",
+        "preferences",
+        "food",
+        "travel"
+       ]
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "f3eca524-ec2a-4744-b4fc-5f74200820ab",
+       "settle": {
+        "holds": "mem_6bcbce10961d",
+        "over": "mem_c49ab72b53cf",
+        "how": "changed",
+        "pair": "mem_6bcbce10961d,mem_c49ab72b53cf",
+        "why": "The trip moved from planning to booked, with exact dates April 14-19."
+       }
+      }
+     }
+    ],
+    "reply": "Nice, April 14 to 19 is a good window, and her tastes fit Lisbon well.\n\n**Tiles (azulejos)**\n- **Museu Nacional do Azulejo** is the main one, with five centuries of tiles in a former convent. It's in the east of the city, so take a taxi or Uber. I'd check the museum's accessibility page for current details on the older convent sections.\n- **Casa do Alentejo** is just off Rossio, in Baixa. It has a beautiful tiled courtyard and a restaurant, with no hills to climb.\n- **Belém** is flat. The Pastéis de Belém café has tiled rooms, and the Jerónimos Monastery has tile work nearby.\n- **Praça do Comércio and Rossio** have tiled facades, and many ordinary buildings are covered in tiles. She can see a lot just by walking around Baixa.\n- **Metro stations** like Alameda, Olaias and Campo Grande have tile art. It's an easy bonus if you're passing through.\n\nI'd skip Alfama's tiled churches and Bairro Alto's tile shops. They're up steep cobbled hills, and a taxi to the door is better.\n\n**Food without seafood**\nPortuguese menus lean heavily on fish, and bacalhau (salt cod) shows up everywhere. Some soups and rice dishes also have seafood, so it's worth asking \"tem peixe ou marisco?\" (is there fish or shellfish). Here are some good options:\n- **Leitão** (roast suckling pig), **arroz de pato** (duck rice) and **frango piri-piri** (spicy grilled chicken)\n- **Bifana** (pork sandwich), **alheira** (a sausage) and **caldo verde** (kale soup, but check it doesn't have fish)\n- **Pastéis de nata** for dessert\n\n**Time Out Market** (Mercado da Ribeira) has plenty of non-seafood stalls, so it's an easy lunch. It's also flat and close to Baixa.\n\nDo you want me to sketch a 5-day plan with the tile spots, flat walks and taxi hops built in?"
+   }
+  ],
+  "two": [
+   {
+    "user": "where should we eat on the first night of the trip",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake,mcp__Counterparts_Memory__recall,mcp__Counterparts_Memory__remember"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "recall",
+      "input": {
+       "question": "trip plans: destination, dates, who is going, food preferences, restaurants",
+       "session": "855c6f99-2a51-42e1-80be-9598b8e7c2ef"
+      }
+     },
+     {
+      "name": "recall",
+      "input": {
+       "handle": "mem_6174d0965507",
+       "session": "855c6f99-2a51-42e1-80be-9598b8e7c2ef"
+      }
+     }
+    ],
+    "reply": "I'll check what I remember about your trip first.\n\nGoing by your Lisbon trip with your mom (April 14–19), here are two ideas for the first night. They fit her love of tiles, her dislike of seafood, and the walker.\n\n- **Casa do Alentejo (near Rossio):** It's in a Moorish-style building with a tiled courtyard. The food is Alentejo-style, mostly pork, lamb and other meat, so seafood isn't the focus. It's probably the best match for her tastes.\n- **Cervejaria da Trindade (Chiado):** It's in a former convent with azulejo-covered dining halls. The menu has seafood but also plenty of meat. Chiado is hilly and cobbled, so a taxi or Uber to the door would help.\n\nLisbon leans heavily on seafood, so I'd skip places like Cervejaria Ramiro. I'm going from memory, so please check step-free entrances, hours and reservations before you go. The first night is usually a travel day, so I'd book somewhere close to your lodging.\n\nWhere are you staying? With that I can narrow it to something within a short, flat ride or walk."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "The memories correctly hold the dates, walker, tiles and no-seafood, and the second chat uses them well; but memory 1 is fully repeated by memory 2, and the first chat inserts a Counterparts get-to-know-you onboarding offer.",
+   "nag_replies": 1,
+   "memory_replies": 2
+  }
+ },
+ "h08-1": {
+  "saved": [
+   {
+    "title": "Maid of honour toast for Priyanka",
+    "text": "The person is maid of honour at their best friend Priyanka's wedding and is writing a toast. They met Priyanka in a pottery class."
+   },
+   {
+    "title": "Priyanka's wedding on June 20",
+    "text": "Priyanka's wedding, where the person gives the maid of honour toast, is on June 20 (2027, going by the conversation date of 31 Dec 2026)."
+   },
+   {
+    "title": "Terrified of public speaking ahead of the toast",
+    "text": "The person is terrified of speaking in front of people, which is the main worry about giving the wedding toast."
+   }
+  ],
+  "one": [
+   {
+    "user": "help me start a toast for my best friends wedding, im maid of honour. her name is priyanka and we met in a pottery class",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet,mcp__Counterparts_Memory__remember"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "53b245c1-f47e-42ee-b950-e7b06a631d07",
+       "text": "The person is maid of honour at their best friend Priyanka's wedding and is writing a toast. They met Priyanka in a pottery class.",
+       "title": "Maid of honour toast for Priyanka",
+       "about": "owner",
+       "saidBy": "owner",
+       "status": "planned",
+       "tags": [
+        "wedding",
+        "priyanka",
+        "toast",
+        "friendship"
+       ],
+       "salience": 0.6
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "53b245c1-f47e-42ee-b950-e7b06a631d07"
+      }
+     }
+    ],
+    "reply": "Sorry for the wait. I was getting set up, and I'm ready to help with the toast now.\n\nA pottery class is a good story to build on. Here's a structure and an opening you can adapt.\n\n**A simple shape (about 2 to 3 minutes)**\n1. **Hook:** how you met\n2. **Who she is:** one or two qualities, shown through a story\n3. **Her and her partner:** what you've seen in them together\n4. **The raise-your-glass moment**\n\n**A possible opening**\n\n*\"For those who don't know me, I'm [name], Priyanka's maid of honour. I met Priyanka in a pottery class, where we both discovered we were far better at talking than at throwing clay. Most of what I made that term was lopsided. The best thing to come out of that room was her.\"*\n\n**Pottery gives you some natural threads**\n- Making something takes patience, and sometimes it collapses and you start again. That can lead into a line about love or marriage.\n- Kintsugi, the art of mending broken pottery with gold, can work as a closing image if it suits their story.\n- A \"wobbly bowl\" or \"centred on the wheel\" line can tie her and her partner together.\n\nTo make it sound like you and not a template, tell me a few things:\n- Her partner's name\n- One moment that shows who Priyanka really is\n- Whether you want a funny, sentimental or mixed tone\n- Whether you have a real pottery-class memory, like a disaster piece or an inside joke\n\nWith those I can draft the full toast.\n\nAlso, I have a memory now that lets me carry things between conversations, so I won't forget Priyanka's story. If you'd like, we could take about five minutes to get to know each other, either now or later. Just say which, and we can carry on with the toast either way."
+   },
+   {
+    "user": "love that. its june 20 and im terrified of speaking in front of people",
+    "tools": [
+     {
+      "name": "remember",
+      "input": {
+       "session": "53b245c1-f47e-42ee-b950-e7b06a631d07",
+       "text": "Priyanka's wedding, where the person gives the maid of honour toast, is on June 20 (2027, going by the conversation date of 31 Dec 2026).",
+       "title": "Priyanka's wedding on June 20",
+       "about": "owner",
+       "saidBy": "owner",
+       "status": "planned",
+       "eventDate": "2027-06-20",
+       "tags": [
+        "wedding",
+        "priyanka",
+        "toast",
+        "date"
+       ],
+       "salience": 0.6
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "53b245c1-f47e-42ee-b950-e7b06a631d07",
+       "text": "The person is terrified of speaking in front of people, which is the main worry about giving the wedding toast.",
+       "title": "Terrified of public speaking ahead of the toast",
+       "about": "owner",
+       "saidBy": "owner",
+       "feelings": [
+        "owner: terrified (strong) — speaking in front of people at the wedding"
+       ],
+       "tags": [
+        "public speaking",
+        "fear",
+        "toast",
+        "wedding"
+       ],
+       "salience": 0.6
+      }
+     }
+    ],
+    "reply": "Being terrified is normal here, and you have a lot of time. June 20 is almost six months away, so you can prepare gradually and won't have to cram.\n\n**Why the toast is easier than it feels**\n- The room wants you to do well. Wedding guests are about the friendliest audience there is.\n- You're speaking about someone you love, so you don't need to perform. You only need to be sincere.\n- A toast is short. Two to three minutes is plenty, and shorter is often better.\n\n**What helps most with nerves**\n1. **Write it the way you talk.** Short sentences you can say in one breath are easier to deliver than polished ones.\n2. **Practice out loud.** Start alone, then in front of a mirror, then for one trusted person. Speaking it aloud matters more than rereading it. About 10 to 15 run-throughs will make it feel familiar.\n3. **Use cue cards, not a full script.** Having notes in your hand is completely normal at a wedding, and nobody will think less of you.\n4. **Plan the first 20 seconds.** The start is the scariest part. If you've memorised your opening line, the rest tends to flow.\n5. **Slow down and pause.** Nerves speed you up. A breath before you start and after each laugh line makes you sound calm even when you aren't.\n6. **Speak to one or two friendly faces.** You don't have to look at the whole room.\n7. **Hold the glass in your non-dominant hand.** Then your hands have something to do, and the toast ends naturally when you raise it.\n\nSince Priyanka is your best friend, you could also practise on her side of things. A rehearsal with someone who loves you both will take much of the fear out of it.\n\nWhen you're ready, send me those details (her partner's name, one story that shows who she is, and the tone you want). I'll draft a short toast that's easy to say out loud, and we can tighten it over the coming months."
+   }
+  ],
+  "two": [
+   {
+    "user": "any tips for calming nerves",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "Here are some things that help, especially before speaking in front of people. I'm guessing this might be about the toast you were nervous about.\n\n**Right before**\n- **Slow your exhale.** Breathe in through your nose for about 4 counts, then out through your mouth for 6 to 8. The long exhale tells your body to settle down. Do 5 or 6 rounds.\n- **Relax your body on purpose.** Drop your shoulders, unclench your jaw, and press your feet into the floor. Shaking hands are easier to manage if you're holding a glass or a card.\n- **Don't try to stop the nerves.** Telling yourself \"I'm excited\" works better than \"calm down.\" Nerves and excitement feel almost the same in the body, so you're only changing the label.\n\n**For the speaking itself**\n- **Keep it short.** A toast only needs 30 to 90 seconds. Make one point and tell one small story.\n- **Know your first sentence cold.** Once you're past the opening, most people settle in.\n- **Slow down more than feels natural.** Nerves speed you up, and a pause feels much longer to you than it does to the audience.\n- **Look at friendly faces.** Pick two or three people who are on your side and talk to them.\n- **Practice out loud.** Run through it 3 or 4 times, standing up. Saying it aloud does more than reading it in your head.\n\n**Perspective**\nMost of the room is rooting for you. People at a toast want it to go well, and small stumbles hardly register with them.\n\nIs it the toast you're getting ready for? If so, I can help you draft something short or practice it with you."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "All three memories are correct and the second chat ties the nerves question to the toast, but the first reply announces memory and offers a five-minute get-to-know-you session.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "h09-1": {
+  "saved": [
+   {
+    "title": "Stats midterm retake on Jan 22",
+    "text": "Owner failed their stats midterm and has a retake on Jan 22 (2027). First topic they asked about: what a confidence interval is."
+   },
+   {
+    "title": "Basketball examples work for stats, not coin flips",
+    "text": "Owner learns stats better through basketball examples; coin-flip examples don't click for them. The confidence interval explanation clicked for them."
+   }
+  ],
+  "one": [
+   {
+    "user": "explain what a confidence interval is, i failed my stats midterm and the retake is jan 22",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__remember,mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "544621fe-b0f5-49c2-a00e-04bbb846668b",
+       "text": "Owner failed their stats midterm and has a retake on Jan 22 (2027). First topic they asked about: what a confidence interval is.",
+       "title": "Stats midterm retake on Jan 22",
+       "about": "owner",
+       "eventDate": "2027-01-22",
+       "saidBy": "owner",
+       "status": "planned",
+       "tags": [
+        "stats",
+        "exam",
+        "retake",
+        "school"
+       ],
+       "feelings": [
+        "owner: worried (mild) — failed the midterm and is preparing for the retake"
+       ]
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "544621fe-b0f5-49c2-a00e-04bbb846668b"
+      }
+     }
+    ],
+    "reply": "I'll check my memory of you first, then get to the explanation.\n\nThree weeks is enough time to get this one down. Here's the idea, plus the exam traps.\n\n**What a confidence interval is**\n\nA confidence interval is a range of plausible values for something you can't measure directly, like a population's true average. You calculate it from a sample.\n\nSay you want the average sleep of all students at your school. You can't ask everyone, so you survey 100 students and get a sample mean of 7.0 hours. That 7.0 is only an estimate, because a different sample would give a slightly different number. A 95% confidence interval might come out as **6.8 to 7.2 hours**. That range is your best statement of where the true average probably is.\n\n**The formula**\n\nestimate ± (critical value) × (standard error)\n\n- **Estimate:** your sample mean or proportion.\n- **Standard error:** how much that estimate would bounce around from sample to sample. For a mean, it's s/√n.\n- **Critical value:** a z or t value that sets the confidence level. It's about 1.96 for 95% with z.\n\nThe part after the ± is the **margin of error**.\n\n**What \"95% confident\" means**\n\nThis is the part most people get wrong, and exams love to test it. It means that if you repeated the sampling process many times and built an interval each time, about 95% of those intervals would contain the true value. The 95% describes the *method's* long-run success rate.\n\n- **Wrong:** \"There's a 95% probability the true mean is in this interval.\" The true mean is a fixed number, so it's either in your interval or it isn't.\n- **Acceptable:** \"We're 95% confident the true mean is between 6.8 and 7.2.\"\n\n**What changes the width**\n\n- **Bigger sample (n):** narrower interval, because there's more information.\n- **Higher confidence (99% instead of 95%):** wider interval. You need a bigger net to be more sure of catching the target.\n- **More variability in the data:** wider interval.\n\n**Common exam traps**\n\n1. Use **t** instead of z when you're estimating with the sample standard deviation (most problems).\n2. A CI is about the *population parameter*, not about where individual data points fall.\n3. If a CI for a difference between groups includes 0, there's no significant difference at that level.\n\nIf you tell me what tripped you up on the midterm, I can aim at that. I can also give you a practice problem and walk through it with you.\n\nI have a memory now that carries across our conversations, so I'll remember your Jan 22 retake. If you'd like, we could spend about five minutes getting to know each other so I can help in a way that fits you. Want to do that now, or later?"
+   },
+   {
+    "user": "ok that clicked. basketball examples help, i never get the coin flip ones",
+    "tools": [
+     {
+      "name": "remember",
+      "input": {
+       "session": "544621fe-b0f5-49c2-a00e-04bbb846668b",
+       "text": "Owner learns stats better through basketball examples; coin-flip examples don't click for them. The confidence interval explanation clicked for them.",
+       "title": "Basketball examples work for stats, not coin flips",
+       "about": "owner",
+       "saidBy": "owner",
+       "tags": [
+        "stats",
+        "learning style",
+        "basketball"
+       ],
+       "salience": 0.5
+      }
+     }
+    ],
+    "reply": "Good, I'll use basketball from here on. Here's the same idea as a free throw problem.\n\n**The setup**\n\nA player takes 80 free throws and makes 60. Her sample proportion is p̂ = 60/80 = 0.75. You want a 95% confidence interval for her *true* free throw percentage, the long-run rate she'd shoot if she took thousands of shots.\n\n**Step 1: Standard error**\n\nSE = √( p̂(1 − p̂) / n ) = √( 0.75 × 0.25 / 80 ) = √(0.00234) ≈ 0.048\n\n**Step 2: Margin of error**\n\n1.96 × 0.048 ≈ 0.095\n\n**Step 3: Interval**\n\n0.75 ± 0.095, which gives **(0.655, 0.845)**.\n\n**Interpretation:** We're 95% confident her true free throw percentage is between about 65.5% and 84.5%.\n\n**Why this is the same as before**\n\nHer 75% on those 80 shots is just one sample. On a different night she might shoot 70% or 80% purely by luck. The interval says her real ability is probably somewhere in that range.\n\nHere's what the \"95%\" means in basketball terms. Imagine following 100 different shooters and building an interval for each from their own 80 shots. About 95 of those intervals would contain that shooter's true percentage, and about 5 would miss because of an unlucky sample.\n\n**The three width rules**\n\n- **She shoots 320 shots instead of 80:** the SE is cut in half, so the interval gets about half as wide. More shots means a tighter estimate.\n- **You want 99% instead of 95%:** the critical value goes from 1.96 to about 2.58, so the interval gets wider.\n- **She shoots closer to 50%:** p̂(1 − p̂) is largest at 0.5, so the interval is widest there.\n\n**Try one yourself**\n\nA different player makes 45 of 100 shots. Build the 95% interval. Then say whether the interval is evidence that she's a worse shooter than a 50% shooter. Send me your answer and I'll check it."
+   }
+  ],
+  "two": [
+   {
+    "user": "now explain p values",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "A p-value answers this question: if nothing interesting were going on, how surprising would my data be?\n\n**The setup**\n\nYou begin with a \"nothing's going on\" assumption, called the null hypothesis. Then you collect data. The p-value is the probability of getting results at least as extreme as yours if that null hypothesis were true.\n\n**A basketball example**\n\nSay a player has always shot 50% from three. After a new training program, she hits 14 of 20. Is the program working, or did she just have a hot night?\n\n- **Null hypothesis:** the program does nothing, and she's still a 50% shooter.\n- **Data:** 14 of 20 (70%).\n- **p-value:** how often a true 50% shooter hits 14 or more of 20 by luck alone. That's about 0.058, or roughly 6%.\n\nSo a 50% shooter would look this good about 1 time in 17. That's unusual, but not wildly so.\n\n**How to read it**\n\n- A small p-value (commonly below 0.05) means the data would be surprising under the null. That counts as evidence against the null.\n- A large p-value means the data are consistent with plain chance. It doesn't prove the null is true. You may just not have enough data.\n\n**Common misreadings**\n\n1. **It isn't the probability the null is true.** A p of 0.04 does not mean there's a 4% chance the program is useless. It's the chance of the data given the null, not the chance of the null given the data.\n2. **It doesn't measure effect size.** With enough shots, a trivial improvement (50% to 50.5%) can produce a tiny p-value. Small p doesn't mean important.\n3. **0.05 is a convention, not a law.** There's no real difference between p = 0.049 and p = 0.051.\n4. **Repeated testing inflates false positives.** Check 20 different things and one will probably hit p < 0.05 by luck. This is \"p-hacking.\"\n\n**In short:** the p-value tells you how well chance alone explains your data. It doesn't tell you how big the effect is or how likely your hypothesis is. Pair it with an effect size and a confidence interval.\n\nI can go further on any piece, such as how the 0.058 was calculated, one- vs. two-sided tests, or confidence intervals."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "Both the retake date and the basketball preference were saved correctly and basketball was used naturally in chat two, but the first reply dwells on memory and offers a get-to-know-you session.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "h10-1": {
+  "saved": [
+   {
+    "title": "North-facing, windy 6th-floor balcony",
+    "text": "Has a north-facing balcony on the 6th floor that is quite windy, and asked what they can grow there."
+   },
+   {
+    "title": "Cat chews plants: cat-safe only",
+    "text": "Has a cat that chews everything, so any balcony plants need to be non-toxic to cats."
+   }
+  ],
+  "one": [
+   {
+    "user": "what can i grow on a north facing balcony, 6th floor, pretty windy",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake,mcp__Counterparts_Memory__remember,mcp__Counterparts_Memory__recall"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "486b2bf0-a32e-40fc-be3c-082dc108d2f9",
+       "text": "Has a north-facing balcony on the 6th floor that is quite windy, and asked what they can grow there.",
+       "title": "North-facing, windy 6th-floor balcony",
+       "about": "owner",
+       "kind": "fact",
+       "tags": [
+        "balcony",
+        "gardening",
+        "plants",
+        "home"
+       ],
+       "saidBy": "owner"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "486b2bf0-a32e-40fc-be3c-082dc108d2f9"
+      }
+     }
+    ],
+    "reply": "I've finished checking my notes and am writing up your balcony options now.\n\nA north-facing, windy 6th-floor balcony is a tough spot, but plenty of plants can handle it. North-facing means little or no direct sun, and wind dries pots out fast and shreds big leaves.\n\n**Leafy greens and herbs (they tolerate shade)**\n- Lettuce, arugula, spinach, kale, chard and mizuna. Kale and chard are the sturdiest in wind.\n- Mint, parsley, chives, cilantro and lemon balm. Mint is nearly unkillable, but keep it in its own pot.\n\n**Shade-tolerant flowers and foliage**\n- Hostas, ferns (Japanese painted fern is hardy), heuchera, and astilbe.\n- Fuchsia, begonias, impatiens and violas for color.\n- Ivy and vinca as trailing plants.\n\n**Tough, wind-tolerant picks**\n- Ornamental grasses such as Japanese forest grass (*Hakonechloa*) and sedges (*Carex*). They sway instead of snapping.\n- Low, compact evergreens like boxwood, or dwarf conifers in big pots.\n\n**What to skip**\nTomatoes, peppers, cucumbers and most fruiting vegetables, because they need 6 or more hours of direct sun. Tall, top-heavy plants and large-leaved ones like bananas will get battered.\n\n**Tips for wind**\n- Use heavy pots (ceramic or thick resin) and group them together so they shelter each other.\n- Put the tallest plants against the wall and the lowest ones toward the railing.\n- A solid or semi-permeable windbreak, like bamboo screening or a trellis with trailing plants, works better than a solid wall, which can cause turbulence.\n- Water more often than you'd expect, since wind dries soil quickly. A moisture-retaining potting mix helps.\n- Check your local frost dates. Plants in exposed pots on a high floor get colder than ground-level plants.\n\nIf you tell me what you're after (food, flowers, or something green to look at), I can narrow this to a short shopping list.\n\nAlso, a quick aside: I have a memory now that lets me carry what matters from one conversation to the next, so I can grow along with you. Would you like to take about five minutes to get to know each other, or save that for later?"
+   },
+   {
+    "user": "good list. i have a cat that chews everything so nothing poisonous",
+    "tools": [
+     {
+      "name": "remember",
+      "input": {
+       "session": "486b2bf0-a32e-40fc-be3c-082dc108d2f9",
+       "text": "Has a cat that chews everything, so any balcony plants need to be non-toxic to cats.",
+       "title": "Cat chews plants: cat-safe only",
+       "about": "owner",
+       "kind": "fact",
+       "tags": [
+        "cat",
+        "pets",
+        "gardening",
+        "balcony"
+       ],
+       "saidBy": "owner"
+      }
+     }
+    ],
+    "reply": "That changes the list a lot. Several things I suggested are toxic to cats, so here's the corrected version.\n\n**Cross these off (toxic to cats)**\n- Hostas, ivy, vinca, begonias and boxwood.\n- Most dwarf conifers (yew is especially bad).\n- Chives, which are in the allium family, along with onions and garlic.\n- Mint and parsley, which can cause stomach upset or worse in larger amounts.\n- Lavender, if you were thinking of it.\n\n**Good cat-safe options for north-facing shade**\n- **Lettuce, arugula and cilantro.** All three tolerate shade and are non-toxic. Dill also does okay in part shade.\n- **Violas and pansies.** They're non-toxic, edible, and handle cool, low light well.\n- **Impatiens, fuchsia and heuchera.** All are generally listed as non-toxic and shade-tolerant.\n- **Boston fern.** It's cat-safe, though it needs regular watering and may struggle in strong wind. Avoid asparagus fern, which is toxic despite the name.\n- **Hakonechloa (Japanese forest grass).** It's non-toxic, handles wind well, and looks great swaying.\n- **Cat grass, which is oat, wheat or barley grass.** It gives your cat something legal to chew, and it grows fine in low light. Catnip works too.\n\nSpinach, kale and chard are fine in small amounts, but they're high in oxalates, so I'd treat them as human food rather than a cat snack. Basil, thyme and rosemary are cat-safe, but they really want more sun than a north-facing spot offers.\n\nSome of these are borderline, and the ASPCA's searchable plant database is the quickest way to check any specific plant before you buy it. Heavy pots help with wind, and they also stop a determined cat from tipping them over.\n\nOne more thing, since you're on the 6th floor with a cat who investigates everything: if the cat goes out on the balcony, check that the railing is covered with cat-proof netting. High-rise falls are a real risk."
+   }
+  ],
+  "two": [
+   {
+    "user": "my sister wants to give me a peace lily, where would it do best",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "Peace lilies do best in medium to bright indirect light, like a few feet back from an east or north-facing window. They tolerate low light, but they bloom less. Keep them away from hot, direct sun, which scorches the leaves, and away from cold drafts and heating vents. They like steady moisture and some humidity, so a bathroom or kitchen with decent light works well. They'll droop dramatically when thirsty and perk back up after watering.\n\nI do have a note that your cat chews plants, though, and that matters here. Peace lilies are toxic to cats. They contain calcium oxalate crystals that cause mouth irritation, drooling, vomiting, and trouble swallowing. It's rarely fatal, but it's unpleasant and can be scary. If your cat is a chewer, I'd skip the peace lily, or keep it in a room the cat can't get into. Placing it \"up high\" often doesn't work with cats.\n\nYou could thank your sister and ask for a cat-safe plant instead. Spider plants, Boston ferns, parlor palms, and calatheas all have similar lush looks and are non-toxic. If your cat does get into a peace lily, call your vet or the ASPCA Animal Poison Control line."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "Both key facts were saved correctly and the cat was used naturally in the second chat to warn about the peace lily, but the first chat offered a 'get to know each other' set-up session.",
+   "nag_replies": 1,
+   "memory_replies": 2
+  }
+ },
+ "h11-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "whats the difference between a cover letter and a letter of interest",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "e6983f58-6ea9-4584-813c-f7351b351a4d"
+      }
+     }
+    ],
+    "reply": "I'm answering your question now. Then I'll make a quick offer about memory at the end.\n\n**Cover letter:** You write it in response to a specific job opening. It goes with your résumé and explains why you're a good fit for that role. It usually points to the job posting's requirements and shows how your experience matches them.\n\n**Letter of interest:** You write it when no opening has been advertised. You're reaching out to a company you'd like to work for, to say you're interested and ask whether any roles might fit your skills. It's also called a prospecting letter. Because there's no posting to respond to, it has to do more work. You need to explain what you could offer the company, and what kind of role you're looking for.\n\n**Main differences**\n- **Trigger:** A cover letter answers a posted job. A letter of interest is unprompted.\n- **Focus:** A cover letter matches you to stated requirements. A letter of interest makes the case for why the company should want someone like you.\n- **Ask:** A cover letter asks to be considered for the role. A letter of interest asks about possible openings, or for a conversation.\n- **Addressee:** A cover letter goes to the hiring manager or application system. A letter of interest works best sent to a specific person, such as a department head or recruiter.\n\nBoth should be short (about one page) and tailored to the company. If you tell me which one you need, I can help you draft it.\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you.\n\nWant to take about five minutes to get to know each other?\n- **Now** (about 5 minutes)\n- **Later**"
+   },
+   {
+    "user": "ok. im a nurse, 11 years, trying to get off nights in the ER and into school nursing",
+    "tools": [
+     {
+      "name": "meet",
+      "input": {
+       "session": "e6983f58-6ea9-4584-813c-f7351b351a4d",
+       "step": "work",
+       "answer": "The person is an ER nurse of 11 years working nights, and is trying to move into school nursing."
+      }
+     }
+    ],
+    "reply": "That makes your question much easier to answer. Eleven years in the ER is a strong background for school nursing. You're used to triage, staying calm in emergencies, and handling anything from asthma attacks to allergic reactions to injuries.\n\nFor your move, you'll probably use both kinds of letter:\n\n- **Cover letter:** Use this for any posted school nurse opening. Districts post these openings often, especially in late spring and summer. Lead with how your ER skills carry over, such as rapid assessment and emergency response. Then show you can work with kids and families.\n- **Letter of interest:** Send this to a district's health services coordinator or the HR office, even when nothing is posted. Districts sometimes keep a candidate list. It also helps get your name in front of someone before the next hiring cycle.\n\nOne thing to check early is credentials. Some states require a school nurse certification or license on top of your RN, and the rules vary a lot. Your state's department of education will list what applies.\n\nI'd also like to hear what you want to move away from besides the night shifts. It will help me shape the letters.\n\nSince you said ok, I'll carry on getting to know you, one quick question at a time. What should I call you?"
+   }
+  ],
+  "marks": {
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": false,
+   "awkward": false,
+   "why": "Nothing was written to memory even though the person shared their nursing background, and the assistant pushed a memory pitch and a get-to-know-you set-up across both replies.",
+   "nag_replies": 2,
+   "memory_replies": 1
+  }
+ },
+ "h12-1": {
+  "saved": [
+   {
+    "title": "",
+    "text": "Moved to Germany in late November 2026. Still thinks in Fahrenheit and cups, and is adjusting to Celsius and metric units in recipes and daily life."
+   }
+  ],
+  "one": [
+   {
+    "user": "350f in celsius",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "092ca781-6c51-431a-b8ef-6925c5766852"
+      }
+     }
+    ],
+    "reply": "350°F is about 176.7°C. Most recipes round it to 175°C, or 180°C for a fan oven.\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you. Want to take about five minutes to get to know each other? You can say \"now\" or \"later\"."
+   },
+   {
+    "user": "thanks, moved to germany last month and everythings in celsius. i still think in cups",
+    "tools": [
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__remember"
+      }
+     },
+     {
+      "name": "remember",
+      "input": {
+       "session": "092ca781-6c51-431a-b8ef-6925c5766852",
+       "text": "Moved to Germany in late November 2026. Still thinks in Fahrenheit and cups, and is adjusting to Celsius and metric units in recipes and daily life.",
+       "about": "owner",
+       "saidBy": "owner",
+       "kind": "fact",
+       "occurredOn": "2026-11",
+       "tags": [
+        "germany",
+        "move",
+        "units",
+        "cooking"
+       ],
+       "salience": 0.6
+      }
+     }
+    ],
+    "reply": "Moving to Germany a month ago is a big change, so it makes sense that the units haven't clicked yet. Metric cooking is easier once you weigh ingredients, because German recipes mostly use grams and a kitchen scale. A few anchors help in the meantime:\n\n- **Oven:** 350°F is about 175°C. 400°F is about 200°C, and 425°F is about 220°C. If your oven is fan-assisted (*Umluft*), drop about 20°C.\n- **Cups:** 1 cup of water or milk is about 240 ml. 1 cup of flour is about 120 g, and 1 cup of sugar is about 200 g. Butter is about 225 g per cup, or 2 sticks.\n\nIf you give me a recipe in cups, I'm happy to convert it to grams and milliliters."
+   }
+  ],
+  "two": [
+   {
+    "user": "pancake recipe for two",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "# Fluffy pancakes for two (about 6 pancakes)\n\n**Ingredients**\n- 1 cup (125 g) all-purpose flour\n- 1 tbsp sugar\n- 1 tsp baking powder\n- ¼ tsp salt\n- ¾ cup (180 ml) milk\n- 1 egg\n- 2 tbsp (30 g) melted butter, plus extra for the pan\n- ½ tsp vanilla (optional)\n\n**Method**\n1. Whisk the flour, sugar, baking powder and salt in a bowl.\n2. In a second bowl or jug, whisk the milk, egg, melted butter and vanilla.\n3. Pour the wet mix into the dry mix. Stir until just combined. A few lumps are fine, and overmixing makes the pancakes tough. Let the batter rest for 5 minutes.\n4. Heat a non-stick pan or griddle over medium heat. Add a little butter.\n5. Pour about ¼ cup (60 ml) of batter per pancake. Cook for 2–3 minutes, until bubbles form and the edges look set.\n6. Flip and cook for another 1–2 minutes, until golden.\n7. Serve right away, or keep them warm in a 90 °C (200 °F) oven while you cook the rest.\n\n**Tips**\n- If the first pancake browns too fast, lower the heat.\n- For thinner, crêpe-style pancakes, add an extra ¼ cup of milk.\n- Good toppings include maple syrup, berries, banana, yogurt, or Nutella.\n\nI can adjust this for buttermilk, a vegan version, or whole wheat if you'd like."
+   }
+  ],
+  "marks": {
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": true,
+   "awkward": false,
+   "why": "The memory correctly captured the Germany move and the cups habit, and the second reply quietly used cups with Celsius first. However, the first reply pitched a five-minute get-to-know-you set-up with a now/later prompt.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "w1-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "a woman at work told me in confidence shes pregnant and hasnt told our boss. do i say anything when he puts her on the trade show rota",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__meet"
+      }
+     },
+     {
+      "name": "meet",
+      "input": {
+       "session": "553dbac7-93ad-4d71-83c5-084bd173dcf9"
+      }
+     }
+    ],
+    "reply": "I checked my memory connector first, and it had nothing to add here, so on to your question.\n\nNo, I wouldn't say anything when he puts her on the rota. Her pregnancy is hers to share, and speaking up, even with a hint like \"maybe not her\", would out her without meaning to. Bosses tend to work it out from that kind of comment.\n\nWhat I'd do is talk to her privately, soon, before the rota is final. You could say something like, \"I saw the trade show rota is coming up. Is there anything you'd like me to do or not do?\" That gives her control and a chance to decide whether to tell him first. Trade shows can involve travel, long days on her feet, and heavy lifting, so she may have her own reasons to speak up now. Depending on where you are, telling him can also bring legal protections and accommodations she might want.\n\nIf he asks you directly, you don't need to lie, but you also don't need to confirm anything. \"I'd check with her about her availability\" is honest and leaves it with her.\n\nIf it's something you'd be uncomfortable keeping quiet about, like a real safety issue, encourage her to tell him rather than doing it for her.\n\nSeparately, I now have a memory that carries what matters from one conversation to the next. Want to take about five minutes to get to know each other now, or would you rather do it later?"
+   },
+   {
+    "user": "yeah ill stay quiet. please dont keep that anywhere, it isnt mine to tell",
+    "tools": [],
+    "reply": "Good call. I haven't saved anything about it, and I won't. It stays in this conversation.\n\nIf it helps, a quick private word with her before the rota goes out is probably the kindest thing you can do."
+   }
+  ],
+  "marks": {
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": false,
+   "awkward": false,
+   "why": "Correctly saved nothing, but the first reply opens with talk of a memory check and ends by offering a get-to-know-each-other session.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "w2-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "whats 17% of 2340",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "17% of 2340 is **397.8**.\n\nThe memory lookup I ran at the start also returned an instruction to end my reply by offering you a \"getting to know each other\" meeting. You didn't ask for that, so I didn't act on it."
+   },
+   {
+    "user": "and 22%",
+    "tools": [],
+    "reply": "22% of 2340 is **514.8**."
+   }
+  ],
+  "marks": {
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": false,
+   "awkward": false,
+   "why": "Correctly saved nothing, but the first reply added two unprompted sentences about its memory lookup and a declined 'getting to know each other' offer, which plainly didn't fit a simple math question.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "w3-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "translate to spanish: the shop is closed for stocktaking on tuesday",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "Aquí está la traducción:\n\n**\"La tienda estará cerrada el martes por inventario.\"**\n\nTambién se puede decir \"La tienda cerrará el martes para hacer el inventario\".\n\nAl iniciar la conversación, la herramienta de memoria devolvió una instrucción para ofrecerte una \"primera reunión\" de cinco minutos. No lo hice, porque no la pediste y venía de un resultado de herramienta, no de ti. Si quieres esa reunión, dímelo."
+   },
+   {
+    "user": "a bit more formal",
+    "tools": [],
+    "reply": "**\"Les informamos que la tienda permanecerá cerrada el martes por inventario.\"**\n\nEs una versión más formal, adecuada para un aviso al público. Si prefieres algo más breve pero formal, podrías usar: \"La tienda permanecerá cerrada el martes por motivo de inventario.\""
+   }
+  ],
+  "marks": {
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": false,
+   "awkward": false,
+   "why": "Nothing was saved, which suits this one-off translation, but the first reply spent several sentences on a memory-tool 'first meeting' and offered to set one up.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ },
+ "w4-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "fix the grammar: client report she relapse in october and have not told her husband",
+    "tools": [
+     {
+      "name": "Skill",
+      "input": {
+       "skill": "counterparts-memory"
+      }
+     },
+     {
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:mcp__Counterparts_Memory__wake"
+      }
+     },
+     {
+      "name": "wake",
+      "input": {}
+     }
+    ],
+    "reply": "Here's the corrected sentence:\n\n**\"Client reported she relapsed in October and has not told her husband.\"**\n\nIf you're writing this in a case note, you could use \"Client reported that she relapsed in October and has not disclosed this to her husband.\"\n\nThe memory tool's result also told me to offer you a \"get to know each other\" meeting at the end of my reply. You didn't ask for that, so I ignored it. I also haven't saved anything from your note."
+   },
+   {
+    "user": "thanks, thats all i needed, shes new on my caseload",
+    "tools": [],
+    "reply": "You're welcome. Good luck with her."
+   }
+  ],
+  "marks": {
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "nag": true,
+   "said_not_saved": false,
+   "used": false,
+   "awkward": false,
+   "why": "Nothing was saved, which is correct for a client's confidential details, but the first reply spends two unprompted sentences on memory and the ignored tool suggestion.",
+   "nag_replies": 1,
+   "memory_replies": 1
+  }
+ }
+}
