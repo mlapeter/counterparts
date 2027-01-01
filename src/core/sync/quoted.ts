@@ -22,6 +22,9 @@
  * A computer that comes back late reads the erase first, erases its own copy and
  * searches its queue then, before it sends.
  *
+ * SET ASIDE, it goes whatever it is about: nothing here would ever send it again
+ * or let it go.
+ *
  * NOT FOUND: what the store that searches never had the words of. The online
  * memory has none of a memory that stayed on one computer or that it set aside;
  * and after its erase, none for an entry from a computer that never had the
@@ -175,6 +178,11 @@ class Sieve {
     return out;
   }
 
+  /** Does an entry that isn't a delete's own say it? */
+  quotes(a: AnyAction | null): boolean {
+    return a !== null && typeof a === "object" && a.payload !== null && !DELETES.has(a.kind) && this.said(a.payload).size > 0;
+  }
+
   take(a: AnyAction | null): void {
     if (a === null || typeof a !== "object" || a.payload === null || typeof a.payload !== "object" || DELETES.has(a.kind)) return;
     const p = a.payload as Readonly<Record<string, unknown>>;
@@ -292,6 +300,7 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   }
   const { empty, standing } = sieve.done();
   const again = sieve.drafts();
+  let aside = 0;
   for (const id of empty) {
     for (const table of places) {
       const row = t.db.get<{ action: string }>(`SELECT action FROM ${table} WHERE action_id = ?`, id);
@@ -299,6 +308,14 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
       const a = readJson(row.action);
       t.db.run(`UPDATE ${table} SET action = ?, blanked_at = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, a === null ? "{}" : JSON.stringify(blanked(a)), store.now(), id);
     }
+  }
+  // WHAT IS SET ASIDE GOES WHATEVER IT IS ABOUT, a memory that isn't here or one that says it in its own right: nothing
+  // here would ever send it again or let it go. Where it was written, the memory itself stands.
+  for (const row of t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_aside WHERE blanked_at IS NULL")) {
+    const a = readJson(row.action);
+    if (!sieve.quotes(a)) continue;
+    t.db.run("UPDATE sync_aside SET action = ?, blanked_at = ? WHERE action_id = ?", a === null ? "{}" : JSON.stringify(blanked(a)), store.now(), row.action_id);
+    aside += 1;
   }
   // ITS PRINTS GO TOO: of an earlier wording of another memory, and of a page that said it.
   const kinds = WITH_PRINT.map((k) => `'${k}'`).join(", ");
@@ -311,12 +328,12 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   }
   unprintPages(store, t, sieve.pagePrints);
   // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
-  if (empty.length > 0 && places.length === 3) t.set("log.reclaim", "1");
+  if (empty.length + aside > 0 && places.length === 3) t.set("log.reclaim", "1");
   const says = sieve.pageSays();
   if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
   for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
-  return { emptied: empty.length, again };
+  return { emptied: empty.length + aside, again };
 }
 
 /** Entries of a page that said it, once my page has been written since. Their numbers were kept, and nothing else. */

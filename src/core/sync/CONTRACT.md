@@ -130,10 +130,10 @@ Each store searches what sync keeps as it erases its own copy, while it has the 
 
 | What starts it | How long it lasts | What ends it sooner |
 |---|---|---|
-| **The online memory never had the memory** (a folder kept on one computer, or it set the memory aside), and something that did travel quotes it | until the log lets that entry's words go: once every computer has read it, 30 days at most (B) | deleting or rewriting the memory that quotes it, which the delete's answer named |
+| **The online memory never had the memory** (a folder kept on one computer, or it set the memory aside), or never had the one that quotes it (a handoff, a change to a memory it hasn't got), and the log still carries the quote. What it set aside is emptied | until the log lets that entry's words go: once every computer has read it, 30 days at most (B) | deleting or rewriting the memory that quotes it, which the delete's answer named |
 | **It arrives after the erase**, from a computer that never had the memory, or already on its way | the same | the same |
 | **My page says it**, in the page as it stands | until my page is next written: the next night at the latest, which cuts those sentences; with dreaming off, until somebody writes it | "remove it now", or editing the page |
 
-A quote is a run of six words, or of twelve letters of Chinese or Japanese (twenty-four of Thai, Lao, Khmer and Burmese), or a whole short text. Shorter than that, or said in other words, it isn't found.
+A quote is a run of six words, or of twelve letters of Chinese or Japanese (twenty-four of Thai, Lao, Khmer and Burmese), or a whole short text. Shorter than that, or said in other words, it isn't found. An entry set aside that says it is emptied whatever it is about; a change that waited there is then gone from that computer, and the memory it was for stays as it was written elsewhere.
 
 Outside sync, and as it was before it: earlier versions of other memories, my page, journal and handoffs in each store, the print of a memory's first wording on that memory's own row (`origin.spanHash`), the log of session text until it ages out, snapshots and backups until they are pruned, and memories that say it in their own right.

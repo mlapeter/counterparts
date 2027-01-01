@@ -19,7 +19,7 @@ import { Store } from "../../src/core/store/index.js";
 import { hashText } from "../../src/core/store/prose.js";
 import { pagesApart, pagesToJoin } from "../../src/core/sync/page.js";
 import type { LogEntry } from "../../src/core/sync/log.js";
-import type { Ref } from "../../src/core/sync/types.js";
+import type { ActionDraft, AnyAction, Ref } from "../../src/core/sync/types.js";
 import { computer } from "../../test/sync-d-fixture.js";
 import type { Computer } from "../../test/sync-d-fixture.js";
 import { settle } from "../src/sync-copy.js";
@@ -306,6 +306,33 @@ describe("the prints of words that went", () => {
 });
 
 describe("what the second review found", () => {
+  const aside = (s: Store): string => JSON.stringify(s.syncRead((t) => t.db.all("SELECT action FROM sync_aside"))).toLowerCase();
+  const queueUp = (c: Computer, drafts: readonly ActionDraft[]): void => c.did(() => undefined, () => drafts);
+
+  test("what the online memory set aside goes too, whatever it is about: a kind it doesn't know, a change to a memory it hasn't got", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await w.rounds(a, b);
+      const shelf = { id: "act_shelf", computer: "cmp_laptop", at: a.now, format: 1, kind: "shelf.write", needs: [], words: [], payload: { id: "mem_0123456789ac", text: `For the shelf: ${WORDS}` } } as unknown as AnyAction;
+      assert.ok((await w.log.append((await w.log.identity()).log, [shelf])).ok);
+      queueUp(a, [
+        { kind: "revise", payload: { id: "mem_0123456789ab", saw: "", body: `The shed. ${WORDS}`, model: null, reason: "said better" } },
+        { kind: "revise", payload: { id: "mem_0123456789ad", saw: "", body: "The gate sticks in winter.", model: null, reason: "said better" } },
+      ]);
+      await w.rounds(a, b);
+      for (const s of [w.online, b.store]) assert.equal(aside(s).split(MARK).length - 1, 2);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      for (const s of [w.online, b.store]) {
+        assert.equal(aside(s).includes(MARK), false);
+        assert.ok(aside(s).includes("the gate sticks in winter"));
+      }
+    }));
+
   test("a quote in Japanese, in Chinese and in Thai is found, and a text that only shares a common turn of phrase is left", () =>
     world(async (w) => {
       const [a, b] = [await w.add("laptop"), await w.add("desk")];
