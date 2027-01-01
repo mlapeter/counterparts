@@ -34,6 +34,7 @@ import { hashText } from "../store/prose.js";
 import { DELETE_KEY, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
+import { noteErasedFrom } from "./night-door.js";
 import { pagesApart, unprintPages } from "./page.js";
 import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
@@ -80,7 +81,7 @@ const TAKEN_OUT = "(taken out with a deleted memory)";
 const isRow = (x: unknown): x is Ref => typeof x === "string" && /^(?:mem|epi|sch)_/.test(x);
 
 /** The kinds that carry a print of the words their writer had before them. */
-const WITH_PRINT = ["revise", "card.revise", "journal.append", "handoff.write", "page.write"];
+const WITH_PRINT = ["revise", "card.revise", "journal.append", "handoff.write", "page.write", "supersede"];
 
 /**
  * A later entry without the print of words that were taken out of an earlier
@@ -91,7 +92,7 @@ function unprinted(a: AnyAction, touched: (id: unknown) => boolean, pages: Reado
   const p = a.payload as Readonly<Record<string, unknown>> | null;
   if (p === null || typeof p !== "object") return null;
   if (a.kind === "page.write") return typeof p["saw"] === "string" && pages.has(p["saw"]) ? { ...a, payload: { ...p, saw: "" } } : null;
-  if (!touched((p["memory"] as { id?: unknown } | undefined)?.id ?? p["id"])) return null;
+  if (!touched((p["memory"] as { id?: unknown } | undefined)?.id ?? p["old"] ?? p["id"])) return null;
   const rewrite = p["rewrite"] as { saw?: unknown } | null | undefined;
   if (a.kind === "handoff.write") return rewrite === null || rewrite === undefined || rewrite.saw === "" ? null : { ...a, payload: { ...p, rewrite: { ...rewrite, saw: "" } } };
   const at = a.kind === "journal.append" ? "before" : "saw";
@@ -253,6 +254,7 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   const computer = t.computer();
   if (computer === null) return { emptied: 0, again: [] };
   const places = ["sync_queue", "sync_aside", ...(t.get(STATE.LOG_IDENTITY) === undefined ? [] : (["sync_log"] as const))] as const;
+  noteErasedFrom(t, ids, store.today());
   const sieve = new Sieve(store, computer, ids, names);
   const seen = new Set<ActionId>();
   // The log first: what is still in the queue comes after it.

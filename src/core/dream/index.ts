@@ -75,7 +75,7 @@ import {
   splitNote,
   statusOf,
 } from "../store/index.js";
-import { dreamStep, dreamUndone, dreamWritten, dreamedBy, mayDream, nightElsewhere, nightIs } from "../sync/night-door.js";
+import { dreamStep, dreamUndone, dreamWritten, dreamedBy, mayDream, nightElsewhere, nightIs, shownErased } from "../sync/night-door.js";
 import type { AboutMark, AboutSetter, DreamChangeRow, DreamRow, DreamShownRow, FeelingInput, MemoryRow, MemoryStatus, ProseDoc, SaidBy, Store } from "../store/index.js";
 import { TUNABLES as PHYSICS } from "../physics/index.js";
 import { addDays, isDay } from "../time.js";
@@ -310,7 +310,12 @@ export type DreamRefusal =
   /** With sync on: another computer has this date's night, or had it. */
   | "elsewhere"
   /** With sync on: this computer hasn't been given the night yet. */
-  | "not-claimed";
+  | "not-claimed"
+  /** With sync on: a memory it was shown has been deleted for good since. It writes nothing further but that it was dreamed. */
+  | "erased-since";
+
+/** What its journal says then, whatever it was sent. */
+const ERASED_SINCE = "[This dream's journal was redacted: a memory it was shown was deleted for good while it was being dreamed.]";
 
 /** `associate.ProposeReport`, structurally — what a proposed link did. */
 export interface DreamLinkReport {
@@ -2123,6 +2128,7 @@ export class Dreams {
     const open = this.openFor(input.dream, input.session);
     if (!open.ok) return open;
     const dream = open.dream;
+    if (shownErased(this.store, dream.id)) return { ok: false, reason: "erased-since" };
     // What it was shown, and what it has itself made so far (a merge's memory,
     // a gist) — a dream may link or flag what it wrote a call ago.
     const shown = new Set<string>(parseIds(dream.shown));
@@ -2740,9 +2746,9 @@ export class Dreams {
     const open = this.openFor(input.dream, input.session);
     if (!open.ok) return open;
     const dream = open.dream;
-    const words = this.words(input.text, dream, false, DREAM_TUNABLES.MAX_JOURNAL_CHARS);
+    const words = this.words(shownErased(this.store, dream.id) ? ERASED_SINCE : input.text, dream, false, DREAM_TUNABLES.MAX_JOURNAL_CHARS);
     if (!words.ok) return { ok: false, reason: words.reason, detail: `The journal was not written — ${words.detail} Send it again.` };
-    const title = redactTitle((input.title ?? "").trim(), input.text).slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS) || firstLine(words.text);
+    const title = redactTitle(words.text === ERASED_SINCE ? "(redacted)" : (input.title ?? "").trim(), input.text).slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS) || firstLine(words.text);
     const text = words.text;
     dreamWritten(this.store, dream.id, () => this.store.updateDream(dream.id, { state: "journaled", title, journal: text }));
     const counts = this.counts(dream.id);

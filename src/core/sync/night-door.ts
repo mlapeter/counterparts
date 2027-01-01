@@ -28,6 +28,8 @@ export const NIGHT = {
   NOT: "night.not",
   /** `<date> <computer>`: the last night another computer's entries came from. */
   CAME: "night.came",
+  /** + a reflection's id: it was shown a memory that has been erased since (`shownErased`). */
+  READ: "night.read.",
   /** + a dream's id: the computer that dreamed it, when that isn't this one. */
   BY: "night.by.",
 } as const;
@@ -85,6 +87,27 @@ export function nightLost(store: Store, date: CalendarDate): boolean {
 
 /** Which computer dreamed this, when it was another one. */
 export const dreamedBy = (store: Store, dream: Ref): ComputerId | null => store.syncRead((t) => t.get(`${NIGHT.BY}${dream}`)) ?? null;
+
+/**
+ * ERASED WHILE IT WAS BEING DREAMED OF: was this dream, or this reflection,
+ * shown a memory that is now gone for good? Whoever writes it has read the
+ * words and may write them again, and nothing here has them any more to know
+ * them by. So it writes nothing further, as an erase after it takes its words
+ * out whole (`owner-op-seam.ts`). With sync off, never.
+ */
+export function shownErased(store: Store, dream: Ref | null, reflection?: Ref): boolean {
+  if (store.syncRead((t) => t.on()) !== true) return false;
+  if (reflection !== undefined && kept(store, `${NIGHT.READ}${reflection}`) !== null) return true;
+  const shown = dream === null ? undefined : store.dream(dream)?.shown;
+  return shown !== undefined && (JSON.parse(shown) as readonly Ref[]).some((id) => store.isErased(id));
+}
+
+/** The reflections still being written that were shown one of these: the erase takes the ids off their rows. */
+export function noteErasedFrom(t: SyncTables, ids: readonly Ref[], today: CalendarDate): void {
+  for (const r of t.db.all<{ id: string; shown: string }>("SELECT id, shown FROM reflections WHERE finished_at IS NULL OR date = ?", today)) {
+    if (ids.some((id) => r.shown.includes(`"${id}"`))) t.set(`${NIGHT.READ}${r.id}`, "true");
+  }
+}
 
 /** May a dream begin here on this date? With sync on, only by the computer that has the night. */
 export function mayDream(store: Store, date: CalendarDate): boolean {
