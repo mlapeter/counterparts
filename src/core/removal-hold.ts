@@ -26,7 +26,7 @@ import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying } from "./store/joined-copies.js";
-import { asWritten } from "./sync/as-written.js";
+import { draftsOf } from "./sync/merge/rows.js";
 import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, asksOf, heardElsewhere, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
 import type { ActionDraft } from "./sync/types.js";
@@ -163,10 +163,10 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string;
   if (already === null) {
     // One write (2026-12-23): a memory never waits without its copy, nor the copy without it.
     // With sync on, the same write tells the person's other computers of each.
-    tellingHolds(store, () => store.removalStep(() => placeHold(store, id, { at: store.now(), actor: opts.actor ?? "self", why: opts.unnamed === true ? UNNAMED : HOLD_WHY })));
+    tellingHolds(store, () => store.removalStep(() => placeHold(store, id, { at: freshInstant(store, id, store.now()), actor: opts.actor ?? "self", why: opts.unnamed === true ? UNNAMED : HOLD_WHY })));
   } else if (undoWaits(store, id)) {
     // DELETED AGAIN while an undo waited for the account: a delete of its own, which that undo doesn't reach.
-    const at = Math.max(store.now(), already.at + 1);
+    const at = freshInstant(store, id, Math.max(store.now(), already.at + 1));
     tellingHolds(store, () => store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: opts.unnamed === true ? UNNAMED : HOLD_WHY }, { at }));
   }
   const hold = store.holdState(id);
@@ -183,6 +183,14 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string;
     erasableAt: heldAt + REMOVAL_HOLD_MS,
     copies: heldCopies(store, id),
   };
+}
+
+/** An undo names its delete by this instant, so no two deletes of one memory have the same: a clock set back could give one twice. */
+function freshInstant(store: Store, id: string, at: number): number {
+  const taken = new Set(store.removalRecord(id).filter((r) => r.stage === "held").map((r) => r.at));
+  let t = at;
+  while (taken.has(t)) t += 1;
+  return t;
 }
 
 /**
@@ -247,14 +255,14 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
   });
 }
 
-/** The memory as it stands, sent after its undo. One that is on the other computers already is nothing new to them (`sync/handlers/save.ts`). */
+/**
+ * Each as it stands, sent after its undo, the way a first merge would: a card as a card, a handoff as a handoff. The ids
+ * are the merge's own, so words the log has from there aren't sent again, and one that is on the other computers
+ * already is nothing new to them.
+ */
 export function wordsAgain(store: Store, ids: readonly string[]): ActionDraft[] {
-  return ids.flatMap((id): ActionDraft[] => {
-    const row = store.row(id);
-    if (row === undefined || row.archived === 1 || (row.type !== "memory" && row.type !== "episode")) return [];
-    const memory = asWritten(store, id);
-    return memory === null ? [] : [{ kind: "save", at: row.created_at ?? store.now(), payload: { memory } }];
-  });
+  const computer = store.syncRead((t) => t.computer());
+  return computer === null ? [] : ids.flatMap((id) => draftsOf(store, id, { computer }));
 }
 
 /** What undoing this delete brings back, each with the deletes of it that stand. */

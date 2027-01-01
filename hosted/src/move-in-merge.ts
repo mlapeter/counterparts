@@ -23,9 +23,9 @@ import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { DATABASE_FILE, REMOVAL_HOLD_MS, Store, vacuumInto } from "../../src/core/store/index.js";
 import { openDb } from "../../src/core/store/db.js";
-import { computerOf, mergeStores } from "../../src/core/sync/merge/stores.js";
-import { unmerge } from "../../src/core/sync/merge/undo.js";
+import { computerOf, mergeStores, unmerge } from "../../src/core/sync/merge/stores.js";
 import { livedMemories } from "./move-in-stage.js";
+import { openReadOnly } from "./signups.js";
 import type { MergeStoresReport } from "../../src/core/sync/merge/stores.js";
 
 /** The folder in a tenant's, beside `store/`. */
@@ -42,13 +42,20 @@ export type MergeAnswer =
       /** New to the online memory, and how many it had already in the same words. */
       readonly added: number;
       readonly joined: number;
-      /** What couldn't be placed. It is still on the computer. */
+      /** What couldn't be brought: set aside by the merge, or left by the reader for a reason a person would want to hear. It is still on the computer. */
       readonly aside: number;
+      /** What stays by design: starters, and what a night had already folded away. */
+      readonly stayed: number;
+      /** Memories here whose earlier version is something deleted on the computer. */
+      readonly alsoEarlier: number;
       readonly clashes: number;
       /** The first delete waiting in the online memory as it was: the copy goes by then. 0: none. */
       readonly firstHold: number;
     }
   | { readonly ok: false; readonly status: number; readonly key: "tooBig" | "failed" | "notEmpty" | "syncing"; readonly where?: string };
+
+/** Left behind on purpose, as in one memory: nothing a person would miss. */
+const STAYS = /^(?:librarian:|starter$|card-fact$|night-undone$|names-a-deleted-memory$|on-this-computer$)/;
 
 export interface MergeFileOptions {
   readonly embed: boolean;
@@ -112,7 +119,8 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     }
     const bytes = statSync(db).size;
     if (opts.undo === undefined && bytes > cap) return no(413, "tooBig", "merge:together");
-    return { ok: true, memories: r.after, lived: livedMemories(db), bytes, added: Math.max(0, r.after - r.before), joined: r.joined, aside: r.aside.length, clashes: r.clashes, firstHold: Number.isFinite(firstHold) ? firstHold : 0 };
+    const stayed = r.left.filter((l) => STAYS.test(l.why)).length;
+    return { ok: true, memories: r.after, lived: livedMemories(db), bytes, added: Math.max(0, r.after - r.before), joined: r.joined, aside: r.aside.length + r.left.length - stayed, stayed, alsoEarlier: r.alsoEarlier.length, clashes: r.clashes, firstHold: Number.isFinite(firstHold) ? firstHold : 0 };
   } catch {
     return no(500, "failed", "merge:threw");
   } finally {
@@ -201,6 +209,34 @@ export function dropBefore(tenant: string): void {
   rmSync(folder(tenant), { recursive: true, force: true });
 }
 
+/**
+ * ERASED SINCE THE COPY WAS MADE ("delete now", or a computer's), and its words
+ * are still in the copy: the copy goes, and the way back with it. Words asked
+ * to be erased aren't kept a day longer for the sake of an undo.
+ */
+function dropCopyOfErased(tenant: string, now: number): void {
+  const before = beforeOf(tenant, now);
+  const live = join(tenant, "store", DATABASE_FILE);
+  if (before === null || !existsSync(live)) return;
+  try {
+    const gone = all(live, "SELECT DISTINCT r.memory_id AS id FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id WHERE r.stage IN ('dark', 'chased', 'complete') AND COALESCE(m.body, '') = ''", false);
+    if (gone.length === 0) return;
+    const kept = new Set(all(before.db, "SELECT id FROM memories WHERE body <> ''", true));
+    if (gone.some((id) => kept.has(id))) dropBefore(tenant);
+  } catch {
+    /* looked at again at the next sweep */
+  }
+}
+/** `still`: nobody writes to it. */
+function all(path: string, sql: string, still: boolean): string[] {
+  const db = openReadOnly(path, still);
+  try {
+    return (db.prepare(sql).all() as { id: string }[]).map((r) => r.id);
+  } finally {
+    db.close();
+  }
+}
+
 /** Every store's copy that has had its time goes. By the server's clock, whoever is or isn't signed in. */
 export function sweepBefore(tenantsRoot: string, now: number): number {
   let gone = 0;
@@ -212,7 +248,9 @@ export function sweepBefore(tenantsRoot: string, now: number): number {
   }
   for (const n of names) {
     const tenant = join(tenantsRoot, n);
-    if (existsSync(folder(tenant)) && beforeOf(tenant, now) === null) gone += 1;
+    if (!existsSync(folder(tenant))) continue;
+    dropCopyOfErased(tenant, now);
+    if (beforeOf(tenant, now) === null) gone += 1;
   }
   return gone;
 }
