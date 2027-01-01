@@ -15,8 +15,9 @@
  * NOTHING IS LOST BY THAT: an emptied entry's memory is sent again as it stands
  * now, which no longer says it, without the earlier wordings that do. One that
  * still says it keeps its entry: it is a memory of its own, and the delete's
- * answer named it. My page is the same until it is next written; the number of
- * its entry is kept, and it is emptied then.
+ * answer named it. My page is the same until it is next written, which is the
+ * next night at the latest: its sentences that say it are put with the ones a
+ * night cuts (`self/mentions.ts`). The number of its entry is kept till then.
  *
  * A computer that comes back late reads the erase first, erases its own copy and
  * searches its queue then, before it sends.
@@ -27,15 +28,18 @@
  * memory, or one already on its way.
  */
 import { HANDOFF_ROLE } from "../handoff/index.js";
-import { readSelfPage } from "../self/page.js";
+import { NO_MENTIONS, recordMentions } from "../self/mentions.js";
+import { claimKey, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
+import { hashText } from "../store/prose.js";
 import { DELETE_KEY, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
-import { draftsOf } from "./merge/rows.js";
+import { bagOf, draftsOf } from "./merge/rows.js";
+import { pagesApart, unprintPages } from "./page.js";
 import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
 import type { AccountLog } from "./log.js";
 import type { SyncTables } from "./tables.js";
-import type { AnyAction, ActionDraft, ActionId, Ref } from "./types.js";
+import type { AnyAction, ActionDraft, ActionId, MemoryAsWritten, Ref } from "./types.js";
 import type { Store } from "../store/index.js";
 
 /** As long a run as the erase of a night's journal goes by (`owner-op-seam.ts#quotes`). */
@@ -52,7 +56,8 @@ function runsOf(store: Store, ids: readonly Ref[]): [number, Set<string>][] {
   for (const id of ids) {
     const doc = store.heldProse(id) ?? store.row(id);
     // A handoff's title is its folder's, and every other handoff there has it.
-    const titled = store.row(id)?.type !== "schema" || store.readProse(id).meta["role"] !== HANDOFF_ROLE;
+    const row = store.row(id);
+    const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
     const texts = [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)];
     for (const t of texts) {
       const w = wordsIn(t ?? "");
@@ -74,6 +79,25 @@ const TAKEN_OUT = "(taken out with a deleted memory)";
 
 const isRow = (x: unknown): x is Ref => typeof x === "string" && /^(?:mem|epi|sch)_/.test(x);
 
+/** The kinds that carry a print of the words their writer had before them. */
+const WITH_PRINT = ["revise", "card.revise", "journal.append", "handoff.write", "page.write"];
+
+/**
+ * A later entry without the print of words that were taken out of an earlier
+ * one. `""` is a print nobody kept: the later change stands. Null when there is
+ * nothing to take.
+ */
+function unprinted(a: AnyAction, touched: (id: unknown) => boolean, pages: ReadonlySet<string>): AnyAction | null {
+  const p = a.payload as Readonly<Record<string, unknown>> | null;
+  if (p === null || typeof p !== "object") return null;
+  if (a.kind === "page.write") return typeof p["saw"] === "string" && pages.has(p["saw"]) ? { ...a, payload: { ...p, saw: "" } } : null;
+  if (!touched((p["memory"] as { id?: unknown } | undefined)?.id ?? p["id"])) return null;
+  const rewrite = p["rewrite"] as { saw?: unknown } | null | undefined;
+  if (a.kind === "handoff.write") return rewrite === null || rewrite === undefined || rewrite.saw === "" ? null : { ...a, payload: { ...p, rewrite: { ...rewrite, saw: "" } } };
+  const at = a.kind === "journal.append" ? "before" : "saw";
+  return p[at] === "" ? null : { ...a, payload: { ...p, [at]: "" } };
+}
+
 /** Goes through entries and says which to empty, and what to send again for them. */
 class Sieve {
   private readonly gone: ActionId[] = [];
@@ -90,6 +114,8 @@ class Sieve {
   private readonly reasons: { readonly of: string; readonly id: ActionId; readonly draft: ActionDraft }[] = [];
   private readonly last = new Map<string, ActionId>();
   private readonly pageBody: string | null;
+  /** Prints of the pages that say it, for taking them out of what is left. Never kept. */
+  readonly pagePrints = new Set<string>();
 
   constructor(store: Store, computer: string, ids: readonly Ref[], names: readonly Ref[]) {
     this.store = store;
@@ -97,7 +123,12 @@ class Sieve {
     this.names = new Set(names);
     this.runs = runsOf(store, ids);
     this.pageBody = readSelfPage(store)?.body ?? null;
+    const row = findPageRow(store);
+    for (const v of row === null ? [] : store.versions(row)) if (this.said(v.body).size > 0) this.pagePrints.add(hashText(v.body));
   }
+
+  /** Is this a memory of which an earlier wording was taken out? */
+  readonly touched = (id: unknown): boolean => isRow(id) && this.again.has(this.store.syncRead((t) => t.here(id)) ?? id);
 
   /** The runs found in any text of `value`. */
   private said(value: unknown): Set<string> {
@@ -134,6 +165,7 @@ class Sieve {
       // The last one stands, and so does the one that is my page here.
       if (this.pageBody !== null && p["body"] === this.pageBody) this.standing.push(a.id);
       else this.pages.push(a.id);
+      if (typeof p["body"] === "string") this.pagePrints.add(hashText(p["body"]));
       return;
     }
     if (ONLY_A_REASON.has(a.kind)) {
@@ -179,9 +211,23 @@ class Sieve {
   }
 
   private without(d: ActionDraft): ActionDraft {
-    if (d.kind === "handoff.write") return d.payload.rewrite === null || this.said(d.payload.rewrite).size === 0 ? d : { ...d, payload: { ...d.payload, rewrite: null } };
-    if ((d.kind !== "save" && d.kind !== "card.save") || d.payload.earlier === undefined) return d;
-    return { ...d, payload: { ...d.payload, earlier: d.payload.earlier.filter((v) => this.said(v).size === 0) } } as ActionDraft;
+    if (d.kind !== "save" && d.kind !== "card.save" && d.kind !== "handoff.write") return d;
+    // The print of what it was first made from goes with its first wording.
+    const { origin, ...meta } = d.payload.memory.meta;
+    const from = origin !== null && typeof origin === "object" ? { origin: { ...origin, spanHash: undefined } } : {};
+    const memory: MemoryAsWritten = { ...d.payload.memory, origin: { ...d.payload.memory.origin, spanHash: null }, meta: { ...meta, ...from } };
+    if (d.kind === "handoff.write") {
+      const { rewrite } = d.payload;
+      return { ...d, payload: { ...d.payload, memory, rewrite: rewrite === null || this.said(rewrite).size > 0 ? null : { ...rewrite, saw: "" } } };
+    }
+    const earlier = d.payload.earlier?.filter((v) => this.said(v).size === 0);
+    return { ...d, payload: { ...d.payload, memory, ...(earlier === undefined ? {} : { earlier }) } } as ActionDraft;
+  }
+
+  /** The sentences of my page that say it, as a night knows them, and of one still to be brought together with it. */
+  pageSays(): readonly string[] {
+    const bodies = [this.pageBody ?? "", ...pagesApart(this.store).map((p) => p.body)];
+    return [...new Set(bodies.flatMap((b) => pageClaims(b)).filter((c) => this.said(c).size > 0).map(claimKey))];
   }
 
   /** After the last entry: the last page stands, whether or not it has come here. */
@@ -228,8 +274,20 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
       t.db.run(`UPDATE ${table} SET action = ?, blanked_at = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, a === null ? "{}" : JSON.stringify(blanked(a)), store.now(), id);
     }
   }
+  // ITS PRINTS GO TOO: of an earlier wording of another memory, and of a page that said it.
+  const kinds = WITH_PRINT.map((k) => `'${k}'`).join(", ");
+  for (const table of places) {
+    for (const row of t.db.all<{ action_id: string; action: string }>(`SELECT action_id, action FROM ${table} WHERE blanked_at IS NULL AND kind IN (${kinds})`)) {
+      const a = readJson(row.action);
+      const clean = a === null ? null : unprinted(a, sieve.touched, sieve.pagePrints);
+      if (clean !== null) t.db.run(`UPDATE ${table} SET action = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, JSON.stringify(clean), row.action_id);
+    }
+  }
+  unprintPages(store, t, sieve.pagePrints);
   // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
   if (empty.length > 0 && places.length === 3) t.set("log.reclaim", "1");
+  const says = sieve.pageSays();
+  if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
   for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
   return { emptied: empty.length, again };
@@ -240,6 +298,7 @@ export async function emptyPages(store: Store, log: AccountLog, at: string): Pro
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
   const due = (store.syncRead((t) => keysUnder(t, DELETE_KEY.BLANK)) ?? []).filter((k) => k.value !== page).map((k) => k.ref);
   let n = 0;
+  if (due.length > 0) store.syncStep((t) => unprintPages(store, t, new Set()));
   for (let i = 0; i < due.length; i += 500) {
     const some = due.slice(i, i + 500);
     const r = await log.blank(at, [], some);

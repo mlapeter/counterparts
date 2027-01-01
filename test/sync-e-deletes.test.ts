@@ -467,6 +467,31 @@ describe("what goes along, and what else says it", () => {
   });
 });
 
+describe("a handoff", () => {
+  test("goes with its earlier versions, on both computers, and none of their words stay anywhere", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    for (const c of [a, b]) c.store.syncStep((t) => t.setAddress(`/work/${c.name}`, "git.invented.example/odile/garden", c.now));
+    const write = async (words: string): Promise<void> => {
+      const r = sc(await a.server.call("session_end", { handoff: words }));
+      if (JSON.stringify(r).includes('"stored":false')) throw new Error(JSON.stringify(r));
+      a.now += 1_000;
+    };
+    await write("Next: oil the hinge on the saffron gate, then lift the last dahlias.");
+    await rounds(a, b);
+    await write("Next: lift the last dahlias; the hinge of the cobalt shed is oiled.");
+    await rounds(a, b);
+    const id = a.store.list({ type: "schema", archived: false }).find((x) => a.store.row(x)!.meta.includes('"handoff"'))!;
+    for (const c of [a, b]) for (const w of ["saffron gate", "cobalt shed"]) expect(holding(c.dir, w).length).toBeGreaterThan(0);
+    expect(await confirm(a, id)).not.toContain("NOT chased");
+    await rounds(a, b);
+    for (const c of [a, b]) {
+      expect(c.store.isErased(id)).toBe(true);
+      for (const w of ["saffron gate", "cobalt shed"]) expect({ where: c.name, w, in: holding(c.dir, w) }).toEqual({ where: c.name, w, in: [] });
+    }
+    for (const w of ["saffron gate", "cobalt shed"]) expect(await inLog(w)).toBe(false);
+  });
+});
+
 /** In the account's log: `hosted/test/sync-e-quoted.test.ts`. */
 describe("what quotes an erased memory under another name", () => {
   test("what was still to send goes too, before there is any line to the account", async () => {

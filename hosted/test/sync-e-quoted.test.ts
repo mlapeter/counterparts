@@ -10,8 +10,14 @@ import { describe, test } from "node:test";
 
 import { run as cli } from "../../src/adapters/cli/index.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import { syncRound } from "../../src/adapters/sync/round.js";
+import type { RoundReport } from "../../src/adapters/sync/round.js";
+import { runNight } from "../../src/adapters/claude-code/night-run.js";
+import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { Store } from "../../src/core/store/index.js";
+import { hashText } from "../../src/core/store/prose.js";
+import { pagesApart, pagesToJoin } from "../../src/core/sync/page.js";
 import type { LogEntry } from "../../src/core/sync/log.js";
 import type { Ref } from "../../src/core/sync/types.js";
 import { computer } from "../../test/sync-d-fixture.js";
@@ -27,6 +33,7 @@ const MARK = "blue watering can";
 
 interface World {
   readonly online: Store;
+  readonly log: StoreLog;
   add(name: string): Promise<Computer>;
   pass(ms: number): void;
   /** A turn of the online memory: what came in, its own due erases, and what those had to say. */
@@ -75,6 +82,7 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
   try {
     await run({
       online,
+      log,
       add: async (name) => {
         assert.ok(log.register({ computer: `cmp_${name}`, name, level: 1 }) !== null);
         const c = await computer(root, name, log, now);
@@ -195,6 +203,29 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       assert.equal(c.store.row(id)?.body ?? "", "");
     }));
 
+  test("nobody writes my page: the next night cuts the sentence from it, and its entry goes too", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await page(a, `I look after the garden notes. ${WORDS}`);
+      await w.rounds(a, b);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      assert.ok(await w.inLog(MARK));
+      // The nightly run of one of them, with children that do nothing.
+      const seat = { name: "test", answer: async () => ({ refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1 }) };
+      const opened = (): Counterpart => Counterpart.open({ dir: b.dir, now: () => b.now, budgetBytes: 9_000, timeZone: "UTC" });
+      const round = async (c: Counterpart): Promise<RoundReport["stopped"]> => (await syncRound(c.store, () => w.log)).stopped;
+      const ran = await runNight({ open: opened, config: { dataDir: b.dir, injectionBudgetBytes: 9_000 }, run: "nrn_page", session: "s-night", scope: "/work/desk", kind: { kind: "night" }, seat, now: () => b.now, round, wait: async () => undefined });
+      assert.ok(ran.children?.some((c) => c.child === "dream" && c.skipped === undefined));
+      await w.rounds(b, a);
+      for (const c of [a, b]) assert.equal(c.server.counterpart.self.page()?.body, "I look after the garden notes.");
+      assert.ok(!(await w.inLog(MARK)));
+    }));
+
   test("my page that says it stays until it is written without it, and then no version of it is there", () =>
     world(async (w) => {
       const [a, b] = [await w.add("laptop"), await w.add("desk")];
@@ -213,5 +244,131 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       assert.equal(await w.inLog("gladly"), true);
       // Kept meanwhile: the number of that entry, and nothing else. Now not even that.
       for (const s of [a.store, b.store, w.online]) assert.deepEqual(s.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.blank.%'")), []);
+    }));
+});
+
+describe("the prints of words that went", () => {
+  const prints = (s: Store): string => JSON.stringify(s.syncRead((t) => [t.db.all("SELECT action FROM sync_queue"), t.db.all("SELECT action FROM sync_aside"), t.db.all("SELECT key, value FROM sync_state")]));
+
+  test("of another memory's old wording, and of a page that said it: gone from every later entry", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const other = await save(a, `A note on the garden. ${WORDS}`);
+      await page(a, `I look after the garden notes. ${WORDS}`);
+      await w.rounds(a, b);
+      const old = [a.store.row(other)?.content_hash ?? "none", hashText(a.server.counterpart.self.page()?.body ?? "")];
+      reword(a, other, "A note on the garden: the gate sticks in winter.");
+      await page(a, "I look after the garden notes, gladly.");
+      await w.rounds(a, b);
+      for (const h of old) assert.equal(await w.inLog(h), true);
+      await removeIt(b, id);
+      await w.rounds(b, a);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      for (const h of old) {
+        assert.equal(await w.inLog(h), false);
+        for (const s of [a.store, b.store, w.online]) assert.equal(prints(s).includes(h), false);
+      }
+      // Who comes later has them as they stand.
+      const c = await w.add("attic");
+      await w.rounds(c);
+      assert.equal(c.store.row(other)?.body, a.store.row(other)?.body);
+      assert.equal(c.server.counterpart.self.page()?.body, "I look after the garden notes, gladly.");
+      assert.deepEqual(pagesApart(c.store), []);
+    }));
+
+  test("two pages to bring together, and the other one said it: the night gets the rest of it", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await w.rounds(a, b);
+      await page(a, `The gate sticks in winter, and I mind it. ${WORDS}`);
+      const h = hashText(a.server.counterpart.self.page()?.body ?? "");
+      w.pass(HOUR);
+      await page(b, "I look after the garden notes, gladly.");
+      await w.rounds(a, b);
+      for (const c of [a, b]) assert.equal(pagesApart(c.store).length, 1);
+      await removeIt(b, id);
+      await w.rounds(b, a);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      assert.equal(await w.inLog(MARK), false);
+      for (const c of [a, b]) {
+        assert.equal(prints(c.store).includes(h), false);
+        const told = pagesToJoin(c.store, "writer", true).join("\n").toLowerCase();
+        assert.match(told, /the gate sticks in winter/);
+        assert.equal(told.includes(MARK), false);
+      }
+    }));
+});
+
+describe("a night that was shown the memory, and says its words", () => {
+  const real = async (w: World, ...cs: Computer[]): Promise<void> => {
+    for (const c of [...cs, ...cs]) {
+      const r = await syncRound(c.store, () => w.log, { between: () => void sweepHeldRemovals(c.store, { now: c.now }) });
+      assert.equal(r.stopped, null);
+      await w.turn();
+    }
+  };
+  const call = async (c: Computer, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await c.server.call(tool, args));
+  /** A dream that says it in a gist and its journal, and a reflection that says it. `until`: what happens before the dream is written down. */
+  async function dreamed(w: World, a: Computer, ids: readonly Ref[], until: () => Promise<void> = async () => undefined): Promise<{ dream: string; reflection: string }> {
+    await call(a, "dream", { phase: "begin" });
+    await real(w, a);
+    const dream = String((await call(a, "dream", { phase: "begin" }))["dream"]);
+    assert.match(dream, /^drm_/);
+    await call(a, "dream", { phase: "propose", dream, changes: [{ action: "gist", text: `Odile looks after things: ${WORDS}`, sources: ids }] });
+    await until();
+    await call(a, "dream", { phase: "journal", dream, title: "The blue watering can", text: `I dreamed about Odile. ${WORDS}` });
+    const reflection = String((await call(a, "reflect", { phase: "begin", dream }))["reflection"]);
+    await call(a, "reflect", { phase: "finish", reflection, entry: `What stays with me: ${WORDS} She trusts me with it.`, cites: [...ids], share: { text: `I dreamed about Odile. ${WORDS}`, cites: [...ids] } });
+    return { dream, reflection };
+  }
+  /** What says it too is deleted with it, as a person would who is told of it. */
+  const saying = (c: Computer): Ref[] => [...c.store.list({ type: "memory" }), ...c.store.list({ type: "episode" })].filter((id) => !c.store.isErased(id) && !c.store.isHeld(id) && JSON.stringify(c.store.readProse(id)).toLowerCase().includes(MARK));
+  const GATE = "Odile repaints the garden gate every third spring, and sands it first.";
+
+  test("deleted after the night went everywhere: no computer's journal, reflection or file says it, nor the log", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const c of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+      const ids = [await save(a, WORDS), await save(a, GATE)];
+      await real(w, a, b);
+      const night = await dreamed(w, a, ids);
+      await real(w, a, b);
+      assert.match(b.store.dream(night.dream)?.journal ?? "", /blue watering can/);
+      assert.match(b.store.reflection(night.reflection)?.share ?? "", /blue watering can/);
+      await removeIt(b, ids[0]!);
+      for (const id of saying(b)) await removeIt(b, id);
+      await real(w, b, a);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await real(w, a, b);
+      for (const s of [a.store, b.store, w.online]) {
+        assert.equal(JSON.stringify([s.dream(night.dream), s.reflection(night.reflection)]).toLowerCase().includes(MARK), false);
+        assert.deepEqual(holding(s.dir, MARK), []);
+      }
+      assert.equal(await w.inLog(MARK), false);
+    }));
+
+  test("erased in the middle of the night: what waited to go out doesn't say it", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const c of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+      const ids = [await save(a, WORDS), await save(a, GATE)];
+      await real(w, a, b);
+      const waits = (): string => JSON.stringify(a.store.syncRead((t) => t.db.all("SELECT kind, action FROM sync_queue WHERE state = 'night'")) ?? []).toLowerCase();
+      await dreamed(w, a, ids, async () => {
+        assert.ok(waits().includes(MARK));
+        await removeIt(a, ids[0]!);
+        for (const id of saying(a)) await removeIt(a, id);
+        w.pass(DAY + HOUR);
+        sweepHeldRemovals(a.store, { now: a.now });
+        assert.ok(a.store.isErased(ids[0]!));
+        assert.equal(waits().includes(MARK), false);
+      });
     }));
 });

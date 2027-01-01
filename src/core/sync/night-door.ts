@@ -1,0 +1,176 @@
+/**
+ * ONE NIGHT FOR SEVERAL COMPUTERS, this store's side of it (builder E,
+ * 2027-01-01): which night it has claimed, and what a dream's steps leave for
+ * the others. The claiming itself is `nights.ts`, which talks to the account.
+ *
+ * WHAT A NIGHT DID WAITS HERE UNTIL IT IS WHOLE. Its entries are queued as they
+ * are made, each in the write that made it, in a state no send reads (`night`).
+ * So a computer that dies half-way has told nobody anything, and the one that
+ * takes the night over dreams on the same memories and adds nothing twice. An
+ * entry keeps the id it was minted with, and carries the night's date, by which
+ * the account refuses one from a computer that no longer has the night.
+ *
+ * WITH SYNC OFF nothing here does anything: no claim, no note, and every step
+ * is the plain write it was.
+ */
+import { draftsOfNight } from "./night-drafts.js";
+import type { SyncTables } from "./tables.js";
+import type { ActionDraft, CalendarDate, ComputerId, Instant, Ref } from "./types.js";
+import type { Store } from "../store/index.js";
+
+/** `sync_state` keys. */
+export const NIGHT = {
+  /** The date of a night somebody here asked for, until the account has answered. */
+  WANT: "night.want",
+  /** The night this computer has (`Mine`). */
+  MINE: "night.mine",
+  /** What the account last answered when it was not this computer's (`Elsewhere`). */
+  NOT: "night.not",
+  /** `<date> <computer>`: the last night another computer's entries came from. */
+  CAME: "night.came",
+  /** + a dream's id: the computer that dreamed it, when that isn't this one. */
+  BY: "night.by.",
+} as const;
+
+/** `sync_queue.state` of an entry that waits for its night to be whole. */
+export const HELD = "night";
+
+export interface Mine {
+  readonly date: CalendarDate;
+  readonly token: string;
+  /** By this computer's own clock, counted from before it asked: never later than the account's. */
+  readonly until: Instant;
+  readonly since: Instant;
+  readonly dream: Ref | null;
+  /** `running`; `whole`: its dream is written down, and waits to go; `sent`: its entries may go. */
+  readonly stage: "running" | "whole" | "sent";
+  /** When nobody was first found to be running it. */
+  readonly idle?: Instant;
+}
+
+export interface Elsewhere {
+  readonly date: CalendarDate;
+  /** `held`: another computer is dreaming it. `done`: it was dreamed. */
+  readonly why: "held" | "done";
+  readonly by: ComputerId | null;
+  readonly until: Instant | null;
+}
+
+function kept<T>(store: Store, key: string): T | null {
+  const json = store.syncRead((t) => (t.on() ? t.get(key) : undefined));
+  try {
+    return json === undefined || json === null ? null : (JSON.parse(json) as T);
+  } catch {
+    return null;
+  }
+}
+
+/** The night this computer has, or null: none, or sync is off. */
+export const nightMine = (store: Store): Mine | null => kept<Mine>(store, NIGHT.MINE);
+export const keepMine = (t: SyncTables, mine: Mine | null): void => t.set(NIGHT.MINE, mine === null ? null : JSON.stringify(mine));
+
+/** Another computer has this date's night, or had it. Null: nobody is known to. */
+export function nightElsewhere(store: Store, date: CalendarDate): Elsewhere | null {
+  const not = kept<Elsewhere>(store, NIGHT.NOT);
+  if (not === null || not.date !== date) return null;
+  // Past its time the other computer may have died over it: worth asking again.
+  return not.why === "held" && not.until !== null && not.until <= store.now() ? null : not;
+}
+
+/** This date's night was taken from this computer, or never its own: nothing more of it is to be done here. */
+export function nightLost(store: Store, date: CalendarDate): boolean {
+  const not = kept<Elsewhere>(store, NIGHT.NOT);
+  return not !== null && not.date === date && nightMine(store)?.date !== date && not.by !== (store.syncRead((t) => t.computer()) ?? null);
+}
+
+/** Which computer dreamed this, when it was another one. */
+export const dreamedBy = (store: Store, dream: Ref): ComputerId | null => store.syncRead((t) => t.get(`${NIGHT.BY}${dream}`)) ?? null;
+
+/** May a dream begin here on this date? With sync on, only by the computer that has the night. */
+export function mayDream(store: Store, date: CalendarDate): boolean {
+  if (store.syncRead((t) => t.on()) !== true) return true;
+  const mine = nightMine(store);
+  return mine !== null && mine.date === date && mine.stage === "running";
+}
+
+/** Somebody here wants this night: the next round with the account asks for it (`nights.ts#nightsAfter`). */
+export function askNight(store: Store, date: CalendarDate): void {
+  if (store.observer || store.syncRead((t) => t.on()) !== true || mayDream(store, date) || nightElsewhere(store, date) !== null) return;
+  store.syncStep((t) => {
+    t.set(NIGHT.WANT, date);
+    t.set(NIGHT.NOT, null);
+  });
+}
+
+/** The night's dream is this one. */
+export function nightIs(store: Store, dream: Ref): void {
+  const mine = nightMine(store);
+  if (mine !== null && mine.dream !== dream) store.syncStep((t) => keepMine(t, { ...mine, dream }));
+}
+
+type Describe<T> = (out: T, noted: () => readonly ActionDraft[]) => readonly ActionDraft[];
+
+/** One step of a dream: what it does, and what the others are told of it, in one write. */
+export function dreamStep<T>(store: Store, dream: Ref, write: () => T, describe?: Describe<T>): T {
+  const door = (): T => (store.withAction as (w: () => T, d?: Describe<T>) => T).call(store, write, describe);
+  const mine = nightMine(store);
+  if (mine === null || mine.dream !== dream || mine.stage !== "running") return door();
+  return store.syncStep((t) => {
+    const from = t.db.get<{ n: number | null }>("SELECT MAX(n) AS n FROM sync_queue")?.n ?? 0;
+    const out = door();
+    for (const r of t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_queue WHERE n > ? AND state = 'queued'", from)) {
+      t.db.run("UPDATE sync_queue SET state = ?, action = ? WHERE action_id = ?", HELD, JSON.stringify({ ...(JSON.parse(r.action) as object), night: mine.date }), r.action_id);
+    }
+    return out;
+  });
+}
+
+/** The dream's last step: it is written down. What it did goes at the next round. */
+export function dreamWritten<T>(store: Store, dream: Ref, write: () => T): T {
+  const mine = nightMine(store);
+  const its = mine !== null && mine.dream === dream && mine.stage === "running";
+  const all = (steps: number): T => dreamStep(store, dream, write, (_out, noted) => [...noted(), ...draftsOfNight(store, dream, its ? mine.date : null, steps)]);
+  if (!its) return all(0);
+  return store.syncStep((t) => {
+    const out = all(t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_queue WHERE state = ?", HELD)?.n ?? 0);
+    keepMine(t, { ...mine, stage: "whole" });
+    return out;
+  });
+}
+
+/** An entry of another computer's night came in. */
+export function nightCame(t: SyncTables, date: CalendarDate, computer: ComputerId): void {
+  if (computer !== t.computer() && (t.get(NIGHT.CAME) ?? "") < date) t.set(NIGHT.CAME, `${date} ${computer}`);
+}
+
+/** Entries that waited for a night that isn't to be told of. */
+export function forgetHeld(t: SyncTables, ids: readonly string[] = t.db.all<{ action_id: string }>("SELECT action_id FROM sync_queue WHERE state = ?", HELD).map((r) => r.action_id)): void {
+  for (const id of ids) {
+    t.db.run("DELETE FROM sync_refs WHERE place = 'queue' AND action_id = ?", id);
+    t.db.run("DELETE FROM sync_queue WHERE action_id = ?", id);
+  }
+}
+
+/**
+ * THE PERSON TAKES A NIGHT BACK. One that hasn't gone out yet is undone here
+ * alone, and the night counts as had. Any other is told of: what was put right,
+ * the memories the dream had made, and that it was undone.
+ */
+export function dreamUndone<T extends { readonly ok: boolean }>(store: Store, dream: Ref, undo: () => T, archived: () => readonly { readonly id: Ref; readonly reason: string }[]): T {
+  const mine = nightMine(store);
+  if (mine !== null && mine.dream === dream && mine.stage !== "sent") {
+    return store.syncStep(
+      (t) => {
+        const out = undo();
+        forgetHeld(t);
+        keepMine(t, { ...mine, stage: "sent" });
+        return out;
+      },
+      { applying: true },
+    );
+  }
+  const date = store.dream(dream)?.date ?? store.today();
+  return (store.withAction as (w: () => T, d: Describe<T>) => T).call(store, undo, (out, noted) =>
+    out.ok ? [...noted(), ...archived().map((a): ActionDraft => ({ kind: "archive", payload: a })), { kind: "night.undone", payload: { id: dream, date } }] : noted(),
+  );
+}

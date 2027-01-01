@@ -1,0 +1,616 @@
+/**
+ * ONE NIGHT FOR SEVERAL COMPUTERS (`core/sync/nights.ts`, builder E): on real stores, through the memory server's own
+ * `dream`, `reflect` and `self_page`, real rounds (`adapters/sync/round.ts`) and the nightly run. No model: the test
+ * says what a dreamer would. Invented words only. Hermetic: fresh folders per test, no network.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { runNight } from "../src/adapters/claude-code/night-run.js";
+import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
+import { McpServer } from "../src/adapters/mcp/index.js";
+import { SyncStopped } from "../src/adapters/sync/http-log.js";
+import { syncRound, turnOn } from "../src/adapters/sync/round.js";
+import type { RoundReport } from "../src/adapters/sync/round.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import type { Seat, SeatAct } from "../src/core/counterpart.js";
+import type { NightRun } from "../src/core/dream/index.js";
+import { setCardsWriting } from "../src/core/person-card.js";
+import { FakeLog } from "../src/core/sync/fake-log.js";
+import { nightMine } from "../src/core/sync/night-door.js";
+import { pagesApart } from "../src/core/sync/page.js";
+import { CLAIM_MS } from "../src/core/sync/nights.js";
+import type { AccountLog } from "../src/core/sync/log.js";
+import type { AnyAction, Ref } from "../src/core/sync/types.js";
+import { computer, picture } from "./sync-d-fixture.js";
+import type { Computer } from "./sync-d-fixture.js";
+
+const NOON = Date.UTC(2026, 11, 1, 12);
+const MINUTE = 60_000;
+const TODAY = "2026-12-01";
+
+let root: string;
+let log: FakeLog;
+let open: Computer[];
+/** The account's own clock. */
+let clock: number;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "counterparts-sync-nights-"));
+  clock = NOON;
+  log = new FakeLog(() => clock);
+  open = [];
+});
+afterEach(() => {
+  for (const c of open) c.server.counterpart.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+async function add(name: string, opts: { keep?: boolean } = {}): Promise<Computer> {
+  const c = await computer(root, name, log, clock, opts);
+  for (const d of ["2026-11-28", "2026-11-29", "2026-11-30", TODAY]) c.store.advanceClock(d);
+  open.push(c);
+  return c;
+}
+/** Time passes, for everyone and the account. */
+function pass(ms: number): void {
+  clock += ms;
+  for (const c of open) c.now = clock;
+}
+const through = (l: FakeLog): AccountLog => ({
+  identity: () => l.identity(),
+  append: (...x) => l.append(...x),
+  read: (...x) => l.read(...x),
+  blank: (...x) => l.blank(...x),
+  reset: (...x) => l.reset(...x),
+  claimNight: (...x) => l.claimNight(...x),
+  endNight: (...x) => l.endNight(...x),
+});
+const offline = (): AccountLog => {
+  throw new SyncStopped("offline");
+};
+const round = async (c: Computer, l: () => AccountLog = () => through(log)): Promise<RoundReport["stopped"]> => (await syncRound(c.store, l)).stopped;
+async function rounds(...cs: Computer[]): Promise<void> {
+  for (const c of cs) expect(await round(c)).toBeNull();
+}
+const sc = (r: { structuredContent?: Record<string, unknown> }): Record<string, unknown> => r.structuredContent ?? {};
+const dream = async (c: Computer, args: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await c.server.call("dream", args));
+const begin = (c: Computer): Promise<Record<string, unknown>> => dream(c, { phase: "begin" });
+const logged = async (): Promise<AnyAction[]> => {
+  const page = await log.read((await log.identity()).log, 0, 1_000);
+  if (!page.ok) throw new Error(page.reason);
+  return page.entries.map((e) => e.action as AnyAction);
+};
+const same = (...cs: Computer[]): void => {
+  // `Me`, the subject of my own beliefs, is each store's own. What is in use: a dream taken back leaves its own merges out of use on the computer that made them, and nowhere else.
+  const holds = (c: Computer): unknown => Object.fromEntries(Object.entries(picture(c)).filter(([, m]) => (m as { out: boolean }).out === false && (m as { subjectKind?: string }).subjectKind !== "self"));
+  for (const c of cs.slice(1)) expect({ who: c.name, holds: holds(c) }).toEqual({ who: c.name, holds: holds(cs[0]!) });
+};
+
+const TWICE = ["The kiln must cool two hours before anyone opens it.", "Nobody opens the kiln until it has cooled for two hours."] as const;
+const ONE = "The kiln cools for two hours before anyone opens it.";
+/** Four memories on `a`, known to the others. */
+async function lived(a: Computer, ...others: Computer[]): Promise<{ one: Ref; two: Ref; tide: Ref; glaze: Ref }> {
+  const save = async (text: string): Promise<Ref> => String((await a.remember({ text }))["id"]);
+  const ids = { one: await save(TWICE[0]), two: await save(TWICE[1]), tide: await save("The tide table hangs by the back door."), glaze: await save("The blue glaze is kept under the stairs.") };
+  await rounds(a, ...others);
+  return ids;
+}
+/** Ask for the night, hear, and begin it. */
+async function given(c: Computer): Promise<string> {
+  await begin(c);
+  await rounds(c);
+  const out = await begin(c);
+  if (typeof out["dream"] !== "string") throw new Error(JSON.stringify(out));
+  return out["dream"];
+}
+const merge = (c: Computer, d: string, ids: { one: Ref; two: Ref }): Promise<Record<string, unknown>> => dream(c, { phase: "propose", dream: d, changes: [{ action: "merge", ids: [ids.one, ids.two], text: ONE }] });
+const journal = (c: Computer, d: string, text = "I walked through a cooling kiln, and the two warnings were one."): Promise<Record<string, unknown>> => dream(c, { phase: "journal", dream: d, title: "The kiln", text });
+/** The memories in use that say the merged sentence. */
+const merged = (c: Computer): Ref[] => c.store.list({ type: "memory" }).filter((id) => c.store.row(id)?.archived === 0 && c.store.readProse(id)?.body === ONE);
+/** Labelled earlier, under the merged one that stands for it. */
+const out = (c: Computer, id: Ref): boolean => (c.store.contradictionsOf([id]).get(id) ?? []).some((p) => p.state === "settled" && p.over === id);
+
+describe("one claim for a night", () => {
+  test("a dream waits for the night, is told of whole, and the other computer has all of it and dreams nothing", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    expect(await begin(a)).toMatchObject({ reason: "not-claimed" });
+    await rounds(a);
+    const d = String((await begin(a))["dream"]);
+    await merge(a, d, ids);
+    // Half a night is nobody else's business.
+    await rounds(a, b);
+    expect(out(b, ids.one)).toBe(false);
+    expect((await logged()).some((x) => x.night !== undefined)).toBe(false);
+    await begin(b);
+    await rounds(b);
+    expect((await begin(b))["reason"]).toBe("elsewhere");
+
+    await journal(a, d);
+    await rounds(a, b);
+    expect(nightMine(a.store)).toBeNull();
+    expect(merged(b)).toEqual(merged(a));
+    expect(merged(b)).toHaveLength(1);
+    expect(out(b, ids.one) && out(b, ids.two)).toBe(true);
+    expect(b.store.dream(d)).toMatchObject({ state: "journaled", title: "The kiln", date: TODAY, started_at: a.store.dream(d)!.started_at, finished_at: a.store.dream(d)!.finished_at });
+    same(a, b);
+    for (const c of [a, b]) {
+      c.server.counterpart.dreams.setSetting("auto", { by: "owner" });
+      expect(c.server.counterpart.dreams.status(TODAY).due).toBe(false);
+    }
+    expect(b.server.counterpart.dreams.status(TODAY).reason).toBe("elsewhere");
+    expect((await begin(b))["reason"]).toMatch(/elsewhere|dreamed-today/);
+  });
+
+  test("asked for on both at once: the first to reach the account has it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    await lived(a, b);
+    for (const c of [a, b]) expect((await begin(c))["reason"]).toBe("not-claimed");
+    await rounds(b, a);
+    expect((await begin(a))["reason"]).toBe("elsewhere");
+    expect(typeof (await begin(b))["dream"]).toBe("string");
+  });
+
+  test("a computer is given the night only once it has read everything", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    await lived(a, b);
+    await begin(b);
+    // Something comes in between b's reading and its asking.
+    const late = through(log);
+    let once = true;
+    const racing: AccountLog = {
+      ...late,
+      claimNight: async (...x) => {
+        if (once) {
+          once = false;
+          await a.remember({ text: "The spare oars are in the loft." });
+          await round(a);
+        }
+        return log.claimNight(...x);
+      },
+    };
+    expect(await round(b, () => racing)).toBeNull();
+    expect(nightMine(b.store)).not.toBeNull();
+    const shown = JSON.stringify(await begin(b));
+    expect(shown).toContain("spare oars");
+  });
+});
+
+describe("a claimer that stops", () => {
+  test("dies half-way: another takes the night over, and what the first had done is nowhere twice", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    await merge(a, await given(a), ids);
+    const theirs = merged(a);
+    expect(theirs).toHaveLength(1);
+
+    pass(CLAIM_MS + MINUTE);
+    const d = await given(b);
+    await merge(b, d, ids);
+    await journal(b, d);
+    await rounds(b);
+
+    // The first one comes back.
+    await rounds(a, b, a);
+    for (const c of [a, b]) {
+      expect(merged(c)).toEqual(merged(b));
+      expect(merged(c)).toHaveLength(1);
+      expect(merged(c)).not.toEqual(theirs);
+    }
+    expect(a.store.dream(d)?.state).toBe("journaled");
+    expect(out(a, ids.one) && out(a, ids.two)).toBe(true);
+    expect((await logged()).filter((x) => x.kind === "night")).toHaveLength(1);
+  });
+
+  test("a laptop that slept a while keeps its night; one that slept past its claim keeps it too, if nobody took it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    pass(20 * MINUTE);
+    await rounds(a);
+    pass(40 * MINUTE);
+    await rounds(a);
+    expect(nightMine(a.store)).not.toBeNull();
+    pass(CLAIM_MS + 20 * MINUTE);
+    await merge(a, d, ids);
+    await journal(a, d);
+    await rounds(a, b);
+    expect(merged(b)).toHaveLength(1);
+    expect(b.store.dream(d)?.state).toBe("journaled");
+  });
+
+  test("one that slept through its claim, and finished its dream before it heard: its dream is taken back, and the other's stands", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const mine = await given(a);
+    await merge(a, mine, ids);
+    pass(CLAIM_MS + MINUTE);
+    const d = await given(b);
+    await merge(b, d, ids);
+    await journal(b, d);
+    await rounds(b);
+    // It wakes, and writes its dream down with no word from the account yet.
+    await journal(a, mine);
+    await rounds(a, b);
+    expect(a.store.dream(mine)?.state).toBe("undone");
+    expect(b.store.dream(mine)).toBeUndefined();
+    expect(merged(a)).toEqual(merged(b));
+    expect(merged(a)).toHaveLength(1);
+    // Nor can what was still running go on with it.
+    expect((await dream(a, { phase: "propose", dream: mine, changes: [{ action: "link", a: ids.tide, b: ids.glaze }] }))["reason"]).toBeDefined();
+    same(a, b);
+  });
+
+  test("stops while its night is going out: nobody dreams that night again, and the rest comes when it is back", async () => {
+    const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+    const ids = await lived(a, b, c);
+    const mine = await given(a);
+    await merge(a, mine, ids);
+    await journal(a, mine);
+    let n = 0;
+    const cut: AccountLog = {
+      ...through(log),
+      append: (...x) => {
+        if (++n > 1) throw new SyncStopped("offline");
+        return log.append(...x);
+      },
+    };
+    expect((await syncRound(a.store, () => cut, { batch: 1 })).stopped).toBe("offline");
+    expect((await logged()).filter((x) => x.night !== undefined)).toHaveLength(1);
+    pass(CLAIM_MS + MINUTE);
+    await begin(b);
+    await rounds(b);
+    expect((await begin(b))["reason"]).toBe("elsewhere");
+    await rounds(a, b, c);
+    for (const x of [a, b, c]) {
+      expect(merged(x)).toHaveLength(1);
+      expect(out(x, ids.one) && out(x, ids.two)).toBe(true);
+      expect(x.store.dream(mine)?.state).toBe("journaled");
+    }
+    expect(nightMine(a.store)).toBeNull();
+    expect(a.store.syncRead((t) => t.db.all("SELECT 1 FROM sync_queue WHERE state = 'refused'")) ?? []).toEqual([]);
+    same(a, b, c);
+  });
+
+  test("a night nobody here is dreaming any more is given back, and another has it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    await merge(a, await given(a), ids);
+    for (let i = 0; i < 12 && nightMine(a.store) !== null; i += 1) {
+      pass(11 * MINUTE);
+      await rounds(a);
+    }
+    expect(nightMine(a.store)).toBeNull();
+    expect(out(a, ids.one)).toBe(false);
+    await given(b);
+  });
+
+  test("a batch that was sent twice, and read twice, adds nothing", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    await journal(a, d);
+    let lost = true;
+    const drops: AccountLog = {
+      ...through(log),
+      append: async (...x) => {
+        const r = await log.append(...x);
+        if (lost) {
+          lost = false;
+          throw new SyncStopped("offline");
+        }
+        return r;
+      },
+    };
+    expect(await round(a, () => drops)).toBe("offline");
+    const before = (await logged()).length;
+    await rounds(a, b);
+    expect((await logged()).filter((x) => x.night !== undefined).length).toBeGreaterThan(0);
+    expect((await logged()).slice(0, before).map((x) => x.id)).toEqual([...new Set((await logged()).slice(0, before).map((x) => x.id))]);
+    expect(merged(b)).toHaveLength(1);
+    expect(nightMine(a.store)).toBeNull();
+    same(a, b);
+  });
+});
+
+describe("taking a night back", () => {
+  test("on the computer that dreamed it, everywhere; on another, it says where", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    await journal(a, d);
+    await rounds(a, b);
+    expect(out(b, ids.one)).toBe(true);
+    const no = await dream(b, { phase: "undo", dream: d });
+    expect(no["reason"]).toBe("dreamed-elsewhere");
+    expect(JSON.stringify(no)).toContain("another computer");
+    expect((await dream(a, { phase: "undo", dream: d }))["said"]).toContain("Undone");
+    await rounds(a, b);
+    for (const c of [a, b]) {
+      expect(c.store.dream(d)?.state).toBe("undone");
+      expect(merged(c)).toEqual([]);
+      expect(out(c, ids.one) || out(c, ids.two)).toBe(false);
+    }
+    same(a, b);
+  });
+
+  test("before it went out: the others never hear of it, and the night is had", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    await journal(a, d);
+    await dream(a, { phase: "undo", dream: d });
+    await rounds(a, b);
+    expect(b.store.dream(d)).toBeUndefined();
+    expect(out(b, ids.one)).toBe(false);
+    expect((await logged()).some((x) => x.kind === "night" || x.kind === "night.undone")).toBe(false);
+    await begin(b);
+    await rounds(b);
+    expect((await begin(b))["reason"]).toBe("elsewhere");
+  });
+});
+
+test("sync turned off in the middle of a night: the dream goes on here, and is there for the others when it is on again", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  const ids = await lived(a, b);
+  const d = await given(a);
+  await merge(a, d, ids);
+  a.store.syncStep((t) => t.turnOff());
+  await journal(a, d);
+  expect(a.store.dream(d)?.state).toBe("journaled");
+  turnOn(a.store, (await log.identity()).log);
+  for (let i = 0; i < 4; i += 1) {
+    await rounds(a, b);
+    pass(11 * MINUTE);
+  }
+  expect(a.store.dream(d)?.state).toBe("journaled");
+  for (const c of [a, b]) expect(merged(c)).toHaveLength(1);
+  expect(b.store.dream(d)?.state).toBe("journaled");
+  same(a, b);
+});
+
+test("with sync off a night begins at once, and nothing is noted", async () => {
+  const a = await add("alone", { keep: true });
+  const ids: Ref[] = [];
+  for (const text of TWICE) ids.push(String((await a.remember({ text }))["id"]));
+  const d = String((await begin(a))["dream"]);
+  expect(d).toMatch(/^drm_/);
+  await merge(a, d, { one: ids[0]!, two: ids[1]! });
+  await journal(a, d);
+  expect(merged(a)).toHaveLength(1);
+  expect((await dream(a, { phase: "undo", dream: d }))["said"]).toContain("Undone");
+  expect(merged(a)).toEqual([]);
+  expect(a.store.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_queue")?.n ?? 0) ?? 0).toBe(0);
+  expect(await round(a, offline)).toBe("off");
+});
+
+// ── the nightly run itself (`claude-code/night-run.ts`), with what its children would do said here ──
+
+type Call = (tool: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+type Acts = Partial<Record<SeatAct, (call: Call) => Promise<void>>>;
+interface Ran {
+  readonly run: NightRun;
+  readonly asked: SeatAct[];
+}
+async function nightly(c: Computer, acts: Acts, l: () => AccountLog = () => through(log)): Promise<Ran> {
+  const asked: SeatAct[] = [];
+  const opened = (): Counterpart => Counterpart.open({ dir: c.dir, snapshotsDir: join(root, "snaps"), now: () => c.now, budgetBytes: 9_000, timeZone: "UTC" });
+  const seat: Seat<NightAnswer> = {
+    name: "test",
+    async answer(ask) {
+      asked.push(ask.act);
+      const own = opened();
+      try {
+        const server = new McpServer({ counterpart: own, session: ask.session, scope: ask.scope, registryDir: c.dir, env: { COUNTERPARTS_NIGHT_CHILD: ask.act, COUNTERPARTS_NIGHT_RUN: ask.run } });
+        await acts[ask.act]?.(async (tool, args) => sc(await server.call(tool, { session: ask.session, ...args })));
+      } finally {
+        own.close();
+      }
+      return { refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1 };
+    },
+  };
+  const run = await runNight({
+    open: opened,
+    config: { dataDir: c.dir, injectionBudgetBytes: 9_000 },
+    run: `nrn_${c.name}_${String(clock)}`,
+    session: `s-night-${c.name}`,
+    scope: `/work/${c.name}`,
+    kind: { kind: "night" },
+    seat,
+    now: () => c.now,
+    round: async (own) => (await syncRound(own.store, l)).stopped,
+    wait: async () => undefined,
+  });
+  return { run, asked };
+}
+const dreams = (ids: { one: Ref; two: Ref }): Acts => ({
+  dream: async (call) => {
+    const d = (await call("dream", { phase: "begin" }))["dream"];
+    await call("dream", { phase: "propose", dream: d, changes: [{ action: "merge", ids: [ids.one, ids.two], text: ONE }] });
+    await call("dream", { phase: "journal", dream: d, title: "The kiln", text: "The two warnings were one." });
+  },
+});
+const reflects: Acts = {
+  reflection: async (call) => {
+    const r = await call("reflect", { phase: "begin" });
+    const seen = [...new Set(JSON.stringify(r).match(/\bm\d+\b/g) ?? [])].slice(0, 1);
+    const done = await call("reflect", { phase: "finish", reflection: r["reflection"], entry: "Two warnings about one kiln: somebody must have burned a hand once.", cites: seen, share: { text: "I dreamed about the kiln.", cites: seen } });
+    if (done["reason"] !== undefined) throw new Error(JSON.stringify(done));
+  },
+};
+const quiet: Acts = {
+  dream: async (call) => {
+    const d = (await call("dream", { phase: "begin" }))["dream"];
+    await call("dream", { phase: "journal", dream: d, text: "A quiet one." });
+  },
+  ...reflects,
+};
+/** A day later, on every computer. */
+function nextDay(): void {
+  pass(24 * 60 * MINUTE);
+  for (const c of open) c.store.advanceClock(c.store.today());
+}
+
+describe("the nightly run", () => {
+  test("whole on the computer that has the night; the other's run stops before the writer, and hears all of it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    nextDay();
+    const one = await nightly(a, { ...dreams(ids), ...reflects });
+    expect(one.run).toMatchObject({ state: "done", reason: null });
+    expect(one.asked).toEqual(expect.arrayContaining(["dream", "reflection"]));
+    expect(nightMine(a.store)).toBeNull();
+
+    const two = await nightly(b, {});
+    expect(two.asked.filter((x) => x !== "catch-up")).toEqual([]);
+    expect(two.run.state).toBe("done");
+    expect(two.run.children?.find((x) => x.child === "dream")?.skipped).toBe("elsewhere");
+    expect(merged(b)).toEqual(merged(a));
+    const [mine, theirs] = [a, b].map((c) => c.store.reflections({ limit: 5 })[0]);
+    expect(theirs).toMatchObject({ id: mine!.id, state: "reflected", entry_id: mine!.entry_id, share: mine!.share, started_at: mine!.started_at, finished_at: mine!.finished_at });
+    expect(b.store.readProse(theirs!.entry_id!)?.body).toBe(a.store.readProse(mine!.entry_id!)!.body);
+    same(a, b);
+  });
+
+  test("what it has to say in the morning is said once, whichever computer says it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    nextDay();
+    await nightly(a, { ...dreams(ids), ...reflects });
+    await rounds(b);
+    const share = (c: Computer): string | undefined => c.store.reflections({ limit: 1 })[0]?.share_state;
+    expect([share(a), share(b)]).toEqual(["offered", "offered"]);
+    const id = b.store.reflections({ limit: 1 })[0]!.id;
+    expect(sc(await b.server.call("reflect", { phase: "told", reflection: id }))["reason"]).toBeUndefined();
+    expect(share(b)).toBe("told");
+    await rounds(b, a);
+    expect(share(a)).toBe("told");
+    expect(a.store.reflections({ limit: 1 })[0]?.share).toBe("I dreamed about the kiln.");
+  });
+
+  test("offline: no dream here tonight, and its row says why; the next night it can", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    nextDay();
+    const ran = await nightly(a, dreams(ids), offline);
+    expect(ran.asked.filter((x) => x !== "catch-up")).toEqual([]);
+    expect(ran.run.state).toBe("done");
+    expect(ran.run.children?.find((x) => x.child === "dream")?.skipped).toBe("no-account");
+    expect(a.store.dreams({ limit: 5 })).toEqual([]);
+    nextDay();
+    await a.remember({ text: "The oars need a coat of oil." });
+    expect((await nightly(a, quiet)).run.state).toBe("done");
+  });
+
+  test("a run that slept through its claim stops when it wakes: no reflection on a dream that was taken back", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    nextDay();
+    const ran = await nightly(a, {
+      dream: async (call) => {
+        await dreams(ids).dream!(call);
+        // The lid was shut meanwhile, and the other computer had the night.
+        pass(CLAIM_MS + MINUTE);
+        expect((await nightly(b, { ...dreams(ids), ...reflects })).run.state).toBe("done");
+      },
+      ...reflects,
+    });
+    expect(ran.asked).not.toContain("reflection");
+    expect(ran.run.children?.find((x) => x.child === "dream")?.skipped).toBe("elsewhere");
+    await rounds(a, b);
+    expect(merged(a)).toEqual(merged(b));
+    expect(merged(a)).toHaveLength(1);
+    expect(a.store.reflections({ limit: 9 })).toHaveLength(1);
+    same(a, b);
+  });
+
+  test("with sync off it runs as it did, and asks nobody", async () => {
+    const a = await add("alone", { keep: true });
+    const ids: Ref[] = [];
+    for (const text of TWICE) ids.push(String((await a.remember({ text }))["id"]));
+    nextDay();
+    const ran = await nightly(a, { ...dreams({ one: ids[0]!, two: ids[1]! }), ...reflects }, () => {
+      throw new Error("nobody is asked");
+    });
+    expect(ran.run).toMatchObject({ state: "done", reason: null });
+    expect(merged(a)).toHaveLength(1);
+  });
+});
+
+test("the self page written on two computers: the night's writer has both before it, and says what it changed", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  await lived(a, b);
+  const page = async (c: Computer, body: string): Promise<void> => {
+    await c.server.call("self_page", {});
+    expect(sc(await c.server.call("self_page", { body, reason: "kept up" }))["stored"]).toBe(true);
+  };
+  await page(a, "I keep the garden notes.");
+  await rounds(a, b);
+  pass(MINUTE);
+  await page(b, "I keep the garden notes. Ines taught me to prune.");
+  pass(MINUTE);
+  await page(a, "I keep the garden notes. Odile likes them short.");
+  await rounds(a, b, a);
+  for (const c of [a, b]) expect(pagesApart(c.store)).toHaveLength(1);
+  nextDay();
+  let told = "";
+  const BOTH = "I keep the garden notes. Odile likes them short. Ines taught me to prune.";
+  const ran = await nightly(a, {
+    writer: async (call) => {
+      told = JSON.stringify(await call("dream", { phase: "writer" }));
+      const at = await call("self_page", {});
+      const done = await call("self_page", { body: BOTH, reason: "brought in what I wrote at the desk about Ines", ifVersion: at["version"] });
+      if (done["stored"] !== true) throw new Error(JSON.stringify(done));
+    },
+    ...quiet,
+  });
+  expect(ran.asked).toContain("writer");
+  expect(told).toContain("WRITTEN ON TWO COMPUTERS");
+  expect(told).toContain("Ines taught me to prune.");
+  await rounds(a, b);
+  for (const c of [a, b]) {
+    const self = c.server.counterpart.self;
+    expect(self.page()).toMatchObject({ body: BOTH, by: "writer", reason: "brought in what I wrote at the desk about Ines" });
+    expect(self.pageVersions().map((v) => v.body)).toContain("I keep the garden notes. Ines taught me to prune.");
+  }
+  // The next nights aren't told of it again, whichever computer has them.
+  for (const c of [a, b]) {
+    nextDay();
+    await c.remember({ text: `The oars at the ${c.name} need a coat of oil.` });
+    nextDay();
+    await rounds(a, b);
+    told = "";
+    await nightly(c, { writer: async (call) => void (told = JSON.stringify(await call("dream", { phase: "writer" }))), ...quiet });
+    expect(told).not.toBe("");
+    expect(told).not.toContain("WRITTEN ON TWO COMPUTERS");
+  }
+});
+
+test("cards: after nights that another computer had, this one's read everything since its own last", async () => {
+  // Known before the server opens: it reads the names it looks for once.
+  const first = Counterpart.open({ dir: join(root, "laptop"), now: () => clock, timeZone: "UTC" });
+  first.store.put({ type: "schema", kind: "person", title: "Wennick", body: "Wennick", meta: { role: "entity", name: "Wennick", aliases: [] } });
+  setCardsWriting(first.store, "on");
+  first.close();
+  const [a, b] = [await add("laptop"), await add("online")];
+  const said = ["Wennick is my brother.", "Wennick is allergic to walnuts.", "Wennick took up the cello."];
+  for (const text of said) {
+    await a.remember({ text, saidBy: "owner" });
+    await rounds(a, b);
+    nextDay();
+    // The online memory has this night, and writes no cards.
+    expect((await nightly(b, quiet)).asked).not.toContain("cards");
+    expect((await nightly(a, quiet)).asked.filter((x) => x !== "catch-up")).toEqual([]);
+  }
+  nextDay();
+  let read = "";
+  const ran = await nightly(a, { ...quiet, cards: async (call) => void (read = String((await call("dream", { phase: "cards" }))["read"])) });
+  expect(ran.asked).toContain("cards");
+  for (const text of said) expect(read).toContain(text);
+});
