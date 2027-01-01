@@ -667,11 +667,24 @@ function redactDreamJournals(db: Db, id: string, title: string | null, body: str
 const REDACTED_REFLECTION =
   "[This reflection was redacted: it was shown, cited or quoted a memory the owner removed.]";
 
-/** A reflection's `detail` and its own line (NL1), when the line holds words. */
-function ownLineOf(json: string): { detail: Record<string, unknown>; line: string } | null {
+/**
+ * What a reflection's `detail` says in words: its title, its own line (NL1), the lines it closed or settled with. Null
+ * when it says nothing. `without`: the same `detail` with those emptied; ids, counts and codes hold no space, and stay.
+ */
+function saidInDetail(json: string): { readonly words: string; readonly without: string } | null {
+  const words: string[] = [];
+  const clean = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      if (/^[\x21-\x7e]*$/.test(v)) return v;
+      words.push(v);
+      return "";
+    }
+    if (Array.isArray(v)) return v.map(clean);
+    return v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v;
+  };
   try {
-    const detail = JSON.parse(json) as Record<string, unknown>;
-    return typeof detail["line"] === "string" && detail["line"].length > 0 ? { detail, line: detail["line"] } : null;
+    const without = JSON.stringify(clean(JSON.parse(json)));
+    return words.length === 0 ? null : { words: words.join("\n"), without };
   } catch {
     return null;
   }
@@ -692,7 +705,7 @@ function without(json: string, id: string): { json: string; had: boolean } {
 /**
  * Redact every reflection (v9) that was shown, cited or quotes memory `id`:
  * its entry and share become a line saying so (a share not yet told is not
- * told), its own line (`detail.line`, NL1) goes empty, and the id leaves its
+ * told), what its `detail` says in words (its title, its own line) goes empty, and the id leaves its
  * `shown`, `cites` and `share_cites`. The row,
  * its date and its dream stay. Returns how many were redacted. Inside the
  * caller's transaction.
@@ -715,8 +728,8 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     const shown = without(r.shown, id);
     const cites = without(r.cites, id);
     const shareCites = without(r.share_cites, id);
-    const own = ownLineOf(r.detail);
-    const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.line ?? ""}`;
+    const own = saidInDetail(r.detail);
+    const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.words ?? ""}`;
     // A row already redacted is read again only for a line sent since (a later `finish`).
     const quoted = (r.entry !== REDACTED_REFLECTION || own !== null) && (quotes(body, text) || (named !== null && text.toLowerCase().includes(named)));
     if (!shown.had && !cites.had && !shareCites.had && !quoted) continue;
@@ -730,7 +743,7 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
       shown.json,
       cites.json,
       shareCites.json,
-      own === null ? r.detail : JSON.stringify({ ...own.detail, line: "" }),
+      own === null ? r.detail : own.without,
       r.id,
     );
     // THE ENTRY'S MEMORY TOO (owner ruling D4 on #256, as #251's Q6 does for
