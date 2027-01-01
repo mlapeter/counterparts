@@ -306,6 +306,34 @@ describe("the prints of words that went", () => {
 });
 
 describe("what the second review found", () => {
+  test("a quote in Japanese, in Chinese and in Thai is found, and a text that only shares a common turn of phrase is left", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const [said, quoting, now, near, mark] of [
+        ["温室の予備の鍵は、青いじょうろの下に置いてあります。", "庭の覚え書き。温室の予備の鍵は青いじょうろの下に置いてあると聞いた。", "庭の覚え書き。門は冬に固くなる。", "物置の脚立は、裏口の横に置いてあります。", "青いじょうろの下"],
+        ["温室的备用钥匙一直放在蓝色浇水壶的下面。", "花园笔记：温室的备用钥匙一直放在蓝色浇水壶的下面，别忘了。", "花园笔记：大门冬天很难打开。", "梯子一直放在后门旁边的角落里。", "蓝色浇水壶"],
+        ["กุญแจสำรองของเรือนกระจกเก็บไว้ใต้บัวรดน้ำสีฟ้า", "บันทึกเรื่องสวน กุญแจสำรองของเรือนกระจกเก็บไว้ใต้บัวรดน้ำสีฟ้าเสมอ", "บันทึกเรื่องสวน ประตูฝืดในหน้าหนาว", "บันไดเก็บไว้ข้างประตูหลังบ้านเสมอ", "บัวรดน้ำสีฟ้า"],
+      ] as const) {
+        // `remember` counts words by the spaces between them, and refuses a sentence of these: a card or an import has one.
+        const put = (body: string): Ref => a.did(() => a.store.put({ type: "memory", kind: "fact", body }));
+        const [id, other, left] = [put(said), put(quoting), put(near)];
+        await w.rounds(a, b);
+        reword(a, other, now);
+        await w.rounds(a, b);
+        assert.equal(await w.inLog(mark), true);
+        const before = (await w.entries()).find((e) => JSON.stringify(e.action).includes(left));
+        await removeIt(a, id);
+        await w.rounds(a, b);
+        w.pass(DAY + HOUR);
+        await w.turn();
+        await w.rounds(a, b);
+        assert.equal(await w.inLog(mark), false, mark);
+        // Still whole, under the entry it always had.
+        assert.ok((await w.entries()).some((e) => e.seq === before?.seq && JSON.stringify(e.action).includes(near)), near);
+        assert.equal(b.store.row(other)?.body, now);
+      }
+    }));
+
   for (const behind of [25, 24 * 30])
     test(`a computer whose clock is ${String(behind)} hours behind deletes: nobody erases before the 24 hours are over, and an undo in time brings it back`, () =>
       world(async (w) => {

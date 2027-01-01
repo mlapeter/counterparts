@@ -134,4 +134,6 @@ Each store searches what sync keeps as it erases its own copy, while it has the 
 | **It arrives after the erase**, from a computer that never had the memory, or already on its way | the same | the same |
 | **My page says it**, in the page as it stands | until my page is next written: the next night at the latest, which cuts those sentences; with dreaming off, until somebody writes it | "remove it now", or editing the page |
 
+A quote is a run of six words, or of twelve letters of Chinese or Japanese (twenty-four of Thai, Lao, Khmer and Burmese), or a whole short text. Shorter than that, or said in other words, it isn't found.
+
 Outside sync, and as it was before it: earlier versions of other memories, my page, journal and handoffs in each store, the print of a memory's first wording on that memory's own row (`origin.spanHash`), the log of session text until it ages out, snapshots and backups until they are pruned, and memories that say it in their own right.
