@@ -40,7 +40,7 @@ permissions:
 # push does not cancel a run already going: that merge keeps its verdict.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/sync/') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Nothing here may fall back to a default store (CLAUDE.md).
