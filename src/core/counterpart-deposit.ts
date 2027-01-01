@@ -382,7 +382,8 @@ export async function deposit(
     if (!c.accepted && id !== undefined) cp["emit"]("counterpart.deposit.ledger.failed", id, { source });
   };
   // ONE DOOR, from the mint to the last thing this write changes: nothing below waits for anything.
-  const landed = cp.store.withAction((): DepositResult => {
+  let told = false;
+  const write = (): DepositResult => cp.store.withAction((): DepositResult => {
     let mint: MintResult;
     try {
       mint = mintProposal(cp.store, minting2, {
@@ -409,6 +410,7 @@ export async function deposit(
       // it, so a throw can come with the row on disk: that memory stands, and it
       // settles as any other, or a retry would mint its twin. A read that cannot
       // tell says no, the side that keeps the words.
+      told = true;
       const landed = !cp.store.recordingNow() && mintLanded(cp, minting2.id);
       if (landed) claim();
       cp["emit"]("counterpart.deposit.mint.failed", undefined, { source, landed, error: errCode(err) });
@@ -577,6 +579,19 @@ export async function deposit(
       ...(quieted ? { remindQuieted: true as const } : {}),
     };
   });
+  let landed: DepositResult;
+  try {
+    landed = write();
+  } catch (err) {
+    // With sync on the door can fail where nothing in it did: the store was busy, or the index threw once all of it was
+    // saved. The same answer as for a mint that threw above: what stands is claimed, and the failure leaves its row.
+    if (!told && cp.store.syncRead((t) => t.on()) === true) {
+      const stands = mintLanded(cp, minting2.id);
+      if (stands && !claimed) claim();
+      cp["emit"]("counterpart.deposit.mint.failed", undefined, { source, landed: stands, error: errCode(err) });
+    }
+    throw err;
+  }
   if (claimed || landed.memoryId === null) return landed;
   claim(landed.memoryId);
   return { ...landed, covers: gated.covers };
