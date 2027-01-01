@@ -52,6 +52,10 @@ export const MAX_BATCH = 200;
 export const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 /** One entry's JSON. Past it that entry alone is `refused`, `too-big`, for good. */
 export const MAX_ENTRY_BYTES = 1024 * 1024;
+/** The entries of one `read`, in bytes. Fewer come than asked for, and `more` says so; one always comes. */
+export const MAX_PAGE_BYTES = 4 * 1024 * 1024;
+/** Ids in all the `needs` and `words` of one `append`. Past it: 413 `too-big`, nothing read. Send fewer at once. */
+export const MAX_BATCH_REFS = 20_000;
 /** Memories in one `blank`. */
 export const MAX_BLANK = 1_000;
 /** A night's claim is held for at least and at most this long, whatever `forMs` asks. */
