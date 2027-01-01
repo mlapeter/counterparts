@@ -187,7 +187,7 @@ for (const [name, bench] of LOGS) {
         const early = result("cmp_a");
         assert.deepEqual(states(await add(log, early)), ["accepted"], "no claim: an account that was reset or put back");
         assert.ok((await claim("cmp_a")).won);
-        clock.now += 2 * HOUR;
+        clock.at += 2 * HOUR;
         const taken = await claim("cmp_b");
         assert.ok(taken.won);
         const late = (await add(log, result("cmp_a")))[0]!;
