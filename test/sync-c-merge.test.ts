@@ -295,6 +295,25 @@ describe("a whole life", () => {
     expect(readRows(c.store, { computer: "cmp_invented", heldBack: (id) => (id === fenced ? "fenced" : null) }).drafts.filter((d) => d.kind === "hold")).toHaveLength(1);
   });
 
+  test("saved before sync in a folder that is off or observed: never queued, at the start or after a reset", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const SECRET = "Casimir is being let go at the end of the month.";
+    const id = await save(a, { title: "Work", text: SECRET, people: ["Casimir"] });
+    a.store.fenceWith((folder) => folder === "/work/a");
+    b.store.fenceWith(() => false);
+    await save(b, { title: "Walnuts", text: "Odile can't eat walnuts.", people: ["Odile"] });
+    for (let i = 0; i < 2; i += 1) {
+      const [r] = await firstMerge(a, b);
+      if (i === 0) expect(r!.left.filter((l) => l.why !== "starter").map((l) => l.why).sort()).toEqual(["fenced", "named-by-what-stays"]);
+      queueRows(a.store, { again: true });
+      await exchange(a, b);
+    }
+    expect(b.store.row(id)).toBeUndefined();
+    expect(JSON.stringify(picture(b))).not.toContain("Casimir");
+    const entries = JSON.stringify(await log.read((await log.identity()).log, 0, 10_000));
+    expect([entries.length > 2_000, entries.includes("Casimir")]).toEqual([true, false]);
+  });
+
   test("arrives whole on a side that lived its own", async () => {
     const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
     const { corrected, folded } = await whole(a);

@@ -22,6 +22,8 @@ import type { Embedder } from "../../core/store/index.js";
 import { defaultConfigPath } from "../config-path.js";
 import type { ConfigChoice } from "../config-path.js";
 import { loadConfig, withEmbedderDefault, zoneBeside } from "../config.js";
+import { keepOf } from "../snapshots.js";
+import { fenceBeside } from "../scopes.js";
 import type { AdapterConfig } from "../config.js";
 import type { CheckoutReading } from "../claude-code/doctor.js";
 import type { ChildPlan, ChildResult } from "../claude-code/child.js";
@@ -537,7 +539,7 @@ export function openCounterpart(
   // sync face through (`ask`, 2026-09-24).
   const snapshotsDir = observer ? undefined : snapshotsDirBeside(dir);
   const timeZone = zoneBeside(dir);
-  return Counterpart.open({
+  const counterpart = Counterpart.open({
     dir,
     observer,
     // A wake `rebrief` publishes is stamped with this build (2026-10-02).
@@ -550,6 +552,18 @@ export function openCounterpart(
     ...(embed === undefined ? {} : { embed }),
     ...(snapshotsDir === undefined ? {} : { snapshotsDir }),
   });
+  // A folder's settings sit beside the store too (`scopes.json`).
+  fenceBeside(counterpart.store, dir);
+  return counterpart;
+}
+
+/** How many daily copies this store's configuration keeps, read where `snapshotsDirBeside` reads. */
+export function snapshotsKeptBeside(dir: string): number {
+  try {
+    return keepOf(loadConfig(JSON.parse(readFileSync(join(dir, "..", "claude-code.json"), "utf8"))).config.snapshots?.keep);
+  } catch {
+    return keepOf(undefined);
+  }
 }
 
 /** `Store.open` for the console: the config's zone beside the store rides along. */

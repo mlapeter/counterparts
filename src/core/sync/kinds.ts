@@ -110,7 +110,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   "mark.core": { fields: { id: memoryRef, action: one("promoted", "demoted", "reaffirmed"), reason: nul(text), actor: text }, needs: (p) => [p.id], words: (p) => [p.id] },
   "tag.merge": { fields: { alias: text, tag: text, via: text, undone: flag }, needs: none, words: none },
 
-  use: { fields: { id: memoryRef, on: day, tier: one("referenced", "engaged", "surfaced", "footnoted", "shown", "ontopic", "useful"), session: nul(text), cued: flag }, needs: (p) => [p.id], words: none },
+  use: { fields: { id: memoryRef, on: day, tier: one("referenced", "engaged", "surfaced", "footnoted", "shown", "ontopic", "useful"), session: nul(text), cued: flag, onDisplay: opt(flag) }, needs: (p) => [p.id], words: none },
 
   "project.join": { fields: { address: text, project: memoryRef, via: text, joined: flag }, needs: (p) => [p.project], words: none },
 

@@ -1310,6 +1310,8 @@ describe("module properties", () => {
 
 /** Methods TypeScript marks private; they are on the prototype at runtime. */
 const PRIVATE_HELPERS = new Set([
+  // 2027-01-01: a store door that was undone takes its new cards out of memory too.
+  "reload",
   "load",
   // Lane C (2026-10-21): is a belief about me or us (which `use` does not back)? A read.
   "aboutMe",

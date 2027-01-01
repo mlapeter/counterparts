@@ -239,9 +239,8 @@ becomes a second way to get master.
 > Counterparts runs on Bun or Node.js when either is installed. On a Mac or Linux
 > computer with neither, it downloads one prebuilt Counterparts program for that computer
 > (55–75 MB, from this repository's GitHub releases, over HTTPS), checks it against a
-> sha256 that ships inside the plugin, and keeps it in the plugin's data folder. Nothing else is downloaded, and
-> your memories never leave your computer. Set `COUNTERPARTS_BINARY_DOWNLOAD=off` to
-> forbid the download.
+> sha256 that ships inside the plugin, and keeps it in the plugin's data folder. Nothing else is downloaded
+> unless you turn on sync. Set `COUNTERPARTS_BINARY_DOWNLOAD=off` to forbid the download.
 
 ## Releasing: move the pin
 
@@ -636,11 +635,16 @@ SessionStart line naming what to install. Also expect Claude Code's `/plugin` no
 that the packages didn't install, because the dependency install needs `bun` on PATH
 when the lockfile is `bun.lock`.
 
-## Disclosure (draft text for the README, if this is listed)
+## Disclosure (the README carries it in full: `tools/plugin-bundle/bundle-readme.md`)
 
 > Counterparts runs on your computer. Its hooks read the transcript Claude Code
 > keeps for each session and store memories in `~/.counterparts`. Counterparts
-> sends nothing about you anywhere. Once a day it asks the npm registry
+> sends nothing about you anywhere unless you turn on sync, which is off when you install
+> it. Once you turn it on and sign in, it sends the text of your memories, journal, handoffs,
+> dreams and the page Claude keeps about itself, your corrections and deletes, a project's git
+> address and this computer's name to your account at https://app.counterparts.ai, when a
+> session starts, after Claude answers, and when you ask; never the conversation text it
+> keeps or your folders' paths (https://counterparts.ai/privacy). Once a day it asks the npm registry
 > (`registry.npmjs.org`) for the newest version number, with no memory, no identifier and
 > not even which version you have; tell your Claude to stop checking for updates, or set
 > `"updateCheck": false` in `~/.counterparts/claude-code.json` (or
