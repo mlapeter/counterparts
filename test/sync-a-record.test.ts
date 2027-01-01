@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { settleDeletes } from "../src/core/sync/deletes.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { STATE } from "../src/core/sync/tables.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
@@ -148,7 +149,9 @@ describe("the other tools", () => {
     expect(gap(a)).toBeUndefined();
     const c = await computer(root, "c", log, NOON);
     open.push(c);
-    expect((await call(c, "session_end", { handoff: "Next: refit the flue collar, then test the draught." })).kinds).toEqual([]);
+    // The memory server looks at each call; this is a door it doesn't stand at.
+    expect(c.server.counterpart.writeHandoff("Next: refit the flue collar, then test the draught.", { scope: "/work/c", session: "sess_c" }).written).toBe(true);
+    expect(queue(c)).toEqual([]);
     expect(gap(c)).toBeDefined();
   });
 
@@ -156,6 +159,26 @@ describe("the other tools", () => {
     expect((await call(a, "self_page", { action: "write", body: "## Core\n\nI like slow work with good people.", reason: "first page" })).kinds).toEqual(["page.write"]);
     const q = await call(a, "self_page", { action: "write", body: "## Core\n\nI like slow work with good people, and boats.", reason: "boats too" });
     expect(q.actions.map((x) => [x.kind, (x.payload as { saw: unknown }).saw === null])).toEqual([["page.write", false]]);
+  });
+});
+
+describe("a delete's news, from the memory server", () => {
+  test("an undo that has to wait says so, and the next recall says which way it went, once", async () => {
+    const id = idOf(await remember(a, "The spare key is under the blue pot.", { title: "Key" }));
+    await same();
+    await call(a, "recall", { ids: [id] });
+    expect((await call(a, "remember", { remove: { id } })).out["remove"]).toMatchObject({ ok: true });
+    await a.send();
+    const undo = JSON.stringify((await call(a, "remember", { remove: { id, undo: true } })).out);
+    expect(undo).toContain("waits-for-account");
+    expect(undo).toContain("Not back yet.");
+    await a.send();
+    await a.receive();
+    settleDeletes(a.store);
+    const first = JSON.stringify((await call(a, "recall", { question: "where is the boat moored" })).out);
+    expect(first).toContain(`The undo of ${id} reached the account in time`);
+    expect(JSON.stringify((await call(a, "recall", { question: "where is the boat moored" })).out)).not.toContain("The undo of");
+    expect(a.store.isHeld(id)).toBe(false);
   });
 });
 

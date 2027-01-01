@@ -17,6 +17,8 @@
  *   notes are dropped. Doors opened inside it still speak for themselves.
  *   A STEP THAT FAILED and was undone takes its notes with it.
  */
+import { isAbsolute } from "node:path";
+
 import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
 import { travelMeta } from "./travel.js";
@@ -274,7 +276,8 @@ function pageDraft(store: Store, id: Ref, saw: WordsHash | null, reason: string 
 /** A handoff's folder by its git address. Null: it has none, and stays on this computer. */
 function projectOf(store: Store, tables: SyncTables, id: Ref): ProjectAddress | null {
   const folder = store.readProse(id).meta["scope"];
-  const address = typeof folder === "string" ? tables.addressOf(folder) : null;
+  // A chat's place ("claude.ai") is no folder, and has no address to look for.
+  const address = typeof folder === "string" && isAbsolute(folder) ? tables.addressOf(folder) : null;
   // Nobody has looked yet, so nothing can be said of it: the next send reads the rows again.
   if (address === undefined) throw new Error("folder-not-looked-up");
   return address;
