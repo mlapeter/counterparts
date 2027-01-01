@@ -28,6 +28,8 @@ Store.open = (opts?: StoreOptions): Store => {
     store.syncStep((t) => {
       if (!t.on()) t.turnOn();
     });
+    const asked = store.syncRead((t) => t.get("night.want"));
+    if (asked !== undefined && asked !== null) give(store, asked, null);
   } catch {
     // A store this build may only read, or one a test holds locked: as it is.
   }
@@ -47,17 +49,22 @@ Store.open = (opts?: StoreOptions): Store => {
 
 /**
  * THE ACCOUNT'S YES TO A NIGHT. With sync on a dream begins only once the
- * account has given this computer the night, and a test has no account. So each
- * asked-for night is this computer's, as `core/sync/night-door.ts` keeps it.
+ * account has given this computer the night, and a test has no account. So a
+ * night asked for is given at the store's next opening (the nightly run opens
+ * it again to look), or as the dream begins, kept as `core/sync/night-door.ts` does.
  */
+function give(store: Store, date: string, dream: string | null): void {
+  const since = store.now();
+  store.syncStep((t) => {
+    t.set("night.want", null);
+    t.set("night.mine", JSON.stringify({ date, token: "test", until: since + 3_600_000, since, dream, stage: "running" }));
+  });
+}
+
 const begin = Dreams.prototype.begin;
 Dreams.prototype.begin = function (input) {
   const store = (this as unknown as { store: Store }).store;
   const last = this.lastDream();
-  const date = input.at ?? store.today();
-  if (!store.observer && store.syncRead((t) => t.on()) === true) {
-    const until = store.now() + 3_600_000;
-    store.syncStep((t) => t.set("night.mine", JSON.stringify({ date, token: "test", until, since: store.now(), dream: last?.state === "begun" ? last.id : null, stage: "running" })));
-  }
+  if (!store.observer && store.syncRead((t) => t.on()) === true) give(store, input.at ?? store.today(), last?.state === "begun" ? last.id : null);
   return begin.call(this, input);
 };
