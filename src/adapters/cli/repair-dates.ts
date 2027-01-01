@@ -626,7 +626,7 @@ export function repairDates(dir: string, io: RepairIo, opts: RepairOptions = {})
         // readable in `versions/` — a correction, with its history kept. The
         // marker rides the same write: `self/`'s wake reads it to stop rendering
         // a repaired date as an upper bound.
-        store.revise(t.id, {
+        store.door(() => store.revise(t.id, {
           learnedOn: p.date,
           meta: {
             [DATE_REPAIRED_META]: {
@@ -637,7 +637,7 @@ export function repairDates(dir: string, io: RepairIo, opts: RepairOptions = {})
             },
           },
           reason: "date.repaired",
-        });
+        }));
         store.appendEvent({
           name: "date.repaired",
           day: store.livedDay(),
