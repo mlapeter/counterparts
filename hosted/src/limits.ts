@@ -159,9 +159,9 @@ export class McpLimits {
     return this.opts.quotaOf?.(storeId) ?? this.quotaBytes;
   }
 
-  /** Has this store reached its size limit? */
-  full(storeId: string): boolean {
-    return this.bytesOf(storeId) >= this.quotaFor(storeId);
+  /** Has this store reached its size limit, and `past` bytes more? */
+  full(storeId: string, past = 0): boolean {
+    return this.bytesOf(storeId) >= this.quotaFor(storeId) + past;
   }
 
   /** So many bytes were just added (the sync door): a measured size is trusted for a minute, and a minute of batches is a lot. */

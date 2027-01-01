@@ -85,9 +85,10 @@ export function archiveEntry(reason: string | null): ArchiveReasonWords | undefi
   return reason === null ? undefined : BY_REASON.get(reason);
 }
 
-/** The one fallback: a reason nobody mapped keeps its own name; no reason says so. */
+/** The one fallback. Every reason this version writes is mapped (`test/dashboard-health.test.ts`), so one that isn't
+ *  came from another version, here or on another of the person's computers; no reason says so. */
 export function unmappedArchiveWords(reason: string | null): string {
-  return reason === null || reason.length === 0 ? "archived, no reason recorded" : `archived (${reason})`;
+  return reason === null || reason.length === 0 ? "archived, no reason recorded" : "put away by another version of Counterparts";
 }
 
 /** One archived row, in words, for its card or list line. */

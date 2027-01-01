@@ -1,0 +1,91 @@
+/** WHAT IS PUT ON A MEMORY: who it is about, tags, feelings, nudges, the core; a use; a tag joined into another; a setting. */
+import { band } from "../../physics/index.js";
+import { normalizeTag } from "../../store/wave2.js";
+import { settingTravels } from "../defaults.js";
+import { addFeelings, addTags, addTraits } from "./birth.js";
+import { needing, ownAfter, saying, spokenOver } from "./order.js";
+import type { Handler } from "../apply.js";
+
+/** What a memory is about, marked on another computer (`mark.about`): the last in the log stands. Builder D. */
+export const markAbout: Handler<"mark.about"> = (ctx) => {
+  const { store, payload: p } = ctx;
+  const id = ctx.here(p.id);
+  if (spokenOver(ctx, id, (a) => needing(id)(a) || needing(p.id)(a))) return { is: "already" };
+  const row = store.row(id);
+  if (row?.about === p.about && row.about_by === p.by) return { is: "already" };
+  store.setAbout(id, p.about, { by: p.by, why: p.why });
+  return { is: "applied" };
+};
+
+/** Tags put on or taken off on another computer (`mark.tags`). Tags join; one this computer put on since is not taken off. Builder D. */
+export const markTags: Handler<"mark.tags"> = ({ store, tables, seq, payload: p, here }) => {
+  const id = here(p.id);
+  const mine = new Set(
+    ownAfter(tables, "mark.tags", seq ?? 0)
+      .map((a) => a.payload as { id: string; added: { tag: string }[] } | null)
+      .flatMap((x) => (x !== null && x.id === id ? x.added.map((t) => normalizeTag(t.tag)) : [])),
+  );
+  const off = p.removed.filter((t) => !mine.has(normalizeTag(t)));
+  const n = (off.length > 0 ? store.untagMemory(id, off) : 0) + addTags(store, id, p.added);
+  return { is: n > 0 ? "applied" : "already" };
+};
+
+/** Feelings recorded on another computer after the save (`mark.feelings`). Builder D. */
+export const markFeelings: Handler<"mark.feelings"> = ({ store, payload, here }) => ({
+  is: addFeelings(store, here(payload.id), payload.feelings) > 0 ? "applied" : "already",
+});
+
+/** Nudges recorded on another computer after the save (`mark.traits`). Builder D. */
+export const markTraits: Handler<"mark.traits"> = ({ store, payload, here }) => ({
+  is: addTraits(store, here(payload.id), payload.traits) > 0 ? "applied" : "already",
+});
+
+/**
+ * A memory kept in the core, or let go, on another computer (`mark.core`): the
+ * last in the log stands. Each store promotes by its own count, so one that is
+ * not in the core here is put in by a keep, and a let-go is remembered even
+ * where there was nothing to take out. Builder D.
+ */
+export const markCore: Handler<"mark.core"> = (ctx) => {
+  const { store, payload: p } = ctx;
+  const id = ctx.here(p.id);
+  if (spokenOver(ctx, id, (a) => needing(id)(a) || needing(p.id)(a))) return { is: "already" };
+  const row = store.row(id);
+  if (row === undefined) return { is: "waiting", reason: "not-here-yet" };
+  const day = store.livedDay();
+  const event = { memoryId: id, day, reason: p.reason, actor: p.actor };
+  const into = p.action !== "demoted" && row.promoted_identity !== 1 && row.archived === 0;
+  const out = p.action === "demoted" && row.promoted_identity === 1;
+  if (into && p.action === "reaffirmed") store.appendCoreEvent({ ...event, action: "promoted", lane: "restored" });
+  if (into) store.updatePhysics(id, { promotedIdentity: true });
+  if (out) store.updatePhysics(id, { promotedIdentity: false, lastUsedDay: Math.max(row.last_used_day, day) });
+  if (into || out) store.setBand(id, band(store.physicsOf(id), day), day);
+  store.appendCoreEvent({ ...event, action: p.action });
+  return { is: "applied" };
+};
+
+/** Two tags read as one, or not any more, on another computer (`tag.merge`). Builder D. */
+export const tagMerge: Handler<"tag.merge"> = (ctx) => {
+  const { store, payload: p } = ctx;
+  const alias = normalizeTag(p.alias);
+  if (spokenOver(ctx, alias, (a) => saying("alias", p.alias)(a) || saying("alias", alias)(a))) return { is: "already" };
+  if (p.undone) return { is: store.undoTagMerge(alias) ? "applied" : "already" };
+  const stands = store.tagMerges().some((m) => m.alias === alias && m.tag === normalizeTag(p.tag));
+  return { is: !stands && store.recordTagMerge(alias, p.tag, p.via) ? "applied" : "already" };
+};
+
+/** A memory used on another computer (`use`). The mark is shared; what it comes to is this store's arithmetic (`Store#creditMark`). Builder D. */
+export const use: Handler<"use"> = ({ store, action, payload: p, here }) => {
+  const out = store.creditMark({ memoryId: here(p.id), date: p.on, tier: p.tier, at: action.at, computer: action.computer, session: p.session, cued: p.cued, ...(p.onDisplay === undefined ? {} : { onDisplay: p.onDisplay }) });
+  return { is: out.changed ? "applied" : "already" };
+};
+
+/** One of the few named answers that travel (`setting`): the last in the log stands. Any other name is refused here too. Builder D. */
+export const setting: Handler<"setting"> = (ctx) => {
+  const { store, payload: p } = ctx;
+  if (!settingTravels(p.key)) return { is: "aside", reason: "setting-stays-on-its-computer", retry: true };
+  if (spokenOver(ctx, p.key, saying("key", p.key))) return { is: "already" };
+  if ((store.getMeta(p.key) ?? null) === p.value) return { is: "already" };
+  store.updateMeta(p.key, () => p.value);
+  return { is: "applied" };
+};

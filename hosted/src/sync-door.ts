@@ -47,6 +47,9 @@ export const SYNC_PER_MINUTE = 120;
 export const SYNC_PER_HOUR = 3_000;
 export const SYNC_IN_FLIGHT = 4;
 
+/** What deletes alone may add to a full account: some thirty thousand of them, and not a way round the limit. */
+const DELETES_ROOM = 10 * 1024 * 1024;
+
 const REFUSALS: Readonly<Record<SyncErrorCode, { readonly status: number; readonly retryAfter?: number; readonly words: string }>> = {
   method: { status: 405, words: "the sync door takes POST only." },
   query: { status: 400, words: "the sync door takes no query string; everything goes in the JSON body." },
@@ -272,7 +275,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
     if (route === "append") {
       const { batch } = a as SyncAsk["append"];
       if (!batchFits(batch)) throw new Refusal("too-big");
-      if (opts.room.full(caller.storeId) && !deletesOnly(batch)) throw new Refusal("full");
+      if (opts.room.full(caller.storeId, deletesOnly(batch) ? DELETES_ROOM : 0)) throw new Refusal("full");
     }
     const said = await opts.tenants.withTenant(caller.storeId, caller.timeZone === undefined ? {} : { timeZone: caller.timeZone }, (target, server) =>
       target.serial(async () => {

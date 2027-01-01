@@ -141,6 +141,7 @@ import { STORE_ID, Tenants, storeTag } from "./tenants.js";
 import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
+import { livedMemories } from "./move-in-stage.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
@@ -556,6 +557,12 @@ export async function importCommand(dataRoot: string, backup: AppBackupOptions |
     if (undo) {
       const back = await moveIn.undo(personId);
       return { text: back.ok ? `put back as it was before the last import: ${String(back.memories)} memories; start the server to replicate it` : said(back), ok: back.ok };
+    }
+    // Two memories are put together for a person, who can undo it. A resident's import has no undo, so one in use refuses.
+    const own = resident === null ? null : (accounts.person(personId)?.storeId ?? null);
+    const ownDb = own === null ? null : join(dataRoot, "tenants", own, "store", DATABASE_FILE);
+    if (ownDb !== null && existsSync(ownDb) && livedMemories(ownDb) > 0) {
+      return { text: "refused: this resident's memory is in use already, and an import would mix the two. Nothing was changed.", ok: false };
     }
     const size = statSync(file).size;
     const pre = await moveIn.precheck(personId, size);

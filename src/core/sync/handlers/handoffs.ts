@@ -1,8 +1,4 @@
-/**
- * A handoff written on another computer (`handoff.write`), filed under this
- * computer's folder for the same project. One with no folder here waits for
- * one. Its title is made again here: the store's own names a path. Builder D.
- */
+/** HANDOFFS: written and retired. */
 import { handoffTitle } from "../../handoff/index.js";
 import { EARLIER_OF_META } from "../../store/operational.js";
 import { localDate } from "../../time.js";
@@ -11,6 +7,11 @@ import type { PutInput } from "../../store/index.js";
 import type { Handler } from "../apply.js";
 import type { MemoryAsWritten } from "../types.js";
 
+/**
+ * A handoff written on another computer (`handoff.write`), filed under this
+ * computer's folder for the same project. One with no folder here waits for
+ * one. Its title is made again here: the store's own names a path. Builder D.
+ */
 export const handoffWrite: Handler<"handoff.write"> = (ctx) => {
   const { store, tables, action, payload: p, here } = ctx;
   const folder = folderOf(tables, p.project);
@@ -38,5 +39,13 @@ export const handoffWrite: Handler<"handoff.write"> = (ctx) => {
     );
   }
   store.updatePhysics(id, { lastUsedDay: day });
+  return { is: "applied" };
+};
+
+/** A handoff finished with on another computer (`handoff.retire`). Builder D. */
+export const handoffRetire: Handler<"handoff.retire"> = ({ store, action, payload, here }) => {
+  const id = here(payload.id);
+  if (store.row(id)?.archived === 1) return { is: "already" };
+  store.archive(id, payload.reason, { authoredAt: action.at });
   return { is: "applied" };
 };

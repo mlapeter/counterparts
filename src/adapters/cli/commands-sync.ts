@@ -7,17 +7,25 @@
  * - `--off`: stop, and forget the sign-in here. The memory stays whole;
  * - `--now`: a round now instead of after the next turn.
  */
-import { storeExists } from "../../core/store/index.js";
+import { join } from "node:path";
+
+import { defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
+import { addDays, localDate, readableDate } from "../../core/time.js";
+import { settleDeletes } from "../../core/sync/deletes.js";
+import { copyFirst } from "../../core/sync/merge/first.js";
 import { STATE } from "../../core/sync/tables.js";
+import { TRANSPILED } from "../runtime.js";
 import { SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
 import { noteFolders } from "../sync/folders.js";
 import { SyncStopped } from "../sync/http-log.js";
 import { syncRound, turnOn } from "../sync/round.js";
 import { signIn, signOut } from "../sync/sign-in.js";
 import { forgetSignIn, readSignIn, serverOrigin, writeSignIn } from "../sync/sign-in-file.js";
-import { stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
+import { NO_SYNC_HERE, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { openInBrowser } from "./commands-dashboard.js";
-import { EXIT, openCounterpart } from "./commands-shared.js";
+import { sweepHeldRemovals } from "./removal.js";
+import { EXIT, openCounterpart, snapshotsKeptBeside } from "./commands-shared.js";
+import { snapshot, snapshotName } from "./snapshot.js";
 import type { Store } from "../../core/store/index.js";
 import type { FetchLike } from "../sync/http-log.js";
 import type { RoundReport } from "../sync/round.js";
@@ -29,13 +37,17 @@ export const SYNC_FLAG_HELP: Record<string, string> = {
   off: "stop syncing and sign this computer out; the memory here stays whole",
   now: "sync now, instead of after the next turn",
   port: "with --on: the port the browser comes back to, for a computer with no browser of its own",
-  server: "with --on: another server than Counterparts Online",
+  server: "with --on: another server than Counterparts Online, by its https address; it asks you before anything goes there",
 };
 
 /** The network and the browser, as a seam: a test brings its own. */
 export interface SyncSeam {
   readonly fetch?: FetchLike;
   readonly open?: (url: string) => void;
+  /** How long the browser has. */
+  readonly waitMs?: number;
+  /** As the directory flavor. */
+  readonly transpiled?: boolean;
 }
 
 const SIGN_IN_FAILED: Readonly<Record<SignInFailed, string>> = {
@@ -62,11 +74,17 @@ export async function syncCommand(dir: string, io: Io, parsed: Parsed, observer:
     io.err("refused: this console is an observer; it reads and changes nothing. Nothing was changed.");
     return EXIT.refused;
   }
-  const fetch = seam.fetch ?? realFetch;
+  // The directory flavor promises to send nothing anywhere, and keeps to it. Turning it off still works there.
+  const sends = !(seam.transpiled ?? TRANSPILED);
+  if (!sends && (on === true || now === true)) {
+    io.err(NO_SYNC_HERE);
+    return EXIT.refused;
+  }
+  const fetch: FetchLike = !sends ? () => Promise.reject(new Error("this install sends nothing")) : (seam.fetch ?? realFetch);
   const counterpart = openCounterpart(dir, asked === 0);
   const store = counterpart.store;
   try {
-    if (on === true) return await turnSyncOn(store, io, parsed, fetch, seam.open ?? ((url) => openInBrowser(url, env)));
+    if (on === true) return await turnSyncOn(store, io, parsed, fetch, seam.open ?? ((url) => openInBrowser(url, env)), seam.waitMs);
     if (off === true) return await turnSyncOff(store, io, fetch);
     if (now === true) {
       if (!syncState(store).on) {
@@ -77,23 +95,24 @@ export async function syncCommand(dir: string, io: Io, parsed: Parsed, observer:
       tell(store, io);
       return r.stopped === null ? EXIT.ok : EXIT.failed;
     }
-    tell(store, io);
-    if (!syncState(store).on) io.out("  `counterparts sync --on` keeps it the same on all your computers. Its text is then also kept in your online account.");
+    tell(store, io, !sends);
+    if (sends && !syncState(store).on) io.out("  `counterparts sync --on` keeps it the same on all your computers. Its text is then also kept in your online account.");
     return EXIT.ok;
   } finally {
     counterpart.close();
   }
 }
 
-function tell(store: Store, io: Io): void {
+function tell(store: Store, io: Io, sendsNothing = false): void {
   const s = syncState(store);
   io.out(syncLine(s, store));
-  for (const line of syncNotes(s, store)) io.out(`  ${line}`);
+  for (const line of syncNotes(s, store, sendsNothing)) io.out(`  ${line}`);
 }
 
 async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundReport> {
   let said = 0;
   const r = await syncRound(store, () => accountLog(store, fetch), {
+    between: () => void sweepHeldRemovals(store),
     onProgress: ({ read, sent }) => {
       if (read + sent - said < 2_000) return;
       said = read + sent;
@@ -104,19 +123,35 @@ async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundRepor
   return r;
 }
 
-async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike, open: (url: string) => void): Promise<number> {
+async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike, open: (url: string) => void, waitMs?: number): Promise<number> {
   const before = syncState(store);
   if (before.on && before.signedIn) {
     io.out("Sync is already on here. Syncing now.");
     const r = await round(store, io, fetch);
-    tell(store, io);
-    return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
+    // Signed out from the account page, or too long away: go on, and sign in again.
+    if (r.stopped !== "token" && r.stopped !== "signed-out") {
+      tell(store, io);
+      return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
+    }
+    io.out("This computer isn't signed in any more.");
   }
-  const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : SYNC_SERVER);
+  const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : (before.server ?? SYNC_SERVER));
   const port = parsed.flags["port"] === undefined ? undefined : Number(parsed.flags["port"]);
   if (origin === null || (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65_536))) {
     io.err(origin === null ? "refused: --server takes an https address." : "refused: --port takes a number from 1 to 65535.");
     return EXIT.usage;
+  }
+  // It decides where the whole memory goes: any address but ours is said, and a person says yes to it here.
+  if (origin !== SYNC_SERVER) {
+    io.out(`This would send the whole text of this memory to ${origin}, which is not Counterparts Online (${SYNC_SERVER}).`);
+    if (io.prompt === undefined) {
+      io.err("Not turned on: a person has to agree to that address, in a terminal. Nothing was changed.");
+      return EXIT.refused;
+    }
+    if ((await io.prompt(`Type ${new URL(origin).host} to go ahead: `)).trim() !== new URL(origin).host) {
+      io.err("Not turned on: that wasn't the address. Nothing was changed.");
+      return EXIT.refused;
+    }
   }
   io.out("Keeping this memory the same on all your computers:");
   io.out("  What you save, correct or delete here happens on the others, and the other way round.");
@@ -126,6 +161,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     origin,
     fetch,
     ...(port === undefined ? {} : { port }),
+    ...(waitMs === undefined ? {} : { waitMs }),
     show: (url) => {
       io.out("");
       io.out("Sign in, and choose Allow, in the browser page that just opened. If none did, open this on this computer:");
@@ -138,6 +174,16 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     io.err(`Not turned on: ${SIGN_IN_FAILED[signed.why]}. Nothing was changed.`);
     return signed.why === "denied" ? EXIT.refused : EXIT.failed;
   }
+  // This memory as it was, before the other reaches it: no copy, no sync.
+  const copy = copyFirst(store, () => {
+    const target = join(defaultSnapshotsDir(store.dir) ?? `${store.dir}-snapshots`, snapshotName(store.now()));
+    return snapshot(store, target).ok ? target : null;
+  });
+  if (copy.is === "failed") {
+    await signOut(signed.signIn, fetch);
+    io.err("Not turned on: a copy of this memory is made first, and it couldn't be. Check that the disk has room, and run this again. Nothing was changed.");
+    return EXIT.failed;
+  }
   writeSignIn(store.dir, signed.signIn);
   // The id this computer goes by is made with the switch. Put back if the account says no.
   store.syncStep((t) => t.turnOn());
@@ -148,6 +194,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     if (!before.on) {
       store.syncStep((t) => t.turnOff());
       forgetSignIn(store.dir);
+      await signOut(signed.signIn, fetch);
     }
     const why = stopped(err instanceof SyncStopped ? err.code : "unreadable");
     io.err(`Not turned on: ${why.words}.${why.fix === null ? " Try again in a few minutes." : ` ${why.fix}.`}`);
@@ -155,6 +202,10 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   }
   noteFolders(store);
   io.out("");
+  if (copy.is === "made") {
+    const kept = defaultSnapshotsDir(store.dir) === null ? "until you delete it" : `until ${readableDate(addDays(localDate(copy.at, store.zone()), snapshotsKeptBeside(store.dir)))}, like this computer's other daily backups`;
+    io.out(`You can go back to how this memory was: a copy is in ${copy.where}, ${kept}. Going back loses what was saved here since, and brings back what was deleted since.`);
+  }
   io.out("Signed in. Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
   const r = await round(store, io, fetch);
   tell(store, io);
@@ -184,8 +235,11 @@ async function turnSyncOff(store: Store, io: Io, fetch: FetchLike): Promise<numb
   }
   store.syncStep((t) => t.turnOff());
   forgetSignIn(store.dir);
+  // An undo that waited for the account is this computer's own again.
+  const back = settleDeletes(store).released.length;
   if (had !== null) await signOut(had, fetch);
   io.out("Sync is off, and this computer is signed out. The memory here is whole.");
+  if (back > 0) io.out(`  ${String(back)} deleted ${back === 1 ? "memory" : "memories"} whose undo was waiting for your account ${back === 1 ? "is" : "are"} back here.`);
   if (before.toSend > 0) io.out(`  ${String(before.toSend)} ${before.toSend === 1 ? "change" : "changes"} from here hadn't been sent yet. If you turn it on again, they go then.`);
   io.out("  What your online account already has stays there, and your other computers go on syncing.");
   return EXIT.ok;

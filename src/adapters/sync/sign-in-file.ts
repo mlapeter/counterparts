@@ -2,10 +2,12 @@
  * THIS COMPUTER'S SIGN-IN to the account it syncs with: a file of its own in
  * the store's folder, mode 600 in a folder that is 700, written whole or not at
  * all. Never in the database, so no backup, export or move-in carries it, and
- * never in a configuration, a log or a terminal.
+ * never in a configuration, a log or a terminal. Inside `sessions/`, as what is
+ * this computer's own state is: a name of its own in the store's folder would
+ * make every older build refuse the store (`core/store/paths.ts#LAYOUT`).
  */
 import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { mkdirPrivate } from "../../core/store/private.js";
 
@@ -20,7 +22,7 @@ export interface SignIn {
 }
 
 export function signInPath(storeDir: string): string {
-  return join(storeDir, "sync", "sign-in.json");
+  return join(storeDir, "sessions", "sync", "sign-in.json");
 }
 
 /** Null when there is none, or it can't be read: then a person signs in again. */
@@ -40,7 +42,7 @@ export function readSignIn(storeDir: string): SignIn | null {
 
 export function writeSignIn(storeDir: string, s: SignIn): void {
   const file = signInPath(storeDir);
-  mkdirPrivate(join(storeDir, "sync"));
+  mkdirPrivate(dirname(file));
   const tmp = `${file}.${String(process.pid)}.tmp`;
   try {
     writeFileSync(tmp, `${JSON.stringify(s)}\n`, { encoding: "utf8", mode: 0o600 });

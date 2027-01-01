@@ -7,7 +7,7 @@
  * compile. A field an entry has and this table doesn't is kept and ignored: a
  * newer build may add one without raising `ENTRY_FORMAT`.
  */
-import type { ActionKind, AnyAction, Payloads, Ref } from "./types.js";
+import type { ActionKind, AnyAction, Instant, Payloads, Ref } from "./types.js";
 
 // ── the checks ──────────────────────────────────────────────────────────────
 
@@ -110,7 +110,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   "mark.core": { fields: { id: memoryRef, action: one("promoted", "demoted", "reaffirmed"), reason: nul(text), actor: text }, needs: (p) => [p.id], words: (p) => [p.id] },
   "tag.merge": { fields: { alias: text, tag: text, via: text, undone: flag }, needs: none, words: none },
 
-  use: { fields: { id: memoryRef, on: day, tier: one("referenced", "engaged", "surfaced", "footnoted", "shown", "ontopic", "useful"), session: nul(text), cued: flag }, needs: (p) => [p.id], words: none },
+  use: { fields: { id: memoryRef, on: day, tier: one("referenced", "engaged", "surfaced", "footnoted", "shown", "ontopic", "useful"), session: nul(text), cued: flag, onDisplay: opt(flag) }, needs: (p) => [p.id], words: none },
 
   "project.join": { fields: { address: text, project: memoryRef, via: text, joined: flag }, needs: (p) => [p.project], words: none },
 
@@ -171,4 +171,11 @@ export function payloadFault(kind: ActionKind, payload: unknown): string | null 
   if (!plain(payload)) return "payload";
   for (const [field, check] of Object.entries(KINDS[kind].fields) as [string, Check][]) if (!check(payload[field])) return field;
   return null;
+}
+
+/** The delete a `hold`, `release` or `erase` is about: the only payloads a log reads. Null for any other, and for one that names no memory. */
+export function deleteIn(a: AnyAction): { readonly kind: "hold" | "release" | "erase"; readonly id: Ref; readonly heldAt: Instant | null } | null {
+  if (a.kind !== "hold" && a.kind !== "release" && a.kind !== "erase") return null;
+  const p = a.payload as { id?: unknown; heldAt?: unknown } | null;
+  return isRef(p?.id) ? { kind: a.kind, id: p.id, heldAt: typeof p.heldAt === "number" ? p.heldAt : null } : null;
 }

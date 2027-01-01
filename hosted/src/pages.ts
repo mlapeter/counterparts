@@ -2272,7 +2272,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         return true;
       }
       const back = await opts.moveIn.undo(personId);
-      message(res, back.ok ? 200 : back.status, back.ok ? "Undone" : "Not undone", back.ok ? (back.words ?? MOVE_IN_WORDS.unmerged) : back.words, { href: "/account#move-in", text: "Your account" });
+      message(res, back.ok ? 200 : back.status, back.ok ? "Undone" : "Not undone", back.ok ? (back.words ?? MOVE_IN_WORDS.unmerged()) : back.words, { href: "/account#move-in", text: "Your account" });
       return true;
     }
     if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/account/setup-done" || p === "/logout") && req.method === "POST") {

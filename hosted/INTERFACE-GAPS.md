@@ -452,3 +452,14 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 - **A beat's digest doesn't say what the resident wrote**, only to whom (made from the wrapper's ledger, never the
   model's words). Its own account of the beat goes into its close's chapter.
 - **The beat's cadence and hours are constants** (`RESIDENT_BEAT_EVERY_MS`, `RESIDENT_BEAT_HOURS`), not per resident.
+
+## Two-way sync (2027-01-01)
+
+- **Signing in without a browser on that computer** (a Mac mini nobody sits at): the sign-in needs one that can reach
+  its loopback address.
+- **The raw download of a memory that syncs carries the sync tables**, the online memory's own id among them. A store
+  made from it is refused as a computer of that account (`account-id`) until it has an id of its own.
+- **Switched off after an account had started its log**, its store goes on queueing what is done online until it is on
+  again. Nothing is lost and nothing is sent.
+- **The log counts toward the size limit**, so a memory that syncs takes up to about twice its own size.
+- **The undo button for two memories put together needs the move-in switch on.** The operator's command doesn't.
