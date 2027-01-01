@@ -3893,7 +3893,7 @@ export function updateFindings(input: DoctorInput, store: Store): Finding[] {
           "updates",
           "green",
           UPDATES_TITLE,
-          "This copy makes no update check and sends nothing anywhere; 30 days after its release, the wake says once that a newer one may be out.",
+          "This copy makes no update check, and sends nothing unless you turn on sync; 30 days after its release, the wake says once that a newer one may be out.",
           "",
           { switch: "none", transpiled: true },
         ),

@@ -6,9 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { runOnce } from "../../src/adapters/claude-code/bin/runner.js";
@@ -258,4 +258,55 @@ test("an erase reaches the account, and its words leave the log", async () => {
   assert.ok(seen.join("").includes(id));
   assert.ok(!seen.join("").includes("marzipan"));
   assert.equal(holds("late", id), false);
+});
+
+test("the plugin directory's build, as it is installed: signs in, and one round each way", { skip: process.versions["bun"] === undefined ? "that build runs on Bun" : false }, async () => {
+  const { bundleDirectoryJs, planBundle, writeBundle } = await import("../../tools/plugin-bundle/build.js");
+  const repo = join(import.meta.dirname, "../..");
+  const plan = planBundle(repo, "directory");
+  const built = join(root, "flavor");
+  writeBundle(plan, built);
+  // The console's own entry reads a terminal; this one more entry of the same bundle lets a test be the person.
+  const { outputs, problems } = bundleDirectoryJs(repo, [...new Set([...plan.bundled!.entries, "src/adapters/cli/index.ts"])]);
+  assert.deepEqual(problems, []);
+  for (const [f, text] of Object.entries(outputs)) {
+    mkdirSync(dirname(join(built, f)), { recursive: true });
+    writeFileSync(join(built, f), text);
+  }
+  const script = join(root, "person.mjs");
+  writeFileSync(
+    script,
+    `const { run } = await import(${JSON.stringify(join(built, "src/adapters/cli/index.js"))});
+const io = { out: (l) => console.log(l), err: (l) => console.log(l), prompt: async () => ${JSON.stringify(new URL(r.origin).host)} };
+process.exit(await run(process.argv.slice(2), { io, env: {}, home: ${JSON.stringify(join(root, "home"))}, sync: { open: (url) => console.log("OPEN " + url) } }));`,
+  );
+  const env = { PATH: process.env["PATH"], HOME: join(root, "home") };
+  const person = async (...args: string[]): Promise<{ code: number; text: string }> => {
+    const p = spawn(process.execPath, ["--no-install", script, ...args, "--dir", dirOf("plugin")], { env, stdio: ["ignore", "pipe", "inherit"] });
+    let text = "";
+    let pressed: Promise<void> | null = null;
+    p.stdout.on("data", (d: Buffer) => {
+      text += d.toString();
+      const url = /^OPEN (\S+)\n/m.exec(text)?.[1];
+      if (url !== undefined) pressed ??= press(url);
+    });
+    const code = await new Promise<number>((done) => p.once("close", (c) => done(c ?? -1)));
+    await pressed;
+    return { code, text };
+  };
+  const there = await remember("laptop", "The sieve hangs behind the pantry door.");
+  await cli("laptop", ["sync", "--now"]);
+  await person("init");
+  const on = await person("sync", "--on", "--server", r.origin);
+  assert.equal(on.code, 0, on.text);
+  assert.equal(holds("plugin", there), true);
+
+  // Then its worker, as its hook starts it.
+  const here = await remember("plugin", "The good scissors are in the sewing tin.");
+  const config = join(root, "plugin.json");
+  writeFileSync(config, JSON.stringify({ dataDir: dirOf("plugin"), snapshots: { daily: false } }));
+  const w = spawn(process.execPath, ["--no-install", join(built, "src/adapters/claude-code/bin/runner.js")], { env: { ...env, COUNTERPARTS_CONFIG: config, COUNTERPARTS_DATA_DIR: dirOf("plugin") }, stdio: "ignore" });
+  assert.equal(await new Promise((done) => w.once("exit", done)), 0);
+  await cli("laptop", ["sync", "--now"]);
+  assert.equal(holds("laptop", here), true);
 });

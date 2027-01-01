@@ -91,7 +91,7 @@ export function syncLine(s: SyncState, store: Pick<Store, "zone" | "now">): stri
 }
 
 export const NO_SYNC_HERE =
-  "This install came from Claude's plugin directory: it sends nothing anywhere, so it doesn't sync. The one from npm does: `npm install -g counterparts`, then `counterparts sync --on`. Both can use this same memory.";
+  "This install doesn't sync. The one from npm does: `npm install -g counterparts`, then `counterparts sync --on`. Both can use this same memory.";
 
 /** What is not simply fine, one line each. Empty: everything is. */
 export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir">, syncs = INSTALL_SYNCS): string[] {
