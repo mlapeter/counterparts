@@ -922,7 +922,7 @@ export class Schemas {
     // name a card since. The same gates `settle` applied are asked of the cards
     // this index has not seen, inside the transaction that would write this
     // one, so of two processes minting one name, the second sees the first's.
-    const id = this.store.putUnless(
+    const write = (): string | null => this.store.putUnless(
       {
         type: "schema",
         kind,
@@ -934,6 +934,8 @@ export class Schemas {
       },
       () => this.heldUnseen(name, kept),
     );
+    // A card the night's tally makes is told of like one a save makes: what is written on it later names it (`core/sync/`).
+    const id = this.store.door(write);
     if (id === null) {
       // Taken in, and judged again against the index as it now stands: the
       // other card, a collision, or a birth without the aliases it took. That
@@ -2709,7 +2711,7 @@ export class Schemas {
       // class): two processes' cycles on one day both read the tally before
       // either wrote, so the "no topic holds it yet" check runs inside the
       // insert's own transaction (`Store#putUnless`).
-      const id = this.store.putUnless(
+      const write = (): string | null => this.store.putUnless(
         {
           type: "schema",
           kind: "entity",
@@ -2725,6 +2727,7 @@ export class Schemas {
           return t.words.some((w) => now.has(w));
         },
       );
+      const id = this.store.door(write);
       if (id === null) {
         refuse("a-topic-already");
         continue;
