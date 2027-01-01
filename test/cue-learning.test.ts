@@ -769,9 +769,9 @@ describe("R3 — store v15 (one additive table)", () => {
       reader.close();
 
       const s = Store.open({ dir: at, snapshotsDir: snaps });
-      expect(SCHEMA_VERSION).toBe(15);
-      expect(s.getMeta("schemaVersion")).toBe("15");
-      expect(readdirSync(snaps).filter((n) => n.includes("pre-migration-v14-to-v15"))).toHaveLength(1);
+      expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(15);
+      expect(s.getMeta("schemaVersion")).toBe(String(SCHEMA_VERSION));
+      expect(readdirSync(snaps).filter((n) => n.includes(`pre-migration-v14-to-v${SCHEMA_VERSION}`))).toHaveLength(1);
       s.writeCueEdges([{ token: PING_TERM, memoryId: id, weight: 0.5, lastDay: 0, source: "use" }]);
       expect(s.cueEdgesOf(id).map((r) => r.weight)).toEqual([0.5]);
       s.close();

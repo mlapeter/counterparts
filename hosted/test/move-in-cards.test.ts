@@ -13,7 +13,7 @@
  * Hermetic: a temp data root per test, removed after. Invented people.
  */
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
@@ -24,10 +24,11 @@ import type { SpawnPlan } from "../../src/adapters/spawn.js";
 import { CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, CARDS_TRIED_KEY } from "../../src/core/dream/index.js";
 import { CARDS_SHOW_KEY, CARDS_WRITING_KEY, PERSON_CARD_PREFIX, isCardFact } from "../../src/core/person-card.js";
 import { openDb } from "../../src/core/store/db.js";
-import { Store } from "../../src/core/store/index.js";
+import { DATABASE_FILE, Store } from "../../src/core/store/index.js";
+import { SYNC_TABLES } from "../../src/core/sync/tables.js";
 import { localDate } from "../../src/core/time.js";
 import { MOVE_IN_CARDS_LEFT, MOVE_IN_WORDS } from "../src/move-in.js";
-import { META_KEPT_HERE, ROWS_OF_A_MEMORY } from "../src/move-in-stage.js";
+import { META_KEPT_HERE, NOT_COPIED, ROWS_OF_A_MEMORY, stageFile } from "../src/move-in-stage.js";
 import { tenantDir } from "../src/tenants.js";
 import { BAKERY, BEES, FACT_ORSOLYA, localWithCards } from "./cards-local.js";
 import type { Local } from "./cards-local.js";
@@ -242,6 +243,32 @@ test("every table that keeps rows by a memory's id is one the move-in knows goes
       }
     }
     for (const key of [CARDS_WRITING_KEY, CARDS_SHOW_KEY, CARDS_ASK_KEY, CARDS_TRIED_KEY]) assert.ok(META_KEPT_HERE.includes(key), key);
+  } finally {
+    db.close();
+  }
+});
+
+test("sync's own tables stay behind: an account never takes over which computer a store is, or what it has still to send", async () => {
+  const from = join(tmp.root, "synced");
+  const local = Store.open({ dir: from, snapshotsDir: join(tmp.root, "snaps") });
+  const id = local.put({ type: "memory", kind: "fact", body: "The bread is proved overnight." });
+  local.syncStep((t) => {
+    t.turnOn();
+    t.follow("log_x", 7);
+    t.addUse({ memoryId: id, date: "2026-12-01", tier: "engaged", at: 1 });
+    t.keepHere(id, "fenced", 1);
+  });
+  local.close();
+  for (const t of SYNC_TABLES) assert.ok(NOT_COPIED.has(t), t);
+  const scratch = join(tmp.root, "scratch");
+  mkdirSync(scratch);
+  copyFileSync(join(from, DATABASE_FILE), join(scratch, "up"));
+  const staged = await stageFile(scratch, join(scratch, "up"), 1 << 30, { embed: false });
+  assert.equal(staged.ok, true);
+  const db = openDb(join(scratch, "stage", DATABASE_FILE));
+  try {
+    assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE id = ?", id)?.n, 1);
+    for (const t of SYNC_TABLES) assert.equal(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`)?.n, 0, t);
   } finally {
     db.close();
   }

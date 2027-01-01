@@ -117,6 +117,13 @@ export interface PutInput {
   happenedOn?: string;
   learnedOn?: string;
   /**
+   * THE AUTHOR'S INSTANT (2027-01-01, sync), for a memory written on another
+   * computer: the row, its `learned_on` when none is given, and its tags are
+   * dated by it, so the earlier of two is the same one on every computer.
+   * Absent, as every caller here leaves it: now. Lived days stay this store's.
+   */
+  authoredAt?: number;
+  /**
    * The calendar date this memory is ABOUT, as the person said it — `2026-10-15`,
    * `2026-10`, `2026`, or `2026-10-20..2026-10-31` (`time.ts#parseCalendarDate`).
    * A reminder's date. Refused by name when it is not one (`EVENT_DATE_INVALID`):

@@ -43,6 +43,7 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
+import { blankWords } from "../sync/tables.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -430,6 +431,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     } catch {
       /* a store from before v15 */
     }
+    // v16 (sync): an action kept to send, waiting or set aside is a second place its words live.
+    if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_refs'") !== undefined) blankWords(db, id, store.now());
 
     if (row !== undefined) {
       // The skeleton: an address, its family, and nothing else. Physics is
