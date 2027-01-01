@@ -113,6 +113,8 @@ export async function dreamTool(server: McpServer, args: Record<string, unknown>
         // A run already under way finishes (its later phases: `offWithoutNight`).
         if (dreams.setting() === "off") return refused("dreaming-off", DREAMING_OFF_REFUSAL);
         dreams.launched({ at, session });
+        // Asked for now, so that the sync at this turn's end may have the answer before the dream begins.
+        askNight(server.counterpart.store, at);
         server["emit"]("mcp.dream", undefined, { phase: "launch", session });
         return server["resultOnce"](
           {

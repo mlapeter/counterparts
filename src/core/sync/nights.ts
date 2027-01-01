@@ -22,6 +22,9 @@
  */
 import { Associate } from "../associate/index.js";
 import { DREAM_TUNABLES, Dreams, nightRunLost, nightRunOf } from "../dream/index.js";
+import { markWakeBehind } from "../self/behind.js";
+import { applyIncoming } from "./apply.js";
+import { MAX_BATCH } from "./wire.js";
 import { HELD, NIGHT, forgetHeld, keepMine, nightMine } from "./night-door.js";
 import { readJson } from "./tables.js";
 import type { Mine } from "./night-door.js";
@@ -36,6 +39,8 @@ export const CLAIM_MS = 45 * 60_000;
 const RENEW_BELOW_MS = 30 * 60_000;
 /** A night nobody here is found running for this long is given back: after a sleep, a round may run a moment before the night's own process wakes. */
 const IDLE_MS = 10 * 60_000;
+/** Asks for a night in one round, when something comes in each time. */
+const ASKS = 3;
 
 /** First in a round. Nothing, and no call, when no night is this computer's. */
 export async function nightsBefore(store: Store, log: AccountLog): Promise<void> {
@@ -109,16 +114,35 @@ export async function nightsAfter(store: Store, log: AccountLog): Promise<boolea
     lose(store, has, null);
     await log.endNight(at.log, { date: has.date, token: has.token, how: "given-back" });
   }
-  const asked = store.now();
-  const r = await log.claimNight(at.log, { date: want, computer: at.me, cursor: at.cursor, forMs: CLAIM_MS });
-  // Something came in meanwhile, or the log began again: the next round asks.
-  if ("ok" in r || (!r.won && r.why === "behind")) return more;
-  store.syncStep((t) => {
-    t.set(NIGHT.WANT, null);
-    if (r.won) keepMine(t, { date: want, token: r.token, until: asked + CLAIM_MS, since: asked, dream: null, stage: "running" });
-    t.set(NIGHT.NOT, r.won ? null : JSON.stringify({ date: want, why: r.why, by: r.by, until: r.until }));
-  });
+  for (let i = 0; i < ASKS; i++) {
+    const asked = store.now();
+    const cursor = store.syncRead((t) => t.cursor()) ?? 0;
+    const r = await log.claimNight(at.log, { date: want, computer: at.me, cursor, forMs: CLAIM_MS });
+    if ("ok" in r) return more;
+    if (!r.won && r.why === "behind") {
+      // What this round sent itself counts too, and what came in meanwhile. Not read to the end: the next round asks.
+      if (!(await readOn(store, log, at.log))) return more;
+      continue;
+    }
+    store.syncStep((t) => {
+      t.set(NIGHT.WANT, null);
+      if (r.won) keepMine(t, { date: want, token: r.token, until: asked + CLAIM_MS, since: asked, dream: null, stage: "running" });
+      t.set(NIGHT.NOT, r.won ? null : JSON.stringify({ date: want, why: r.why, by: r.by, until: r.until }));
+    });
+    return more;
+  }
   return more;
+}
+
+async function readOn(store: Store, log: AccountLog, id: LogId): Promise<boolean> {
+  for (;;) {
+    const page = await log.read(id, store.syncRead((t) => t.cursor()) ?? 0, MAX_BATCH);
+    if (!page.ok) return false;
+    const r = applyIncoming(store, page);
+    if (!r.ok) return false;
+    if (r.counts.applied + r.landed.length > 0) markWakeBehind(store, "memory");
+    if (!page.more) return true;
+  }
 }
 
 function where(store: Store): { log: LogId; cursor: number; me: ComputerId } | null {

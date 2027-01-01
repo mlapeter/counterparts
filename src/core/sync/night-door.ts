@@ -93,7 +93,7 @@ export function mayDream(store: Store, date: CalendarDate): boolean {
 
 /** Somebody here wants this night: the next round with the account asks for it (`nights.ts#nightsAfter`). */
 export function askNight(store: Store, date: CalendarDate): void {
-  if (store.observer || store.syncRead((t) => t.on()) !== true || mayDream(store, date)) return;
+  if (store.observer || store.syncRead((t) => t.on()) !== true || mayDream(store, date) || nightElsewhere(store, date) !== null) return;
   store.syncStep((t) => {
     t.set(NIGHT.WANT, date);
     t.set(NIGHT.NOT, null);
