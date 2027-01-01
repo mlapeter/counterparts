@@ -23,18 +23,22 @@
  * request is logged.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { join } from "node:path";
 
+import { DATABASE_FILE } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
 import { ACTION_ID, isRef } from "../../src/core/sync/kinds.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_REQUEST_BYTES, SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../src/core/sync/wire.js";
 import type { SyncAnswer, SyncAsk, SyncErrorCode, SyncRoute } from "../../src/core/sync/wire.js";
 import { cleanLabel } from "./hooks-keys.js";
 import type { McpLimits } from "./limits.js";
+import { copyBefore } from "./move-in-merge.js";
+import { livedMemories } from "./move-in-stage.js";
 import { bearer } from "./server.js";
 import type { Authenticate, Caller, ErrorWhere, Route } from "./server.js";
 import { drain } from "./sync-copy.js";
 import { StoreLog } from "./sync-log.js";
-import { StoreLocked, StoreNeedsRestore, storeTag } from "./tenants.js";
+import { StoreLocked, StoreNeedsRestore, storeTag, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
 import { RateLimit, readWhole } from "./web.js";
 
@@ -75,6 +79,14 @@ class Refusal extends Error {
   constructor(code: SyncErrorCode) {
     super(code);
     this.code = code;
+  }
+}
+
+/** The copy from before the first exchange couldn't be made: a full disk, most likely. */
+class NoCopy extends Error {
+  constructor() {
+    super("no copy could be kept");
+    this.name = "NoCopy";
   }
 }
 
@@ -154,10 +166,12 @@ const ANSWER: { readonly [R in Exclude<SyncRoute, "register">]: (log: StoreLog, 
   },
 };
 
-async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store, connection: string | undefined): Promise<unknown> {
+async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store, tenant: string, connection: string | undefined): Promise<unknown> {
   const l = new StoreLog(store);
   if (route === "register") {
     const r = a as SyncAsk["register"];
+    // Before the first computer's memories arrive: the online memory as it is, kept a day to go back to. Without it, nothing starts.
+    if (!l.started() && livedMemories(join(store.dir, DATABASE_FILE)) > 0 && !copyBefore(tenant, store, Date.now())) throw new NoCopy();
     const joined = l.register({ computer: r.computer, name: cleanLabel(r.name), level: r.level, ...(connection === undefined ? {} : { connection }) });
     if (joined === null) throw new Refusal("account-id");
     await drain(store);
@@ -264,7 +278,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
       target.serial(async () => {
         const again = await check(token);
         if (again === null || again.personId !== caller.personId || again.storeId !== caller.storeId) throw new Refusal("token");
-        return answer(route, a, server.counterpart.store, again.connection);
+        return answer(route, a, server.counterpart.store, tenantDir(opts.tenants.root, caller.storeId), again.connection);
       }),
     );
     if (route === "append") opts.room.grew(caller.storeId, body.length);

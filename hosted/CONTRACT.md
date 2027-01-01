@@ -1282,6 +1282,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **The online memory is a copy like any other.** At the end of every turn in a store's queue, what was done there
       enters the log and what computers sent is applied; neither can fail the call it follows, and what couldn't be
       applied is kept with its reason. A delete that came from a computer is put on the erase timer.
+    - **Before the first computer's memories arrive**, an online memory that has been used is copied
+      (`move-in-merge.ts#copyBefore`), to go back to for a day; if that can't be made, the log doesn't start. The way
+      back opens once no computer syncs with it. Disconnecting one marks it as left in the log, and it joins again by
+      registering.
     - **A store restored from a backup gets a new log** under a new identity, so no computer's place in the old one is
       taken for a place in it.
     - No text of a request or an entry reaches a refusal, an error line or a log.

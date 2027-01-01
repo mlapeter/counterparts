@@ -17,6 +17,7 @@ import { tenantDir } from "../src/tenants.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
+import { HOUR, computer, save } from "./sync-b-kit.js";
 
 const OWNER = "owner@example.com";
 const page = async (c: Connected): Promise<string> => (await c.browser.go("/account")).text();
@@ -57,6 +58,44 @@ test("the page says what came of it and offers a way back, once; only its own fo
     assert.ok(!(await recall(r, c)).includes("points the wrong way"));
     assert.ok(!(await page(c)).includes(MOVE_IN_UNDO_WORDS.button));
     assert.equal((await c.browser.form("/account/import/undo", form)).status, 409);
+  } finally {
+    await r.close();
+    remove();
+  }
+});
+
+test("the first computer to sync leaves the same way back, open once that computer is disconnected", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const r = await rig(root, { moveIn: true, sync: true });
+  try {
+    const c = await connect(r, { email: OWNER });
+    await firstCall(r, c);
+    const laptop = await computer(r, "cmp_laptop", { browser: c.browser });
+    // Told to the laptop long before the two met. What is said after that, on either, an undo keeps.
+    assert.equal((await laptop.append(save("mem_vane", "The weather vane on the barn points the wrong way.", { at: Date.now() - 24 * HOUR }))).status, 200);
+    assert.ok((await recall(r, c)).includes("points the wrong way"));
+    const held = await page(c);
+    assert.ok(held.includes(MOVE_IN_UNDO_WORDS.syncing) && !held.includes(MOVE_IN_UNDO_WORDS.button));
+    const [row] = await r.app.oauth.connections.computers(r.app.accounts.personByIdentity("email", OWNER)!);
+    await c.browser.form("/account/disconnect", { csrf: csrfOf(held), id: row!.id });
+    const undone = await c.browser.form("/account/import/undo", formFields(await page(c), "/account/import/undo")!);
+    assert.equal(undone.status, 200, await undone.clone().text());
+    assert.ok(!(await recall(r, c)).includes("points the wrong way"));
+    const own = JSON.stringify(await tool(`${r.origin}/mcp`, "recall", { question: "walk by the river" }, bearer(c.access)));
+    assert.ok(own.includes("before breakfast"), "what was said online is still there");
+  } finally {
+    await r.close();
+    remove();
+  }
+});
+
+test("an online memory nobody has used yet needs no way back", async () => {
+  const { root, remove } = tempRoot("sync-b-back");
+  const r = await rig(root, { moveIn: true, sync: true });
+  try {
+    const laptop = await computer(r, "cmp_laptop", { email: OWNER });
+    await laptop.append(save("mem_vane", "The weather vane on the barn points the wrong way."));
+    assert.ok(!(await (await laptop.signedIn.browser.go("/account")).text()).includes("were put together. Until"));
   } finally {
     await r.close();
     remove();
