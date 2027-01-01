@@ -144,6 +144,28 @@ test("gone back to the copy from before sync, and turned on again: what was dele
   was.close();
 });
 
+test("a memory put away for a reason in somebody's own words reaches a computer that joins once the log's words are gone", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  const [old, by, away] = [await save(a, "The kiln needs two hours to cool."), await save(a, "The kiln needs a whole night to cool."), await save(a, "The blue glaze runs when it is put on too thick.")];
+  a.did(() => a.store.supersedeInto(old, by, "I measured it again"));
+  a.did(() => a.store.archive(away, "we stopped using it"));
+  await round(a);
+  await round(b);
+  same(a, b);
+  // As the account does a day later: the words leave the log, and its rows go in again for who comes next.
+  const { log: id } = await log.identity();
+  const page = await log.read(id, 0, 1_000);
+  if (!page.ok) throw new Error(page.reason);
+  await log.blank(id, [], page.entries.map((e) => e.action as AnyAction).filter((x) => x.words.length > 0).map((x) => x.id));
+  b.store.syncStep((t) => t.set(ROUND.ROWS_OWED, "again"));
+  await round(b);
+  const late = await add("late");
+  await round(late);
+  same(a, late);
+  expect(late.store.row(old)!.superseded_by).toBe(by);
+  expect(late.store.syncRead((t) => [t.waiting(), t.aside()])).toEqual([[], []]);
+});
+
 test("an entry read with its words gone, and sent again with them, lands", async () => {
   const [a, b] = [await add("a"), await add("b")];
   const id = await save(a, "The kiln needs two hours to cool.");
