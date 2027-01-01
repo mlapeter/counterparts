@@ -1453,7 +1453,8 @@ export function sweepHeldRemovals(
   let skipped = 0;
   // What was held with another, and isn't joined to it here, is a delete of its own once that one is gone: listed again.
   const tried = new Set<string>();
-  for (let hold = due[0]; hold !== undefined; hold = dueHolds(store, now).find((h) => !tried.has(h.id))) {
+  const list = [...due];
+  for (let hold = list.shift(); hold !== undefined; hold = list.shift() ?? dueHolds(store, now).find((h) => !tried.has(h.id))) {
     tried.add(hold.id);
     let claimed: boolean;
     try {
@@ -1469,7 +1470,7 @@ export function sweepHeldRemovals(
     }
     try {
       // Deleted on another computer, and never here: nothing to remove, and its id stays barred.
-      if (store.row(hold.id) === undefined) {
+      if (store.row(hold.id) === undefined && store.syncRead((t) => t.computer()) !== null) {
         eraseAbsent(store, hold.id);
         erased.push({ id: hold.id, unchased: 0 });
         continue;

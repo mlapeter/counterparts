@@ -18,7 +18,8 @@
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { newActionId } from "./record.js";
-import { blankWords } from "./tables.js";
+import { STATE, blankWords, readJson } from "./tables.js";
+import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
@@ -65,12 +66,28 @@ export function asksOf(store: Store, id: Ref): Asks {
 
 const isOn = (store: Store): boolean => store.syncRead((t) => t.on()) === true;
 export { isOn as syncIsOn };
+/** Is this the online memory, with the log in its own file? */
+export const onAccount = (store: Store): boolean => store.syncRead((t) => t.get(STATE.LOG_IDENTITY) !== undefined) === true;
 
 const queued = (t: SyncTables, action: ActionId): QueueRow | undefined => t.db.get<QueueRow>("SELECT * FROM sync_queue WHERE action_id = ?", action);
 
 /** Of an action of this computer's: still to send, taken, or refused. Undefined: it was never queued. */
 export function sentState(t: SyncTables, action: ActionId): string | undefined {
   return queued(t, action)?.state;
+}
+
+/**
+ * ON THE ACCOUNT ITSELF an undo needs no waiting for: the log is in this file. Asked as the log asks it: 24 hours from
+ * when it took the delete. Null: this store isn't the account's. What the account erased is erased here, so `isHeld` has
+ * answered for the rest.
+ */
+function accountSays(t: SyncTables, id: Ref, now: Instant): "in-time" | "late" | null {
+  if (t.get(STATE.LOG_IDENTITY) === undefined) return null;
+  const names = new Set([id, ...t.otherNames(id)]);
+  const holds = t.db
+    .all<{ received_at: number; action: string }>("SELECT received_at, action FROM sync_log WHERE kind = 'hold' AND received_at < ?", now - REMOVAL_HOLD_MS)
+    .filter((r) => names.has((readJson(r.action)?.payload as { id?: string } | null | undefined)?.id ?? ""));
+  return holds.length > 0 ? "late" : "in-time";
 }
 
 /**
@@ -83,6 +100,8 @@ export function heardElsewhere(store: Store, id: Ref): boolean {
   return (
     store.syncRead((t) => {
       if (!t.on() || t.log() === null || t.staysHere(id)) return false;
+      const account = accountSays(t, id, store.now());
+      if (account !== null) return account === "late";
       if (since.some((r) => (r.reason ?? "").endsWith(ELSEWHERE))) return true;
       const own = t.get(`${DELETE_KEY.HOLD}${id}`);
       if (own === undefined) return true;
