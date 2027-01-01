@@ -374,199 +374,212 @@ export async function deposit(
       : { ...(ctx.readerMeta ?? {}), [READER_US_META_KEY]: { host: readerUs.host, model: readerUs.model } };
   const readerOwn = readerSelf !== undefined || readerUs !== undefined;
   const about = readerOwn && (unplumbed?.about === "me" || unplumbed?.about === "us") ? null : unplumbed;
-  let mint: MintResult;
-  try {
-    mint = mintProposal(cp.store, minting2, {
-      self: cp.self,
-      channel: "authored",
-      ...(plumbing === null ? {} : { ownPlumbing: plumbing.cue }),
-      ...(about !== null
-        ? { about: about.about, inheritedAbout: about }
-        : sentAbout === undefined || (readerOwn && (sentAbout === "me" || sentAbout === "us"))
-          ? {}
-          : { about: sentAbout }),
-      ...(ctx.model === undefined ? {} : { model: ctx.model }),
-      ...(ctx.writeUp === undefined ? {} : { writeUp: ctx.writeUp }),
-      ...(ctx.host === undefined ? {} : { host: ctx.host }),
-      ...(readerSelf === undefined ? {} : { readerSelf }),
-      ...(readerMeta === undefined ? {} : { readerMeta }),
-      ...(ctx.relayedFrom === undefined ? {} : { relayed: { from: ctx.relayedFrom, by: ctx.session } }),
-      onEvent: (name, data) => cp["emit"](name, undefined, data),
-    });
-  } catch (err) {
-    // NOT LOST, AND NOT CLAIMED (2026-11-01). The words stay unwritten and a
-    // retry lands. The throw still goes up: each door says it its own way.
-    // But `Store#put` commits before it indexes, and the freeze seam runs after
-    // it, so a throw can come with the row on disk: that memory stands, and it
-    // settles as any other, or a retry would mint its twin. A read that cannot
-    // tell says no, the side that keeps the words.
-    const landed = mintLanded(cp, minting2.id);
-    if (landed) settleProposal(cp.spans, result, submit);
-    cp["emit"]("counterpart.deposit.mint.failed", undefined, { source, landed, error: errCode(err) });
-    throw err;
-  }
-  // THE CLAIM, NOW THE MEMORY EXISTS. A ledger that took the probe and not the
-  // row costs a repeat a twin, which sleep folds; the memory stands either way.
-  const claimed = settleProposal(cp.spans, result, submit);
-  if (!claimed.accepted) cp["emit"]("counterpart.deposit.ledger.failed", mint.id, { source });
-  // RELAYS POINT HOME (S2): the relay and its original, linked "same as" at
-  // birth, so the night has nothing to find. Both stay; recall shows both.
-  // Only when it IS the same thing (`same-links.ts#relayHolds`): a correction
-  // or a later state sent as a relay keeps `relayedFrom` as where it came
-  // from, is not linked, and the retelling and the slot detector read it as
-  // any write (review of #1068).
-  // A host with links off (hosted, by default) keeps the provenance meta only.
-  const relay = ctx.relayedFrom === undefined || !cp.sameLinksOn ? null : relayCheck(cp, mint.id, ctx.relayedFrom);
-  if (relay !== null && relay.link && !cp.observer) {
-    try {
-      cp.store.linkSame(mint.id, relay.from, "relay");
-    } catch (err) {
-      cp["emit"]("counterpart.deposit.relay-link.failed", mint.id, { error: errCode(err) });
-    }
-  }
-  const proposal: Proposal = { ...minting2, covers: result.proposal.covers };
-  // BEFORE the revision dispatch: a current-state target is superseded there,
-  // and the date must leave the row while it is still the live one.
-  // A CLOSE CLOSES THE WHOLE CHAIN (2026-10-14): the date dropped, or spent
-  // by a `done` — every other memory the reminder moved through that still
-  // holds a date has it cleared too, so one "done" ends one obligation. The
-  // chain is read BEFORE the move, which rewrites the holder's forward pointer.
-  const chain = carry.from !== null && carry.proposal.eventDate === null && !cp.observer ? reminderChain(cp, carry.from) : [];
-  // A series moved or ended takes the one-offs still ahead with it (fix round of #949).
-  if (carry.retire !== undefined && !cp.observer) chain.push(...carry.retire.filter((id) => !chain.includes(id)));
-  const moved = carry.from === null ? null : cp["moveReminder"](carry, mint.id);
-  const ended = moved === null ? { closed: [], skipped: [] } : closeReminderChain(cp, chain, mint.id, carry.done === true ? "done" : "cancelled");
-  // Back to its own day (fix round 2 of #949): the occurrence a move had closed
-  // is armed again on the memory it was closed on, which the new holder's
-  // lineage reads.
-  const reopened = carry.reopen !== undefined && carry.from !== null && !cp.observer && cp.prospective.reopenOccurrence(carry.from, carry.reopen) ? carry.reopen : null;
-  const reminder =
-    moved === null
-      ? null
-      : {
-          ...moved,
-          ...(ended.closed.length === 0 ? {} : { alsoClosed: ended.closed }),
-          ...(ended.skipped.length === 0 ? {} : { chainSkipped: ended.skipped }),
-          ...(reopened === null ? {} : { reopened }),
-        };
-  const closedThread = cp["closeThread"](proposal, mint.id);
-  const thread = closedThread === null || threadCarry === null ? closedThread : { ...closedThread, inherited: threadCarry.inherited };
-  cp["emit"]("counterpart.deposit", mint.id, {
-    source,
-    kind: proposal.kind,
-    covers: proposal.covers.length,
-    updates: mint.updates,
-    lifted: mint.lifted,
-    blind: mint.blind,
-  });
-  // The ACCEPT arm's row. An accepted deposit's gate record is not a
-  // formality: a gate that redacted a secret, softened a hedge or dropped an
-  // alias ACTED, and those fires are most of what a mix is made of — v1's own
-  // "737 gate fires" counted fires on proposals that were accepted.
-  cp["recordDeposit"](result, ctx, source, mint);
-  cp["creditNamedIn"](proposal.title ?? null, proposal.content, proposal.day, mint.id, source);
-  const people = namePeople(cp, ctx.people, mint.id, proposal.day);
-  // DONE FOR THIS TIME (2026-10-20): the occurrence open today is closed, and
-  // the declared revision does NOT run — the link `mint` wrote is the whole
-  // effect. A `changed` settle would fade the reminder ×0.5 under a memory
-  // that only says one week was done, and a core reminder would take
-  // pressure or leave the core (`revision.ts#fulfil`); one week done must
-  // not cost it its standing.
-  // The day the write is about: a write-up's own day, else the door's clock (review of #540).
-  const doneOn = ctx.writeUp?.happenedOn ?? ctx.at;
-  const occurrence = carry.occurrence === undefined ? null : closeOccurrenceFor(cp, carry.occurrence, mint.id, doneOn);
-  // AWAKE (lane C3): a write-up or anything the nightly run writes is the
-  // night retelling, not the owner speaking now — it presses a belief, it
-  // never corrects one at once.
-  const awake = ctx.writeUp === undefined && ctx.night !== true;
-  const revision = occurrence !== null ? null : cp["applyDeclaredRevision"](proposal, mint, source, ctx.session, awake);
-  // A RULE OR FACT REVISED AFTER A WRITE SAID IT MAY NO LONGER HOLD (FL3,
-  // `close-hint.ts#holdsHints`): counted, as a close after a close hint is.
-  const revisedId = revision?.targetId ?? null;
-  if (revisedId !== null && !cp.observer && REMEMBER_TUNABLES.HOLDS_UNTIL) {
-    try {
-      if (holdsUntilOf(cp.store.readProse(revisedId).meta) !== null) noteCloseHintTaken(cp.store, revisedId, mint.id, "holds");
-    } catch {
-      /* bookkeeping only */
-    }
-  }
-  // THE MEMORY THE REMINDER LEFT STEPS BACK (2026-10-11, Group 2b; review 07
-  // §4.3): after the declared revision, so the writer's own settle (its
-  // `how`, its words) comes first; a row of its own only when the two are not
-  // a pair already — the reminder came from further along its chain, or the
-  // writer said `open`.
-  if (reminder !== null && reminder.moved && !cp.observer) {
-    try {
-      settleMovedReminder(cp.store, { remnant: reminder.from, holder: mint.id, actor: "session", actorId: ctx.session, day: proposal.day }, { retarget: cp["retargetLinks"] });
-    } catch {
-      /* the reminder moved; the row is bookkeeping */
-    }
-  }
-  if (held !== null) cp["recordHold"](held, mint.id, source, ctx, proposal.day);
-  // THE SLOT DETECTOR (2026-10-11, Group 2), after the declared revision:
-  // what the writer named is settled first, then arithmetic reads whether
-  // this is the newer state of something it did not name.
-  // A RETELLING (C1, 2026-12-16), after the declared revision and before the
-  // slot detector: the same thing said again is settled `changed` at once,
-  // by the engine, through the one door, so every guard holds and it can be
-  // undone. Nothing the write already settled or held is read again.
-  // What it is about as the door will mark it (the sent mark is written after
-  // the deposit, `recordAbout`), so "same about" reads the mark it will have.
-  const markedAbout = about !== null ? about.about : sentAbout === undefined || sentAbout === null || (readerOwn && (sentAbout === "me" || sentAbout === "us")) ? null : sentAbout;
-  const retold = retellFor(cp, mint.id, proposal, ctx, markedAbout, [
-    proposal.updates?.resolved,
-    mint.updates,
-    revision?.targetId,
-    held?.over,
-    readerHeld?.over,
-    carry.from,
-    reminder?.from,
-    // A RELAY of the memory it names (S2) is that memory told again, linked "same as":
-    // never settled over it, or over any other telling already linked to it, as a later
-    // state, by the retelling or the slot detector.
-    ...(relay !== null && relay.link ? relay.family : []),
-  ]);
-  const notLater = relay !== null && relay.link ? [...(ctx.siblings ?? []), ...relay.family] : (ctx.siblings ?? []);
-  const slot = cp["proposeSlotFor"](mint.id, proposal, ctx.session, retold === null ? notLater : [...notLater, retold.over]);
-  // THE WAKE IS BEHIND EVERY ACCEPTED MEMORY (2026-10-10), whatever door it
-  // came through. Only `session_end` marked it before, so a `note` — the
-  // most common write mid-session — left Still open, Nearby and Arriving as
-  // they were for up to a day, a thread it closed included. The turn-end
-  // worker re-renders (`refreshWake`): no model call, ~0.45 s on the
-  // owner's store, in the detached worker. A write-up keeps its own name.
-  markWakeBehind(cp.store, source === "session-end" ? "write-up" : "memory");
-  // The night's own writes (a write-up, a child's note) are not this door's: the cards step is the night's.
-  const card = awake ? cardFor(cp, mint.id, proposal.kind, ctx.people, people, [revision?.targetId], retold?.over ?? null) : null;
-  return {
-    deposited: true,
-    reason: "minted",
-    memoryId: mint.id,
-    proposal,
-    mint,
-    gate: null,
-    covers: proposal.covers,
-    ...redactedOf(result),
-    ...(reminder === null ? {} : { reminder }),
-    ...(occurrence === null ? {} : { occurrence }),
-    ...(revision === null ? {} : { revision }),
-    ...(held === null ? {} : { held }),
-    ...(thread === null ? {} : { thread }),
-    ...(facts === null ? {} : { facts }),
-    ...(tags === null ? {} : { tags }),
-    ...(people === null ? {} : { people }),
-    ...(card === null ? {} : { card }),
-    ...(about === null ? {} : { aboutCarried: { mark: about.about, from: about.from } }),
-    ...(titled.carried === undefined ? {} : { titleCarried: titled.carried }),
-    ...(titled.asked ? { titleAsked: true as const } : {}),
-    ...(slot === null ? {} : { slot }),
-    ...(retold === null ? {} : { retold }),
-    ...(relay === null ? {} : { relay: { linked: relay.link, why: relay.why } }),
-    ...(plumbing === null ? {} : { ownPlumbing: { cue: plumbing.cue, dropped: plumbing.dropped, aboutRefused: plumbing.aboutRefused } }),
-    ...(readerSelf === undefined ? {} : { readerSelf }),
-    ...(readerUs === undefined ? {} : { readerUs }),
-    ...(readerHeld === null ? {} : { readerHeld }),
-    ...(quieted ? { remindQuieted: true as const } : {}),
+  const gated: Proposal = result.proposal;
+  let claimed = false;
+  const claim = (id?: string): void => {
+    claimed = true;
+    const c = settleProposal(cp.spans, result, submit);
+    if (!c.accepted && id !== undefined) cp["emit"]("counterpart.deposit.ledger.failed", id, { source });
   };
+  // ONE DOOR, from the mint to the last thing this write changes: nothing below waits for anything.
+  const landed = cp.store.withAction((): DepositResult => {
+    let mint: MintResult;
+    try {
+      mint = mintProposal(cp.store, minting2, {
+        self: cp.self,
+        channel: "authored",
+        ...(plumbing === null ? {} : { ownPlumbing: plumbing.cue }),
+        ...(about !== null
+          ? { about: about.about, inheritedAbout: about }
+          : sentAbout === undefined || (readerOwn && (sentAbout === "me" || sentAbout === "us"))
+            ? {}
+            : { about: sentAbout }),
+        ...(ctx.model === undefined ? {} : { model: ctx.model }),
+        ...(ctx.writeUp === undefined ? {} : { writeUp: ctx.writeUp }),
+        ...(ctx.host === undefined ? {} : { host: ctx.host }),
+        ...(readerSelf === undefined ? {} : { readerSelf }),
+        ...(readerMeta === undefined ? {} : { readerMeta }),
+        ...(ctx.relayedFrom === undefined ? {} : { relayed: { from: ctx.relayedFrom, by: ctx.session } }),
+        onEvent: (name, data) => cp["emit"](name, undefined, data),
+      });
+    } catch (err) {
+      // NOT LOST, AND NOT CLAIMED (2026-11-01). The words stay unwritten and a
+      // retry lands. The throw still goes up: each door says it its own way.
+      // But `Store#put` commits before it indexes, and the freeze seam runs after
+      // it, so a throw can come with the row on disk: that memory stands, and it
+      // settles as any other, or a retry would mint its twin. A read that cannot
+      // tell says no, the side that keeps the words.
+      const landed = !cp.store.recordingNow() && mintLanded(cp, minting2.id);
+      if (landed) claim();
+      cp["emit"]("counterpart.deposit.mint.failed", undefined, { source, landed, error: errCode(err) });
+      throw err;
+    }
+    // THE CLAIM, NOW THE MEMORY EXISTS. A ledger that took the probe and not the
+    // row costs a repeat a twin, which sleep folds; the memory stands either way.
+    // With sync on the memory exists only once the whole door has committed, and a file can't be taken back: claimed then.
+    if (!cp.store.recordingNow()) claim(mint.id);
+    // RELAYS POINT HOME (S2): the relay and its original, linked "same as" at
+    // birth, so the night has nothing to find. Both stay; recall shows both.
+    // Only when it IS the same thing (`same-links.ts#relayHolds`): a correction
+    // or a later state sent as a relay keeps `relayedFrom` as where it came
+    // from, is not linked, and the retelling and the slot detector read it as
+    // any write (review of #1068).
+    // A host with links off (hosted, by default) keeps the provenance meta only.
+    const relay = ctx.relayedFrom === undefined || !cp.sameLinksOn ? null : relayCheck(cp, mint.id, ctx.relayedFrom);
+    if (relay !== null && relay.link && !cp.observer) {
+      try {
+        cp.store.linkSame(mint.id, relay.from, "relay");
+      } catch (err) {
+        cp["emit"]("counterpart.deposit.relay-link.failed", mint.id, { error: errCode(err) });
+      }
+    }
+    const proposal: Proposal = { ...minting2, covers: gated.covers };
+    // BEFORE the revision dispatch: a current-state target is superseded there,
+    // and the date must leave the row while it is still the live one.
+    // A CLOSE CLOSES THE WHOLE CHAIN (2026-10-14): the date dropped, or spent
+    // by a `done` — every other memory the reminder moved through that still
+    // holds a date has it cleared too, so one "done" ends one obligation. The
+    // chain is read BEFORE the move, which rewrites the holder's forward pointer.
+    const chain = carry.from !== null && carry.proposal.eventDate === null && !cp.observer ? reminderChain(cp, carry.from) : [];
+    // A series moved or ended takes the one-offs still ahead with it (fix round of #949).
+    if (carry.retire !== undefined && !cp.observer) chain.push(...carry.retire.filter((id) => !chain.includes(id)));
+    const moved = carry.from === null ? null : cp["moveReminder"](carry, mint.id);
+    const ended = moved === null ? { closed: [], skipped: [] } : closeReminderChain(cp, chain, mint.id, carry.done === true ? "done" : "cancelled");
+    // Back to its own day (fix round 2 of #949): the occurrence a move had closed
+    // is armed again on the memory it was closed on, which the new holder's
+    // lineage reads.
+    const reopened = carry.reopen !== undefined && carry.from !== null && !cp.observer && cp.prospective.reopenOccurrence(carry.from, carry.reopen) ? carry.reopen : null;
+    const reminder =
+      moved === null
+        ? null
+        : {
+            ...moved,
+            ...(ended.closed.length === 0 ? {} : { alsoClosed: ended.closed }),
+            ...(ended.skipped.length === 0 ? {} : { chainSkipped: ended.skipped }),
+            ...(reopened === null ? {} : { reopened }),
+          };
+    const closedThread = cp["closeThread"](proposal, mint.id);
+    const thread = closedThread === null || threadCarry === null ? closedThread : { ...closedThread, inherited: threadCarry.inherited };
+    cp["emit"]("counterpart.deposit", mint.id, {
+      source,
+      kind: proposal.kind,
+      covers: proposal.covers.length,
+      updates: mint.updates,
+      lifted: mint.lifted,
+      blind: mint.blind,
+    });
+    // The ACCEPT arm's row. An accepted deposit's gate record is not a
+    // formality: a gate that redacted a secret, softened a hedge or dropped an
+    // alias ACTED, and those fires are most of what a mix is made of — v1's own
+    // "737 gate fires" counted fires on proposals that were accepted.
+    cp["recordDeposit"](result, ctx, source, mint);
+    cp["creditNamedIn"](proposal.title ?? null, proposal.content, proposal.day, mint.id, source);
+    const people = namePeople(cp, ctx.people, mint.id, proposal.day);
+    // DONE FOR THIS TIME (2026-10-20): the occurrence open today is closed, and
+    // the declared revision does NOT run — the link `mint` wrote is the whole
+    // effect. A `changed` settle would fade the reminder ×0.5 under a memory
+    // that only says one week was done, and a core reminder would take
+    // pressure or leave the core (`revision.ts#fulfil`); one week done must
+    // not cost it its standing.
+    // The day the write is about: a write-up's own day, else the door's clock (review of #540).
+    const doneOn = ctx.writeUp?.happenedOn ?? ctx.at;
+    const occurrence = carry.occurrence === undefined ? null : closeOccurrenceFor(cp, carry.occurrence, mint.id, doneOn);
+    // AWAKE (lane C3): a write-up or anything the nightly run writes is the
+    // night retelling, not the owner speaking now — it presses a belief, it
+    // never corrects one at once.
+    const awake = ctx.writeUp === undefined && ctx.night !== true;
+    const revision = occurrence !== null ? null : cp["applyDeclaredRevision"](proposal, mint, source, ctx.session, awake);
+    // A RULE OR FACT REVISED AFTER A WRITE SAID IT MAY NO LONGER HOLD (FL3,
+    // `close-hint.ts#holdsHints`): counted, as a close after a close hint is.
+    const revisedId = revision?.targetId ?? null;
+    if (revisedId !== null && !cp.observer && REMEMBER_TUNABLES.HOLDS_UNTIL) {
+      try {
+        if (holdsUntilOf(cp.store.readProse(revisedId).meta) !== null) noteCloseHintTaken(cp.store, revisedId, mint.id, "holds");
+      } catch {
+        /* bookkeeping only */
+      }
+    }
+    // THE MEMORY THE REMINDER LEFT STEPS BACK (2026-10-11, Group 2b; review 07
+    // §4.3): after the declared revision, so the writer's own settle (its
+    // `how`, its words) comes first; a row of its own only when the two are not
+    // a pair already — the reminder came from further along its chain, or the
+    // writer said `open`.
+    if (reminder !== null && reminder.moved && !cp.observer) {
+      try {
+        settleMovedReminder(cp.store, { remnant: reminder.from, holder: mint.id, actor: "session", actorId: ctx.session, day: proposal.day }, { retarget: cp["retargetLinks"] });
+      } catch {
+        /* the reminder moved; the row is bookkeeping */
+      }
+    }
+    if (held !== null) cp["recordHold"](held, mint.id, source, ctx, proposal.day);
+    // THE SLOT DETECTOR (2026-10-11, Group 2), after the declared revision:
+    // what the writer named is settled first, then arithmetic reads whether
+    // this is the newer state of something it did not name.
+    // A RETELLING (C1, 2026-12-16), after the declared revision and before the
+    // slot detector: the same thing said again is settled `changed` at once,
+    // by the engine, through the one door, so every guard holds and it can be
+    // undone. Nothing the write already settled or held is read again.
+    // What it is about as the door will mark it (the sent mark is written after
+    // the deposit, `recordAbout`), so "same about" reads the mark it will have.
+    const markedAbout = about !== null ? about.about : sentAbout === undefined || sentAbout === null || (readerOwn && (sentAbout === "me" || sentAbout === "us")) ? null : sentAbout;
+    const retold = retellFor(cp, mint.id, proposal, ctx, markedAbout, [
+      proposal.updates?.resolved,
+      mint.updates,
+      revision?.targetId,
+      held?.over,
+      readerHeld?.over,
+      carry.from,
+      reminder?.from,
+      // A RELAY of the memory it names (S2) is that memory told again, linked "same as":
+      // never settled over it, or over any other telling already linked to it, as a later
+      // state, by the retelling or the slot detector.
+      ...(relay !== null && relay.link ? relay.family : []),
+    ]);
+    const notLater = relay !== null && relay.link ? [...(ctx.siblings ?? []), ...relay.family] : (ctx.siblings ?? []);
+    const slot = cp["proposeSlotFor"](mint.id, proposal, ctx.session, retold === null ? notLater : [...notLater, retold.over]);
+    // THE WAKE IS BEHIND EVERY ACCEPTED MEMORY (2026-10-10), whatever door it
+    // came through. Only `session_end` marked it before, so a `note` — the
+    // most common write mid-session — left Still open, Nearby and Arriving as
+    // they were for up to a day, a thread it closed included. The turn-end
+    // worker re-renders (`refreshWake`): no model call, ~0.45 s on the
+    // owner's store, in the detached worker. A write-up keeps its own name.
+    markWakeBehind(cp.store, source === "session-end" ? "write-up" : "memory");
+    // The night's own writes (a write-up, a child's note) are not this door's: the cards step is the night's.
+    const card = awake ? cardFor(cp, mint.id, proposal.kind, ctx.people, people, [revision?.targetId], retold?.over ?? null) : null;
+    return {
+      deposited: true,
+      reason: "minted",
+      memoryId: mint.id,
+      proposal,
+      mint,
+      gate: null,
+      covers: proposal.covers,
+      ...redactedOf(result),
+      ...(reminder === null ? {} : { reminder }),
+      ...(occurrence === null ? {} : { occurrence }),
+      ...(revision === null ? {} : { revision }),
+      ...(held === null ? {} : { held }),
+      ...(thread === null ? {} : { thread }),
+      ...(facts === null ? {} : { facts }),
+      ...(tags === null ? {} : { tags }),
+      ...(people === null ? {} : { people }),
+      ...(card === null ? {} : { card }),
+      ...(about === null ? {} : { aboutCarried: { mark: about.about, from: about.from } }),
+      ...(titled.carried === undefined ? {} : { titleCarried: titled.carried }),
+      ...(titled.asked ? { titleAsked: true as const } : {}),
+      ...(slot === null ? {} : { slot }),
+      ...(retold === null ? {} : { retold }),
+      ...(relay === null ? {} : { relay: { linked: relay.link, why: relay.why } }),
+      ...(plumbing === null ? {} : { ownPlumbing: { cue: plumbing.cue, dropped: plumbing.dropped, aboutRefused: plumbing.aboutRefused } }),
+      ...(readerSelf === undefined ? {} : { readerSelf }),
+      ...(readerUs === undefined ? {} : { readerUs }),
+      ...(readerHeld === null ? {} : { readerHeld }),
+      ...(quieted ? { remindQuieted: true as const } : {}),
+    };
+  });
+  if (claimed || landed.memoryId === null) return landed;
+  claim(landed.memoryId);
+  return { ...landed, covers: gated.covers };
 }
 
 /**

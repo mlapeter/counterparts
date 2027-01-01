@@ -34,7 +34,7 @@ export const ENTRY_FORMAT = 1;
  * an older build sharing a synced store leaves a mark instead of a silent gap
  * (`tables.ts#noteUnrecorded`).
  */
-export const SYNC_LEVEL = 0;
+export const SYNC_LEVEL = 1;
 
 // ── ids ─────────────────────────────────────────────────────────────────────
 
@@ -257,7 +257,7 @@ export interface Payloads {
   "remind.move": { readonly id: Ref; readonly from: string | null; readonly to: string | null; readonly successor: Ref | null; readonly meta: Readonly<Record<string, unknown>> };
   "remind.done": { readonly id: Ref; readonly meta: Readonly<Record<string, unknown>> };
   /** Said today. Without it both computers say it. */
-  "remind.told": { readonly id: Ref; readonly window: string; readonly on: CalendarDate; readonly state: "fired" | "suppressed" | "expired" };
+  "remind.told": { readonly id: Ref; readonly window: string; readonly on: CalendarDate; readonly state: "fired" | "suppressed" | "expired"; /** One said outright: which of its beats (`prospective#claimPlain`), or `crossed` for one said in another folder. */ readonly beat?: string };
 
   // The self page. Addressed as THE page, never by an id: each store's has its own.
   "page.write": {

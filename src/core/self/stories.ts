@@ -65,9 +65,9 @@ export function nominatedIds(store: Pick<Store, "memoriesTagged">): Set<string> 
 }
 
 /** Nominate a memory as a story. True when the tag was written now (false: it was already, or would not land). Never throws. */
-export function nominateStory(store: Pick<Store, "tagMemory">, memoryId: string): boolean {
+export function nominateStory(store: Pick<Store, "tagMemory" | "door">, memoryId: string): boolean {
   try {
-    return store.tagMemory(memoryId, [STORY_TAG], STORY_TAG_VIA) > 0;
+    return store.door(() => store.tagMemory(memoryId, [STORY_TAG], STORY_TAG_VIA)) > 0;
   } catch {
     return false;
   }

@@ -19,13 +19,18 @@
  *
  * A STORE WHOSE ACCOUNT HAS NO LOG is left exactly as it was: one read.
  */
+import { nextHoldAt } from "../../src/core/removal-hold.js";
+import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
 import { queueRows } from "../../src/core/sync/merge/queue.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
-import { openDb } from "../../src/core/store/db.js";
+import { foldWal, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
 import type { Store } from "../../src/core/store/index.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
+
+/** In `sync_state`: rows of the online memory that could not be made into entries, by id, each with its reason's code. */
+export const LEFT_KEY = "log.left";
 
 /** How long a reclaim that failed waits before it is tried again. */
 const RECLAIM_RETRY_MS = 10 * 60 * 1000;
@@ -40,8 +45,11 @@ export async function drain(store: Store): Promise<void> {
   const fill = store.syncRead((t) => t.get(FILL_KEY));
   if (typeof fill === "string") {
     // What the memory held before its log began, or before the log was emptied. Marked done only after: cut short, it runs again, and makes the same ids.
-    queueRows(store, fill === "again" ? { again: true } : {});
-    store.syncStep((t) => t.set(FILL_KEY, null));
+    const { left } = queueRows(store, fill === "again" ? { again: true } : {});
+    store.syncStep((t) => {
+      t.set(FILL_KEY, null);
+      t.set(LEFT_KEY, left.length === 0 ? null : JSON.stringify(left));
+    });
   }
   for (;;) {
     const rows = store.syncRead((t) => t.unsent(MAX_BATCH)) ?? [];
@@ -68,6 +76,8 @@ async function catchUp(store: Store): Promise<void> {
     const page = log.readPage(at.log, at.cursor, MAX_BATCH);
     if (!page.ok || page.entries.length === 0) return;
     const did = applyIncoming(store, page);
+    // The next wake online should know it too: the refresh that follows a turn goes by this mark (`Tenants`).
+    if (did.ok && (did.counts.applied > 0 || did.landed.length > 0)) markWakeBehind(store, "memory");
     if (!did.ok || !page.more) return;
     await breathe();
   }
@@ -76,9 +86,13 @@ async function catchUp(store: Store): Promise<void> {
 /** Stores whose set-aside entries this process has tried again since they opened. */
 const retried = new WeakSet<Store>();
 
-/** The whole turn's end. Throws what a disk or a lock throws, for the caller to report. */
-export async function settle(store: Store): Promise<void> {
-  if (!new StoreLog(store).started()) return;
+/**
+ * The whole turn's end. Throws what a disk or a lock throws, for the caller to
+ * report. Answers when this store's next delete falls due, or null: one a
+ * computer sent passed no chat here, so nobody has told the timer that erases.
+ */
+export async function settle(store: Store): Promise<number | null> {
+  if (!new StoreLog(store).started()) return null;
   if (!retried.has(store)) {
     retried.add(store);
     // After a deploy: what the build before couldn't apply.
@@ -87,6 +101,7 @@ export async function settle(store: Store): Promise<void> {
   await drain(store);
   await catchUp(store);
   reclaim(store);
+  return nextHoldAt(store);
 }
 
 const reclaimAfter = new WeakMap<Store, number>();
@@ -94,16 +109,17 @@ const reclaimAfter = new WeakMap<Store, number>();
 /**
  * ERASED WORDS LEAVE THE FILE, not only the rows: a page an UPDATE freed still
  * holds them (store CONTRACT G17; the console's removal does the same for its
- * own). On a connection of its own, as there. The write-ahead log is folded
- * when it can be; with backups running that is Litestream's to do.
+ * own). On a connection of its own, as there, that hardly waits: this process's
+ * one thread waits with it. The write-ahead log is folded if it can be at once;
+ * while backups run Litestream reads from it and does that itself.
  */
 function reclaim(store: Store): void {
   if (store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined || Date.now() < (reclaimAfter.get(store) ?? 0)) return;
   reclaimAfter.set(store, Date.now() + RECLAIM_RETRY_MS);
-  const db = openDb(paths.operational(store.dir));
+  const db = openDb(paths.operational(store.dir), { busyTimeoutMs: 100 });
   try {
     db.exec("VACUUM");
-    db.get("PRAGMA wal_checkpoint(TRUNCATE)");
+    foldWal(db);
   } finally {
     db.close();
   }

@@ -94,7 +94,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
 
   "remind.move": { fields: { id: memoryRef, from: nul(text), to: nul(text), successor: nul(memoryRef), meta: bag }, needs: (p) => [p.id, p.successor], words: (p) => [p.id, p.successor] },
   "remind.done": { fields: { id: memoryRef, meta: bag }, needs: (p) => [p.id], words: (p) => [p.id] },
-  "remind.told": { fields: { id: memoryRef, window: text, on: day, state: one("fired", "suppressed", "expired") }, needs: (p) => [p.id], words: none },
+  "remind.told": { fields: { id: memoryRef, window: text, on: day, state: one("fired", "suppressed", "expired"), beat: opt(text) }, needs: (p) => [p.id], words: none },
 
   // The page's words are its own. A writer that knows it quotes a memory names it in the draft's `words`.
   "page.write": { fields: { title: nul(text), body: text, saw: nul(text), by: text, reason: text, cleared: flag, meta: bag, model: nul(text) }, needs: none, words: none },

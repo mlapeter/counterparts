@@ -2649,6 +2649,10 @@ export class Self {
    * console writes `owner`, and `writer` is S2's.
    */
   revisePage(body: string, opts: PageWriteOptions): PageRevision {
+    return this.store.door(() => this.revisePageIn(body, opts));
+  }
+
+  private revisePageIn(body: string, opts: PageWriteOptions): PageRevision {
     // The reason is kept with every version and on the log: scanned too (2026-12-22).
     opts = { ...opts, reason: redactSecrets(opts.reason) };
     const day = opts.day ?? this.store.livedDay();
@@ -3290,6 +3294,10 @@ export class Self {
    * a session's judgement in the moment earns that.
    */
   clearPage(opts: { reason: string; day?: number }): PageRevision {
+    return this.store.door(() => this.clearPageIn(opts));
+  }
+
+  private clearPageIn(opts: { reason: string; day?: number }): PageRevision {
     opts = { ...opts, reason: redactSecrets(opts.reason) };
     const day = opts.day ?? this.store.livedDay();
     const none = {
@@ -4149,41 +4157,44 @@ export class Self {
     if (opts.about !== undefined) append.about = opts.about;
     if (opts.host !== undefined && opts.host.length > 0) append.host = opts.host;
     if (opts.newDayOpens === true) append.newDayOpens = true;
-    const written = appendChapter(this.store, state, gatedText, append);
-    // WHICH CHAPTER THIS IS, by place among the engine headings — the number
-    // a summary carries and an address names (`epi_…#N`).
-    let place = written.chapter;
-    try {
-      place = chaptersOf(this.store.readProse(written.episodeId).body).length;
-    } catch {
-      /* the store's own count stands */
-    }
-    // THE MARK REACHES THE COPY NOW (2026-10-01, lane 8). Since 2026-10-15 the
-    // frozen full copy of an episode from before summaries, and the summary
-    // of THIS chapter if it has one: every other chapter's summary keeps its
-    // own chapter's mark. The latest act wins. Never fails the chapter.
-    if (opts.about !== undefined) {
+    const { written, summary } = this.store.door(() => {
+      const written = appendChapter(this.store, state, gatedText, append);
+      // WHICH CHAPTER THIS IS, by place among the engine headings — the number
+      // a summary carries and an address names (`epi_…#N`).
+      let place = written.chapter;
       try {
-        // `Store#copiesOf`: the live copies with their marks, in one read.
-        const own = chapterSummaries(this.store, [written.episodeId]).get(written.episodeId);
-        const others = new Set([...(own?.values() ?? [])].filter((s) => s.chapter !== place).map((s) => s.id));
-        for (const copy of this.store.copiesOf([written.episodeId]).get(written.episodeId) ?? []) {
-          if (others.has(copy.id)) continue;
-          if (copy.about !== opts.about) this.store.setAbout(copy.id, opts.about, { by: "writer" });
-        }
-      } catch (err) {
-        this.emit("self.episode.about.failed", written.episodeId, { error: err instanceof Error ? err.name : "UNKNOWN" });
+        place = chaptersOf(this.store.readProse(written.episodeId).body).length;
+      } catch {
+        /* the store's own count stands */
       }
-    }
-    const summary = this.summaryAtChapter({
-      sessionId,
-      episodeId: written.episodeId,
-      chapter: place,
-      continued: !written.heading,
-      appended: gatedText,
-      given: opts.summary,
-      about: opts.about,
-      day: d,
+      // THE MARK REACHES THE COPY NOW (2026-10-01, lane 8). Since 2026-10-15 the
+      // frozen full copy of an episode from before summaries, and the summary
+      // of THIS chapter if it has one: every other chapter's summary keeps its
+      // own chapter's mark. The latest act wins. Never fails the chapter.
+      if (opts.about !== undefined) {
+        try {
+          // `Store#copiesOf`: the live copies with their marks, in one read.
+          const own = chapterSummaries(this.store, [written.episodeId]).get(written.episodeId);
+          const others = new Set([...(own?.values() ?? [])].filter((s) => s.chapter !== place).map((s) => s.id));
+          for (const copy of this.store.copiesOf([written.episodeId]).get(written.episodeId) ?? []) {
+            if (others.has(copy.id)) continue;
+            if (copy.about !== opts.about) this.store.setAbout(copy.id, opts.about, { by: "writer" });
+          }
+        } catch (err) {
+          this.emit("self.episode.about.failed", written.episodeId, { error: err instanceof Error ? err.name : "UNKNOWN" });
+        }
+      }
+      const summary = this.summaryAtChapter({
+        sessionId,
+        episodeId: written.episodeId,
+        chapter: place,
+        continued: !written.heading,
+        appended: gatedText,
+        given: opts.summary,
+        about: opts.about,
+        day: d,
+      });
+      return { written, summary };
     });
     this.persistState(
       {
@@ -4427,6 +4438,12 @@ export class Self {
    * every caller of the composition root read the same.
    */
   ingestEpisode(
+    input: EpisodeProposal | { sessionId: string; day?: number; handles?: readonly string[] },
+  ): IngestResult {
+    return this.store.door(() => this.ingestEpisodeIn(input));
+  }
+
+  private ingestEpisodeIn(
     input: EpisodeProposal | { sessionId: string; day?: number; handles?: readonly string[] },
   ): IngestResult {
     const intake = intakeEpisode({ content: "-", ...input });

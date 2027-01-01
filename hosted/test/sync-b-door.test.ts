@@ -1,0 +1,524 @@
+/**
+ * THE SYNC DOOR, FROM OUTSIDE: real apps, real sign-ins, HTTP. First whose log
+ * a call reaches (one person trying for another's on every route), then what a
+ * bad, huge, late or repeated call gets, then the sign-in, then the switch.
+ * Every memory here is invented.
+ */
+import assert from "node:assert/strict";
+import { readdirSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+
+import { holdForRemoval } from "../../src/core/removal-hold.js";
+import { wakeBehind } from "../../src/core/self/behind.js";
+import { Store } from "../../src/core/store/index.js";
+import { SYNC_TABLES } from "../../src/core/sync/tables.js";
+import { MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES, SYNC_PATHS, SYNC_VERSION_HEADER } from "../../src/core/sync/wire.js";
+import type { SyncRoute } from "../../src/core/sync/wire.js";
+import type { AppOptions } from "../src/app.js";
+import { errorLine } from "../src/server.js";
+import { RESTORED_MARKER } from "../src/tenants.js";
+import { rpc, tempRoot, tool } from "./helpers.js";
+import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
+import { HOUR, action, asWritten, call, computer, hold, save, signInComputer } from "./sync-b-kit.js";
+import type { Answered, Computer, SignedIn } from "./sync-b-kit.js";
+
+interface World {
+  readonly r: Rig;
+  /** Every line the server would have written, as the entry point writes them. */
+  readonly lines: string[];
+}
+
+async function world(run: (w: World) => Promise<void>, extra: Partial<AppOptions> = {}): Promise<void> {
+  const { root, remove } = tempRoot("sync-b-door");
+  const lines: string[] = [];
+  const r = await rig(root, {
+    sync: true,
+    onError: (where, store, err) => lines.push(errorLine(where, store, err)),
+    onEvent: (...said) => lines.push(JSON.stringify(said)),
+    onCall: (c) => lines.push(JSON.stringify(c)),
+    ...extra,
+  });
+  try {
+    await run({ r, lines });
+  } finally {
+    await r.close();
+    remove();
+  }
+}
+
+const personOf = (r: Rig, email: string): { readonly id: string; readonly storeId: string } => {
+  const id = r.app.accounts.personByIdentity("email", email)!;
+  return { id, storeId: r.app.accounts.person(id)!.storeId! };
+};
+/** Look at one person's store, outside its queue, so nothing runs after. */
+const inStore = <T>(r: Rig, email: string, fn: (s: Store) => T): Promise<T> =>
+  r.app.tenants.withTenant(personOf(r, email).storeId, {}, async (_t, server) => fn(server.counterpart.store));
+/** Every row of every sync table. */
+const syncRows = (s: Store): Record<string, unknown[]> => s.syncRead((t) => Object.fromEntries(SYNC_TABLES.map((name) => [name, t.db.all(`SELECT * FROM ${name}`)]))) ?? {};
+
+const states = (a: Answered): string[] => (a.body as { receipts: { state: string; reason?: string }[] }).receipts.map((x) => (x.reason === undefined ? x.state : `${x.state}:${x.reason}`));
+const refused = (a: Answered, status: number, code: string): void => assert.deepEqual([a.status, a.code], [status, code], a.text);
+
+/** One good call to every route, for `id`, on `log`. */
+const good = (id: string, log: string): Record<SyncRoute, Record<string, unknown>> => ({
+  register: { computer: id, name: "Desk", level: 1 },
+  computers: {},
+  identity: {},
+  append: { computer: id, log, batch: [] },
+  read: { computer: id, log, after: 0 },
+  blank: { computer: id, log, memories: [] },
+  reset: { computer: id, log },
+  claimNight: { computer: id, log, date: "2026-12-01", cursor: 99, forMs: HOUR },
+  endNight: { computer: id, log, date: "2026-12-01", token: "ab", how: "done" },
+});
+const EVERY = Object.keys(SYNC_PATHS) as SyncRoute[];
+
+const ANN = "ann@example.com";
+const BEN = "ben@example.com";
+
+describe("whose log", () => {
+  test("nothing one person can name reaches another's log, on any route", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const entry = save("mem_heron", "Ann keeps herons");
+      await ann.append(entry);
+      const night = await ann.ask("claimNight", { date: "2026-12-01", cursor: 1, forMs: HOUR });
+      const token = (night.body as { token: string }).token;
+      const ben = await computer(r, "cmp_ben", { email: BEN });
+      const before = await inStore(r, ANN, syncRows);
+
+      // Her log's id, with his own computer: another log, and the only id he is told is his own.
+      for (const route of EVERY) {
+        if (route === "register" || route === "computers" || route === "identity") continue;
+        const got = await call(r.origin, ben.token, route, { ...good("cmp_ben", ann.log)[route], ...(route === "append" ? { batch: [save("mem_x", "x")] } : {}), ...(route === "endNight" ? { token } : {}) });
+        assert.equal(got.status, 200);
+        assert.deepEqual(got.body, { ok: false, reason: "other-log", log: ben.log }, route);
+      }
+      // Her computer's id: unknown in his account, whichever log he names.
+      for (const log of [ann.log, ben.log]) {
+        for (const route of EVERY) {
+          if (route === "register" || route === "computers" || route === "identity") continue;
+          refused(await call(r.origin, ben.token, route, good("cmp_ann", log)[route]), 409, "not-registered");
+        }
+      }
+      // Registering under her computer's id makes a computer of his own, in his own account.
+      assert.equal((await call(r.origin, ben.token, "register", { computer: "cmp_ann", name: "x", level: 1 })).body.log, ben.log);
+      assert.equal((await ben.ask("identity")).status, 400, "and identity takes no names at all");
+      assert.deepEqual((await call(r.origin, ben.token, "identity")).body, { log: ben.log, head: 0 });
+      // Her entry's id, her memory's id, her night: in his account they are all new, or nothing.
+      assert.deepEqual(states(await ben.append({ ...save("mem_heron", "Ben's own"), id: entry.id })), ["accepted"]);
+      assert.equal((await ben.ask("blank", { memories: ["mem_heron"] })).body.blanked, 1);
+      assert.deepEqual((await ben.ask("endNight", { date: "2026-12-01", token, how: "done" })).body, { ok: true, ended: false });
+      assert.equal((await ben.ask("claimNight", { date: "2026-12-01", cursor: 1, forMs: HOUR })).body.won, true);
+      const his = [await ben.ask("read", { after: 0 }), await call(r.origin, ben.token, "computers")];
+      assert.ok(his.every((a) => a.status === 200 && !a.text.includes("herons") && !a.text.includes(ann.log)));
+
+      // A field that would name a person or a store isn't a field.
+      for (const field of ["person", "personId", "account", "email", "store", "storeId", "tenant"]) {
+        refused(await call(r.origin, ben.token, "identity", { [field]: personOf(r, ANN).storeId }), 400, "bad-request");
+      }
+      refused(await call(r.origin, ben.token, `/sync/identity?store=${personOf(r, ANN).storeId}`), 400, "query");
+
+      assert.deepEqual(await inStore(r, ANN, syncRows), before, "not a row of hers moved");
+      assert.ok((await ann.ask("read", { after: 0 })).text.includes("Ann keeps herons"));
+    }));
+
+  test("only a computer's own sign-in opens the door: no token, a made-up one, an AI's, a hooks key, a signed-in browser", () =>
+    world(
+      async ({ r }) => {
+        const ann = await computer(r, "cmp_ann", { email: ANN });
+        const ai = await connect(r, { browser: ann.signedIn.browser });
+        const key = r.app.accounts.hooksKeys.issue(personOf(r, ANN).id, "test");
+        const hooksKey = Object.values(key).find((v) => typeof v === "string" && v.length > 30) as string;
+        assert.ok(hooksKey !== undefined);
+        for (const route of EVERY) {
+          const fields = good("cmp_ann", ann.log)[route];
+          for (const token of [null, "nope", ai.access, ai.refresh, ann.signedIn.refresh, hooksKey]) refused(await call(r.origin, token, route, fields), 401, "token");
+          const page = await ann.signedIn.browser.go(SYNC_PATHS[route], { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, ...fields }) });
+          assert.equal(page.status, 401);
+        }
+        // And the other way: a computer's token is no AI's.
+        assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(ann.token))).status, 401);
+        assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(ai.access))).status, 200);
+      },
+      { hooksDoor: true },
+    ));
+
+  test("a token taken back while its request was on the way does nothing", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const body = JSON.stringify({ v: 1, computer: "cmp_ann", log: ann.log, batch: [save("mem_late", "too late")] });
+      const answered = new Promise<{ status: number; code: unknown }>((done, fail) => {
+        const req = request(`${r.origin}${SYNC_PATHS.append}`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), ...bearer(ann.token) } }, (res) => {
+          res.resume();
+          done({ status: res.statusCode ?? 0, code: res.headers["counterparts-sync-error"] });
+        });
+        req.on("error", fail);
+        req.write(body.slice(0, 40));
+        setTimeout(() => {
+          void (async () => {
+            const [mine] = await r.app.oauth.connections.computers(personOf(r, ANN).id);
+            await r.app.oauth.connections.disconnect(personOf(r, ANN).id, mine!.id);
+            req.end(body.slice(40));
+          })();
+        }, 100);
+      });
+      assert.deepEqual(await answered, { status: 401, code: "token" });
+      assert.equal((await inStore(r, ANN, syncRows))["sync_log"]!.length, 0);
+    }));
+
+  test("an account set to be deleted is closed to its computers, and deleting it takes the log with it", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const ben = await computer(r, "cmp_ben", { email: BEN });
+      await ann.append(save("mem_a", "a"));
+      await ben.append(save("mem_b", "b"));
+      const { id } = personOf(r, ANN);
+      await r.app.scheduleDelete(id);
+      assert.equal((await ann.ask("read", { after: 0 })).status, 401);
+      await r.app.deleteAccount(id);
+      assert.equal((await ann.ask("read", { after: 0 })).status, 401);
+      assert.equal((await ben.ask("read", { after: 0 })).body.entries.length, 1, "his is untouched");
+      // The same address again is a new person, with no log and nothing of the old one.
+      const back = await computer(r, "cmp_ann", { email: ANN });
+      assert.notEqual(back.log, ann.log);
+      assert.deepEqual((await back.ask("read", { after: 0 })).body.entries, []);
+    }));
+});
+
+describe("a call that isn't right", () => {
+  test("each fault has its own refusal, on every route, and none does anything", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      await ann.append(save("mem_a", "a"));
+      const before = (await inStore(r, ANN, syncRows))["sync_log"];
+      for (const route of EVERY) {
+        const fields = good("cmp_ann", ann.log)[route];
+        const as = (over: Parameters<typeof call>[4]): Promise<Answered> => call(r.origin, ann.token, route, fields, over);
+        refused(await as({ method: "GET" }), 405, "method");
+        refused(await as({ method: "PUT" }), 405, "method");
+        refused(await as({ headers: { origin: r.origin } }), 403, "origin");
+        refused(await as({ headers: { "content-type": "text/plain" } }), 415, "content-type");
+        for (const raw of ["", "{", "null", "[]", "7", '"x"']) refused(await as({ raw }), 400, "bad-request");
+        refused(await as({ raw: JSON.stringify(fields) }), 400, "version");
+        refused(await as({ raw: JSON.stringify({ v: 2, ...fields, later: 1 }) }), 400, "version");
+        refused(await as({ raw: JSON.stringify({ v: 1, ...fields, extra: 1 }) }), 400, "bad-request");
+        refused(await as({ raw: `{"v":1,"__proto__":{"a":1},${JSON.stringify(fields).slice(1)}`.replace(",}", "}") }), 400, "bad-request");
+        for (const field of Object.keys(fields)) {
+          if (field === "name") continue;
+          const { [field]: _, ...rest } = fields;
+          refused(await call(r.origin, ann.token, route, rest), 400, "bad-request");
+          for (const wrong of [null, { a: 1 }, "../x", -1]) refused(await call(r.origin, ann.token, route, { ...fields, [field]: wrong }), 400, "bad-request");
+        }
+      }
+      assert.deepEqual((await inStore(r, ANN, syncRows))["sync_log"], before);
+      const notOurs = await call(r.origin, ann.token, "/sync/other");
+      assert.deepEqual([notOurs.status, notOurs.headers.get(SYNC_VERSION_HEADER)], [404, null]);
+    }, { syncLimits: { perMinute: 100_000, perHour: 100_000 } }));
+
+  test("too much at once is refused whole, with a name; one entry too big is refused alone", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      refused(await ann.append(...Array.from({ length: MAX_BATCH + 1 }, (_, i) => save(`mem_${String(i)}`, "x"))), 413, "too-big");
+      refused(await call(r.origin, ann.token, "append", {}, { raw: " ".repeat(MAX_REQUEST_BYTES + 1) }), 413, "too-big");
+      const refs = Array.from({ length: 900 }, (_, i) => `mem_${String(i)}`);
+      refused(await ann.append(...Array.from({ length: Math.ceil(MAX_BATCH_REFS / 900) + 1 }, () => ({ ...save("mem_a", "x"), words: refs }))), 413, "too-big");
+      refused(await ann.ask("blank", { memories: Array.from({ length: MAX_BLANK + 1 }, (_, i) => `mem_${String(i)}`) }), 400, "bad-request");
+      assert.deepEqual(states(await ann.append(save("mem_big", "x".repeat(MAX_ENTRY_BYTES)), save("mem_ok", "ok"))), ["refused:too-big", "accepted"]);
+      assert.equal((await ann.ask("read", { after: 0 })).body.entries.length, 1);
+    }));
+
+  test("sent again after the answer was lost, a batch adds nothing, and every other route is as harmless", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const batch = [save("mem_a", "a"), save("mem_b", "b")];
+      const first = (await ann.append(...batch)).body.receipts as { seq: number; receivedAt: number }[];
+      const again = await ann.append(...batch);
+      assert.deepEqual(states(again), ["already", "already"]);
+      assert.deepEqual((again.body.receipts as { seq: number; receivedAt: number }[]).map((x) => [x.seq, x.receivedAt]), first.map((x) => [x.seq, x.receivedAt]));
+      assert.equal((await ann.ask("read", { after: 0 })).body.entries.length, 2);
+      assert.equal((await call(r.origin, ann.token, "register", { computer: "cmp_ann", level: 1 })).body.started, false);
+      const emptied = (await ann.ask("reset")).body as { ok: boolean; log: string };
+      assert.equal(emptied.ok, true);
+      assert.deepEqual((await ann.ask("reset")).body, { ok: false, reason: "other-log", log: emptied.log });
+    }));
+
+  test("two computers sending at once get one order between them", () =>
+    world(async ({ r }) => {
+      const one = await computer(r, "cmp_one", { email: ANN });
+      const two = await computer(r, "cmp_two", { browser: one.signedIn.browser });
+      assert.equal(two.log, one.log);
+      await Promise.all([one, two].flatMap((c) => [0, 1].map((n) => c.append(...Array.from({ length: 20 }, (_, i) => save(`mem_${c.id}-${String(n)}-${String(i)}`, "x", { computer: c.id }))))));
+      const read = async (c: Computer): Promise<string[]> => ((await c.ask("read", { after: 0 })).body.entries as { seq: number; action: { id: string } }[]).map((e) => `${String(e.seq)} ${e.action.id}`);
+      const order = await read(one);
+      assert.equal(new Set(order.map((o) => o.split(" ")[0])).size, 80);
+      assert.deepEqual(await read(two), order);
+    }));
+
+  test("calls past the rate, and too many at once, wait their turn; another person's don't", () =>
+    world(
+      async ({ r }) => {
+        const ann = await computer(r, "cmp_ann", { email: ANN });
+        for (let i = 0; i < 4; i += 1) assert.equal((await call(r.origin, ann.token, "identity")).status, 200);
+        const over = await call(r.origin, ann.token, "identity");
+        refused(over, 429, "rate-limited");
+        assert.ok(Number(over.headers.get("retry-after")) > 0);
+        await computer(r, "cmp_ben", { email: BEN });
+      },
+      { syncLimits: { perMinute: 5, perHour: 100 } },
+    ));
+
+  test("a full account takes no more saves, says so, and still takes a delete", () =>
+    world(
+      async ({ r }) => {
+        const ann = await computer(r, "cmp_ann", { email: ANN });
+        refused(await ann.append(save("mem_a", "a")), 507, "full");
+        const at = Date.now();
+        refused(await ann.append(hold("mem_a", at), save("mem_b", "b")), 507, "full");
+        assert.deepEqual(states(await ann.append(hold("mem_a", at), action("erase", { id: "mem_a", heldAt: at }))), ["accepted", "accepted"]);
+      },
+      { mcpLimits: { quotaBytes: 1 } },
+    ));
+
+  test("no word of a memory is in any refusal, any error or any line the server writes", () =>
+    world(async ({ r, lines }) => {
+      const word = "zanzibar-lantern";
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const said: Answered[] = [];
+      said.push(await call(r.origin, ann.token, "append", {}, { raw: `{"v":1,"${word}` }));
+      said.push(await ann.ask("append", { batch: [], [word]: word }));
+      said.push(await ann.ask("endNight", { date: word, token: word, how: word }));
+      said.push(await ann.append({ ...save("mem_a", word), words: [word] }, { id: "act_1", body: word }, word));
+      // Accepted, and nothing here can apply it.
+      said.push(await ann.append({ ...save("mem_b", word), kind: "some.later.kind" }, { ...save("mem_c", word), payload: { memory: word } }));
+      await inStore(r, ANN, (s) => s.syncStep((t) => t.db.run(`CREATE TRIGGER broken BEFORE INSERT ON sync_log BEGIN SELECT RAISE(ABORT, '${word}'); END`)));
+      const broken = await ann.append(save("mem_d", word));
+      refused(broken, 500, "failed");
+      said.push(broken);
+      assert.ok(lines.some((l) => l.includes("route")), "the error was reported");
+      for (const text of [...said.map((a) => a.text + JSON.stringify([...a.headers])), ...lines]) assert.ok(!text.includes(word), text);
+    }));
+});
+
+describe("signing a computer in", () => {
+  test("the person sees what it asks, can say no, and it isn't counted as an AI", () =>
+    world(async ({ r }) => {
+      const no = await signInComputer(r, { email: ANN, decision: "deny" });
+      assert.ok("refused" in no && no.refused === "access_denied");
+      assert.match(no.html, /Sync this computer with your memory\?/);
+      assert.match(no.html, /read everything in your online memory/);
+      const yes = (await signInComputer(r, { email: ANN })) as SignedIn;
+      assert.equal(yes.scope, "sync");
+      const { id } = personOf(r, ANN);
+      assert.deepEqual(await r.app.oauth.connections.list(id), []);
+      assert.equal(r.app.oauth.connections.working(id), false);
+      const [mine] = await r.app.oauth.connections.computers(id);
+      assert.equal(mine!.active, true);
+      const page = await (await yes.browser.go("/account")).text();
+      assert.match(page, /<strong>Sync: /);
+      assert.match(page, /No AI is connected|Which AI do you use\?/);
+      // Disconnect on the account page ends it.
+      assert.equal((await call(r.origin, yes.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
+      await yes.browser.form("/account/disconnect", { csrf: csrfOf(page), id: mine!.id });
+      refused(await call(r.origin, yes.access, "identity"), 401, "token");
+    }));
+
+  test("only an app on this computer, asking for sync alone, for the sync address", () =>
+    world(async ({ r }) => {
+      const refusal = async (ask: Parameters<typeof signInComputer>[1]): Promise<string> => {
+        const got = await signInComputer(r, { email: ANN, ...ask });
+        assert.ok("refused" in got, `let in: ${JSON.stringify(ask)}`);
+        return got.refused;
+      };
+      assert.equal(await refusal({ redirectUri: "https://claude.ai/api/mcp/auth_callback" }), "access_denied");
+      await refusal({ scope: "sync memory" });
+      await refusal({ scope: "memory" });
+      await refusal({ scope: "sync", resource: `${r.origin}/mcp` });
+      await refusal({ scope: "sync", resource: `${r.origin}/other` });
+      // And nobody is told it is there to ask for.
+      for (const doc of ["oauth-authorization-server", "oauth-protected-resource", "oauth-protected-resource/mcp", "openid-configuration"]) {
+        assert.ok(!/"sync|\/sync"/.test(await (await fetch(`${r.origin}/.well-known/${doc}`)).text()), doc);
+      }
+    }));
+
+  test("a refreshed sign-in goes on working, and stays a computer's", () =>
+    world(async ({ r }) => {
+      const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+      const again = async (over: Record<string, string>): Promise<{ status: number; body: { access_token: string; scope?: string } }> => {
+        const res = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: me.refresh, client_id: me.clientId, ...over }) });
+        return { status: res.status, body: (await res.json()) as { access_token: string } };
+      };
+      const wide = await again({ resource: `${r.origin}/mcp` });
+      if (wide.status === 200) assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(wide.body.access_token))).status, 401);
+      const fresh = (await signInComputer(r, { browser: me.browser })) as SignedIn;
+      const res = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: fresh.refresh, client_id: fresh.clientId, resource: `${r.origin}/sync` }) });
+      assert.equal(res.status, 200);
+      const { access_token: token } = (await res.json()) as { access_token: string };
+      assert.equal((await call(r.origin, token, "register", { computer: "cmp_ann", level: 1 })).status, 200);
+      assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(token))).status, 401);
+    }));
+});
+
+describe("the switch", () => {
+  test("off: every path is a 404, no computer can sign in, an AI's day writes no sync row, and the public documents are the same", async () => {
+    const docs = async (r: Rig): Promise<string[]> =>
+      Promise.all(["oauth-authorization-server", "oauth-protected-resource", "oauth-protected-resource/mcp"].map(async (d) => (await (await fetch(`${r.origin}/.well-known/${d}`)).text()).replaceAll(r.origin, "ORIGIN")));
+    let off: string[] = [];
+    await world(
+      async ({ r }) => {
+        off = await docs(r);
+        const ai = await connect(r, { email: ANN });
+        await firstCall(r, ai);
+        for (const route of EVERY) {
+          const got = await call(r.origin, ai.access, route, good("cmp_ann", "log_x")[route]);
+          assert.deepEqual([got.status, got.headers.get(SYNC_VERSION_HEADER)], [404, null]);
+        }
+        assert.ok("refused" in (await signInComputer(r, { browser: ai.browser })));
+        const rows = await inStore(r, ANN, syncRows);
+        assert.equal(Object.keys(rows).length, SYNC_TABLES.length);
+        assert.deepEqual(Object.values(rows).flat(), []);
+      },
+      { sync: false },
+    );
+    await world(async ({ r }) => assert.deepEqual(await docs(r), off));
+  });
+
+  test("on, an account no computer has joined still gains no row, and asking about it makes none", () =>
+    world(async ({ r }) => {
+      const ai = await connect(r, { email: ANN });
+      await firstCall(r, ai);
+      const me = (await signInComputer(r, { browser: ai.browser })) as SignedIn;
+      for (const route of EVERY) if (route !== "register") refused(await call(r.origin, me.access, route, good("cmp_ann", "log_x")[route]), 409, "not-registered");
+      assert.deepEqual(Object.values(await inStore(r, ANN, syncRows)).flat(), []);
+    }));
+});
+
+describe("the online memory is a copy too", () => {
+  const ask = (r: Rig, ai: { readonly access: string }) => (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => tool(`${r.origin}/mcp`, name, args, bearer(ai.access));
+  const entriesOf = async (c: Computer): Promise<{ seq: number; receivedAt: number; action: { computer: string; kind: string; words: string[]; payload: unknown } }[]> => (await c.ask("read", { after: 0 })).body.entries;
+
+  test("what a computer sends is in the online memory before it has its receipt, once", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const ai = await connect(r, { browser: ann.signedIn.browser });
+      assert.deepEqual(states(await ann.append(save("mem_orchard0", "The orchard gate sticks in the rain.", { computer: "cmp_ann" }))), ["accepted"]);
+      const found = await ask(r, ai)("recall", { question: "orchard gate" });
+      assert.ok(JSON.stringify(found).includes("sticks in the rain"), JSON.stringify(found).slice(0, 400));
+      assert.notEqual(await inStore(r, ANN, wakeBehind), null, "the next wake is written again");
+      assert.equal((await entriesOf(ann)).length, 1, "it came from the log, so it isn't sent there again");
+    }));
+
+  // Builder A's: `remember` tells the recorder. It passes with that merged (tried 2027-01-01).
+  test.skip("what an AI saves online, through `remember`, is there for the computers", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const ai = await connect(r, { browser: ann.signedIn.browser });
+      const { session } = (await ask(r, ai)("wake", {})) as { session: string };
+      await ask(r, ai)("remember", { session, text: "The kiln reaches heat at nine in the evening." });
+      assert.ok((await entriesOf(ann)).some((e) => e.action.kind === "save" && JSON.stringify(e.action.payload).includes("The kiln reaches heat")));
+    }));
+
+  test("what is done online is in the log at the end of the same turn, under the online memory's own id, dated when it was done", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const { storeId } = personOf(r, ANN);
+      const before = Date.now();
+      const id = await r.app.tenants.withTenant(storeId, {}, (target, server) =>
+        target.serial(async () => {
+          const { store } = server.counterpart;
+          return store.withAction(
+            () => store.put({ type: "memory", kind: "fact", body: "The kiln reaches heat at nine." }),
+            (made) => [{ kind: "save", payload: { memory: asWritten(made, "The kiln reaches heat at nine.") } }],
+          );
+        }),
+      );
+      const [entry, ...more] = await entriesOf(ann);
+      assert.deepEqual(more, []);
+      assert.deepEqual([entry!.action.kind, entry!.action.words], ["save", [id]]);
+      assert.equal(entry!.action.computer, ((await call(r.origin, ann.token, "computers")).body as { account: string }).account);
+      assert.ok(entry!.receivedAt >= before && entry!.receivedAt <= Date.now());
+      assert.equal((await inStore(r, ANN, syncRows))["sync_queue"]!.filter((q) => (q as { sent_at: unknown }).sent_at === null).length, 0);
+    }));
+
+  test("what the online memory already held is in the log from the first computer on, and in the new log after a reset", () =>
+    world(async ({ r }) => {
+      const ai = await connect(r, { email: ANN });
+      await firstCall(r, ai);
+      const words = "Likes a walk by the river before breakfast.";
+      const ann = await computer(r, "cmp_ann", { browser: ai.browser });
+      const told = async (log: string): Promise<{ n: number; head: number }> => {
+        const { body } = await call(r.origin, ann.token, "read", { computer: "cmp_ann", log, after: 0 });
+        return { n: (body.entries as unknown[]).filter((e) => JSON.stringify(e).includes(words)).length, head: body.head as number };
+      };
+      const first = await told(ann.log);
+      assert.equal(first.n, 1);
+      const { log } = (await ann.ask("reset")).body as { log: string };
+      const second = await told(log);
+      assert.equal(second.n, 1);
+      assert.ok(second.head > first.head);
+    }));
+
+  test("a delete waiting online is on the erase timer, whichever way it came", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      await ann.append(save("mem_a", "The lamp oil is in the shed."));
+      const { storeId } = personOf(r, ANN);
+      // As a handler leaves it: no chat passed, so nothing told the timer.
+      const held = await inStore(r, ANN, (s) => holdForRemoval(s, "mem_a"));
+      assert.equal(held.ok, true);
+      assert.equal(r.app.accounts.removalDueAt(storeId), null);
+      await call(r.origin, ann.token, "identity");
+      assert.ok((r.app.accounts.removalDueAt(storeId) ?? 0) > Date.now() + 23 * HOUR);
+    }));
+
+  test("one entry the online memory can't apply is set aside there, and the next ones are applied", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      assert.deepEqual(states(await ann.append({ ...save("mem_odd", "x"), kind: "some.later.kind" }, save("mem_after", "The ferry is late on Fridays."))), ["accepted", "accepted"]);
+      assert.equal(await inStore(r, ANN, (s) => s.readProse("mem_after").body), "The ferry is late on Fridays.");
+      const aside = (await inStore(r, ANN, syncRows))["sync_aside"] as { reason: string }[];
+      assert.deepEqual(aside.map((x) => x.reason), ["unknown-kind"]);
+    }));
+
+  test("when the online memory can't take its turn, the computer's receipt stands and the next turn applies it", () =>
+    world(async ({ r, lines }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      await inStore(r, ANN, (s) => s.syncStep((t) => t.db.run("CREATE TRIGGER broken BEFORE INSERT ON sync_applied BEGIN SELECT RAISE(ABORT, 'no'); END")));
+      assert.deepEqual(states(await ann.append(save("mem_a", "The lamp oil is in the shed."))), ["accepted"]);
+      assert.ok(lines.some((l) => l.includes("tenant")), "and it was reported");
+      await inStore(r, ANN, (s) => s.syncStep((t) => t.db.run("DROP TRIGGER broken")));
+      assert.equal((await ann.ask("read", { after: 0 })).status, 200);
+      assert.equal(await inStore(r, ANN, (s) => s.readProse("mem_a").body), "The lamp oil is in the shed.");
+    }));
+
+  test("put back from a backup, an account with a log has a new one, and one without is left alone", async () => {
+    const { root, remove } = tempRoot("sync-b-restore");
+    try {
+      const first = await rig(root, { sync: true });
+      const ann = await computer(first, "cmp_ann", { email: ANN });
+      await ann.append(save("mem_a", "a"));
+      await firstCall(first, await connect(first, { email: BEN }));
+      const stores = [ANN, BEN].map((e) => personOf(first, e).storeId);
+      await first.close();
+      for (const id of stores) {
+        const [dir] = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((p) => p.endsWith(id)).map((p) => join(root, p));
+        writeFileSync(join(dir!, RESTORED_MARKER), "");
+      }
+      const second = await rig(root, { sync: true });
+      try {
+        assert.deepEqual(Object.values(await inStore(second, BEN, syncRows)).flat(), []);
+        const back = await computer(second, "cmp_ann", { email: ANN });
+        assert.notEqual(back.log, ann.log);
+        assert.deepEqual(((await back.ask("read", { after: 0 })).body.entries as { action: { words: string[] } }[]).map((e) => e.action.words), [["mem_a"]], "filled again from what came back");
+        assert.equal((await call(second.origin, back.token, "read", { computer: "cmp_ann", log: ann.log, after: 1 })).body.reason, "other-log");
+      } finally {
+        await second.close();
+      }
+    } finally {
+      remove();
+    }
+  });
+});
