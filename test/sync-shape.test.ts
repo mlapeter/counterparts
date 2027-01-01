@@ -23,6 +23,7 @@ import type { ApplyReport, Handlers } from "../src/core/sync/apply.js";
 import { COLUMNS_THAT_STAY, SENT_COLUMNS, asWritten as asWrittenOf } from "../src/core/sync/as-written.js";
 import { MERGE_DAY_ARCHIVES } from "../src/core/sync/defaults.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
+import { notBuilt } from "../src/core/sync/handlers/not-built.js";
 import { payloadFault, needsOf, wordsOf } from "../src/core/sync/kinds.js";
 import type { AccountLog, LogPage } from "../src/core/sync/log.js";
 import { newActionId, nightActionId } from "../src/core/sync/record.js";
@@ -290,7 +291,7 @@ describe("the one way in", () => {
     const log = new FakeLog(() => clock);
     const s = await synced(log);
     await send(log, save("mem_a", "a"));
-    expect(applied(s, await page(log), {}).counts.aside).toBe(1);
+    expect(applied(s, await page(log), { save: notBuilt }).counts.aside).toBe(1);
     expect(retryAside(s, { handlers: HANDS, again: true })).toHaveLength(1);
     expect(bodies(s)).toEqual(["a"]);
   });
