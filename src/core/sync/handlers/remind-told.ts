@@ -1,4 +1,5 @@
 /** A reminder said on another computer (`remind.told`), so this one doesn't say it again. Builder D. */
+import { Prospective } from "../../prospective/index.js";
 import { parseWindowKey } from "../../prospective/windows.js";
 import type { Handler } from "../apply.js";
 
@@ -9,6 +10,8 @@ export const remindTold: Handler<"remind.told"> = ({ store, payload: p, here }) 
   const id = here(p.id);
   const window = parseWindowKey(p.window);
   if (window === null) return { is: "aside", reason: "window-unreadable", retry: false };
+  // One said outright is a latch and not a count.
+  if (p.beat !== undefined) return { is: Prospective.toldElsewhere(store, { memoryId: id, windowKey: p.window, beat: p.beat, on: p.on }) ? "applied" : "already" };
   const had = store.prospectiveFor(id).find((r) => r.window_key === p.window);
   const day = p.on === store.today() ? store.livedDay() : store.livedDayOn(p.on);
   const state = had !== undefined && (RANK[had.state] ?? 0) > (RANK[p.state] ?? 0) ? (had.state as typeof p.state) : p.state;

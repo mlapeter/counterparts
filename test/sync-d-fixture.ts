@@ -20,8 +20,8 @@ export interface Computer {
   now: number;
   /** One `remember` through the memory server's own tool; its answer. */
   remember(args: Record<string, unknown>): Promise<Record<string, unknown>>;
-  /** A write and what tells of it, through the recorder. */
-  did<T>(write: () => T, tell: (out: T) => readonly ActionDraft[]): T;
+  /** A write in a door of its own, told by `tell` or read off the write itself. */
+  did<T>(write: () => T, tell?: (out: T) => readonly ActionDraft[]): T;
   /** Send everything queued. */
   send(): Promise<void>;
   /** Read the log to its end, `limit` at a time. */
@@ -53,9 +53,9 @@ export async function computer(root: string, name: string, log: AccountLog, now:
       if (r["stored"] !== true) throw new Error(JSON.stringify(r));
       return r;
     },
-    did: <T>(write: () => T, tell: (out: T) => readonly ActionDraft[]): T => {
+    did: <T>(write: () => T, tell?: (out: T) => readonly ActionDraft[]): T => {
       self.now += 1_000;
-      return (store as { withAction(w: () => T, d: (o: T) => readonly ActionDraft[]): T }).withAction(write, tell);
+      return (store as { withAction(w: () => T, d?: (o: T) => readonly ActionDraft[]): T }).withAction(write, tell);
     },
     send: async () => {
       const queued = store.syncRead((t) => t.unsent(10_000)) ?? [];

@@ -53,18 +53,8 @@ function through(l: FakeLog): AccountLog {
     endNight: (...x) => l.endNight(...x),
   };
 }
-/** A save, and its entry where the door didn't record one itself. */
-async function save(c: Computer, text: string): Promise<Ref> {
-  const before = unsent(c).length;
-  const id = String((await c.remember({ text }))["id"]);
-  if (unsent(c).length === before) c.did(() => undefined, () => [{ kind: "save", at: c.store.row(id)!.created_at!, payload: { memory: asWritten(c.store, id)! } }]);
-  return id;
-}
-function correct(c: Computer, id: Ref, body: string): void {
-  const saw = c.store.row(id)!.content_hash;
-  const before = unsent(c).length;
-  c.did(() => c.store.revise(id, { body, reason: "correction" }), () => (unsent(c).length > before ? [] : [{ kind: "revise", payload: { id, saw, set: { body }, model: null, reason: "correction" } }]));
-}
+const save = async (c: Computer, text: string): Promise<Ref> => String((await c.remember({ text }))["id"]);
+const correct = (c: Computer, id: Ref, body: string): unknown => c.did(() => c.store.revise(id, { body, reason: "correction" }));
 const unsent = (c: Computer): AnyAction[] => (c.store.syncRead((t) => t.unsent(10_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
 const state = (c: Computer, key: string): string | undefined => c.store.syncRead((t) => t.get(key)) ?? undefined;
 const same = (...cs: Computer[]): void => {
@@ -243,6 +233,19 @@ describe("computers that come and go", () => {
     await round(c);
     for (const id of [old, since]) expect(c.store.row(id)).toBeDefined();
   });
+
+  test("what an older build wrote without recording it is sent by the next round", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const id = a.store.put({ type: "memory", kind: "fact", body: "The flue was swept in spring." });
+    await round(a);
+    await round(b);
+    expect(b.store.row(id)).toBeUndefined();
+    a.store.syncStep((t) => t.set("gapSince", String(a.now)));
+    await round(a);
+    await round(b);
+    expect(b.store.row(id)).toBeDefined();
+    expect(state(a, "gapSince")).toBeUndefined();
+  });
 });
 
 describe("a folder by its git address", () => {
@@ -275,9 +278,7 @@ describe("a folder by its git address", () => {
     const [a, b] = [await add("a"), await add("b")];
     const [there, here] = ["there", "here"].map((n) => repo(n, '[remote "origin"]\n\turl = https://github.com/someone/kiln\n')) as [string, string];
     expect(noteFolder(a.store, there)).toBe(true);
-    const before = unsent(a).length;
-    const h = a.server.counterpart.handoffs.write({ scope: there, body: "The flue is half done.", session: "s1" });
-    if (unsent(a).length === before) a.did(() => undefined, () => [{ kind: "handoff.write", payload: { memory: { ...asWritten(a.store, h.id!)!, title: null }, project: "github.com/someone/kiln", session: "s1", rewrite: null } }]);
+    a.did(() => a.server.counterpart.handoffs.write({ scope: there, body: "The flue is half done.", session: "s1" }));
     await round(a);
     await round(b);
     expect(b.server.counterpart.handoffs.readAll(here)).toEqual([]);

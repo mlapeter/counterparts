@@ -97,7 +97,7 @@ describe("a save", () => {
     expect(b.store.search("glaze kiln flue").map((h) => h.id)).toContain(id);
     const before = picture(b);
     b.store.syncStep((t) => { t.set("cursor", "0"); });
-    expect((await b.receive())[0]!.counts).toMatchObject({ applied: 0, already: 1 });
+    expect((await b.receive())[0]!.counts).toMatchObject({ applied: 0, already: 2 });
     expect(picture(b)).toEqual(before);
   });
 
