@@ -151,6 +151,7 @@ export const SHORT: Record<string, string | readonly string[]> = {
   "repair-dates": "One-off repair: give imported memories their real dates",
   "repair-merged-beliefs": "One-off repair: put back beliefs a cleanup pass filed away",
   "claims-era": "Old claims read as defaults: on or off, and how many",
+  sync: "One memory on all your computers: turn it on or off, see how it is going",
   transcripts: "Claude Code's transcripts read for search: on, off, or drop the index",
   "probe-oq4": "A measurement: which footnotes were opened again later",
   // ── the ones that are on no page, and `UNLISTED` says why ──
@@ -207,6 +208,7 @@ export const ADVANCED: readonly string[] = [
   // On this shelf, not the first page: that page is the owner's approved
   // screen (`docs/new-user-findings.md`), and changes only on his word.
   "import",
+  "sync",
   "start-fresh",
   "rollback",
   "verify",

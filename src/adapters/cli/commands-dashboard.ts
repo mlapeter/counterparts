@@ -286,7 +286,7 @@ function realDashboard(env: Record<string, string | undefined>): DashboardSeam {
  * box, a sandbox that refuses to spawn — is silent: the address is already on
  * the screen, and a person who can read it can paste it.
  */
-function openInBrowser(url: string, env: Record<string, string | undefined>): void {
+export function openInBrowser(url: string, env: Record<string, string | undefined>): void {
   // Windows: `explorer.exe <url>` opens the default browser, no shell needed (W1).
   const opener =
     process.platform === "darwin"

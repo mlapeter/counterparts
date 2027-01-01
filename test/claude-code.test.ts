@@ -431,11 +431,19 @@ describe("the adapter is a leaf — and every session-ending path is enumerated"
     // stop, by `COUNTERPARTS_UPDATE_CHECK=off`, and under Claude Code's
     // `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`; disclosed on /privacy. Pinned
     // below: one call site, one URL, a GET.
+    //
+    // THE FIFTH AND SIXTH (2027-01-01, sync, off until a person turns it on):
+    // `adapters/sync/account.ts` hands the runtime's `fetch` to `http-log.ts`,
+    // which sends this computer's changes to the person's own account, at the
+    // one origin they signed in to, redirects refused. `adapters/sync/sign-in.ts`
+    // LISTENS on 127.0.0.1 while a sign-in is open, for the browser to come back to.
     expect(callers.sort()).toEqual([
       "adapters/claude-code/bin/runner.ts",
       "adapters/dashboard/web/probe.ts",
       "adapters/dashboard/web/server.ts",
       "adapters/remote/http.ts",
+      "adapters/sync/account.ts",
+      "adapters/sync/sign-in.ts",
     ]);
     const strip = (path: string): string =>
       readFileSync(join(SRC, path), "utf8")

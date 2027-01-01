@@ -15,10 +15,12 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
+import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
 import { queueRows } from "../../core/sync/merge/queue.js";
-import { STATE, readJson } from "../../core/sync/tables.js";
+import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
 import { SyncStopped } from "./http-log.js";
 import type { StopCode } from "./http-log.js";
@@ -183,6 +185,10 @@ class Round {
     this.did.landed += retryAside(this.store).length;
     this.opts.between?.();
     await this.send();
+    // An undo the account took: the memory is back here, and goes out again.
+    if (settleDeletes(this.store).released.length > 0) await this.send();
+    this.go();
+    await finishDeletes(this.store, this.log);
   }
 
   /** Before each call: the time, the switch, and that this is still the only round. */
@@ -229,8 +235,11 @@ class Round {
         if (r.reason === "off") throw new Stop("off");
         throw new Error(r.reason);
       }
+      const landed = r.counts.applied + r.landed.length;
+      // The next session wakes to it (`core/self/behind.ts`).
+      if (landed > 0) markWakeBehind(this.store, "memory");
       this.did.read += page.entries.length;
-      this.did.landed += r.counts.applied + r.landed.length;
+      this.did.landed += landed;
       this.opts.onProgress?.(this.did);
       if (!page.more) return;
     }
@@ -314,4 +323,11 @@ class Round {
       return n;
     });
   }
+}
+
+/** Everything that says this store syncs, and as whom, gone: a memory file brought in from elsewhere. True: there was something. */
+export function clearSync(t: SyncTables): boolean {
+  const was = t.computer() !== null || t.db.get("SELECT 1 FROM sync_log LIMIT 1") !== undefined;
+  for (const table of SYNC_TABLES) t.db.run(`DELETE FROM ${table}`);
+  return was;
 }

@@ -26,6 +26,7 @@
  * `run()` returns an exit code and never calls `process.exit`, so every command
  * is testable against a temp dir with a faked console.
  */
+import { SYNC_FLAG_HELP, syncCommand } from "./commands-sync.js";
 import { TRANSCRIPTS_FLAG_HELP, transcriptsCommand } from "./commands-transcripts.js";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { localDate } from "../../core/time.js";
@@ -222,6 +223,8 @@ export const COMMANDS = [
   // Claude Code's own transcripts, read for search (P8 lane S): the switch,
   // the counts, and the search copy's drop. `commands-transcripts.ts`.
   "transcripts",
+  // One memory on several computers: the switch and its state. `commands-sync.ts`.
+  "sync",
   "rebrief",
   "probe-oq4",
   // Constitution 11's last sentence as a command: which mechanisms fired this
@@ -595,6 +598,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   "repair-merged-beliefs": ["apply", "dry-run"],
   "claims-era": ["on", "off"],
   transcripts: ["on", "off", "drop"],
+  sync: ["on", "off", "now", "port", "server"],
   // `--config` belongs to the two commands that READ or WRITE a host
   // configuration, and to no others. Declaring it everywhere would say the
   // console takes it for `note` or `recall`, which read no config at all — the
@@ -696,6 +700,8 @@ export const COMMAND_BLURB: Record<Command, string> = {
     "Put back beliefs and current-state rows the nightly dedup pass archived as duplicates of an ordinary memory. Dry run unless --apply. --apply requires --dir.",
   "claims-era":
     "The old-claims era: memories written before this build reached the store are read by the curve at today's default for what they are about (work, the world, me, the owner or us). A default the old build filled in reads at today's, higher or lower; a claim made under the old field text reads at it only when that is lower, and the core, memories about the owner or us, said by the owner, protected, and dated ones still ahead or repeating keep their claim. No claim is rewritten. With no flags it says whether the era is on, since when, and how many memories it reads lower and higher; --off reads every claim as stored again (a memory let go at the floor meanwhile stays archived, readable by id), --on puts the same cutoff back. Reading works under observer; the switch refuses there.",
+  sync:
+    "One memory on all your computers. With no flags it says whether this memory is synced and how that is going. --on signs this computer in to your online account through the browser and keeps the two the same from then on: what you save, correct or delete here happens there and on your other computers, and the text of your memories is also kept online. --off stops and signs out, and the memory here stays whole. It works in the background after each turn; --now does it at once.",
   transcripts:
     "Claude Code's own transcripts, read on this computer so your Claude can search what past sessions said (the npm install reads them, for folders this memory already holds; the plugin never does). With no flags it says whether they are read and what the search index holds; --off stops reading them, --on reads them again, --drop deletes the search index (it is rebuilt from what is still there).",
   rebrief: "Re-render and republish the wake bundle NOW, through the boundary's own renderer.",
@@ -1138,6 +1144,8 @@ export function commandHelp(command: Command): string {
                   ? CORE_FLAG_HELP
                   : command === "claims-era"
                     ? CLAIMS_ERA_FLAG_HELP
+                  : command === "sync"
+                    ? SYNC_FLAG_HELP
                   : command === "transcripts"
                     ? TRANSCRIPTS_FLAG_HELP
                   : command === "settle"
@@ -1219,6 +1227,7 @@ const VALUED_FLAGS: readonly string[] = [
   "host",
   "to",
   "since",
+  "server",
 ];
 
 /** Levenshtein, small and local. Only ever used to say "did you mean". */
@@ -1877,6 +1886,8 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         return coreCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
       case "claims-era":
         return claimsEraCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
+      case "sync":
+        return await syncCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string", env, opts.sync);
       case "transcripts":
         return transcriptsCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string", env);
       case "settle":

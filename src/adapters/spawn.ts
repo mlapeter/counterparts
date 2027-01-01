@@ -63,6 +63,8 @@ import { withHostUmask } from "./private-umask.js";
  */
 export const WORKER_RUNNER_PATH = entryScript(new URL("./claude-code/bin/runner.ts", import.meta.url));
 
+/** `1`: this worker only syncs (`lifecycle.ts#syncAtStart`). */
+export const SYNC_ONLY_ENV = "COUNTERPARTS_SYNC_ONLY";
 export const DATA_DIR_ENV = "COUNTERPARTS_DATA_DIR";
 /** The child is told its own watchdog, so the worker can arm one internally too. */
 export const WATCHDOG_ENV = "COUNTERPARTS_WATCHDOG_MS";
@@ -174,6 +176,7 @@ export function planSpawn(input: PlanInput): SpawnPlan {
   }
   // A shell's exported store clock never reaches a worker (`STORE_CLOCK_OFFSET_ENV`).
   delete env[STORE_CLOCK_OFFSET_ENV];
+  delete env[SYNC_ONLY_ENV];
   const refuse = (reason: SpawnRefusal): SpawnPlan => ({
     ok: false,
     reason,
