@@ -3,7 +3,7 @@
  *
  * WHAT EACH COMPUTER DOES. A delete hides the memory on all of them as soon as
  * they hear of it, and each erases its own copy through its own removal
- * (`adapters/cli/removal.ts`), 24 hours after the FIRST ask or when another
+ * (the console's own), 24 hours after the FIRST ask or when another
  * says it has erased it. An `erase` is recorded with the words going, never
  * before, so it is always final.
  *
@@ -21,11 +21,10 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { asWritten } from "./as-written.js";
 import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, asksOf, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, sentState } from "./delete-state.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
-import { placeHold, readUndo, releaseTogether, undoneBy } from "../removal-hold.js";
+import { placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
 import { markWakeBehind } from "../self/behind.js";
 import { cutTitles, restoreTitles } from "../self/deleted-titles.js";
 import { dropMentions, findMentions, recordMentions } from "../self/mentions.js";
@@ -257,16 +256,6 @@ export function settleDeletes(store: Store): { readonly released: readonly Ref[]
   return out;
 }
 
-/** The memory as it stands. One that is on the other computers already is nothing new to them (`handlers/save.ts`). */
-function wordsAgain(store: Store, ids: readonly Ref[]): ActionDraft[] {
-  return ids.flatMap((id): ActionDraft[] => {
-    const row = store.row(id);
-    if (row === undefined || row.archived === 1 || (row.type !== "memory" && row.type !== "episode")) return [];
-    const memory = asWritten(store, id);
-    return memory === null ? [] : [{ kind: "save", at: row.created_at ?? store.now(), payload: { memory } }];
-  });
-}
-
 /** What only a word with the account can finish. Each part is tried again next time; nothing is lost by a cut. */
 export async function finishDeletes(store: Store, log: AccountLog): Promise<{ readonly broughtBack: readonly Ref[]; readonly blanked: number }> {
   const todo = store.syncRead((t) => (t.on() && t.log() !== null ? { log: t.log() as string, back: keysUnder(t, DELETE_KEY.BACK), blank: keysUnder(t, DELETE_KEY.BLANK).map((k) => k.ref) } : null));
@@ -314,7 +303,7 @@ async function bringBack(store: Store, log: AccountLog, at: string, keys: readon
     const its = entries.filter((e) => about(e).some((x) => r.names.has(x)));
     try {
       store.syncStep((t) => {
-        if (!store.liftErase(r.id, r.heldAt)) throw new NotYet();
+        if (!store.liftDenial(r.id, r.heldAt)) throw new NotYet();
         for (const e of its) {
           const { id } = e.action as AnyAction;
           t.db.run("DELETE FROM sync_applied WHERE action_id = ?", id);

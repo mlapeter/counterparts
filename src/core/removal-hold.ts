@@ -26,8 +26,10 @@ import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying } from "./store/joined-copies.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, asksOf, heardElsewhere, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
+import { asWritten } from "./sync/as-written.js";
+import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, asksOf, heardElsewhere, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
+import type { ActionDraft } from "./sync/types.js";
 import type { Store } from "./store/index.js";
 
 /** Everything a removal (or a hold) can say instead of going ahead. */
@@ -239,8 +241,19 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
         if (out.ok) store.syncStep((t) => neverSay(t, undone, store.now()));
         return out;
       },
-      (out) => (out.ok ? undone.flatMap((u) => releaseDrafts(store, u.id, u.asks)) : []),
+      // On the account itself a computer may hold its delete and never have had its words.
+      (out) => (out.ok ? [...undone.flatMap((u) => releaseDrafts(store, u.id, u.asks)), ...(onAccount(store) ? wordsAgain(store, undone.map((u) => u.id)) : [])] : []),
     );
+  });
+}
+
+/** The memory as it stands, sent after its undo. One that is on the other computers already is nothing new to them (`sync/handlers/save.ts`). */
+export function wordsAgain(store: Store, ids: readonly string[]): ActionDraft[] {
+  return ids.flatMap((id): ActionDraft[] => {
+    const row = store.row(id);
+    if (row === undefined || row.archived === 1 || (row.type !== "memory" && row.type !== "episode")) return [];
+    const memory = asWritten(store, id);
+    return memory === null ? [] : [{ kind: "save", at: row.created_at ?? store.now(), payload: { memory } }];
   });
 }
 

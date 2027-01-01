@@ -538,7 +538,7 @@ export const REMOVAL_HOLD_MS = 24 * 60 * 60 * 1000;
 const HELD_HAVING =
   "COALESCE(MAX(CASE WHEN stage = 'held' THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage IN ('released', 'restored') THEN seq END), 0)";
 
-/** And taken dark since it was last brought back, if it ever was (`liftErase`). */
+/** And taken dark since it was last brought back, if it ever was (`liftDenial`). */
 const ERASED_HAVING =
   "COALESCE(MAX(CASE WHEN stage IN ('dark', 'chased', 'complete') THEN seq END), 0) > COALESCE(MAX(CASE WHEN stage = 'restored' THEN seq END), 0)";
 
@@ -648,7 +648,7 @@ export const WRITE_METHODS = [
   "setRanking",
   "pruneSupersededVersions",
   "appendRemovalRecord",
-  "liftErase",
+  "liftDenial",
   "rebuildCache",
   "pruneDeadIndex",
   // v7 cache (2026-10-19, an experiment): the worker's re-stem of the word index.
@@ -4839,8 +4839,8 @@ export class Store {
    * INSIDE THE WRITE THAT PUTS THE MEMORY BACK, and only there: the stripped row goes, and whatever points at the id
    * (an older memory it took the place of) is checked when that write ends. Nothing put back: nothing lifted.
    */
-  liftErase(id: string, heldAt: number): boolean {
-    return this.mutate("liftErase", () => {
+  liftDenial(id: string, heldAt: number): boolean {
+    return this.mutate("liftDenial", () => {
       const row = this.row(id);
       if (!this.isErased(id) || !this.removalRecord(id).some((r) => r.stage === "held" && r.at === heldAt)) return false;
       if (row !== undefined && !rowTombstoned(row)) return false;
