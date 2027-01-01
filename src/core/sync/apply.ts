@@ -144,6 +144,8 @@ class Run {
       return;
     }
     const a = read.action;
+    // Passed here without its words, and sent again with them (`log.ts`, `read`). An erased memory's is still moot.
+    if (a.payload !== null) this.tables.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'blank'", a.id);
     if (this.tables.seen(a.id)) {
       this.counts.already += 1;
       return;

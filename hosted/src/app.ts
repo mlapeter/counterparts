@@ -613,17 +613,22 @@ export function createApp(opts: AppOptions): App {
   const linkCounts = new LinkCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") });
   /** A person's log hears which of their computers can still sync: one disconnected, or cut off with the rest by a delete since undone, has left. */
   const noteComputersLeft = async (personId: string): Promise<void> => {
+    await onLog(personId, async (log) => log.stillSignedIn(((await oauth?.connections.computers(personId)) ?? []).map((c) => c.id)));
+  };
+  /** A turn on a person's log, where they have one. Null: they don't, or it couldn't be, which is reported. */
+  const onLog = async <T>(personId: string, fn: (log: StoreLog) => T | Promise<T>): Promise<T | null> => {
     const storeId = accounts.person(personId)?.storeId ?? null;
-    if (storeId === null) return;
+    if (storeId === null) return null;
     try {
-      await tenants.withTenant(storeId, {}, (target, server) =>
+      return await tenants.withTenant(storeId, {}, (target, server) =>
         target.serial(async () => {
           const log = new StoreLog(server.counterpart.store);
-          if (log.started()) log.stillSignedIn(((await oauth?.connections.computers(personId)) ?? []).map((c) => c.id));
+          return log.started() ? await fn(log) : null;
         }),
       );
     } catch (err) {
       onError("tenant", storeTag(storeId), err);
+      return null;
     }
   };
   const pages = accountPages({
@@ -636,6 +641,7 @@ export function createApp(opts: AppOptions): App {
     connections: {
       list: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]),
       computers: (personId: string): Promise<ConnectionView[]> => oauth?.connections.computers(personId) ?? Promise.resolve([]),
+      waiting: (personId: string): Promise<{ n: number; since: number } | null> => onLog(personId, (log) => log.waiting()),
       disconnect: async (personId: string, id: string): Promise<void> => {
         const computer = (await oauth?.connections.computers(personId))?.some((c) => c.id === id) ?? false;
         await oauth?.connections.disconnect(personId, id);
@@ -671,6 +677,7 @@ export function createApp(opts: AppOptions): App {
           moveIn: {
             precheck: (personId: string, declared: number | null, how: { together: boolean }) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.precheck(personId, declared, how)),
             take: (personId: string, body: AsyncIterable<Buffer>, declared: number, how: { together: boolean }) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.take(personId, body, declared, how)),
+            mayMerge: (personId: string) => moveInRef?.mayMerge(personId) === true,
             wayBack: (personId: string) => moveInRef?.wayBack(personId) ?? null,
             undo: async (personId: string) => {
               await noteComputersLeft(personId);
@@ -729,6 +736,7 @@ export function createApp(opts: AppOptions): App {
     pluginOffered,
     ...(opts.sync === true ? { sync: true } : {}),
     ...(opts.arrivalPage === undefined ? {} : { arrivalPage: opts.arrivalPage }),
+    onSyncSignOut: (personId) => noteComputersLeft(personId),
     arrivalCounts: linkCounts,
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
@@ -800,6 +808,7 @@ export function createApp(opts: AppOptions): App {
     // Sync: what was done online enters the account's log, and what the person's computers sent is applied.
     ...(opts.sync === true
       ? {
+          sync: true,
           afterTurn: async (server, storeId) => {
             const due = await settle(server.counterpart.store);
             if (due !== null) accounts.noteRemovalDue(storeId, due);
