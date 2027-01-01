@@ -19,6 +19,8 @@
  *
  * A STORE WHOSE ACCOUNT HAS NO LOG is left exactly as it was: one read.
  */
+import { dirname } from "node:path";
+
 import { nextHoldAt } from "../../src/core/removal-hold.js";
 import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
@@ -28,6 +30,8 @@ import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
 import type { Store } from "../../src/core/store/index.js";
+import { beforeOf, dropBefore } from "./move-in-merge.js";
+import { openReadOnly } from "./signups.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
 
 /** In `sync_state`: rows of the online memory that could not be made into entries, by id, each with its reason's code. */
@@ -109,8 +113,34 @@ export async function settle(store: Store): Promise<number | null> {
   await finishDeletes(store, new StoreLog(store));
   // What either of those, or an entry that came in, had to tell the others.
   await drain(store);
+  dropCopyOfErased(store);
   const due = [nextHoldAt(store), reclaim(store)].filter((at) => at !== null);
   return due.length === 0 ? null : Math.min(...due);
+}
+
+/** How far each store's removals had been looked at. */
+const looked = new WeakMap<Store, number>();
+
+/**
+ * THE COPY FROM BEFORE A MERGE (`move-in-merge.ts`) never outlives the words of
+ * an erased memory. It knows of the deletes that were waiting when it was made;
+ * a computer can send one that began long before, or an erase with no wait. So
+ * once a memory it holds is erased here, the copy goes, and the way back with it.
+ */
+function dropCopyOfErased(store: Store): void {
+  const tenant = dirname(store.dir);
+  const before = beforeOf(tenant, Date.now());
+  const seq = store.removalSeq();
+  if (before === null || looked.get(store) === seq) return;
+  const copy = openReadOnly(before.db, true);
+  try {
+    const row = copy.prepare("SELECT 1 FROM memories WHERE id = ? AND body <> ''");
+    const holds = (id: string): boolean => (row.all(id) as unknown[]).length > 0;
+    if (store.deniedIds().some((id) => store.isErased(id) && holds(id))) dropBefore(tenant);
+  } finally {
+    copy.close();
+  }
+  looked.set(store, seq);
 }
 
 /** Not before this moment. After one that took a second, the next waits fifty. */

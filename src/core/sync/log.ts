@@ -22,7 +22,6 @@
  *   7. A log that was reset, or put back from a backup, has a NEW identity, so
  *      no cursor from before means anything in it.
  */
-import { isRef } from "./kinds.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "./types.js";
 
 /** After everything up to this number. 0 is the beginning. */
@@ -104,11 +103,4 @@ export interface AccountLog {
 
   /** It is finished (nobody runs that date again) or given back. False: the token is not the standing claim's. */
   endNight(log: LogId, end: { readonly date: CalendarDate; readonly token: string; readonly how: "done" | "given-back" }): Promise<boolean | OtherLog>;
-}
-
-/** The delete a `hold`, `release` or `erase` is about: the only payloads a log reads. Null for any other, and for one that names no memory. */
-export function deleteIn(a: AnyAction): { readonly kind: "hold" | "release" | "erase"; readonly id: Ref; readonly heldAt: Instant | null } | null {
-  if (a.kind !== "hold" && a.kind !== "release" && a.kind !== "erase") return null;
-  const p = a.payload as { id?: unknown; heldAt?: unknown } | null;
-  return isRef(p?.id) ? { kind: a.kind, id: p.id, heldAt: typeof p.heldAt === "number" ? p.heldAt : null } : null;
 }

@@ -58,7 +58,7 @@ export interface Caller {
   readonly host?: string;
   /** How the sign-in's client was recognised, for the log alone (`oauth.ts#signInWord`): never what it was given or who it is for. */
   readonly signIn?: string;
-  /** The sync door only: this computer's sign-in, by the id the account page disconnects it with (`sync-log.ts#leave`). */
+  /** The sync door only: this computer's sign-in, by the id the account page disconnects it with (`sync-log.ts#stillSignedIn`). */
   readonly connection?: string;
 }
 

@@ -281,6 +281,12 @@ describe("a call that isn't right", () => {
         const at = Date.now();
         refused(await ann.append(hold("mem_a", at), save("mem_b", "b")), 507, "full");
         assert.deepEqual(states(await ann.append(hold("mem_a", at), action("erase", { id: "mem_a", heldAt: at }))), ["accepted", "accepted"]);
+        // And calling something else a delete is no way round the limit.
+        let last: Answered;
+        let n = 0;
+        do last = await ann.append(...[1, 2, 3].map(() => ({ ...hold("mem_a", at), pad: "x".repeat(900_000) })));
+        while (last.status === 200 && (n += 1) < 12);
+        refused(last, 507, "full");
       },
       { mcpLimits: { quotaBytes: 1 } },
     ));
@@ -326,14 +332,14 @@ describe("signing a computer in", () => {
       assert.equal((await call(r.origin, yes.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
       await yes.browser.form("/account/disconnect", { csrf: csrfOf(page), id: mine!.id });
       refused(await call(r.origin, yes.access, "identity"), 401, "token");
-      const row = async (): Promise<unknown[]> => inStore(r, ANN, (s) => s.syncRead((t) => t.db.all("SELECT left_at IS NULL AS here FROM sync_computers")) ?? []);
-      assert.deepEqual(await row(), [{ here: 0 }], "the log knows it left");
+      const here = async (): Promise<number[]> => inStore(r, ANN, (s) => (s.syncRead((t) => t.db.all<{ here: number }>("SELECT left_at IS NULL AS here FROM sync_computers")) ?? []).map((c) => c.here));
+      assert.deepEqual(await here(), [0], "the log knows it left");
       // Signed in again, it is a stranger until it registers.
       const back = (await signInComputer(r, { browser: yes.browser })) as SignedIn;
       const { log } = (await call(r.origin, back.access, "identity")).body as { log: string };
       refused(await call(r.origin, back.access, "read", { computer: "cmp_ann", log, after: 0 }), 409, "not-registered");
       assert.equal((await call(r.origin, back.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
-      assert.deepEqual(await row(), [{ here: 1 }]);
+      assert.deepEqual(await here(), [1]);
     }));
 
   test("only an app on this computer, asking for sync alone, for the sync address", () =>
@@ -354,6 +360,27 @@ describe("signing a computer in", () => {
       }
     }));
 
+  test("an AI's sign-in can't be turned into a computer's: not its code, not its refresh, whatever address it asks for", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const sync = `${r.origin}/sync`;
+      const trade = async (fields: Record<string, string>): Promise<void> => {
+        const res = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams(fields) });
+        const { access_token: token } = (await res.json()) as { access_token?: string };
+        if (token !== undefined) for (const route of EVERY) refused(await call(r.origin, token, route, good("cmp_ann", ann.log)[route]), 401, "token");
+        else assert.ok(res.status >= 400);
+      };
+      for (const scope of [{}, { scope: "sync" }, { scope: "memory" }] as Record<string, string>[]) {
+        const ai = await connect(r, { browser: ann.signedIn.browser });
+        await trade({ grant_type: "refresh_token", refresh_token: ai.refresh, client_id: ai.clientId, resource: sync, ...scope });
+      }
+      // The code itself: signed in for `/mcp`, traded for `/sync`. And an app on this computer that asked for memory only.
+      for (const scope of ["memory", "sync"]) {
+        const got = await signInComputer(r, { browser: ann.signedIn.browser, scope, resource: `${r.origin}/mcp`, tradeFor: sync });
+        if (!("refused" in got)) for (const route of EVERY) refused(await call(r.origin, got.access, route, good("cmp_ann", ann.log)[route]), 401, "token");
+      }
+    }));
+
   test("a refreshed sign-in goes on working, and stays a computer's", () =>
     world(async ({ r }) => {
       const me = (await signInComputer(r, { email: ANN })) as SignedIn;
@@ -362,7 +389,7 @@ describe("signing a computer in", () => {
         return { status: res.status, body: (await res.json()) as { access_token: string } };
       };
       const wide = await again({ resource: `${r.origin}/mcp` });
-      if (wide.status === 200) assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(wide.body.access_token))).status, 401);
+      assert.ok(wide.status >= 400 || (await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(wide.body.access_token))).status === 401);
       const fresh = (await signInComputer(r, { browser: me.browser })) as SignedIn;
       const res = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: fresh.refresh, client_id: fresh.clientId, resource: `${r.origin}/sync` }) });
       assert.equal(res.status, 200);

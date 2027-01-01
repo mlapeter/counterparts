@@ -1275,7 +1275,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       in the store's queue. It is listed on the account page and disconnected there, and never counted as an AI
       connected.
     - **The log lives in the person's store file**, so it is locked, backed up, downloaded and erased with it, and
-      counts toward its size limit. A full account takes no more entries (507), except a batch of deletes alone.
+      counts toward its size limit. A full account takes no more entries (507), except a batch of deletes
+      alone, and at most 10 MB of those.
     - **An erase takes the words out as the account accepts it**, whether or not its sender is heard from again, unless
       the account had taken an undo of that same delete inside its 24 hours, by its own clock. The freed pages are
       cleared at the end of the same turn (`VACUUM`; old backups age out as they do for any delete).
@@ -1284,7 +1285,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       applied is kept with its reason. A delete that came from a computer is put on the erase timer.
     - **Before the first computer's memories arrive**, an online memory that has been used is copied
       (`move-in-merge.ts#copyBefore`), to go back to for a day; if that can't be made, the log doesn't start. The way
-      back opens once no computer syncs with it. Disconnecting one marks it as left in the log, and it joins again by
+      back opens once no computer syncs with it. Once a memory that copy holds is erased here, the copy goes too, and the
+      way back with it: an erase never leaves the words behind in it. Disconnecting one marks it as left in the log, and it joins again by
       registering.
     - **A store restored from a backup gets a new log** under a new identity, so no computer's place in the old one is
       taken for a place in it.
