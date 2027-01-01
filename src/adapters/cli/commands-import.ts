@@ -86,6 +86,7 @@ import type { ParkStep, StartFreshPlan } from "./start-fresh.js";
 import { isInteractive, typed } from "./ui.js";
 import { passphraseFor } from "./passphrase.js";
 import { realProcessLister } from "./wire.js";
+import { clearSync } from "../sync/round.js";
 import { EXIT, customConfigPath, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 import { DASHBOARD_DEFAULT_PORT } from "./commands-dashboard.js";
@@ -572,6 +573,7 @@ export async function importCommand(
   };
   let memories: number;
   let recorded: string | null = null;
+  let wasSynced = false;
   try {
     mkdirSync(staged, { mode: 0o700 });
     if (decrypted !== null) writeFileSync(join(staged, DATABASE_FILE), decrypted, { mode: 0o600 });
@@ -596,6 +598,9 @@ export async function importCommand(
       // this builds the word index whole; vectors come at the first session.
       store.rebuildCache({ keepVectors: true });
       memories = store.countMemories({ type: "memory", archived: false });
+      // The file may come from a computer that syncs, or from the online memory: what says so is theirs, its id first of
+      // all. Two computers under one id would each take the other's changes for its own. This one starts with sync off.
+      wasSynced = store.syncStep((t) => clearSync(t));
       store.setMeta(STORE_IMPORTED_KEY, plan.date);
       // Which store this one replaced, as `start-fresh` records it, so
       // `start-fresh --undo` is the way back — only a memory that was in use;
@@ -727,6 +732,7 @@ export async function importCommand(
       ? `The encrypted file you imported is still at ${source.path}, as it was; nothing decrypted was left on disk.`
       : `The file you imported is still at ${source.path}. It isn't encrypted: delete it once you're happy.`,
   );
+  if (wasSynced) io.out("It was syncing where it came from. Here sync is off: `counterparts sync --on` turns it on for this computer.");
   io.out("");
   if (configPresent) {
     io.out("Next: start a Claude Code or Claude Desktop session. Search by meaning is built at that first session.");
