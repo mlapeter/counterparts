@@ -230,8 +230,12 @@ describe("where archived memories went", () => {
     // `supersedeInto`, got past it: the health tab showed
     // "archived (dream-merge)" after 0.3.5 (2026-09-28).
     const written = archiveReasonsWritten(join(import.meta.dir, "..", "src"));
-    // What another computer archived carries that computer's reason, one of these same ones (`core/sync/handlers/`).
-    expect(written.unresolved.filter((at) => !at.startsWith(join("core", "sync", "handlers")))).toEqual([]);
+    // What another computer archived carries that computer's reason: one of these same ones, or a newer version's, which
+    // gets the general phrase (`archiveWords`, tested in dashboard-memories). These places alone hand one on.
+    const handlers = join("core", "sync", "handlers");
+    expect(written.unresolved.sort()).toEqual(
+      ["birth.ts: carried.archived", "handoffs.ts: payload.reason", "land.ts: archivedAs", "reminders.ts: row.archived_reason", "words.ts: payload.reason", "words.ts: payload.reason"].map((x) => join(handlers, x)),
+    );
     // `dream-merge` and `revised-by-pressure` are no longer WRITTEN by a merge or a crossing (Group 2b, random-06's ruling: both settle
     // `changed`, live); its old rows keep their phrase, checked in the list above.
     for (const reason of [DREAM_UNDONE_REASON, SCHEMA_TUNABLES.FADE_REASON]) {
@@ -287,7 +291,7 @@ describe("where archived memories went", () => {
       expect(h.archive.total).toBe(archived);
       const unknown = h.archive.reasons.find((r) => r.reason === "a-reason-nobody-mapped");
       expect(unknown?.known).toBe(false);
-      expect(unknown?.phrase).toContain("a-reason-nobody-mapped");
+      expect(unknown?.phrase).toContain("put away by another version of Counterparts");
       expect(unknown?.items.map((i) => i.id)).toEqual([target]);
       // The three ways out by design are always on the legend, even at zero.
       for (const r of [PRUNE_ARCHIVE_REASON, MERGE_ARCHIVE_REASON, REMOVED_REASON]) {

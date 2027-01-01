@@ -12,10 +12,12 @@ import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/fold
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
+import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { AccountLog } from "../src/core/sync/log.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
+import { STATE } from "../src/core/sync/tables.js";
 import { MAX_ENTRY_BYTES } from "../src/core/sync/wire.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
@@ -57,9 +59,41 @@ const save = async (c: Computer, text: string): Promise<Ref> => String((await c.
 const correct = (c: Computer, id: Ref, body: string): unknown => c.did(() => c.store.revise(id, { body, reason: "correction" }));
 const unsent = (c: Computer): AnyAction[] => (c.store.syncRead((t) => t.unsent(10_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
 const state = (c: Computer, key: string): string | undefined => c.store.syncRead((t) => t.get(key)) ?? undefined;
+const notes = (c: Computer): string => syncNotes(syncState(c.store), c.store).join("\n");
 const same = (...cs: Computer[]): void => {
   for (const c of cs.slice(1)) expect({ who: c.name, holds: picture(c) }).toEqual({ who: c.name, holds: picture(cs[0]!) });
 };
+
+test("with folder settings that can't be read nothing of a folder is sent, it says so, and it goes once they can", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  a.store.fenceWith(() => null);
+  const id = await save(a, "The kiln needs two hours to cool.");
+  await round(a);
+  await round(b);
+  expect(b.store.row(id)).toBeUndefined();
+  expect(notes(a)).toContain("1 memory waits on this computer: the folder settings");
+  a.store.fenceWith(() => false);
+  await round(a);
+  await round(b);
+  expect(b.store.row(id)).toBeDefined();
+  expect(notes(a)).not.toContain("folder settings");
+});
+
+test("an entry read with its words gone, and sent again with them, lands", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  const id = await save(a, "The kiln needs two hours to cool.");
+  await round(a);
+  const gone = { read: async (...x: Parameters<FakeLog["read"]>) => {
+    const page = await log.read(...x);
+    return page.ok ? { ...page, entries: page.entries.map((e) => ({ ...e, action: { ...(e.action as AnyAction), payload: null } as AnyAction })) } : page;
+  } };
+  await round(b, {}, gone);
+  expect(b.store.row(id)).toBeUndefined();
+  // The same entries once more, now whole.
+  b.store.syncStep((t) => t.db.run("DELETE FROM sync_state WHERE key = ?", STATE.CURSOR));
+  await round(b);
+  expect(b.store.row(id)).toBeDefined();
+});
 
 describe("a round", () => {
   test("brings two computers to the same memory, in small pages, and again changes nothing", async () => {
@@ -112,6 +146,7 @@ describe("a round", () => {
     const id = await save(a, "The glaze is kept under the stairs.");
     expect(await round(a)).toMatchObject({ stopped: null, sent: 1, refused: 1 });
     expect(a.store.syncStep((t) => t.db.all("SELECT reason FROM sync_queue WHERE state = 'refused'"))).toEqual([{ reason: "too-big" }]);
+    expect(notes(a)).toContain("1 change is too big to send (over 1 MB), and only on this computer.");
     await round(b);
     expect(b.store.row(id)).toBeDefined();
     expect(a.store.row(big)).toBeDefined();
@@ -126,6 +161,7 @@ describe("a round", () => {
     const full = { append: (l: string, x: readonly AnyAction[]) => (x.every((e) => e.kind === "hold") ? log.append(l, x) : Promise.reject(new SyncStopped("full"))) };
     expect(await round(a, {}, full)).toMatchObject({ stopped: "full", sent: 1 });
     expect(unsent(a).map((q) => q.kind)).toEqual(["save"]);
+    expect(notes(a)).toContain("your online memory is full, so new changes wait on this computer (deletes still go through)");
     expect(await round(a)).toMatchObject({ stopped: null, sent: 1 });
   });
 
@@ -149,6 +185,8 @@ describe("a round", () => {
     expect((await round(b)).stopped).toBeNull();
     expect(b.store.row(id)).toBeDefined();
     expect(b.store.syncRead((t) => t.aside().map((x) => [x.action_id, x.reason.split(":")[0]]))).toEqual([["act_new", "unknown-kind"], ["act_bad", "payload"]]);
+    expect(notes(b)).toContain("1 change was made by a newer Counterparts. It is kept,");
+    expect(notes(b)).toContain("1 change from your other computers couldn't be used here.");
   });
 });
 

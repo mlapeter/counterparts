@@ -72,8 +72,8 @@ export class HttpLog implements AccountLog {
     return this.ask("append", { computer: this.o.computer, log, batch });
   }
 
-  read(log: LogId, after: Cursor, limit?: number): Promise<LogPage | OtherLog> {
-    return this.ask("read", { computer: this.o.computer, log, after, ...(limit === undefined ? {} : { limit }) });
+  read(log: LogId, after: Cursor, limit?: number, how?: { readonly looking?: boolean }): Promise<LogPage | OtherLog> {
+    return this.ask("read", { computer: this.o.computer, log, after, ...(limit === undefined ? {} : { limit }), ...(how?.looking === true ? { looking: true } : {}) });
   }
 
   blank(log: LogId, memories: readonly Ref[], entries?: readonly ActionId[]): Promise<SyncAnswer["blank"]> {

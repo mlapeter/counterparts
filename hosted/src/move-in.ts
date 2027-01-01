@@ -109,7 +109,7 @@ export const MOVE_IN_WORDS = {
   notEmpty:
     "Your online memory already holds memories, and this would replace them, so it wasn't done. Download it first if you want to keep it, then write to us to start fresh; putting two memories together isn't possible yet. Nothing was changed.",
   chooseTogether:
-    "Your online memory already holds memories, so nothing was done yet. The two can be put together: what is in both is kept once, nothing in either is lost, and you can undo it for a day. To do that, say so on this page and send the file again. Nothing was changed.",
+    "Your online memory already holds memories, so nothing was done yet. The two can be put together: what is in both is kept once, nothing in either is lost, and you can undo it for a day. To do that, press 'Put the two together' on your account page. Nothing was changed.",
   waiting: "Your online memory is waiting to be brought back from its backup, so nothing can move in yet. Try again later, or write to us. Nothing was changed.",
   notLive: "This account can't take a memory in now. Nothing was changed.",
   sample: "This is a sample account; a memory can't move into it. Nothing was changed.",
