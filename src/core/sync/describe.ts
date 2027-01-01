@@ -1,0 +1,259 @@
+/**
+ * WHAT A DOOR DID, TURNED INTO ACTIONS. While a door is open
+ * (`Store#withAction`) the store notes each write a person's other computer
+ * would miss; when the outermost door closes, the notes become drafts here, in
+ * the order things were done, and the recorder queues them in the same
+ * transaction.
+ *
+ * So the forty small steps under a `remember` need no recording code of their
+ * own and none can be forgotten, and the librarian, which opens no door,
+ * records nothing.
+ *
+ *   A MEMORY BORN IN THE DOOR is read once, at the end: its `save` holds all
+ *   the door did to it, and no later change to it is told apart.
+ *   ONE WRITE INSIDE ANOTHER is the outer one's: a settle tells of the archive
+ *   and the moved reminder it makes (`Store#quietly`).
+ *   A DOOR THAT SAYS WHAT IT DID (`describe`) is taken at its word: its own
+ *   notes are dropped. Doors opened inside it still speak for themselves.
+ *   A STEP THAT FAILED and was undone takes its notes with it.
+ */
+import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten } from "./as-written.js";
+import { mergeDayArchive } from "./defaults.js";
+import { travelMeta } from "./travel.js";
+import type { Store } from "../store/index.js";
+import type { MemoryStatus, SaidBy } from "../store/marks.js";
+import type { SubjectKind } from "../store/operational.js";
+import type { SyncTables } from "./tables.js";
+import type { ActionDraft, Instant, MemoryAsWritten, Payloads, Ref, WordsHash } from "./types.js";
+
+/** What `revise` was asked to change; its keys are `Payloads["revise"]`'s. */
+export interface RevisedWith {
+  readonly title?: string | null;
+  readonly body?: string;
+  readonly meta?: Readonly<Record<string, unknown>>;
+  readonly learnedOn?: string;
+  readonly happenedOn?: string;
+  readonly eventDate?: string | null;
+  readonly occurredOn?: string | null;
+  readonly saidBy?: SaidBy | null;
+  readonly status?: MemoryStatus | null;
+}
+
+/** One write, as the store that made it can tell it. `saw`: the hash of the words that stood before. */
+export type Note =
+  | { readonly did: "born"; readonly id: Ref }
+  | { readonly did: "revised"; readonly id: Ref; readonly saw: WordsHash; readonly from: string | null; readonly patch: RevisedWith; readonly reason: string; readonly at: Instant }
+  | { readonly did: "appended"; readonly id: Ref; readonly before: WordsHash; readonly added: string; readonly meta: Readonly<Record<string, unknown>>; readonly at: Instant }
+  | { readonly did: "superseded"; readonly old: Ref; readonly by: Ref; readonly saw: WordsHash; readonly reason: string; readonly at: Instant }
+  | { readonly did: "restored"; readonly old: Ref; readonly by: Ref | null; readonly reason: string; readonly at: Instant }
+  | { readonly did: "archived"; readonly id: Ref; readonly reason: string; readonly at: Instant }
+  | { readonly did: "same"; readonly later: Ref; readonly earlier: Ref; readonly via: "relay" | "night" }
+  | { readonly did: "flagged"; readonly pair: Ref; readonly source: string }
+  | { readonly did: "settled"; readonly pair: Ref; readonly how: string; readonly holds: Ref | null; readonly over: Ref | null; readonly actor: string; readonly why: string | null; readonly archived: boolean }
+  | { readonly did: "unsettled"; readonly pair: Ref; readonly actor: string; readonly why: string | null }
+  | { readonly did: "felt"; readonly id: Ref; readonly feelings: readonly Ref[] }
+  | { readonly did: "nudged"; readonly id: Ref; readonly traits: readonly Ref[] }
+  | { readonly did: "about"; readonly id: Ref; readonly why: string | null }
+  | { readonly did: "tagged"; readonly id: Ref; readonly tags: readonly string[]; readonly off: boolean }
+  | { readonly did: "tag-merged"; readonly alias: string; readonly tag: string; readonly via: string; readonly undone: boolean }
+  | { readonly did: "kind-set"; readonly id: Ref; readonly kind: SubjectKind | null }
+  | { readonly did: "supported"; readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean }
+  | { readonly did: "core"; readonly id: Ref; readonly action: "promoted" | "demoted" | "reaffirmed"; readonly reason: string | null; readonly actor: string }
+  | { readonly did: "folder"; readonly folder: string; readonly project: Ref; readonly via: string; readonly joined: boolean }
+  | { readonly did: "used"; readonly draft: ActionDraft<"use"> }
+  | { readonly did: "setting"; readonly key: string; readonly value: string | null };
+
+type Item = { readonly n: number; readonly note: Note } | { readonly n: number; readonly drafts: () => readonly ActionDraft[] };
+
+let count = 0;
+
+/** What one door has done so far. */
+export class Doing {
+  private items: Item[] = [];
+  /** Each memory born here, and the last moment (`n`) its `save` will have read. */
+  private readonly born = new Map<Ref, number>();
+  /** The items that came from doors inside this one, or that this one's `describe` must not replace. */
+  private readonly inside = new Set<Item>();
+
+  add(note: Note): void {
+    count += 1;
+    this.items.push({ n: count, note });
+    if (note.did === "born") this.born.set(note.id, Number.POSITIVE_INFINITY);
+  }
+
+  /** This door says for itself what it did. */
+  says(drafts: () => readonly ActionDraft[]): void {
+    count += 1;
+    const said: Item = { n: count, drafts };
+    for (const i of this.items) if (!this.inside.has(i) && "note" in i && i.note.did === "born") this.born.set(i.note.id, count);
+    this.items = [said, ...this.items.filter((i) => this.inside.has(i))];
+    this.inside.add(said);
+  }
+
+  /** A door inside this one has closed. */
+  take(inner: Doing): void {
+    for (const i of inner.items) {
+      this.items.push(i);
+      this.inside.add(i);
+    }
+    for (const [id, n] of inner.born) this.born.set(id, n);
+  }
+
+  /** This door's own notes, apart from those of the doors inside it. */
+  own(): Doing {
+    const out = new Doing();
+    out.items = this.items.filter((i) => !this.inside.has(i));
+    for (const i of out.items) if ("note" in i && i.note.did === "born") out.born.set(i.note.id, Number.POSITIVE_INFINITY);
+    return out;
+  }
+
+  bornIds(): readonly Ref[] {
+    return [...this.born.keys()];
+  }
+
+  /** The drafts, in order. `failed`: one that couldn't be made is skipped and told of, and never fails the write. */
+  drafts(store: Store, tables: SyncTables, failed: (did: string, err: unknown) => void): ActionDraft[] {
+    return this.items.flatMap((i): readonly ActionDraft[] => {
+      // A door's own words: a throw there is the door's, and undoes it.
+      if ("drafts" in i) return i.drafts();
+      const told = this.toldBySave(i.n, i.note);
+      if (told) return [];
+      try {
+        return draftsOf(store, tables, i.note);
+      } catch (err) {
+        failed(i.note.did, err);
+        return [];
+      }
+    });
+  }
+
+  private toldBySave(n: number, note: Note): boolean {
+    const id = CHANGES_ONE.has(note.did) ? (note as { id: Ref }).id : null;
+    const read = id === null ? undefined : this.born.get(id);
+    return read !== undefined && n < read;
+  }
+}
+
+/** Notes about one memory alone, which its own `save` holds when it was born in the same door. */
+const CHANGES_ONE: ReadonlySet<Note["did"]> = new Set<Note["did"]>(["revised", "appended", "felt", "nudged", "about", "tagged", "kind-set"]);
+
+// ── one note's draft ────────────────────────────────────────────────────────
+
+/** Meta keys a reminder's change writes (`prospective/`, `reconsolidation.ts`), spelled here because this is read by the store. */
+const MOVED_TO = "reminderMovedTo";
+const SPENT_BY = "reminderSpentBy";
+const DATES_WAS = "reminderWas";
+
+function draftsOf(store: Store, tables: SyncTables, note: Note): readonly ActionDraft[] {
+  switch (note.did) {
+    case "born":
+      return bornDrafts(store, note.id);
+    case "revised":
+      return [revisedDraft(store, note)];
+    case "appended":
+      return [{ kind: "journal.append", at: note.at, payload: { id: note.id, added: note.added, before: note.before, meta: travelMeta(note.meta), model: store.row(note.id)?.model ?? null } }];
+    case "superseded":
+      return [{ kind: "supersede", at: note.at, payload: { old: note.old, by: note.by, saw: note.saw, reason: note.reason } }];
+    case "restored":
+      // One that was archived with no successor has no kind of its own: its undo is told by what undid it.
+      return note.by === null ? [] : [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason } }];
+    case "archived":
+      // The librarian's reasons stay here whoever's door they came through: every computer comes to them by itself.
+      return mergeDayArchive(note.reason) === "travels" ? [{ kind: "archive", at: note.at, payload: { id: note.id, reason: note.reason } }] : [];
+    case "same":
+      return [{ kind: "same", payload: { later: note.later, earlier: note.earlier, via: note.via } }];
+    case "flagged": {
+      const p = store.contradiction(note.pair);
+      return p === undefined ? [] : [{ kind: "flag", at: p.created_at, payload: { pair: note.pair, a: p.a, b: p.b, source: note.source } }];
+    }
+    case "settled": {
+      const p = store.contradiction(note.pair);
+      return p === undefined ? [] : [{ kind: "settle", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, how: note.how, holds: note.holds, over: note.over, actor: note.actor, why: note.why, archived: note.archived } }];
+    }
+    case "unsettled": {
+      const p = store.contradiction(note.pair);
+      return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why } }];
+    }
+    case "felt": {
+      const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map(feelingAsWritten);
+      return feelings.length === 0 ? [] : [{ kind: "mark.feelings", payload: { id: note.id, feelings } }];
+    }
+    case "nudged": {
+      const traits = store.traitsFor(note.id).filter((t) => note.traits.includes(t.id)).map(traitAsWritten);
+      return traits.length === 0 ? [] : [{ kind: "mark.traits", payload: { id: note.id, traits } }];
+    }
+    case "about": {
+      const row = store.row(note.id);
+      if (row === undefined || row.about === null || row.about_by === null) return [];
+      return [{ kind: "mark.about", payload: { id: note.id, about: row.about, by: row.about_by, why: note.why } as Payloads["mark.about"] }];
+    }
+    case "tagged": {
+      const on = store.tagsOf(note.id);
+      const added = note.off ? [] : on.filter((t) => note.tags.includes(t.tag)).map((t) => ({ tag: t.tag, via: t.via }));
+      return [{ kind: "mark.tags", payload: { id: note.id, added, removed: note.off ? note.tags : [] } }];
+    }
+    case "tag-merged":
+      return [{ kind: "tag.merge", payload: { alias: note.alias, tag: note.tag, via: note.via, undone: note.undone } }];
+    case "kind-set": {
+      const row = store.row(note.id);
+      return row === undefined ? [] : [{ kind: "card.revise", payload: { id: note.id, saw: row.content_hash, subjectKind: note.kind, model: null, reason: "subject-kind" } }];
+    }
+    case "supported":
+      return [{ kind: "support", payload: { belief: note.belief, memory: note.memory, stance: note.stance, route: note.route, filed: note.filed } }];
+    case "core":
+      return [{ kind: "mark.core", payload: { id: note.id, action: note.action, reason: note.reason, actor: note.actor } }];
+    case "folder": {
+      // By git address or not at all: a folder's path never leaves.
+      const address = tables.addressOf(note.folder);
+      return address === null || address === undefined ? [] : [{ kind: "project.join", payload: { address, project: note.project, via: note.via, joined: note.joined } }];
+    }
+    case "used":
+      return [note.draft];
+    case "setting":
+      return [{ kind: "setting", payload: { key: note.key, value: note.value } }];
+  }
+}
+
+/** A memory, a card or a chapter that was born in this door, as it stands at its end. */
+function bornDrafts(store: Store, id: Ref): readonly ActionDraft[] {
+  const memory = asWritten(store, id);
+  const row = store.row(id);
+  if (memory === null || row === undefined) return [];
+  const at = row.created_at ?? store.now();
+  const card = cardOf(memory);
+  // Born into the core, or held there: a revision of a core memory takes its place (`revision.ts`).
+  const gathered = row.promoted_identity === 1 || row.protected === 1 ? strengthAsWritten(store, id) : null;
+  const strength = gathered === null ? {} : { strength: gathered };
+  return [card === null ? { kind: "save", at, payload: { memory, ...strength } } : { kind: "card.save", at, payload: { memory, ...card, ...strength } }];
+}
+
+/** What a card is called, or null for a memory that is no card. */
+function cardOf(m: MemoryAsWritten): { name: string; aliases: readonly string[] } | null {
+  if (m.type !== "schema" || m.meta["role"] !== "entity") return null;
+  const name = m.meta["name"];
+  const aliases = m.meta["aliases"];
+  return { name: typeof name === "string" && name !== "" ? name : (m.title ?? ""), aliases: Array.isArray(aliases) ? aliases.filter((a): a is string => typeof a === "string") : [] };
+}
+
+function revisedDraft(store: Store, note: Extract<Note, { did: "revised" }>): ActionDraft {
+  const { id, patch, at, saw, reason } = note;
+  const meta = patch.meta === undefined ? undefined : travelMeta(patch.meta);
+  const row = store.row(id);
+  const model = patch.body === undefined ? null : (row?.model ?? null);
+  const words = patch.body !== undefined || patch.title !== undefined;
+  // A REMINDER'S DATE alone: moved on to another memory, done, called off, or put on another day.
+  if (patch.eventDate !== undefined && !words) {
+    const bag = meta ?? {};
+    const was = Array.isArray(bag[DATES_WAS]) ? (bag[DATES_WAS] as { how?: unknown }[]).at(-1)?.how : undefined;
+    if (patch.eventDate === null && was === "done") return { kind: "remind.done", at, payload: { id, meta: bag } };
+    const to = bag[MOVED_TO] ?? bag[SPENT_BY];
+    const successor = patch.eventDate === null && was !== "cancelled" && typeof to === "string" ? to : null;
+    return { kind: "remind.move", at, payload: { id, from: note.from, to: patch.eventDate, successor, meta: bag } };
+  }
+  if (row?.type === "schema" && meta !== undefined && meta["role"] === "entity" && Array.isArray(meta["aliases"])) {
+    return { kind: "card.revise", at, payload: { id, saw, ...(patch.title === undefined ? {} : { title: patch.title }), ...(patch.body === undefined ? {} : { body: patch.body }), aliases: meta["aliases"] as string[], model, reason } };
+  }
+  const { meta: _meta, ...rest } = patch;
+  void _meta;
+  return { kind: "revise", at, payload: { id, saw, ...rest, ...(meta === undefined ? {} : { meta }), model, reason } };
+}

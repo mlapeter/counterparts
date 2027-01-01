@@ -186,8 +186,11 @@ import {
   TERMS_META_KEY,
 } from "./cache.js";
 import { STEMMER_VERSION } from "./stem.js";
+import { Doing } from "../sync/describe.js";
+import type { Note } from "../sync/describe.js";
+import { settingTravels } from "../sync/defaults.js";
 import { recorderOver } from "../sync/record.js";
-import { SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
+import { STATE, SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
 import type { ActionDraft, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
@@ -1520,15 +1523,24 @@ export class Store {
     this.assertWritable(site);
     return this.ops.transaction(() => {
       const out = fn();
-      if (!this.applying && SYNCED_SITES.has(site)) noteUnrecorded(this.ops, this.nowFn());
+      if (!this.applying && SYNCED_SITES.has(site)) {
+        noteUnrecorded(this.ops, this.nowFn());
+        // The librarian's are meant to stay. A door that forgot to open one is found by this (`test/sync-a-record.test.ts`).
+        if (this.doing === null && syncOn(this.ops)) this.emit("store.sync.outside-a-door", undefined, { site });
+      }
       return out;
     });
   }
 
   /**
    * A DOOR'S WRITES AND THE ACTIONS THAT TELL OF THEM, together or not at all
-   * (2027-01-01, `core/sync/record.ts`). `write` is what the door does today;
-   * `describe` says afterwards what it did, from what the rows now hold.
+   * (2027-01-01, `core/sync/record.ts`). `write` is what the door does today.
+   * What it did is read off the writes themselves (`core/sync/describe.ts`),
+   * unless the door says it itself: `describe` is asked once `write` is done
+   * and replaces this door's own notes, and `noted()` gives it those, as
+   * drafts, for a door that only adds to them (a night's fixed ids). A door
+   * opened inside another is part of it: one transaction, and its actions come
+   * with the outer one's.
    *
    * WITH SYNC OFF THIS IS `write()`: no transaction round it, and `describe` is
    * never called. Whether it is on is asked each time and never kept, since the
@@ -1538,28 +1550,120 @@ export class Store {
    * For a caller with sync on: everything in `write` is one transaction, so it
    * is synchronous, and nothing slow (an embedder) belongs in it. A `write`
    * that returns a promise doesn't compile: it would commit before it wrote.
-   * Files aren't in the transaction (the buffer's ledger): write those after.
+   * Files aren't in the transaction (the buffer's ledger): write those after
+   * (`recordingNow`).
    */
-  withAction<T>(write: () => T, describe: (result: T) => readonly ActionDraft[], ..._synchronous: T extends PromiseLike<unknown> ? [never] : []): T {
+  withAction<T>(
+    write: () => T,
+    describe?: (result: T, noted: () => readonly ActionDraft[]) => readonly ActionDraft[],
+    ..._synchronous: T extends PromiseLike<unknown> ? [never] : []
+  ): T {
     if (this.observer) this.assertWritable("withAction");
     if (this.applying) return write();
+    const outer = this.doing;
+    const mine = new Doing();
+    const run = (): T => {
+      this.doing = mine;
+      try {
+        return write();
+      } finally {
+        this.doing = outer;
+      }
+    };
+    const draftsOf = (of: Doing): readonly ActionDraft[] => of.drafts(this, new SyncTables(this.ops), (did, err) => this.untold(did, err));
+    const say = (result: T): void => {
+      if (describe === undefined) return;
+      const noted = mine.own();
+      const drafts = (): readonly ActionDraft[] => describe(result, () => draftsOf(noted));
+      // Asked now, while what it tells of is as the door left it; with sync off, only if it is on by the end.
+      const now = this.recording ? drafts() : null;
+      mine.says(() => now ?? drafts());
+    };
+    if (outer !== null) {
+      const inner = (): T => {
+        const result = run();
+        say(result);
+        return result;
+      };
+      // Undone alone when it throws and the outer door goes on; its notes go with it.
+      const result = this.recording ? this.mutate("withAction", inner) : inner();
+      outer.take(mine);
+      return result;
+    }
     const queue = (result: T): void => {
       const tables = new SyncTables(this.ops);
       // Asked again under the write lock: it may have been turned off since.
       if (!tables.on()) return;
+      say(result);
+      this.keepFenced(tables, mine.bornIds());
       const recorder = recorderOver(tables, this.nowFn);
-      for (const draft of describe(result)) recorder.record(draft);
+      for (const draft of draftsOf(mine)) recorder.record(draft);
     };
     if (!syncOn(this.ops)) {
-      const result = write();
+      const result = run();
       if (syncOn(this.ops)) this.mutate("withAction", () => queue(result));
       return result;
     }
-    return this.mutate("withAction", () => {
-      const result = write();
-      queue(result);
-      return result;
-    });
+    this.recording = true;
+    try {
+      return this.mutate("withAction", () => {
+        const result = run();
+        queue(result);
+        return result;
+      });
+    } finally {
+      this.recording = false;
+    }
+  }
+
+  /** A door is open and its writes wait for its end, so a file that says they landed is written after it. */
+  recordingNow(): boolean {
+    return this.recording;
+  }
+
+  /** The open door's notes, or null. */
+  private doing: Doing | null = null;
+  /** An open door's transaction is running: sync was on when it opened. */
+  private recording = false;
+
+  /** What a write did, for the door that is open. Nothing without one. */
+  private note(n: Note): void {
+    if (!this.applying) this.doing?.add(n);
+  }
+
+  /** Writes that are part of one the caller tells of itself. */
+  private quietly<T>(fn: () => T): T {
+    const was = this.doing;
+    if (was !== null) this.doing = new Doing();
+    try {
+      return fn();
+    } finally {
+      this.doing = was;
+    }
+  }
+
+  /** A change that couldn't be told of: the write stands, and the next send reads the rows since (`gapSince`). */
+  private untold(did: string, err: unknown): void {
+    this.ops.run("INSERT OR IGNORE INTO sync_state (key, value) VALUES (?, ?)", STATE.GAP_SINCE, String(this.nowFn()));
+    this.emit("store.sync.untold", undefined, { did, error: err instanceof StoreError ? err.code : (err as Error).name });
+  }
+
+  /**
+   * WHICH FOLDERS KEEP THEIR MEMORIES ON THIS COMPUTER (2027-01-01): asked of
+   * the folder a new memory was written in, once sync is on. The fences are the
+   * host's (`adapters/scopes.ts`), so the host gives the question. One slot.
+   */
+  fenceWith(fenced: ((folder: string) => boolean) | null): void {
+    this.fenced = fenced;
+  }
+  private fenced: ((folder: string) => boolean) | null = null;
+
+  private keepFenced(tables: SyncTables, born: readonly string[]): void {
+    if (this.fenced === null) return;
+    for (const id of born) {
+      const folder = this.row(id)?.origin_scope ?? null;
+      if (folder !== null && folder !== "" && this.fenced(folder)) tables.keepHere(id, "fenced", this.nowFn());
+    }
   }
 
   /**
@@ -1685,6 +1789,7 @@ export class Store {
 
   put(input: PutInput): string {
     const doc = this.mutate("put", () => this.insertOne(input));
+    this.note({ did: "born", id: doc.id });
     this.indexOne(doc);
     this.emit("store.put", doc.id, { type: doc.type, kind: input.kind, hash: hashText(doc.body) });
     return doc.id;
@@ -1705,6 +1810,7 @@ export class Store {
   putUnless(input: PutInput, unless: () => boolean): string | null {
     const doc = this.mutate("putUnless", () => (unless() ? null : this.insertOne(input)));
     if (doc === null) return null;
+    this.note({ did: "born", id: doc.id });
     this.indexOne(doc);
     this.emit("store.put", doc.id, { type: doc.type, kind: input.kind, hash: hashText(doc.body) });
     return doc.id;
@@ -1739,6 +1845,7 @@ export class Store {
       }
       return out;
     });
+    for (const s of landed) this.note({ did: "born", id: s.doc.id });
     for (const s of landed) {
       this.indexOne(s.doc);
       this.emit("store.put", s.doc.id, {
@@ -1904,10 +2011,12 @@ export class Store {
       if (row.type === "memory" && (patch.body !== undefined || patch.title !== undefined)) {
         this.relinkSubjects(id, next.title ?? null, next.body);
       }
-      return { doc: next, seq, hash: nextHash };
+      return { doc: next, seq, hash: nextHash, saw: row.content_hash, from: row.event_date, at };
     });
     if (out === null) return 0;
     const { doc, seq, hash } = out;
+    const { model: _model, reason, authoredAt: _at, unless: _unless, touch: _touch, ...changed } = patch;
+    this.note({ did: "revised", id, saw: out.saw, from: out.from, patch: changed, reason: reason ?? "revise", at: out.at });
     this.indexOne(doc);
     this.emit("store.revise", id, { seq, hash });
     return seq;
@@ -1930,12 +2039,13 @@ export class Store {
     id: string,
     patch: { body: string; meta?: Record<string, unknown>; model?: string; /** The author's instant (`PutInput.authoredAt`). Absent: now. */ authoredAt?: number },
   ): void {
-    const { doc, hash } = this.mutate("appendBody", () => {
+    const { doc, hash, before, added, at } = this.mutate("appendBody", () => {
       const row = this.requireRow(id);
       if (!patch.body.startsWith(row.body) || patch.body.length === row.body.length) {
         throw new StoreError("APPEND_NOT_PREFIX", { id, stored: row.body.length, offered: patch.body.length });
       }
       const prior = this.docOf(row);
+      const at = authoredOr(patch.authoredAt, this.nowFn());
       const next: ProseDoc = {
         ...prior,
         body: bodyForStorage(patch.body, id),
@@ -1950,12 +2060,13 @@ export class Store {
         next.body,
         serializeMeta(next.meta, id),
         patch.model !== undefined ? modelOrNull(patch.model) : null,
-        authoredOr(patch.authoredAt, this.nowFn()),
+        at,
         id,
       );
       if (row.type === "memory") this.relinkSubjects(id, next.title ?? null, next.body);
-      return { doc: next, hash: nextHash };
+      return { doc: next, hash: nextHash, before: row.content_hash, added: next.body.slice(row.body.length), at };
     });
+    this.note({ did: "appended", id, before, added, meta: patch.meta ?? {}, at });
     this.indexOne(doc);
     this.emit("store.append", id, { hash, bytes: doc.body.length });
   }
@@ -1966,7 +2077,7 @@ export class Store {
    * what expires at H, not the ability to resolve (§5 G4, §16 G3).
    */
   supersede(oldId: string, input: PutInput, reason = "supersede"): string {
-    const { doc, newId } = this.mutate("supersede", () => {
+    const { doc, newId, saw, at } = this.mutate("supersede", () => {
       const row = this.requireRow(oldId);
       const created = this.insertOne(input);
       // The version row carries a COPY of the head's words rather than a pointer
@@ -2015,8 +2126,10 @@ export class Store {
       carryAboutMark(this.ops, oldId, created.id);
       carryWriteFacts(this.ops, oldId, created.id);
       const born = this.craftBornInto(oldId, created.id);
-      return { doc: born === null ? created : { ...created, meta: born }, newId: created.id };
+      return { doc: born === null ? created : { ...created, meta: born }, newId: created.id, saw: row.content_hash, at };
     });
+    this.note({ did: "born", id: newId });
+    this.note({ did: "superseded", old: oldId, by: newId, saw, reason, at });
     this.indexOne(doc);
     // The head leaves box 3 as the successor enters it. Box 2 keeps the row,
     // the prose and the forwarding address — this is the INDEX, and the index
@@ -2040,6 +2153,7 @@ export class Store {
       entry = earlier();
       const kept = entry === null ? null : this.insertOne(entry).id;
       if (kept !== null) this.ops.run("UPDATE memories SET archived = 1, archived_reason = ? WHERE id = ?", reason, kept);
+      if (kept !== null) this.note({ did: "born", id: kept });
       return { version: this.revise(id, patch), earlier: kept };
     });
     const put = entry as PutInput | null;
@@ -2058,6 +2172,7 @@ export class Store {
         id,
       );
     });
+    this.note({ did: "archived", id, reason, at: this.row(id)?.updated_at ?? this.nowFn() });
     // Out of the index, not out of the store: `read`, `resolve` and the version
     // chain are untouched. An archived row was never deliverable — `activate`
     // discards the hit — and while it stayed indexed it went on voting on
@@ -2699,7 +2814,7 @@ export class Store {
    * so the merged memory is at least as durable as what it was made from.
    */
   supersedeInto(oldId: string, successorId: string, reason: string, opts: { carryReturns?: boolean; authoredAt?: number } = {}): void {
-    this.mutate("supersedeInto", () => {
+    const told = this.mutate("supersedeInto", () => {
       const row = this.requireRow(oldId);
       this.requireRow(successorId);
       const at = authoredOr(opts.authoredAt, this.nowFn());
@@ -2741,7 +2856,9 @@ export class Store {
       carryAboutMark(this.ops, oldId, successorId);
       carryWriteFacts(this.ops, oldId, successorId);
       if (opts.carryReturns === true) this.copyReturnsRaw(oldId, successorId);
+      return { saw: row.content_hash, at };
     });
+    this.note({ did: "superseded", old: oldId, by: successorId, reason, ...told });
     this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: successorId, reason });
   }
@@ -2782,6 +2899,7 @@ export class Store {
    * history. Refused (a no-op) for a row that is not archived with `reason`.
    */
   restoreSuperseded(oldId: string, reason: string, opts: { authoredAt?: number } = {}): boolean {
+    let by: string | null = null;
     const restored = this.mutate("restoreSuperseded", () => {
       const row = this.requireRow(oldId);
       if (row.archived !== 1 || row.archived_reason !== reason) return false;
@@ -2791,9 +2909,11 @@ export class Store {
         authoredOr(opts.authoredAt, this.nowFn()),
         oldId,
       );
+      by = row.superseded_by;
       return true;
     });
     if (restored) {
+      this.note({ did: "restored", old: oldId, by, reason, at: this.row(oldId)?.updated_at ?? this.nowFn() });
       try {
         this.indexOne(this.readProse(oldId));
       } catch {
@@ -2884,6 +3004,9 @@ export class Store {
       );
       return this.ops.get<{ seq: number }>("SELECT last_insert_rowid() AS seq")?.seq ?? 0;
     });
+    if ((input.action === "promoted" || input.action === "demoted" || input.action === "reaffirmed") && input.actor === "owner") {
+      this.note({ did: "core", id: input.memoryId, action: input.action, reason: input.reason ?? null, actor: input.actor });
+    }
     this.emit("store.core", input.memoryId, { action: input.action });
     return seq;
   }
@@ -2944,6 +3067,7 @@ export class Store {
       );
       return { changed: before !== mark, before };
     });
+    this.note({ did: "about", id, why: opts.why ?? null });
     this.emit("store.about", id, { mark, by: opts.by, changed: out.changed });
     return out;
   }
@@ -3154,6 +3278,7 @@ export class Store {
       );
       return { id: input.id, created: true, state: "unsettled" };
     });
+    if (out.created) this.note({ did: "flagged", pair: out.id, source: input.source });
     this.emit("store.contradiction", out.id, { action: "flag", created: out.created, source: input.source });
     return out;
   }
@@ -3201,7 +3326,7 @@ export class Store {
    * a memory to itself.
    */
   linkSame(later: string, earlier: string, via: SameLinkVia): boolean {
-    return this.mutate("linkSame", () => {
+    const linked = this.mutate("linkSame", () => {
       if (later === earlier || !this.hasTable("derivations")) return false;
       const had = this.ops.get<{ n: number }>(
         "SELECT COUNT(*) AS n FROM derivations WHERE how LIKE 'same:%' AND ((child = ? AND parent = ?) OR (child = ? AND parent = ?))",
@@ -3214,6 +3339,8 @@ export class Store {
       this.ops.run("INSERT INTO derivations (child, parent, how, day) VALUES (?, ?, ?, ?)", later, earlier, SAME_LINK_HOW[via], this.livedDay());
       return true;
     });
+    if (linked) this.note({ did: "same", later, earlier, via });
+    return linked;
   }
 
   /** Each memory's "same as" links (S2), read both ways; an id with none is absent. */
@@ -3316,6 +3443,7 @@ export class Store {
       if (input.fade !== null) this.updatePhysics(input.fade.id, { fade: input.fade.fade });
       return { id: input.id, created: true, seq };
     });
+    if (out.created) this.note({ did: "flagged", pair: out.id, source: input.source });
     if (out.created) this.emit("store.contradiction", out.id, { action: "propose", source: input.source });
     return out;
   }
@@ -3362,6 +3490,7 @@ export class Store {
       if (input.restore !== null) this.updatePhysics(input.restore.id, { fade: input.restore.fade });
       return { seq };
     });
+    this.note({ did: "unsettled", pair: input.pairId, actor: input.actor, why: input.why });
     this.emit("store.contradiction", input.pairId, { action: "withdraw", actor: input.actor });
     return out;
   }
@@ -3394,6 +3523,7 @@ export class Store {
       );
       return this.ops.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
     });
+    if (n > 0) this.note({ did: "unsettled", pair: id, actor: "session", why: null });
     if (n > 0) this.emit("store.contradiction", id, { action: "withdraw" });
     return n > 0;
   }
@@ -3442,7 +3572,7 @@ export class Store {
     reminder?: { from: string; fromMeta: Record<string, unknown>; to: string | null; eventDate: string; toMeta: Record<string, unknown>; holderMeta?: { id: string; meta: Record<string, unknown> } } | null;
     detail?: Record<string, unknown>;
   }): { pairId: string; seq: number } {
-    const out = this.mutate("settleContradiction", () => {
+    const out = this.quietly(() => this.mutate("settleContradiction", () => {
       const at = this.nowFn();
       let pairId = input.pairId;
       if (pairId === undefined) {
@@ -3530,7 +3660,8 @@ export class Store {
         this.archive(input.archive.id, input.archive.reason);
       }
       return { pairId, seq };
-    });
+    }));
+    this.note({ did: "settled", pair: out.pairId, how: input.how, holds: input.holds, over: input.over, actor: input.actor, why: input.why, archived: input.archive !== undefined && input.archive !== null });
     this.emit("store.contradiction", out.pairId, { action: "settle", how: input.how, actor: input.actor });
     return out;
   }
@@ -3562,7 +3693,7 @@ export class Store {
     reminderBack?: { to: string | null; toMeta: Record<string, unknown>; from: string; eventDate: string; fromMeta: Record<string, unknown> } | null;
     detail?: Record<string, unknown>;
   }): { seq: number; unarchived: boolean } {
-    const out = this.mutate("undoContradictionSettle", () => {
+    const out = this.quietly(() => this.mutate("undoContradictionSettle", () => {
       const at = this.nowFn();
       const pair = this.contradiction(input.pairId);
       if (pair === undefined) throw new StoreError("CONTRADICTION_UNKNOWN", { id: input.pairId });
@@ -3611,7 +3742,8 @@ export class Store {
         this.revise(m.from, { eventDate: m.eventDate, meta: m.fromMeta, reason: "reminder-carried-back" });
       }
       return { seq, unarchived };
-    });
+    }));
+    this.note({ did: "unsettled", pair: input.pairId, actor: input.actor, why: input.why });
     this.emit("store.contradiction", input.pairId, { action: "undo", actor: input.actor });
     return out;
   }
@@ -4101,6 +4233,7 @@ export class Store {
         this.ops.run("UPDATE feelings SET beneath_id = ? WHERE id = ?", under, ids[i] as string);
       });
     });
+    if (ids.length > 0) this.note({ did: "felt", id: memoryId, feelings: ids });
     this.emit("store.feelings", memoryId, { count: rows.length, other: notices.filter((n) => n.readAs === undefined).length });
     return { ids, notices, repairs };
   }
@@ -4151,6 +4284,7 @@ export class Store {
         );
       });
     });
+    if (ids.length > 0) this.note({ did: "nudged", id: memoryId, traits: ids });
     this.emit("store.traits", memoryId, { count: rows.length });
     return { ids, repairs };
   }
@@ -4187,6 +4321,7 @@ export class Store {
     this.mutate("setMeta", () => {
       this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", key, value);
     });
+    if (settingTravels(key)) this.note({ did: "setting", key, value });
     this.emit("store.meta", undefined, { key });
   }
 
@@ -4231,6 +4366,7 @@ export class Store {
       else if (next !== undefined) this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", key, next);
       return next;
     });
+    if (out !== undefined && settingTravels(key)) this.note({ did: "setting", key, value: out });
     this.emit("store.meta", undefined, { key });
     return out;
   }
@@ -5656,12 +5792,18 @@ export class Store {
 
   /** Tags on a memory (`memory_tags`), normalized (`normalizeTag`); an existing tag stays as it was found. Returns how many were new. */
   tagMemory(memoryId: string, tags: readonly string[], via: string): number {
-    return this.mutate("tagMemory", () => wave2.tagMemory(this, memoryId, tags, via, this.nowFn()));
+    const added = this.mutate("tagMemory", () => wave2.tagMemory(this, memoryId, tags, via, this.nowFn()));
+    if (added > 0) this.note({ did: "tagged", id: memoryId, tags: tags.map(wave2.normalizeTag), off: false });
+    return added;
   }
 
   /** Takes tags off a memory — the ones named, or every one. Returns how many went. */
   untagMemory(memoryId: string, tags?: readonly string[]): number {
-    return this.mutate("untagMemory", () => wave2.untagMemory(this, memoryId, tags));
+    const had = this.doing === null ? [] : this.tagsOf(memoryId).map((t) => t.tag);
+    const removed = this.mutate("untagMemory", () => wave2.untagMemory(this, memoryId, tags));
+    const off = tags === undefined ? had : tags.map(wave2.normalizeTag).filter((t) => had.includes(t));
+    if (removed > 0 && off.length > 0) this.note({ did: "tagged", id: memoryId, tags: off, off: true });
+    return removed;
   }
 
   /** A memory's tags, sorted, with how each was found. */
@@ -5686,12 +5828,17 @@ export class Store {
 
   /** Records that `alias` reads as `tag` (`tag_merges`), replacing an earlier merge of the same alias. False for an empty or self merge. */
   recordTagMerge(alias: string, tag: string, via: string): boolean {
-    return this.mutate("recordTagMerge", () => wave2.recordTagMerge(this, alias, tag, via, this.nowFn()));
+    const merged = this.mutate("recordTagMerge", () => wave2.recordTagMerge(this, alias, tag, via, this.nowFn()));
+    if (merged) this.note({ did: "tag-merged", alias, tag, via, undone: false });
+    return merged;
   }
 
   /** Undoes a merge: `alias` is its own tag again. False when there was none. */
   undoTagMerge(alias: string): boolean {
-    return this.mutate("undoTagMerge", () => wave2.undoTagMerge(this, alias));
+    const was = this.doing === null ? undefined : this.tagMerges().find((m) => m.alias === wave2.normalizeTag(alias));
+    const undone = this.mutate("undoTagMerge", () => wave2.undoTagMerge(this, alias));
+    if (undone && was !== undefined) this.note({ did: "tag-merged", alias: was.alias, tag: was.tag, via: was.via, undone: true });
+    return undone;
   }
 
   /** Every recorded merge, by alias. */
@@ -5750,6 +5897,7 @@ export class Store {
       this.requireRow(id);
       this.ops.run("UPDATE memories SET subject_kind = ?, updated_at = ? WHERE id = ?", kind, this.nowFn(), id);
     });
+    this.note({ did: "kind-set", id, kind });
   }
 
   /** The cards of one kind of subject, live ones unless `archived`. */
@@ -5859,20 +6007,25 @@ export class Store {
    * route) is `schemas#fileSupport`'s to decide; this keeps the count.
    */
   fileSupport(input: wave2.SupportInput): boolean {
-    return this.mutate("fileSupport", () => {
+    const filed = this.mutate("fileSupport", () => {
       const filed = wave2.fileSupport(this, { ...input, weight: 0 }, this.nowFn());
       if (filed) wave2.recountSupport(this, input.beliefId);
       return filed;
     });
+    if (filed) this.note({ did: "supported", belief: input.beliefId, memory: input.memoryId, stance: input.stance === "contrary" ? "contrary" : "support", route: input.route, filed: true });
+    return filed;
   }
 
   /** Takes a memory's count off a belief (an undo), and counts what is left. False when it was not counted. */
   unfileSupport(beliefId: string, memoryId: string): boolean {
-    return this.mutate("unfileSupport", () => {
+    const had = this.supportOf(beliefId).find((x) => x.memoryId === memoryId);
+    const gone = this.mutate("unfileSupport", () => {
       const gone = wave2.unfileSupport(this, beliefId, memoryId);
       if (gone) wave2.recountSupport(this, beliefId);
       return gone;
     });
+    if (gone && had !== undefined) this.note({ did: "supported", belief: beliefId, memory: memoryId, stance: had.stance === "contrary" ? "contrary" : "support", route: had.route, filed: false });
+    return gone;
   }
 
   /** What a belief is counted on, each row with its memory's own day, session and folder — the spread, by a join. */
@@ -5891,11 +6044,15 @@ export class Store {
       this.requireRow(projectId);
       wave2.setFolderProject(this, folder, projectId, via, this.nowFn());
     });
+    this.note({ did: "folder", folder, project: projectId, via, joined: true });
   }
 
   /** The folder belongs to no project again. False when it belonged to none. */
   clearFolderProject(folder: string): boolean {
-    return this.mutate("clearFolderProject", () => wave2.clearFolderProject(this, folder));
+    const had = this.projectOfFolder(folder);
+    const gone = this.mutate("clearFolderProject", () => wave2.clearFolderProject(this, folder));
+    if (gone && had !== null) this.note({ did: "folder", folder, project: had.project_id, via: had.via, joined: false });
+    return gone;
   }
 
   /** The project a folder belongs to, or null. */
