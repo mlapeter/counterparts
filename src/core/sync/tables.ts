@@ -19,7 +19,7 @@ import { SYNC_LEVEL } from "./types.js";
 import { USE_TIER_WEIGHT } from "../physics/index.js";
 import type { Db, Row } from "../store/db.js";
 import type { UseTier } from "../physics/index.js";
-import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "./types.js";
+import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, ProjectAddress, Ref } from "./types.js";
 
 export const SYNC_DDL: readonly string[] = [
   // Named values about this store's sync: `STATE`'s keys. Absent means never turned on.
@@ -317,7 +317,8 @@ function withoutPayload(json: string): string {
 
 /** The tables, for code that is inside a write (`Store#syncStep`) or only reading (`Store#syncRead`). */
 export class SyncTables {
-  private readonly db: Db;
+  /** For a builder's own SQL on `sync_*` tables, in that builder's own file (`nights.ts`, the account's log). Nothing else is touched through it. */
+  readonly db: Db;
 
   constructor(db: Db) {
     this.db = db;
@@ -501,6 +502,17 @@ export class SyncTables {
 
   staysHere(memory: Ref): boolean {
     return this.db.get("SELECT 1 FROM sync_local WHERE memory_id = ?", memory) !== undefined;
+  }
+
+  // ── folders and projects ──────────────────────────────────────────────────
+
+  /** A folder's git address; null when it was looked for and has none, undefined when nobody has looked. */
+  addressOf(folder: string): ProjectAddress | null | undefined {
+    return this.db.get<{ address: string | null }>("SELECT address FROM sync_folders WHERE folder = ?", folder)?.address;
+  }
+
+  setAddress(folder: string, address: ProjectAddress | null, at: Instant): void {
+    this.db.run("INSERT INTO sync_folders (folder, address, at) VALUES (?, ?, ?) ON CONFLICT (folder) DO UPDATE SET address = excluded.address, at = excluded.at", folder, address, at);
   }
 
   // ── shared use marks ──────────────────────────────────────────────────────

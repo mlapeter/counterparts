@@ -12,8 +12,8 @@
  *   later sends nothing by itself.
  *
  *   A FACT TRUE OF ONE COMPUTER ONLY ("installed here") travels like any other:
- *   nothing in a memory says it is one. It arrives naming the computer it was
- *   written on, which is how a reader can tell.
+ *   nothing in a memory says it is one. The `save` handler keeps the envelope's
+ *   computer in its meta (`FROM_COMPUTER_META`), which is how a reader can tell.
  *
  *   UNDOING A NIGHT works on the computer that ran it. Anywhere else the undo
  *   is refused and says which computer to ask: what it needs is numbers only
@@ -23,6 +23,9 @@
  *
  *   ROWS ALREADY ARCHIVED ON MERGE DAY: `MERGE_DAY_ARCHIVES`, by reason.
  */
+
+/** Where an arriving memory keeps the id of the computer it was written on. */
+export const FROM_COMPUTER_META = "fromComputer";
 
 /** A `meta` key, or a key's beginning where it ends in a dot. Each is an answer the PERSON gave about the whole memory. */
 export const SETTINGS_THAT_TRAVEL: readonly string[] = [

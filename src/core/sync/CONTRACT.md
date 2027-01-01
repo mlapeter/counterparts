@@ -1,0 +1,106 @@
+# `sync/` — CONTRACT
+
+*This contract guides the work; it doesn't limit it. Anything here can be raised for discussion at any time and revised when there's a better way (constitution line 13).*
+
+*Status, 2027-01-01: the shape. Types, tables, the way in, the recorder and the log's interface are real. No handler is written, no door records, and nothing turns sync on.*
+
+## 1. Purpose
+
+One memory on a person's several computers. Each keeps the whole of it and works offline. What somebody does (a save, a correction, a delete, a use) is recorded as an ACTION and travels through one ordered log on their account.
+
+## 2. Brain analog
+
+None. A person has one brain; this is what lets one memory be in two places.
+
+## 3. Keeps
+
+- **Off is off.** With sync off the store does what it did before this module: `withAction(write)` is `write()`. Nobody is synced who didn't turn it on.
+- **Actions, not rows and not diffs**, with what the door carried over from an earlier memory in them (`as-written.ts`).
+- **The change and its action commit together** (`Store#withAction`), and so do what arrives and the cursor (`applyIncoming`).
+- **An id minted once** and reused on every retry. A night's results and the first merge's rows have ids fixed by what made them.
+- **One entry never stops the ones after it.** What can't be applied is kept, with its reason.
+- **Each computer does its own arithmetic.** Use marks are shared; lived days, strength, pruning and the duplicate pass are not.
+
+## 4. Drops
+
+- Folder paths and lived-day numbers (`travel.ts`).
+- The librarian's own archives: two stores pick different survivors of one pair.
+- Sent words: once the log has an entry, the queue keeps its number and not its text. After a log reset the rows are read again (the first merge's reader), not the queue.
+
+## 5. Guarantees
+
+- **G1** The same action applied any number of times changes the store once.
+- **G2** An action before its target waits, and lands before whatever follows that target in the log.
+- **G3** Delete beats edit: a change to an erased memory is finished with (`moot`), and one to a memory on its 24 hours waits for what becomes of it.
+- **G4** An unknown kind, a newer entry, one that can't be read, one that throws: set aside, the cursor moves on. A fault of the disk or the lock stops the page instead, and nothing of it lands.
+- **G5** What arrives is never recorded as done here.
+- **G6** Recording never fails a write. A draft that holds a path or a lived day loses its payload and is kept `refused`; the memory is saved.
+- **G7** An erase empties the erased memory's words in every kept entry, by the envelope's `words`, in the erase's own transaction (`blankWords`).
+- **G8** A store restored from an older backup takes back what it had itself sent since: only ids in `sync_applied` count as known, never "my own computer's".
+- **G9** An older build writing to a synced store isn't refused, and leaves when it began (`gapSince`), so a newer one can send those rows.
+
+## 6. The path of one action
+
+`door → Store#withAction → record.ts → sync_queue → AccountLog.append → AccountLog.read → applyIncoming → handlers/<kind>.ts → a store door`
+
+- **Adding a kind**: `types.ts#Payloads`, `kinds.ts#KINDS`, a handler file, `handlers/index.ts`. It does not compile until all four have it. `ENTRY_FORMAT` goes up only when an existing payload changes meaning.
+- **A handler** is synchronous, puts every id through `ctx.here()`, passes `action.at` as `authoredAt`, and answers in codes, never the payload's words. It runs in a savepoint; the word index is written outside it, so a handler that writes and then says no can leave an index row with no memory (readers skip it; `pruneDeadIndex` clears it).
+- **A door** wraps what it does in `withAction`. With sync on that is one transaction: synchronous, no embedder call inside. It may hold several store writes and describe several actions.
+- **SQL of your own** goes in your own file over `tables.db`, on `sync_*` tables only.
+
+## 7. Store format 16
+
+One change, for every phase. Thirteen empty tables, no new column on an old table.
+
+| Table | For |
+|---|---|
+| `sync_state` | on or off, this computer's id, the log it follows, the cursor, the gap |
+| `sync_queue` | what this computer did, to send |
+| `sync_applied` | every action whose effect is here |
+| `sync_aside` | waiting, or set aside |
+| `sync_refs` | whose words a kept entry carries, and what it waits for |
+| `sync_same` | one thing, two ids |
+| `sync_local` | what stays on this computer |
+| `sync_uses` | one use mark per memory per day |
+| `sync_nights` | a night's claim, and how far its results got |
+| `sync_clashes` | two computers disagreed: what to tell the person, or the next night |
+| `sync_folders` | a folder's git address |
+| `sync_log`, `sync_computers` | the account's side: the log, and who reads it |
+
+Deletes need no column: `removal_record` keeps its own instants, and an undo waiting to be heard is a `release` in the queue (`unsentNaming`). Nights need none on `dreams`: `sync_nights` names the computer and the dream. Use marks need their own table, because `returns` is keyed by lived day.
+
+None of these tables goes along in a move-in. `SHIPPED_STORE_FORMAT` stays 15 until the release that ships 16.
+
+## 8. Defaults picked where there was no rule
+
+In `defaults.ts`, each open to change. A handoff with no git address, and a memory saved in a fenced folder, stay on their computer. A fact true of one computer travels, with that computer's id on it. A night is undone on the computer that ran it. Three kinds of named setting travel: the first meeting being done, its answers, and "these two tags are not the same". On merge day an archive by a person or a session travels, a delete goes as a delete, and the librarian's stay.
+
+## 9. FILE OWNERSHIP
+
+Five builders, no file with two. What isn't listed belongs to nobody: ask before editing. `docs/`, `CHANGELOG`, `test/sync-shape.test.ts` and this file are the integration pass's. New tests go in your own files, `test/sync-<letter>-*.test.ts` (B and C: `hosted/test/sync-<letter>-*.test.ts` too).
+
+| | Owns |
+|---|---|
+| **A. Recording, and the migration** | `src/core/store/**`. In this directory: `types.ts`, `kinds.ts`, `tables.ts`, `record.ts`, `travel.ts`, `defaults.ts`, `as-written.ts` (frozen: another builder who needs a change asks A). The write doors that record: `src/core/counterpart*.ts`, `mint.ts`, `revision.ts`, `reconsolidation.ts`, `core/handoff/`, `core/prospective/`, `core/schemas/`, `core/onboarding.ts`, `src/adapters/mcp/**`, and the write commands in `src/adapters/cli/` that no one else has below. `creditMark`'s arithmetic. |
+| **B. The account's log** | `log.ts`, `fake-log.ts`. All of `hosted/` but C's files, the HTTP routes and `app.ts` included. New: `hosted/src/sync-log.ts` over `sync_log`, `sync_refs`, `sync_nights`, `sync_computers`. |
+| **C. The first merge** | New `merge/` in this directory (reads a store's rows into drafts, pairs what is plainly the same). `hosted/src/move-in.ts`, `move-in-stage.ts`, `move-in-stage-bin.ts` and their tests. `src/adapters/cli/move-up.ts`, `export.ts`. |
+| **D. Ongoing sync, sign-in** | `apply.ts`, `handlers/index.ts`, `handlers/not-built.ts` and every handler but E's. New `src/adapters/sync/**` (the log over HTTPS, sender, receiver, sign-in, a folder's git address). The command list: `cli/commands.ts`, `cli/help.ts`, new `cli/commands-sync.ts`; `cli/commands-import.ts`. The worker's wiring: `claude-code/bin/runner.ts`, `adapters/lifecycle.ts`. Doctor and status lines (`claude-code/doctor*.ts`). |
+| **E. Deletes and nights** | Handlers `hold`, `release`, `erase`, `delete-found`, `page-write`, `night`, `reflection`, `night-undone`. New `deletes.ts` and `nights.ts` here. `src/core/removal-hold.ts`, `other-words.ts`, `src/adapters/cli/removal.ts`, `commands-remove.ts`; `src/core/dream/**`; `src/core/self/page.ts`; `claude-code/night-*.ts`. E records its own doors in those files. |
+
+Two seams to agree by message, not by editing: what the memory server tells a person about a delete found elsewhere (E writes the words in `deletes.ts`, A calls them from `mcp/`), and when the worker asks for a night (E exports it from `nights.ts`, D calls it from `runner.ts`).
+
+**Who can start now**
+
+- **A** now. It is the longest wait for others: `save`, `revise` and the deletes recording first.
+- **B** now. `log.ts` is all it needs.
+- **C** now, on two temp stores and `FakeLog`. `as-written.ts` and the author's instant are real. To see a merge land it needs D's `save`, `revise`, `supersede` and `archive` handlers.
+- **D** now, handlers first (those four before the rest), then the sender and receiver against `FakeLog`. The `use` handler needs A's `creditMark`. A real account needs B.
+- **E** now: the eight handlers, the night's claim on `FakeLog`, the late undo. A delete going from one computer to another needs D's receiver.
+
+## 10. Owed
+
+- **A store file carried to another computer** (`backup`, `export`, `import`) takes these tables along, so two computers would share one id. `import` has to clear them (D).
+- **Which lived day a date was** (A): the store keeps no such table. `livedDayStartAt` reads it off the event log, which is pruned.
+- **Clocks**: "the later one stands" trusts two computers'. `receivedAt` is there to notice one far off; nothing does yet.
+- **The page's words** name no memory, so an erase doesn't blank a `page.write` by itself (E).
+- **Waiting** has no end. An entry whose target never comes is counted, and shown by D's status.

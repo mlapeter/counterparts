@@ -20,6 +20,7 @@ import { SHIPPED_STORE_FORMAT } from "../src/core/store/operational.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 import { applyIncoming, retryAside } from "../src/core/sync/apply.js";
 import type { ApplyReport, Handlers } from "../src/core/sync/apply.js";
+import { COLUMNS_THAT_STAY, SENT_COLUMNS, asWritten as asWrittenOf } from "../src/core/sync/as-written.js";
 import { MERGE_DAY_ARCHIVES } from "../src/core/sync/defaults.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { payloadFault, needsOf, wordsOf } from "../src/core/sync/kinds.js";
@@ -433,6 +434,34 @@ describe("the log, as the fake keeps it", () => {
     const step = { ...save("mem_gist", "gist"), id: nightActionId("2026-12-01", "gist-1") };
     await send(log, step, { ...step, computer: "cmp_b" });
     expect((await page(log, 1)).entries).toHaveLength(1);
+  });
+});
+
+describe("a memory as its door wrote it", () => {
+  test("it carries everything on the row that travels, reads on arrival, and leaves the folder behind", async () => {
+    const s = await synced(new FakeLog(() => clock));
+    const id = s.put({
+      type: "memory", kind: "fact", title: "The stall", body: "The stall opens on Saturdays.", eventDate: "2026-12-05", occurredOn: "2026-11", saidBy: "owner", status: "planned",
+      about: "work", source: "authored", origin: { session: "s1", scope: "/work/stall", ref: "prp_1", spanHash: "abc" }, meta: { remind: "day", usedDay: 3 }, tags: ["market"],
+    });
+    s.addFeelings(id, [{ whose: "owner", core: "happy", emotion: "hopeful", strength: 0.5, carriedBy: "the first stall" }], { provenance: [{ id: "fel_theirs" }] });
+    s.syncStep((t) => t.setAddress("/work/stall", "github.com/ab/stall", clock));
+    const m = asWrittenOf(s, id)!;
+    expect(m).toMatchObject({ eventDate: "2026-12-05", saidBy: "owner", status: "planned", about: "work", project: "github.com/ab/stall", origin: { session: "s1", spanHash: "abc" }, tags: [{ tag: "market", via: "write" }], feelings: [{ id: "fel_theirs", carriedBy: "the first stall" }] });
+    expect(JSON.stringify(m)).not.toContain("/work/stall");
+    expect(JSON.stringify(m)).not.toContain("usedDay");
+    expect([payloadFault("save", JSON.parse(JSON.stringify({ memory: m }))), strayIn({ memory: m })]).toEqual([null, null]);
+    // The same feeling again is refused by its id, so an action applied twice can't double it.
+    expect(() => s.addFeelings(id, [{ whose: "owner", core: "happy", emotion: "hopeful", strength: 0.5 }], { provenance: [{ id: "fel_theirs" }] })).toThrow();
+    expect(s.feelingsFor(id)).toHaveLength(1);
+  });
+
+  test("every column of a memory either travels or says why it stays", () => {
+    store();
+    const d = new Database(paths.operational(join(root, "here")), { readonly: true });
+    const columns = (d.query("PRAGMA table_info(memories)").all() as { name: string }[]).map((c) => c.name).sort();
+    d.close();
+    expect([...SENT_COLUMNS, ...Object.keys(COLUMNS_THAT_STAY)].sort()).toEqual(columns);
   });
 });
 

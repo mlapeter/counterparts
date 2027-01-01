@@ -3883,11 +3883,12 @@ export class Store {
        *  moment's, so a merge does not make it new (as a trait nudge's,
        *  below); before, every feeling a merge carried was dated the merge
        *  night, and the reflection's weeks of feelings read it as felt then. */
-      provenance?: readonly ({ source?: string | null; recordedLater?: string | null; createdAt?: number | null; recordedDay?: number | null } | undefined)[];
+      provenance?: readonly ({ id?: string; source?: string | null; recordedLater?: string | null; createdAt?: number | null; recordedDay?: number | null } | undefined)[];
     } = {},
   ): AddFeelingsResult {
     const { rows, notices, repairs } = checkFeelings(inputs);
-    const ids = rows.map(() => `fel_${randomBytes(6).toString("hex")}`);
+    // Its own id when another computer already gave it one (sync): the same feeling arriving twice is refused, not doubled.
+    const ids = rows.map((_, i) => opts.provenance?.[i]?.id ?? `fel_${randomBytes(6).toString("hex")}`);
     this.mutate("addFeelings", () => {
       this.requireRow(memoryId);
       const at = this.nowFn();
@@ -3960,11 +3961,11 @@ export class Store {
       /** Per input, overriding the above — a dream's merge carries each
        *  original's own source, model and moment (`dream/`). Indexed like
        *  `inputs`. */
-      provenance?: readonly ({ source?: string | null; model?: string | null; createdAt?: number | null } | undefined)[];
+      provenance?: readonly ({ id?: string; source?: string | null; model?: string | null; createdAt?: number | null } | undefined)[];
     } = {},
   ): { ids: readonly string[]; repairs: readonly TraitRepair[] } {
     const { rows, repairs } = checkTraitsRepaired(inputs);
-    const ids = rows.map(() => `trt_${randomBytes(6).toString("hex")}`);
+    const ids = rows.map((_, i) => opts.provenance?.[i]?.id ?? `trt_${randomBytes(6).toString("hex")}`);
     this.mutate("addTraits", () => {
       this.requireRow(memoryId);
       const at = this.nowFn();
