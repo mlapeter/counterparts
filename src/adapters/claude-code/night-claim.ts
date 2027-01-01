@@ -14,7 +14,7 @@ import { sweepHeldRemovals } from "../cli/removal.js";
 import { accountLog, syncsHere } from "../sync/account.js";
 import { syncRound } from "../sync/round.js";
 import type { Counterpart } from "../../core/counterpart.js";
-import type { FetchLike } from "../sync/account.js";
+import type { FetchLike } from "../sync/http-log.js";
 import type { RoundReport } from "../sync/round.js";
 
 /** One round with the account, for the store as it stands. */
@@ -46,12 +46,17 @@ export class NightClaimed {
   private timer: ReturnType<typeof setInterval> | null = null;
   private going: Promise<unknown> = Promise.resolve();
 
-  constructor(
-    private readonly open: () => Counterpart,
-    private readonly round: NightRound | undefined,
-    private readonly date: string | undefined,
-    private readonly wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
-  ) {}
+  private readonly open: () => Counterpart;
+  private readonly round: NightRound | undefined;
+  private readonly date: string | undefined;
+  private readonly wait: (ms: number) => Promise<void>;
+
+  constructor(open: () => Counterpart, round: NightRound | undefined, date: string | undefined, wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))) {
+    this.open = open;
+    this.round = round;
+    this.date = date;
+    this.wait = wait;
+  }
 
   /** Ask until the account answers. */
   async claim(): Promise<NightClaim> {
