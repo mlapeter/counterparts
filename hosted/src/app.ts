@@ -35,6 +35,9 @@ import type { ConnectionView, Pages } from "./pages.js";
 import { createHostedServer } from "./server.js";
 import { likeOf, OUR_ADDRESSES } from "./funnel.js";
 import { hooksDoor } from "./hooks-door.js";
+import { settle } from "./sync-copy.js";
+import { syncDoor } from "./sync-door.js";
+import type { SyncDoorOptions } from "./sync-door.js";
 import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
 import { openaiChallengeRoute } from "./openai-challenge.js";
@@ -247,6 +250,15 @@ export interface AppOptions {
    * button, and the form is a 404 that makes no key.
    */
   readonly hooksPluginOnly?: readonly string[];
+  /**
+   * SYNC (2027-01-01): a person's computers keep their memory the same as the online one. The one switch for all of it:
+   * the sign-in (`oauth.ts#SYNC_SCOPE`), the door (`sync-door.ts`), and the online memory as a copy (`sync-copy.ts`).
+   * The entry point turns it on only with `HOSTED_SYNC=1`. Absent: every path is a 404 and no store gains a row. An
+   * account whose log was started while it was on goes on queueing what is done online, and sends it once it's on again.
+   */
+  readonly sync?: boolean;
+  /** The sync door's own rate budget, apart from `/mcp`'s; each absent number is `sync-door.ts`'s default. */
+  readonly syncLimits?: SyncDoorOptions["limits"];
   /**
    * TRY-REVIEW (2026-12-17): the accounts that may open `/admin/demo`, the demo's review page (`admin-demo.ts`):
    * emails or person ids (`HOSTED_ADMIN_ACCOUNTS`). Absent or naming nobody: that page is a 404 for everyone.
@@ -509,7 +521,7 @@ export function createApp(opts: AppOptions): App {
           unsubscribeUrl: (personId, email) => unsubscribeTokens.url(publicOrigin, personId, email),
           // DIR1: a connection that works (a token), not just an Allow: someone who closed the page after Allow
           // (`oauth.ts#arrivalPage`) has a grant and no token, and still gets the nudge.
-          connected: (personId) => oauth?.store.grantsOf(personId).some((g) => oauth?.store.grantActive(g.id) === true) ?? false,
+          connected: (personId) => oauth?.connections.working(personId) ?? false,
           // DIR3: bound late, as `pluginOffered` is made with the plugin's switches below.
           pluginOffered: (personId) => pluginOffered(personId),
           ...(opts.welcomeConnecting === true ? { connectingWelcome: true } : {}),
@@ -606,6 +618,7 @@ export function createApp(opts: AppOptions): App {
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     connections: {
       list: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]),
+      computers: (personId: string): Promise<ConnectionView[]> => oauth?.connections.computers(personId) ?? Promise.resolve([]),
       disconnect: (personId: string, id: string): Promise<void> => oauth?.connections.disconnect(personId, id) ?? Promise.resolve(),
     },
     // ACC2: the app a pending sign-in is for, for "Use a different email"'s sign-in line.
@@ -688,6 +701,7 @@ export function createApp(opts: AppOptions): App {
     accounts,
     pages,
     pluginOffered,
+    ...(opts.sync === true ? { sync: true } : {}),
     ...(opts.arrivalPage === undefined ? {} : { arrivalPage: opts.arrivalPage }),
     arrivalCounts: linkCounts,
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
@@ -757,6 +771,16 @@ export function createApp(opts: AppOptions): App {
     onEvent: (name, storeId) => {
       if (name === "tenant.close") hooksForget(storeId);
     },
+    // Sync: what was done online enters the account's log, and what the person's computers sent is applied.
+    ...(opts.sync === true
+      ? {
+          afterTurn: async (server, storeId) => {
+            const due = await settle(server.counterpart.store);
+            if (due !== null) accounts.noteRemovalDue(storeId, due);
+          },
+          onAfterTurnFailed: (storeId, err) => onError("tenant", storeTag(storeId), err),
+        }
+      : {}),
     // A store whose account is set to be deleted is kept and never opened (R6).
     locked: (storeId) => accounts.storeLocked(storeId),
     // A chat's delete (HD1): when its erase falls due, for the timer below.
@@ -1296,6 +1320,10 @@ export function createApp(opts: AppOptions): App {
         })
       : null;
   if (hooks !== null) hooksForget = hooks.forget;
+  const sync =
+    opts.sync === true
+      ? syncDoor({ authenticate: o.authenticateSync, tenants, room: limits, onError, ...(opts.syncLimits === undefined ? {} : { limits: opts.syncLimits }), ...(opts.now === undefined ? {} : { now: opts.now }) })
+      : null;
   // DEMO D1: the /try/ demo's frame, only when the entry point hands in its options.
   const demo =
     opts.demo === undefined
@@ -1368,7 +1396,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [faviconRoute(), openaiChallengeRoute(opts.openaiChallenge), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
+    routes: [faviconRoute(), openaiChallengeRoute(opts.openaiChallenge), ...(hooks === null ? [] : [hooks]), ...(sync === null ? [] : [sync]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
     liveness,

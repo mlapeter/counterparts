@@ -45,6 +45,53 @@ export function cookie(name: string, value: string, opts: { secure: boolean; max
   return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${String(opts.maxAgeS)}${opts.secure ? "; Secure" : ""}`;
 }
 
+/**
+ * A whole body of at most `max` bytes: `too-big` past it, `gone` when the caller hung up before it was whole
+ * (nothing to answer). For the hooks door and the sync door.
+ */
+export async function readWhole(req: IncomingMessage, max: number): Promise<Buffer | "too-big" | "gone"> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  // Read to the end, keeping at most the cap: leaving the loop early destroys the request, and under bun
+  // the answer then never arrives (an empty 200). The server's request timeout bounds a long body.
+  let ended = false;
+  const onEnd = (): void => {
+    ended = true;
+  };
+  req.once("end", onEnd);
+  const whole = (async (): Promise<boolean> => {
+    try {
+      for await (const chunk of req as AsyncIterable<Buffer>) {
+        size += chunk.length;
+        if (size <= max) chunks.push(chunk);
+      }
+      return true;
+    } catch {
+      // Node ends the loop with an error when the caller hangs up mid-body.
+      return false;
+    }
+  })();
+  // And a runtime that only closes the request without ending the loop (the review of 12-03 asked this of
+  // bun): a close before the body's end settles it too, so the in-flight place can't leak.
+  const socket = req.socket as IncomingMessage["socket"] | null | undefined;
+  let gone: () => void = () => undefined;
+  const closed = new Promise<boolean>((done) => {
+    gone = (): void => {
+      if (!ended) done(false);
+    };
+    req.once("close", gone);
+    req.once("aborted", gone);
+    socket?.once("close", gone);
+  });
+  const ok = await Promise.race([whole, closed]);
+  req.off("end", onEnd);
+  req.off("close", gone);
+  req.off("aborted", gone);
+  socket?.off("close", gone);
+  if (!ok) return "gone";
+  return size > max ? "too-big" : Buffer.concat(chunks);
+}
+
 /** Read an urlencoded form body, bounded. Null when too large or not a form. */
 export async function readForm(req: IncomingMessage, max = MAX_FORM_BYTES): Promise<URLSearchParams | null> {
   const type = req.headers["content-type"];

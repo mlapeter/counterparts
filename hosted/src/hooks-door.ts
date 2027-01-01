@@ -73,7 +73,7 @@ import type { HooksKeyCaller } from "./hooks-keys.js";
 import type { ErrorWhere, Route } from "./server.js";
 import { StoreLocked, StoreNeedsRestore, storeTag } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
-import { RateLimit } from "./web.js";
+import { RateLimit, readWhole } from "./web.js";
 
 export const HOOKS_WAKE_PATH = "/hooks/wake";
 export const HOOKS_ACK_PATH = "/hooks/wake/ack";
@@ -328,49 +328,12 @@ export function hooksDoor(
    * the body was whole (nothing was queued: the caller answers nothing, and its `finally` gives the place back).
    */
   const readBody = async (req: IncomingMessage, allowed: ReadonlySet<string>): Promise<Record<string, unknown> | HooksErrorCode | typeof GONE> => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    // Read to the end, keeping at most the cap: leaving the loop early destroys the request, and under bun
-    // the answer then never arrives (an empty 200). The server's request timeout bounds a long body.
-    let ended = false;
-    const onEnd = (): void => {
-      ended = true;
-    };
-    req.once("end", onEnd);
-    const whole = (async (): Promise<boolean> => {
-      try {
-        for await (const chunk of req as AsyncIterable<Buffer>) {
-          size += chunk.length;
-          if (size <= HOOKS_MAX_BODY) chunks.push(chunk);
-        }
-        return true;
-      } catch {
-        // Node ends the loop with an error when the caller hangs up mid-body.
-        return false;
-      }
-    })();
-    // And a runtime that only closes the request without ending the loop (the review of 12-03 asked this of
-    // bun): a close before the body's end settles it too, so the in-flight place can't leak.
-    const socket = req.socket as IncomingMessage["socket"] | null | undefined;
-    let gone: () => void = () => undefined;
-    const closed = new Promise<boolean>((done) => {
-      gone = (): void => {
-        if (!ended) done(false);
-      };
-      req.once("close", gone);
-      req.once("aborted", gone);
-      socket?.once("close", gone);
-    });
-    const ok = await Promise.race([whole, closed]);
-    req.off("end", onEnd);
-    req.off("close", gone);
-    req.off("aborted", gone);
-    socket?.off("close", gone);
-    if (!ok) return GONE;
-    if (size > HOOKS_MAX_BODY) return "too-big";
+    const whole = await readWhole(req, HOOKS_MAX_BODY);
+    if (whole === "gone") return GONE;
+    if (whole === "too-big") return "too-big";
     let parsed: unknown;
     try {
-      parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      parsed = JSON.parse(whole.toString("utf8"));
     } catch {
       return "bad-request";
     }
