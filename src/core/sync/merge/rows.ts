@@ -76,6 +76,9 @@ export function draftsOf(store: Store, id: Ref, opts: ReadOptions): readonly Act
   return new Reader(store, opts).readOne(id);
 }
 
+/** Does this action bring only more of a long history, the memory itself having gone in the first part? */
+export const isLaterPart = (id: string): boolean => /^mrg_cmp_[A-Za-z0-9-]+_(?:save|card)_.*_p\d+$/.test(id);
+
 /** When a row was first written. One from before instants were kept: noon of the day it was learned. */
 function bornAt(row: Pick<MemoryRow, "created_at" | "learned_on">): Instant {
   if (row.created_at !== null) return row.created_at;
