@@ -34,7 +34,7 @@ const feeling = shape({ id: ref, whose: text, core: text, emotion: text, otherWo
 const trait = shape({ id: ref, axis: text, toward: text, strength: num, carriedBy: text, source: nul(text), model: nul(text), at: num });
 const tag = shape({ tag: text, via: text });
 const version = shape({ reason: text, title: nul(text), body: text, meta: bag, learnedOn: text, happenedOn: nul(text), eventDate: nul(text), occurredOn: nul(text), saidBy: nul(text), status: nul(text), model: nul(text), writtenAt: nul(num), archivedAt: num });
-const strength = shape({ uses: num, reinforcedDays: count, consolidated: flag, promotedIdentity: flag, protected: flag, legacy: flag, fade: num, lastUsedOn: nul(day) });
+const strength = shape({ uses: num, reinforcedDays: count, consolidated: flag, promotedIdentity: flag, protected: flag, legacy: flag, fade: num, lastUsedOn: nul(day), returned: opt(list(shape({ on: day, source: text, weight: num, session: nul(text) }))) });
 const salience = shape({ novelty: nul(num), relevance: num, emotional: num, predictive: num, claimed: opt(nul(num)) });
 const origin = shape({ session: nul(text), ref: nul(text), spanHash: nul(text) });
 /** The store's own vocabularies (kinds, statuses, sources) are checked by the store's own doors, which say what was wrong. */
@@ -99,7 +99,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   // The page's words are its own. A writer that knows it quotes a memory names it in the draft's `words`.
   "page.write": { fields: { title: nul(text), body: text, saw: nul(text), by: text, reason: text, cleared: flag, meta: bag, model: nul(text) }, needs: none, words: none },
 
-  "card.save": { fields: { memory, name: text, aliases: list(text) }, needs: none, words: (p) => [p.memory.id] },
+  "card.save": { fields: { memory, name: text, aliases: list(text), earlier: opt(list(version)), strength: opt(strength) }, needs: none, words: (p) => [p.memory.id] },
   "card.revise": { fields: { id: memoryRef, saw: text, title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id] },
   support: { fields: { belief: memoryRef, memory: memoryRef, stance: one("support", "contrary"), route: text, filed: flag }, needs: (p) => [p.belief, p.memory], words: none },
 

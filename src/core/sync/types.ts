@@ -153,6 +153,8 @@ export interface StrengthCarried {
   readonly legacy: boolean;
   readonly fade: number;
   readonly lastUsedOn: CalendarDate | null;
+  /** Each return it counted, by its date: what its durability and the core's lanes are made of. */
+  readonly returned?: readonly { readonly on: CalendarDate; readonly source: string; readonly weight: number; readonly session: string | null }[];
 }
 
 /** A memory, a card or a chapter as its door wrote it, whole. */
@@ -271,7 +273,7 @@ export interface Payloads {
   };
 
   // People's cards
-  "card.save": { readonly memory: MemoryAsWritten; readonly name: string; readonly aliases: readonly string[] };
+  "card.save": { readonly memory: MemoryAsWritten; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried };
   "card.revise": { readonly id: Ref; readonly saw: WordsHash; readonly title?: string | null; readonly body?: string; readonly aliases?: readonly string[]; readonly subjectKind?: SubjectKind | null; readonly model: string | null; readonly reason: string };
   /** What a belief rests on. `filed` false takes one off. */
   support: { readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean };

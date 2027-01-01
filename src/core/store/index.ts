@@ -44,12 +44,14 @@ import { randomBytes } from "node:crypto";
 import type { Band, Kind, MemoryPhysics, Salience } from "../types.js";
 import { WRITTEN_UP_BY_META_KEY, isKnownSession, isModelId } from "../types.js";
 import {
+  addDays,
   daysBetween,
   isCalendarDate,
   isDay,
   isoInstant,
   localDate,
   resolveZone,
+  startOfLocalDay,
   utcDate,
 } from "../time.js";
 import type { Recurrence } from "../time.js";
@@ -187,7 +189,7 @@ import { STEMMER_VERSION } from "./stem.js";
 import { recorderOver } from "../sync/record.js";
 import { SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
-import type { ActionDraft } from "../sync/types.js";
+import type { ActionDraft, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
 import type { RollupRow, RolledDay } from "../event-rollup.js";
 import type { CacheVacuumState, EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
@@ -723,6 +725,9 @@ export const WRITE_METHODS = [
   "withAction",
   "syncStep",
   "creditMark",
+  // What the first merge sends with a memory, and a correction that lost to a later one.
+  "adoptHistory",
+  "keepVersion",
 ] as const;
 
 export type WriteMethod = (typeof WRITE_METHODS)[number];
@@ -1923,7 +1928,7 @@ export class Store {
    */
   appendBody(
     id: string,
-    patch: { body: string; meta?: Record<string, unknown>; model?: string },
+    patch: { body: string; meta?: Record<string, unknown>; model?: string; /** The author's instant (`PutInput.authoredAt`). Absent: now. */ authoredAt?: number },
   ): void {
     const { doc, hash } = this.mutate("appendBody", () => {
       const row = this.requireRow(id);
@@ -1945,7 +1950,7 @@ export class Store {
         next.body,
         serializeMeta(next.meta, id),
         patch.model !== undefined ? modelOrNull(patch.model) : null,
-        this.nowFn(),
+        authoredOr(patch.authoredAt, this.nowFn()),
         id,
       );
       if (row.type === "memory") this.relinkSubjects(id, next.title ?? null, next.body);
@@ -2043,13 +2048,13 @@ export class Store {
   }
 
   /** Archive is a state, not a deletion: the id stays resolvable (§4.2 G3). */
-  archive(id: string, reason: string): void {
+  archive(id: string, reason: string, opts: { authoredAt?: number } = {}): void {
     this.mutate("archive", () => {
       this.requireRow(id);
       this.ops.run(
         "UPDATE memories SET archived = 1, archived_reason = ?, updated_at = ? WHERE id = ?",
         reason,
-        this.nowFn(),
+        authoredOr(opts.authoredAt, this.nowFn()),
         id,
       );
     });
@@ -2270,6 +2275,159 @@ export class Store {
       this.requireRow(mark.memoryId);
       return { changed: new SyncTables(this.ops).addUse(mark), credited: null };
     });
+  }
+
+  /**
+   * WHAT A MEMORY HAD GATHERED ON ANOTHER COMPUTER before the two stores met
+   * (2027-01-01, sync; the first merge alone sends it). Joined to what is here
+   * so that taking it twice, or both ways round, changes nothing the second
+   * time: an earlier version already here is not written again, counts take the
+   * larger, flags the one that is set, a settle's fade the lower, and the two
+   * instants only ever move earlier.
+   *
+   * Dates come, lived days are this store's own (`livedDayOn`): the birth day
+   * is left as it is, and `bornAt` doesn't move it. True for what changed.
+   */
+  adoptHistory(
+    id: string,
+    history: {
+      readonly earlier?: readonly VersionAsWritten[];
+      readonly strength?: StrengthCarried;
+      /** When the earlier of two copies was written: moves `created_at` back, never forward. */
+      readonly bornAt?: number;
+      /** The same for `learned_on`. */
+      readonly learnedOn?: string;
+    },
+  ): { versions: number; strength: boolean; born: boolean } {
+    const out = this.mutate("adoptHistory", () => {
+      const row = this.requireRow(id);
+      const versions = (history.earlier ?? []).filter((v) => this.insertVersion(id, v)).length;
+      let strength = false;
+      const c = history.strength;
+      if (c !== undefined) {
+        const day = c.lastUsedOn === null ? null : this.livedDayOn(c.lastUsedOn);
+        const next = [
+          Math.max(row.uses, c.uses),
+          Math.max(row.reinforced_days, c.reinforcedDays),
+          Math.max(row.last_used_day, day ?? row.last_used_day),
+          Math.max(row.consolidated, c.consolidated ? 1 : 0),
+          Math.max(row.promoted_identity, c.promotedIdentity ? 1 : 0),
+          Math.max(row.protected, c.protected ? 1 : 0),
+          Math.max(row.legacy, c.legacy ? 1 : 0),
+          Math.min(row.fade, c.fade),
+        ];
+        const had = [row.uses, row.reinforced_days, row.last_used_day, row.consolidated, row.promoted_identity, row.protected, row.legacy, row.fade];
+        strength = next.some((v, i) => v !== had[i]);
+        if (strength) {
+          this.ops.run(
+            `UPDATE memories SET uses = ?, reinforced_days = ?, last_used_day = ?, consolidated = ?, promoted_identity = ?, protected = ?, legacy = ?, fade = ?
+              WHERE id = ?`,
+            ...next,
+            id,
+          );
+        }
+        for (const r of c.returned ?? []) {
+          const on = this.livedDayOn(r.on);
+          if (this.ops.get("SELECT 1 FROM returns WHERE memory_id = ? AND day = ? AND source = ?", id, on, r.source) !== undefined) continue;
+          this.ops.run(
+            "INSERT INTO returns (memory_id, day, source, weight, gap, dream_id, at, session) VALUES (?, ?, ?, ?, 0, NULL, ?, ?)",
+            id, on, r.source, r.weight, startOfLocalDay(r.on, this.zone()), r.session,
+          );
+          strength = true;
+        }
+        if ((c.returned ?? []).length > 0) this.recomputeReturns(id);
+      }
+      const bornAt = history.bornAt !== undefined && Number.isFinite(history.bornAt) && row.created_at !== null && history.bornAt < row.created_at ? history.bornAt : row.created_at;
+      const learnedOn = history.learnedOn !== undefined && isDay(history.learnedOn) && history.learnedOn < row.learned_on ? history.learnedOn : row.learned_on;
+      const born = bornAt !== row.created_at || learnedOn !== row.learned_on;
+      if (born) this.ops.run("UPDATE memories SET created_at = ?, learned_on = ? WHERE id = ?", bornAt, learnedOn, id);
+      return { versions, strength, born };
+    });
+    if (out.versions > 0 || out.strength || out.born) this.emit("store.history.adopted", id, out);
+    return out;
+  }
+
+  /**
+   * ONE MORE VERSION OF A MEMORY'S WORDS, its live ones untouched: a correction
+   * made on another computer that a later one had already passed. False when
+   * that version is here already.
+   */
+  keepVersion(id: string, version: VersionAsWritten): boolean {
+    const added = this.mutate("keepVersion", () => {
+      this.requireRow(id);
+      return this.insertVersion(id, version);
+    });
+    if (added) this.emit("store.version.kept", id, { reason: version.reason });
+    return added;
+  }
+
+  /** Inside a write. The same words that stopped standing at the same instant are one version. */
+  private insertVersion(id: string, v: VersionAsWritten): boolean {
+    const body = bodyForStorage(v.body, id);
+    const hash = hashText(body);
+    const had = this.ops.get(
+      "SELECT 1 FROM versions WHERE memory_id = ? AND content_hash = ? AND archived_at = ? AND reason = ? AND title IS ?",
+      id, hash, v.archivedAt, v.reason, v.title,
+    );
+    if (had !== undefined) return false;
+    const last = this.ops.get<{ n: number | null }>("SELECT MAX(seq) AS n FROM versions WHERE memory_id = ?", id)?.n ?? 0;
+    const seq = Math.max(last, this.requireRow(id).revision) + 1;
+    this.ops.run(
+      `INSERT INTO versions
+         (memory_id, seq, reason, version_day, archived_at, content_hash, successor_id,
+          title, body, meta, learned_on, happened_on, created_at, model, event_date,
+          occurred_on, said_by, status)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, seq, v.reason, this.livedDayOn(localDate(v.archivedAt, this.zone())), v.archivedAt, hash,
+      v.title, body, serializeMeta({ ...v.meta }, id), v.learnedOn, v.happenedOn, v.writtenAt, v.model, v.eventDate,
+      v.occurredOn, v.saidBy, v.status,
+    );
+    // The next correction here takes the number after it.
+    this.ops.run("UPDATE memories SET revision = ? WHERE id = ?", seq, id);
+    // In the order the words stopped standing, whatever order they came in.
+    const rows = this.ops.all<{ seq: number; archived_at: number }>("SELECT seq, archived_at FROM versions WHERE memory_id = ? ORDER BY seq", id);
+    const seqs = rows.map((r) => r.seq);
+    const sorted = [...rows].sort((x, y) => x.archived_at - y.archived_at || x.seq - y.seq);
+    if (sorted.some((r, i) => r.seq !== seqs[i])) {
+      this.ops.run("UPDATE versions SET seq = -seq WHERE memory_id = ?", id);
+      sorted.forEach((r, i) => this.ops.run("UPDATE versions SET seq = ? WHERE memory_id = ? AND seq = ?", seqs[i] as number, id, -r.seq));
+    }
+    return true;
+  }
+
+  /**
+   * WHICH OF THIS STORE'S LIVED DAYS A DATE WAS (2027-01-01, sync): the last
+   * one it had lived by the end of that date, so a date this computer was off
+   * is the day before it. Read off what is dated here already: the event log,
+   * then, for dates older than it keeps, returns and births. A date from before
+   * any of them is the first lived day there is; none is past today's.
+   */
+  livedDayOn(date: string): number {
+    const today = this.livedDay();
+    if (!isDay(date) || date >= (this.getMeta("lastActiveDate") || this.today())) return today;
+    const end = startOfLocalDay(addDays(date, 1), this.zone());
+    const logged = this.ops.get<{ day: number }>("SELECT day FROM events WHERE at < ? ORDER BY seq DESC LIMIT 1", end)?.day;
+    if (logged !== undefined) return Math.min(logged, today);
+    const older = this.ops.get<{ upTo: number | null; least: number | null }>(
+      `SELECT MAX(CASE WHEN at < ? THEN day END) AS upTo, MIN(day) AS least FROM (
+         SELECT at, day FROM returns UNION ALL
+         SELECT created_at AS at, birth_day AS day FROM memories WHERE created_at IS NOT NULL)`,
+      end,
+    );
+    return Math.min(older?.upTo ?? older?.least ?? today, today);
+  }
+
+  /** The date a lived day began here, for what has to travel as one. Null when nothing dated says. */
+  dateOfLivedDay(day: number): string | null {
+    if (day === this.livedDay()) {
+      const last = this.getMeta("lastActiveDate");
+      if (last !== undefined && isDay(last)) return last;
+    }
+    const at =
+      this.ops.get<{ at: number | null }>("SELECT MIN(at) AS at FROM events WHERE day = ?", day)?.at ??
+      this.ops.get<{ at: number | null }>("SELECT MAX(at) AS at FROM returns WHERE day = ?", day)?.at ??
+      this.ops.get<{ at: number | null }>("SELECT MAX(created_at) AS at FROM memories WHERE birth_day = ?", day)?.at;
+    return at === undefined || at === null ? null : localDate(at, this.zone());
   }
 
   /**
@@ -2540,11 +2698,11 @@ export class Store {
    * history is copied onto the successor (a return day both had is kept once),
    * so the merged memory is at least as durable as what it was made from.
    */
-  supersedeInto(oldId: string, successorId: string, reason: string, opts: { carryReturns?: boolean } = {}): void {
+  supersedeInto(oldId: string, successorId: string, reason: string, opts: { carryReturns?: boolean; authoredAt?: number } = {}): void {
     this.mutate("supersedeInto", () => {
       const row = this.requireRow(oldId);
       this.requireRow(successorId);
-      const at = this.nowFn();
+      const at = authoredOr(opts.authoredAt, this.nowFn());
       this.ops.run(
         `INSERT INTO versions
            (memory_id, seq, reason, version_day, archived_at, content_hash, successor_id,
@@ -2623,14 +2781,14 @@ export class Store {
    * address, not archived — and back in the index. Its version row stays, as
    * history. Refused (a no-op) for a row that is not archived with `reason`.
    */
-  restoreSuperseded(oldId: string, reason: string): boolean {
+  restoreSuperseded(oldId: string, reason: string, opts: { authoredAt?: number } = {}): boolean {
     const restored = this.mutate("restoreSuperseded", () => {
       const row = this.requireRow(oldId);
       if (row.archived !== 1 || row.archived_reason !== reason) return false;
       this.ops.run(
         `UPDATE memories SET superseded_by = NULL, archived = 0, archived_reason = NULL, updated_at = ?
           WHERE id = ?`,
-        this.nowFn(),
+        authoredOr(opts.authoredAt, this.nowFn()),
         oldId,
       );
       return true;
@@ -6840,11 +6998,13 @@ export class Store {
     // ONE MOMENT for the row, and `learned_on` is its local date unless the
     // caller dated the memory itself (mint dates a deposit by its own instant).
     const at = authoredOr(input.authoredAt, this.nowFn());
+    // One written on another computer some days ago was born on the day it was by then here, not on the day it came.
+    const born = input.authoredAt === undefined ? day : this.livedDayOn(localDate(at, this.zone()));
     const doc: ProseDoc = {
       id,
       type: input.type,
       learnedOn: input.learnedOn ?? localDate(at, this.zone()),
-      bornDay: input.physics?.birthDay ?? day,
+      bornDay: input.physics?.birthDay ?? born,
       meta,
       body,
     };
@@ -6897,7 +7057,7 @@ export class Store {
       s.claimed ?? null,
       doc.bornDay,
       input.physics?.uses ?? 0,
-      input.physics?.lastUsedDay ?? day,
+      input.physics?.lastUsedDay ?? born,
       input.physics?.reinforcedDays ?? 0,
       input.physics?.consolidated ? 1 : 0,
       input.physics?.promotedIdentity ? 1 : 0,
