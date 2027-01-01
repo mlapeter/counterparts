@@ -12,6 +12,7 @@
  */
 import { appendFileSync } from "node:fs";
 
+import { Dreams } from "../src/core/dream/index.js";
 import { Store } from "../src/core/store/index.js";
 import type { StoreOptions } from "../src/core/store/index.js";
 
@@ -42,4 +43,21 @@ Store.open = (opts?: StoreOptions): Store => {
     };
   }
   return store;
+};
+
+/**
+ * THE ACCOUNT'S YES TO A NIGHT. With sync on a dream begins only once the
+ * account has given this computer the night, and a test has no account. So each
+ * asked-for night is this computer's, as `core/sync/night-door.ts` keeps it.
+ */
+const begin = Dreams.prototype.begin;
+Dreams.prototype.begin = function (input) {
+  const store = (this as unknown as { store: Store }).store;
+  const last = this.lastDream();
+  const date = input.at ?? store.today();
+  if (!store.observer && store.syncRead((t) => t.on()) === true) {
+    const until = new Date(Date.parse(store.now()) + 3_600_000).toISOString();
+    store.syncStep((t) => t.set("night.mine", JSON.stringify({ date, token: "test", until, since: store.now(), dream: last?.state === "begun" ? last.id : null, stage: "running" })));
+  }
+  return begin.call(this, input);
 };

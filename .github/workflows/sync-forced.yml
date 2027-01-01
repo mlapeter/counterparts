@@ -39,20 +39,12 @@ jobs:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
       - name: Tests, sync on
-        env:
-          SYNC_FORCED_LOG: ${{ runner.temp }}/forced.jsonl
-        run: |
-          files=$(bun tools/ci/suite-parts.ts files ${{ matrix.part }} 4)
-          bun test --preload ./test/force-sync.ts --timeout 30000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" $files > "$RUNNER_TEMP/forced.txt" 2>&1 || failed=1
-          grep -E '^\(fail\)| pass$| fail$' "$RUNNER_TEMP/forced.txt" || true
-          exit ${failed:-0}
+        run: bun tools/ci/forced-sync.ts ${{ matrix.part }} 4 "$RUNNER_TEMP/forced"
+
       - name: Keep what it said
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sync-forced-${{ matrix.part }}
-          path: |
-            ${{ runner.temp }}/forced.txt
-            ${{ runner.temp }}/junit.xml
-            ${{ runner.temp }}/forced.jsonl
+          path: ${{ runner.temp }}/forced
           retention-days: 5
