@@ -76,10 +76,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        where:
-          - { os: ubuntu-latest, tz: America/Denver, slug: linux-denver }
-          - { os: ubuntu-latest, tz: Pacific/Kiritimati, slug: linux-kiritimati }
-          - { os: macos-latest, tz: America/Denver, slug: macos-denver }
+        # A sync builder's own branch runs one Linux suite; sync/integration and all else run the three.
+        where: >-
+          ${{ fromJSON(startsWith(github.ref, 'refs/heads/sync/') && github.ref != 'refs/heads/sync/integration'
+          && '[{"os":"ubuntu-latest","tz":"America/Denver","slug":"linux-denver"}]'
+          || '[{"os":"ubuntu-latest","tz":"America/Denver","slug":"linux-denver"},{"os":"ubuntu-latest","tz":"Pacific/Kiritimati","slug":"linux-kiritimati"},{"os":"macos-latest","tz":"America/Denver","slug":"macos-denver"}]') }}
         # Four: three left a slow runner no room under 10 minutes, and GitHub runs only
         # 5 macOS jobs at once for the whole account (20 of all kinds on its free plan).
         # To change the number, change both lines; all-passed goes red if they disagree.
@@ -211,7 +212,9 @@ jobs:
           pattern: test-times-*
           path: ${{ runner.temp }}/junit
       - name: Every test file ran once in each suite
-        run: bun tools/ci/suite-parts.ts check "$RUNNER_TEMP/junit" linux-denver linux-kiritimati macos-denver
+        env:
+          SUITES: ${{ startsWith(github.ref, 'refs/heads/sync/') && github.ref != 'refs/heads/sync/integration' && 'linux-denver' || 'linux-denver linux-kiritimati macos-denver' }}
+        run: bun tools/ci/suite-parts.ts check "$RUNNER_TEMP/junit" $SUITES
 
   # A release's package, tested on the exact commit (docs/RELEASING.md §2, §4). Never
   # on a pull_request, so a fork's branch named release/x can't produce a tarball. The
