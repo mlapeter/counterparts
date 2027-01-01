@@ -160,6 +160,62 @@ export function writeTitleCuts(store: Store, cuts: ReadonlyMap<string, readonly 
   store.setMeta(TITLE_CUTS_KEY, JSON.stringify(Object.fromEntries(entries)));
 }
 
+/** THE CUT ITSELF (DEL2): see `Counterpart#cutTitlesOf`. A delete that came from another computer has no counterpart to ask. Never throws. */
+export function cutTitles(store: Store, id: string, doc: { title?: string | null; body: string } | null): { chapters: number; summaries: number } {
+  const out = { chapters: 0, summaries: 0 };
+  try {
+    const title = isChapterRow(store.row(id)) ? null : memoryTitleOf(doc);
+    if (title === null) return out;
+    const cut: string[] = [];
+    for (const rid of rowsQuotingTitle(store, id, title)) {
+      try {
+        const row = store.row(rid);
+        if (row === undefined) continue;
+        // The body is untouched, so the row keeps its model (`Store#revise`).
+        store.revise(rid, { title: null, reason: TITLE_CUT_REASON, touch: false });
+        cut.push(rid);
+        if (row.type === "episode") out.chapters += 1;
+        else out.summaries += 1;
+      } catch {
+        /* one row that will not revise keeps its title */
+      }
+    }
+    if (cut.length > 0) {
+      const record = readTitleCuts(store);
+      record.set(id, [...new Set([...(record.get(id) ?? []), ...cut])]);
+      writeTitleCuts(store, record);
+    }
+    return out;
+  } catch {
+    return out;
+  }
+}
+
+/** An undo puts them back (DEL2): see `Counterpart#restoreTitlesOf`. How many. Never throws. */
+export function restoreTitles(store: Store, id: string): number {
+  let restored = 0;
+  try {
+    const record = readTitleCuts(store);
+    const rows = record.get(id);
+    if (rows === undefined) return 0;
+    for (const rid of rows) {
+      const title = titleBeforeCut(store, rid);
+      if (title === null) continue;
+      try {
+        store.revise(rid, { title, reason: TITLE_RESTORE_REASON, touch: false });
+        restored += 1;
+      } catch {
+        /* left untitled */
+      }
+    }
+    record.delete(id);
+    writeTitleCuts(store, record);
+  } catch {
+    /* as many as were put back */
+  }
+  return restored;
+}
+
 /**
  * The title the cut took off `rowId`: its newest `TITLE_CUT_REASON` version's,
  * when the row has had no title since (nothing retitled it). Null otherwise.

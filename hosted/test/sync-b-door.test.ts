@@ -476,6 +476,33 @@ describe("the online memory is a copy too", () => {
       assert.ok(second.head > first.head);
     }));
 
+  test("deleted in a chat online, it is hidden on the computers; the undo is taken back everywhere; erased, its words leave the log", () =>
+    world(async ({ r }) => {
+      const ann = await computer(r, "cmp_ann", { email: ANN });
+      const ai = await connect(r, { browser: ann.signedIn.browser });
+      const say = ask(r, ai);
+      await ann.append(save("mem_lamp00", "The lamp oil is in the shed."));
+      const { session } = (await say("wake", {})) as { session: string };
+      const kinds = async (): Promise<string[]> => (await entriesOf(ann)).map((e) => e.action.kind);
+      await say("recall", { session, question: "lamp oil" });
+      const gone = await say("delete_memory", { session, id: "mem_lamp00" });
+      assert.equal(gone["ok"], true, JSON.stringify(gone));
+      assert.deepEqual(await kinds(), ["save", "hold"]);
+      const back = await say("delete_memory", { session, id: "mem_lamp00", undo: true });
+      assert.equal(back["ok"], true, JSON.stringify(back));
+      assert.ok((await kinds()).includes("release"));
+      assert.equal(await inStore(r, ANN, (s) => s.holdState("mem_lamp00")), null, "the account took it at the end of that turn");
+      // Erased on a computer that is never heard from again.
+      const at = Date.now();
+      await ann.append(hold("mem_lamp00", at), action("erase", { id: "mem_lamp00", heldAt: at }));
+      const all = await ann.ask("read", { after: 0 });
+      assert.ok(!all.text.includes("lamp oil"));
+      assert.equal(JSON.stringify(await say("recall", { question: "lamp oil" })).includes("in the shed"), false);
+      assert.ok((r.app.accounts.removalDueAt(personOf(r, ANN).storeId) ?? Infinity) <= Date.now());
+      assert.equal(await r.app.finishDueHolds(), 1);
+      assert.equal(await inStore(r, ANN, (s) => s.isErased("mem_lamp00")), true);
+    }));
+
   test("a delete waiting online is on the erase timer, whichever way it came", () =>
     world(async ({ r }) => {
       const ann = await computer(r, "cmp_ann", { email: ANN });

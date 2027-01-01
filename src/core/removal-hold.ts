@@ -26,6 +26,10 @@ import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying } from "./store/joined-copies.js";
+import { asWritten } from "./sync/as-written.js";
+import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, asksOf, heardElsewhere, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
+import type { Undone } from "./sync/delete-state.js";
+import type { ActionDraft } from "./sync/types.js";
 import type { Store } from "./store/index.js";
 
 /** Everything a removal (or a hold) can say instead of going ahead. */
@@ -34,16 +38,10 @@ export type RemovalRefusal = "unknown-id" | "not-memory-bearing" | "already-remo
 /** Prose families a removal may target. Everything else is chased, never named. */
 const MEMORY_BEARING = new Set(["memory", "episode", "schema"]);
 
-/** The fixed reason a hold records (§16 G9: the record holds no words of the memory, and no model-written why). */
-export const HOLD_WHY = "asked in chat";
+export { HOLD_WHY };
 
-/** What a joined exact copy's hold records: the memory it went with, by id. */
-const WITH = `${HOLD_WHY}, with `;
-
-/** What the hold records when the delete's answer gave no title: nothing later may give it either. Never starts as `WITH` does. */
-const UNNAMED = `${HOLD_WHY}, title not given`;
-
-const heldReason = (store: Store, id: string): string => store.removalRecord(id).filter((r) => r.stage === "held").at(-1)?.reason ?? "";
+/** Why it is held, whichever computer asked. */
+const heldReason = (store: Store, id: string): string => plainReason(store.removalRecord(id).filter((r) => r.stage === "held").at(-1)?.reason ?? "");
 
 /** Was `id` deleted without its title being given? A copy says the same words, so it is as the memory it went with. */
 function heldUnnamed(store: Store, id: string): boolean {
@@ -66,7 +64,8 @@ export function heldWith(store: Store, id: string): string | null {
 /** The copies held with `id`. */
 function heldCopies(store: Store, id: string): string[] {
   // Asked by the reason, so a delete costs the same however many others wait.
-  return heldSaying(store, `${WITH}${id}`).filter((x) => x !== id && heldWith(store, x) === id);
+  const all = [...heldSaying(store, `${WITH}${id}`), ...heldSaying(store, `${WITH}${id}${ELSEWHERE}`)];
+  return [...new Set(all)].filter((x) => x !== id && heldWith(store, x) === id);
 }
 
 /** The active holds that are a delete of their own: not a copy held with another. */
@@ -76,7 +75,7 @@ function ownHolds(store: Store): ReturnType<Store["holds"]> {
 
 /** When the sweep may next act on any hold (epoch ms), or null when none is active. */
 export function nextHoldAt(store: Store): number | null {
-  const at = ownHolds(store).map(holdNextAt);
+  const at = ownHolds(store).map((h) => holdNextAt({ ...h, now: erasedElsewhere(store, h) }));
   return at.length === 0 ? null : Math.min(...at);
 }
 
@@ -163,16 +162,12 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string;
   if (refusal !== null) return { ok: false, reason: refusal, id };
   if (already === null) {
     // One write (2026-12-23): a memory never waits without its copy, nor the copy without it.
-    store.removalStep(() => {
-      const copies = exactCopiesOf(store, id).filter((c) => store.holdState(c) === null);
-      store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: opts.unnamed === true ? UNNAMED : HOLD_WHY });
-      // ITS JOINED EXACT COPIES GO WITH IT (2026-12-23, `store/joined-copies.ts`): the same sentence, saved twice.
-      for (const c of copies) store.appendRemovalRecord({ memoryId: c, stage: "held", actor: opts.actor ?? "self", reason: `${WITH}${id}` });
-      // WHAT A PERSON'S CARD SAYS FROM IT GOES THE SAME WAY (2026-12-23): it is this memory's words again.
-      for (const fact of new Set([id, ...copies].flatMap((x) => store.cardFactsCiting(x, true)))) {
-        if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
-      }
-    });
+    // With sync on, the same write tells the person's other computers of each.
+    tellingHolds(store, () => store.removalStep(() => placeHold(store, id, { at: store.now(), actor: opts.actor ?? "self", why: opts.unnamed === true ? UNNAMED : HOLD_WHY })));
+  } else if (undoWaits(store, id)) {
+    // DELETED AGAIN while an undo waited for the account: a delete of its own, which that undo doesn't reach.
+    const at = Math.max(store.now(), already.at + 1);
+    tellingHolds(store, () => store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: opts.unnamed === true ? UNNAMED : HOLD_WHY }, { at }));
   }
   const hold = store.holdState(id);
   const doc = store.heldProse(id);
@@ -190,9 +185,34 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string;
   };
 }
 
+/**
+ * THE ROWS OF ONE DELETE, with everything that goes along: the one place they are written, for a delete asked for here
+ * and for one that came from another computer (`elsewhere`). One instant for all of them, which is how an undo names it.
+ * Inside a write.
+ */
+export function placeHold(store: Store, id: string, ask: { readonly at: number; readonly actor: string; readonly why: string; readonly elsewhere?: boolean }): void {
+  const end = ask.elsewhere === true ? ELSEWHERE : "";
+  const held = (memoryId: string, reason: string): void => {
+    store.appendRemovalRecord({ memoryId, stage: "held", actor: ask.actor, reason }, { at: ask.at });
+  };
+  const copies = exactCopiesOf(store, id).filter((c) => store.holdState(c) === null);
+  held(id, `${ask.why}${end}`);
+  // ITS JOINED EXACT COPIES GO WITH IT (2026-12-23, `store/joined-copies.ts`): the same sentence, saved twice.
+  for (const c of copies) held(c, `${WITH}${id}`);
+  // WHAT A PERSON'S CARD SAYS FROM IT GOES THE SAME WAY (2026-12-23): it is this memory's words again.
+  for (const fact of new Set([id, ...copies].flatMap((x) => store.cardFactsCiting(x, true)))) {
+    if (store.holdState(fact) === null) held(fact, HOLD_WHY);
+  }
+}
+
 export type ReleaseOutcome =
   | { readonly ok: true; readonly reason: "released"; readonly id: string; /** The joined copies that came back with it. */ readonly copies: readonly string[]; readonly title: string }
-  | { readonly ok: false; readonly reason: "unknown-id" | "not-held" | "already-removed" | "already-erasing" | "deleted-with-its-handoff"; readonly id: string };
+  | { readonly ok: false; readonly reason: "unknown-id" | "not-held" | "already-removed" | "already-erasing" | "deleted-with-its-handoff"; readonly id: string }
+  /**
+   * ASKED FOR, AND NOT DONE (Mike, 2027-01-01): another computer may have heard of this delete, so the undo counts once
+   * it reaches the account, if that is still inside the 24 hours (`until`). Never "released": that answer is final.
+   */
+  | { readonly ok: false; readonly reason: "waits-for-account"; readonly id: string; readonly until: number };
 
 /**
  * UNDO A HOLD before the erase: `released`, and the memory is back as it was —
@@ -210,30 +230,112 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
   if (store.row(id) === undefined && store.removalRecord(id).length === 0) return { ok: false, reason: "unknown-id", id };
   if (heldWithHandoff(store, id) !== null) return { ok: false, reason: "deleted-with-its-handoff", id };
   // One write (2026-12-23): a sweep landing between the memory's undo and its copy's would erase the copy an undo had
-  // just called back.
-  return store.removalStep(() => releaseTogether(store, id, opts));
+  // just called back. With sync on, whether the delete has left is asked inside it too.
+  return store.removalStep(() => {
+    if (!syncIsOn(store)) return releaseTogether(store, id, opts);
+    if (store.isHeld(id) && heardElsewhere(store, id)) return askUndo(store, id);
+    const undone = undoneBy(store, id);
+    return store.withAction(
+      () => {
+        const out = releaseTogether(store, id, opts);
+        if (out.ok) store.syncStep((t) => neverSay(t, undone, store.now()));
+        return out;
+      },
+      // On the account itself a computer may hold its delete and never have had its words.
+      (out) => (out.ok ? [...undone.flatMap((u) => releaseDrafts(store, u.id, u.asks)), ...(onAccount(store) ? wordsAgain(store, undone.map((u) => u.id)) : [])] : []),
+    );
+  });
 }
 
-function releaseTogether(store: Store, id: string, opts: { actor?: string }): ReleaseOutcome {
+/** The memory as it stands, sent after its undo. One that is on the other computers already is nothing new to them (`sync/handlers/save.ts`). */
+export function wordsAgain(store: Store, ids: readonly string[]): ActionDraft[] {
+  return ids.flatMap((id): ActionDraft[] => {
+    const row = store.row(id);
+    if (row === undefined || row.archived === 1 || (row.type !== "memory" && row.type !== "episode")) return [];
+    const memory = asWritten(store, id);
+    return memory === null ? [] : [{ kind: "save", at: row.created_at ?? store.now(), payload: { memory } }];
+  });
+}
+
+/** What undoing this delete brings back, each with the deletes of it that stand. */
+export function undoneBy(store: Store, id: string): Undone[] {
+  const asks = asksOf(store, id).standing;
+  const main = [id, ...heldCopies(store, id)];
+  const facts = factsBack(store, main).filter((f) => store.holdState(f) !== null);
+  return [
+    ...[...main, ...facts].map((x) => ({ id: x, asks: asksOf(store, x).standing })),
+    // It has no delete of its own, and an erase of the handoff names it by the handoff's.
+    ...store.earlierHandoffs(id).filter((e) => store.holdState(e.id) === null).map((e) => ({ id: e.id, asks })),
+  ];
+}
+
+/** The card facts written from these that no other deleted memory keeps away, once these are back. */
+function factsBack(store: Store, back: readonly string[]): string[] {
+  const facts = new Set(back.flatMap((x) => store.cardFactsCiting(x, true)));
+  if (facts.size === 0) return [];
+  const coming = new Set(back);
+  const denied = new Set(store.deniedIds().filter((x) => !coming.has(x)));
+  return [...facts].filter((fact) => !(cardFactOf(store.row(fact))?.sources ?? []).some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? "")));
+}
+
+/** An undo that waits: each delete it is for, and the entry that asks. */
+export interface WaitingUndo {
+  readonly log: string | null;
+  readonly actions: readonly { readonly action: string; readonly id: string; readonly heldAt: number }[];
+}
+export function readUndo(json: string | undefined): WaitingUndo {
+  return json === undefined ? { log: null, actions: [] } : (JSON.parse(json) as WaitingUndo);
+}
+
+/** Queue the undo, once, and say that it waits. The memory stays hidden, and the sweep leaves it until the account has answered. */
+function askUndo(store: Store, id: string): ReleaseOutcome {
+  const key = `${DELETE_KEY.UNDO}${id}`;
+  const until = (store.holdState(id)?.at ?? store.now()) + REMOVAL_HOLD_MS;
+  const asked = readUndo(store.syncRead((t) => t.get(key)) ?? undefined);
+  // Every delete of it that isn't asked about yet: asked twice, it is one undo; deleted again in between, two.
+  const fresh = undoneBy(store, id).flatMap((u) => {
+    const asks = u.asks.filter((at) => !asked.actions.some((a) => a.id === u.id && a.heldAt === at));
+    return asks.length === 0 ? [] : [{ id: u.id, asks }];
+  });
+  if (fresh.length > 0) {
+    store.withAction(
+      () => undefined,
+      () => {
+        const made = fresh.map((u) => ({ id: u.id, drafts: releaseDrafts(store, u.id, u.asks) }));
+        const actions = [...asked.actions, ...made.flatMap((m) => m.drafts.map((d) => ({ action: d.id as string, id: m.id, heldAt: d.payload.heldAt })))];
+        store.syncStep((t) => t.set(key, JSON.stringify({ log: t.log(), actions })));
+        return made.flatMap((m) => m.drafts);
+      },
+    );
+  }
+  return { ok: false, reason: "waits-for-account", id, until };
+}
+
+/**
+ * `undoing`: only these of its deletes are undone (an undo from another computer, which knew of those); one it didn't
+ * know of stands, and the memory stays hidden. Absent: all of them.
+ */
+export function releaseTogether(store: Store, id: string, opts: { actor?: string; undoing?: ReadonlySet<number> }): ReleaseOutcome {
   const doc = store.heldProse(id);
   const copies = heldCopies(store, id);
-  const seq = store.appendRemovalRecord(
-    { memoryId: id, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY },
-    { unless: () => !store.isHeld(id) },
-  );
-  if (seq === 0) {
+  const letGo = (x: string): "released" | "stands" | "no" => {
+    const actor = opts.actor ?? "self";
+    const stands = opts.undoing === undefined ? [] : asksOf(store, x).standing.filter((at) => opts.undoing?.has(at) !== true);
+    const why = new Map(store.removalRecord(x).filter((r) => r.stage === "held").map((r) => [r.at, r.reason ?? HOLD_WHY]));
+    if (store.appendRemovalRecord({ memoryId: x, stage: "released", actor, reason: HOLD_WHY }, { unless: () => !store.isHeld(x) }) === 0) return "no";
+    // The earliest last: a second delete buys no second day, whichever one is undone.
+    for (const at of stands.reverse()) store.appendRemovalRecord({ memoryId: x, stage: "held", actor, reason: why.get(at) ?? HOLD_WHY }, { at });
+    return stands.length > 0 ? "stands" : "released";
+  };
+  const went = letGo(id);
+  if (went === "stands") return { ok: false, reason: "not-held", id };
+  if (went === "no") {
     if (store.holdState(id) !== null) return { ok: false, reason: "already-erasing", id };
     return { ok: false, reason: store.deniedIds().includes(id) ? "already-removed" : "not-held", id };
   }
   // The copies its delete took come back with it. One deleted on its own before stays deleted.
-  for (const c of copies) store.appendRemovalRecord({ memoryId: c, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY }, { unless: () => !store.isHeld(c) });
   // Its card facts come back with it, unless another memory they came from is still held.
-  for (const fact of new Set([id, ...copies].flatMap((x) => store.cardFactsCiting(x, true)))) {
-    const sources = cardFactOf(store.row(fact))?.sources ?? [];
-    const denied = new Set(store.deniedIds());
-    if (sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? ""))) continue;
-    store.appendRemovalRecord({ memoryId: fact, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY }, { unless: () => !store.isHeld(fact) });
-  }
+  for (const x of [...copies, ...factsBack(store, [id, ...copies])]) letGo(x);
   return { ok: true, reason: "released", id, copies, title: doc === null ? id : heldTitle(doc) };
 }
 
@@ -251,7 +353,8 @@ export function claimRetryAfter(claims: number): number {
 }
 
 /** When the sweep may next act on one active hold: its window's end, or a failed claim's backoff. */
-export function holdNextAt(h: { at: number; claims: number; claimedAt: number | null }): number {
+export function holdNextAt(h: { at: number; claims: number; claimedAt: number | null; /** Another computer erased it. */ now?: boolean }): number {
+  if (h.now === true) return h.claimedAt ?? h.at;
   return h.claims === 0 || h.claimedAt === null ? h.at + REMOVAL_HOLD_MS : h.claimedAt + claimRetryAfter(h.claims);
 }
 
@@ -268,8 +371,10 @@ export function holdNextAt(h: { at: number; claims: number; claimedAt: number | 
  */
 export function claimHold(store: Store, id: string, now: number, opts: { actor?: string; console?: boolean } = {}): boolean {
   const claimable = (): boolean => {
-    const h = store.holdState(id);
-    if (h === null) return false;
+    const held = store.holdState(id);
+    if (held === null) return false;
+    const h = { ...held, now: erasedElsewhere(store, held) };
+    if (h.now) return true;
     if (opts.console === true) return h.claims === 0 || h.claimedAt === null || now - h.claimedAt >= CLAIM_LEASE_MS;
     return holdNextAt(h) <= now;
   };
@@ -277,6 +382,16 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
     { memoryId: id, stage: "erasing", actor: opts.actor ?? "self", reason: HOLD_WHY },
     { unless: () => !claimable(), at: now },
   ) > 0;
+}
+
+/** Was it erased on another computer, and not tried here yet? Then nothing is left to wait for. */
+function erasedElsewhere(store: Store, h: { id: string; claims: number }): boolean {
+  return h.claims > 0 && store.removalRecord(h.id).filter((r) => r.stage === "erasing").at(-1)?.reason === ERASED_ELSEWHERE;
+}
+
+/** Its undo was asked for here and waits for the account: nothing erases it meanwhile. */
+export function undoWaits(store: Store, id: string): boolean {
+  return store.syncRead((t) => t.get(`${DELETE_KEY.UNDO}${id}`) !== undefined) === true;
 }
 
 export interface HeldItem {
@@ -316,7 +431,10 @@ export function heldList(store: Store): HeldItem[] {
 export function dueHolds(store: Store, now: number): { id: string; at: number; claims: number }[] {
   // A copy held with another goes in that one's erase, never on its own: an undo that lands between would keep half.
   return ownHolds(store)
-    .filter((h) => holdNextAt(h) <= now)
+    .filter((h) => {
+      const gone = erasedElsewhere(store, h);
+      return holdNextAt({ ...h, now: gone }) <= now && (gone || !undoWaits(store, h.id));
+    })
     .map((h) => ({ id: h.id, at: h.at, claims: h.claims }));
 }
 
