@@ -35,7 +35,7 @@ import type { ConnectionView, Pages } from "./pages.js";
 import { createHostedServer } from "./server.js";
 import { likeOf, OUR_ADDRESSES } from "./funnel.js";
 import { hooksDoor } from "./hooks-door.js";
-import { settle } from "./sync-copy.js";
+import { hasLog, settle } from "./sync-copy.js";
 import { syncDoor } from "./sync-door.js";
 import { StoreLog } from "./sync-log.js";
 import type { SyncDoorOptions } from "./sync-door.js";
@@ -618,8 +618,10 @@ export function createApp(opts: AppOptions): App {
   /** A turn on a person's log, where they have one. Null: they don't, or it couldn't be, which is reported. */
   const onLog = async <T>(personId: string, fn: (log: StoreLog) => T | Promise<T>): Promise<T | null> => {
     const storeId = accounts.person(personId)?.storeId ?? null;
-    if (storeId === null) return null;
+    if (opts.sync !== true || storeId === null) return null;
     try {
+      // Most have none, and are not opened for it.
+      if (!hasLog(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE))) return null;
       return await tenants.withTenant(storeId, {}, (target, server) =>
         target.serial(async () => {
           const log = new StoreLog(server.counterpart.store);

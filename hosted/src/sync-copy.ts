@@ -19,6 +19,7 @@
  *
  * A STORE WHOSE ACCOUNT HAS NO LOG is left exactly as it was: one read.
  */
+import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { nextHoldAt } from "../../src/core/removal-hold.js";
@@ -29,6 +30,7 @@ import { queueRows } from "../../src/core/sync/merge/queue.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
+import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
@@ -135,13 +137,27 @@ export async function settle(store: Store): Promise<number | null> {
   return due.length === 0 ? null : Math.min(...due);
 }
 
+/** Has the store in this file a log? Asked of the file, read-only, so a store without one is not opened for it. */
+export function hasLog(database: string): boolean {
+  if (!existsSync(database)) return false;
+  const db = openReadOnly(database, false);
+  try {
+    return (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sync_state'").all() as unknown[]).length > 0 && (db.prepare("SELECT 1 FROM sync_state WHERE key = ?").all(STATE.LOG_IDENTITY) as unknown[]).length > 0;
+  } finally {
+    db.close();
+  }
+}
+
 /**
- * THE OPERATOR'S: every word out of the log now (`main.ts sync-empty`). False: it is done, but another process had the
- * store, so the file's freed pages still hold them; once more clears those.
+ * THE OPERATOR'S: every word out of the log now (`main.ts sync-empty`). `in use`: it is done, but another process had the
+ * store, so the file's freed pages still hold them; once more clears those. `unread`: entries the online memory was sent
+ * and hasn't read yet are still whole, since nothing else here has what they say.
  */
-export async function emptyLog(store: Store): Promise<boolean> {
-  await new StoreLog(store).emptyOld(breathe, { all: true });
-  return reclaim(store) === null;
+export async function emptyLog(store: Store): Promise<"done" | "in use" | "unread"> {
+  const log = new StoreLog(store);
+  await log.emptyOld(breathe, { all: true });
+  if (reclaim(store) !== null) return "in use";
+  return log.withWords() === 0 ? "done" : "unread";
 }
 
 /** How far each store's removals had been looked at. */

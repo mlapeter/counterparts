@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -22,6 +22,7 @@ import type { AccountLog } from "../../src/core/sync/log.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { computer as laptopStore } from "../../test/sync-d-fixture.js";
 import type { Computer as Machine } from "../../test/sync-d-fixture.js";
+import { syncEmptyCommand } from "../src/main.js";
 import { SYNC_WAITING_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
@@ -131,6 +132,12 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
 /** Each says how far it has read with its NEXT request, so that takes a round more. */
 const caughtUp = async (...cs: Mine[]): Promise<void> => {
   for (let i = 0; i < 3; i += 1) for (const c of cs) await c.round();
+};
+const everyFile = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
+/** The one account's store, as its bytes are on disk. */
+const storeBytes = (r: Rig): Buffer => {
+  const files = [DATABASE_FILE, `${DATABASE_FILE}-wal`].map((f) => join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", f));
+  return Buffer.concat(files.filter((f) => existsSync(f)).map((f) => readFileSync(f)));
 };
 const told = async (c: Mine, text: string): Promise<string> => String((await c.m.remember({ text }))["id"]);
 const reword = (c: Mine, id: string, body: string): void => c.m.did(() => void c.m.store.revise(id, { body, reason: "said better" }));
@@ -267,6 +274,47 @@ describe("and nobody misses anything", () => {
       assert.equal((await w.entries()).length, n);
     }));
 
+  test("an entry sent again after its words ran out is taken again, unless its memory was erased since, or its own words taken out", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      // Its answers never came, so it sends these once more.
+      const sent = ["mem_bell", "mem_code", "mem_quote"].map((id) => save(id, `The ferry keeps ${id} in the locker.`));
+      await a.append(...sent);
+      await b.round();
+      await w.later(40 * DAY);
+      assert.equal(await w.inLog("in the locker"), false);
+      const at = Date.now() - 2 * DAY;
+      await b.append(hold("mem_code", at), action("erase", { id: "mem_code", heldAt: at }));
+      await b.ask("blank", { memories: [], entries: [sent[2]!.id] });
+      const again = (await a.append(...sent)).body as { receipts: { state: string; reason?: string }[] };
+      assert.deepEqual(again.receipts.map((x) => x.reason ?? x.state), ["accepted", "erased", "already"]);
+      assert.deepEqual(["mem_bell", "mem_code", "mem_quote"].map((id) => JSON.stringify(sent).includes(id)), [true, true, true]);
+      assert.ok(await w.inLog("keeps mem_bell"));
+      assert.equal(await w.inLog("keeps mem_code"), false);
+      assert.equal(await w.inLog("keeps mem_quote"), false);
+      assert.equal((await w.entries()).filter((e) => e.id === sent[0]!.id).length, 1, "moved to the end, not there twice");
+      await w.later(0);
+      assert.ok(!storeBytes(w.r).includes("keeps mem_code"), "nor in the file");
+    }));
+
+  test("a change that waits for a memory whose own entry ran out of words lands once the rows come, and none of it is lost", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      const id = await told(a, "The slip is for small boats.");
+      await a.round();
+      await w.later(40 * DAY);
+      assert.equal(await w.inLog("small boats"), false);
+      reword(a, id, "The slip is for small boats and the ferry's tender.");
+      await a.round();
+      assert.ok(await w.inLog("ferry's tender"), "the change is in the log with its words, after an empty save");
+      await caughtUp(b, a);
+      for (const c of [a, b]) {
+        assert.equal(c.says(id), "The slip is for small boats and the ferry's tender.");
+        assert.deepEqual(c.m.store.versions(id).map((v) => v.body), ["The slip is for small boats."]);
+        assert.equal(c.m.store.syncRead((t) => t.waiting().length), 0);
+      }
+    }));
+
   test("a search from the beginning is not a computer that missed something, and doesn't count as having read", () =>
     world(async (w) => {
       const a = await w.join("desk");
@@ -317,13 +365,16 @@ describe("and nobody misses anything", () => {
       const html = await (await a.signedIn.browser.go("/account")).text();
       assert.match(html, /2 changes from your computers are waiting to be added to this memory, the oldest since /);
       assert.ok(html.includes(escapeHtml(SYNC_WAITING_WORDS(2, "")).slice(0, 60)));
-      await w.later(40 * DAY);
+      // Still said, and still kept, with no computer left.
+      const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+      await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
+      assert.match(await (await a.signedIn.browser.go("/account")).text(), /2 changes from your computers are waiting/);
       assert.equal(await w.inLog("newer version"), false);
       const c = await w.join("new");
       await c.round();
       assert.ok(c.m.store.syncRead((t) => [...t.aside(), ...t.waiting()])!.some((x) => x.action_id === newer.id && x.action.includes("newer version")));
       // The one it waited for, at last: it lands everywhere.
-      await a.append(save("mem_later", "The slip is for small boats."));
+      await c.append(save("mem_later", "The slip is for small boats."));
       await c.round();
       assert.equal(c.says("mem_later"), "The slip is for small boats.");
     }));
@@ -341,31 +392,37 @@ describe("switched off after use", () => {
     let r = await rig(root, { sync: true });
     try {
       const c = await computer(r, "cmp_desk", { email: ANN });
-      await c.append(save("mem_bell", "The ferry bell was cast in spring."), save("mem_code", "The mooring code is on the blue card."));
+      await c.append(save("mem_bell", "The ferry bell was cast in spring."), save("mem_code", `The mooring code is on the blue card. ${"Long enough to fill pages of its own. ".repeat(1200)} The mooring code again.`));
       await c.ask("read", { after: 0 });
       await r.close();
 
       // The bad day.
-      r = await rig(root, {});
+      let ahead = 0;
+      r = await rig(root, { now: () => Date.now() + ahead, storeClock: () => Date.now() + ahead });
       assert.equal((await call(r.origin, c.token, "identity")).status, 404);
       await fact(r, (s) => {
         assert.ok(log(s).includes("mooring code"));
         assert.equal(holdForRemoval(s, "mem_code").ok, true);
-        sweepHeldRemovals(s, { now: Date.now() + DAY + HOUR });
+      });
+      ahead = DAY + HOUR;
+      r.app.accounts.noteRemovalDue(r.app.accounts.liveStoreIds()[0]!, Date.now() - 1);
+      await r.app.finishDueHolds();
+      await fact(r, (s) => {
         assert.ok(s.isErased("mem_code"));
         assert.ok(!log(s).includes("mooring code"), "an erase, with sync off");
         assert.ok(log(s).includes("ferry bell"));
       });
+      const before = everyFile(root);
       const out = empty();
       assert.equal(out.status, 0, out.stdout + out.stderr);
       assert.equal(out.stdout, "emptied the words of 1 sync log; the memories are as they were\n");
+      assert.ok(!storeBytes(r).includes("mooring code"), "nor left behind in the file, where a long text leaves whole pages");
       await fact(r, (s) => {
         assert.ok(!log(s).includes("ferry bell"));
         assert.equal(s.readProse("mem_bell").body, "The ferry bell was cast in spring.");
       });
-      const files = [DATABASE_FILE, `${DATABASE_FILE}-wal`].map((f) => join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", f)).filter((f) => existsSync(f));
-      assert.ok(files.every((f) => !readFileSync(f).includes("mooring code")), "nor in the file");
       assert.equal(empty().status, 0, "twice is fine");
+      assert.deepEqual(everyFile(root).filter((f) => !before.includes(f) && !/-(wal|shm|journal)$|\/bun\//.test(f)), [], "and it leaves no file of its own");
       await r.close();
 
       r = await rig(root, { sync: true });
@@ -373,6 +430,29 @@ describe("switched off after use", () => {
       const got = (await late.ask("read", { after: 0 })).text;
       assert.ok(got.includes("ferry bell"));
       assert.ok(!got.includes("mooring code"));
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
+
+  test("what the online memory hasn't read yet is not thrown away: the command keeps it, says so and fails", async () => {
+    const { root, remove } = tempRoot("sync-b-off");
+    const r = await rig(root, { sync: true });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      const store = <T>(fn: (s: Store) => T): Promise<T> => r.app.tenants.withTenant(r.app.accounts.liveStoreIds()[0]!, {}, async (_t, server) => fn(server.counterpart.store));
+      await store((s) => s.syncStep((t) => t.db.run("CREATE TRIGGER broken BEFORE INSERT ON sync_applied BEGIN SELECT RAISE(ABORT, 'no'); END")));
+      await c.append(save("mem_bell", "The ferry bell was cast in spring."));
+      const out = await syncEmptyCommand(join(root, "data"));
+      assert.equal(out.ok, false);
+      assert.match(out.text, /^kept whole, entries their online memory was sent and hasn't read yet/m);
+      assert.ok(!out.text.includes("ferry"));
+      assert.ok(storeBytes(r).includes("ferry bell"));
+      await store((s) => s.syncStep((t) => t.db.run("DROP TRIGGER broken")));
+      await c.ask("read", { after: 0 });
+      assert.equal(await store((s) => s.readProse("mem_bell").body), "The ferry bell was cast in spring.");
+      assert.equal((await syncEmptyCommand(join(root, "data"))).ok, true);
     } finally {
       await r.close();
       remove();

@@ -305,7 +305,7 @@ export class StoreLog implements AccountLog {
   /** What came from the computers and isn't part of the online memory yet: how many entries, and since when. */
   waiting(): { readonly n: number; readonly since: Instant } | null {
     return this.look((t) => {
-      const w = t.db.get<{ n: number; since: number | null } & Row>("SELECT COUNT(*) AS n, MIN(since) AS since FROM sync_aside");
+      const w = t.db.get<{ n: number; since: number | null } & Row>("SELECT COUNT(*) AS n, MIN(since) AS since FROM sync_aside WHERE blanked_at IS NULL");
       return w === undefined || w.since === null ? null : { n: w.n, since: w.since };
     });
   }
@@ -340,6 +340,11 @@ export class StoreLog implements AccountLog {
       t.set(WORDS.LOOKED, `${String(now)} ${String(headOf(t))} ${oldest === null ? "0" : "1"}`);
       return oldest === null ? null : Math.max(oldest + WORDS_STAY_MS, now + DAY_MS);
     });
+  }
+
+  /** How many entries still have words. */
+  withWords(): number {
+    return this.look((t) => t.db.get<{ n: number } & Row>(`SELECT COUNT(*) AS n FROM sync_log WHERE ${HAS_WORDS}`)?.n ?? 0);
   }
 
   private emptySome(t: SyncTables, now: Instant, all: boolean): number {
@@ -396,6 +401,8 @@ export class StoreLog implements AccountLog {
   private emptyEntries(t: SyncTables, entries: readonly ActionId[]): number {
     let n = 0;
     for (const id of entries) {
+      // One that went for its age isn't taken back with its words after this.
+      t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND action_id = ? AND how = 'old'", id);
       const a = readJson(t.db.get<{ action: string } & Row>("SELECT action FROM sync_log WHERE action_id = ? AND blanked_at IS NULL", id)?.action ?? "");
       if (a === null) continue;
       t.db.run("UPDATE sync_log SET action = ?, blanked_at = ? WHERE action_id = ?", JSON.stringify(blanked(a)), this.store.now(), id);

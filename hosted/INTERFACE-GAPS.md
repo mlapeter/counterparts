@@ -462,6 +462,8 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 - **Switched off after an account had started its log**, its store goes on queueing what is done online until it is on
   again. Nothing is lost and nothing is sent. Nothing empties its log in time either: `sync-empty` does, by hand
   (`docs/hosted/RUNBOOK.md`).
+- **What waits outlives the last computer.** Entries the online memory can't add yet stay beside the log, words and all,
+  after everybody has disconnected. The account page goes on saying so; it has no button to throw them away.
 - **The month is the log's own.** Backups hold what it held for about a day more (`backup.ts#SNAPSHOT_HOURS`). An entry
   the online memory can't add yet keeps its words there until it can, and so does one it hasn't read, which takes a store
   that fails at every turn.

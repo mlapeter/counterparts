@@ -313,6 +313,31 @@ describe("the log in a person's store", () => {
       assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), "1");
     }));
 
+  test("what only an entry says stays for good, without its reason where that is in somebody's words; a code stays", () =>
+    onStore(async ({ log, clock, store }) => {
+      const why = "because the heron told me so";
+      const pair = { pair: "dis_1", a: "mem_a", b: "mem_b" };
+      const acts: AnyAction[] = [
+        action("supersede", { old: "mem_a", by: "mem_b", saw: "w", reason: why }), action("supersede.undo", { old: "mem_a", by: "mem_b", reason: why }),
+        action("archive", { id: "mem_a", reason: why }), action("archive", { id: "mem_b", reason: "asked" }),
+        action("settle", { ...pair, how: "moved-on", holds: "mem_a", over: "mem_b", actor: "owner", why, archived: true }), action("settle.undo", { ...pair, actor: "owner", why }),
+        action("handoff.retire", { id: "mem_a", project: "git:x/y", reason: why }), action("mark.about", { id: "mem_a", about: "us", by: "self", why }),
+        action("mark.core", { id: "mem_a", action: "promoted", reason: why, actor: "self" }),
+      ];
+      assert.ok((await add(log, ...acts)).every((x) => x.state === "accepted"));
+      await settle(store);
+      clock.at += 40 * 24 * HOUR;
+      await settle(store);
+      const page = log.readPage(await idOf(log), 0, 200);
+      assert.ok(page.ok);
+      const payloads = page.entries.map((e) => (e.action as AnyAction).payload as object);
+      const bare = (x: object): object => ({ ...x, reason: 0, why: 0 });
+      assert.equal(JSON.stringify(page.entries).includes("heron"), false);
+      assert.deepEqual(payloads.map(bare), acts.map((a) => bare(a.payload as object)));
+      assert.equal((payloads[3] as { reason: string }).reason, "asked");
+      assert.equal(log.owesRows(0), false, "so nobody has missed anything");
+    }));
+
   test("the id of the online memory itself can't join as a computer", () =>
     onStore(async ({ log, store }) => {
       const mine = store.syncRead((t) => t.computer())!;

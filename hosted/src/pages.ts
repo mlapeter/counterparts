@@ -1732,7 +1732,7 @@ ${switching}${form}`,
       const wayBack = opts.moveIn?.wayBack(personId) ?? null;
       const mayMerge = opts.moveIn?.mayMerge(personId) === true;
       const computers = (await opts.connections?.computers?.(personId)) ?? [];
-      const waiting = computers.length === 0 ? null : ((await opts.connections?.waiting?.(personId)) ?? null);
+      const waiting = (await opts.connections?.waiting?.(personId)) ?? null;
       const token = escapeHtml(csrf.token(browser));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
       const { when, zoneName } = connectionTimes(person.timeZone);
@@ -1895,17 +1895,19 @@ ${why(
       const shared = new Set(rows.map((c) => c.client).filter((n, i, all) => all.indexOf(n) !== i));
       const newestOf = new Map<string, number>();
       for (const c of rows) newestOf.set(c.client, Math.max(newestOf.get(c.client) ?? 0, c.createdAt));
+      // Said with or without a computer connected: what one sent before it left still waits.
+      const waitingHtml = waiting === null ? "" : `<p class="muted">${escapeHtml(SYNC_WAITING_WORDS(waiting.n, when(waiting.since)))}</p>\n`;
       const rowsHtml =
         rows.length === 0
-          ? ""
-          : `<ul class="cp-conns">${rows
+          ? waitingHtml
+          : `${waitingHtml}<ul class="cp-conns">${rows
               .map(
                 (c) =>
                   `<li><strong>${c.sync === true ? "Sync: " : ""}${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
 ${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
               )
               .join("\n")}</ul>
-${waiting === null ? "" : `<p class="muted">${escapeHtml(SYNC_WAITING_WORDS(waiting.n, when(waiting.since)))}</p>\n`}<p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
+<p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
 ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdquo; is when the app last reached your memory, to within ten minutes.</p>`, "Details")}`;
       // FIN1: the connected page's top while the steps are unfinished: the AI they connected, its wizard on the step after
       // Allow (the others in the "Connect another AI" fold, so no step's ids or copy boxes appear twice), then the rest as
@@ -1945,7 +1947,7 @@ ${privacy}
 ${fromLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
 ${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "", SETUP_HOSTS, true)}
-${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
+${rows.length === 0 ? waitingHtml : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
 ${who}${settings}
 ${privacy}
 </details>
