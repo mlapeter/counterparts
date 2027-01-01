@@ -128,11 +128,6 @@ async function entries(): Promise<LogEntry[]> {
 }
 const kinds = async (): Promise<string[]> => (await entries()).map((e) => (e.action as AnyAction).kind);
 const inLog = async (words: string): Promise<boolean> => JSON.stringify(await entries()).toLowerCase().includes(words.toLowerCase());
-async function page(c: Computer, body: string): Promise<void> {
-  await c.server.call("self_page", {});
-  const r = sc(await c.server.call("self_page", { body, reason: "kept up" }));
-  if (r["stored"] !== true) throw new Error(JSON.stringify(r));
-}
 /** In place: the row goes on with its words changed, and the old ones are a version of it. */
 function reword(c: Computer, id: Ref, body: string): void {
   c.did(() => c.store.revise(id, { body, reason: "said better" }));
@@ -472,61 +467,8 @@ describe("what goes along, and what else says it", () => {
   });
 });
 
+/** In the account's log: `hosted/test/sync-e-quoted.test.ts`. */
 describe("what quotes an erased memory under another name", () => {
-  const erased = async (a: Computer, id: Ref, ...all: Computer[]): Promise<void> => {
-    await remove(a, id);
-    await rounds(...all);
-    pass(DAY + HOUR);
-    await rounds(...all);
-    await rounds(...all);
-  };
-
-  test("an older wording of another memory leaves the log, and what it says now is there for the next computer", async () => {
-    const [a, b] = [await add("laptop"), await add("desk")];
-    const id = await save(a, WORDS);
-    const other = await save(a, `A note on the garden. ${WORDS}`);
-    await rounds(a, b);
-    reword(a, other, "A note on the garden: the gate sticks in winter.");
-    await rounds(a, b);
-    expect(await inLog(MARK)).toBe(true);
-    await erased(a, id, a, b);
-    expect(a.store.row(other)?.body).not.toContain(MARK);
-    expect(await inLog(MARK)).toBe(false);
-    const c = await add("third");
-    await round(c);
-    await round(c);
-    expect(c.store.row(other)?.body).toBe(a.store.row(other)!.body);
-    expect(holding(c.dir, MARK)).toEqual([]);
-  });
-
-  test("a memory that says it of its own keeps its entry", async () => {
-    const [a, b] = [await add("laptop"), await add("desk")];
-    const id = await save(a, WORDS);
-    const other = await save(a, `Odile told Ines this at dinner. ${WORDS}`);
-    await rounds(a, b);
-    await erased(a, id, a, b);
-    const c = await add("third");
-    await round(c);
-    expect(c.store.row(other)?.body).toContain(MARK);
-    expect(c.store.row(id)?.body ?? "").toBe("");
-  });
-
-  test("a page that quoted it stays in the log until it is written without it, and then no version of it is there", async () => {
-    const [a, b] = [await add("laptop"), await add("desk")];
-    const id = await save(a, WORDS);
-    await page(a, `I look after the garden notes. ${WORDS}`);
-    await page(a, `I look after the garden notes, gladly. ${WORDS}`);
-    await rounds(a, b);
-    await erased(a, id, a, b);
-    expect((await entries()).filter((e) => JSON.stringify(e).includes(MARK))).toHaveLength(1);
-    await page(a, "I look after the garden notes, gladly.");
-    await rounds(a, b);
-    await rounds(a, b);
-    expect(await inLog(MARK)).toBe(false);
-    expect(await inLog("gladly")).toBe(true);
-    for (const c of [a, b]) expect(c.store.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.quoted.%' OR key = 'delete.salt'"))).toEqual([]);
-  });
-
   test("what was still to send goes too, before there is any line to the account", async () => {
     const a = await add("laptop");
     const id = await save(a, WORDS);
@@ -545,8 +487,8 @@ describe("what quotes an erased memory under another name", () => {
 
 describe("with sync off", () => {
   test("a delete, its undo and its erase leave nothing in sync's tables", async () => {
-    const a = await computer(root, "laptop", log, clock, { keep: true });
-    open.push(a);
+    const a = await add("laptop");
+    a.store.syncStep((t) => t.turnOff());
     const [id, two] = [await save(a, WORDS), await save(a, OTHER)];
     await remove(a, id);
     expect(await remove(a, id, true)).toMatchObject({ ok: true, reason: "released" });

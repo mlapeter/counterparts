@@ -14,8 +14,7 @@
  *   delete.hold.<memory>   the action that told of this computer's own delete
  *   delete.undo.<memory>   an undo asked for here that the account hasn't taken yet
  *   delete.back.<memory>   erased here, and its undo was taken in time: to bring back
- *   delete.quoted.<memory> erased here, and the log still to be searched for what quotes it (`quoted.ts`: prints, no words)
- *   delete.salt            what those prints are made with
+ *   delete.blank.<entry>   an entry of my page that said an erased memory's words, to empty once the page is written anew
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { newActionId } from "./record.js";
@@ -25,7 +24,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDO: "delete.undo.", BACK: "delete.back.", QUOTED: "delete.quoted.", SALT: "delete.salt", RECLAIM: "delete.reclaim" } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDO: "delete.undo.", BACK: "delete.back.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim" } as const;
 
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
 export const HOLD_WHY = "asked in chat";

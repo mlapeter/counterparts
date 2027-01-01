@@ -22,7 +22,7 @@
  */
 import { applyIncoming } from "./apply.js";
 import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, asksOf, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, sentState } from "./delete-state.js";
-import { emptyQuoted } from "./quoted.js";
+import { emptyPages } from "./quoted.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
@@ -264,7 +264,7 @@ export async function finishDeletes(store: Store, log: AccountLog): Promise<{ re
   const todo = store.syncRead((t) => (t.on() && t.log() !== null ? { log: t.log() as string, back: keysUnder(t, DELETE_KEY.BACK) } : null));
   if (todo === null || store.observer) return { broughtBack: [], blanked: 0 };
   const broughtBack = await bringBack(store, log, todo.log, todo.back);
-  return { broughtBack, blanked: await emptyQuoted(store, log, todo.log) };
+  return { broughtBack, blanked: await emptyPages(store, log, todo.log) };
 }
 
 /** Its record, not its words, or a night's and a page's: telling those again would change nothing here. */

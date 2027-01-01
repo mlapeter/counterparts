@@ -1,0 +1,217 @@
+/**
+ * WHAT QUOTES AN ERASED MEMORY UNDER ANOTHER NAME (`src/core/sync/quoted.ts`, builder E): the online memory finds it in
+ * the account's log as it erases its own copy, while that copy still has the words. The real log over a real store, two
+ * computers, the memory server's own delete, the worker's and the server's own sweep. Invented words only. Hermetic.
+ */
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+
+import { run as cli } from "../../src/adapters/cli/index.js";
+import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
+import { Store } from "../../src/core/store/index.js";
+import type { LogEntry } from "../../src/core/sync/log.js";
+import type { Ref } from "../../src/core/sync/types.js";
+import { computer } from "../../test/sync-d-fixture.js";
+import type { Computer } from "../../test/sync-d-fixture.js";
+import { settle } from "../src/sync-copy.js";
+import { StoreLog } from "../src/sync-log.js";
+import { tempRoot } from "./helpers.js";
+import { HOUR } from "./sync-b-kit.js";
+
+const DAY = 24 * HOUR;
+const WORDS = "Odile keeps the spare greenhouse key under the blue watering can.";
+const MARK = "blue watering can";
+
+interface World {
+  readonly online: Store;
+  add(name: string): Promise<Computer>;
+  pass(ms: number): void;
+  /** A turn of the online memory: what came in, its own due erases, and what those had to say. */
+  turn(): Promise<void>;
+  /** Each computer's round with the account, twice, in the worker's order. */
+  rounds(...cs: Computer[]): Promise<void>;
+  entries(): Promise<readonly LogEntry[]>;
+  inLog(words: string): Promise<boolean>;
+}
+
+async function world(run: (w: World) => Promise<void>): Promise<void> {
+  const { root, remove } = tempRoot("sync-e-quoted");
+  const prior = process.env["COUNTERPARTS_DATA_DIR"];
+  process.env["COUNTERPARTS_DATA_DIR"] = join(root, "never");
+  let now = Date.UTC(2026, 11, 1, 12);
+  const open: Computer[] = [];
+  const online = Store.open({ dir: join(root, "online"), snapshotsDir: join(root, "snaps"), now: () => now, timeZone: "UTC" });
+  const log = new StoreLog(online);
+  const entries = async (): Promise<readonly LogEntry[]> => {
+    const out: LogEntry[] = [];
+    for (let after = 0; ; ) {
+      const p = await log.read((await log.identity()).log, after);
+      assert.ok(p.ok);
+      out.push(...p.entries);
+      if (!p.more) return out;
+      after = p.through;
+    }
+  };
+  const turn = async (): Promise<void> => {
+    await settle(online);
+    sweepHeldRemovals(online, { now });
+    await settle(online);
+  };
+  const round = async (c: Computer): Promise<void> => {
+    await c.receive();
+    sweepHeldRemovals(c.store, { now: c.now });
+    for (let k = 0; k < 2; k += 1) {
+      c.store.syncStep((t) => t.db.run("UPDATE sync_queue SET tried_at = ?, tries = tries + 1 WHERE state = 'queued'", c.now));
+      await c.send();
+      await turn();
+      settleDeletes(c.store);
+    }
+    await finishDeletes(c.store, log);
+    await c.receive();
+  };
+  try {
+    await run({
+      online,
+      add: async (name) => {
+        assert.ok(log.register({ computer: `cmp_${name}`, name, level: 1 }) !== null);
+        const c = await computer(root, name, log, now);
+        open.push(c);
+        return c;
+      },
+      pass: (ms) => {
+        now += ms;
+        for (const c of open) c.now = now;
+      },
+      turn,
+      rounds: async (...cs) => {
+        for (const c of [...cs, ...cs]) await round(c);
+      },
+      entries,
+      inLog: async (words) => JSON.stringify(await entries()).toLowerCase().includes(words),
+    });
+  } finally {
+    for (const c of open) c.server.counterpart.close();
+    online.close();
+    if (prior === undefined) delete process.env["COUNTERPARTS_DATA_DIR"];
+    else process.env["COUNTERPARTS_DATA_DIR"] = prior;
+    remove();
+  }
+}
+
+const sc = (r: { structuredContent?: Record<string, unknown> }): Record<string, unknown> => r.structuredContent ?? {};
+const save = async (c: Computer, text: string): Promise<Ref> => String((await c.remember({ text }))["id"]);
+async function removeIt(c: Computer, id: Ref): Promise<void> {
+  await c.server.call("recall", { ids: [id] });
+  const r = sc(await c.server.call("remember", { remove: { id } }))["remove"] as Record<string, unknown>;
+  assert.equal(r["ok"], true, JSON.stringify(r));
+}
+/** In place: the old words are a version of it. */
+const reword = (c: Computer, id: Ref, body: string): void => c.did(() => void c.store.revise(id, { body, reason: "said better" }));
+async function page(c: Computer, body: string): Promise<void> {
+  await c.server.call("self_page", {});
+  const r = sc(await c.server.call("self_page", { body, reason: "kept up" }));
+  assert.equal(r["stored"], true, JSON.stringify(r));
+}
+/** The store's files that hold these words, as plain bytes. */
+const holding = (dir: string, words: string): string[] =>
+  (readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile() && readFileSync(join(dir, f)).toString("latin1").toLowerCase().includes(words));
+
+describe("as the online memory erases its copy, the log beside it is searched", () => {
+  test("an older wording of another memory goes, and what that one says now is there for the next computer", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const other = await save(a, `A note on the garden. ${WORDS}`);
+      await w.rounds(a, b);
+      reword(a, other, "A note on the garden: the gate sticks in winter.");
+      await w.rounds(a, b);
+      assert.equal(await w.inLog(MARK), true);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.rounds(a, b);
+      assert.equal(w.online.isErased(id), true);
+      assert.equal(await w.inLog(MARK), false);
+      const c = await w.add("third");
+      await w.rounds(c);
+      assert.equal(c.store.row(other)?.body, a.store.row(other)?.body);
+      assert.deepEqual(holding(c.dir, MARK), []);
+    }));
+
+  test("with every computer away when the 24 hours end, the online memory does it alone; what a laptop still had to send is emptied before it sends", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const other = await save(a, `A note on the garden. ${WORDS}`);
+      await w.rounds(a, b);
+      // Away, with an older wording in its queue.
+      const late = await save(b, `The porch list. ${WORDS}`);
+      reword(b, late, "The porch list: a lamp and two hooks.");
+      reword(a, other, "A note on the garden: the gate sticks in winter.");
+      await removeIt(a, id);
+      await a.send();
+      await w.turn();
+      assert.equal(await w.inLog(MARK), true);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      assert.equal(w.online.isErased(id), true);
+      assert.equal(await w.inLog(MARK), false);
+      // Of that memory; `other`'s own earlier version is its history, and stays in it.
+      await w.rounds(b, a);
+      assert.equal(await w.inLog(MARK), false);
+      assert.equal(await w.inLog("a lamp and two hooks"), true);
+      assert.equal(a.store.row(late)?.body, "The porch list: a lamp and two hooks.");
+    }));
+
+  test("the console's erase, for good: searched at the online memory's next sweep", () =>
+    world(async (w) => {
+      const a = await w.add("laptop");
+      const id = await save(a, WORDS);
+      const other = await save(a, `A note on the garden. ${WORDS}`);
+      await w.rounds(a);
+      reword(a, other, "A note on the garden: the gate sticks in winter.");
+      await w.rounds(a);
+      assert.equal(await cli(["remove", id, "--confirm", "--dir", a.dir], { io: { out: () => undefined, err: () => undefined, prompt: async () => id }, now: () => a.now }), 0);
+      await w.rounds(a);
+      assert.equal(await w.inLog(MARK), false);
+    }));
+
+  test("a memory that says it of its own keeps its entry", () =>
+    world(async (w) => {
+      const a = await w.add("laptop");
+      const id = await save(a, WORDS);
+      const other = await save(a, `Odile told Ines this at dinner. ${WORDS}`);
+      await w.rounds(a);
+      await removeIt(a, id);
+      await w.rounds(a);
+      w.pass(DAY + HOUR);
+      await w.rounds(a);
+      const c = await w.add("third");
+      await w.rounds(c);
+      assert.ok(c.store.row(other)?.body.includes(MARK));
+      assert.equal(c.store.row(id)?.body ?? "", "");
+    }));
+
+  test("my page that says it stays until it is written without it, and then no version of it is there", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await page(a, `I look after the garden notes. ${WORDS}`);
+      await page(a, `I look after the garden notes, gladly. ${WORDS}`);
+      await w.rounds(a, b);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.rounds(a, b);
+      assert.equal((await w.entries()).filter((e) => JSON.stringify(e).includes(MARK)).length, 1);
+      await page(a, "I look after the garden notes, gladly.");
+      await w.rounds(a, b);
+      assert.equal(await w.inLog(MARK), false);
+      assert.equal(await w.inLog("gladly"), true);
+      // Kept meanwhile: the number of that entry, and nothing else. Now not even that.
+      for (const s of [a.store, b.store, w.online]) assert.deepEqual(s.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.blank.%'")), []);
+    }));
+});

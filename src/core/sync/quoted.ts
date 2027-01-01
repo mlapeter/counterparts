@@ -1,35 +1,40 @@
 /**
- * WHAT ELSE ON THE ACCOUNT STILL SAYS AN ERASED MEMORY'S WORDS (builder E,
- * 2027-01-01). The log never forgets by itself: an entry that carries the
- * memory names it and is emptied with it, but one that only quotes it (a page
- * of mine, a chapter, a handoff, an older wording of another memory, a feeling
- * copied onto a later one) names itself. So after an erase the log is read
- * once, and what quotes it is emptied too.
+ * WHAT ELSE STILL SAYS AN ERASED MEMORY'S WORDS, in what sync keeps (builder E,
+ * 2027-01-01). Entries never forget by themselves: one that carries the memory
+ * names it and is emptied with it, but one that only quotes it (a page of mine,
+ * a chapter, a handoff, an older wording of another memory, a feeling copied
+ * onto a later one) names itself. So they are searched by the words.
+ *
+ * SEARCHED WHILE THE WORDS ARE STILL HERE, in the write that erases them, so
+ * that no hash of them is kept (§16 G9). Each store searches what it has: a
+ * computer, its queue and its set-aside list; the online memory, whose copy
+ * goes the same way, the account's whole log beside it in the same file. A
+ * computer that is offline at that moment needs nothing more: it sends the
+ * erase, and the online memory does the rest.
  *
  * NOTHING IS LOST BY THAT: an emptied entry's memory is sent again as it stands
  * now, which no longer says it, without the earlier wordings that do. One that
- * still says it here keeps its entry: it is a memory of its own, and the
- * delete's answer named it. My page is the same until it is next written, and
- * the log is then searched again.
+ * still says it keeps its entry: it is a memory of its own, and the delete's
+ * answer named it. My page is the same until it is next written; the number of
+ * its entry is kept, and it is emptied then.
  *
- * EVERY COMPUTER SEARCHES after its own erase: one that hadn't heard may have
- * sent something that quotes it after another had searched.
+ * A computer that comes back late reads the erase first, erases its own copy and
+ * searches its queue then, before it sends.
  *
- * THE WORDS ARE GONE BY THEN, and there may be no line to the account when they
- * go. So what is kept for the search is a print of each six words in a row (and
- * of the title), made with a salt of its own, in `sync_state` and nowhere else.
- * It goes when the search is done.
+ * NOT FOUND: what the store that searches never had the words of. The online
+ * memory has none of a memory that stayed on one computer or that it set aside;
+ * and after its erase, none for an entry from a computer that never had the
+ * memory, or one already on its way.
  */
-import { createHash, randomBytes } from "node:crypto";
-
-import { readSelfPage } from "../self/page.js";
 import { HANDOFF_ROLE } from "../handoff/index.js";
-import { DELETE_KEY, keysUnder, namesOf } from "./delete-state.js";
+import { readSelfPage } from "../self/page.js";
+import { DELETE_KEY, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { draftsOf } from "./merge/rows.js";
-import { newActionId, recorderOver } from "./record.js";
-import { blanked, readJson } from "./tables.js";
+import { newActionId } from "./record.js";
+import { STATE, blanked, readJson } from "./tables.js";
 import type { AccountLog } from "./log.js";
+import type { SyncTables } from "./tables.js";
 import type { AnyAction, ActionDraft, ActionId, Ref } from "./types.js";
 import type { Store } from "../store/index.js";
 
@@ -37,51 +42,28 @@ import type { Store } from "../store/index.js";
 const RUN = 6;
 /** A whole title or text shorter than a run, when it is long enough to be this one's own. */
 const SHORT = { words: 3, chars: 15 };
-const PAGE_ENTRIES = 200;
 const NO_PAGE = -1;
 
-/** What is kept of one erased memory until the log has been searched. */
-interface Kept {
-  readonly names: readonly Ref[];
-  /** By how many words each print is of. */
-  readonly runs: Readonly<Record<string, readonly string[]>>;
-  /** Searched, and something has to change before it is searched again: my page is written, or a delete on its 24 hours ends. */
-  readonly until?: { readonly page: number | null; readonly holds: readonly Ref[] };
-}
-
 const wordsIn = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0);
-const print = (salt: string, run: readonly string[]): string => createHash("sha256").update(`${salt}\n${run.join(" ")}`).digest("hex").slice(0, 12);
 
-/**
- * KEEP WHAT THE SEARCH NEEDS, in the write that records the erase: the words
- * are still here then. Everything the memory said, its earlier wordings and the
- * words about its feelings. Nothing is kept where sync was never on; where it
- * was and is off now, the log may still have them, for when it is on again.
- */
-export function keepPrints(store: Store, ids: readonly Ref[]): void {
-  store.syncStep((t) => {
-    if (t.computer() === null) return;
-    const salt = t.get(DELETE_KEY.SALT) ?? randomBytes(12).toString("hex");
-    t.set(DELETE_KEY.SALT, salt);
-    for (const id of ids) t.set(`${DELETE_KEY.QUOTED}${id}`, JSON.stringify({ names: namesOf(store, id), runs: printsOf(store, id, salt) } satisfies Kept));
-  });
-}
-
-function printsOf(store: Store, id: Ref, salt: string): Kept["runs"] {
-  const doc = store.heldProse(id) ?? store.row(id);
+/** Every run of words these memories said, by its length: their titles, their earlier wordings, the words about their feelings. */
+function runsOf(store: Store, ids: readonly Ref[]): [number, Set<string>][] {
   const runs = new Map<number, Set<string>>();
-  // A handoff's title is its folder's, and every other handoff there has it.
-  const titled = store.row(id)?.type !== "schema" || store.readProse(id).meta["role"] !== HANDOFF_ROLE;
-  const texts = [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)];
-  for (const t of texts) {
-    const w = wordsIn(t ?? "");
-    const n = Math.min(w.length, RUN);
-    if (n < RUN && (n < SHORT.words || (t ?? "").trim().length < SHORT.chars)) continue;
-    const into = runs.get(n) ?? new Set();
-    for (let i = 0; i + n <= w.length; i += 1) into.add(print(salt, w.slice(i, i + n)));
-    runs.set(n, into);
+  for (const id of ids) {
+    const doc = store.heldProse(id) ?? store.row(id);
+    // A handoff's title is its folder's, and every other handoff there has it.
+    const titled = store.row(id)?.type !== "schema" || store.readProse(id).meta["role"] !== HANDOFF_ROLE;
+    const texts = [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)];
+    for (const t of texts) {
+      const w = wordsIn(t ?? "");
+      const n = Math.min(w.length, RUN);
+      if (n < RUN && (n < SHORT.words || (t ?? "").trim().length < SHORT.chars)) continue;
+      const into = runs.get(n) ?? new Set();
+      for (let i = 0; i + n <= w.length; i += 1) into.add(w.slice(i, i + n).join(" "));
+      runs.set(n, into);
+    }
   }
-  return Object.fromEntries([...runs].map(([n, s]) => [n, [...s]]));
+  return [...runs];
 }
 
 /** Records of a delete: ids, and nothing that could quote. */
@@ -97,13 +79,10 @@ class Sieve {
   private readonly gone: ActionId[] = [];
   private readonly pages: ActionId[] = [];
   private lastPage: ActionId | null = null;
-  /** My page as it stands says it too. */
-  page = false;
-  /** Memories on their 24 hours here whose entries say it: whether they come back decides. */
-  readonly holds = new Set<Ref>();
+  /** Entries of my page as it stands, which says it too. */
+  readonly standing: ActionId[] = [];
   private readonly store: Store;
   private readonly computer: string;
-  private readonly salt: string;
   private readonly names: ReadonlySet<Ref>;
   private readonly runs: readonly (readonly [number, ReadonlySet<string>])[];
   private readonly now = new Map<Ref, readonly ActionDraft[] | null>();
@@ -112,28 +91,25 @@ class Sieve {
   private readonly last = new Map<string, ActionId>();
   private readonly pageBody: string | null;
 
-  constructor(store: Store, computer: string, salt: string, kept: readonly Kept[]) {
+  constructor(store: Store, computer: string, ids: readonly Ref[], names: readonly Ref[]) {
     this.store = store;
     this.computer = computer;
-    this.salt = salt;
-    this.names = new Set(kept.flatMap((k) => k.names));
-    const runs = new Map<number, Set<string>>();
-    for (const k of kept) for (const [n, prints] of Object.entries(k.runs)) for (const p of prints) runs.set(Number(n), (runs.get(Number(n)) ?? new Set()).add(p));
-    this.runs = [...runs];
+    this.names = new Set(names);
+    this.runs = runsOf(store, ids);
     this.pageBody = readSelfPage(store)?.body ?? null;
   }
 
-  /** The prints found in any text of `value`. */
+  /** The runs found in any text of `value`. */
   private said(value: unknown): Set<string> {
     const out = new Set<string>();
     const walk = (v: unknown): void => {
       if (typeof v === "string") {
         if (v.length < SHORT.chars) return;
         const w = wordsIn(v);
-        for (const [n, prints] of this.runs) {
+        for (const [n, runs] of this.runs) {
           for (let i = 0; i + n <= w.length; i += 1) {
-            const p = print(this.salt, w.slice(i, i + n));
-            if (prints.has(p)) out.add(p);
+            const run = w.slice(i, i + n).join(" ");
+            if (runs.has(run)) out.add(run);
           }
         }
       } else if (Array.isArray(v)) v.forEach(walk);
@@ -156,7 +132,7 @@ class Sieve {
     if (found.size === 0) return;
     if (a.kind === "page.write") {
       // The last one stands, and so does the one that is my page here.
-      if (this.pageBody !== null && p["body"] === this.pageBody) this.page = true;
+      if (this.pageBody !== null && p["body"] === this.pageBody) this.standing.push(a.id);
       else this.pages.push(a.id);
       return;
     }
@@ -172,11 +148,9 @@ class Sieve {
       return;
     }
     const id = this.store.syncRead((t) => t.here(memory)) ?? memory;
-    if (this.store.isHeld(id)) {
-      this.holds.add(id);
-      return;
-    }
-    const now = this.standing(id);
+    // On its own 24 hours: its own erase takes its entry, and an undo keeps it, a memory that says it too.
+    if (this.store.isHeld(id)) return;
+    const now = this.asItIs(id);
     // Not here, or not this computer's to send: one that has it searches too.
     if (now === null) {
       if (this.store.isErased(id)) this.gone.push(a.id);
@@ -189,7 +163,7 @@ class Sieve {
   }
 
   /** A memory as it stands, as what would be sent: without the earlier wordings that say it. */
-  private standing(id: Ref): readonly ActionDraft[] | null {
+  private asItIs(id: Ref): readonly ActionDraft[] | null {
     const had = this.now.get(id);
     if (had !== undefined) return had;
     const row = this.store.row(id);
@@ -210,87 +184,68 @@ class Sieve {
     return { ...d, payload: { ...d.payload, earlier: d.payload.earlier.filter((v) => this.said(v).size === 0) } } as ActionDraft;
   }
 
-  /** After the last entry. */
-  get empty(): readonly ActionId[] {
-    if (this.pages.includes(this.lastPage ?? "")) this.page = true;
-    return [...this.gone, ...this.pages.filter((p) => p !== this.lastPage)];
+  /** After the last entry: the last page stands, whether or not it has come here. */
+  done(): { readonly empty: readonly ActionId[]; readonly standing: readonly ActionId[] } {
+    const last = this.pages.filter((p) => p === this.lastPage);
+    return { empty: [...this.gone, ...this.pages.filter((p) => p !== this.lastPage)], standing: [...this.standing, ...last] };
   }
 
   /** What to send for the ones to be emptied, under ids of their own: the merge's may be the ones just emptied. */
   drafts(): ActionDraft[] {
     const fresh = newActionId().slice(4, 12);
-    const memories = [...this.again].flatMap((id) => this.standing(id) ?? []).map((d): ActionDraft => ({ ...d, id: d.id === undefined ? newActionId() : d.id.replace(/^(mrg_cmp_[A-Za-z0-9-]+_[a-z]+_)/, `$1${fresh}-`) }));
+    const memories = [...this.again].flatMap((id) => this.asItIs(id) ?? []).map((d): ActionDraft => ({ ...d, id: d.id === undefined ? newActionId() : d.id.replace(/^(mrg_cmp_[A-Za-z0-9-]+_[a-z]+_)/, `$1${fresh}-`) }));
     return [...memories, ...this.reasons.filter((r) => this.last.get(r.of) === r.id).map((r) => r.draft)];
   }
 }
 
-interface Search {
-  readonly salt: string;
-  readonly computer: string;
-  readonly kept: readonly { readonly ref: Ref; readonly value: string; readonly kept: Kept }[];
-}
-
-/** What is to be searched for now. Null: nothing. */
-function toSearch(store: Store): Search | null {
-  const all = store.syncRead((t) => ({ salt: t.get(DELETE_KEY.SALT), computer: t.computer(), kept: keysUnder(t, DELETE_KEY.QUOTED) })) ?? null;
-  if (all === null || all.salt === undefined || all.computer === null || all.kept.length === 0) return null;
-  const page = readSelfPage(store)?.version ?? null;
-  const kept = all.kept
-    .map(({ ref, value }) => ({ ref, value, kept: JSON.parse(value) as Kept }))
-    .filter(({ kept: { until } }) => until === undefined || (until.page !== null && until.page !== (page ?? NO_PAGE)) || until.holds.some((h) => !store.isHeld(h)));
-  return kept.length === 0 ? null : { salt: all.salt, computer: all.computer, kept };
-}
-
-/** WHAT THIS COMPUTER KEEPS TO SEND OR HAS SET ASIDE, emptied of it, with no line to the account needed. */
-export function emptyQuotedHere(store: Store): number {
-  const search = toSearch(store);
-  if (search === null || store.observer) return 0;
-  return store.syncStep((t) => {
-    const sieve = new Sieve(store, search.computer, search.salt, search.kept.map((k) => k.kept));
-    for (const table of ["sync_queue", "sync_aside"] as const) for (const r of t.db.all<{ action: string }>(`SELECT action FROM ${table} WHERE blanked_at IS NULL`)) sieve.take((readJson(r.action) as AnyAction | undefined) ?? null);
-    const recorder = recorderOver(t, () => store.now());
-    for (const d of sieve.drafts()) recorder.record(d);
-    const empty = sieve.empty;
-    for (const id of empty) {
-      for (const table of ["sync_queue", "sync_aside"] as const) {
-        const row = t.db.get<{ action: string }>(`SELECT action FROM ${table} WHERE action_id = ?`, id);
-        if (row === undefined) continue;
-        const a = readJson(row.action);
-        t.db.run(`UPDATE ${table} SET action = ?, blanked_at = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, a === undefined || a === null ? "{}" : JSON.stringify(blanked(a as AnyAction)), store.now(), id);
-      }
+/**
+ * Empty what quotes these, in the write that erases them (`ids` with their words
+ * still here, `names` what other computers call them). `again`: what to send in
+ * their place, for the caller to record in that same write.
+ */
+export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], names: readonly Ref[]): { readonly emptied: number; readonly again: readonly ActionDraft[] } {
+  const computer = t.computer();
+  if (computer === null) return { emptied: 0, again: [] };
+  const places = ["sync_queue", "sync_aside", ...(t.get(STATE.LOG_IDENTITY) === undefined ? [] : (["sync_log"] as const))] as const;
+  const sieve = new Sieve(store, computer, ids, names);
+  const seen = new Set<ActionId>();
+  // The log first: what is still in the queue comes after it.
+  for (const table of [...places].reverse()) {
+    const one = t.db.prepare(`SELECT action FROM ${table} WHERE action_id = ?`);
+    for (const { action_id: id } of t.db.all<{ action_id: string }>(`SELECT action_id FROM ${table} WHERE blanked_at IS NULL ORDER BY ${table === "sync_queue" ? "n" : "seq"}`)) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      sieve.take(readJson(one.get<{ action: string }>(id)?.action ?? ""));
     }
-    if (empty.length > 0) t.set(DELETE_KEY.RECLAIM, "1");
-    return empty.length;
-  });
+  }
+  const { empty, standing } = sieve.done();
+  const again = sieve.drafts();
+  for (const id of empty) {
+    for (const table of places) {
+      const row = t.db.get<{ action: string }>(`SELECT action FROM ${table} WHERE action_id = ?`, id);
+      if (row === undefined) continue;
+      const a = readJson(row.action);
+      t.db.run(`UPDATE ${table} SET action = ?, blanked_at = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, a === null ? "{}" : JSON.stringify(blanked(a)), store.now(), id);
+    }
+  }
+  // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
+  if (empty.length > 0 && places.length === 3) t.set("log.reclaim", "1");
+  const page = String(readSelfPage(store)?.version ?? NO_PAGE);
+  for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
+  return { emptied: empty.length, again };
 }
 
-/** THE ACCOUNT'S LOG, read once from its beginning. What stands for the emptied ones is queued before they are emptied, so a cut in between loses nothing. */
-export async function emptyQuoted(store: Store, log: AccountLog, at: string): Promise<number> {
-  emptyQuotedHere(store);
-  const search = toSearch(store);
-  if (search === null || store.observer) return 0;
-  const sieve = new Sieve(store, search.computer, search.salt, search.kept.map((k) => k.kept));
-  for (let after = 0; ; ) {
-    const page = await log.read(at, after, PAGE_ENTRIES);
-    if (!page.ok) return 0;
-    for (const e of page.entries) sieve.take(e.action as AnyAction | null);
-    if (!page.more) break;
-    after = page.through;
-  }
-  const drafts = sieve.drafts();
-  if (drafts.length > 0) store.withAction(() => undefined, () => drafts);
-  const empty = sieve.empty;
+/** Entries of a page that said it, once my page has been written since. Their numbers were kept, and nothing else. */
+export async function emptyPages(store: Store, log: AccountLog, at: string): Promise<number> {
+  const page = String(readSelfPage(store)?.version ?? NO_PAGE);
+  const due = (store.syncRead((t) => keysUnder(t, DELETE_KEY.BLANK)) ?? []).filter((k) => k.value !== page).map((k) => k.ref);
   let n = 0;
-  for (let i = 0; i < empty.length; i += 500) {
-    const r = await log.blank(at, [], empty.slice(i, i + 500));
+  for (let i = 0; i < due.length; i += 500) {
+    const some = due.slice(i, i + 500);
+    const r = await log.blank(at, [], some);
     if (!r.ok) return n;
     n += r.blanked;
+    store.syncStep((t) => some.forEach((id) => t.set(`${DELETE_KEY.BLANK}${id}`, null)));
   }
-  store.syncStep((t) => {
-    const until = sieve.page || sieve.holds.size > 0 ? { page: sieve.page ? (readSelfPage(store)?.version ?? NO_PAGE) : null, holds: [...sieve.holds] } : null;
-    // One kept anew while this was reading is searched for next time.
-    for (const k of search.kept) if (t.get(`${DELETE_KEY.QUOTED}${k.ref}`) === k.value) t.set(`${DELETE_KEY.QUOTED}${k.ref}`, until === null ? null : JSON.stringify({ ...k.kept, until }));
-    if (keysUnder(t, DELETE_KEY.QUOTED).length === 0) t.set(DELETE_KEY.SALT, null);
-  });
   return n;
 }
