@@ -57,14 +57,14 @@ async function press(url: string, decision: "allow" | "deny" = "allow"): Promise
 }
 
 const dirOf = (name: string): string => join(root, name);
-async function cli(name: string, args: string[], over: { press?: "allow" | "deny" | "never"; fetch?: FetchLike; answer?: string; transpiled?: boolean } = {}): Promise<{ code: number; text: string }> {
+async function cli(name: string, args: string[], over: { press?: "allow" | "deny" | "never"; fetch?: FetchLike; answer?: string } = {}): Promise<{ code: number; text: string }> {
   const out: string[] = [];
   let pressed: Promise<void> = Promise.resolve();
   const code = await run([...args, "--dir", dirOf(name)], {
     io: { out: (l) => out.push(l), err: (l) => out.push(l), ...(over.answer === undefined ? {} : { prompt: async () => over.answer as string }) },
     env: {},
     home: join(root, "home"),
-    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), ...(over.transpiled === undefined ? {} : { transpiled: over.transpiled }), ...(over.press === "never" ? { waitMs: 50 } : {}), open: (url) => void (pressed = over.press === "never" ? Promise.resolve() : press(url, over.press)) },
+    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), ...(over.press === "never" ? { waitMs: 50 } : {}), open: (url) => void (pressed = over.press === "never" ? Promise.resolve() : press(url, over.press)) },
   });
   await pressed;
   return { code, text: out.join("\n") };

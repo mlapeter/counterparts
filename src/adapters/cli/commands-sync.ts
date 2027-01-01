@@ -14,8 +14,7 @@ import { addDays, localDate, readableDate } from "../../core/time.js";
 import { settleDeletes } from "../../core/sync/deletes.js";
 import { copyFirst } from "../../core/sync/merge/first.js";
 import { STATE } from "../../core/sync/tables.js";
-import { TRANSPILED } from "../runtime.js";
-import { SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
+import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
 import { noteFolders } from "../sync/folders.js";
 import { SyncStopped } from "../sync/http-log.js";
 import { syncRound, turnOn } from "../sync/round.js";
@@ -46,8 +45,8 @@ export interface SyncSeam {
   readonly open?: (url: string) => void;
   /** How long the browser has. */
   readonly waitMs?: number;
-  /** As the directory flavor. */
-  readonly transpiled?: boolean;
+  /** As an install that syncs, or one that doesn't (`INSTALL_SYNCS`). */
+  readonly syncs?: boolean;
 }
 
 const SIGN_IN_FAILED: Readonly<Record<SignInFailed, string>> = {
@@ -74,8 +73,8 @@ export async function syncCommand(dir: string, io: Io, parsed: Parsed, observer:
     io.err("refused: this console is an observer; it reads and changes nothing. Nothing was changed.");
     return EXIT.refused;
   }
-  // The directory flavor promises to send nothing anywhere, and keeps to it. Turning it off still works there.
-  const sends = !(seam.transpiled ?? TRANSPILED);
+  // Turning it off works in every install.
+  const sends = seam.syncs ?? INSTALL_SYNCS;
   if (!sends && (on === true || now === true)) {
     io.err(NO_SYNC_HERE);
     return EXIT.refused;
@@ -95,7 +94,7 @@ export async function syncCommand(dir: string, io: Io, parsed: Parsed, observer:
       tell(store, io);
       return r.stopped === null ? EXIT.ok : EXIT.failed;
     }
-    tell(store, io, !sends);
+    tell(store, io, sends);
     if (sends && !syncState(store).on) io.out("  `counterparts sync --on` keeps it the same on all your computers. Its text is then also kept in your online account.");
     return EXIT.ok;
   } finally {
@@ -103,10 +102,10 @@ export async function syncCommand(dir: string, io: Io, parsed: Parsed, observer:
   }
 }
 
-function tell(store: Store, io: Io, sendsNothing = false): void {
+function tell(store: Store, io: Io, syncs = true): void {
   const s = syncState(store);
   io.out(syncLine(s, store));
-  for (const line of syncNotes(s, store, sendsNothing)) io.out(`  ${line}`);
+  for (const line of syncNotes(s, store, syncs)) io.out(`  ${line}`);
 }
 
 async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundReport> {
