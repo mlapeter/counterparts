@@ -221,6 +221,40 @@ describe("a memory brought into an online one that has been lived in", () => {
     }
   });
 
+  test("two pages and two nights on one date: both nights are there, the later page stands, and the other is in its history", async () => {
+    const { laptop, online } = await twoLives();
+    const night = (store: Store, n: string): void => {
+      store.openDream({ id: `drm_${n.repeat(12)}`, day: store.livedDay(), date: "2026-12-01", shown: [] });
+      store.updateDream(`drm_${n.repeat(12)}`, { state: "journaled", title: `A night of ${n}`, journal: `The pond was still, over at ${n}.` });
+    };
+    const page = async (dir: string, body: string): Promise<void> => {
+      const s = openServer({ dir, session: "sess_page", scope: "/work/kiln", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json") });
+      await s.call("self_page", {});
+      const r = (await s.call("self_page", { body, reason: "kept up" })).structuredContent as Record<string, unknown>;
+      assert.equal(r["stored"], true, JSON.stringify(r));
+      s.counterpart.close();
+    };
+    await page(laptop.dir, "I keep the garden notes.");
+    night(laptop.server.counterpart.store, "a");
+    await online.r.app.tenants.close(online.storeId);
+    await page(join(online.tenant, "store"), "I keep the kitchen accounts.");
+    const own = Store.open({ dir: join(online.tenant, "store") });
+    night(own, "b");
+    own.close();
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(!String(res.body["words"]).includes("couldn't be brought"), String(res.body["words"]));
+    await online.r.app.tenants.close(online.storeId);
+    const s = openServer({ dir: join(online.tenant, "store"), session: "sess_look", scope: "/work/kiln", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json") });
+    try {
+      assert.deepEqual(s.counterpart.store.dreams({ limit: 9 }).map((d) => d.title).sort(), ["A night of a", "A night of b"]);
+      assert.equal(s.counterpart.self.page()?.body, "I keep the kitchen accounts.");
+      assert.ok(s.counterpart.self.pageVersions().some((v) => v.body === "I keep the garden notes."));
+    } finally {
+      s.counterpart.close();
+    }
+  });
+
   test("stopped part way, nothing has changed, and sending it again does the whole of it", async () => {
     const { laptop, online, kiln } = await twoLives();
     const file = await laptop.exported();

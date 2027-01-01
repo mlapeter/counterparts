@@ -369,30 +369,30 @@ describe("two counterparts", () => {
     expect([a, b].map(picture)).toEqual(was);
   });
 
-  test("until nights can arrive, one is set aside on the other side with its reason, and is whole where it was", async () => {
-    const [a, b] = [await lived("a"), await lived("b")];
-    a.store.openDream({ id: "drm_aaaaaaaaaaaa", day: a.store.livedDay(), date: "2026-12-01", shown: [] });
-    a.store.updateDream("drm_aaaaaaaaaaaa", { state: "journaled", title: "A night", journal: "The pond was still." });
-    await firstMerge(a, b);
-    expect(a.store.dreams({ limit: 9 }).map((d) => d.journal)).toEqual(["The pond was still."]);
-    const arrived = b.store.dreams({ limit: 9 }).length === 1;
-    expect(unlanded(b)).toEqual(arrived ? [] : [["night", "aside", "not-built"]]);
-  });
-
-  // Waits for the night and reflection handlers (builder E). Run with --todo.
-  test.todo("that each had a night on one date: both nights and both reflections are on both", async () => {
+  test("that each had a night on one date: both nights and both reflections are on both, and a second merge adds none", async () => {
     const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
     for (const c of [a, b]) {
       const id = await save(c, { title: `The heron of ${c.name}`, text: `A heron nests by the mill pond near ${c.name}.` });
-      c.store.openDream({ id: `drm_${c.name.repeat(12)}`, day: c.store.livedDay(), date: "2026-12-01", shown: [id] });
-      c.store.updateDream(`drm_${c.name.repeat(12)}`, { state: "journaled", title: `A night of ${c.name}`, journal: `The pond was still, over at ${c.name}.` });
+      const [dream, reflection] = [`drm_${c.name.repeat(12)}`, `rfl_${c.name.repeat(12)}`];
+      c.store.openDream({ id: dream, day: c.store.livedDay(), date: "2026-12-01", shown: [id] });
+      c.store.updateDream(dream, { state: "journaled", title: `A night of ${c.name}`, journal: `The pond was still, over at ${c.name}.` });
+      c.store.openReflection({ id: reflection, dreamId: dream, day: c.store.livedDay(), date: "2026-12-01", questions: ["What stayed?"], shown: [id] });
+      c.store.updateReflection(reflection, { state: "reflected", entry: `The stillness of ${c.name} stayed.` });
     }
     await firstMerge(a, b);
-    for (const c of [a, b]) {
-      expect([c.name, unlanded(c)]).toEqual([c.name, []]);
-      expect(c.store.dreams({ limit: 9 }).map((d) => [d.date, d.title]).sort()).toEqual([["2026-12-01", "A night of a"], ["2026-12-01", "A night of b"]]);
-    }
+    const nights = (c: Computer): unknown => [
+      c.store.dreams({ limit: 9 }).map((d) => [d.date, d.title, d.journal]).sort(),
+      c.store.reflections({ limit: 9 }).map((r) => [r.date, r.dream_id, r.entry]).sort(),
+    ];
+    const both = [
+      ["a", "b"].map((n) => ["2026-12-01", `A night of ${n}`, `The pond was still, over at ${n}.`]),
+      ["a", "b"].map((n) => ["2026-12-01", `drm_${n.repeat(12)}`, `The stillness of ${n} stayed.`]),
+    ];
+    for (const c of [a, b]) expect([c.name, unlanded(c), nights(c)]).toEqual([c.name, [], both]);
+    await firstMerge(a, b);
+    for (const c of [a, b]) expect(nights(c)).toEqual(both);
   });
+
 });
 
 describe("the copy from before", () => {
