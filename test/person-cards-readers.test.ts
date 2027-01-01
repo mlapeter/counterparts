@@ -161,6 +161,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "adapters/mcp/meaning.ts": [5, "skips"],
   "adapters/mcp/server.ts": [2, "skips; the last counts"],
   "adapters/mcp/transcripts.ts": [1, "skips"],
+  "adapters/sync/folders.ts": [1, "folders only"],
   "adapters/transcripts.ts": [1, "what was said, not memories"],
   "core/counterpart-boundary.ts": [1, "counts, and marks the night's own"],
   "core/counterpart-deposit.ts": [3, "by a proposal's own id"],

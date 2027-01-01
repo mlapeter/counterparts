@@ -178,6 +178,24 @@ for (const [name, bench] of LOGS) {
         assert.equal(((await log.claimNight(now, { date: "2026-12-01", computer: "cmp_mini", cursor: 99, forMs: HOUR })) as { why: string }).why, "done");
       }));
 
+    test("a result of a night is taken from the computer whose night it is, and from any where nobody claimed it", () =>
+      bench(async ({ log, clock }) => {
+        const date = "2026-12-01";
+        const result = (computer: string, night = date): AnyAction => ({ ...save("mem_n", "dreamed"), computer, night }) as AnyAction;
+        const id = await idOf(log);
+        const claim = async (computer: string): Promise<NightClaim> => (await log.claimNight(id, { date, computer, cursor: 1_000, forMs: HOUR })) as NightClaim;
+        const early = result("cmp_a");
+        assert.deepEqual(states(await add(log, early)), ["accepted"], "no claim: an account that was reset or put back");
+        assert.ok((await claim("cmp_a")).won);
+        clock.at += 2 * HOUR;
+        const taken = await claim("cmp_b");
+        assert.ok(taken.won);
+        assert.deepEqual(states(await add(log, result("cmp_a"))), ["refused:night-taken"]);
+        assert.deepEqual(states(await add(log, early, result("cmp_b"), result("cmp_a", "2026-12-02"))), ["already", "accepted", "accepted"]);
+        await log.endNight(id, { date, token: taken.won ? taken.token : "", how: "done" });
+        assert.deepEqual(states(await add(log, result("cmp_a"), result("cmp_b"))), ["refused:night-taken", "accepted"]);
+      }));
+
     test("a night is one computer's: first come, kept by asking again, taken over once it lapses, given back or done once", () =>
       bench(async ({ log, clock }) => {
         await add(log, save("mem_a", "a"));

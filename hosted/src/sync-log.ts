@@ -35,7 +35,7 @@ import type { Store } from "../../src/core/store/index.js";
 import type { Row } from "../../src/core/store/db.js";
 import { presence } from "../../src/core/sync/apply.js";
 import { deleteIn, readEnvelope } from "../../src/core/sync/kinds.js";
-import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt } from "../../src/core/sync/log.js";
+import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "../../src/core/sync/types.js";
@@ -222,9 +222,11 @@ export class StoreLog implements AccountLog {
     const read = readEnvelope(raw);
     if (!read.ok) return { id: claimedId(raw), state: "refused", reason: "malformed" };
     const a = read.action;
-    const no = (reason: "too-late" | "erased" | "too-big"): Receipt => ({ id: a.id, state: "refused", reason });
+    const no = (reason: RefusedBecause): Receipt => ({ id: a.id, state: "refused", reason });
     const had = t.db.get<{ seq: number; received_at: number } & Row>("SELECT seq, received_at FROM sync_log WHERE action_id = ?", a.id);
     if (had !== undefined) return { id: a.id, state: "already", seq: had.seq, receivedAt: had.received_at };
+    // Half a night from a computer that slept while another took it over would stand beside the whole one.
+    if (a.night !== undefined && t.db.get("SELECT 1 FROM sync_nights WHERE date = ? AND computer <> ?", a.night, a.computer) !== undefined) return no("night-taken");
     if (tooDeep(a)) return { id: a.id, state: "refused", reason: "malformed" };
     const json = JSON.stringify(a);
     const bytes = Buffer.byteLength(json, "utf8");

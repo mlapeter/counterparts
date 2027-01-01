@@ -123,8 +123,8 @@ export interface PagesOptions {
    * move itself. Absent: no section on the page, and the door is a 404.
    */
   readonly moveIn?: {
-    readonly precheck: (personId: string, declared: number | null) => Promise<MoveInResult | null>;
-    readonly take: (personId: string, body: AsyncIterable<Buffer>, declared: number) => Promise<MoveInResult>;
+    readonly precheck: (personId: string, declared: number | null, how: MoveInHow) => Promise<MoveInResult | null>;
+    readonly take: (personId: string, body: AsyncIterable<Buffer>, declared: number, how: MoveInHow) => Promise<MoveInResult>;
     /** Until when the last time two memories were put together can be undone, or null. */
     readonly wayBack: (personId: string) => number | null;
     readonly undo: (personId: string) => Promise<MoveInResult>;
@@ -780,14 +780,20 @@ export const MOVE_IN_UNDO_WORDS = {
 } as const;
 /** UP1: how many tries at moving a memory in one person gets an hour, whatever became of them. */
 export const MOVE_IN_TRIES_PER_HOUR = 6;
+/** Did the person choose to have the two memories put together? */
+interface MoveInHow {
+  readonly together: boolean;
+}
 export const MOVE_IN_TRIES_WORDS = "That's a lot of tries in one hour. Wait an hour and try again, or write to us. Nothing was changed.";
 /** UP1: the door's answer to a request that isn't this page's own (no session, a wrong token, another origin). */
 export const MOVE_IN_EXPIRED_WORDS = "This page has expired, or the request didn't come from it. Reload the page and try again. Nothing was changed.";
 /**
  * UP1: the upload, from the page: the chosen file as the request body (XMLHttpRequest, for its progress), the CSRF
  * token in a header, the answer's sentence shown. Without JavaScript the form stays hidden and a line says why.
+ * Where the online memory is in use already, the answer asks (`choose-together`), and a second button sends the file
+ * again with that choice. Choosing another file takes the question back.
  */
-export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button");f.hidden=false;if(n)n.hidden=true;f.addEventListener("submit",function(e){e.preventDefault();var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{w=JSON.parse(x.responseText).words}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)})})()`;
+export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together");f.hidden=false;if(n)n.hidden=true;function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
 /** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
 export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
@@ -1841,7 +1847,8 @@ ${copyBox("move-up-command", MOVE_UP_COMMAND, "the command")}
 <form id="cp-move-in" hidden data-csrf="${token}">
 <label>The file it wrote<br><input type="file" name="file" accept=".gz,.sqlite,application/gzip,application/vnd.sqlite3"></label>
 <button type="submit">Move it in</button></form>
-<p id="cp-move-in-said" role="status" aria-live="polite"></p>`,
+<p id="cp-move-in-said" role="status" aria-live="polite"></p>
+<button type="button" id="cp-move-in-together" hidden>Put the two together</button>`,
   "Details",
 )}`
 }
@@ -2128,10 +2135,14 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       if (!moveInPerPerson.take(personId)) return answer(429, { ok: false, words: MOVE_IN_TRIES_WORDS }, true);
       const length = req.headers["content-length"];
       const declared = typeof length === "string" && /^\d{1,15}$/.test(length) ? Number(length) : null;
-      const pre = await door.precheck(personId, declared);
-      if (pre !== null) return answer(pre.ok ? 500 : pre.status, { ok: false, words: pre.ok ? MOVE_IN_WORDS.failed : pre.words }, true);
-      const done = await door.take(personId, req as AsyncIterable<Buffer>, declared!);
-      if (!done.ok) return answer(done.status, { ok: false, words: done.words }, true);
+      // The person's own word, from the page's second button: two memories are never put together without it.
+      const how: MoveInHow = { together: req.headers["x-put-together"] === "1" };
+      const refusal = (r: MoveInResult & { ok: false }): true =>
+        answer(r.status, { ok: false, words: r.words, ...(r.why === "choose-together" ? { why: r.why } : {}) }, true);
+      const pre = await door.precheck(personId, declared, how);
+      if (pre !== null) return pre.ok ? answer(500, { ok: false, words: MOVE_IN_WORDS.failed }, true) : refusal(pre);
+      const done = await door.take(personId, req as AsyncIterable<Buffer>, declared!, how);
+      if (!done.ok) return refusal(done);
       return answer(200, { ok: true, memories: done.memories, words: done.words ?? MOVE_IN_WORDS.done(done.memories, done.cards, done.cardFacts) }, false);
     }
     if ((p === "/account/export" || p === "/account/export-readable") && req.method === "POST") {

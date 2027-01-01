@@ -669,8 +669,8 @@ export function createApp(opts: AppOptions): App {
     ...(opts.moveIn === true
       ? {
           moveIn: {
-            precheck: (personId: string, declared: number | null) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.precheck(personId, declared)),
-            take: (personId: string, body: AsyncIterable<Buffer>, declared: number) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.take(personId, body, declared)),
+            precheck: (personId: string, declared: number | null, how: { together: boolean }) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.precheck(personId, declared, how)),
+            take: (personId: string, body: AsyncIterable<Buffer>, declared: number, how: { together: boolean }) => (moveInRef === null ? Promise.resolve({ ok: false as const, status: 503, words: MOVE_IN_WORDS.failed }) : moveInRef.take(personId, body, declared, how)),
             wayBack: (personId: string) => moveInRef?.wayBack(personId) ?? null,
             undo: async (personId: string) => {
               await noteComputersLeft(personId);
@@ -861,6 +861,7 @@ export function createApp(opts: AppOptions): App {
   tenants.startSweeping();
   if (opts.moveIn === true) {
     moveInRef = new MoveIn({
+      merging: opts.sync === true,
       dataRoot: opts.dataRoot,
       accounts,
       tenants,
