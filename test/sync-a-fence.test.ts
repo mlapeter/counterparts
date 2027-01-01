@@ -11,6 +11,7 @@ import { join, relative } from "node:path";
 import { foldersFenced } from "../src/adapters/scopes.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { Store } from "../src/core/store/index.js";
+import { notSameKey } from "../src/core/schemas/tags.js";
 import { STATE } from "../src/core/sync/tables.js";
 import type { AnyAction } from "../src/core/sync/types.js";
 
@@ -130,6 +131,25 @@ test("a topic the night makes from a kept folder's tags is not told of", async (
   }
   expect(schemas.birthsFromTags(13).born).toHaveLength(1);
   expect(queue()).toEqual([]);
+});
+
+test("two tags merged, or judged not the same, are told of only when a memory that travels carries each", async () => {
+  settings("observer");
+  const { store } = s.counterpart;
+  const put = (scope: string, tags: string[]): void => {
+    store.tagMemory(store.put({ type: "memory", kind: "fact", body: `Of ${tags.join(" and ")}.`, origin: { scope } }), tags, "writer");
+  };
+  put("/work/shed", ["kiln", "kilns"]);
+  put("/work/quay", ["boat", "boats", "kiln"]);
+  const told = (): string[] => queue().map((a) => JSON.stringify(a.payload)).filter((p) => /kiln|boat/.test(p));
+  store.door(() => {
+    store.recordTagMerge("kilns", "kiln", "night");
+    store.setMeta(notSameKey("kilns", "boat"), "1");
+  });
+  expect(told()).toEqual([]);
+  store.door(() => store.recordTagMerge("boats", "boat", "night"));
+  store.door(() => store.setMeta(notSameKey("kiln", "boat"), "1"));
+  expect(told()).toHaveLength(2);
 });
 
 test("a store nobody gave folder settings holds back what has a folder, and sends what has none", () => {
