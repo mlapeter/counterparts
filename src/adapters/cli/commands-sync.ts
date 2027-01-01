@@ -202,7 +202,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   noteFolders(store);
   io.out("");
   if (copy.is === "made") {
-    const kept = defaultSnapshotsDir(store.dir) === null ? "until you delete it" : `until ${readableDate(addDays(localDate(copy.at, store.zone()), snapshotsKeptBeside(store.dir)))}, like this computer's other daily backups`;
+    const kept = defaultSnapshotsDir(store.dir) === null ? "until you delete it" : `until about ${readableDate(addDays(localDate(copy.at, store.zone()), snapshotsKeptBeside(store.dir)))}, like this computer's other daily backups`;
     io.out(`You can go back to how this memory was: a copy is in ${copy.where}, ${kept}. Going back loses what was saved here since, and brings back what was deleted since.`);
   }
   io.out("Signed in. Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
