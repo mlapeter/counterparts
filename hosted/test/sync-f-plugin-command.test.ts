@@ -148,5 +148,22 @@ for (const flavor of ["core", "directory"] as const) {
     const off = await sh(line(" --off"));
     assert.equal(off.code, 0, off.text);
     assert.match(off.text, /Sync is off, and this computer is signed out/);
+
+    // The memory it turns on is the one the hooks use: the configuration's own, never the default beside it.
+    const config = join(home, ".counterparts", "claude-code.json");
+    const elsewhere = join(home, "elsewhere", "store");
+    writeFileSync(config, JSON.stringify({ ...(JSON.parse(readFileSync(config, "utf8")) as object), dataDir: elsewhere }));
+    Store.open({ dir: elsewhere }).close();
+    const moved = await sh(line(" --on"));
+    assert.equal(moved.code, 0, moved.text);
+    const isOn = (dir: string): boolean | undefined => {
+      const s = Store.open({ dir, observer: true });
+      try {
+        return s.syncRead((t) => t.on()) ?? undefined;
+      } finally {
+        s.close();
+      }
+    };
+    assert.deepEqual([isOn(elsewhere), isOn(store)], [true, false]);
   });
 }
