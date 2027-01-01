@@ -21,7 +21,7 @@ const ONE_THREAD = "its two processes are one thread, so the second can't wait f
 export const EXPECTED: readonly (readonly [file: string, test: string, why: string])[] = [
   ["test/doctor.test.ts", "exits 0 when nothing is red", SYNC_OFF],
   ["test/doctor.test.ts", "day 0: a store that has never held a boundary has no amber", SYNC_OFF],
-  ["test/doctor.test.ts", "day 1: the first boundary is today's and the night run has not finished, so Sweep, Sleep, Backfill and Snapshots say so in green — the snapshot line says the first comes tonight, and holds no promise past it", SYNC_OFF],
+  ["test/doctor.test.ts", "day 1: the first boundary is today's and the night run has not finished, so Sweep, Sleep, Backfill and Snapshots say so in green", SYNC_OFF],
   ["test/handoff-written-again.test.ts", "two processes on one session's handoff: the words the second replaces are the first's, and both are kept", ONE_THREAD],
   ["test/hold-local.test.ts", "R1, the review's probe: two due holds, the second undone while the first is being erased — the second survives whole", ONE_THREAD],
 ];
