@@ -122,7 +122,7 @@ Two seams to agree by message, not by editing: what the memory server tells a pe
 
 ## 12. What can still hold an erased memory's words
 
-Each store searches what sync keeps as it erases its own copy, while it has the words (`quoted.ts`). No hash of them is kept. An entry that NAMES the erased memory never lands after that: the log refuses it (`erased`), a store finds it `moot`. What is left is an entry that quotes the words and names no memory:
+Each store searches what sync keeps as it erases its own copy, while it has the words (`quoted.ts`). No hash of them is kept, and the prints later entries carried of a wording or a page that said it (`saw`, `before`) go with it: `""` there is a print nobody kept, and the later change stands. An entry that NAMES the erased memory never lands after that: the log refuses it (`erased`), a store finds it `moot`. What is left is an entry that quotes the words and names no memory:
 
 | What starts it | How long it lasts | What ends it sooner |
 |---|---|---|
@@ -130,4 +130,4 @@ Each store searches what sync keeps as it erases its own copy, while it has the 
 | **It arrives after the erase**, from a computer that never had the memory, or already on its way | the same | the same |
 | **My page says it**, in the page as it stands | until my page is next written: the next night at the latest, which cuts those sentences; with dreaming off, until somebody writes it | "remove it now", or editing the page |
 
-Outside sync, and as it was before it: earlier versions of other memories on a person's own computer, snapshots and backups until they are pruned, and memories that say it in their own right.
+Outside sync, and as it was before it: earlier versions of other memories, my page, journal and handoffs in each store, the print of a memory's first wording on that memory's own row (`origin.spanHash`), the log of session text until it ages out, snapshots and backups until they are pruned, and memories that say it in their own right.
