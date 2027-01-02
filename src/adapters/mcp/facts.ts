@@ -180,6 +180,7 @@
  * Pure: reads only, writes nothing — the console's `ask` runs it on a
  * read-only store. NO MODEL CALL.
  */
+import { BROUGHT_BACK_EVENT, saidAgainOn } from "../../core/bring-back.js";
 import type { Counterpart } from "../../core/counterpart.js";
 import { sessionsHere } from "../../core/coverage/index.js";
 import { happenedAlready } from "../../core/counterpart-wake-news.js";
@@ -681,6 +682,8 @@ export interface FactItem {
    * confirmation. Absent on anything else.
    */
   readonly updated?: string;
+  /** The day the same words, forgotten, were said again and brought it back (`core/bring-back.ts`). Absent on most. */
+  readonly saidAgain?: string;
   /**
    * The time of day it was learned, `HH:MM` in the store's zone (its
    * `created_at`). Absent for a journal entry and for an old row with no
@@ -732,7 +735,7 @@ export interface FactItem {
 }
 
 /** What put a result inside the time window asked (`inWindow`). */
-export type TimeBy = "event" | "due" | "learned";
+export type TimeBy = "event" | "due" | "learned" | "said-again";
 
 export interface FactsTime {
   readonly cue: string;
@@ -1013,7 +1016,8 @@ function dueIn(
  * write)? A clock window also asks the learned moment's time of day. With
  * `due` (a window reaching past today), a reminder date inside the window's
  * days still to come puts it there too, ahead of the learned date
- * (`dueIn`); without it, exactly as before.
+ * (`dueIn`); without it, exactly as before. A memory with no day of its own
+ * is in a window by the moment it was said again, too (`again`).
  */
 function inWindow(
   row: RecallRow,
@@ -1022,6 +1026,7 @@ function inWindow(
   zone: string,
   chapterDates?: (id: string) => readonly string[],
   due?: (row: RecallRow) => string | null,
+  again?: (id: string) => number | undefined,
 ): TimeBy | null {
   // A chapter is also inside the window when one of its headings is dated
   // there: an episode written up the next morning names the day it was about.
@@ -1043,10 +1048,11 @@ function inWindow(
     return d.length > 0 && d >= window.from && d <= window.to ? "learned" : null;
   }
   const last = row.type === "episode" && row.updated_at !== null ? Math.max(first, row.updated_at) : first;
-  if (clock !== null) {
-    return localKey(last, zone) >= clock.from && localKey(first, zone) <= clock.to ? "learned" : null;
-  }
-  return localDate(last, zone) >= window.from && localDate(first, zone) <= window.to ? "learned" : null;
+  const within = (from: number, to: number): boolean =>
+    clock !== null ? localKey(to, zone) >= clock.from && localKey(from, zone) <= clock.to : localDate(to, zone) >= window.from && localDate(from, zone) <= window.to;
+  if (within(first, last)) return "learned";
+  const back = again?.(row.id);
+  return back !== undefined && within(back, back) ? "said-again" : null;
 }
 
 /**
@@ -1406,6 +1412,12 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // pending reminder), a clock time or a soft word. Only the window's days
   // from today on: what was due before today is past, read by when it
   // happened or was learned, as ever.
+  let againHeld: Map<string, number> | null = null;
+  /** The moment a memory was last said again after it was forgotten, by id: few, read once. */
+  const again = (id: string): number | undefined => {
+    againHeld ??= new Map(safe(() => store.eventLog({ name: BROUGHT_BACK_EVENT, order: "asc" }), []).flatMap((e) => (e.ref === null ? [] : [[e.ref, e.at] as const])));
+    return againHeld.get(id);
+  };
   let repeatsHeld: Map<string, { anchor: string; rule: Recurrence }> | null = null;
   /** The repeating reminders, read once and only when a reminder date is read. */
   const repeats = (): Repeats => {
@@ -1463,7 +1475,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
    * with no day at all, planned or left open.
    */
   const placed = (r: RecallRow, w: DayWindow): TimeBy | null => {
-    if (list === null) return inWindow(r, w, time?.clock ?? null, zone, chapterDates, due);
+    if (list === null) return inWindow(r, w, time?.clock ?? null, zone, chapterDates, due, again);
     if (due?.(r) != null) return "due";
     if (r.type !== "memory" || nowOf.has(r.id)) return null;
     const plan = PLAN_STATUSES.some((s) => s === r.status);
@@ -1728,7 +1740,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   if (softWindow !== null && top > 0) {
     for (const c of pool.values()) {
       const r = rows.get(c.id) as RecallRow;
-      if (inWindow(r, softWindow, null, zone, chapterDates) === null) continue;
+      if (inWindow(r, softWindow, null, zone, chapterDates, undefined, again) === null) continue;
       c.score += FACTS_SOFT_RECENT_BONUS * top;
       c.ways.add("time");
     }
@@ -1752,7 +1764,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const first = r.created_at;
     if (first === null || first <= 0) return r.learned_on.length > 0 ? clamp(r.learned_on) : null;
     const last = r.type === "episode" && r.updated_at !== null ? Math.max(first, r.updated_at) : first;
-    return clamp(localDate(last, zone));
+    const back = again(r.id);
+    const said = back === undefined ? null : localDate(back, zone);
+    return said !== null && said <= edge ? said : clamp(localDate(last, zone));
   };
   /** Days from a row's `dayNear` to `edge`; null when it has none. */
   const daysTo = (r: RecallRow | undefined, edge: string): number | null => {
@@ -1789,7 +1803,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   }
   const moment = (id: string): number => {
     const r = rows.get(id);
-    return r === undefined ? 0 : (r.type === "episode" ? (r.updated_at ?? r.created_at ?? 0) : (r.created_at ?? 0));
+    return r === undefined ? 0 : (r.type === "episode" ? (r.updated_at ?? r.created_at ?? 0) : Math.max(r.created_at ?? 0, again(id) ?? 0));
   };
   // EVERY LIVED MATCH BEFORE EVERY STARTER ONE (S1 fix, ROADMAP 11-03; see
   // `core/told.ts`): whatever the scores, lived matches first, then the seeds,
@@ -2585,6 +2599,10 @@ function factItem(
       const d = journal || now !== undefined ? null : safe(() => updatedDay(store, row.id), null);
       return d === null ? {} : { updated: d };
     })(),
+    ...((): { saidAgain?: string } => {
+      const d = journal ? null : saidAgainOn(store, row.id);
+      return d === null || d === learned ? {} : { saidAgain: d };
+    })(),
     ...(learnedAt.length === 5 ? { learnedAt } : {}),
     where: parts?.where ?? null,
     who: parts?.who ?? null,
@@ -2794,7 +2812,8 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     const extra = `${m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`}${m.holdsUntil === undefined ? "" : ` · ${holdsWords(m.holdsUntil)}${m.holdsUntilOn === undefined ? "" : ` (${shortDate(m.holdsUntilOn, today)})`}${m.holdsEnded === undefined ? "" : ` (the night read that it may have happened, ${shortDate(m.holdsEnded, today)})`}`}`;
     const by = m.timeBy === "learned" && m.occurredOn === null ? " (in the window by this date)" : "";
     const at = time === undefined ? "" : ` ${time}`;
-    out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${where}${who}${updated} · ${standing}${extra}`);
+    const again = m.saidAgain === undefined ? "" : `, said again ${shortDate(m.saidAgain, today)}${m.timeBy === "said-again" ? " (in the window by this date)" : ""}`;
+    out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${again}${where}${who}${updated} · ${standing}${extra}`);
   }
   for (const e of m.earlier) {
     const dates = [...(e.happened === undefined ? [] : [`${e.happened.word} ${shortDateWithWeekday(e.happened.on, today)}`]), ...(e.learned === null ? [] : [`learned ${shortDate(e.learned, today)}`])];

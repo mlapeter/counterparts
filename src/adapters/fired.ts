@@ -1030,6 +1030,13 @@ export const MECHANISMS: readonly Mechanism[] = [
     evidence: { kind: "probe", probe: "removals" },
   },
   {
+    id: "bring-back",
+    label: "a memory that had been let go was said again, and is back",
+    module: "bring-back.ts",
+    cadence: { kind: "occasion", when: "the words of a let-go memory are said again" },
+    evidence: { kind: "event", names: ["memory.brought-back"] },
+  },
+  {
     id: "unmerge",
     label: "the owner put back a memory a merge had archived",
     module: "store/owner-op-seam.ts",

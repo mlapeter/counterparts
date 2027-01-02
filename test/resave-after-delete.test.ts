@@ -4,8 +4,11 @@
  * The content ledger refused a write whose words matched any accepted proposal,
  * so a memory deleted in chat (held, then erased) blocked the same words
  * forever. Now a prior whose memory is on the deny list is no repeat for an
- * awake write. An archived memory still is (its words are still in memory),
- * and so is a mint that failed (no row is not "deleted"). A write-up still
+ * awake write. An archived memory still is, and so is a mint that failed (no
+ * row is not "deleted"). Except one that was FORGOTTEN, since 2027-01-02: "its
+ * words are still in memory" was the reason here, and it holds where something
+ * newer stands in for the memory, not for a pruned one, which no search
+ * reaches. That one comes back (`said-again-after-forgotten.test.ts`). A write-up still
  * treats the deleted words as said: a night never brings back what was erased.
  *
  * Through the real doors: `remember` (local) and `delete_memory` (claude.ai),
@@ -125,7 +128,7 @@ describe("re-saving words after deleting them", () => {
     expect(answer).toContain("tide chart");
   });
 
-  test("unchanged: an archived memory still answers duplicate-content", async () => {
+  test("unchanged: a memory archived for another reason than being forgotten still answers duplicate-content", async () => {
     const s = server();
     const id = String(sc(await s.call("remember", { text: NOTE }))["id"]);
     s.counterpart.store.archive(id, "test");

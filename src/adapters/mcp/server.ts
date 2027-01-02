@@ -397,6 +397,7 @@ import {
   undatedReminderWarning,
   factsEcho,
   tagsEcho,
+  broughtBackEcho,
   readPeople,
   peopleEcho,
   cardEcho,
@@ -2547,6 +2548,7 @@ export class McpServer {
     return this.depositResult("remember", answered, {
       // FEELINGS CARRY ACROSS A REVISION (TRY gauntlet, 12-21): a revision that sends no `feelings` at all keeps the
       // ones the memory it replaced had; any `feelings` sent, even none, are the new memory's own.
+      ...broughtBackEcho(deposit, (id) => this.folderShut(id)),
       ...felt,
       ...this.readerOwnNote(reader),
       ...this.readerHeldNote(deposit),
@@ -3275,6 +3277,14 @@ export class McpServer {
     const shown = room <= 0 ? near.slice(0, 1).filter((n) => n.openAsk !== undefined) : near.slice(0, room);
     // Its words end at 160 characters or so, and may stop before the part that says who may be told: that comes first (2027-01-02).
     return shown.map(({ id, standing, ...rest }) => ({ id, ...(standing === undefined ? {} : { standing }), ...conditionOf(this.asksOf(id)), ...rest }));
+  }
+
+  /** Is this memory's folder off, paused or observer (`memoryClosedTo`)? This folder's own never is. */
+  private folderShut(id: string): boolean {
+    const on = this.folderOn();
+    const row = this.counterpart.store.row(id);
+    const here = (this.scope ?? "").trim();
+    return on !== undefined && (row === undefined || memoryClosedTo(this.counterpart.store, row, on, here === "" ? undefined : here));
   }
 
   /**
@@ -6298,6 +6308,10 @@ export class McpServer {
     try {
       const row = this.counterpart.store.row(deposit.memoryId);
       const skill = row?.kind === "skill" && (CORE_ABOUT_MARKS as readonly string[]).includes(mark);
+      // A MEMORY SAID AGAIN keeps the mark its person set on it (2027-01-02).
+      if (deposit.broughtBack !== undefined && row?.about_by === "owner") {
+        return { about: { stored: false, reason: "owner-set", mark: row.about, note: "The person set this memory's mark themselves, so it stays as they left it." } };
+      }
       this.counterpart.store.setAbout(deposit.memoryId, mark, { by: "writer" });
       return {
         about: {

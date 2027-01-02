@@ -309,6 +309,9 @@ and their records; the next session's briefing, written last; a per-cycle summar
    gated text is byte-identical, so the count is unknown and only a scan can give it. The
    repair for stores that already lost one is `counterparts repair-merged-beliefs`
    (`cli/` §5, `store/owner-op-seam.ts#unarchiveMerged`).*
+   **9d. [M] Words said again after something else took the original's place are never joined into it**
+   (2027-01-02, `dedup.ts#saidAgainSince`): the original reads as earlier, so the later telling would be
+   lost, and what it was written over would read as current again. A fold or a near-copy doesn't count.
 10. **[M]** Observer sessions spawn no cycle at all — a cycle advances the clock, decays the
     store, and rewrites the briefing: *the instrument mutating what it measures* (scar E7).
 11. **[M]** A worker that cannot run — missing credential, unmet dependency, repeated
@@ -355,7 +358,7 @@ and their records; the next session's briefing, written last; a per-cycle summar
     review slack, so a shorter default would destroy the run's record from under it; no
     reader found on 2026-09-05 needs more (`NOTES.md` §15 lists them). **Kept by kind:**
     every row the store latches with a `dedup_key` — `memory.pruned`, `memory.merged`,
-    `memory.unmerged`, `band.promoted`, `band.transition`, `revision.pressure`,
+    `memory.unmerged`, `memory.brought-back`, `band.promoted`, `band.transition`, `revision.pressure`,
     `gate.chunk` — is kept at any age; that is what `repair-merged-beliefs`, the owner's
     read-only check (`memory.merged` rows with `sch_` losers), the symmetry counter (G14)
     and `schemas.story()` read, and the phase counts them as the named skip `latched`
