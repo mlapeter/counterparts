@@ -1132,6 +1132,8 @@ export function namedSetDowns(raw: unknown): SetDownNamed[] {
 
 export interface PageVersion {
   readonly seq: number;
+  /** The version its own write recorded (`SELF_PAGE_REVISED_EVENT`). */
+  readonly wroteAs: number;
   readonly day: number;
   readonly body: string | null;
   readonly bytes: number | null;
@@ -2349,7 +2351,7 @@ export class Self {
       .versions(id)
       .slice()
       .sort((a, b) => b.seq - a.seq)
-      .map((v) => {
+      .map((v, i, all) => {
         let body: string | null = null;
         if (opts.bodies !== false) {
           try {
@@ -2358,9 +2360,13 @@ export class Self {
             body = null;
           }
         }
-        const wroteIt = wrote.get(v.seq - 1) ?? { reason: null, by: null };
+        // The write that made it is the one that archived the version before it, and carries that number: `seq - 1`, unless
+        // an erase moved the page's version in between (2027-01-02, `store/page-words.ts`), which no version is kept of.
+        const before = all[i + 1]?.seq ?? (wrote.has(v.seq - 1) ? v.seq - 1 : 0);
+        const wroteIt = wrote.get(before) ?? { reason: null, by: null };
         return {
           seq: v.seq,
+          wroteAs: before,
           day: v.version_day,
           body,
           bytes: body === null ? null : byteLength(body),

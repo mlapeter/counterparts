@@ -346,3 +346,16 @@ test("a young store: a chapter and a handoff that quote it word for word are nam
   expect(w.c.store.list({ type: "episode" }).map((x) => w.c.store.row(x)?.body).join("")).toContain(SAID);
   w.c.close();
 });
+
+test("the page's history still says who wrote each version, and why, after an erase moved its number", async () => {
+  const w = open();
+  const id = w.put(SAID);
+  w.c.revisePage(PAGE, { reason: "the first", by: "owner" });
+  await w.remove(id);
+  w.later(25 * HOUR);
+  expect(sweepHeldRemovals(w.c.store, { now: w.now() })?.erased).toHaveLength(1);
+  w.night(`${WITHOUT}\n- The boats are in.`, { reason: "the second" });
+  w.c.revisePage("# Who I am\n\nI keep the book.", { reason: "the third", by: "owner" });
+  expect(w.c.selfPageVersions().map((v) => [v.seq, v.reason, v.by])).toEqual([[3, "the second", "writer"], [2, "the first", "owner"]]);
+  w.c.close();
+});
