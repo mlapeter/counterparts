@@ -955,6 +955,7 @@ export function contentHashOf(text: string): string {
   return hashText(normalize(text));
 }
 
-function normalize(text: string): string {
+/** What two sayings are compared by: a space more or another capital is the same thing said. */
+export function normalize(text: string): string {
   return text.trim().replace(/\s+/g, " ").toLowerCase();
 }

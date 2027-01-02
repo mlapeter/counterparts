@@ -4,6 +4,7 @@
  * says it where the correction was known means it, and that is a new memory. Only the computer it was said on can tell
  * the two apart, so a `save` names the ones it had (`again`). Ids, never words; no clock decides.
  */
+import { FORGOTTEN_REASONS } from "../recall/standing.js";
 import { EARLIER_OF_META } from "../store/operational.js";
 import { causesStanding } from "./named.js";
 import type { Store } from "../store/index.js";
@@ -16,9 +17,12 @@ export const gaveWay = (store: Store, t: SyncTables, id: Ref, except?: Ref): boo
   (t.db.get("SELECT 1 FROM contradictions WHERE over = ? AND state = 'settled' AND how = 'corrected' AND holds IS NOT NULL AND holds <> ?", id, except ?? "") !== undefined ||
     causesStanding(store, t, id).some((c) => c.by !== null && c.by !== except));
 
-/** Memories with just the words of `id` that this computer has beside it. Not one that stays here: nobody else has it. */
+/**
+ * Memories with just the words of `id` that this computer has beside it. Not one that stays here: nobody else has
+ * it. Nor one that only faded: that is each computer's own, and the others may have it live, which is the one that is said. */
 function among(store: Store, t: SyncTables, id: Ref, same: readonly Ref[]): { again?: readonly Ref[] } {
-  const again = same.filter((x) => x !== id && store.heldBack(x) === null).sort();
+  const faded = (x: Ref): boolean => store.row(x)?.archived === 1 && FORGOTTEN_REASONS.has(store.row(x)?.archived_reason ?? "") && !gaveWay(store, t, x, id);
+  const again = same.filter((x) => x !== id && store.heldBack(x) === null && !faded(x)).sort();
   return again.length === 0 ? {} : { again };
 }
 
