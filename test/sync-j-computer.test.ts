@@ -5,7 +5,7 @@
  * Invented tokens.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cpSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,6 +13,9 @@ import { pathToFileURL } from "node:url";
 import { hereNow, isHere, noteHere } from "../src/adapters/sync/here.js";
 import { forgetSignIn, keptIn, readSignIn, readUnanswered, signInOf, signInPath, writeSignIn, writeUnanswered } from "../src/adapters/sync/sign-in-file.js";
 import type { SignIn } from "../src/adapters/sync/sign-in-file.js";
+import { openServer } from "../src/adapters/mcp/index.js";
+import { setScope, writeScopes, emptyRegistry } from "../src/adapters/scopes.js";
+import { noteFolder } from "../src/adapters/sync/folders.js";
 import { Store } from "../src/core/store/index.js";
 
 let root: string;
@@ -42,15 +45,14 @@ function signedIn(name = "store"): string {
 const how = (dir: string): string => within(dir, (s) => signInOf(s).is);
 
 describe("the sign-in's file", () => {
-  test("written, replaced by a renewal while somebody has it open, and forgotten; nothing half-written is left", () => {
+  test("written, replaced by a renewal while another program reads it, and forgotten; nothing half-written is left", async () => {
     const dir = signedIn();
+    // A scanner, or the console in another window: has it open for a moment.
+    const reads = `const fs = require("node:fs"); const f = fs.openSync(${JSON.stringify(signInPath(dir))}, "r"); console.log("open"); setTimeout(() => fs.closeSync(f), 400);`;
+    const reader = Bun.spawn([process.execPath, "-e", reads], { stdout: "pipe", env: { ...process.env } });
+    await reader.stdout.getReader().read();
     within(dir, (s) => {
-      const open = openSync(signInPath(dir), "r");
-      try {
-        expect(keptIn(s).write(signIn("2"), signIn("1"))).toEqual(signIn("2"));
-      } finally {
-        closeSync(open);
-      }
+      expect(keptIn(s).write(signIn("2"), signIn("1"))).toEqual(signIn("2"));
       // One that asked with the earlier sign-in replaces and forgets nothing.
       expect(keptIn(s).write(signIn("3"), signIn("1"))).toEqual(signIn("2"));
       expect(keptIn(s).forget(signIn("1"))).toEqual(signIn("2"));
@@ -59,6 +61,7 @@ describe("the sign-in's file", () => {
       expect(readSignIn(dir)).toBeNull();
       forgetSignIn(dir);
     });
+    await reader.exited;
   });
 
   // Windows has no such modes: who may read the file is the folder's, which is the person's own.
@@ -111,5 +114,49 @@ describe("which folder this is", () => {
     expect(here.ino).toMatch(/^[1-9]\d*$/);
     if (process.platform !== "linux") expect(here.made).not.toBeNull();
     expect(readFileSync(signInPath(join(root, "store")), "utf8")).toContain("refresh-1");
+  });
+});
+
+/** Real folders, as this system writes them: the tests beside this one name theirs `/work/shed`. */
+describe("a person's folders", () => {
+  async function saved(folder: string, scopes: string, text: string): Promise<{ readonly kinds: string[]; readonly sent: string; readonly address: unknown }> {
+    const s = openServer({ dir: join(root, "store"), session: `sess_${text.length}`, scope: folder, scopesFile: scopes, timeZone: "UTC" });
+    try {
+      const store = s.counterpart.store;
+      if (store.syncRead((t) => t.on()) !== true) store.syncStep((t) => t.turnOn());
+      noteFolder(store, folder);
+      const before = store.syncRead((t) => t.unsent(1_000).length) ?? 0;
+      await s.call("remember", { text });
+      await s.call("session_end", { handoff: `Next: ${text}` });
+      const queued = (store.syncRead((t) => t.unsent(1_000)) ?? []).slice(before);
+      return { kinds: queued.map((q) => q.kind), sent: queued.map((q) => q.action).join("\n"), address: store.syncRead((t) => t.addressOf(folder)) };
+    } finally {
+      s.counterpart.close();
+    }
+  }
+
+  test("one that is off keeps its memories here, however its path was written; an open one sends, by its project's address and never its path", async () => {
+    const [shed, quay] = [join(realpathSync(root), "shed"), join(realpathSync(root), "quay")];
+    for (const [at, name] of [[shed, "shed"], [quay, "quay"]] as const) {
+      mkdirSync(join(at, ".git"), { recursive: true });
+      writeFileSync(join(at, ".git", "config"), `[remote "origin"]\n\turl = git@github.com:someone/${name}.git\n`);
+      mkdirSync(join(at, "inner"));
+    }
+    const scopes = join(root, "scopes.json");
+    // As `counterparts` writes it.
+    writeScopes(scopes, setScope(emptyRegistry(), shed, "off", { at: "2026-12-01T00:00:00.000Z" }));
+    expect((await saved(shed, scopes, "The shed door sticks in the rain.")).kinds).toEqual([]);
+    expect((await saved(join(shed, "inner"), scopes, "The shelf inside the shed is loose.")).kinds).toEqual([]);
+    const out = await saved(quay, scopes, "The quay lamp is green at night.");
+    expect(out.kinds).toContain("save");
+    expect(out.kinds).toContain("handoff.write");
+    expect(out.address).toBe("github.com/someone/quay");
+    expect(out.sent).toContain("github.com/someone/quay");
+    for (const path of [quay, quay.replaceAll("\\", "/"), JSON.stringify(quay).slice(1, -1), "RUNNER~1"]) expect(out.sent).not.toContain(path);
+    if (process.platform !== "win32") return;
+    // Typed by hand: slashes, and a small drive letter.
+    const typed = quay.replaceAll("\\", "/").replace(/^[A-Z]/, (c) => c.toLowerCase());
+    writeFileSync(scopes, JSON.stringify({ version: 1, scopes: { [typed]: { mode: "off", since: "2026-12-01T00:00:00.000Z" } } }));
+    expect((await saved(quay, scopes, "The quay lamp was changed on Tuesday for a brighter one.")).kinds).toEqual([]);
   });
 });

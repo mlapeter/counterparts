@@ -73,7 +73,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: The sync tests, on native Windows
         shell: bash
-        run: bun test --timeout 60000 test/sync-*.test.ts
+        run: bun test --preload ./test/windows-names.ts --timeout 60000 test/sync-*.test.ts
 
   pack:
     if: inputs.only != 'sync'
