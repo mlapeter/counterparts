@@ -56,6 +56,7 @@
  * No body text, no question text, no note text ever reaches an event.
  */
 import { noteHanded } from "../../core/sync/note-handed.js";
+import type { Who } from "../../core/sync/note-handed.js";
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
@@ -609,6 +610,7 @@ export class McpServer {
     this.counterpart.self.nightRun = ((opts.env ?? process.env)[NIGHT_RUN_ENV] ?? "").trim() || null;
     this.launchedSession =
       opts.session !== undefined && opts.session.length > 0 ? opts.session : null;
+    this.handedEarly = this.launchedSession === null ? new Set() : undefined;
     const scope = resolveScope(opts.scope, opts.counterpart.store.dir);
     this.placeScope = scope.scope;
     this.scopeSource = scope.source;
@@ -1005,7 +1007,7 @@ export class McpServer {
     try {
       this.noteProject();
       // What the night's session was told before this call (`sync/handed.ts`).
-      if (night) noteHanded(this.counterpart.store, this.session, null, true);
+      if (night) noteHanded(this.counterpart.store, this.handedTo(), null, true);
       try {
         result = await this.dispatch(name, args);
       } catch (err) {
@@ -1022,7 +1024,7 @@ export class McpServer {
       const out = this.withinCeiling(name, args, this.withUpdateNotice(name, served));
       this.writePart(out);
       const sent = this.sendOnce(out);
-      noteHanded(this.counterpart.store, this.session, [sent.structuredContent, sent.content], night || this.nightReading());
+      noteHanded(this.counterpart.store, this.handedTo(), [sent.structuredContent, sent.content], night || this.nightReading());
       return sent;
     } finally {
       this.recordWrites();
@@ -1033,6 +1035,12 @@ export class McpServer {
       this.callObserver = null;
       this.callAs = null;
     }
+  }
+
+  /** What was handed before this server knew its session; none for one that was told it at its start. */
+  private readonly handedEarly: Set<string> | undefined;
+  private handedTo(): Who {
+    return { session: this.session, find: () => this.hostSession(), ...(this.handedEarly === undefined ? {} : { early: this.handedEarly }) };
   }
 
   /** A core event (`openServer`): one that says a dream, a reflection or the page was written is kept for the call's end. */

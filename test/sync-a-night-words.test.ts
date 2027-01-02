@@ -366,7 +366,7 @@ test("to note what was handed decides nothing of it: with settings that can't be
   off = null;
   const local = (): unknown => a.store.syncRead((t) => t.db.all("SELECT * FROM sync_local"));
   expect(local()).toEqual([]);
-  noteHanded(a.store, "sess_a", { ids: [id] }, true);
+  noteHanded(a.store, { session: "sess_a" }, { ids: [id] }, true);
   expect(handedTo(a.store, "sess_a")).toEqual([id]);
   expect(local()).toEqual([]);
 });
