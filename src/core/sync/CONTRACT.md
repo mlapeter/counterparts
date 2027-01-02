@@ -224,6 +224,7 @@ Two seams to agree by message, not by editing: what the memory server tells a pe
 - **Person cards** (E): the person's entry, with its names, travels (`card.save`); what the nights write about them doesn't yet. Each computer's own nights write that, for itself. One catches up by itself on whatever the nights it didn't have would have said (it reads what it hasn't read, not the last day).
 - **A dream's weights, links and replays** (E) stay on the computer that dreamed it, so only that one can take a night back.
 - **Words put back in a dream's queue after its night was sent** (`requeueSpilled`) are queued again only on the computer that dreamed it. The others go on counting those memories as dreamed on.
+- **Twin cards put back as two while sync is on** (`dream --undo-twins`) are two on that computer only, and the command says so; the others still show one. Put back before sync is turned on, they are two everywhere. The way to tell it: `schemas/INTERFACE-GAPS.md` §9.
 - **A kept memory used without being named** is found by its words alone (`unnamed-sources.ts`, two telling words). `core/likeness.ts` beside that rule would find light rewordings too.
 
 ## 11. Nights
