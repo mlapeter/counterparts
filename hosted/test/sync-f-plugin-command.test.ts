@@ -8,13 +8,14 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { openServer } from "../../src/adapters/mcp/index.js";
 import { SYNC_SERVER } from "../../src/adapters/sync/account.js";
+import { signInPath, unansweredPath } from "../../src/adapters/sync/sign-in-file.js";
 import { Store } from "../../src/core/store/index.js";
 import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -80,7 +81,7 @@ for (const flavor of ["core", "directory"] as const) {
       assert.equal(found.length, 1, `${end}: ${lines.join(" | ")}`);
       return found[0]!;
     };
-    assert.equal(lines.length, 4);
+    assert.equal(lines.length, 6);
     for (const l of lines) assert.doesNotMatch(l, /--(server|port|dir)/);
     // Nothing may run unasked but the look.
     assert.match(/^allowed-tools: (.+)$/m.exec(md)![1]!, / sync\)$|" sync\)$/);
@@ -106,7 +107,7 @@ for (const flavor of ["core", "directory"] as const) {
         if (pressed !== null || !existsSync(opened)) return;
         const url = readFileSync(opened, "utf8").trim();
         // The address can be read while the command still waits.
-        shownFirst = text.includes(url);
+        shownFirst = text.includes(`${r.origin}/oauth/authorize?`) && !text.includes(url);
         if (shownFirst) pressed = press(browser, `${flavor}@example.com`, url, decision);
       }, 50);
       const code = await new Promise<number>((done) => p.once("close", (c) => done(c ?? -1)));
@@ -133,9 +134,48 @@ for (const flavor of ["core", "directory"] as const) {
     const no = await sh(line(" --on"), "", {}, "deny");
     assert.match(no.text, /Not turned on: you said no in the browser\. Nothing was changed\./);
 
-    const on = await sh(line(" --on"));
+    // Signed in, and nothing more until the person says whose account it is, with the code it was asked with.
+    const syncs = (dir = store): boolean => {
+      const s = Store.open({ dir, observer: true });
+      try {
+        return s.syncRead((t) => t.on()) === true || s.syncRead((t) => t.computer()) !== null || existsSync(signInPath(dir));
+      } finally {
+        s.close();
+      }
+    };
+    const ask = async (): Promise<string> => {
+      const said = await sh(line(" --on"));
+      assert.equal(said.code, 0, said.text);
+      assert.equal(said.shownFirst, true);
+      assert.ok(said.text.includes(`You signed in as ${flavor}@example.com.`), said.text);
+      assert.match(said.text, /Nothing has been sent yet\./);
+      return /`\/counterparts:sync yes (\d{4})`/.exec(said.text)?.[1] ?? assert.fail(said.text);
+    };
+    const reply = (word: "yes" | "no", code: string): ReturnType<typeof sh> => sh(line(` --${word} CODE`).replace("CODE", code));
+    const first = await ask();
+    assert.equal(syncs(), false);
+    assert.equal(statSync(unansweredPath(store)).mode & 0o777, 0o600);
+    const other = first === "1234" ? "4321" : "1234";
+    for (const wrong of [other, "", `${first} ${first}`]) {
+      assert.notEqual((await reply("yes", wrong)).code, 0);
+      assert.equal(syncs(), false);
+    }
+    // Looking shows the question again, and answers nothing.
+    assert.match((await sh(line(" sync"))).text, new RegExp(`sync yes ${first}`));
+    const refused = await reply("no", first);
+    assert.match(refused.text, /This computer is signed out again, and nothing was sent or changed/);
+    assert.equal(existsSync(unansweredPath(store)), false);
+    assert.notEqual((await reply("yes", first)).code, 0);
+    // One that waited too long is over, whatever is run next.
+    const late = await ask();
+    const waiting = JSON.parse(readFileSync(unansweredPath(store), "utf8")) as object;
+    writeFileSync(unansweredPath(store), JSON.stringify({ ...waiting, until: Date.now() - 1 }));
+    assert.match((await reply("yes", late)).text, /waited too long/);
+    assert.equal(existsSync(unansweredPath(store)), false);
+    assert.equal(syncs(), false);
+
+    const on = await reply("yes", await ask());
     assert.equal(on.code, 0, on.text);
-    assert.equal(on.shownFirst, true);
     assert.match(on.text, /Sync is on/);
     assert.match(on.text, /a copy is in /);
     const now = await sh(line(" --now"));
@@ -154,7 +194,7 @@ for (const flavor of ["core", "directory"] as const) {
     const elsewhere = join(home, "elsewhere", "store");
     writeFileSync(config, JSON.stringify({ ...(JSON.parse(readFileSync(config, "utf8")) as object), dataDir: elsewhere }));
     Store.open({ dir: elsewhere }).close();
-    const moved = await sh(line(" --on"));
+    const moved = await reply("yes", await ask());
     assert.equal(moved.code, 0, moved.text);
     const isOn = (dir: string): boolean | undefined => {
       const s = Store.open({ dir, observer: true });

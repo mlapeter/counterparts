@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ import { openServer } from "../../src/adapters/mcp/index.js";
 import { computerName } from "../../src/adapters/sync/account.js";
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { NODE_HOOKS } from "../../src/adapters/runtime.js";
-import { readSignIn, signInPath, writeSignIn } from "../../src/adapters/sync/sign-in-file.js";
+import { forgetSignIn, readSignIn, readUnanswered, signInPath, writeSignIn, writeUnanswered } from "../../src/adapters/sync/sign-in-file.js";
 import { Store } from "../../src/core/store/index.js";
 import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -27,6 +27,7 @@ import type { Rig } from "./oauth-rig.js";
 /** These words, as a pattern. */
 const words = (w: string): RegExp => new RegExp(w.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 const EMAIL = "someone@example.com";
+const OTHER = "partner@example.com";
 let root: string;
 let r: Rig;
 before(async () => {
@@ -43,31 +44,31 @@ after(async () => {
 
 let browser: Browser;
 /** What a person does in the browser page the command opened. */
-async function press(url: string, decision: "allow" | "deny" = "allow"): Promise<void> {
-  let res = await browser.go(url);
+async function press(url: string, decision: "allow" | "deny" = "allow", who = browser): Promise<void> {
+  let res = await who.go(url);
   for (let i = 0; i < 12; i += 1) {
     if (res.status === 200) {
       const html = await res.text();
       if (!html.includes("decision")) break;
-      res = await followAllow(browser, await browser.form(new URL(res.url).pathname, { csrf: csrfOf(html), decision }));
+      res = await followAllow(who, await who.form(new URL(res.url).pathname, { csrf: csrfOf(html), decision }));
       continue;
     }
     const at = new URL(res.headers.get("location") ?? "", r.origin);
     if (at.origin !== r.origin) return void (await fetch(at));
-    res = at.pathname === "/login" ? await signInByLink(r, browser, EMAIL, "", at.searchParams.get("next")!) : await browser.go(at.toString());
+    res = at.pathname === "/login" ? await signInByLink(r, who, who === browser ? EMAIL : OTHER, "", at.searchParams.get("next")!) : await who.go(at.toString());
   }
   throw new Error(`the browser stopped at ${res.url}: ${String(res.status)}`);
 }
 
 const dirOf = (name: string): string => join(root, name);
-async function cli(name: string, args: string[], over: { press?: "allow" | "deny" | "never"; fetch?: FetchLike; answer?: string } = {}): Promise<{ code: number; text: string }> {
+async function cli(name: string, args: string[], over: { press?: "allow" | "deny" | "never"; fetch?: FetchLike; answer?: string; mine?: string; as?: Browser } = {}): Promise<{ code: number; text: string }> {
   const out: string[] = [];
   let pressed: Promise<void> = Promise.resolve();
   const code = await run([...args, "--dir", dirOf(name)], {
-    io: { out: (l) => out.push(l), err: (l) => out.push(l), ...(over.answer === undefined ? {} : { prompt: async () => over.answer as string }) },
+    io: { out: (l) => out.push(l), err: (l) => out.push(l), ...(over.answer === undefined ? {} : { prompt: async (q: string) => (q.startsWith("Is that your account?") ? (over.mine ?? "yes") : (over.answer as string)) }) },
     env: {},
     home: join(root, "home"),
-    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), ...(over.press === "never" ? { waitMs: 50 } : {}), open: (url) => void (pressed = over.press === "never" ? Promise.resolve() : press(url, over.press)) },
+    sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), ...(over.press === "never" ? { waitMs: 50 } : {}), open: (url) => void (pressed = over.press === "never" ? Promise.resolve() : press(url, over.press, over.as)) },
   });
   await pressed;
   return { code, text: out.join("\n") };
@@ -208,6 +209,141 @@ test("a browser that never comes back ends with a plain message, and nothing is 
   assert.match((await cli("waits", ["sync"])).text, words("Sync is off."));
 });
 
+/** Everything that says sync was ever here: its files and its rows. */
+function traces(name: string): unknown {
+  const store = Store.open({ dir: dirOf(name), observer: true });
+  try {
+    return [existsSync(signInPath(dirOf(name))), readUnanswered(dirOf(name)), store.syncRead((t) => t.db.all("SELECT * FROM sync_state ORDER BY 1"))];
+  } finally {
+    store.close();
+  }
+}
+/** The network, noting what was asked, with the sign-in's answer changed. */
+function watched(change: (said: Record<string, unknown>) => Record<string, unknown> = (x) => x): { readonly fetch: FetchLike; readonly asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    fetch: async (url, init) => {
+      const path = new URL(url).pathname;
+      asked.push(path);
+      const res = await fetch(url, init);
+      return path !== "/oauth/token" || !res.ok ? res : new Response(JSON.stringify(change((await res.json()) as Record<string, unknown>)), { status: 200 });
+    },
+  };
+}
+/** Signed in, and out again: the account's memory was asked for nothing. */
+const IN_AND_OUT = ["/oauth/register", "/oauth/token", "/oauth/revoke"];
+
+test("whose account it is, is asked before anything is sent; a no leaves nothing behind", async () => {
+  await cli("asked", ["init"]);
+  await remember("asked", "The spare oar is behind the boathouse.");
+  const was = traces("asked");
+  for (const mine of ["no", "", "y"]) {
+    const w = watched();
+    const said = await on("asked", { fetch: w.fetch, mine });
+    assert.notEqual(said.code, 0);
+    assert.match(said.text, words(`You signed in as ${EMAIL}. This computer will sync with that account's memory`));
+    assert.match(said.text, words("Not turned on. This computer is signed out again, and nothing was sent or changed."));
+    assert.deepEqual(traces("asked"), was);
+    assert.deepEqual(w.asked, IN_AND_OUT);
+  }
+  // A server that doesn't say whose it is: nobody can be asked.
+  const w = watched(({ account: _, ...rest }) => rest);
+  assert.match((await on("asked", { fetch: w.fetch })).text, words("the server didn't say whose account that is"));
+  assert.deepEqual(traces("asked"), was);
+  assert.deepEqual(w.asked, IN_AND_OUT);
+  // What it says is fit for a terminal.
+  const odd = await on("asked", { mine: "no", fetch: watched((t) => ({ ...t, account: "a\u001b[2Jb\u202e\n@example.com" })).fetch });
+  assert.match(odd.text, words("You signed in as a[2Jb@example.com. This"));
+});
+
+test("another account than before is refused, when sync was on and when it was off; the first one goes on", async () => {
+  await cli("couch", ["init"]);
+  const id = await remember("couch", "The spare oar is behind the boathouse.");
+  assert.equal((await on("couch")).code, 0);
+  const partner = new Browser(r.origin);
+  for (const lose of [async () => forgetSignIn(dirOf("couch")), async () => void (await cli("couch", ["sync", "--off"]))]) {
+    await lose();
+    const was = traces("couch");
+    const w = watched();
+    const said = await on("couch", { as: partner, fetch: w.fetch });
+    assert.notEqual(said.code, 0);
+    assert.match(said.text, words(`This computer synced with another account before (${EMAIL}). Going on would put that memory into ${OTHER}'s.`));
+    assert.deepEqual(traces("couch"), was);
+    assert.deepEqual(w.asked, IN_AND_OUT);
+    const again = await on("couch");
+    assert.equal(again.code, 0, again.text);
+    assert.match(again.text, words(`You signed in as ${EMAIL}.`));
+  }
+  assert.equal(holds("couch", id), true);
+});
+
+test("the page opens by an address on this computer; the real one is only on the screen", async () => {
+  await cli("shared", ["init"]);
+  const out: string[] = [];
+  let pressed: Promise<unknown> = Promise.resolve();
+  let opened = "";
+  await run(["sync", "--on", "--server", r.origin, "--dir", dirOf("shared")], {
+    io: { out: (l) => out.push(l), err: (l) => out.push(l), prompt: async (q: string) => (q.startsWith("Is that") ? "no" : new URL(r.origin).host) },
+    env: {},
+    home: join(root, "home"),
+    sync: {
+      open: (url) => {
+        opened = url;
+        // It leads there once.
+        pressed = fetch(url, { redirect: "manual" }).then(async (first) => {
+          assert.equal((await fetch(url, { redirect: "manual" })).status, 410);
+          await press(first.headers.get("location")!);
+        });
+      },
+    },
+  });
+  await pressed;
+  assert.match(opened, /^http:\/\/127\.0\.0\.1:\d+\/[\w-]{8}$/);
+  const real = out.find((l) => l.startsWith(`${r.origin}/oauth/authorize?`));
+  assert.ok(real !== undefined && !out.join("\n").includes(opened));
+});
+
+test("the worker ends a sign-in nobody answered in time, with sync off, and leaves one that still waits", async () => {
+  const dir = dirOf("shared");
+  const u = { signIn: { origin: r.origin, client: "c", access: "a", refresh: "b", until: 0 }, account: { id: "acc_1", email: EMAIL }, code: "4821", until: Date.now() + 60_000 };
+  writeUnanswered(dir, u);
+  const w = watched();
+  const config = { dataDir: dir, snapshots: { daily: false } };
+  await runOnce({ config, embedder: null, sync: { fetch: w.fetch } });
+  assert.deepEqual([readUnanswered(dir), w.asked], [u, []]);
+  // A yes sends nothing to a server this file names: another than ours is agreed to in a terminal.
+  const planted = await cli("shared", ["sync", "--yes", "4821"], { fetch: () => assert.fail("nothing may be sent") });
+  assert.match(planted.text, words("is not for Counterparts Online"));
+  assert.equal(existsSync(signInPath(dir)), false);
+  writeUnanswered(dir, { ...u, until: Date.now() - 1 });
+  await runOnce({ config, embedder: null, sync: { fetch: w.fetch } });
+  assert.deepEqual([readUnanswered(dir), w.asked], [null, ["/oauth/revoke"]]);
+});
+
+test("a lost sign-in is said once by itself, and again only after one that worked", async () => {
+  await cli("told", ["init"]);
+  await on("told");
+  const hears = async (): Promise<boolean> => {
+    const server = openServer({ dir: dirOf("told"), session: "sess_told", scope: dirOf("told"), timeZone: "UTC" });
+    try {
+      return words("Sync has stopped: this computer isn't signed in any more.").test(JSON.stringify(await server.call("recall", { question: "where is the oar?" })));
+    } finally {
+      server.counterpart.close();
+    }
+  };
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal(await hears(), false);
+    forgetSignIn(dirOf("told"));
+    await cli("told", ["sync", "--now"]);
+    assert.deepEqual([await hears(), await hears()], [true, false]);
+    // Found out again is not news.
+    await cli("told", ["sync", "--now"]);
+    assert.equal(await hears(), false);
+    assert.equal((await on("told")).code, 0);
+  }
+});
+
 test("this computer's name goes with the sign-in, where the person sees it, and with nothing after", async () => {
   await cli("named", ["init"]);
   const sent: { path: string; body: string }[] = [];
@@ -310,7 +446,7 @@ test("the plugin directory's build, as it is installed: signs in, and one round 
   writeFileSync(
     script,
     `const { run } = await import(${JSON.stringify(join(built, "src/adapters/cli/index.js"))});
-const io = { out: (l) => console.log(l), err: (l) => console.log(l), prompt: async () => ${JSON.stringify(new URL(r.origin).host)} };
+const io = { out: (l) => console.log(l), err: (l) => console.log(l), prompt: async (q) => (q.startsWith("Is that your account?") ? "yes" : ${JSON.stringify(new URL(r.origin).host)}) };
 process.exit(await run(process.argv.slice(2), { io, env: {}, home: ${JSON.stringify(join(root, "home"))}, sync: { open: (url) => console.log("OPEN " + url) } }));`,
   );
   const env = { PATH: process.env["PATH"], HOME: join(root, "home") };

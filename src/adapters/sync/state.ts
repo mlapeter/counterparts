@@ -67,7 +67,7 @@ export function syncState(store: Store): SyncState {
  */
 export function inTheirWords(text: string, route: InstallRoute = installRoute(process.env)): string {
   if (route === "npm") return text;
-  return text.replaceAll(/`counterparts sync(?: --(on|off|now))?`/g, (terminal: string, what?: string) => {
+  return text.replaceAll(/`counterparts sync(?: --(on|off|now|yes \d+|no \d+))?`/g, (terminal: string, what?: string) => {
     const typed = `\`/counterparts:sync${what === undefined ? "" : ` ${what}`}\``;
     return route === "plugin" ? typed : `${terminal} (or ${typed} in Claude Code)`;
   });
@@ -146,4 +146,17 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
 /** Does a person have something to do? */
 export function syncNeedsYou(s: SyncState): boolean {
   return s.on && !s.account && (!s.signedIn || (s.trouble !== null && stopped(s.trouble.code).fix !== null));
+}
+
+/**
+ * THIS COMPUTER'S SIGN-IN WAS LOST, said once and not only to who asks: they
+ * would notice it by what is missing. Again only after a sign-in that worked.
+ */
+export function signInLost(store: Store): { readonly line: string; told(): void } | null {
+  const lost = store.syncRead((t) => t.on() && t.get(ROUND.LOST_TOLD) === undefined && ["token", "signed-out"].includes(troubleOf(t)?.code ?? ""));
+  if (lost !== true) return null;
+  return {
+    line: inTheirWords("Sync has stopped: this computer isn't signed in any more. Nothing is lost, and new memories stay here until you sign in again. Run `counterparts sync --on`."),
+    told: () => store.syncStep((t) => t.set(ROUND.LOST_TOLD, String(store.now()))),
+  };
 }

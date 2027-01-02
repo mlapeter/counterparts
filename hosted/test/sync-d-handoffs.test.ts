@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { run } from "../../src/adapters/cli/index.js";
 import { syncRound } from "../../src/adapters/sync/round.js";
 import { endCarried } from "../../src/core/sync/handlers/handoffs.js";
 import type { Store } from "../../src/core/store/index.js";
@@ -27,6 +28,8 @@ const KILN = "github.com/someone/kiln";
 
 interface World {
   online<T>(fn: (s: Store) => T | Promise<T>): Promise<T>;
+  /** What the person's account page says waits, if it says so. */
+  page(): Promise<string | null>;
   join(name: string): Promise<{ readonly m: Machine; round(): Promise<void>; says(): string[] }>;
 }
 
@@ -41,6 +44,12 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
     await run({
       online: (fn) =>
         r.app.tenants.withTenant(r.app.accounts.person(r.app.accounts.personByIdentity("email", ANN)!)!.storeId!, {}, (target, server) => target.serial(async () => fn(server.counterpart.store))),
+      page: async () => {
+        const res = await browser!.go("/account");
+        const html = await res.text();
+        assert.ok(res.status === 200 && html.includes("Anns-Laptop"), String(res.status));
+        return /href="\/account\/waiting"/.exec(html)?.[0] ?? null;
+      },
       join: async (name) => {
         const c = await computer(r, `cmp_${name}`, browser === undefined ? { email: ANN } : { browser });
         browser ??= c.signedIn.browser;
@@ -80,7 +89,7 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
 const asideOf = (s: Store): string => JSON.stringify(s.syncRead((t) => t.db.all("SELECT state, reason, action FROM sync_aside")));
 
 test("the online memory carries the live one only, a later computer gets that and no other, and its words go with a retire", () =>
-  world(async ({ online, join: joins }) => {
+  world(async ({ online, page, join: joins }) => {
     const a = await joins("laptop");
     const write = (body: string, session: string) => a.m.did(() => a.m.server.counterpart.handoffs.write({ scope: "/at/laptop", body, session }));
     write("The flue is half done.", "s1");
@@ -97,6 +106,13 @@ test("the online memory carries the live one only, a later computer gets that an
     for (const gone of ["half done", "ladder"]) assert.ok(!now.includes(gone), gone);
     assert.equal(await online((s) => s.syncRead((t) => t.waiting().length + t.aside().length)), 0);
 
+    assert.equal(await page(), null);
+    // The page would say so if it were waiting.
+    const become = (state: string, was: string): Promise<unknown> => online((s) => s.syncStep((t) => t.db.run("UPDATE sync_aside SET state = ? WHERE state = ?", state, was)));
+    await become("waiting", "carried");
+    assert.notEqual(await page(), null);
+    await become("carried", "waiting");
+
     // The log's own words run out; then another computer joins.
     await online((s) => new StoreLog(s).emptyOld(async () => undefined, { all: true }));
     const late = await joins("mini");
@@ -109,6 +125,22 @@ test("the online memory carries the live one only, a later computer gets that an
     for (let i = 0; i < 2; i += 1) for (const c of [late, a]) await c.round();
     assert.deepEqual(a.says(), []);
     assert.ok(!(await online(asideOf)).includes("glaze"));
+  }));
+
+test("erased while it is carried: its words are gone online, and a later computer never gets it", () =>
+  world(async ({ online, join: joins }) => {
+    const a = await joins("laptop");
+    const id = a.m.did(() => a.m.server.counterpart.handoffs.write({ scope: "/at/laptop", body: "The flue is half done.", session: "s1" })).id!;
+    await a.round();
+    assert.ok((await online(asideOf)).includes("flue"));
+    const out: string[] = [];
+    const code = await run(["remove", id, "--confirm", "--dir", a.m.store.dir], { io: { out: (l) => out.push(l), err: (l) => out.push(l), prompt: async () => id }, env: {}, home: a.m.store.dir });
+    assert.equal(code, 0, out.join("\n"));
+    for (let i = 0; i < 2; i += 1) await a.round();
+    assert.ok(!(await online(asideOf)).includes("flue"));
+    const late = await joins("mini");
+    await late.round();
+    assert.deepEqual(late.says(), []);
   }));
 
 test("carried for 30 days and no longer, though nothing else happens", () =>

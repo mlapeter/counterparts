@@ -39,6 +39,10 @@ export const ROUND = {
   DONE_AT: "round.doneAt",
   /** `{code, at, since}`: what the last one stopped on. Gone once one gets to the end. */
   TROUBLE: "round.trouble",
+  /** The person was told that the sign-in was lost; until one works again. */
+  LOST_TOLD: "round.lostTold",
+  /** Whose account this computer syncs with, `{ id, email }`: kept when it is turned off. */
+  ACCOUNT: "round.account",
 } as const;
 
 /** Longer than one request can take, so a live round always renews in time. */
@@ -87,6 +91,7 @@ export async function syncRound(store: Store, log: () => AccountLog, opts: Round
       if (stopped === null) {
         t.set(ROUND.DONE_AT, String(store.now()));
         t.set(ROUND.TROUBLE, null);
+        t.set(ROUND.LOST_TOLD, null);
       } else if (stopped !== "off" && stopped !== "busy" && stopped !== "out-of-time") {
         const was = troubleOf(t);
         t.set(ROUND.TROUBLE, JSON.stringify({ code: stopped, at: store.now(), since: was?.code === stopped ? was.since : store.now() }));
@@ -120,6 +125,7 @@ export function turnOn(store: Store, log: LogId): void {
     // Off and on again: what was done meanwhile was not recorded, so the rows are read again.
     if (t.get(ROUND.ROWS_OWED) === undefined) t.set(ROUND.ROWS_OWED, "new");
     t.set(ROUND.TROUBLE, null);
+    t.set(ROUND.LOST_TOLD, null);
   });
 }
 

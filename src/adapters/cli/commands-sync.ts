@@ -7,6 +7,7 @@
  * - `--off`: stop, and forget the sign-in here. The memory stays whole;
  * - `--now`: a round now instead of after the next turn.
  */
+import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -24,9 +25,9 @@ import { fenceStore } from "../scopes.js";
 import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
 import { noteFolders } from "../sync/folders.js";
 import { SyncStopped } from "../sync/http-log.js";
-import { syncRound, turnOn } from "../sync/round.js";
-import { signIn, signOut } from "../sync/sign-in.js";
-import { forgetSignIn, readSignIn, serverOrigin, writeSignIn } from "../sync/sign-in-file.js";
+import { ROUND, syncRound, turnOn } from "../sync/round.js";
+import { endUnanswered, signIn, signOut } from "../sync/sign-in.js";
+import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
 import { noteWayBack, wayBack } from "../sync/way-back.js";
 import { NO_SYNC_HERE, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { openInBrowser } from "./commands-dashboard.js";
@@ -38,12 +39,15 @@ import type { FetchLike } from "../sync/http-log.js";
 import type { RoundReport } from "../sync/round.js";
 import type { WayBack } from "../sync/way-back.js";
 import type { SignInFailed } from "../sync/sign-in.js";
+import type { Account, SignIn, Unanswered } from "../sync/sign-in-file.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
 export const SYNC_FLAG_HELP: Record<string, string> = {
   on: "sign in through your browser and keep this memory the same on your computers and online",
   off: "stop syncing and sign this computer out; the memory here stays whole",
   now: "sync now, instead of after the next turn",
+  yes: "with the code `--on` printed: that is my account, go on",
+  no: "with the code `--on` printed: that isn't my account, sign this computer out again",
   port: "with --on: the port the browser comes back to, for a computer with no browser of its own",
   server: "with --on: another server than Counterparts Online, by its https address; it asks you before anything goes there",
 };
@@ -97,10 +101,10 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
     io.err(`No store at ${dir}. Run 'counterparts init${namedDir ? ` --dir ${dir}` : ""}' to create one.`);
     return EXIT.usage;
   }
-  const { on, off, now } = parsed.flags;
-  const asked = [on, off, now].filter((x) => x === true).length;
+  const { on, off, now, yes, no } = parsed.flags;
+  const asked = [on, off, now, yes, no].filter((x) => x === true).length;
   if (asked > 1) {
-    io.err("refused: --on, --off and --now are different things to do. Pass one.");
+    io.err("refused: --on, --off, --now, --yes and --no are different things to do. Pass one.");
     return EXIT.usage;
   }
   if (asked === 1 && observer) {
@@ -109,7 +113,7 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
   }
   // Turning it off works in every install.
   const sends = seam.syncs ?? INSTALL_SYNCS;
-  if (!sends && (on === true || now === true)) {
+  if (!sends && (on === true || now === true || yes === true)) {
     io.err(NO_SYNC_HERE);
     return EXIT.refused;
   }
@@ -119,6 +123,9 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
   // The folder settings sit beside the configuration, which need not be beside the store.
   if (config !== undefined) fenceStore(store, config.path);
   try {
+    if (yes === true || no === true) return await answer(store, io, parsed.positional, yes === true, fetch, config);
+    // One that waited too long ends with any of these; a new answer about sync ends one that still waits.
+    if (!observer) await endUnanswered(store.dir, fetch, store.now(), { all: on === true || off === true });
     if (on === true) return await turnSyncOn(store, io, parsed, fetch, seam.open ?? ((url) => openInBrowser(url, env)), route, seam.waitMs, config);
     if (off === true) return await turnSyncOff(store, io, fetch);
     if (now === true) {
@@ -132,6 +139,8 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
     }
     tell(store, io, sends);
     if (sends && !syncState(store).on) io.out("  `counterparts sync --on` keeps it the same on all your computers. Its text is then also kept in your online account.");
+    const u = readUnanswered(store.dir);
+    if (sends && u !== null && store.now() < u.until) for (const line of ask(u)) io.out(`  ${line}`);
     return EXIT.ok;
   } finally {
     counterpart.close();
@@ -204,18 +213,95 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     fetch,
     ...(port === undefined ? {} : { port }),
     ...(waitMs === undefined ? {} : { waitMs }),
-    show: (url) => {
+    show: (url, short) => {
       io.out("");
       io.out("Sign in, and choose Allow, in the browser page that just opened. If none did, open this on this computer:");
       io.out(url);
       if (route === "npm") io.out("(No browser here? Run this again with --port 8976 after connecting with: ssh -L 8976:127.0.0.1:8976 <this computer>, then open the address on the computer you are sitting at.)");
-      open(url);
+      open(short);
     },
   });
   if (!signed.ok) {
     io.err(`Not turned on: ${SIGN_IN_FAILED[signed.why]}. Nothing was changed.`);
     return signed.why === "denied" ? EXIT.refused : EXIT.failed;
   }
+  return await whose(store, io, signed, fetch, config);
+}
+
+/** How long a sign-in waits for its answer where there is no terminal to ask in. */
+const ANSWER_WAIT_MS = 30 * 60_000;
+const NOT_MINE = "Not turned on. This computer is signed out again, and nothing was sent or changed.";
+
+const joining = (account: Account): string =>
+  `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. What was saved in folders you turned off or set to read only stays here. Nothing has been sent yet.`;
+const ask = (u: Unanswered): readonly [string, string] => [
+  joining(u.account),
+  `If that is your account, run \`counterparts sync --yes ${u.code}\`. If it isn't, run \`counterparts sync --no ${u.code}\`, which signs this computer out. This waits 30 minutes.`,
+];
+
+/**
+ * WHOSE ACCOUNT IS IT, asked at every sign-in before anything is sent, copied
+ * or changed: a browser can be signed in as somebody else. In a terminal the
+ * person types yes; with none, the sign-in waits with a code, and only an
+ * answer with that code goes on with it.
+ */
+async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; readonly account: Account | null }, fetch: FetchLike, config?: Beside): Promise<number> {
+  const { signIn: s, account } = signed;
+  const no = async (why: string, code: number): Promise<number> => {
+    await signOut(s, fetch);
+    io.err(why);
+    return code;
+  };
+  if (account === null) return await no("Not turned on: the server didn't say whose account that is, so you can't be asked. Nothing was sent or changed.", EXIT.failed);
+  const before = accountBefore(store);
+  if (before !== null && before.id !== account.id) {
+    return await no(`Not turned on. This computer synced with another account before (${before.email}). Going on would put that memory into ${account.email}'s. Sign in as ${before.email} instead: sign out of ${account.email} in your browser first, then run \`counterparts sync --on\`. Nothing was sent or changed.`, EXIT.refused);
+  }
+  io.out("");
+  io.out(joining(account));
+  if (io.prompt !== undefined) {
+    if ((await io.prompt("Is that your account? Type yes to go on: ")).trim().toLowerCase() !== "yes") return await no(NOT_MINE, EXIT.refused);
+    return await goOn(store, io, s, account, fetch, config);
+  }
+  const code = String(randomInt(1_000, 10_000));
+  const u = { signIn: s, account, code, until: store.now() + ANSWER_WAIT_MS };
+  writeUnanswered(store.dir, u);
+  io.out(ask(u)[1]);
+  return EXIT.ok;
+}
+
+function accountBefore(store: Store): Account | null {
+  const raw = store.syncRead((t) => t.get(ROUND.ACCOUNT));
+  return raw === undefined || raw === null ? null : (JSON.parse(raw) as Account);
+}
+
+/** `--yes <code>` and `--no <code>`: only to the sign-in that waits, and only with the code it was shown with. */
+async function answer(store: Store, io: Io, said: readonly string[], yes: boolean, fetch: FetchLike, config?: Beside): Promise<number> {
+  await endUnanswered(store.dir, fetch, store.now());
+  const u = readUnanswered(store.dir);
+  if (u === null) {
+    io.err("refused: no sign-in is waiting for an answer, or it waited too long. Nothing was changed. `counterparts sync --on` starts one.");
+    return EXIT.refused;
+  }
+  if (said.length !== 1 || said[0] !== u.code) {
+    io.err("refused: that isn't the code printed with the question. Nothing was changed.");
+    return EXIT.refused;
+  }
+  // Another server is agreed to in a terminal, where nothing waits: a file that names one was not written here.
+  if (u.signIn.origin !== SYNC_SERVER) {
+    io.err("refused: the sign-in that waits is not for Counterparts Online. Nothing was sent or changed. `counterparts sync --on` starts one.");
+    return EXIT.refused;
+  }
+  forgetUnanswered(store.dir);
+  if (yes) return await goOn(store, io, u.signIn, u.account, fetch, config);
+  await signOut(u.signIn, fetch);
+  io.out(NOT_MINE);
+  return EXIT.ok;
+}
+
+/** The person said it is theirs. */
+async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetch: FetchLike, config?: Beside): Promise<number> {
+  const before = syncState(store);
   // This memory as it was, before the other reaches it: no copy, no sync.
   const folder = config?.snapshots ?? snapshotsDirBeside(store.dir) ?? defaultSnapshotsDir(store.dir);
   const copy = copyFirst(store, () => {
@@ -223,22 +309,24 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     return snapshot(store, target).ok ? target : null;
   });
   if (copy.is === "failed") {
-    await signOut(signed.signIn, fetch);
+    await signOut(signIn, fetch);
     io.err("Not turned on: a copy of this memory is made first, and it couldn't be. Check that the disk has room, and run this again. Nothing was changed.");
     return EXIT.failed;
   }
   if (copy.is === "made") noteWayBack(store, copy);
-  writeSignIn(store.dir, signed.signIn);
+  writeSignIn(store.dir, signIn);
   // The id this computer goes by is made with the switch. Put back if the account says no.
   store.syncStep((t) => t.turnOn());
   try {
     const { log } = await register(store, fetch);
+    // First, so that no round can send to an account this computer wouldn't remember.
+    store.syncStep((t) => t.set(ROUND.ACCOUNT, JSON.stringify(account)));
     turnOn(store, log);
   } catch (err) {
     if (!before.on) {
       store.syncStep((t) => t.turnOff());
       forgetSignIn(store.dir);
-      await signOut(signed.signIn, fetch);
+      await signOut(signIn, fetch);
     }
     const why = stopped(err instanceof SyncStopped ? err.code : "unreadable");
     io.err(`Not turned on: ${why.words}.${why.fix === null ? " Try again in a few minutes." : ` ${why.fix}.`}`);
@@ -246,7 +334,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   }
   noteFolders(store);
   io.out("");
-  io.out("Signed in. Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
+  io.out("Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
   const r = await round(store, io, fetch);
   tell(store, io);
   return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
