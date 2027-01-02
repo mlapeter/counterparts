@@ -146,6 +146,8 @@ export interface AppOptions {
   /** `/mcp`'s per-account limits (`limits.ts`); each absent number is that file's default. */
   /** `PagesOptions.exportSendMs`: a download's sending deadline (OWN1). Absent: `EXPORT_SEND_MS`. */
   readonly exportSendMs?: number;
+  /** `PagesOptions.exportIdleMs`. Absent: `EXPORT_IDLE_MS`. */
+  readonly exportIdleMs?: number;
   readonly mcpLimits?: { readonly perMinute?: number; readonly perHour?: number; readonly inFlight?: number; readonly quotaBytes?: number };
   /**
    * Limit refusals and stores waiting for a restore, by hashed store tag (the
@@ -610,6 +612,8 @@ export function createApp(opts: AppOptions): App {
       const name = `counterparts-${new Date().toISOString().slice(0, 10)}`;
       const zip = join(scratch, `${name}.zip`);
       zipDirectory(join(scratch, "out"), zip, name);
+      // Only the zip waits for its reader.
+      for (const made of [copyDir, join(scratch, "out")]) rmSync(made, { recursive: true, force: true });
       try {
         opts.onEvent?.("export.readable", storeTag(storeId));
       } catch {
@@ -713,6 +717,7 @@ export function createApp(opts: AppOptions): App {
         }
       : {}),
     ...(opts.exportSendMs === undefined ? {} : { exportSendMs: opts.exportSendMs }),
+    ...(opts.exportIdleMs === undefined ? {} : { exportIdleMs: opts.exportIdleMs }),
     deleteAccount: (personId: string) => (deleteRef === null ? Promise.reject(new Error("not ready")) : deleteRef(personId)),
     scheduleDelete: (personId: string) => (scheduleRef === null ? Promise.reject(new Error("not ready")) : scheduleRef(personId)),
     keepAccount: (personId: string) => (keepRef === null ? false : keepRef(personId)),

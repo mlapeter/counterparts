@@ -957,6 +957,9 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   ends it in both runtimes.
 - **Single-flight**: one readable download per process (a flag in `accountPages`), `429` with a plain sentence to a
   second. The real fix for the synchronous render is a worker thread, left for later (INTERFACE-GAPS §50).
+  2027-01-02: the place was held until the zip was SENT, so one slow reader (Node, a 7 MB zip) got everybody else a
+  `429` for as long as it read, up to the 30 minutes. It is for the making alone now. Holding it had also kept finished
+  zips from piling up on the disk, so that has bounds of its own (`src/downloads.ts`).
 - **Zip limits at the sentinels**: `>=`, since 0xFFFF / 0xFFFFFFFF in the classic records mean "see ZIP64". A failed
   zip removes its half-written file. Limits are a parameter so the test lowers them.
 - **Memory titles in the front matter are JSON strings** (`title: "…"`, valid YAML whatever the title holds), with every
