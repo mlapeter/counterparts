@@ -9,6 +9,7 @@ import { strayIn } from "../travel.js";
 import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
 import { FOLDERS_UNREAD, STATE } from "../tables.js";
+import { noteCopy } from "../page-cut.js";
 import { waitsItself } from "../waiting.js";
 import { addedAt, atOnce, readRows, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
@@ -96,7 +97,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     t.keepHere(id, why, store.now());
     t.takeBack(id, store.now());
   });
-  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
+  const { drafts, left, pages } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
   yield;
   const at = store.now();
   const refused: LeftBehind[] = [];
@@ -140,6 +141,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     });
     yield;
   }
+  if (pages.size > 0) store.syncStep((t) => pages.forEach((copy, full) => noteCopy(t, full, copy)));
   if (owed) store.syncStep((t) => t.set(STATE.FOLDERS_OWED, JSON.stringify({ folders: store.foldersSet(), again: opts.again === true })));
   return { queued, left: [...left, ...refused] };
 }

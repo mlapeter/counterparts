@@ -17,8 +17,9 @@ import { markWakeBehind } from "../self/behind.js";
 import { findMentions, readMentionItems, recordMentions } from "../self/mentions.js";
 import { PAGE_META_BY, PAGE_META_CLEARED, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, PAGE_TITLE, SELF_PAGE_REVISED_EVENT, SELF_PAGE_ROLE, clearedMarker, findPageRow, readSelfPage } from "../self/page.js";
 import { daySummaries } from "../self/writer.js";
-import { claimKey, coreClaims, pageClaims } from "../self/page.js";
+import { claimKey, coreClaims, pageClaims, storedTraceOf } from "../self/page.js";
 import type { PageLane } from "../self/page.js";
+import { ARRIVED_META, COPY, PageHistory, arrivedMark, copyOf, noteCopy, sentCopy, weave, wovenTrace } from "./page-cut.js";
 import { hashText } from "../store/prose.js";
 import { localDate } from "../time.js";
 import { metaHere } from "./handlers/birth.js";
@@ -31,7 +32,7 @@ import type { Store } from "../store/index.js";
 
 const KEY = { STANDS: "page.stands", APART: "page.apart" } as const;
 
-/** One writing of the page. */
+/** One writing of the page. `of`: what it is called on every computer, the print of the copy that travels (`page-cut.ts`). */
 interface Written {
   readonly of: WordsHash;
   readonly at: Instant;
@@ -50,7 +51,7 @@ const setApart = (t: SyncTables, all: readonly Written[]): void => t.set(KEY.APA
 /** What stands here. One written here since the last that arrived is this computer's, as old as its row says. */
 function standing(store: Store, t: SyncTables, row: Ref): Written {
   const r = store.row(row);
-  const of = hashText(r?.body ?? "");
+  const of = copyOf(t, hashText(r?.body ?? ""));
   const known = read<Written | null>(t, KEY.STANDS, null);
   return known !== null && known.of === of ? known : { of, at: r?.updated_at ?? r?.created_at ?? 0, computer: t.computer() ?? "" };
 }
@@ -62,6 +63,7 @@ export function takePage(ctx: ApplyContext<"page.write">): Outcome {
   const row = findPageRow(store);
   if (row === null) {
     const id = store.put({ type: "schema", kind: "self", title: p.title ?? PAGE_TITLE, body: p.body, meta: metaOf(ctx), learnedOn: localDate(action.at, store.zone()), ...(p.model === null ? {} : { model: p.model }), physics: { protected: true }, authoredAt: action.at });
+    noteCopy(t, theirs.of, { of: theirs.of, held: [] });
     return settled(ctx, id, theirs, 0);
   }
   const ours = standing(store, t, row);
@@ -72,20 +74,35 @@ export function takePage(ctx: ApplyContext<"page.write">): Outcome {
     return { is: "already" };
   }
   // `""`: written from one whose print went with an erased memory. Its own computer had read what it wrote before.
-  const follows = p.saw !== null && (p.saw === ours.of || (p.saw === "" && ours.computer === action.computer && ours.at <= action.at));
-  if (!follows && store.versions(row).some((v) => v.content_hash === theirs.of && v.created_at === theirs.at)) return { is: "already" };
+  // `ours.of` is "" when nothing of the page here has gone: whatever comes was written by somebody who couldn't know.
+  const follows = ours.of === "" || p.saw !== null && (p.saw === ours.of || (p.saw === "" && ours.computer === action.computer && ours.at <= action.at));
+  if (!follows && store.versions(row).some((v) => copyOf(t, v.content_hash) === theirs.of && v.created_at === theirs.at)) return { is: "already" };
   if (follows || later(stampOf(theirs), stampOf(ours))) {
-    const version = store.revise(row, { body: p.body, title: p.title ?? PAGE_TITLE, meta: metaOf(ctx), reason: p.reason, ...(p.model === null ? {} : { model: p.model }), authoredAt: action.at });
+    // What stays on this computer was never in any copy, so that it is missing here says nothing: it goes back in.
+    const now = store.readProse(row);
+    const full = hashText(now.body);
+    const held = p.cleared ? [] : (sentCopy(t, full)?.held ?? ((h) => h.copy(h.last, (x) => sentCopy(t, x)).held)(new PageHistory(store)));
+    const body = held.length === 0 ? p.body : weave(now.body, held, p.body);
+    const woven = body !== p.body;
+    const inIt = woven ? held.filter((k) => !pageClaims(p.body).some((c) => claimKey(c) === k)) : [];
+    const meta = metaOf(ctx);
+    if (woven) {
+      meta[PAGE_META_TRACE] = wovenTrace(body, storedTraceOf(meta, p.body), storedTraceOf(now.meta, now.body), inIt);
+      meta[PAGE_META_SHORT] = null;
+      meta[ARRIVED_META] = arrivedMark(body, false);
+    }
+    const version = store.revise(row, { body, title: p.title ?? PAGE_TITLE, meta, reason: p.reason, ...(p.model === null ? {} : { model: p.model }), authoredAt: action.at });
     const alone = follows || p.cleared || clearedOf(store, row);
     // A night's author had the others before it (`pagesToJoin`). Cleared by the person: nothing is left to bring in.
     const by = follows && (p.by === "writer" || p.by === "reflection") ? p.by : null;
+    noteCopy(t, hashText(body), { of: theirs.of, held: inIt });
     setApart(t, p.cleared ? [] : alone ? (by === null ? rest : rest.map((w) => seenBy(w, by, localDate(action.at, store.zone())))) : [...rest, ours]);
     return settled(ctx, row, theirs, version, alone ? undefined : { what: PAGE_APART, stands: row });
   }
   // What stands here is later. This one is kept as a version of the page.
   const now = store.row(row);
   store.keepVersion(row, {
-    reason: p.reason, title: p.title, body: p.body, meta: metaOf(ctx), learnedOn: now?.learned_on ?? localDate(action.at, store.zone()), happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null,
+    reason: p.reason, title: p.title, body: p.body, meta: { ...metaOf(ctx), [ARRIVED_META]: arrivedMark(p.body, true) }, learnedOn: now?.learned_on ?? localDate(action.at, store.zone()), happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null,
     model: p.model, writtenAt: action.at, archivedAt: Math.max(ours.at, action.at),
   });
   say(store, row, p, Math.max(...store.versions(row).map((v) => v.seq)) - 1);
@@ -106,7 +123,11 @@ export function unprintPages(store: Store, t: SyncTables, prints: ReadonlySet<st
   if (all.some((w) => prints.has(w.of))) setApart(t, all.map((w) => (prints.has(w.of) ? { ...w, of: "" } : w)));
   const row = findPageRow(store);
   const known = read<Written | null>(t, KEY.STANDS, null);
-  if (known !== null && known.of !== hashText((row === null ? undefined : store.row(row)?.body) ?? "")) t.set(KEY.STANDS, null);
+  const stands = hashText((row === null ? undefined : store.row(row)?.body) ?? "");
+  if (known !== null && known.of !== copyOf(t, stands)) t.set(KEY.STANDS, null);
+  // What is written down of a version goes with its words.
+  const left = new Set([stands, ...(row === null ? [] : store.versions(row).map((v) => v.content_hash))]);
+  for (const { key } of t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE 'page.copy.%'")) if (!left.has(key.slice(COPY.length))) t.set(key, null);
 }
 
 const stampOf = (w: Written): Stamp => [w.at, w.computer];
@@ -135,6 +156,7 @@ function metaOf(ctx: ApplyContext<"page.write">): Record<string, unknown> {
     // Lived days are this store's own.
     [PAGE_META_REVISED_DAY]: store.livedDayOn(on),
     [PAGE_META_CLEARED]: p.cleared ? (p.meta[PAGE_META_CLEARED] ?? { on, reason: p.reason }) : null,
+    [ARRIVED_META]: arrivedMark(p.body, false),
   };
 }
 
@@ -176,8 +198,10 @@ export function pagesApart(store: Store): OtherPage[] {
   const all = store.syncRead((t) => ({ me: t.computer(), apart: apart(t) }));
   if (row === null || all === null || all === undefined || all.apart.length === 0) return [];
   const versions = store.versions(row);
+  const copies = new Map(store.syncRead((t) => versions.map((v) => [v.content_hash, copyOf(t, v.content_hash)] as const)) ?? []);
   return [...all.apart].sort((a, b) => a.at - b.at).flatMap((w) => {
-    const v = versions.find((x) => (w.of === "" ? x.created_at === w.at : x.content_hash === w.of));
+    // The last of several with one copy: it has what was added here without going anywhere.
+    const v = [...versions].reverse().find((x) => (w.of === "" ? x.created_at === w.at : copies.get(x.content_hash) === w.of));
     return v === undefined || v.body === "" ? [] : [{ body: v.body, of: w.of, at: w.at, here: w.computer === all.me }];
   });
 }

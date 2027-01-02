@@ -5,7 +5,9 @@
  * (`Store#heldBack`, so the recorder and the sender) and the reader of whole
  * stores (`merge/rows.ts`).
  */
+import { SET_DOWN_META, setDownFactsOf } from "../self/set-down.js";
 import { parseMeta } from "../store/prose.js";
+import { linesRestOn } from "./page-cut.js";
 import type { MemoryRow } from "../store/operational.js";
 import type { Store } from "../store/index.js";
 import type { Ref } from "./types.js";
@@ -20,18 +22,22 @@ export const MADE_OF_KEPT = "made-from-what-stays";
  */
 const FROM = ["mergedFrom", "sources", "cites", "revisedFrom", "groundedIn", "updates"] as const;
 
-export function madeFrom(store: Pick<Store, "reflection">, row: Pick<MemoryRow, "id" | "meta"> | undefined): Ref[] {
+export function madeFrom(store: Store, row: Pick<MemoryRow, "id" | "meta"> | undefined): Ref[] {
   if (row === undefined) return [];
   const bag = parseMeta(row.meta, row.id);
   const said = FROM.flatMap((k) => (Array.isArray(bag[k]) ? (bag[k] as unknown[]) : [bag[k]]));
   // A reflection's entry may say what it was shown and didn't cite.
   const r = typeof bag["reflection"] === "string" ? store.reflection(bag["reflection"]) : undefined;
   const shown = r === undefined ? [] : [r.shown, r.cites, r.share_cites].flatMap(list);
-  return [...new Set([...said, ...shown].filter((x): x is string => typeof x === "string" && x !== row.id))];
+  // A line my page set down rests on what it rested on there, and a practice moved off the page on the line it was.
+  const down = setDownFactsOf(bag);
+  const lines = down === null ? [] : [...(down.restedOn ?? []), ...linesRestOn(store, down.lines ?? [down.line])];
+  const moved = store.row(row.id)?.kind !== "skill" ? [] : store.idsWithMetaKey(SET_DOWN_META).filter((id) => setDownFactsOf(parseMeta(store.row(id)?.meta ?? "{}", id))?.skill === row.id);
+  return [...new Set([...said, ...shown, ...lines, ...moved].filter((x): x is string => typeof x === "string" && x !== row.id))];
 }
 
 /** All it was made from, the nearest first, through what those were made from. Never itself. */
-export function* madeFromAll(store: Pick<Store, "reflection" | "row">, row: Pick<MemoryRow, "id" | "meta">): Generator<Ref> {
+export function* madeFromAll(store: Store, row: Pick<MemoryRow, "id" | "meta">): Generator<Ref> {
   const seen = new Set<Ref>([row.id]);
   for (const at of seen) {
     if (at !== row.id) yield at;

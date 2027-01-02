@@ -27,6 +27,9 @@ import type { MemoryStatus, SaidBy } from "../store/marks.js";
 import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { hashText } from "../store/prose.js";
 import { EARLIER_OF_META } from "../store/operational.js";
+import { clearedMarker } from "../self/page.js";
+import { PLAIN_REASON, PageHistory, noteCopy, sentCopy } from "./page-cut.js";
+import type { SentCopy } from "./page-cut.js";
 import { NO_ADDRESS } from "./tables.js";
 import type { SubjectKind } from "../store/operational.js";
 import type { SyncTables } from "./tables.js";
@@ -157,7 +160,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       return bornDrafts(store, tables, note.id);
     case "revised": {
       const role = roleOf(store, note.id);
-      if (role === PAGE_ROLE) return pageDraft(store, note.id, note.saw, note.reason, note.at);
+      if (role === PAGE_ROLE) return pageDraft(store, tables, note.at, note);
       if (role === HANDOFF_ROLE) return handoffDraft(store, tables, note.id, note.saw, note.at);
       return [revisedDraft(store, note)];
     }
@@ -249,7 +252,7 @@ export function bornDrafts(store: Store, tables: SyncTables, id: Ref): readonly 
   const row = store.row(id);
   if (memory === null || row === undefined) return [];
   const at = row.created_at ?? store.now();
-  if (memory.type === "schema" && memory.meta["role"] === PAGE_ROLE) return pageDraft(store, id, null, null, at);
+  if (memory.type === "schema" && memory.meta["role"] === PAGE_ROLE) return pageDraft(store, tables, at);
   if (memory.type === "schema" && memory.meta["role"] === HANDOFF_ROLE) return handoffDraft(store, tables, id, null, at);
   const card = cardOf(memory);
   // Born into the core, or held there: a revision of a core memory takes its place (`revision.ts`).
@@ -269,19 +272,25 @@ function roleOf(store: Store, id: Ref): unknown {
   return store.row(id)?.type === "schema" ? store.readProse(id).meta["role"] : undefined;
 }
 
-/** THE page, never by its id. Its trace and short version go with it, in its meta. */
-function pageDraft(store: Store, id: Ref, saw: WordsHash | null, reason: string | null, at: Instant): readonly ActionDraft[] {
-  const doc = store.readProse(id);
-  const cleared = doc.meta["cleared"] !== null && doc.meta["cleared"] !== undefined;
-  const by = doc.meta["by"];
-  const why = reason ?? doc.meta["reason"];
+/** THE page, never by its id, and without what rests on a memory that stays here (`page-cut.ts`). Its trace and short version go with it, in its meta. */
+export function pageDraft(store: Store, tables: SyncTables, at: Instant, note: { readonly saw?: WordsHash | null; readonly reason?: string | null } = {}): readonly ActionDraft[] {
+  const pages = new PageHistory(store);
+  const v = pages.versions[pages.last];
+  if (v === undefined) return [];
+  const sent = (full: WordsHash): SentCopy | null => sentCopy(tables, full);
+  const copy = pages.copy(pages.last, sent, { over: note.saw ?? null });
+  noteCopy(tables, v.hash, { of: copy.goes ? hashText(copy.body) : (copy.saw ?? ""), held: copy.held });
+  if (!copy.goes) return [];
+  const cleared = clearedMarker(v.meta) !== null;
+  const by = v.meta["by"];
+  const why = note.reason ?? v.meta["reason"];
   return [{
     kind: "page.write",
     at,
     payload: {
-      title: doc.title ?? null, body: doc.body, saw, cleared, meta: travelMeta(doc.meta), model: store.row(id)?.model ?? null,
+      title: v.title, body: copy.body, saw: copy.saw, cleared, meta: travelMeta(copy.meta), model: v.model,
       // Only the owner clears it, and a clear leaves the last writer's name on the row.
-      by: cleared || typeof by !== "string" ? "owner" : by, reason: typeof why === "string" ? why : "page",
+      by: cleared || typeof by !== "string" ? "owner" : by, reason: !copy.told ? PLAIN_REASON : typeof why === "string" ? why : "page",
     },
   }];
 }

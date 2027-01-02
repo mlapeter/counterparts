@@ -199,6 +199,7 @@ import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
 import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
 import { recorderOver } from "../sync/record.js";
+import { settlePage } from "../sync/page-copy-again.js";
 import { SAYS_UNNAMED, saysUnnamed, waitingNow } from "../sync/waiting.js";
 import type { Staying, Waiting } from "../sync/waiting.js";
 import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
@@ -2038,6 +2039,7 @@ export class Store {
   }
   /** Once a round, before it sends: the count for who can't ask, and a night told of without what waits for a folder that is off. */
   private noteWaiting(): void {
+    this.syncStep((t) => settlePage(this, t));
     const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));
     const said = ((n) => (n[0] + n[1] === 0 ? null : n.join(" ")))(this.waitForFolders(true));
     const off = [...(all?.entries ?? [])].filter(([, why]) => why === "off").map(([id]) => id);

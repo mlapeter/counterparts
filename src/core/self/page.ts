@@ -346,10 +346,10 @@ const REVISED_OPENING = new RegExp(
 );
 
 /** A Markdown list entry: `- `, `* `, `+ `, `1. ` or `1) `. */
-const LIST_ENTRY = /^\s*(?:[-*+]|\d+[.)])\s+/u;
+export const LIST_ENTRY = /^\s*(?:[-*+]|\d+[.)])\s+/u;
 
 /** A code fence's opening or closing line. */
-const FENCE = /^\s{0,3}(?:```|~~~)/u;
+export const FENCE = /^\s{0,3}(?:```|~~~)/u;
 
 /**
  * IS THIS LINE THE PAGE'S OWN "LAST REVISED" LINE (2026-10-09)? A whole line
@@ -463,7 +463,7 @@ export interface PageSections {
 }
 
 /** A heading line: `#`…`######`, a space, words. `##Core` (no space) is read too, as it always was. */
-const HEADING = /^(#{1,6})(?:[ \t]+(\S.*?)|[ \t]*(core|lately))[ \t]*#*[ \t]*$/i;
+export const HEADING = /^(#{1,6})(?:[ \t]+(\S.*?)|[ \t]*(core|lately))[ \t]*#*[ \t]*$/i;
 
 /**
  * Split a page at its own headings, for the surfaces that show it in parts
