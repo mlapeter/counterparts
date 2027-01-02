@@ -64,7 +64,8 @@ interface Rig {
 
 async function rig(storeClock?: () => number): Promise<Rig> {
   const plans: SpawnPlan[] = [];
-  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: (p) => (plans.push(p), { pid: 4242 }), ...(storeClock === undefined ? {} : { storeClock }) });
+  // `zoneFor`: the person's zone, as `app.ts` gives it; without it the machine's, whose midnight the hops below can cross.
+  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: (p) => (plans.push(p), { pid: 4242 }), zoneFor: () => "UTC", ...(storeClock === undefined ? {} : { storeClock }) });
   closers.push(() => tenants.closeAll());
   const caller: Caller = { personId: "person-a", storeId: storeId(), timeZone: "UTC" };
   const token = randomBytes(24).toString("base64url");
