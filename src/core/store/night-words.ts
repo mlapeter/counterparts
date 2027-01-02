@@ -150,7 +150,7 @@ export function reflectionWithout(r: ReflectionWords, id: string, quotes: Quotes
 }
 
 /** The deleted memories whose words are still in the store: in the hours an undo has, or with an erase not finished. */
-export function deletedStillHere(db: Db, denied: (id: string) => boolean): { id: string; title: string | null; body: string }[] {
+export function hiddenRows(db: Db, denied: (id: string) => boolean): { id: string; title: string | null; body: string }[] {
   return db
     .all<{ id: string; title: string | null; body: string }>("SELECT id, title, body FROM memories WHERE body != '' AND id IN (SELECT memory_id FROM removal_record)")
     .filter((r) => denied(r.id));
@@ -197,7 +197,7 @@ export class SeenNights {
   private without(): readonly { readonly id: string; readonly quotes: Quotes }[] {
     const asOf = this.store.removalSeq();
     if (asOf !== this.asOf) {
-      const here = deletedStillHere(this.db, this.denied);
+      const here = hiddenRows(this.db, this.denied);
       const ids = here.map((r) => r.id);
       this.gone = here.map((r) => ({ id: r.id, quotes: quotesOf(this.store, this.db, r, ids) }));
       this.kept.clear();

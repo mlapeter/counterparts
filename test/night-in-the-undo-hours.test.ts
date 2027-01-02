@@ -55,8 +55,11 @@ async function night(): Promise<{ id: string; dream: string; reflection: string;
   await call("reflect", { phase: "finish", reflection, title: `Zebulon and the ${MARK}`, entry: `I like the harbour early. ${SAID} The kettle sang.`, cites: [other], share: { text: `I keep thinking that ${SAID}`, cites: [other] } });
   const entry = c.store.reflection(reflection)!.entry_id!;
   expect(c.store.row(entry)!.body).toContain(MARK);
+  // The next start is composed here, before the delete.
   now += 60_000;
-  return { id: put(SAID), dream, reflection, entry };
+  const id = put(SAID);
+  c.sessionEnd({ date: "2026-12-01" });
+  return { id, dream, reflection, entry };
 }
 /** Everywhere a person, or the next night, reads it. */
 async function read(n: { dream: string; reflection: string; entry: string }): Promise<string> {
@@ -69,7 +72,7 @@ async function read(n: { dream: string; reflection: string; entry: string }): Pr
   const markdown = (readdirSync(target, { recursive: true }) as string[]).sort().map((f) => join(target, f)).filter((f) => statSync(f).isFile()).map((f) => readFileSync(f, "utf8"));
   rmSync(target, { recursive: true, force: true });
   const tools = [await call("recall", { handle: "last dream" }), await call("recall", { ids: [n.dream, n.reflection, n.entry] }), await call("recall", { question: "what about the boats and the harbour?" }), await call("recall", { question: "how was the night?", mode: "meaning" })];
-  const all = [tools, s.dream(n.dream), s.dreams(), s.reflection(n.reflection), s.reflections(), s.reflectionsWithShare("offered"), c.reflections.pendingShare({ session: "another" }), s.row(n.entry), s.readProse(n.entry), wake.result, dreamsView(src), todayView(src), markdown];
+  const all = [tools, s.dream(n.dream), s.dreams(), s.reflection(n.reflection), s.reflections(), s.reflectionsWithShare("offered"), c.reflections.pendingShare({ session: "another" }), s.row(n.entry), s.readProse(n.entry), wake.result, c.wake(), dreamsView(src), todayView(src), markdown];
   dash.close();
   return JSON.stringify(all);
 }
