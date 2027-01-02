@@ -17,6 +17,9 @@
  * ITS WORDS ON ONE SIDE MAY HAVE BEEN CORRECTED SINCE: they are still the same
  * memory if both were written before that correction, and the correction stands.
  *
+ * OR GIVEN WAY TO ANOTHER MEMORY HERE: still the same one, unless it was said
+ * where that was known (`said-again.ts`).
+ *
  * NOTHING IS LOST WHEN TWO BECOME ONE: a second title, a card's other words and
  * every earlier version are kept in its history; tags, feelings and traits are
  * added; its strength is the higher of the two (`Store#adoptHistory`).
