@@ -265,9 +265,6 @@ const SETTING_UNREADABLE = "The memory setting could not be read, so nothing was
 /** What `unconfirmed` on a dated item means, said once in a handle's note (hosted, `comingUpAhead`). */
 const UNCONFIRMED_NOTE = " unconfirmed: the owner hasn't confirmed it.";
 
-/** What `condition` on a listed item means, said once in a handle's note, when one has it. */
-const conditionNote = (items: readonly { readonly condition?: unknown }[]): string => (items.some((i) => i.condition !== undefined) ? " condition: what the memory says of who may be told." : "");
-
 /**
  * The facts questions that ask for the list itself (2026-10-25, the O1
  * builder): on the owner's 10-25 snapshot these matched none of 156 open
@@ -310,7 +307,7 @@ export function asksStillOpen(question: string): boolean {
   return STILL_OPEN_QUESTIONS.has(folded);
 }
 import { limitsSharing } from "../../core/excerpt.js";
-import { CONDITION_LINE, listedAs } from "../../core/said-line.js";
+import { CONDITION_LINE, conditionOf, listedAs } from "../../core/said-line.js";
 import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY, wakeShown } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
@@ -335,6 +332,7 @@ import { writeUpDoor } from "./write-up.js";
 import type { ToolName } from "./tools.js";
 import { scriptArgs } from "../runtime.js";
 import {
+  conditionNote,
   SERVER_NAME,
   SERVER_VERSION,
   START_PROMPT,
@@ -2577,7 +2575,7 @@ export class McpServer {
       ...ownPlumbingEcho(deposit),
       // IN THE PAYLOAD, so it rides in `structuredContent` — which is what
       // Claude Code hands the model (the #282 lesson, f387f55).
-      ...(neighbours.length === 0 ? {} : { neighbours, neighboursHint: this.settleHint(NEIGHBOURS_HINT) }),
+      ...(neighbours.length === 0 ? {} : { neighbours, neighboursHint: `${this.settleHint(NEIGHBOURS_HINT)}${conditionNote(neighbours)}` }),
       ...this.slotOf(deposit),
       ...this.retoldOf(deposit),
       ...this.stillDatedNear(deposit, dated, facts.sent.status, [], session),
@@ -3273,8 +3271,10 @@ export class McpServer {
     const exclude = [deposit.revision?.targetId, deposit.mint?.updates, deposit.held?.over, deposit.slot?.over, deposit.retold?.over, ...siblings].filter((x): x is string => typeof x === "string");
     const askFolders = openAsk === false ? undefined : this.askFolders(openAsk === "elsewhere");
     const near = this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, ...(openAsk === false ? { openAsk: false } : {}), ...(askFolders === undefined ? {} : { askFolders }) });
-    if (room <= 0) return near.slice(0, 1).filter((n) => n.openAsk !== undefined);
-    return near.slice(0, room);
+    const shown = room <= 0 ? near.slice(0, 1).filter((n) => n.openAsk !== undefined) : near.slice(0, room);
+    // Its words end at 160 characters or so, and may stop before the part that says who may be told: that comes first (2027-01-02).
+    const store = this.counterpart.store.asShown();
+    return shown.map(({ id, standing, ...rest }) => ({ id, ...(standing === undefined ? {} : { standing }), ...conditionOf(requestsOf(store, id)), ...rest }));
   }
 
   /**

@@ -2194,6 +2194,8 @@ export interface Neighbour {
    * words are not read as current. Absent: it stands.
    */
   readonly standing?: string;
+  /** What it and its newer versions say of who may be told (`said-line.ts#conditionOf`), before its words. Absent: nothing the word list knows. */
+  readonly condition?: string;
   readonly title: string | null;
   readonly excerpt: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`). Absent: an ordinary memory. */

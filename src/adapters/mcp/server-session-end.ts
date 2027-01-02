@@ -3,6 +3,7 @@ import { CLAIM_NOTHING_NEW, claimUnwritten } from "../../core/coverage/index.js"
 import { DREW_ON_MAX_PER_BOUNDARY, RECALL_CREDIT_EVENT } from "../../core/counterpart.js";
 import type { ChapterResult, Counterpart, DepositResult } from "../../core/counterpart.js";
 import { CONTRADICTION_TUNABLES, NEIGHBOURS_HINT } from "../../core/reconsolidation.js";
+import type { Neighbour } from "../../core/reconsolidation.js";
 import { UNBOUND_SESSION } from "../../core/types.js";
 import { CLAUDE_AI_HOST } from "../hosts.js";
 import { installedVersion, isSessionId, markNothingNew, readSession, sameScope } from "../sessions.js";
@@ -34,7 +35,7 @@ import {
   threadOf,
   holdsEcho,
 } from "./server-args.js";
-import { MEMORIES_SAVED_NOTE, NEXT_CHAPTER_NOTE, TITLE_ASKED_NOTE, chatWordsFor, threwDetail } from "./server-words.js";
+import { MEMORIES_SAVED_NOTE, NEXT_CHAPTER_NOTE, TITLE_ASKED_NOTE, chatWordsFor, conditionNote, threwDetail } from "./server-words.js";
 import {
   WriteNotes,
   dropDimensions,
@@ -258,7 +259,7 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
       refused: entries.length - deposited,
       outcomes,
       // One line for the whole dump, when any entry came back with neighbours.
-      ...(outcomes.some((o) => o["neighbours"] !== undefined) ? { neighboursHint: server.settleHint(NEIGHBOURS_HINT) } : {}),
+      ...(outcomes.some((o) => o["neighbours"] !== undefined) ? { neighboursHint: `${server.settleHint(NEIGHBOURS_HINT)}${conditionNote(outcomes.flatMap((o) => (o["neighbours"] as readonly Neighbour[] | undefined) ?? []))}` } : {}),
       // MW1: once for the dump, when every feeling stored in it was left at its ordinary strength.
       ...(allAtDefault(outcomes) ? { levelHint: LEVEL_HINT } : {}),
       ...(handoff === null ? {} : { handoff }),
