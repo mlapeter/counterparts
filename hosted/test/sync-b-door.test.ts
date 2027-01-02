@@ -253,7 +253,7 @@ describe("a call that isn't right", () => {
       // It sends all the account holds once more, so it can't be had over and over: by this person, that is.
       for (let i = 2; i < SYNC_RESETS_PER_DAY; i += 1) assert.equal((await ann.ask("reset")).status, 200);
       refused(await ann.ask("reset"), 429, "rate-limited");
-      assert.equal((await ann.ask("identity")).status, 200, "the rest goes on");
+      assert.equal((await ann.append(save("mem_c", "c"))).status, 200, "the rest goes on");
       const ben = await computer(r, "cmp_ben", { email: BEN });
       assert.equal((await ben.ask("reset")).status, 200);
     }));
