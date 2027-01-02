@@ -42,6 +42,7 @@
  * functions knows it: they return strings.
  */
 import { Counterpart } from "../../core/counterpart.js";
+import { chosenDir } from "../../core/store/index.js";
 import { zoneBeside } from "../config.js";
 import { PLAIN, style as makeStyle } from "./ansi.js";
 import type { Style } from "./ansi.js";
@@ -124,11 +125,12 @@ export class Dashboard {
   readonly width: number;
 
   private constructor(opts: DashboardOptions) {
-    // Read beside a NAMED dir only: resolving the default here would be a
-    // second place that can refuse before the store's own refusal says why.
+    // The store's own check, on the caller's own options: a mistake in them is
+    // refused and not dropped. The zone is read beside a NAMED dir only.
+    const dir = chosenDir(opts);
     const timeZone = opts.timeZone ?? (opts.dir === undefined ? undefined : zoneBeside(opts.dir));
     this.counterpart = Counterpart.open({
-      ...(opts.dir === undefined ? {} : { dir: opts.dir }),
+      dir,
       ...(timeZone === undefined ? {} : { timeZone }),
       // NOT spread from the caller, and NOT defaulted: set here, unconditionally.
       observer: true,

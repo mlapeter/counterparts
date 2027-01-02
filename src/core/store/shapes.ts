@@ -51,7 +51,7 @@ export interface Embedder {
 }
 
 export interface StoreOptions extends Stance {
-  /** Defaults to `dataDir()` — resolved at call time, so tests redirect via env. */
+  /** Left out: `dataDir()`, resolved at call time, so tests redirect via env. There and not a folder's name (undefined, blank): refused (`paths.ts#chosenDir`). */
   dir?: string;
   /** Retention for superseded-version rows, in LIVED days. TUNABLE; default 90. */
   retentionDays?: number;
