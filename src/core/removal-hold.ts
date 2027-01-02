@@ -52,8 +52,18 @@ function heldUnnamed(store: Store, id: string): boolean {
 /**
  * THE MEMORY AN EXACT COPY IS HELD WITH (2026-12-23), or null: the copy was put on its hold by that memory's delete
  * (`holdForRemoval`), and that memory is still on its own. The two are one delete: listed, undone and erased as one.
+ *
+ * WITH ONE THAT WAS NEVER HERE it is the delete (2027-01-01): another computer's memory said the same and was deleted
+ * there, and only this one is here to list, undo and erase. That it goes with the other still holds for an undo
+ * (`oneDelete`).
  */
 export function heldWith(store: Store, id: string): string | null {
+  const main = namedWith(store, id);
+  return main === null || store.row(main) === undefined ? null : main;
+}
+
+/** The held memory this one's hold names, here or not. */
+function namedWith(store: Store, id: string): string | null {
   if (store.holdState(id) === null) return null;
   const why = heldReason(store, id);
   if (!why.startsWith(WITH)) return null;
@@ -62,10 +72,17 @@ export function heldWith(store: Store, id: string): string | null {
 }
 
 /** The copies held with `id`. */
-function heldCopies(store: Store, id: string): string[] {
+export function heldCopies(store: Store, id: string): string[] {
   // Asked by the reason, so a delete costs the same however many others wait.
   const all = [...heldSaying(store, `${WITH}${id}`), ...heldSaying(store, `${WITH}${id}${ELSEWHERE}`)];
-  return [...new Set(all)].filter((x) => x !== id && heldWith(store, x) === id);
+  return [...new Set(all)].filter((x) => x !== id && namedWith(store, x) === id);
+}
+
+/** All that one undo brings back with `id`: its copies; or, held with one that was never here, that one and its others. */
+function oneDelete(store: Store, id: string): string[] {
+  const main = namedWith(store, id);
+  const all = main === null || store.row(main) !== undefined ? heldCopies(store, id) : [main, ...heldCopies(store, main), ...heldCopies(store, id)];
+  return [...new Set(all)].filter((x) => x !== id);
 }
 
 /** The active holds that are a delete of their own: not a copy held with another. `from`: when its 24 hours began here. */
@@ -269,7 +286,7 @@ export function wordsAgain(store: Store, ids: readonly string[]): ActionDraft[] 
 /** What undoing this delete brings back, each with the deletes of it that stand. */
 export function undoneBy(store: Store, id: string): Undone[] {
   const asks = asksOf(store, id).standing;
-  const main = [id, ...heldCopies(store, id)];
+  const main = [id, ...oneDelete(store, id)];
   const facts = factsBack(store, main).filter((f) => store.holdState(f) !== null);
   return [
     ...[...main, ...facts].map((x) => ({ id: x, asks: asksOf(store, x).standing })),
@@ -327,7 +344,7 @@ function askUndo(store: Store, id: string): ReleaseOutcome {
  */
 export function releaseTogether(store: Store, id: string, opts: { actor?: string; undoing?: ReadonlySet<number> }): ReleaseOutcome {
   const doc = store.heldProse(id);
-  const copies = heldCopies(store, id);
+  const copies = oneDelete(store, id);
   const letGo = (x: string): "released" | "stands" | "no" => {
     const actor = opts.actor ?? "self";
     const stands = opts.undoing === undefined ? [] : asksOf(store, x).standing.filter((at) => opts.undoing?.has(at) !== true);
@@ -346,7 +363,7 @@ export function releaseTogether(store: Store, id: string, opts: { actor?: string
   // The copies its delete took come back with it. One deleted on its own before stays deleted.
   // Its card facts come back with it, unless another memory they came from is still held.
   for (const x of [...copies, ...factsBack(store, [id, ...copies])]) letGo(x);
-  return { ok: true, reason: "released", id, copies, title: doc === null ? id : heldTitle(doc) };
+  return { ok: true, reason: "released", id, copies: copies.filter((x) => store.row(x) !== undefined), title: doc === null ? id : heldTitle(doc) };
 }
 
 /**
@@ -422,7 +439,8 @@ export interface HeldItem {
 export function heldList(store: Store): HeldItem[] {
   const denied = new Set(store.deniedIds());
   return store.pendingHolds().flatMap((h): HeldItem[] => {
-    if (heldWith(store, h.id) !== null) return [];
+    // Nor one that was never here: there is nothing to show of it, and its undo is where it was deleted.
+    if (heldWith(store, h.id) !== null || store.row(h.id) === undefined) return [];
     const at = { heldAt: h.at, erasableAt: countsFrom(store, h) + REMOVAL_HOLD_MS };
     const fact = cardFactOf(store.row(h.id));
     if (fact !== null) return fact.sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? "")) ? [] : [{ id: h.id, title: "a fact on a person's card", ...at }];

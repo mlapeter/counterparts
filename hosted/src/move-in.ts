@@ -61,6 +61,7 @@ import { fileURLToPath } from "node:url";
 
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
+import { nextHoldAt } from "../../src/core/removal-hold.js";
 import { homeCount } from "../../src/adapters/dashboard/web/views/today.js";
 import { openDb } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/index.js";
@@ -644,9 +645,17 @@ export class MoveIn {
     try {
       // The home's count (MV1, `today.ts#homeCount`): the number the home says next ("Claude remembers N things"),
       // so the two agree. Starter notes apart, people and project cards in, the journal out.
-      memories = await tenants.withTenant(storeId, this.tenantOf(personId), (t, server) => t.serial(async () => homeCount(server.counterpart.store)));
+      // A delete made on the computer comes with its memory, still waiting: nobody else tells the timer that erases it.
+      memories = await tenants.withTenant(storeId, this.tenantOf(personId), (t, server) =>
+        t.serial(async () => {
+          const due = nextHoldAt(server.counterpart.store);
+          if (due !== null) accounts.noteRemovalDue(storeId, due);
+          return homeCount(server.counterpart.store);
+        }),
+      );
     } catch {
-      /* the next call opens it */
+      // The next call opens it. Whether a delete waits in it isn't known, so the timer looks.
+      accounts.noteRemovalDue(storeId, this.now());
     }
     const words = merge === null ? {} : { words: what.staged === null ? MOVE_IN_WORDS.unmerged(merge.aside) : MOVE_IN_WORDS.merged(memories, merge.added, merge.joined, merge.aside, cards, merge.alsoEarlier) };
     return { ok: true, memories, ...(cards > 0 ? { cards } : {}), ...(cardFacts > 0 ? { cardFacts } : {}), ...words };

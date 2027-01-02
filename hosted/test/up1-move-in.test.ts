@@ -41,7 +41,7 @@ import { memoryObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { MOVE_IN_WORDS, livedMemories } from "../src/move-in.js";
 import { LOCAL_V2_EARLIER_WORDS, plantTold, toldSet } from "../../src/core/told.js";
-import { stageFile } from "../src/move-in-stage.js";
+import { OLDEST_TAKEN, stageFile } from "../src/move-in-stage.js";
 import { Accounts } from "../src/accounts.js";
 import { eventLine, importCommand } from "../src/main.js";
 import { MOVE_IN_EXPIRED_WORDS } from "../src/pages.js";
@@ -210,6 +210,29 @@ describe("UP1: a local memory moved in", () => {
     const after = await recallText(r, me.access, "heron mill pond");
     assert.ok(after.includes(heron), after);
     assert.equal(existsSync(join(tenantDir(r.app.tenants.root, me.storeId), "restored.marker")), false, "the index rebuilt at the first open");
+  });
+
+  test("a delete made on the computer and still waiting is erased online when its day is over, though nobody comes", async () => {
+    const dir = join(tmp.root, "deleting", "store");
+    const server = openServer({ dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "deleting", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+    let id = "";
+    try {
+      await server.call("remember", { session: "s1", title: "The kiln project", text: "The pottery kiln build uses firebrick from the old mill." });
+      id = String(((await server.call("remember", { session: "s1", title: "Gate code", text: "The invented gate code is four herons." })).structuredContent as Record<string, unknown>)["id"]);
+      await server.call("recall", { session: "s1", handle: id });
+      await server.call("remember", { session: "s1", remove: { id } });
+      assert.notEqual(server.counterpart.store.holdState(id), null);
+    } finally {
+      server.counterpart.close();
+    }
+    const store = Store.open({ dir, observer: true });
+    const made = await moveUpExport(store, { file: join(tmp.root, "deleting", "up", "mine"), version: "0.0.1" });
+    const at = store.holdState(id)!.at;
+    store.close();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    assert.equal((await upload(r, me.browser, await tokenOf(me), readFileSync(made.file))).status, 200);
+    assert.equal(r.app.accounts.removalDueAt(me.storeId), at + 24 * 60 * 60 * 1000);
   });
 
   test("a store holding lived memories is refused with one sentence, and is left exactly as it was", async () => {
@@ -823,7 +846,7 @@ describe("UP1 review (#939): a hostile file", () => {
       ["kind", [`UPDATE memories SET kind = '../../../escaped' WHERE id = '${heron}'`], MOVE_IN_WORDS.damaged],
       ["id", ["PRAGMA foreign_keys = OFF", `UPDATE memories SET id = 'mem_../../idescape' WHERE id = '${kiln}'`], MOVE_IN_WORDS.damaged],
       ["source", [`UPDATE memories SET source = 'invented' WHERE id = '${heron}'`], MOVE_IN_WORDS.damaged],
-      ["older", [`UPDATE meta SET value = '${String(SCHEMA_VERSION - 1)}' WHERE key = 'schemaVersion'`], MOVE_IN_WORDS.older],
+      ["older", [`UPDATE meta SET value = '${String(OLDEST_TAKEN - 1)}' WHERE key = 'schemaVersion'`], MOVE_IN_WORDS.older],
       ["newer", [`UPDATE meta SET value = '${String(SCHEMA_VERSION + 1)}' WHERE key = 'schemaVersion'`], MOVE_IN_WORDS.newer],
     ];
     const why: Record<string, string | undefined> = { kind: "memories.kind", id: "memories.id", source: "memories.source", older: undefined, newer: undefined };

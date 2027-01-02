@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
@@ -357,6 +358,41 @@ describe("a memory that has been lived in is never merged into by accident", () 
   });
 });
 
+describe("a file in the format everyone has today (15), to a service on 16", () => {
+  /** What a build on format 15 exports: the same tables without sync's, and its number. */
+  async function today(laptop: Laptop, stamp = "15"): Promise<Buffer> {
+    const file = join(tmp.root, `of-${stamp}.sqlite`);
+    const bytes = await laptop.exported();
+    writeFileSync(file, bytes[0] === 0x1f ? gunzipSync(bytes) : bytes);
+    const db = openDb(file);
+    db.exec("PRAGMA journal_mode = DELETE");
+    for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'sync_%'")) db.exec(`DROP TABLE ${name}`);
+    db.run("UPDATE meta SET value = ? WHERE key = 'schemaVersion'", stamp);
+    db.close();
+    return readFileSync(file);
+  }
+
+  for (const sync of [false, true])
+    test(`into an empty online memory, sync ${sync ? "on" : "off"}: as it always was`, async () => {
+      const laptop = new Laptop();
+      const kiln = await laptop.remember({ title: "The kiln flue", text: "The glaze kiln needs a new flue; the landlord said yes in writing." });
+      const online = await Online.open(sync);
+      const res = await online.byPage(await today(laptop));
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+    });
+
+  test("put together with one that was lived in; and one older than that is still refused", async () => {
+    const { laptop, online, kiln, choir } = await twoLives();
+    const old = await online.bring(await today(laptop, "14"));
+    assert.deepEqual([old.status, old.body["words"] ?? old.body["error"]], [422, MOVE_IN_WORDS.older], JSON.stringify(old.body));
+    const res = await online.bring(await today(laptop));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+    assert.ok((await online.recall("choir practice library")).includes(choir));
+  });
+});
+
 describe("what was deleted", () => {
   test("on the computer: the same words online go too, and what was deleted online doesn't come back from the computer", async () => {
     const { laptop, online } = await twoLives();
@@ -383,6 +419,62 @@ describe("what was deleted", () => {
     }
     // The copy from before goes when the online delete is due, not a day after the merge.
     assert.ok(online.door().wayBack(online.personId)! < Date.now() + BEFORE_MERGE_MS);
+  });
+});
+
+describe("a delete brought by a merge, then taken back on the computer, and the computer brought again", () => {
+  const MOVE = "Odile is moving to the coast in the spring.";
+  const LATER = 25 * 3_600_000;
+  for (const [both, when] of [[true, "before its day is over"], [true, "after it was erased"], [false, "before its day is over"], [false, "after it was erased"]] as const)
+    test(`${both ? "the same words online under another name" : "only the computer's"}, ${when}: it is back online, and stays`, async () => {
+      const { laptop, online } = await twoLives();
+      const local = await laptop.remember({ title: "Odile's move", text: MOVE });
+      // Brought once before: the online memory has it, or has the delete of it only.
+      if (both) await online.remember({ title: "Odile and the coast", text: MOVE });
+      else assert.equal((await online.bring(await laptop.exported())).status, 200);
+      const inside = async <T>(fn: (s: Store) => T): Promise<T> => {
+        await online.r.app.tenants.close(online.storeId);
+        const s = Store.open({ dir: join(online.tenant, "store") });
+        try {
+          return fn(s);
+        } finally {
+          s.close();
+        }
+      };
+      const said = (): Promise<boolean> => inside((s) => s.list({ type: "memory", archived: false }).some((id) => s.row(id)?.body === MOVE && s.holdState(id) === null));
+      await laptop.remove(local);
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      assert.equal(await said(), false);
+      if (when.startsWith("after")) {
+        await inside((s) => sweepHeldRemovals(s, { now: Date.now() + LATER }));
+        assert.equal(await inside((s) => s.isErased(local)), true);
+      }
+      await laptop.server.call("remember", { session: "s1", remove: { id: local, undo: true } });
+      assert.equal(laptop.server.counterpart.store.holdState(local), null);
+      for (let twice = 0; twice < 2; twice += 1) {
+        const res = await online.bring(await laptop.exported());
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        assert.ok(await said());
+      }
+      await inside((s) => assert.deepEqual(sweepHeldRemovals(s, { now: Date.now() + LATER }).failed, []));
+      assert.ok(await said());
+      assert.ok((await online.recall("Odile moving coast spring")).includes("moving to the coast"));
+    });
+
+  test("one erased at once online stays erased: that was final", async () => {
+    const { laptop, online } = await twoLives();
+    const local = await laptop.remember({ title: "Odile's move", text: MOVE });
+    await laptop.remove(local);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    await online.r.app.tenants.close(online.storeId);
+    const store = Store.open({ dir: join(online.tenant, "store") });
+    store.appendRemovalRecord({ memoryId: local, stage: "dark", actor: "owner", reason: "asked for at the console" });
+    store.appendRemovalRecord({ memoryId: local, stage: "complete", actor: "owner", reason: "asked for at the console" });
+    assert.equal(store.isErased(local), true);
+    store.close();
+    await laptop.server.call("remember", { session: "s1", remove: { id: local, undo: true } });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.ok(!(await online.rows()).said.includes(MOVE));
   });
 });
 
