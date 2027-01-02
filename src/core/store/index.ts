@@ -2025,9 +2025,10 @@ export class Store {
   heldForOffFolders(): number {
     return this.waitForFolders()[1];
   }
-  private waitForFolders(): readonly [unread: number, off: number] {
+  private waitForFolders(round = false): readonly [unread: number, off: number] {
     return this.syncRead((t) => {
-      if (!this.fenceGiven) return [0, 1].map((i) => Number((t.get(STATE.FOLDERS_WAITING) ?? "").split(" ")[i]) || 0) as [number, number];
+      // Who doesn't send has no say in it, and hears what the round wrote.
+      if (!this.fenceGiven && !round) return [0, 1].map((i) => Number((t.get(STATE.FOLDERS_WAITING) ?? "").split(" ")[i]) || 0) as [number, number];
       const unread = new Set(t.heldUnread().filter((id) => ((r) => r !== undefined && !isCard(r))(this.row(id))));
       let off = 0;
       for (const [id, why] of waitingNow(this, t).memories) if (why === "unread") unread.add(id);
@@ -2038,7 +2039,7 @@ export class Store {
   /** Once a round, before it sends: the count for who can't ask, and a night told of without what waits for a folder that is off. */
   private noteWaiting(): void {
     const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));
-    const said = ((n) => (n[0] + n[1] === 0 ? null : n.join(" ")))(this.waitForFolders());
+    const said = ((n) => (n[0] + n[1] === 0 ? null : n.join(" ")))(this.waitForFolders(true));
     const off = [...(all?.entries ?? [])].filter(([, why]) => why === "off").map(([id]) => id);
     this.syncStep((t) => {
       if ((t.get(STATE.FOLDERS_WAITING) ?? null) !== said) t.set(STATE.FOLDERS_WAITING, said);

@@ -89,7 +89,8 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 - **It is off, and the account never had the memory:** it stays, with what was made from it.
 - **It is off, and the account has the memory:** what it shared stays shared. What is new about it (a correction, a feeling, a tag, a name, a memory made from it) waits here, and goes if the folder is turned on again. This replaces "what may have gone is followed": turning a folder off is a person saying that its words stay here, and a correction carries new ones.
 - **Always:** a delete and its undo go. A mark without words goes too, unless an earlier change to the same memory waits: then it waits behind it, so the others never have the later one alone.
-- **Once the log was reset** the new one never had what the old one had, so a memory of a folder that is off stays.
+- **Once the log was reset** the new one never had what the old one had, so a memory of a folder that is off stays, until another computer tells the new log of it.
+- **A dream's journal** that was shown such a memory waits with it; the rest of that night goes.
 - The status counts both (`Store#heldForFolders`, `heldForOffFolders`).
 
 ## 9. FILE OWNERSHIP

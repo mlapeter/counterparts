@@ -64,6 +64,7 @@ export function byAnyName<K extends "save" | "card.save">(ctx: ApplyContext<K>, 
   const out = take();
   const id = here(memory.id);
   if ((out.is === "applied" || out.is === "already") && store.row(id) !== undefined) {
+    if (out.is === "already") tables.toldOf(id, store.now());
     for (const n of names) if (here(n) !== id && store.row(here(n)) === undefined) tables.join(n, id, "told-same", store.now());
   }
   return out;

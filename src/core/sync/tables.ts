@@ -394,6 +394,7 @@ export class SyncTables {
 
   /** Follow a log from a place in it. What was applied stays applied: ids are not a log's. */
   follow(log: LogId, cursor = 0): void {
+    if (this.log() !== log) this.db.run("DELETE FROM sync_state WHERE key LIKE 'told.%'");
     this.set(STATE.LOG, log);
     this.set(STATE.CURSOR, String(cursor));
   }
@@ -548,10 +549,23 @@ export class SyncTables {
    * cleared). A delete that went says nothing (`SAYS_WORDS`).
    */
   travelled(memory: Ref): boolean {
-    return this.db.get(
+    return this.get(`told.${memory}`) !== undefined || this.db.get(
       `SELECT 1 FROM sync_queue WHERE ((state = 'sent' AND seq IS NOT NULL) OR (state IN ('queued', 'night') AND tried_at IS NOT NULL)) AND ${SAYS_WORDS} AND instr(action, ?) > 0 LIMIT 1`,
       JSON.stringify(memory),
     ) !== undefined;
+  }
+
+  /**
+   * Another computer told this log of a memory that was already here: the
+   * account has it, whatever this one sent. One that was kept here isn't any
+   * more; what was done to it meanwhile is read from the rows (`GAP_SINCE`).
+   */
+  toldOf(memory: Ref, at: Instant): void {
+    if (this.travelled(memory)) return;
+    this.set(`told.${memory}`, "1");
+    if (this.whyHere(memory) === null) return;
+    this.unkeep(memory);
+    if (this.get(STATE.GAP_SINCE) === undefined) this.set(STATE.GAP_SINCE, String(at));
   }
 
   /** Does anything wait to go, or has gone, that names it? It was asked about then. */
