@@ -46,8 +46,9 @@ interface World {
 /**
  * `first` is done on the desk and told. The log's words go, a computer joins
  * and the rows are sent again. `back` is done on the desk, which hasn't read them; null: all was done before.
+ * `already`: what was saved online before the desk said anything.
  */
-async function again(first: (d: Mine) => void | Promise<void>, back: ((d: Mine) => void | Promise<void>) | null, check: (w: World) => Promise<void>): Promise<void> {
+async function again(first: (d: Mine) => void | Promise<void>, back: ((d: Mine) => void | Promise<void>) | null, check: (w: World) => Promise<void>, already: (s: Store) => void = () => undefined): Promise<void> {
   const r = await rig(tmp.root, { sync: true });
   const mine: Mine[] = [];
   let browser: Browser | undefined;
@@ -84,6 +85,7 @@ async function again(first: (d: Mine) => void | Promise<void>, back: ((d: Mine) 
   };
   try {
     const desk = await joins("desk");
+    await online((s) => s.withAction(() => already(s)));
     await first(desk);
     await all();
     await online(async (s) => {
@@ -254,6 +256,20 @@ describe("rows sent again, from before something was taken back here", () => {
           () => [{ kind: "night.undone", payload: { id: "drm_harbour", date: d.store.today() } }],
         ),
       async (w) => assert.deepEqual(await w.everywhere((s) => s.feelingsFor(a).map((f) => f.emotion)), thrice(["proud"])),
+    );
+  });
+
+  test("a date cleared, on a memory that was saved in both places and has an id in each", async () => {
+    let [here, there] = ["", ""];
+    const save = (s: Store): string => s.put({ type: "memory", kind: "fact", body: NINE, eventDate: "2027-03-04", salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } });
+    await again(
+      (d) => void (here = d.m.did(() => save(d.store))),
+      (d) => void d.m.did(() => d.store.revise(here, { eventDate: null, reason: "cancelled" })),
+      async (w) => {
+        assert.notEqual(here, there);
+        assert.deepEqual(await w.everywhere((s) => (s.row(here) ?? s.row(there))?.event_date), thrice(null));
+      },
+      (s) => void (there = save(s)),
     );
   });
 });

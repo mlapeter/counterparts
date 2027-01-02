@@ -8,6 +8,7 @@
  * lived day: uses travel as marks, and the first merge sends what was gathered
  * before (`strength`).
  */
+import { asWritten } from "../as-written.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { isRef } from "../kinds.js";
 import { setStamps, stampsOf } from "./land.js";
@@ -50,10 +51,14 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   return { is: "applied" };
 }
 
+/** What a memory may say nothing of, and is filled in from another telling of it under another id (`../merge/meet.ts`). */
+const MAY_BE_EMPTY = ["happenedOn", "eventDate", "occurredOn", "saidBy", "status"] as const;
+
 /**
  * Without what was taken off it since: a tag this computer took off later in
- * the log, a feeling of a night that is undone here. Rows sent again
- * (`../merge/rows.ts`) tell both as they were.
+ * the log, a feeling of a night that is undone here, a date that was cleared
+ * here after it was last set there. Rows sent again (`../merge/rows.ts`) tell
+ * them as they were.
  */
 export function asItStands<K extends "save" | "card.save">(ctx: ApplyContext<K>): ApplyContext<K> {
   const { memory } = ctx.payload;
@@ -61,8 +66,22 @@ export function asItStands<K extends "save" | "card.save">(ctx: ApplyContext<K>)
   const mine = memory.tags.length === 0 ? null : ownTagsAfter(ctx.tables, id, ctx.seq ?? 0);
   const tags = mine === null ? memory.tags : memory.tags.filter((t) => mine(t.tag) !== "off");
   const feelings = notOfAnUndoneNight(ctx.store, id, memory.feelings);
-  if (tags.length === memory.tags.length && feelings.length === memory.feelings.length) return ctx;
-  return { ...ctx, payload: { ...ctx.payload, memory: { ...memory, tags, feelings } } };
+  const cleared = id === memory.id ? {} : clearedSince(ctx, id);
+  if (tags.length === memory.tags.length && feelings.length === memory.feelings.length && Object.keys(cleared).length === 0) return ctx;
+  return { ...ctx, payload: { ...ctx.payload, memory: { ...memory, tags, feelings, ...cleared } } };
+}
+
+/** Under its own id each field's later change stands (`land.ts`). Under another, what is empty here is filled in, so what was emptied here is told apart. */
+function clearedSince<K extends "save" | "card.save">({ store, tables, action, payload }: ApplyContext<K>, id: Ref): Partial<Pick<MemoryAsWritten, (typeof MAY_BE_EMPTY)[number]>> {
+  const now = asWritten(store, id);
+  if (now === null) return {};
+  const stamps = stampsOf(store, tables, id);
+  const states = [...(payload.earlier ?? []), payload.memory];
+  const setAt = (f: (typeof MAY_BE_EMPTY)[number]): number => {
+    for (let i = states.length - 1; i > 0; i -= 1) if (states[i - 1]?.[f] !== states[i]?.[f]) return (payload.earlier ?? [])[i - 1]?.archivedAt ?? action.at;
+    return action.at;
+  };
+  return Object.fromEntries(MAY_BE_EMPTY.filter((f) => now[f] === null && payload.memory[f] !== null && (stamps[f]?.[0] ?? -1) > setAt(f)).map((f) => [f, null]));
 }
 
 /**
