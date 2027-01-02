@@ -772,6 +772,20 @@ describe("what was deleted, and is an earlier version online", () => {
   });
 });
 
+test("what use had linked on the computer isn't brought, and the page says so; with none, it says nothing of it", async () => {
+  const { laptop, online, kiln } = await twoLives();
+  const said = "isn't brought over; that is learned again online";
+  const none = await online.bring(await laptop.exported());
+  assert.ok(!JSON.stringify(none.body).includes(said), JSON.stringify(none.body));
+  const store = laptop.server.counterpart.store;
+  const other = store.list({ type: "memory", archived: false }).find((id) => id !== kiln)!;
+  const db = openDb(join(laptop.dir, DATABASE_FILE));
+  db.run("INSERT INTO edges (src, dst, weight, last_day) VALUES (?, ?, 0.5, 1)", kiln, other);
+  db.close();
+  const some = await online.bring(await laptop.exported());
+  assert.ok(JSON.stringify(some.body).includes(said), JSON.stringify(some.body));
+});
+
 describe("the way back", () => {
   test("a delete taken back after the merge stays taken back", async () => {
     const { laptop, online } = await twoLives();
@@ -818,6 +832,42 @@ describe("the way back", () => {
     assert.equal(online.door().wayBack(online.personId), null, "used once");
     const again = await online.door().undo(online.personId);
     assert.ok(!again.ok && again.words === MOVE_IN_WORDS.noWayBack);
+  });
+
+  test("after a second move-in, what the computer wrote between the two goes as well; what was said or changed online since stays, and so does a delete", async () => {
+    const { laptop, online, kiln } = await twoLives();
+    const BINS = "The bins go out on Monday night.";
+    const bins = await laptop.remember({ title: "Bins", text: BINS });
+    await online.remember({ title: "Bin day", text: BINS });
+    const was = await online.rows();
+    await online.bring(await laptop.exported());
+    // On the computer, between the two: one of its own, one of its own corrected, one in both corrected, one in both deleted.
+    const bicycle = await laptop.remember({ title: "New bicycle", text: "Bought a green touring bicycle from the shop by the canal." });
+    const tent = await laptop.remember({ title: "Tent", text: "The tent is in the attic behind the trunk." });
+    const store = laptop.server.counterpart.store;
+    store.revise(kiln, { body: "The glaze kiln has its new flue.", reason: "corrected" });
+    const key = store.list({ type: "memory" }).find((id) => store.row(id)!.body === KEY)!;
+    store.revise(key, { body: "The spare key is in the blue tin now.", reason: "corrected" });
+    await laptop.remove(bins);
+    const lighthouse = await online.remember({ title: "Lighthouse", text: "The lighthouse keeper on the north point is called Ada." });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const both = await online.rows();
+    for (const w of ["The glaze kiln has its new flue.", "The spare key is in the blue tin now.", "The tent is in the attic behind the trunk."]) assert.ok(both.said.includes(w), w);
+    // Online, after: one of the computer's corrected there.
+    await online.recall("tent attic trunk");
+    const fixed = await online.call("remember", { title: "Tent", text: "The tent is in the cellar, not the attic.", updates: tent });
+    assert.equal(fixed["stored"], true, JSON.stringify(fixed));
+
+    const r = await online.door().undo(online.personId);
+    assert.ok(r.ok, JSON.stringify(r));
+    const now = await online.rows();
+    for (const w of ["Bought a green touring bicycle from the shop by the canal.", "The glaze kiln has its new flue.", "The spare key is in the blue tin now."]) assert.equal(now.said.includes(w), false, w);
+    for (const w of ["The lighthouse keeper on the north point is called Ada.", "The tent is in the cellar, not the attic.", KEY]) assert.ok(now.said.includes(w), w);
+    assert.deepEqual(was.said.filter((w) => w !== BINS && !now.said.includes(w)), []);
+    assert.ok((await online.recall("lighthouse keeper north point")).includes(lighthouse));
+    assert.ok(!(await online.recall("green touring bicycle canal")).includes(bicycle));
+    assert.ok(!(await online.recall("spare key neighbour")).includes("blue tin"));
+    assert.ok(!(await online.recall("bins Monday night")).includes("go out on Monday"), "deleted on the computer: still deleted");
   });
 
   test("something erased at once since then isn't kept in the copy: the copy goes at the next look", async () => {

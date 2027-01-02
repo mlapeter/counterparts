@@ -543,13 +543,15 @@ class Reader {
    * that stand were written. Null: the memory itself is too big for one entry.
    * What a replacement kept is the `supersede`'s to make.
    */
-  private inParts(id: Ref, whole: unknown): VersionAsWritten[][] | null {
+  private inParts(id: Ref, whole: { readonly memory: MemoryAsWritten; readonly strength: unknown }): VersionAsWritten[][] | null {
     const size = (x: unknown): number => Buffer.byteLength(JSON.stringify(x), "utf8");
     const room = this.room - size(whole);
     if (room < 0) return null;
     const parts: VersionAsWritten[][] = [[]];
     let used = 0;
     const cut = this.cutOf(id);
+    // Names that go with the card as it stands have been looked at: only a version with another is looked at again.
+    const names = new Set(textsOf(whole.memory.meta["aliases"]));
     for (const v of this.store.versions(id).filter((x) => x.successor_id === null && x.body !== "").sort((x, y) => y.seq - x.seq)) {
       if (cut?.versions.has(v.seq) === true) {
         this.stays(id, QUOTED_ERASED);
@@ -559,7 +561,8 @@ class Reader {
         this.stays(id, "names-a-deleted-memory");
         continue;
       }
-      const written = withoutKeptNames(this.store, id, versionAsWritten(v));
+      const as = versionAsWritten(v);
+      const written = textsOf(as.meta["aliases"]).every((a) => names.has(a)) ? as : withoutKeptNames(this.store, id, as);
       const n = size(written) + 1;
       if (n > room) {
         this.stays(id, "version-too-big");

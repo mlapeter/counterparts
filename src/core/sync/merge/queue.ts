@@ -135,7 +135,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
 }
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
-const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
+export const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
 
 /** A draft of the reader's as the entry it becomes. */
 export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {

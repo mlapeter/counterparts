@@ -53,6 +53,8 @@ export type MergeAnswer =
       readonly stayed: number;
       /** Memories here whose earlier version is something deleted on the computer. */
       readonly alsoEarlier: number;
+      /** Links use had made on the other side, which aren't brought. */
+      readonly links: number;
       readonly clashes: number;
       /** The first delete waiting in the online memory as it was: the copy goes by then. 0: none. */
       readonly firstHold: number;
@@ -193,7 +195,7 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     const bytes = statSync(db).size;
     if (opts.undo === undefined && bytes > cap) return no(413, "tooBig", "merge:together");
     const stayed = r.left.filter((l) => STAYS.test(l.why)).length;
-    return { ok: true, memories: r.after, lived: livedMemories(db), bytes, added: Math.max(0, r.after - r.before), joined: r.joined, aside: r.aside.length + r.left.length - stayed, stayed, alsoEarlier: r.alsoEarlier.length, clashes: r.clashes, firstHold: Number.isFinite(firstHold) ? firstHold : 0 };
+    return { ok: true, memories: r.after, lived: livedMemories(db), bytes, added: Math.max(0, r.after - r.before), joined: r.joined, aside: r.aside.length + r.left.length - stayed, stayed, alsoEarlier: r.alsoEarlier.length, links: r.links, clashes: r.clashes, firstHold: Number.isFinite(firstHold) ? firstHold : 0 };
   } catch {
     return no(500, "failed", "merge:threw");
   } finally {
