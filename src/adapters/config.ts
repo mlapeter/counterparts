@@ -636,7 +636,11 @@ export function loadConfig(raw: unknown): LoadedConfig {
     return value;
   };
 
-  if (typeof rec["dataDir"] === "string") out.dataDir = rec["dataDir"];
+  // A blank one names no folder: as if left out, the way a blank environment
+  // variable is read. It used to put a store in whatever folder a hook ran in.
+  if (typeof rec["dataDir"] === "string") {
+    if (rec["dataDir"].trim().length > 0) out.dataDir = rec["dataDir"];
+  }
   else if (rec["dataDir"] !== undefined) unreadable = true;
 
   if (rec["credentialsFile"] !== undefined) {

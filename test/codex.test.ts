@@ -11,7 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database as ObsDatabase } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,8 +24,8 @@ import { codexDelivery } from "../src/adapters/codex/envelope.js";
 import { CODEX_STOP_OPENER, parseCodexTranscript } from "../src/adapters/codex/transcript.js";
 import { NOTICING_META_PREFIX } from "../src/adapters/claude-code/noticing.js";
 import { NOTICE_OPENER } from "../src/adapters/claude-code/transcript.js";
-import { mergeCodexHooks, ourPositions, stateKey, tomlProblem } from "../src/adapters/codex/wire.js";
-import { CODEX_STOP_OPENER_WORDS, codexStandDown, codexStopAsk } from "../src/adapters/codex/words.js";
+import { CODEX_AGENTS_BEGIN, CODEX_AGENTS_END, mergeCodexAgents, mergeCodexHooks, ourPositions, stateKey, tomlProblem } from "../src/adapters/codex/wire.js";
+import { CODEX_AGENTS_TEXT, CODEX_STOP_OPENER_WORDS, codexStandDown, codexStopAsk } from "../src/adapters/codex/words.js";
 import { CODEX_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { CODEX_INSTRUCTIONS } from "../src/adapters/mcp/server.js";
@@ -630,7 +630,7 @@ describe("counterparts connect --host codex", () => {
     expect(stopHook["timeout"]).toBe(3);
     // One backup of each file this first connect changed.
     const listing = readdirSync(codexHome).sort();
-    expect(listing.length).toBe(4);
+    expect(listing.length).toBe(5); // the two files, their two backups, and the AGENTS.md it made
 
     // Again: nothing to do — both files byte for byte, no new backup.
     const hooksBytes = readFileSync(hooksPath(), "utf8");
@@ -673,6 +673,107 @@ describe("counterparts connect --host codex", () => {
     const d2 = await cli("disconnect");
     expect(d2.said).toContain("nothing changed");
     expect(codexFindings({ codexHome, codexOnPath: true, cli: "counterparts" })).toEqual([]);
+  });
+
+  test("connect adds a note to the person's AGENTS.md, once, and disconnect gives back their file", async () => {
+    const path = join(codexHome, "AGENTS.md");
+    const theirs = "# My rules\n\nAlways use tabs.\n";
+    writeFileSync(path, theirs);
+    const c = await cli("connect");
+    expect(c.code).toBe(EXIT.ok);
+    expect(c.said).toContain("Codex instructions: added");
+    const wired = readFileSync(path, "utf8");
+    expect(wired.startsWith(theirs)).toBe(true);
+    expect(wired).toContain(CODEX_AGENTS_TEXT);
+    const backup = readdirSync(codexHome).find((f) => f.startsWith("AGENTS.md") && f !== "AGENTS.md");
+    expect(readFileSync(join(codexHome, backup as string), "utf8")).toBe(theirs);
+    const find = () => codexFindings({ codexHome, codexOnPath: true, cli: "counterparts" }).find((f) => f.key === "codex.agents");
+    expect(find()?.severity).toBe("green");
+
+    expect((await cli("connect")).said).toContain("Codex instructions: already in");
+    expect(readFileSync(path, "utf8")).toBe(wired);
+    // An older note is rewritten in place, with what follows it kept.
+    writeFileSync(path, `${wired.replace(CODEX_AGENTS_TEXT, "old words")}\nMy last rule.\n`);
+    expect((await cli("connect")).said).toContain("Codex instructions: updated");
+    expect(readFileSync(path, "utf8")).toBe(`${wired}\nMy last rule.\n`);
+
+    writeFileSync(path, wired);
+    expect((await cli("disconnect")).said).toContain("removed our note");
+    expect(readFileSync(path, "utf8")).toBe(theirs);
+  });
+
+  test("an AGENTS.override.md with words in it is the file Codex reads, so the note goes there", async () => {
+    writeFileSync(join(codexHome, "AGENTS.override.md"), "Mine.\n");
+    await cli("connect");
+    expect(readFileSync(join(codexHome, "AGENTS.override.md"), "utf8")).toContain(CODEX_AGENTS_BEGIN);
+    expect(existsSync(join(codexHome, "AGENTS.md"))).toBe(false);
+    await cli("disconnect");
+    expect(readFileSync(join(codexHome, "AGENTS.override.md"), "utf8")).toBe("Mine.\n");
+  });
+
+  test("a file that can't be read exactly stops connect and disconnect before anything is written", async () => {
+    for (const name of ["AGENTS.md", "AGENTS.override.md"]) {
+      const path = join(codexHome, name);
+      const bytes = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]); // "caf\u00e9" in Latin-1
+      writeFileSync(path, bytes);
+      for (const verb of ["connect", "disconnect"] as const) {
+        const r = await cli(verb);
+        expect(r.code).toBe(EXIT.refused);
+        expect(r.said).toContain("could not be read");
+      }
+      expect(readFileSync(path).equals(bytes)).toBe(true);
+      // The same for one the account may not open (root may open anything, so the directory form of it).
+      rmSync(path);
+      mkdirSync(path);
+      expect((await cli("connect")).code).toBe(EXIT.refused);
+      rmSync(path, { recursive: true });
+    }
+    expect(existsSync(hooksPath())).toBe(false);
+    symlinkSync(join(root, "nowhere.md"), join(codexHome, "AGENTS.md"));
+    expect((await cli("connect")).code).toBe(EXIT.refused);
+    expect(readdirSync(codexHome)).toEqual(["AGENTS.md"]);
+  });
+
+  test("a linked AGENTS.md stays a link, the file behind it is edited, and its mode is kept", async () => {
+    const real = join(root, "dotfiles-AGENTS.md");
+    const path = join(codexHome, "AGENTS.md");
+    writeFileSync(real, "Mine.\n");
+    chmodSync(real, 0o644);
+    symlinkSync(real, path);
+    await cli("connect");
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf8")).toContain(CODEX_AGENTS_BEGIN);
+    expect(statSync(real).mode & 0o777).toBe(0o644);
+    await cli("disconnect");
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf8")).toBe("Mine.\n");
+  });
+
+  test("an AGENTS.md that connect made goes with disconnect", async () => {
+    await cli("connect");
+    expect(existsSync(join(codexHome, "AGENTS.md"))).toBe(true);
+    await cli("disconnect");
+    expect(existsSync(join(codexHome, "AGENTS.md"))).toBe(false);
+  });
+
+  test("a half-deleted note is left alone and said, never guessed at", async () => {
+    const path = join(codexHome, "AGENTS.md");
+    const half = `Mine.\n${CODEX_AGENTS_BEGIN}\nsome words\nMine too.\n`;
+    writeFileSync(path, half);
+    for (const verb of ["connect", "disconnect"] as const) {
+      expect((await cli(verb)).said).toContain("only part of the Counterparts block");
+      expect(readFileSync(path, "utf8")).toBe(half);
+    }
+  });
+
+  test("the note's edit keeps every other byte, with either line ending", () => {
+    for (const before of ["", "a\n", "a\r\nb\r\n", "a\n\n\n"]) {
+      const on = mergeCodexAgents(before, CODEX_AGENTS_TEXT);
+      expect(on.text.startsWith(before)).toBe(true);
+      expect(mergeCodexAgents(on.text, CODEX_AGENTS_TEXT).changed).toBe(false);
+      expect(mergeCodexAgents(on.text, null).text).toBe(before);
+    }
+    expect(mergeCodexAgents(`x\n${CODEX_AGENTS_END}\n`, null).broken).toBe(true);
   });
 
   test("a hooks.json that is not JSON is refused, and nothing changes", async () => {

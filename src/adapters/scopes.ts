@@ -91,7 +91,7 @@ export function canonicalScopePath(dir: string): string {
   const tail: string[] = [];
   for (;;) {
     try {
-      return tail.length === 0 ? realPath(head) : join(realPath(head), ...tail);
+      return tail.length === 0 ? onDisk(head) : join(onDisk(head), ...tail);
     } catch {
       const parent = dirname(head);
       // The filesystem root did not resolve either: nothing here exists, so the
@@ -104,12 +104,29 @@ export function canonicalScopePath(dir: string): string {
 }
 
 /**
- * ON WINDOWS ONE FOLDER HAS MANY SPELLINGS: `c:\work` from an editor and `C:\Work` from a terminal, and a short name
- * (`RUNNER~1`). The plain call keeps the one it was given, so a folder set to `off` was on again under another
- * (2027-01-01). The system's own call answers with the one on the disk.
+ * ONE FOLDER, MANY SPELLINGS. Windows and macOS usually take `c:\work` for `C:\Work` and `~/work` for `~/Work`, and
+ * `realpathSync` hands back whichever was typed, so a folder set to `off` was on under another (2027-01-01). The
+ * system's own call answers with the name on the disk. Linux tells them apart and keeps the call it had. Where the
+ * system's call can't answer (some network and memory disks), the plain one still does.
  */
-const realPath = (p: string): string => (process.platform === "win32" && !p.startsWith("/") ? withDrive(realpathSync.native(p)) : realpathSync(p));
-const withDrive = (p: string): string => (process.platform === "win32" ? p.replace(/^[a-z](?=:)/, (c) => c.toUpperCase()) : p);
+function onDisk(path: string): string {
+  if (process.platform !== "win32" && process.platform !== "darwin") return realpathSync(path);
+  try {
+    return withDrive(realpathSync.native(path));
+  } catch {
+    return withDrive(realpathSync(path));
+  }
+}
+
+/** A drive's letter, always the large one. */
+function withDrive(path: string): string {
+  return process.platform === "win32" ? path.replace(/^[a-z](?=:)/, (c) => c.toUpperCase()) : path;
+}
+
+/** A whole path, as a key may be: `/work`, `C:\work`, or a share (`\\server\work`, which is also what a mapped drive resolves to). */
+function isWholePath(key: string): boolean {
+  return key.startsWith("/") || /^[A-Za-z]:[\\/]/.test(key) || key.startsWith("\\\\");
+}
 
 /** The file's name. It sits BESIDE the configuration, never inside a store. */
 export const SCOPES_FILE_NAME = "scopes.json";
@@ -343,8 +360,9 @@ export function parseRegistry(raw: unknown): {
   for (const [path, value] of Object.entries(scopesRaw as Record<string, unknown>)) {
     // An absolute path, or a pseudo-scope (Claude Desktop's `claude-desktop:`,
     // which its `scope` tool writes under that name). On Windows a folder is
-    // `C:\…` (W1, 2026-11-09: every Windows scope read back as unset).
-    if (!path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path) && !isPseudoScope(path)) {
+    // `C:\…` (W1, 2026-11-09: every Windows scope read back as unset), or
+    // `\\server\…` (2027-01-01: the same, for a folder on a share).
+    if (!isWholePath(path) && !isPseudoScope(path)) {
       refuse(path, "the key is not an absolute path");
       continue;
     }
@@ -484,11 +502,14 @@ export function nightHeldWords(path: string, error: string): string {
   return `The folder setting ${path} will not read (${error}), so tonight holds: no page, no dream, no reflection, nothing written. Fix or remove the file and it runs again.`;
 }
 
-/** How restrictive a mode is, on the same order the combination rule uses.
- *  `paused` and `off` are one rank: they differ in what `--resume` restores,
- *  not in what a session may do. */
-function restrictionOf(mode: ScopeMode): number {
-  return rankOf(mode);
+/**
+ * Two entries for ONE folder (a hand-edited file, or two spellings of its path
+ * from before they counted as one): which is the more private. Off, paused,
+ * observer, on; of two pauses, the one that goes back to observer.
+ */
+function morePrivate(a: ScopeEntry, b: ScopeEntry): boolean {
+  const rank = (e: ScopeEntry): number => 2 * (["on", "observer", "paused", "off"] as const).indexOf(e.mode) + (resumeTarget(e) === "observer" ? 1 : 0);
+  return rank(a) > rank(b);
 }
 
 /** Is `dir` at or under `key`? Segment-aware: `/a/b` never matches `/a/bc`. */
@@ -526,7 +547,7 @@ export function lookupScope(registry: ScopeRegistry | null, dir: string): ScopeV
     // for one directory resolved by whichever JSON key happened to come first.
     // The safe half of an ambiguity is the more restrictive one.
     if (canonical !== best.canonical) continue;
-    if (restrictionOf(entry.mode) > restrictionOf(best.entry.mode)) best = { key, canonical, entry };
+    if (morePrivate(entry, best.entry)) best = { key, canonical, entry };
   }
   if (best === null) return { mode: "unset", matched: null, entry: null };
   return { mode: best.entry.mode, matched: best.key, entry: best.entry };
@@ -645,7 +666,7 @@ export function foldersFenced(file: string): (scope: string) => boolean | null {
       // An entry that was refused (a mistyped `off`) could have been about this folder, or is about one that can't be named.
       const at = canonicalScopePath(scope);
       const could = (key: string): boolean => {
-        if (!key.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(key) && !isPseudoScope(key)) return true;
+        if (!isWholePath(key) && !isPseudoScope(key)) return true;
         const k = canonicalScopePath(key);
         return at === k || at.startsWith(k.endsWith(sep) ? k : `${k}${sep}`);
       };
@@ -693,10 +714,11 @@ export function fenceStore(store: { fenceWith(fenced: (folder: string) => boolea
 export function ownEntry(registry: ScopeRegistry | null, dir: string): ScopeEntry | null {
   if (registry === null) return null;
   const key = canonicalScopePath(dir);
+  let own: ScopeEntry | null = null;
   for (const [existing, entry] of Object.entries(registry.scopes)) {
-    if (canonicalScopePath(existing) === key) return entry;
+    if (canonicalScopePath(existing) === key && (own === null || morePrivate(entry, own))) own = entry;
   }
-  return null;
+  return own;
 }
 
 /** Where `--resume` puts this entry. A pause with no memory resumes to `on`. */

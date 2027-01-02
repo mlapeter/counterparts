@@ -24,6 +24,8 @@ export const save: Handler<"save"> = (sent) => {
   bornThere(ctx);
   const out = byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed }));
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
+  // A row says where it was when it was read, and a word or a settle since may say otherwise.
+  if (out.is === "applied" || out.is === "already") coreStands(ctx.store, ctx.tables, ctx.here(ctx.payload.memory.id));
   return out;
 };
 
@@ -79,6 +81,8 @@ export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action
   dropTakenBack(tables, old, store.now());
   const out = outStands(store, tables, old);
   if (out.changed) return { is: "applied" };
+  // Out of recall since it came here, as the librarian there had left it: with the reason, and not what it gave way to (`merge/rows.ts`, `archived`).
+  if (mergeDayArchive(payload.reason) !== "travels" && store.row(old)?.superseded_by === null && store.restoreSuperseded(old, payload.reason, { authoredAt: action.at })) return { is: "applied" };
   return { is: "already", ...(known || isRow(action) ? {} : { clash: { what: UNDO_UNKNOWN, stands: old, other: by } }) };
 };
 

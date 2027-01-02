@@ -5,7 +5,7 @@
  * before reading, and one that waited. Both are asked for here. Which settle or
  * replacement stands doesn't go by the log (`stands.ts`). Builder D.
  */
-import { causeBack, momentOf, nameOf, noteCoreWord } from "../named.js";
+import { causeBack, momentOf, nameOf, noteBackSent, noteCoreWord } from "../named.js";
 import { noteTags } from "../tag-words.js";
 import { readJson } from "../tables.js";
 import { normalizeTag } from "../../store/wave2.js";
@@ -29,6 +29,7 @@ export function noteSent(tables: SyncTables, a: AnyAction, seq: number): void {
     for (const t of marks.removed) tables.set(tagKey(id, t), `${String(seq)} off`);
   }
   noteTags(tables, a, seq);
+  noteBackSent(tables, a);
   noteCoreWord(tables, a, seq);
   const field = ABOUT[a.kind];
   const what = field === undefined ? undefined : (a.payload as Record<string, unknown> | null)?.[field];

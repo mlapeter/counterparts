@@ -38,11 +38,11 @@ interface Standing extends Says {
   readonly word: Word;
 }
 /** The last word on each tag, in the log's order. */
-function standing(t: SyncTables): Standing[] {
+function standing(t: SyncTables, counts: (w: Word) => boolean = () => true): Standing[] {
   return t.db
     .all<{ key: string }>("SELECT key FROM sync_state WHERE key >= ? AND key < ?", PREFIX, `${PREFIX}\uffff`)
     .flatMap(({ key }) => {
-      const word = lastWord(t, wordsOn(t, key));
+      const word = lastWord(t, wordsOn(t, key).filter(counts));
       return word === null ? [] : [{ alias: key.slice(PREFIX.length), word, ...(JSON.parse(word.says) as Says) }];
     })
     .sort((x, y) => inLog(x.word, y.word) || (x.alias < y.alias ? -1 : 1));
@@ -66,7 +66,8 @@ export function undoneApart(store: Store, t: SyncTables, since: Instant | null):
   const here = new Set(store.tagMerges().map((m) => m.alias));
   const made = new Map<string, string>();
   const gone: (Says & { alias: string; at: Instant })[] = [];
-  for (const x of standing(t)) {
+  // What an earlier reading of the rows queued is being read again.
+  for (const x of standing(t, (w) => w.seq !== null || !w.row)) {
     if (x.undone) continue;
     // One the store refuses, as it would close a ring, was never there to undo.
     let end: string | undefined = x.tag;

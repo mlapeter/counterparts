@@ -35,8 +35,12 @@ import { paths } from "../../src/core/store/paths.js";
 import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
+import type { SyncTables } from "../../src/core/sync/tables.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
-import { clearFile } from "./clear-file.js";
+import { SYNC_BESIDE } from "../../src/adapters/cli/removal.js";
+import { walRound } from "../../src/core/store/write-ahead.js";
+import { newActionId } from "../../src/core/sync/record.js";
+import { rebuild } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
 import { openReadOnly } from "./signups.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
@@ -162,9 +166,9 @@ export const SETTLE_RETRY_MS = 10 * 60 * 1000;
  * can't be applied doesn't keep old words in the log. Answers when this store next needs a turn of its own, or null: for a
  * delete a computer sent, which passed no chat here, so nobody has told the timer
  * that erases; to empty entries whose words have been in the log long enough;
- * or to clear pages that couldn't be yet.
+ * or to clear pages that couldn't be yet. `beside`: what was taken out is in the file beside the store still.
  */
-export async function settle(store: Store): Promise<number | null> {
+export async function settle(store: Store, beside: () => void = () => undefined): Promise<number | null> {
   const log = new StoreLog(store);
   if (!log.started()) return null;
   const failed: unknown[] = [];
@@ -182,11 +186,11 @@ export async function settle(store: Store): Promise<number | null> {
   await go(() => {
     if (store.syncRead((t) => t.db.get("SELECT 1 FROM sync_aside WHERE state = 'carried' LIMIT 1")) === undefined) return;
     const { ended, next } = endCarried(store);
-    if (ended > 0) store.syncStep((t) => t.set(RECLAIM_KEY, "1"));
+    if (ended > 0) store.syncStep((t) => t.set(RECLAIM_KEY, newActionId()));
     due.push(next);
   });
   await go(async () => due.push(await log.emptyOld(breathe)));
-  await go(async () => due.push(await reclaim(store)));
+  await go(async () => due.push(await reclaim(store, beside)));
   if (failed.length > 0) throw failed[0];
   const at = due.filter((x) => x !== null);
   return at.length === 0 ? null : Math.min(...at);
@@ -228,12 +232,14 @@ export function hasLog(database: string): boolean {
  * THE OPERATOR'S: every word out of the log now (`main.ts sync-empty`). `in use`: it is done, but another process had the
  * store, so the file's freed pages still hold them; once more clears those. `unread`: entries the online memory was sent
  * and hasn't read yet are still whole, since nothing else here has what they say. `backups read it`: the store's file is
- * clear, and the write-ahead file beside it isn't yet (`reclaim`).
+ * clear, and the write-ahead file beside it isn't yet: `beside` was told.
  */
-export async function emptyLog(store: Store): Promise<"done" | "in use" | "backups read it" | "unread"> {
+export async function emptyLog(store: Store, beside: () => void): Promise<"done" | "in use" | "backups read it" | "unread"> {
   const log = new StoreLog(store);
   await log.emptyOld(breathe, { all: true });
-  if ((await reclaim(store, true)) !== null) return store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined ? "backups read it" : "in use";
+  let read = false;
+  if ((await reclaim(store, () => ((read = true), beside()))) !== null) return "in use";
+  if (read) return "backups read it";
   return log.withWords() === 0 ? "done" : "unread";
 }
 
@@ -274,47 +280,45 @@ function holdsAny(database: string, ids: readonly string[]): boolean {
 
 /** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
 const RECLAIM_KEYS = [RECLAIM_KEY, DELETE_KEY.RECLAIM] as const;
-/** In `sync_state`: the write-ahead file still holds what left the file. How often it was looked at since, when next, and its round then (`clear-file.ts`). */
-export const FOLD_KEY = "log.fold";
-const FOLD_RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 /** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
 const RECLAIM_REST = 50;
 
 /**
- * ERASED WORDS LEAVE THE FILES, not only the rows (store CONTRACT G17; the
- * console's removal does the same for its own): `clear-file.ts` has the how.
- * While backups run the write-ahead file needs a second look some minutes
- * later, so that is remembered by itself (`FOLD_KEY`), and the file isn't
- * rebuilt for it again.
+ * WORDS TAKEN OUT OF THE LOG LEAVE THE STORE'S FILE, not only the rows (store CONTRACT G17; an erase's sweep does the same
+ * for its own). While backups read along they are still in the `-wal` then: `beside` is told, for `side-file.ts` to
+ * clear it. `hosted/CONTRACT.md` 52 and 53 say when they are gone from each place.
  *
- * It rewrites the whole file, and the backup sends all of it, so one store's
- * come spaced by what the last one took. Null: nothing left to clear. Otherwise
- * when to try again. `now`: a second look isn't put off.
+ * The rebuild rewrites the whole file, and the backup sends all of it, so one
+ * store's come spaced by what the last one took. Null: nothing left to do here.
+ * Otherwise when to try again.
  */
-async function reclaim(store: Store, now = false): Promise<number | null> {
-  const asked = store.syncRead((t) => ({ file: RECLAIM_KEYS.some((k) => t.get(k) !== undefined), was: RECLAIM_KEYS.map((k) => t.get(k)), beside: t.get(FOLD_KEY) }));
-  if (asked === null || (!asked.file && asked.beside === undefined)) return null;
+async function reclaim(store: Store, beside: () => void): Promise<number | null> {
+  // What waits for the `-wal` alone has nothing to rebuild: `finishBeside` ends it.
+  const owed = (t: SyncTables, k: string): string | undefined => ((v) => (v?.startsWith(SYNC_BESIDE) === true ? undefined : v))(t.get(k));
+  const was = store.syncRead((t) => RECLAIM_KEYS.map((k) => owed(t, k))) ?? [];
+  if (was.every((x) => x === undefined)) return null;
   const began = store.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
-  const [tried = "0", next = "0", round = null] = asked.beside?.split(" ") ?? [];
-  if (!asked.file && !now && began < Number(next)) return Number(next);
   const from = performance.now();
   reclaimAfter.set(store, began + RECLAIM_RETRY_MS);
-  const got = await clearFile(paths.operational(store.dir), { rebuild: asked.file, round });
+  const got = await rebuild(paths.operational(store.dir));
   // The store's own worker was writing: a busy moment, not a fault.
-  if (got.is === "busy") return began + RECLAIM_RETRY_MS;
-  // The longer it takes, the longer between two looks.
-  const times = asked.file ? 0 : Number(tried) + 1;
-  const again = got.is === "clear" ? null : began + Math.min(FOLD_RETRY_MAX_MS, RECLAIM_RETRY_MS * 2 ** times);
-  store.syncStep((t) => {
-    // One that says something else now is of words taken out since.
-    RECLAIM_KEYS.forEach((k, i) => t.get(k) === asked.was[i] && t.set(k, null));
-    t.set(FOLD_KEY, got.is === "clear" ? null : `${String(times)} ${String(again)} ${got.round}`);
+  if (got === "busy") return began + RECLAIM_RETRY_MS;
+  // Before the keys go: cut short between the two, it is rebuilt once more, and no words are forgotten.
+  if (got === "beside") beside();
+  // An erase's own isn't over yet: nothing may call it complete while the words are beside the store (`cli/removal.ts`).
+  const round = got === "beside" ? walRound(paths.operational(store.dir)) : null;
+  const then = (k: string): string | null => (k === DELETE_KEY.RECLAIM && round !== null ? `${SYNC_BESIDE}${JSON.stringify({ store: round })}` : null);
+  // One that says something else now is of words taken out since.
+  const more = store.syncStep((t) => {
+    RECLAIM_KEYS.forEach((k, i) => was[i] !== undefined && t.get(k) === was[i] && t.set(k, then(k)));
+    return RECLAIM_KEYS.some((k) => owed(t, k) !== undefined);
   });
-  reclaimAfter.set(store, store.now() + RECLAIM_REST * Math.ceil(performance.now() - from));
-  return again;
+  const next = store.now() + RECLAIM_REST * Math.ceil(performance.now() - from);
+  reclaimAfter.set(store, next);
+  return more === true ? next : null;
 }
 
 function parsed(json: string): unknown {

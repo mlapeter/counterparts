@@ -19,7 +19,7 @@ import { PAGE_META_BY, PAGE_META_CLEARED, PAGE_META_REASON, PAGE_META_REVISED_DA
 import { daySummaries } from "../self/writer.js";
 import { claimKey, coreClaims, pageClaims, storedTraceOf } from "../self/page.js";
 import type { PageLane } from "../self/page.js";
-import { ARRIVED_META, COPY, PageHistory, arrivedMark, copyOf, noteCopy, sentCopy, weave, wovenTrace } from "./page-cut.js";
+import { ARRIVED_META, COPY, PageHistory, arrivedMark, copyOf, noteCopy, sentCopy, unprintNight, weave, wovenTrace } from "./page-cut.js";
 import { hashText } from "../store/prose.js";
 import { localDate } from "../time.js";
 import { metaHere } from "./handlers/birth.js";
@@ -123,7 +123,9 @@ export function unprintPages(store: Store, t: SyncTables, prints: ReadonlySet<st
   if (all.some((w) => prints.has(w.of))) setApart(t, all.map((w) => (prints.has(w.of) ? { ...w, of: "" } : w)));
   const row = findPageRow(store);
   const known = read<Written | null>(t, KEY.STANDS, null);
-  const stands = hashText((row === null ? undefined : store.row(row)?.body) ?? "");
+  const body = (row === null ? undefined : store.row(row)?.body) ?? "";
+  const stands = hashText(body);
+  unprintNight(t, body);
   if (known !== null && known.of !== copyOf(t, stands)) t.set(KEY.STANDS, null);
   // What is written down of a version goes with its words.
   const left = new Set([stands, ...(row === null ? [] : store.versions(row).map((v) => v.content_hash))]);
