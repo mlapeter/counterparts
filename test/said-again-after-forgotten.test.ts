@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
+import { run } from "../src/adapters/cli/commands.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { CODEX_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
@@ -585,4 +586,21 @@ describe("what a memory that came back skips or clears", () => {
     expect(out).toMatchObject({ stored: true, reason: "minted" });
     expect(row(s, id).archived).toBe(1);
   });
+});
+
+test("the terminal's note says the same: back, or replaced and by what", async () => {
+  const s = server();
+  const scope = process.cwd();
+  const id = String((await s.counterpart.submitJot({ content: NOTE, title: TITLE }, { session: A, scope })).memoryId);
+  await forgotten(s, id);
+  const note = async (): Promise<string> => {
+    const lines: string[] = [];
+    await run(["note", NOTE, "--dir", dir], { io: { out: (l) => lines.push(l), err: (l) => lines.push(l) }, env: {}, home: join(root, "home") });
+    return lines.join("\n");
+  };
+  expect(await note()).toMatch(new RegExp(`Remembered ${id} — brought-back\\.\\n  Known before and let go on 2026-\\d\\d-\\d\\d, unused\\. It's back in recall`, "u"));
+  const newer = String((await say(s, { text: MOVED, updates: id, how: "corrected" }))["id"]);
+  const out = await note();
+  expect(out).toContain(`What holds now is ${newer}`);
+  expect(out).toContain("say so in a chat with your counterpart");
 });
