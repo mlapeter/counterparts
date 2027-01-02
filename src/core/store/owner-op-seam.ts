@@ -774,7 +774,7 @@ function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: s
     const itself = told.has(m.id);
     const earlier = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ? AND body <> ?", m.id, REDACTED_REFLECTION);
     const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (itself || told.has(m.reflection) || told.has(partOf("before", m.id))));
-    const name = body === "" && told.has(partOf("title", m.id)) && !rewritingUntold(db, m.id);
+    const name = body === "" && told.has(partOf("title", m.id));
     const all = m.cites.includes(id) || says(m.body);
     if (!all && !itself && !was && !name && !says(m.title ?? "")) continue;
     // Only its reflection named: the text was found clean. Its title can't be asked here, and stays if it was rewritten too.
@@ -791,21 +791,20 @@ const REDACTED_ENTRY_TITLE = "Reflected: [redacted]";
 /**
  * With sync on: what of it has the person rewritten since, so that what it says now isn't what was found? That stays, on
  * every computer alike; the title and the text each by itself. `clean` asks them, where the erased words are here to ask
- * with. Where they never were (`nightsTold`), all goes if whoever had them found them in it as it stands (the memory is
- * named too), unless this computer has a rewriting that nobody has heard of.
+ * with. Where they never were (`nightsTold`), all goes if whoever had them found them in it as it stands here (the memory
+ * is named too, `sync/deletes.ts#namesHere`).
  */
 function rewrittenSince(db: Db, entryId: string, clean: ((text: string) => boolean) | null, told: ReadonlySet<string>): Kept | null {
   if (!syncOn(db)) return null;
   const now = db.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ?", entryId);
   const was = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ?", entryId);
-  if (now === undefined || was.every((v) => v.body === now.body)) return null;
+  // Named for what it said before: what it says now was written after that, whether or not the earlier wording came here.
+  const before = told.has(partOf("before", entryId));
+  if (now === undefined || (!before && was.every((v) => v.body === now.body))) return null;
   if (clean !== null) return clean(now.body) ? { title: clean(now.title ?? "") } : null;
-  if (told.has(entryId) && !rewritingUntold(db, entryId)) return null;
-  return { title: was.some((v) => v.title !== null) && was.every((v) => v.title !== now.title) };
+  if (told.has(entryId)) return null;
+  return { title: before ? !told.has(partOf("title", entryId)) : was.some((v) => v.title !== null) && was.every((v) => v.title !== now.title) };
 }
-/** Rewritten here, and nobody has heard of it. */
-const rewritingUntold = (db: Db, id: string): boolean =>
-  db.get("SELECT 1 FROM sync_queue WHERE state IN ('queued', 'night') AND kind = 'revise' AND blanked_at IS NULL AND instr(action, ?) > 0 LIMIT 1", JSON.stringify(id)) !== undefined;
 /** Its text stays, and its title if this says so. */
 interface Kept {
   readonly title: boolean;
@@ -837,14 +836,18 @@ function redactEntryMemory(db: Db, entryId: string, removedId: string, kept: Kep
     hashText(REDACTED_REFLECTION),
     entryId,
   );
-  if (kept !== null) return;
-  // What hangs on the emptied text was said of it, in its words as often as not: the words a feeling or a trait was
-  // carried by, and its tags. Where sync is on or was; alone, as it always was.
+  // What hangs on it was said of the words that go, and in them as often as not: what a feeling or a trait was carried
+  // by, and its tags. Also where it was reworded since and the new text stays: nobody can say here which of the two a
+  // feeling was of. Where sync is on or was; alone, as it always was.
   if (hasSynced(db)) {
     db.run("UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END WHERE memory_id = ? AND (carried_by <> '' OR (other_word IS NOT NULL AND other_word <> core))", entryId);
     db.run("UPDATE traits SET carried_by = '' WHERE memory_id = ? AND carried_by <> ''", entryId);
     db.run("DELETE FROM memory_tags WHERE memory_id = ?", entryId);
+    // Who was last with one of its tags: the tag is in the key.
+    const tags = `last.mark.tags.${entryId}.`;
+    db.run("DELETE FROM sync_state WHERE substr(key, 1, ?) = ?", tags.length, tags);
   }
+  if (kept !== null) return;
   // v12: its subject links said which cards the redacted words named; the
   // words are gone, so what they named goes with them.
   try {

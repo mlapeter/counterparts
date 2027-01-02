@@ -1536,6 +1536,31 @@ describe("a computer that had sync off while the others went on", () => {
     expect([b.store.row(entry)?.body, b.store.removalRecord(id).at(-1)?.stage, holding(b.dir, MARK)]).toEqual([REDACTED_REFLECTION, "complete", []]);
   });
 
+  for (const who of ["another computer, while the first was off", "the first itself, after its erase"] as const)
+    test(`an erase names a wording, not a row: what was written since by ${who} stays on every computer, and what it was goes`, async () => {
+      const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+      const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      a.did(() => a.store.addFeelings(entry, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.5, carriedBy: `because ${WORDS}` }]));
+      await rounds(a, b, c);
+      // The memory itself never leaves the first one.
+      off(a);
+      const id = await save(a, WORDS);
+      const calm = { title: "Reflected: a mild week", body: "It was a mild week, and I walked a lot.", reason: "said better" };
+      if (who.startsWith("another")) b.did(() => b.store.revise(entry, calm));
+      await remove(a, id);
+      pass(DAY + HOUR);
+      await worker(a);
+      expect([a.store.isErased(id), a.store.row(entry)?.body]).toEqual([true, REDACTED_REFLECTION]);
+      if (who.startsWith("the first")) a.store.withAction(() => a.store.revise(entry, calm));
+      await rounds(b, c);
+      await on(a);
+      for (let i = 0; i < 3; i += 1) {
+        await rounds(a, b, c);
+        pass(13 * HOUR);
+      }
+      for (const x of [a, b, c]) expect([x.name, x.store.row(entry)?.title, x.store.row(entry)?.body, x.store.feelingsFor(entry).map((f) => f.carried_by), holding(x.dir, MARK)]).toEqual([x.name, calm.title, calm.body, [""], []]);
+    });
+
   test("nor do they come back under the name another computer gave the same reflection, and nobody is asked which of the two is right", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);

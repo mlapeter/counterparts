@@ -23,8 +23,10 @@
  */
 import { isStandNews, standLine } from "./stand-news.js";
 import { applyIncoming } from "./apply.js";
-import { asNamed, rowNamed } from "./delete-keys.js";
+import { asNamed, partNamed, partOf, rowNamed } from "./delete-keys.js";
+import type { Wording } from "./delete-keys.js";
 import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, calledElsewhere, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
+import { stampsOf } from "./handlers/land.js";
 import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
@@ -388,6 +390,46 @@ function owesHanging(tables: SyncTables, id: Ref): void {
   owesFiles(tables);
 }
 
+/** Which wording of its text, or its title, stands here. */
+const wordingOf = (store: Store, tables: SyncTables, id: Ref, field: "title" | "body"): Wording =>
+  ((s) => (s === undefined ? { at: 0 } : { at: s[0], by: s[1], said: s[2] ?? s[0] }))(stampsOf(store, tables, id)[field]);
+
+/** What an erase here names, with the wording of a text or a title that stood then: a later one is somebody's new words. */
+export function namesSaid(store: Store, tables: SyncTables, named: readonly string[]): string[] {
+  return named.map((x) => {
+    const [id, part] = [rowNamed(x), partNamed(x)];
+    if (part?.what === "title") return partOf("title", id, wordingOf(store, tables, id, "title"));
+    return part === null && id.startsWith("mem_") ? partOf("text", id, wordingOf(store, tables, id, "body")) : x;
+  });
+}
+
+/**
+ * WHAT SOMEBODY NAMED, AS IT STANDS HERE, right before the chase goes by it. A text written after the one that was named
+ * is no longer that one: what the row said before goes, and the new words stay, on every computer alike. The first
+ * wording has no moment that holds everywhere (a clock that ran ahead is held to the account's time by who heard of it
+ * at once, and by who reads it later it isn't), so where it was never rewritten it is the one named, or an earlier one. A
+ * later wording is known by who wrote it and when by that clock. In doubt the words go.
+ */
+export function namesHere(store: Store, tables: SyncTables, ids: readonly Ref[]): void {
+  for (const id of ids) {
+    const named = tables.get(`${DELETE_KEY.ROWS}${id}`);
+    if (named === undefined) continue;
+    const out = named.split(" ").flatMap((x) => {
+      const [ref, part] = [rowNamed(x), partNamed(x)];
+      const row = store.row(tables.here(ref));
+      if (part?.at === undefined || row === undefined) return [x];
+      const ours = row.id !== ref && store.versions(row.id).every((v) => v.body === row.body && v.title === row.title);
+      const since = (field: "title" | "body"): boolean => {
+        const w = wordingOf(store, tables, row.id, field);
+        return !ours && !(w.by === part.by && w.said === part.said) && w.at! > part.at!;
+      };
+      if (part.what === "title") return [since("title") ? partOf("before", ref) : partOf("title", ref)];
+      return since("body") ? [partOf("before", ref), ...(since("title") ? [] : [partOf("title", ref)])] : [ref];
+    });
+    tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set(out)].join(" "));
+  }
+}
+
 /**
  * THE ROWS SOMEBODY NAMED FOR THESE ARE DONE (`takeErase`), once the chase has gone over them. One that hasn't come yet
  * stays named: it was on its way with the words in it, and is chased when it comes (`namedBefore`).
@@ -413,7 +455,8 @@ export function eraseAbsent(store: Store, id: Ref): void {
         forgetWords(t, namesOf(store, id), store.now());
         barId(store, t, id, HELD_ERASE_WHY);
         // Who had its words says which nights quote it. Until then, or as long as an undo is waited for, it isn't complete.
-        if (!onAccount(store)) t.set(`${DELETE_KEY.UNHEARD}${id}`, String(store.now() + ALONE_MS));
+        // The online memory too: a quote may have reached it, and the computer that can name it be away.
+        t.set(`${DELETE_KEY.UNHEARD}${id}`, String(store.now() + ALONE_MS));
       }),
     () => eraseDrafts(store, id, "its-deletes"),
   );

@@ -18,6 +18,7 @@ import { setStamps, stampsOf, stampsThere } from "./land.js";
 import { COPIED } from "../made-from.js";
 import { notOfAnUndoneNight } from "./night-undone.js";
 import { ownTagsAfter } from "./order.js";
+import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
@@ -201,9 +202,16 @@ export function linksWaitingFor(store: Store, tables: SyncTables, card: Ref, nam
   }
 }
 
+/**
+ * An erase emptied this reflection: what somebody who hadn't heard says of it comes in without words, as what was there
+ * lost them (`store/owner-op-seam.ts#redactEntryMemory`). They may be the erased ones, and nobody here can ask.
+ */
+const isEmptied = (store: Store, id: Ref): boolean => store.row(id)?.body === REDACTED_REFLECTION;
+
 /** Returns how many were new. A tag keeps how it was given. */
 export function addTags(store: Store, id: Ref, tags: readonly TagAsWritten[]): number {
   let n = 0;
+  if (isEmptied(store, id)) return n;
   for (const t of tags) n += store.tagMemory(id, [t.tag], t.via);
   return n;
 }
@@ -215,7 +223,8 @@ export function addTags(store: Store, id: Ref, tags: readonly TagAsWritten[]): n
  */
 export function addFeelings(store: Store, tables: SyncTables, id: Ref, feelings: readonly FeelingAsWritten[]): number {
   const have = new Set(store.feelingsFor(id).map((f) => f.id));
-  let left = feelings.filter((f) => !have.has(f.id)).map((f) => ((f.from ?? []).some((x) => store.isErased(tables.here(x))) ? { ...f, carriedBy: "", otherWord: f.otherWord === null ? null : f.core, from: [] } : f));
+  const emptied = isEmptied(store, id);
+  let left = feelings.filter((f) => !have.has(f.id)).map((f) => (emptied || (f.from ?? []).some((x) => store.isErased(tables.here(x))) ? { ...f, carriedBy: "", otherWord: f.otherWord === null ? null : f.core, from: [] } : f));
   for (const f of left) if ((f.from ?? []).length > 0) tables.set(`${COPIED}${f.id}`, [...new Set((f.from ?? []).map((x) => tables.here(x)))].join(" "));
   const n = left.length;
   // The one beneath goes in first; one whose own isn't anywhere stands by itself.
@@ -241,7 +250,8 @@ export function addFeelings(store: Store, tables: SyncTables, id: Ref, feelings:
 
 export function addTraits(store: Store, id: Ref, traits: readonly TraitAsWritten[]): number {
   const have = new Set(store.traitsFor(id).map((t) => t.id));
-  const fresh = traits.filter((t) => !have.has(t.id));
+  const emptied = isEmptied(store, id);
+  const fresh = traits.filter((t) => !have.has(t.id)).map((t) => (emptied ? { ...t, carriedBy: "" } : t));
   if (fresh.length === 0) return 0;
   store.addTraits(
     id,

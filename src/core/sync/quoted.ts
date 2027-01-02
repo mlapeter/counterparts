@@ -230,7 +230,7 @@ function unprinted(a: AnyAction, touched: (id: unknown) => boolean, pages: Reado
 }
 
 /** The kinds that say what a memory says, or what was felt about it. */
-const TELLS: ReadonlySet<string> = new Set(["save", "card.save", "revise", "card.revise", "journal.append", "handoff.write", "mark.feelings"]);
+const TELLS: ReadonlySet<string> = new Set(["save", "card.save", "revise", "card.revise", "journal.append", "handoff.write", "mark.feelings", "mark.traits", "mark.tags"]);
 
 /** What every memory, dream and reflection here says, for `changedSince`. Only compared, and never kept. */
 export function rowsSay(store: Store): ReadonlyMap<Ref, string> {
@@ -240,6 +240,8 @@ export function rowsSay(store: Store): ReadonlyMap<Ref, string> {
       const add = (sql: string): void => t.db.all<{ id: string; was: string }>(sql).forEach((x) => out.set(x.id, `${out.get(x.id) ?? ""}|${x.was}`));
       add("SELECT id, content_hash || '|' || length(body) || '|' || COALESCE(title, '') AS was FROM memories");
       add("SELECT memory_id AS id, rowid || ':' || COALESCE(other_word, '') || ':' || carried_by AS was FROM feelings WHERE carried_by <> '' OR other_word IS NOT NULL ORDER BY rowid");
+      add("SELECT memory_id AS id, rowid || ':' || carried_by AS was FROM traits WHERE carried_by <> '' ORDER BY rowid");
+      add("SELECT memory_id AS id, tag AS was FROM memory_tags ORDER BY memory_id, tag");
       add("SELECT id, COALESCE(title, '') || '|' || COALESCE(journal, '') AS was FROM dreams");
       add("SELECT id, COALESCE(entry, '') || '|' || COALESCE(share, '') || '|' || detail AS was FROM reflections");
       return out;
