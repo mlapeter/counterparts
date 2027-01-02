@@ -40,7 +40,7 @@ function textsOf(store: Store, ids: readonly Ref[]): { readonly said: readonly s
 }
 
 /**
- * What other live memories say that has a phrase: the list the erase asks too (`owner-op-seam.ts#saidByOthers`, which
+ * What other live memories say that has a phrase: the list the erase asks too (`store/night-words.ts#saidByOthers`, which
  * only the erase may import). Not what a night wrote from it: a reflection's entry, or a card's fact.
  */
 function saidByOthers(store: Store, ids: readonly Ref[], like: string): readonly string[] {

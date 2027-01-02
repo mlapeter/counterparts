@@ -320,7 +320,8 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    guarantee answers "could not" instead of "did" — said in the report, never passed over.
    A reflection it redacts loses every word its `detail` held too, its title with them (2027-01-01,
    `reflection-words.ts`); what erases before that left there, a session's end clears once per store.
-   A night that only quotes the memory loses those sentences and stays (2027-01-02, `night-words.ts`).
+   A night that only quotes the memory loses those sentences and stays (2027-01-02, `night-words.ts`); where sync is on or
+   was once, its whole text goes (`sync/CONTRACT.md` 13).
    What hangs on a reflection's entry goes the same way: with a whole entry, every tag and every feeling's and nudge's
    words; with a cut one, those that say it. The feeling stays (`night-words.ts#besideWithout`).
    A reason somebody wrote on another row goes whole when it quotes the memory, and what was decided stands (`reasons.ts`).
