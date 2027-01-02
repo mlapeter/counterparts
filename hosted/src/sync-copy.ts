@@ -28,6 +28,7 @@ import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
 import { queueingRows } from "../../src/core/sync/merge/queue.js";
+import { endCarried } from "../../src/core/sync/handlers/handoffs.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
@@ -43,6 +44,9 @@ export const LEFT_KEY = "log.left";
 
 /** How long a reclaim that failed waits before it is tried again. */
 const RECLAIM_RETRY_MS = 10 * 60 * 1000;
+
+/** About how long one page of entries may take to apply. */
+const APPLY_MS = 100;
 
 /** Other stores' calls run between two pages: every one of them shares this process's one thread. */
 const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
@@ -99,14 +103,21 @@ async function sendSome(store: Store): Promise<boolean> {
 /** What the log has and this store hasn't read yet, applied. Inside the store's turn. */
 async function catchUp(store: Store): Promise<void> {
   const log = new StoreLog(store);
+  // Small first: nothing is known yet of how long these take.
+  let most = 10;
   for (;;) {
     const at = store.syncRead((t) => ({ log: t.log() ?? "", cursor: t.cursor() }));
     if (at === null) return;
-    const page = log.readPage(at.log, at.cursor, MAX_BATCH);
+    const page = log.readPage(at.log, at.cursor, most);
     if (!page.ok || page.entries.length === 0) return;
+    const from = performance.now();
     const did = applyIncoming(store, page);
+    // A page is one transaction that nobody else gets into, and long texts take long: the next is as long as fits.
+    most = Math.min(MAX_BATCH, Math.max(1, Math.floor((page.entries.length * APPLY_MS) / Math.max(1, performance.now() - from))));
     // The next wake online should know it too: the refresh that follows a turn goes by this mark (`Tenants`).
     if (did.ok && (did.counts.applied > 0 || did.landed.length > 0)) markWakeBehind(store, "memory");
+    // Many waited for the same thing: they land some hundreds at a time.
+    if (did.ok && did.more === true) do await breathe(); while (retryAside(store).length > 0);
     if (!did.ok || !page.more) return;
     await breathe();
   }
@@ -141,6 +152,12 @@ export async function settle(store: Store): Promise<number | null> {
   await go(() => exchange(store, log));
   await go(() => dropCopyOfErased(store));
   await go(() => due.push(nextHoldAt(store)));
+  await go(() => {
+    if (store.syncRead((t) => t.db.get("SELECT 1 FROM sync_aside WHERE state = 'carried' LIMIT 1")) === undefined) return;
+    const { ended, next } = endCarried(store);
+    if (ended > 0) store.syncStep((t) => t.set(RECLAIM_KEY, "1"));
+    due.push(next);
+  });
   await go(async () => due.push(await log.emptyOld(breathe)));
   await go(() => due.push(reclaim(store)));
   if (failed.length > 0) throw failed[0];

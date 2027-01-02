@@ -358,10 +358,10 @@ export class StoreLog implements AccountLog {
     return { id: a.id, state: "accepted", seq, receivedAt };
   }
 
-  /** What is set aside or waiting here, still whole. `may`: a person may clear it. */
+  /** What is set aside or waiting here, still whole; not what is only carried for other computers. `may`: a person may clear it. */
   private kept(t: SyncTables): { readonly id: ActionId; readonly seq: number | null; readonly since: Instant; readonly may: boolean }[] {
     return t.db
-      .all<{ action_id: string; seq: number | null; since: number; action: string } & Row>("SELECT action_id, seq, since, action FROM sync_aside WHERE blanked_at IS NULL")
+      .all<{ action_id: string; seq: number | null; since: number; action: string } & Row>("SELECT action_id, seq, since, action FROM sync_aside WHERE blanked_at IS NULL AND state <> 'carried'")
       .map((r) => ({ id: r.action_id, seq: r.seq, since: r.since, may: clearable(readJson(r.action)) }));
   }
 

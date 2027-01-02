@@ -385,6 +385,29 @@ describe("the log in a person's store", () => {
       assert.deepEqual(page.entries.map((e) => (e.action as { payload: { saw: string } }).payload.saw), ["", hashText(bodies[1_000]!)]);
     }));
 
+  test("long texts are applied a few at a time, and others get in between", () =>
+    onStore(async ({ log, store }) => {
+      const long = (i: number): AnyAction => save(`mem_long${String(i)}`, `Shelf ${String(i)}: ${"the slip, the winch and the boat. ".repeat(900)}`);
+      await add(log, ...Array.from({ length: 60 }, (_, i) => long(i)));
+      const here = (): number => store.list({ archived: false }).filter((id) => String(id).startsWith("mem_long")).length;
+      const seen = [0];
+      const done = settle(store).then(() => "done");
+      while ((await Promise.race([done, new Promise((r) => setImmediate(r, "on"))])) !== "done") seen.push(here());
+      assert.equal(here(), 60);
+      assert.ok(seen.some((n) => n > 0 && n <= 10), String(seen));
+    }));
+
+  test("when what many entries waited for comes, they all land in that turn, however many", () =>
+    onStore(async ({ log, store }) => {
+      for (let i = 0; i < 1_200; i += 200) await add(log, ...Array.from({ length: 200 }, () => action("archive", { id: "mem_late", reason: "owner" })));
+      await settle(store);
+      const waiting = (): number => store.syncRead((t) => t.waiting().length)!;
+      assert.equal(waiting(), 1_200);
+      await add(log, save("mem_late", "The boat is on the slip."));
+      await settle(store);
+      assert.equal(waiting(), 0);
+    }));
+
   test("the id of the online memory itself can't join as a computer", () =>
     onStore(async ({ log, store }) => {
       const mine = store.syncRead((t) => t.computer())!;
