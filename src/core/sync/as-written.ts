@@ -76,14 +76,12 @@ export function asWritten(store: Store, id: Ref): MemoryAsWritten | null {
   };
 }
 
-/**
- * A CARD'S OTHER NAMES, without one that only a memory staying on this computer
- * says (a folder that keeps them): the card travels for what travels, and says
- * nothing else. The card here keeps them all. Its earlier wordings go through here too (`merge/rows.ts`).
- */
-export function withoutKeptNames<T extends { readonly body: string; readonly meta: Readonly<Record<string, unknown>> }>(store: Store, id: Ref, doc: T): T {
-  const all = doc.meta["role"] === "entity" && Array.isArray(doc.meta["aliases"]) ? (doc.meta["aliases"] as unknown[]) : [];
-  if (all.length === 0) return doc;
+/** What the memories naming a card say, in two parts: those that stay on this computer, and those that travel. */
+export interface SaidOfCard {
+  readonly kept: readonly string[];
+  readonly going: readonly string[];
+}
+export function saidOfCard(store: Store, id: Ref): SaidOfCard {
   const kept: string[] = [];
   const going: string[] = [];
   for (const by of store.memoriesNaming(id, { archived: true })) {
@@ -91,12 +89,55 @@ export function withoutKeptNames<T extends { readonly body: string; readonly met
     if (m === undefined) continue;
     (store.heldBack(by) !== null ? kept : going).push(`${m.title ?? ""}\n${m.body}`.toLowerCase());
   }
-  const says = (texts: readonly string[], name: string): boolean => texts.some((t) => t.includes(name));
-  const aliases = all.filter((a) => typeof a !== "string" || !says(kept, a.toLowerCase()) || says(going, a.toLowerCase()));
-  if (aliases.length === all.length) return doc;
-  // The line a card is born with (`schemas/`, `stubBody`).
-  const body = doc.body.replace(`\n\nAlso called: ${all.join(", ")}`, () => (aliases.length === 0 ? "" : `\n\nAlso called: ${aliases.join(", ")}`));
-  return { ...doc, body, meta: { ...doc.meta, aliases } };
+  return { kept, going };
+}
+
+/** Is this name in the text as a word, and not inside another ("Zan" in "zantedeschia")? Where a script puts no space between words, anywhere in it. */
+function saysName(text: string, name: string): boolean {
+  const n = name.toLowerCase();
+  if (/\p{Lo}/u.test(n)) return text.includes(n);
+  return new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u").test(text);
+}
+
+const ALSO = /(\n\n|\n|^)Also called: ([^\n]*)/g;
+const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((a): a is string => typeof a === "string") : []);
+
+/**
+ * A CARD WITHOUT THE NAMES that only a memory staying on this computer says (a folder that keeps them): the card travels
+ * for what travels, and says nothing else. The card here keeps them all. In doubt a name stays.
+ *
+ * `body` null: its text says one somewhere other than in its "Also called" line, and no sentence of somebody's is
+ * rewritten or cut here. The text stays on this computer, and its plain name still goes.
+ */
+export function cardToSend(store: Store, id: Ref, doc: { readonly body: string; readonly meta: Readonly<Record<string, unknown>> }, said: SaidOfCard = saidOfCard(store, id)): { readonly aliases: string[]; readonly body: string | null } {
+  const listed = strings(doc.meta["aliases"]);
+  const as = { aliases: listed, body: doc.body };
+  if (said.kept.length === 0) return as;
+  const standing = store.readProse(id).meta;
+  const own = new Set([doc.meta["name"], standing["name"]].flatMap((n) => (typeof n === "string" ? [n.toLowerCase()] : [])));
+  // "Ott" isn't said by "Ottoline", the card's own name.
+  const unnamed = (text: string): string => [...own].reduce((t, n) => (n === "" ? t : t.replaceAll(n, " ")), text.toLowerCase());
+  const kept = said.kept.map(unnamed);
+  // The line may be older than the list.
+  const lines = [...doc.body.matchAll(ALSO)].flatMap((m) => (m[2] as string).split(", "));
+  const out = new Set([...listed, ...strings(standing["aliases"]), ...lines].filter((n) => n !== "" && !own.has(n.toLowerCase()) && kept.some((t) => t.includes(n.toLowerCase())) && !said.going.some((t) => saysName(t, n))));
+  if (out.size === 0) return as;
+  const body = doc.body.replace(ALSO, (_, lead: string, names: string) => {
+    // The line a card is born with (`schemas/`, `stubBody`). A name may have a comma in it.
+    const left = (names === listed.join(", ") ? listed : names.split(", ")).filter((n) => !out.has(n));
+    return left.length === 0 ? "" : `${lead}Also called: ${left.join(", ")}`;
+  });
+  const text = unnamed(body);
+  return { aliases: listed.filter((n) => !out.has(n)), body: [...out].some((n) => saysName(text, n)) ? null : body };
+}
+
+/** The same for a whole card or an earlier wording of one: where its text stays, its name is its text. */
+export function withoutKeptNames<T extends { readonly title?: string | null; readonly body: string; readonly meta: Readonly<Record<string, unknown>> }>(store: Store, id: Ref, doc: T, said?: SaidOfCard): T {
+  if (doc.meta["role"] !== "entity") return doc;
+  const { aliases, body } = cardToSend(store, id, doc, said);
+  if (body === doc.body && aliases.length === strings(doc.meta["aliases"]).length) return doc;
+  const name = typeof doc.meta["name"] === "string" && doc.meta["name"] !== "" ? doc.meta["name"] : (doc.title ?? "");
+  return { ...doc, body: body ?? `# ${name}\n`, meta: { ...doc.meta, aliases } };
 }
 
 export function feelingAsWritten(f: FeelingRow): FeelingAsWritten {

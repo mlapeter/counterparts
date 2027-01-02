@@ -14,9 +14,13 @@ import { FakeLog } from "../src/core/sync/fake-log.js";
 import { notSameKey } from "../src/core/schemas/tags.js";
 import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
 import { openServer } from "../src/adapters/mcp/index.js";
+import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { draftsOf, isLaterPart, madeHereWords, readRows } from "../src/core/sync/merge/rows.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
+import { settleDeletes } from "../src/core/sync/deletes.js";
+import { supersede, undo } from "../src/core/reconsolidation.js";
 import type { QueuedRows } from "../src/core/sync/merge/queue.js";
-import type { Ref } from "../src/core/sync/types.js";
+import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -386,6 +390,40 @@ describe("a whole life", () => {
     expect([b.store.row(kept), b.store.readProse(card).meta["aliases"]]).toEqual([undefined, ["Ott"]]);
     expect(a.store.readProse(card).meta["aliases"]).toEqual(aliases);
   });
+
+  for (const [what, name, open_, body, left] of [
+    ["inside a longer word of one that goes", "Zan", "Odile grows zantedeschia.", "# Odile\n\nAlso called: Zan\n", "# Odile"],
+    ["in a line older than the list", "Zanzibarrow", "Odile, or Ott, can't eat walnuts.", "# Odile\n\nMends kilns.\n\nAlso called: Zanzibarrow, Ott\n", "# Odile\n\nMends kilns.\n\nAlso called: Ott\n"],
+    ["in a sentence of the card: its text stays here, its plain name goes", "Zanzibarrow", "Odile can't eat walnuts.", "# Odile\n\nEveryone at the clinic says Zanzibarrow.\n", "# Odile\n"],
+  ] as const) {
+    test(`a name only a kept memory says, ${what}`, async () => {
+      const [a, b] = [await lived("a"), await lived("b")];
+      await save(a, { title: "Flue", text: `Odile, whom we call ${name}, fixed the flue.`, people: ["Odile"] });
+      const other = openServer({ dir: a.dir, session: "sess_open", scope: "/work/open", storeNow: () => a.now, timeZone: "UTC" });
+      await other.call("remember", { title: "Walnuts", text: open_, people: ["Odile"] });
+      other.counterpart.close();
+      const card = a.store.list({ type: "schema" }).find((id) => a.store.row(id)!.title === "Odile")!;
+      const meta = (aliases: string[]) => ({ ...a.store.readProse(card).meta, aliases });
+      a.store.revise(card, { body, meta: meta([name]), reason: "edit" } as never);
+      // The list as it is now, which the line may not say.
+      a.store.revise(card, { meta: meta(what.startsWith("in a line") ? ["Ott"] : [name]), reason: "alias-op" } as never);
+      a.store.fenceWith((folder) => folder === "/work/a");
+      b.store.fenceWith(() => false);
+      await firstMerge(a, b);
+      expect(b.store.row(card)?.title).toBe("Odile");
+      expect(b.store.row(card)!.body.trim()).toBe(left.trim());
+      // Then said once more, with sync on: its words with the list, its words alone, and the list alone.
+      a.did(() => a.store.revise(card, { body: `# Odile\n\n${name} again.\n`, meta: meta([name]), reason: "edit" } as never));
+      a.did(() => a.store.revise(card, { body: `# Odile\n\n${name} once more.\n`, reason: "edit" } as never));
+      a.did(() => a.store.revise(card, { meta: meta([name, "Ott"]), reason: "alias-op" } as never));
+      await exchange(a, b);
+      const sent = JSON.stringify(await log.read((await log.identity()).log, 0, 10_000));
+      expect(new RegExp(`\\b${name}\\b`).test(sent)).toBe(false);
+      expect(unlanded(b)).toEqual([]);
+      expect(a.store.row(card)!.body).toContain(`${name} once more`);
+      expect(b.store.row(card)!.body.trim()).toBe(left.trim());
+    });
+  }
 
   test("what a night made from a memory kept here and only waits to go is taken back when the rows are read", async () => {
     const a = await lived("a");
@@ -866,7 +904,8 @@ describe("what was deleted", () => {
     const heldAt = a.store.holdState(mine)!.at;
     await firstMerge(a, b);
     for (const c of [a, b]) {
-      expect([c.name, unlanded(c), refused(c)]).toEqual([c.name, [], []]);
+      // What the other telling says beside those words waits for an undo.
+      expect([c.name, unlanded(c), refused(c)]).toEqual([c.name, c === a ? [["save", "waiting", "on-a-delete"]] : [], []]);
       expect([c.name, liveSaying(c, FACT)]).toEqual([c.name, []]);
       expect(await recalled(c)).not.toContain("moving to the coast");
       expect(c.store.row(other)?.archived).toBe(0);
@@ -935,4 +974,326 @@ describe("what was deleted", () => {
     await firstMerge(a, b);
     for (const c of [a, b]) expect([c.name, liveSaying(c, FACT)]).toEqual([c.name, [again]]);
   });
+});
+
+describe("what a settle did to the older memory is done once where both arrive", () => {
+  const SAID = ["The ferry to the island leaves at nine.", "The ferry to the island leaves at ten.", "The ferry to the island leaves at noon."];
+  const ferries = async (c: Computer): Promise<[Ref, Ref, Ref]> => {
+    const ids: Ref[] = [];
+    for (const text of SAID) ids.push(await save(c, { text }));
+    return ids as [Ref, Ref, Ref];
+  };
+  const changed = (c: Computer, holds: Ref, over: Ref): string => {
+    const r = c.did(() => supersede(c.store, { holds, over, how: "changed", source: "settle", actor: "owner" }));
+    if (!r.ok) throw new Error(r.reason);
+    return r.pair;
+  };
+  const back = (c: Computer, pair: string): void => expect(c.did(() => undo(c.store, { pair, actor: "owner" })).ok).toBe(true);
+  const fades = (c: Computer, ids: readonly Ref[]): number[] => ids.map((id) => c.store.row(id)!.fade);
+
+  test("an ordinary first merge: as weak as on the one that settled it, and as strong again on both once it is taken back", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const [nine, ten] = await ferries(a);
+    const pair = changed(a, ten, nine);
+    expect(fades(a, [nine, ten])).toEqual([0.5, 1]);
+    await firstMerge(a, b);
+    expect(fades(b, [nine, ten])).toEqual([0.5, 1]);
+    back(a, pair);
+    await exchange(a, b);
+    for (const c of [a, b]) expect([c.name, ...fades(c, [nine, ten])]).toEqual([c.name, 1, 1]);
+  });
+
+  test("two settles over one memory, one of them taken back, before the merge and after it", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const [nine, ten, noon] = await ferries(a);
+    const first = changed(a, ten, nine);
+    const second = changed(a, noon, nine);
+    expect(fades(a, [nine])).toEqual([0.25]);
+    await firstMerge(a, b);
+    expect(fades(b, [nine])).toEqual([0.25]);
+    back(a, first);
+    await exchange(a, b);
+    expect([fades(a, [nine]), fades(b, [nine])]).toEqual([[0.5], [0.5]]);
+    const c = await lived("c");
+    await firstMerge(b, c);
+    await exchange(a, b, c);
+    expect(fades(c, [nine])).toEqual([0.5]);
+    back(a, second);
+    await exchange(a, b, c);
+    for (const x of [a, b, c]) expect([x.name, ...fades(x, [nine])]).toEqual([x.name, 1]);
+  });
+
+  test("time and use after the settle stand on top of it", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const [nine, ten] = await ferries(a);
+    changed(a, ten, nine);
+    for (const d of [3, 9]) {
+      a.now = NOON + d * 24 * HOUR;
+      const row = a.store.row(nine)!;
+      a.did(() => a.store.updatePhysics(nine, { uses: row.uses + 1, reinforcedDays: row.reinforced_days + 1, lastUsedDay: a.store.livedDay() }));
+    }
+    b.now = a.now;
+    await firstMerge(a, b);
+    const of = (c: Computer): unknown => ((r) => [r.fade, r.uses, r.reinforced_days])(c.store.row(nine)!);
+    expect(of(b)).toEqual(of(a));
+  });
+
+  test("the newer one stays on its computer: no settle is sent, and the older goes as weak as it is", async () => {
+    const a = await lived("a");
+    const [nine, ten] = await ferries(a);
+    changed(a, ten, nine);
+    const { drafts } = readRows(a.store, { computer: "cmp_invented", heldBack: (id) => (id === ten ? "fenced" : null) });
+    expect(drafts.filter((d) => d.kind === "settle")).toEqual([]);
+    const saved = drafts.find((d) => d.kind === "save" && (d.payload as { memory: { id: Ref } }).memory.id === nine);
+    expect((saved?.payload as { strength: { fade: number } }).strength.fade).toBe(0.5);
+  });
+
+  test("days it was used on, told again to one that comes late, are counted once; a tag too", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const [nine] = await ferries(a);
+    a.did(() => a.store.tagMemory(nine, ["harbour"], "author"));
+    await firstMerge(a, b);
+    for (const d of [1, 2, 4]) {
+      for (const c of [a, b]) c.now = NOON + d * 24 * HOUR;
+      a.did(() => a.store.creditMark({ memoryId: nine, date: new Date(a.now).toISOString().slice(0, 10), tier: "referenced", at: a.now, computer: a.store.syncRead((t) => t.computer())!, session: null, cued: false }));
+      await exchange(a, b);
+    }
+    const c = await lived("c", a.now);
+    await firstMerge(a, c);
+    const of = (x: Computer): unknown => ((r) => [r.uses, r.reinforced_days, x.store.tagsOf(nine).length, x.store.returnsOf(nine).length])(x.store.row(nine)!);
+    expect(of(c)).toEqual(of(a));
+  });
+});
+
+describe("a delete as the rows tell it", () => {
+  const SAID = "Odile is moving to the coast in the spring.";
+  const holdsOf = (c: Computer) => readRows(c.store, { computer: "cmp_invented" }).drafts.flatMap((d) => (d.kind === "hold" ? [d.payload as { id: Ref; heldAt: number; with: Ref | null }] : []));
+
+  test("taken back, it goes again under another id, once: a computer that had erased it has something to fetch", async () => {
+    const { releaseHold } = await import("../src/core/removal-hold.js");
+    const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
+    const [a, b] = [await lived("a"), await lived("b")];
+    const id = await save(a, { title: "Odile's move", text: SAID });
+    await firstMerge(a, b);
+    const saves = (): string[] => readRows(a.store, { computer: "cmp_invented" }).drafts.filter((d) => d.kind === "save").map((d) => d.id as string);
+    const was = saves();
+    expect(queueRows(a.store).queued).toBe(0);
+    a.now += HOUR;
+    a.did(() => holdForRemoval(a.store, id));
+    const [hold] = holdsOf(a);
+    await exchange(a, b);
+    a.now += HOUR;
+    // Taken back with sync off, so that only the rows can tell it.
+    a.store.syncStep((t) => t.turnOff());
+    expect(releaseHold(a.store, id).ok).toBe(true);
+    expect(saves()).not.toEqual(was);
+    expect(saves()[0]!.endsWith(`_u${String(hold!.heldAt)}`)).toBe(true);
+    a.store.syncStep((t) => t.turnOn());
+    expect(queueRows(a.store).queued).toBeGreaterThan(0);
+    expect(queueRows(a.store).queued).toBe(0);
+    await a.send();
+    // There its day runs out before it hears of the undo, which reached the account in time.
+    b.now = a.now + 26 * HOUR;
+    sweepHeldRemovals(b.store, { now: b.now });
+    expect(b.store.isErased(id)).toBe(true);
+    await exchange(b, a);
+    // That undo says the memory is to be fetched again (`deletes.ts`), and the log has an entry to fetch.
+    const page = await log.read((await log.identity()).log, 0, 100);
+    const has = page.ok ? page.entries.flatMap((e) => ((e.action as AnyAction | null)?.kind === "save" ? [(e.action as AnyAction).id] : [])) : [];
+    expect(has).toHaveLength(2);
+    expect(a.store.row(id)?.body).toBe(SAID);
+  });
+
+  test("two deletes of one memory that both stand are both told, and one that went with another says which", async () => {
+    const [a, b, c] = [await lived("a"), await lived("b"), await lived("c")];
+    const first = await save(a, { title: "Odile's move", text: SAID });
+    // Saved in another folder too, and joined to it by the night.
+    const there = openServer({ dir: a.dir, session: "sess_a2", scope: "/work/elsewhere", storeNow: () => a.now, timeZone: "UTC" });
+    const copy = String((await there.call("remember", { text: SAID })).structuredContent["id"]);
+    there.counterpart.close();
+    a.now += 26 * HOUR;
+    await runOnce({ config: { dataDir: a.dir, injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => a.now } as Parameters<typeof runOnce>[0]);
+    const [main, other] = [first, copy].sort((x, y) => a.store.row(x)!.archived - a.store.row(y)!.archived) as [Ref, Ref];
+    expect([main === other, a.store.row(other)!.archived]).toEqual([false, 1]);
+    const id = main;
+    b.now = a.now;
+    await firstMerge(a, b);
+    a.now += HOUR;
+    a.did(() => holdForRemoval(a.store, id));
+    b.now = a.now + HOUR;
+    b.did(() => holdForRemoval(b.store, id));
+    await exchange(a, b);
+    for (const x of [a, b]) {
+      const told = holdsOf(x);
+      expect(new Set(told.filter((h) => h.id === id).map((h) => h.heldAt)).size).toBe(2);
+      expect(told.filter((h) => h.id === other).every((h) => h.with === id)).toBe(true);
+    }
+    c.now = b.now;
+    await firstMerge(a, c);
+    await exchange(a, b, c);
+    for (const x of [a, b, c]) expect([x.name, liveSaying(x, SAID), ...[id, other].map((i) => x.store.holdState(i) !== null)]).toEqual([x.name, [], true, true]);
+  });
+});
+
+test("a project joined to the home folder: nothing sent says that folder's own name, on a new card or one named so before", async () => {
+  const { joinProject } = await import("../src/core/counterpart-projects.js");
+  const prior = process.env["HOME"];
+  const home = join(root, "zzaccount");
+  process.env["HOME"] = home;
+  try {
+    for (const named of ["now", "before"]) {
+      const c = await lived(named);
+      await save(c, { text: "The kiln shelf goes on the left." });
+      const r = joinProject(c.store, { folder: join(home, "kiln"), project: home, by: "owner" });
+      if (!r.ok) throw new Error(r.reason);
+      expect(r.project.name).toBe("Home");
+      if (named === "before") c.store.revise(r.project.id, { title: "zzaccount", body: "zzaccount: a project.", meta: { ...c.store.readProse(r.project.id).meta, name: "zzaccount" }, reason: "edit" });
+      await exchangeable(c);
+      const sent = c.store.syncRead((t) => t.db.all<{ kind: string; action: string }>("SELECT kind, action FROM sync_queue"))!;
+      expect(sent.length).toBeGreaterThan(0);
+      expect(sent.filter((x) => x.action.includes("zzaccount")).map((x) => x.kind)).toEqual([]);
+      expect(sent.some((x) => x.kind === "card.save" && x.action.includes(r.project.id))).toBe(named === "now");
+    }
+  } finally {
+    if (prior === undefined) delete process.env["HOME"];
+    else process.env["HOME"] = prior;
+  }
+});
+/** Sync turned on as the command does it, and everything there queued; then something done to every card. */
+async function exchangeable(c: Computer): Promise<void> {
+  const { switchOn } = await import("../src/core/sync/merge/queue.js");
+  switchOn(c.store);
+  queueRows(c.store);
+  for (const id of c.store.list({ type: "schema" })) if (/"role":"entity"/.test(c.store.row(id)!.meta)) c.did(() => c.store.revise(id, { meta: { ...c.store.readProse(id).meta, aliases: ["the shed"] }, reason: "alias-op" }));
+}
+
+describe("what comes for a memory that is on a delete here", () => {
+  const OLD = "The ferry to the island leaves at nine.";
+  const NEW = "The ferry to the island leaves at ten, since the summer.";
+  /** Both have it and sync. The laptop, offline with sync off, changes it; the desk deletes it; then the laptop is back. */
+  async function apart(change: (a: Computer, id: Ref) => void): Promise<{ a: Computer; b: Computer; id: Ref }> {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const id = await save(a, { title: "Ferry", text: OLD, tags: ["island"] });
+    await firstMerge(a, b);
+    a.store.syncStep((t) => t.turnOff());
+    a.now += HOUR;
+    change(a, id);
+    b.now = a.now + HOUR;
+    b.did(() => holdForRemoval(b.store, id));
+    await b.send();
+    a.now = b.now;
+    a.store.syncStep((t) => t.turnOn());
+    queueRows(a.store);
+    await a.send();
+    await exchange(b, a);
+    return { a, b, id };
+  }
+  const takeBack = async (b: Computer, a: Computer, id: Ref): Promise<void> => {
+    const { releaseHold } = await import("../src/core/removal-hold.js");
+    b.now += HOUR;
+    a.now = b.now;
+    releaseHold(b.store, id);
+    await exchange(b, a);
+    // The round's own steps: the account took the undo in time, so it counts; then what waited is looked at.
+    settleDeletes(b.store);
+    await exchange(b, a);
+    await exchange(b, a);
+  };
+
+  const felt = { whose: "owner", core: "happy", emotion: "relieved", strength: 0.6, carriedBy: "an hour more" };
+  const CHANGES: [string, (a: Computer, id: Ref) => void, (c: Computer, id: Ref) => unknown, unknown][] = [
+    ["a correction", (a, id) => void a.store.revise(id, { body: NEW, reason: "corrected" }), (c, id) => [c.store.row(id)?.body, c.store.versions(id).map((v) => v.body)], [NEW, [OLD]]],
+    ["a feeling", (a, id) => void a.store.addFeelings(id, [felt] as never), (c, id) => c.store.feelingsFor(id).map((f) => f.emotion), ["relieved"]],
+    ["a tag", (a, id) => void a.store.tagMemory(id, ["summer"], "author"), (c, id) => c.store.tagsOf(id).map((t) => t.tag).sort(), ["island", "summer"]],
+    ["a reminder", (a, id) => void a.store.revise(id, { eventDate: "2026-12-20", reason: "reminder" }), (c, id) => c.store.row(id)?.event_date, "2026-12-20"],
+  ];
+  for (const [what, change, read, want] of CHANGES) {
+    test(`${what} waits, and lands when the delete is taken back`, async () => {
+      const { a, b, id } = await apart(change);
+      expect(b.store.holdState(id)).not.toBeNull();
+      expect(unlanded(b)).toEqual([["save", "waiting", "on-a-delete"]]);
+      await takeBack(b, a, id);
+      for (const c of [a, b]) expect([c.name, c.store.holdState(id), unlanded(c), read(c, id)]).toEqual([c.name, null, [], want]);
+    });
+  }
+
+  test("a replacement that names it waits, and lands after it", async () => {
+    const { a, b, id } = await apart((c, old) => {
+      c.store.revise(old, { body: NEW, reason: "corrected" });
+      const by = c.store.put({ type: "memory", kind: "fact", title: "The ferry stopped", body: "There is no ferry to the island any more.", source: "authored" } as never) as unknown as Ref;
+      c.store.supersedeInto(old, by, "supersede");
+    });
+    await takeBack(b, a, id);
+    for (const c of [a, b]) expect([c.name, unlanded(c), c.store.row(id)?.body, c.store.row(id)?.superseded_by === null, clashes(c).filter((w) => w !== "undo.done")]).toEqual([c.name, [], NEW, false, []]);
+  });
+
+  test("erased: what waited goes with it, and none of its words is left", async () => {
+    const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
+    const { b, id } = await apart((a, x) => void a.store.revise(x, { body: NEW, reason: "corrected" }));
+    b.now += 26 * HOUR;
+    sweepHeldRemovals(b.store, { now: b.now });
+    await b.receive();
+    expect(b.store.isErased(id)).toBe(true);
+    const all = b.store.syncRead((t) => ["sync_aside", "sync_queue", "memories", "versions"].map((x) => JSON.stringify(t.db.all(`SELECT * FROM ${x}`))).join("\n"))!;
+    for (const w of [OLD, NEW]) expect(all).not.toContain(w);
+    expect((b.store.syncRead((t) => t.waiting()) ?? []).map((r) => r.reason)).toEqual([]);
+    // Why it didn't land is still said, without its words.
+    expect(b.store.syncRead((t) => t.db.all<{ outcome: string }>("SELECT outcome FROM sync_applied WHERE action_id LIKE 'mrg_%' AND outcome NOT IN ('own', 'applied', 'already')").map((r) => r.outcome))).toEqual(["blank"]);
+  });
+
+  test("a card on a delete: another name and wording for it wait, and land with the undo", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    await save(a, { title: "Flue", text: "Odile fixed the flue.", people: ["Odile"] });
+    await firstMerge(a, b);
+    const card = a.store.list({ type: "schema" }).find((id) => a.store.row(id)!.title === "Odile")!;
+    a.store.syncStep((t) => t.turnOff());
+    a.now += HOUR;
+    a.store.revise(card, { body: "# Odile\n\nMends kilns.\n", meta: { ...a.store.readProse(card).meta, aliases: ["Odie"] }, reason: "edit" } as never);
+    b.now = a.now + HOUR;
+    b.did(() => holdForRemoval(b.store, card));
+    await b.send();
+    a.now = b.now;
+    a.store.syncStep((t) => t.turnOn());
+    queueRows(a.store);
+    await a.send();
+    await exchange(b, a);
+    expect(unlanded(b)).toEqual([["card.save", "waiting", "on-a-delete"]]);
+    await takeBack(b, a, card);
+    for (const c of [a, b]) expect([c.name, unlanded(c), c.store.row(card)?.body, c.store.readProse(card).meta["aliases"]]).toEqual([c.name, [], "# Odile\n\nMends kilns.\n", ["Odie"]]);
+  });
+
+  for (const ends of ["undone", "erased"] as const)
+    test(`the same words under another id, ${ends}: ${ends === "undone" ? "joined, with its own tag" : "no word or tag of either is left"}`, async () => {
+      const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
+      const [a, b] = [await lived("a"), await lived("b")];
+      const mine = await save(a, { title: "The boat", text: OLD, tags: ["timetable"] });
+      b.now = a.now + HOUR;
+      const id = await save(b, { title: "Ferry", text: OLD, tags: ["island"] });
+      b.store.syncStep((t) => void t.turnOn());
+      queueRows(b.store);
+      b.now += HOUR;
+      b.did(() => holdForRemoval(b.store, id));
+      a.now = b.now;
+      await firstMerge(a, b);
+      expect(a.store.holdState(mine)).not.toBeNull();
+      if (ends === "undone") {
+        await takeBack(b, a, id);
+        expect([b.store.holdState(id), unlanded(b), b.store.tagsOf(id).map((t) => t.tag).sort()]).toEqual([null, [], ["island", "timetable"]]);
+        expect([a.store.holdState(mine), unlanded(a), a.store.row(mine)?.body]).toEqual([null, [], OLD]);
+        return;
+      }
+      const left = (c: Computer): string => c.store.syncRead((t) => ["sync_aside", "sync_queue", "memories", "versions"].map((x) => JSON.stringify(t.db.all(`SELECT * FROM ${x}`))).join("\n"))!;
+      const clean = (c: Computer): void => { for (const w of [OLD, "The boat", "timetable"]) expect([c.name, w, left(c).includes(w)]).toEqual([c.name, w, false]); };
+      b.now += 26 * HOUR;
+      a.now = b.now;
+      sweepHeldRemovals(b.store, { now: b.now });
+      expect(b.store.isErased(id)).toBe(true);
+      clean(b);
+      sweepHeldRemovals(a.store, { now: a.now });
+      for (let i = 0; i < 2; i += 1) await exchange(b, a);
+      for (const c of [a, b]) {
+        clean(c);
+        expect([c.name, unlanded(c)]).toEqual([c.name, []]);
+      }
+    });
 });
