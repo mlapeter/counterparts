@@ -44,7 +44,8 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
-import { takeReasonsOut } from "./reasons.js";
+import { reasonsOnRows, takeReasonsOut } from "./reasons.js";
+import type { Reason } from "./reasons.js";
 import { contentWords } from "../self/content-words.js";
 import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
 import type { EntryWords, Quotes } from "./night-words.js";
@@ -244,6 +245,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
 
   // Unarchived by the pairs' unwinding: re-indexed after the commit, box 2 first.
   const unarchived: string[] = [];
+  /** Read once for the memory and its copies. */
+  let onRows: Reason[] | null = null;
   const one = (db: Db, id: string): ChaseReport => {
     // What the pairs' unwinding touched (v10, S6): counted for the report, and
     // the unarchived rows re-indexed after the commit, box 2 first.
@@ -340,7 +343,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // The beliefs a dream proposed from it, or that became it, or that quote it (2027-01-01).
     const proposed = clearCandidates(db, (x) => x === id, quoted);
     // And each reason somebody wrote on a row that quotes it: the reason goes whole, what was decided stands (2027-01-02).
-    const reasons = takeReasonsOut(db, quoted);
+    const reasons = takeReasonsOut((onRows ??= reasonsOnRows(db)), quoted);
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words

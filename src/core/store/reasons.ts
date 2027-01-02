@@ -9,7 +9,7 @@
  * Apart from `owner-op-seam.ts`, which few files may import: this only says what there is, and how one is taken out.
  */
 import type { Db } from "./db.js";
-import type { CoreEventRow, MemoryRow, SettleRow, VersionRow } from "./index.js";
+import type { CoreEventRow, EventRow, MemoryRow, SettleRow, VersionRow } from "./index.js";
 
 /** What the code writes as a reason: `merged`, `thread-closed`. Never somebody's words, and undoing goes by it. */
 export const REASON_CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
@@ -26,6 +26,8 @@ const frontOf = (action: string, reason: string): string => (action === "about" 
 const IN_META = [["reason"], ["cleared", "reason"], ["threadClosedBy", "why"]] as const;
 /** Cheap, asked before the JSON is read. */
 const MAY_SAY = /"(?:reason|threadClosedBy)"/;
+/** The one line of the log that repeats somebody's reason: my page rewritten or cleared (`core/self/index.ts`). */
+const PAGE_EVENT = "self.page.revised";
 /** Meta: what the night thought looks done, with why (`core/open-close.ts`). */
 const MAY_BE_DONE = "open.mayBeDone";
 
@@ -108,6 +110,10 @@ export function reasonsOnRows(db: Db): Reason[] {
       for (const why of whys) out.push({ of: r.of, why, takeOut: () => void db.run(`UPDATE ${table} SET meta = ? WHERE rowid = ?`, metaWithout(now(), (x) => x === why), r.k) });
     }
   }
+  for (const r of db.all<{ k: number; of: string; payload: string }>(`SELECT seq AS k, ref AS "of", payload FROM events WHERE name = ? AND payload IS NOT NULL`, PAGE_EVENT)) {
+    const why = parsed(r.payload)?.["reason"];
+    if (written(why)) out.push({ of: r.of, why, takeOut: () => void db.run("UPDATE events SET payload = ? WHERE seq = ?", metaWithout(r.payload, (x) => x === why), r.k) });
+  }
   const done = (): string => db.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", MAY_BE_DONE)?.value ?? "{}";
   for (const x of ((): unknown[] => ((v) => (Array.isArray(v) ? v : []))(parsed(done())?.["items"]))()) {
     const [of, why] = [bagOf(x)?.["id"], bagOf(x)?.["why"]];
@@ -116,11 +122,13 @@ export function reasonsOnRows(db: Db): Reason[] {
   return out;
 }
 
-/** Takes out each that `quotes` is true of. Inside the caller's transaction. Returns how many. */
-export function takeReasonsOut(db: Db, quotes: (why: string) => boolean): number {
-  const gone = reasonsOnRows(db).filter((r) => quotes(r.why));
-  for (const r of gone) r.takeOut();
-  return gone.length;
+/** Takes out each of these that `quotes` is true of, off the list too. Inside the caller's transaction. Returns how many. */
+export function takeReasonsOut(reasons: Reason[], quotes: (why: string) => boolean): number {
+  const stay = reasons.filter((r) => !quotes(r.why) || (r.takeOut(), false));
+  const n = reasons.length - stay.length;
+  reasons.length = 0;
+  for (const r of stay) reasons.push(r);
+  return n;
 }
 
 /** ROWS AS THEY ARE SEEN while the erase can still be undone: without the reasons `goes` is true of, nothing stored changed (`shown.ts`). */
@@ -137,6 +145,7 @@ export class SeenReasons {
   coreEvent = <T extends Pick<CoreEventRow, "reason"> & { readonly action?: string }>(r: T): T => this.changed(r, "reason", this.said(r.reason, r.reason === null ? "" : frontOf(r.action ?? "", r.reason)) as T["reason"]);
   memory = <T extends Pick<MemoryRow, "archived_reason" | "meta">>(r: T): T => this.changed(this.changed(r, "archived_reason", this.said(r.archived_reason) as T["archived_reason"]), "meta", metaWithout(r.meta, this.goes) as T["meta"]);
   version = (r: VersionRow): VersionRow => this.changed(this.changed(r, "reason", this.said(r.reason) ?? r.reason), "meta", metaWithout(r.meta, this.goes));
+  event = (r: EventRow): EventRow => (r.name !== PAGE_EVENT || r.payload === null ? r : this.changed(r, "payload", metaWithout(r.payload, this.goes)));
   reason = (r: string | null): string | null => this.said(r);
   bag = (meta: Bag): Bag => bagWithout(meta, this.goes);
   /** A value of the store's `meta` table. */

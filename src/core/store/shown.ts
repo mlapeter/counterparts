@@ -58,6 +58,7 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
       return e === undefined ? undefined : reasons.coreEvent(e);
     },
     coreReconsidering: () => store.coreReconsidering().map(reasons.coreEvent),
+    eventLog: (filter) => store.eventLog(filter).map(reasons.event),
     getMeta: (key) => reasons.value(key, store.getMeta(key)),
     dream: (id) => {
       const d = store.dream(id);

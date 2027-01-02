@@ -460,7 +460,7 @@ describe("every door, in the hours a delete can be undone", () => {
     if (process.env["DOORS_SHOW"] === "1") console.log(saying.join("\n"));
     expect(saying.length).toBeGreaterThan(100);
     // The ones that said it in the undo hours when this was written (2027-01-02).
-    for (const door of ["terminal doctor", "terminal remove harbour kettle", "hook user-prompt-submit, open: good morning", "Claude Code's nightly tags"]) expect(saying).toContain(door);
+    for (const door of ["terminal doctor", "terminal remove harbour kettle", "hook user-prompt-submit, open: good morning", "Claude Code's nightly tags", "terminal settle", "terminal core", "terminal self-page --versions", "page /api/activity"]) expect(saying).toContain(door);
     for (const part of ["Claude Code's remember {\"text\":\"I like the harbour early, and", "Claude Code's reflect {\"phase\":\"finish\",\"reflection\":\"reflection\"", "Claude Code's dream {\"phase\":\"writer\"}"]) {
       expect([part, saying.some((k) => k.startsWith(part))]).toEqual([part, true]);
     }

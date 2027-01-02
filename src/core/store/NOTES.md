@@ -2990,3 +2990,27 @@ undo has, both were still read whole: recall "last night", a chat's start, the d
   one or ten deletes waiting, the first facts search works out every night once: about half a second to a second on top of
   2 to 3; the next ones are as before, until the removal record grows. A chat's start takes up to 80 ms more (420 to
   500), and recall "last dream" goes from about 10 to about 50 ms, or 130 with ten waiting.
+
+## A reason that quotes an erased memory goes, whole (2027-01-02)
+
+Two memories were settled with a reason that quoted a third. The third was erased, the record said `complete`, and the
+sentence was still in `contradiction_settles.why`. Nothing links a reason to what it quotes, so nothing looked.
+
+- **One list of every reason** (`reasons.ts#reasonsOnRows`), for the erase and for sync: `contradiction_settles.why`,
+  `memories.archived_reason`, `versions.reason`, `core_events.reason`; in `meta` of a memory and an earlier wording,
+  `reason`, `cleared.reason` and `threadClosedBy.why`; the `self.page.revised` lines of the log, which repeat the page's;
+  and `open.mayBeDone`. The last three weren't in the report; writing a reason at every door and then searching every
+  column found them. **A new place that keeps a reason goes on this list**, and in `erase-reasons.test.ts#WHERE`.
+- **The same measure as the nights'** (`night-words.ts#quotesOf`), with its exception: what three other live memories say
+  too is a common phrase and costs nobody a reason. Asked before the write, like the nights.
+- **Whole, not cut.** A computer the memory never reached can't tell which words were its, and two computers would keep
+  different reasons for good. What was decided is in other columns and stands.
+- **A mark's front stays** (`us (was unmarked): `): the doctor counts by it. **A code is no reason** (`merged`,
+  `thread-closed`): undoing goes by it. So a reason of one lower-case word is taken for a code and not asked.
+- **In the undo hours** it is hidden by `asShown()` like a night, in every row that shows one; the dashboard's activity,
+  flow and event pages and the terminal's `self-page`, `core` and `settle` did show it. Nothing stored changes.
+- **Cost** at 30,000 memories and 3,000 reasons of 30 words: the list takes 20 ms, and the erase's own pieces stay under
+  100 ms (92 at most, on a busy computer; 79 with no reasons). Reading all 30,000 rows as shown: 365 ms, 338 before.
+- **Left open:** `removal_record.reason`, which the owner types at `remove --reason` and is kept as the record of it; the
+  notes of what my page set down (`setDown`: a line and why) and the memories made of them, which are memories of their
+  own; and a reason left by an erase before this, whose memory's words are gone, so nothing can be compared.
