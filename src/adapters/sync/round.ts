@@ -142,7 +142,8 @@ export function turnOn(store: Store, log: LogId, tie: { readonly first?: (t: Syn
   const seen = lookBefore(store);
   return store.syncStep((t) => {
     tie.first?.(t);
-    const stays = switchOn(store, seen);
+    // None when it was on until this very step, for the folder this one was copied from: looked at inside, once.
+    const stays = switchOn(store, seen ?? undefined);
     if (t.log() !== log) startOver(t, log);
     // Off and on again: what was done meanwhile was not recorded, so the rows are read again.
     if (t.get(ROUND.ROWS_OWED) === undefined) t.set(ROUND.ROWS_OWED, "new");
