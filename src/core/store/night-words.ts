@@ -18,6 +18,7 @@ import { contentWords } from "../self/content-words.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
 import type { Db } from "./db.js";
 import type { DreamChangeRow, DreamRow, MemoryRow, ReflectionRow, Store } from "./index.js";
+import { reasonsOnRows } from "./reasons.js";
 import { REDACTED_REFLECTION, candidatesWithout, saidInDetail } from "./reflection-words.js";
 
 /** Does a text say what the deleted memory said? */
@@ -177,7 +178,8 @@ function* settled<T>(said: Map<string, boolean>, asking: Quotes & Likeness, make
 
 /**
  * EVERY QUESTION THE ERASE OF THESE MEMORIES WILL ASK THE WORD TEST, answered a step at a time, by deciding what it will
- * decide, one memory after the other as it does: the second finds the nights as the first left them. Nothing is written.
+ * decide, one memory after the other as it does: the second finds the nights as the first left them. Then the reasons on
+ * rows (`reasons.ts`), each asked whole. Nothing is written.
  */
 export function* askedOfNights(
   store: Pick<Store, "list" | "docFrequency">,
@@ -192,6 +194,8 @@ export function* askedOfNights(
     memory: r.entry_id === null ? undefined : db.get<EntryWords>("SELECT title, body FROM memories WHERE id = ? AND body != ''", r.entry_id),
   }));
   const changes = db.all<ProposedNight>("SELECT dream_id, seq, detail FROM dream_changes WHERE action = 'belief-candidate'");
+  yield;
+  const reasons = [...new Set(reasonsOnRows(db).map((r) => r.why))];
   yield;
   for (const m of memories) {
     const said = new Map<string, boolean>();
@@ -221,6 +225,10 @@ export function* askedOfNights(
     for (const r of reflections) {
       const detail = yield* settled(said, asking, (q) => ((quotes = q), candidates.reflection(r.row.detail)));
       if (detail !== null) r.row = { ...r.row, detail };
+    }
+    for (const why of reasons) {
+      if (!said.has(why)) said.set(why, yield* asking.steps(why));
+      yield;
     }
   }
   return answers;
@@ -282,6 +290,12 @@ export class SeenNights {
     const seen = make();
     this.kept.set(key, { raw, seen });
     return seen;
+  }
+
+  /** Does this text, somebody's reason on a row (`reasons.ts`), say a deleted memory? */
+  says(text: string): boolean {
+    const gone = this.without();
+    return gone.length > 0 && this.once(`reason ${text}`, "", () => gone.some((g) => g.quotes(text)));
   }
 
   dream(d: DreamRow): DreamRow {
