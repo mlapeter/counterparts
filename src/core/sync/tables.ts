@@ -462,12 +462,33 @@ export class SyncTables {
     return true;
   }
 
-  /** What is to send now, oldest first: not what waits for its folder, and as many as asked for beside that. */
+  /** What is to send now, oldest first: not what waits for its folder or its night, and as many as asked for beside that. */
   unsent(limit = 200): QueueRow[] {
-    const wait = this.waits(limit);
-    if (wait.size === 0) return this.allUnsent(limit);
-    const ids = this.db.all<{ id: ActionId }>("SELECT action_id AS id FROM sync_queue WHERE state = 'queued' ORDER BY n").filter((r) => !wait.has(r.id)).slice(0, limit);
+    const night = this.behindNight();
+    const wait = this.waits(limit + night.size);
+    if (wait.size + night.size === 0) return this.allUnsent(limit);
+    const ids = this.db.all<{ id: ActionId }>("SELECT action_id AS id FROM sync_queue WHERE state = 'queued' ORDER BY n").filter((r) => !wait.has(r.id) && !night.has(r.id)).slice(0, limit);
     return ids.flatMap(({ id }) => this.db.get<QueueRow>("SELECT * FROM sync_queue WHERE action_id = ?", id) ?? []);
+  }
+
+  /**
+   * WHAT NEEDS SOMETHING A NIGHT MADE THAT THE LOG DOESN'T HAVE YET: a reflection on its dream, a feeling about what it
+   * merged. Another computer may be given that night, and this one's dream is taken back then. Sent before, it would wait
+   * everywhere for a dream that nobody will have; still here, it goes without it (`nights.ts#without`).
+   */
+  private behindNight(): ReadonlySet<ActionId> {
+    if (this.get("night.mine") === undefined) return new Set();
+    return new Set(
+      this.db
+        .all<{ id: ActionId }>(
+          `SELECT DISTINCT q.action_id AS id FROM sync_queue m
+             JOIN sync_refs r ON r.place = 'queue' AND r.how = 'needs' AND r.ref = json_extract(m.action, CASE m.kind WHEN 'night' THEN '$.payload.id' ELSE '$.payload.memory.id' END)
+             JOIN sync_queue q ON q.action_id = r.action_id AND q.state = 'queued'
+           WHERE m.state IN ('night', 'queued', 'refused') AND m.kind IN ('night', 'save', 'card.save') AND json_valid(m.action)
+             AND json_extract(m.action, '$.night') IS NOT NULL AND json_extract(q.action, '$.night') IS NULL`,
+        )
+        .map((r) => r.id),
+    );
   }
 
   /** Everything that hasn't gone, what waits included. Not for sending. */

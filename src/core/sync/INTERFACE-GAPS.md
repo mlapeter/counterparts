@@ -52,20 +52,21 @@ Whoever builds such a door has to keep:
 - **A newer wording that quotes too** is named only by a computer that has the deleted words. If the rewriting is made after
   every such computer has erased, nobody can name it.
 - **Not held today:** the row is rewritten after the delete, and a computer that joins within the 24 hours brings the same
-  reflection in the old words under an id of its own. The erase names only what the row said before, so that computer's copy
-  keeps the old words, and its erase is called complete.
+  reflection in the old words under an id of its own. Both rows then stand there, the rewritten one and its own, and no name
+  in the erase reaches the second: it keeps the old words, and the erase is called complete.
 
-## 5. The same words once more: two cases that end wrong
+## 5. Bringing back what an erase emptied that shouldn't have been
 
-Both are in CONTRACT as known limits (review, 2027-01-02), and to be settled before sync has real memories.
+Today: a known difference (CONTRACT 13, 2). A computer erased by its own clock, the delete had been undone in time elsewhere,
+and what quoted the memory stays empty there.
 
-**Said once more by a computer that has them already, from elsewhere.** The door keeps a second memory there, and its
-`save` names nothing in `again`, since only what had given way is named. The others take the second for the first, so a
-correction puts both away with them and one of the two here. Tried in review: `again` names every memory with those words
-that the computer had, live or not, and `isTwin` goes by it for live ones too. Then all agree. Its price: the second
-stays beside the correction on every computer, as it does on one computer that said it in two folders.
+A possible way:
 
-**The correction is deleted or erased, and a computer that hadn't heard says the old words.** They are put away
-everywhere, there too, with nothing in their place, and saying them again is refused as a repeat. Passing over erased
-ones in `isTwin` is no fix: the computers then differ in some orders. It has to end as the door does on one computer: once
-the newer memory is gone, the old words are a new memory.
+1. The erase at the end of the 24 hours notes, for its delete, which rows it emptied or cut, and which part. Ids only.
+2. What brings the memory back out of the log (`deletes.ts#bringBack`) also reads what the log says of those rows, and puts
+   back only the parts that are still empty.
+3. Only where no other delete wants the row empty. That computer can't ask it any more, since those words are gone too: for
+   every other memory erased there it would first have to wait until the account has told its own erase of that one.
+4. The log keeps words for a month. After longer than that the rows would have to come from the account's own copy.
+
+Not built: no words are lost to the person, and 3 is a new road by which the words of another delete could come back.

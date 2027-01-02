@@ -340,7 +340,8 @@ class Run {
   }
 
   private present(a: AnyAction): boolean {
-    return Array.isArray(a.needs) && a.needs.every((r) => !["absent", "held"].includes(presence(this.store, this.tables, r)));
+    // An erase emptied it while it waited: it says nothing any more, and waits for nothing.
+    return a.payload === null || (Array.isArray(a.needs) && a.needs.every((r) => !["absent", "held"].includes(presence(this.store, this.tables, r))));
   }
 
   /**

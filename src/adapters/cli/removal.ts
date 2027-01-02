@@ -1185,7 +1185,7 @@ export function ownerRemoval(
           const its = hasSynced(store["ops"]) ? likeThese(store, [e.id]) : null;
           record("dark");
           const held = store.removalSeq();
-          const was = syncIsOn(store) ? rowsSay(store) : null;
+          const was = hasSynced(store["ops"]) ? rowsSay(store) : null;
           chaseRemoved(store, e.id, request.actor, [], undefined, its);
           if (its !== null) clearStaleWake(store, its);
           return { held, did: outOfSync(store, [e.id], its, "cleaned", was) };
@@ -1209,7 +1209,7 @@ export function ownerRemoval(
     const { report, did } = store.withAction(
       () => {
         const held = store.removalSeq();
-        const was = syncIsOn(store) ? rowsSay(store) : null;
+        const was = hasSynced(store["ops"]) ? rowsSay(store) : null;
         if (syncIsOn(store)) store.syncStep((t) => namesHere(store, t, targets.map((x) => x.targetId)));
         const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed), says);
         if (says !== null) clearStaleWake(store, says);
@@ -2032,9 +2032,10 @@ function chaseAbsent(store: Store, ids: readonly string[], opts: Pick<RemovalOpt
 /**
  * What sync keeps of these goes: the entries that carry them, under every id other computers know them by, and the ones
  * that only quote them. `before` the rows are clean, so that nothing more of it is sent from here, and once they are.
+ * Also with sync off, where it was on: what had waited since then goes when it is on again.
  */
 function outOfSync(store: Store, ids: readonly string[], says: ((text: string) => boolean) | null, when: "before" | "cleaned", was: ReturnType<typeof rowsSay> | null = null): ReturnType<typeof emptyQuoted> | null {
-  if (!syncIsOn(store) || says === null) return null;
+  if (!hasSynced(store["ops"]) || says === null) return null;
   return store.syncStep((t) => {
     const names = ids.flatMap((id) => namesOf(store, id));
     forgetWords(t, names, store.now());
