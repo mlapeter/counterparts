@@ -276,6 +276,56 @@ s.counterpart.close();`,
   }
 });
 
+test("folder settings that break while memories wait to go hold them; mended, they go as they stand by then, or stay if their folder is off", async () => {
+  const scopes = join(root, "scopes.json");
+  const settings = (mode: string): void => writeFileSync(scopes, JSON.stringify({ version: 1, scopes: { [dirOf("holds")]: { mode, since: "2026-12-01T00:00:00.000Z" } } }));
+  const sent: string[] = [];
+  const wire: FetchLike = async (url, init) => {
+    if (url.endsWith("/sync/append")) sent.push(String(init?.body));
+    return fetch(url, init);
+  };
+  const now = (): ReturnType<typeof cli> => cli("holds", ["sync", "--now"], { fetch: wire });
+  try {
+    for (const name of ["holds", "hears"]) {
+      await cli(name, ["init"]);
+      assert.equal((await on(name)).code, 0);
+    }
+    for (const then of ["on", "off"]) {
+      settings("on");
+      const id = await remember("holds", `The quillfeather kiln needs a new flue (${then}).`);
+      assert.match((await cli("holds", ["sync"])).text, words("still to send"));
+      writeFileSync(scopes, "{ not json");
+      const held = await now();
+      assert.equal(held.code, 0, held.text);
+      assert.ok(!sent.join("").includes(id) && !/quillfeather/i.test(sent.join("")), "it went");
+      // Not as if everything had gone: how many wait, and why.
+      assert.match(held.text, /last up to date .+, but for 1 memory that waits here\./);
+      assert.match(held.text, words("1 memory waits on this computer: the folder settings"));
+      // Done to it while it waits.
+      const store = Store.open({ dir: dirOf("holds"), timeZone: "UTC" });
+      store.door(() => store.revise(id, { body: `The quillfeather kiln needs a new door (${then}).`, reason: "edit" }));
+      store.close();
+
+      settings(then);
+      const after = await now();
+      assert.equal(after.code, 0, after.text);
+      assert.doesNotMatch(after.text, /waits? (?:here|on this computer)|still to send/);
+      await cli("hears", ["sync", "--now"]);
+      assert.equal(holds("holds", id), true);
+      assert.equal(holds("hears", id), then === "on");
+      assert.equal(/quillfeather/i.test(sent.join("")), then === "on");
+      if (then === "on") {
+        const there = Store.open({ dir: dirOf("hears"), observer: true });
+        assert.match(there.row(id)!.body, /new door/);
+        there.close();
+      }
+      sent.length = 0;
+    }
+  } finally {
+    rmSync(scopes, { force: true });
+  }
+});
+
 test("a browser that never comes back ends with a plain message, and nothing is on", async () => {
   await cli("waits", ["init"]);
   const said = await on("waits", { press: "never" });
