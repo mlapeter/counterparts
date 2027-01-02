@@ -304,6 +304,7 @@ function removeOne(
     io.out(`Removed ${targetId}.`);
     io.out(`  chased: ${outcome.chased.join(", ") || "nothing"}`);
     io.out(`  unchased (dark via the deny-list, never silently dropped): ${outcome.unchased.join(", ") || "nothing"}`);
+    if (outcome.waits === true) io.out("  not finished yet: what is unchased above is tried again in an hour or so, by the background worker, and the record says `complete` once it is done. `counterparts doctor` says if it can't be.");
     io.out(`  left on purpose (not a failure — this removal was never entitled to it): ${outcome.leftAlone.join(", ") || "nothing"}`);
     if (said !== null) io.out(`  still here: ${said} Each can be removed by its own id.`);
     io.out(`  removal record: ${outcome.notes.length} stages appended`);

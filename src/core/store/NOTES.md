@@ -2711,6 +2711,68 @@ cache to answer questions about ~1,200 rows).
   removal-chase test that proves its copy of `body` is scrubbed; moving `refileStrayV10Cores`' `feelings` scan off the
   open (~4 ms cold).
 
+## 2027-01-01 — an erase takes out of the index what it touched, and the files are folded once a sweep
+
+Each erase rebuilt all of box 3, and a sweep of several did it for each. What the rebuild was there for, and who
+keeps it now:
+
+- **No row of the index holds an erased word.** `Store#reindexSince`: every denied id leaves every table, and every
+  row the erase changed (a reflection blanked, an old memory back) is indexed again as it stands. It compares the
+  rows before and after, so nobody has to list them.
+- **The bytes.** They were never the rebuild's: a VACUUM and a TRUNCATE checkpoint on both files, as before. A sweep
+  does it once, at its end, a file a step, and each erase's `complete` waits for it.
+- **`complete` is said when nothing is left to do, and not before** (second review). What an erase does once the row is
+  blank is one list, `removal.ts#AFTER`, and each step needs only the store and the id. A kill, or a step that could not
+  be done, leaves the record at `chased`; a later sweep does the whole list again (`removal-hold.ts#chasedUnsaid`) and
+  says it. The record is the only sign, so an erase an older build left at `chased` is among them, however old. Until
+  now a busy file or index was said as `complete [1 surface unchased]`. That is left for what was missed before the
+  blanking (a capture file that could not be reached), which nobody can try again. A sweep takes one over after an hour,
+  then after 2, 4, and so on up to a day; from its first try doctor tells of it.
+- **Done but for the write-ahead file.** The `-wal` can't be emptied while somebody has a read open on it, and on a
+  server the backup always does. The erase waited five seconds for that on the server's one thread, said `complete`
+  over words still in the file, and, once `complete` had to be true, did it all again each hour with a VACUUM the backup
+  then sent. Now nobody waits there (`wait: false`, `db.ts#foldWal`), nothing is done twice, and the record gets a second
+  `chased` row that names the round the file was in. No stage of its own: an older build takes `chased` for what it is.
+  A sweep then only reads the `-wal` (`write-ahead.ts`), every hour, after a day daily, and says `complete` once a later
+  round has written over all of it, or it was emptied. Until a day has passed nobody is told, since nothing is wrong. On a
+  person's own computer nobody has the file open and it is emptied at once; five seconds' wait is kept there. What empties
+  the file on a server is its own matter: `HoldSweepReport.beside` names the databases, and `finishBeside` is asked after.
+- **Its words as learned cues.** The erase asks about its own words. Whoever finishes it doesn't have them, so then every
+  cue word no memory holds goes, a faded memory's with them.
+- **The index is owed, in one note for all** (`meta` `cacheErasing`). Two erases at once shared it, and the first to
+  finish cleared it for the other, whose words could stay for good. Now the write that blanks a row also changes the
+  note, to a value nobody wrote before, and a finisher clears it only if it still says what it said before the rows were
+  read. So with no note, every row blanked so far is in the index as it stands. One that finds a note there as it
+  begins rebuilds the whole index: two at once cost a rebuild. `test/erase-two-at-once.test.ts` has two and three real
+  processes, killed and not.
+- **A busy index** is left for the next sweep. **One that can't be read** is rebuilt whole, as before. Where its pages are
+  damaged the rebuild fails too, as it did: the erase says `cache` wasn't reached, and each sweep tries again.
+- **What was left over in the index.** An entry with no live row goes, and so does a pending one. See below for the
+  rest. `test/erase-index.test.ts` reads the raw files for all of it.
+
+**With no embedder, the other memories keep their vectors**: a rebuild dropped every one of them. Not where the whole
+index is rebuilt: at a store's first erase with this build (below), or after one cut short. The backfill makes them again.
+
+**A vector follows its words** (outside review of c0de50bf7). An edit in a process with no embedder kept the vector of
+the old words: the night cuts a deleted memory's sentences from a chapter that way, so the chapter was still found by
+what was deleted. The full rebuild of the erase a day later had been what hid it. Now `indexOneNow` drops the vector
+and its neighbours when the words change and there is no new one, and the backfill makes it. An index from before this
+is rebuilt whole at its first erase, once (`cache_meta` `vectorsFollowWords`).
+
+**Two leftovers of a killed process, known and left as they are.** Box 2 commits, then box 3 is written, so a
+process killed in between leaves:
+
+- *a saved memory the word search doesn't find*. Recall by meaning waits for the vector backfill, as for any row
+  without one. Cleared by the next erase (its entry's word count, none, isn't the row's), by its next edit, or by
+  `counterparts verify --rebuild`;
+- *an edited memory still found by its old words*, and not by its new ones. Cleared the same three ways, with one
+  exception: an erase sees it by its word count, or by a word it shares with what is erased. An edit that kept the
+  count, and shares no such word, now waits for its next edit or a `verify --rebuild`; the full rebuild cleared it.
+
+Neither leaves an erased word: whatever entry still has one is found by that word. Killing a save at 7 points and an
+edit at 6, on the build before this and on this one, left none in the index's files after an erase. The cure at the
+root would be to note the id as pending in the same write as the row; not done, one more write on every save.
+
 ## 2027-01-01 — an erase cut short after `dark`
 
 `dark` and the blanking of the row are two writes. A process killed between them left a memory no reader could reach,
@@ -2724,7 +2786,7 @@ Now it is a failure (`words-left`), and `overdueHolds` lists it, so hosted raise
 
 **What this finishes is the erase of the row.** Killed after the row is blanked, with nothing else due, the words are
 still in the index file and in freed pages, and a rebuild cut short leaves other memories out of the word search, until
-another erase. That was so before, and is not touched here.
+another erase. That was so before, and the entry above is what puts it right, for the console's single removal too.
 
 A local store is swept by every background worker. A hosted one is opened only when it has something due: the sweep now
 counts these in that time, but one killed before this build, whose due time a later sweep had cleared, waits for that

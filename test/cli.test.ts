@@ -2840,19 +2840,19 @@ describe("remove — the span buffer is CHASED, and what it cannot reach it name
       // Named as unchased, with the reason and what clears it — not silence,
       // and not a claim that it was done.
       expect(printed).toContain("cache write-ahead log and freed pages (");
-      // It says WHY, what is still true, and the command that finishes it —
+      // It says WHY, what is still true, and what it waits for —
       // never silence and never a claim that it was done.
       expect(printed).toContain("the memory's rows are gone, but its words may remain");
-      expect(printed).toContain("counterparts verify --dir <store> --rebuild");
+      expect(printed).toContain("until whatever has the store open lets it go");
       expect(printed).not.toContain("unchased (dark via the deny-list, never silently dropped): nothing");
       // AND THE DURABLE RECORD SAYS SO TOO. The console's sentence is
       // ephemeral; the record is what a reader has months later, and
-      // `complete` on its own would read as "everything was reached".
+      // `complete` would read as "everything was reached": it isn't said, and
+      // a clean-up that gets the file says it (2027-01-01).
       const after = Store.open({ dir, observer: true });
       try {
-        const done = after.removalRecord(id).filter((r) => r.stage === "complete");
-        expect(done.length).toBe(1);
-        expect(done[0]?.reason).toContain("surface unchased");
+        expect(after.removalRecord(id).map((r) => r.stage)).toEqual(["requested", "dark", "chased", "chased"]);
+        expect(printed).toContain("not finished yet");
       } finally {
         after.close();
       }
@@ -4742,7 +4742,10 @@ describe("the destruction path is importable from this directory only", () => {
         if (/from\s+["'][^"']*\/removal\.js["']|import\s*\(\s*["'][^"']*\/removal\.js["']|require\s*\(\s*["'][^"']*\/removal\.js["']/.test(line)) hits.push(`${name}: ${line.trim()}`);
       }
     }
-    expect(hits).toEqual(['app.ts: import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";']);
+    // `sweepSteps` (2027-01-01) is the sweep this file always ran, a step at a
+    // time, and still all it may import. It takes no id: what it erases it reads
+    // off the store's own record (`test/erase-index.test.ts`, "takes nobody's word").
+    expect(hits).toEqual(['app.ts: import { sweepSteps } from "../../src/adapters/cli/removal.js";']);
   });
 
   test("the seam's CHASE is imported by this directory only — a type import is not a caller", () => {

@@ -19,7 +19,7 @@ import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js
 // THE ERASE AFTER A CHAT'S HOLD (HD1, 2026-11-04): the console's own removal,
 // run by this file's timer — never by anything a model talks to. This is the
 // one file under hosted/src that may import it (`test/cli.test.ts` pins it).
-import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import { sweepSteps } from "../../src/adapters/cli/removal.js";
 import { overdueHolds } from "../../src/core/removal-hold.js";
 
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
@@ -764,6 +764,7 @@ export function createApp(opts: AppOptions): App {
       accounts.noteRemovalDue(storeId, at);
       accounts.audit(accounts.personOfStore(storeId), storeId, "removal.held", null);
     },
+    onEraseWaiting: (storeId, at) => accounts.noteRemovalDue(storeId, at),
     // A reviewer's account (DIR1, `main.ts reviewer`): its store fills with the sample at its first
     // open, through the tools, before any call; cleared once it ran, so it never runs twice.
     seed: (storeId) => (accounts.seedOf(storeId) === "sample" ? (server) => seedSample(server) : null),
@@ -1004,7 +1005,13 @@ export function createApp(opts: AppOptions): App {
    * says each still-overdue one once more. Never logged itself.
    */
   const overdueSaid = new Set<string>();
-  const finishDueHolds = async (): Promise<number> => {
+  /** One pass at a time: it lets other calls in between its steps, so the timer can come round before it is done. */
+  let duePass: Promise<number> | null = null;
+  const finishDueHolds = (): Promise<number> =>
+    (duePass ??= eraseDueHolds().finally(() => {
+      duePass = null;
+    }));
+  const eraseDueHolds = async (): Promise<number> => {
     let erased = 0;
     for (const storeId of accounts.removalsDue()) {
       const personId = accounts.personOfStore(storeId);
@@ -1014,7 +1021,23 @@ export function createApp(opts: AppOptions): App {
         const report = await tenants.withTenant(storeId, {}, (t, server) =>
           t.serial(async () => {
             const now = (opts.now ?? Date.now)();
-            const swept = sweepHeldRemovals(server.counterpart.store, { now });
+            // A step at a time: between two, everyone else's calls get in. This store's own wait, as they did.
+            // It never waits for a file the backup has open: everyone would (`wait`). What an erase then still waits for is
+            // its store's write-ahead file, `swept.beside` below.
+            const steps = sweepSteps(server.counterpart.store, { now, wait: false });
+            const others = (): Promise<unknown> => new Promise((r) => setImmediate(r));
+            // Before the first too: another person's sweep may have just ended.
+            await others();
+            let step = steps.next();
+            while (step.done !== true) {
+              await others();
+              step = steps.next();
+            }
+            const swept = step.value;
+            // `swept.beside`: the databases whose `-wal` still has an erased memory's words, by path. Whatever empties or
+            // overwrites that file is called here, and then `finishBeside` (`cli/removal.ts`) says `complete`; its
+            // `overwritten` is for a file that was written over to the end, and no other.
+            // Until then the sweep looks again by itself (`nextAt`), and an erase it keeps waiting for is told after a day.
             // A HOLD WHOSE ERASE KEEPS FAILING IS SEEN (ROADMAP 11:55): once
             // it is 48 h past its erase time, or claimed by an erase that
             // didn't finish (`overdueHolds`, R1-a), one codes-only log line

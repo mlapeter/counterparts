@@ -216,3 +216,17 @@ export function copiesLeftBehind(store: Store): LeftCopy[] {
   for (const id of erased) walk(id, id, true);
   return [...out.values()];
 }
+
+/**
+ * A person card's facts written from these (2026-12-23) are their words again: out of sight now, and erased by the sweep
+ * as anything deleted in chat is. Returns how many it put away; one that is already is left as it is.
+ */
+export function holdCardFacts(store: Store, ids: readonly string[]): number {
+  let n = 0;
+  for (const fact of new Set(ids.flatMap((x) => store.cardFactsCiting(x, true)))) {
+    if (store.holdState(fact) !== null) continue;
+    store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
+    n += 1;
+  }
+  return n;
+}
