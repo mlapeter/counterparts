@@ -163,7 +163,22 @@ async function window(session: string): Promise<string> {
   }
 }
 
-async function search(question: string, asker = "reader-session"): Promise<string> {
+/**
+ * What search answers once its index is up to date. One ask refreshes within
+ * `QUERY_REFRESH_MS` and says so when it left a session for later; a runner
+ * that stalls that long is not what these tests are about, so ask again.
+ */
+async function search(question: string, asker = "reader-session", wrap: (host: HostWiring) => HostWiring = (h) => h): Promise<string> {
+  for (let i = 0; i < 20; i++) {
+    const answer = await ask(question, asker, wrap);
+    if (!/not yet indexed|index was busy/.test(answer)) return answer.startsWith("No match") ? "" : answer;
+  }
+  throw new Error("the transcript index never caught up");
+}
+
+type HostWiring = ReturnType<typeof claudeCodeHost>;
+
+async function ask(question: string, asker: string, wrap: (host: HostWiring) => HostWiring): Promise<string> {
   const c = Counterpart.open({ dir: store, budgetBytes: 9000, timeZone: ZONE });
   try {
     c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, new Date().toISOString());
@@ -172,10 +187,11 @@ async function search(question: string, asker = "reader-session"): Promise<strin
       session: asker,
       scope: project,
       scopesFile: scopesPath(configPath),
-      transcripts: { host: claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects }) },
+      transcripts: { host: wrap(claudeCodeHost({ config: {}, env: {}, route: "npm", transpiled: false, store: c.store, projectsDir: projects })) },
     });
     const r = (await s.call("recall", { mode: "transcripts", question })).structuredContent;
-    return r["reason"] === "found" ? String(r["answer"]) : "";
+    expect(["found", "no-match"]).toContain(String(r["reason"]));
+    return String(r["answer"]);
   } finally {
     c.close();
   }
@@ -301,6 +317,34 @@ describe("lane S3: search keeps a prompt's stretch only when PC1's on-marker vou
     expect(await search("FOXTROT")).toContain("FOXTROT");
     expect(inSpans("ABSORBEDON")).toBe(true);
     expect(inSpans("ABSORBEDPAUSED")).toBe(false);
+  });
+
+  test("a search reads a folder's pause after it has read the session's file", async () => {
+    runHook("SessionStart", "s3r");
+    runHook("UserPromptSubmit", "s3r", "GOLF start the long migration");
+    append("s3r", typed("GOLF start the long migration"), reply("first half done"));
+    runHook("Stop", "s3r");
+    let paused = false;
+    await search("migration", "reader-session", (host) => (captured, aid) => {
+      const src = host(captured, aid);
+      if (src?.readFrom === undefined) return src;
+      const readFrom = src.readFrom.bind(src);
+      return {
+        ...src,
+        readFrom: (...args) => {
+          if (!paused) {
+            paused = true;
+            setMode("paused");
+            append("s3r", absorbed("SECRETLATE the narwhal fixtures"), reply("narwhal reply"));
+          }
+          return readFrom(...args);
+        },
+      };
+    });
+    expect(paused).toBe(true);
+    setMode("on");
+    expect(await search("narwhal")).toBe("");
+    expect(await search("migration")).toContain("GOLF");
   });
 
   test("a prompt absorbed into an on turn but typed inside a pause is not found, nor the reply after it; the rest of the turn is", async () => {
