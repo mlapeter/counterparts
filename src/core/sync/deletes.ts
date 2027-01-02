@@ -22,7 +22,7 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, asksOf, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, namesOf, onAccount, sentState } from "./delete-state.js";
+import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, namesOf, neverSay, onAccount, sentState, toldHere } from "./delete-state.js";
 import { cutUnsent, emptyPages, emptyQuoted, madeUnsent } from "./quoted.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
@@ -35,8 +35,10 @@ import { daySummaries } from "../self/writer.js";
 import { otherWordsOf } from "../store/joined-copies.js";
 import type { Outcome } from "./apply.js";
 import type { AccountLog, LogEntry } from "./log.js";
+import type { Undone } from "./delete-state.js";
 import type { SyncTables } from "./tables.js";
 import type { ActionDraft, AnyAction, Instant, Payloads, Ref } from "./types.js";
+import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 
 // ── what goes with a delete, and comes back with its undo ───────────────────
@@ -82,8 +84,15 @@ function tell(store: Store, tables: SyncTables, drafts: readonly ActionDraft[]):
 
 // ── what arrives ────────────────────────────────────────────────────────────
 
-/** A delete made on another computer. One for a memory that isn't here bars its id. */
-export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], receivedAt: Instant | null): Outcome {
+/** An undo answered here is told of a delete that turns up later, for this long. */
+const NEWS_AFTER_MS = 2 * REMOVAL_HOLD_MS;
+
+/**
+ * A delete made on another computer. One for a memory that isn't here bars its id. One that was caused by a delete whose
+ * undo has come already is undone with it: what one computer's copies and nights made goes with the delete, and comes
+ * back with it, in whatever order the two are heard.
+ */
+export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], receivedAt: Instant | null, action: string): Outcome {
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   const asks = asksOf(store, id);
@@ -92,7 +101,12 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], 
   if (now !== null && now.claims > 0) return LATER;
   const row = store.row(id);
   if (row !== undefined && isSelfPageRow(store, id)) return { is: "aside", reason: "is-the-self-page", retry: false };
-  const why = p.with !== null ? `${WITH}${tables.here(p.with)}` : p.unnamed ? UNNAMED : HOLD_WHY;
+  const main = p.with === null ? null : tables.here(p.with);
+  if (main !== null && main !== id && asksOf(store, main).undone.has(p.heldAt)) {
+    dropAsks(store, id, [p.heldAt]);
+    return { is: "applied" };
+  }
+  const why = main !== null ? `${WITH}${main}` : p.unnamed ? UNNAMED : HOLD_WHY;
   const from = store.removalSeq();
   // The account goes by when it took the delete, which is what an undo is judged by there.
   const at = onAccount(store) ? (receivedAt ?? store.now()) : store.now();
@@ -100,18 +114,10 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], 
   const heard = (): void => {
     for (const r of store.removalRecord()) if (r.seq > from && r.stage === "held" && r.at === p.heldAt) heardAt(tables, r.memory_id, r.at, at);
   };
-  const held = (at: Instant, reason: string): void => void store.appendRemovalRecord({ memoryId: id, stage: "held", actor: "self", reason }, { at });
-  if (now !== null) {
-    // Deleted on both, each unheard by the other. The earliest last: a second delete buys no second day.
-    const first = store.removalRecord(id).filter((r) => r.stage === "held").at(-1)?.reason ?? HOLD_WHY;
-    held(p.heldAt, `${why}${ELSEWHERE}`);
-    heard();
-    if (p.heldAt > now.at) held(now.at, first);
-    return { is: "applied" };
-  }
   // It goes with one that is here, whose own hold does the rest. With one that never came here, this is the delete.
-  const beside = p.with !== null && store.row(tables.here(p.with)) !== undefined;
-  if (beside || row === undefined) held(p.heldAt, `${why}${ELSEWHERE}`);
+  const beside = main !== null && store.row(main) !== undefined;
+  // Deleted on both, each unheard by the other: one more delete, and the earliest still counts.
+  if (beside || row === undefined) addAsk(store, id, p.heldAt, `${why}${ELSEWHERE}`);
   else {
     placeHold(store, id, { at: p.heldAt, actor: "self", why, elsewhere: true });
     holdMade(store, tables, id, p.heldAt);
@@ -119,9 +125,14 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], 
   heard();
   if (row === undefined) return { is: "applied" };
   // Copies and facts only this computer had joined to it, and its other names: the rest hear of those from here.
-  tell(store, tables, holdDraftsSince(store, from).filter((d) => d.kind === "hold" && d.payload.id !== p.id));
+  tell(store, tables, holdDraftsSince(store, from, p.id));
+  if (now !== null) return { is: "applied" };
   const chapters = hideAround(store, id);
-  if (!beside) lookHere(store, tables, id, p.id, chapters);
+  if (beside) return { is: "applied" };
+  lookHere(store, tables, id, p.id, chapters);
+  // Its undo was answered here as done, before this delete was heard of: it is hidden again, and the person hears so.
+  const undid = Number(tables.get(`${DELETE_KEY.UNDID}${id}`) ?? 0);
+  if (undid > 0 && store.now() - undid < NEWS_AFTER_MS) tables.clash({ action, what: NEWS.STANDS, stands: id, at: store.now() });
   return { is: "applied" };
 }
 
@@ -138,10 +149,16 @@ function alsoSaid(store: Store, id: Ref, chapters: readonly Ref[]): Payloads["de
   return [...otherWordsOf(store, id, taken).map((o) => ({ id: o.id, how: HOW[o.how] })), ...chapters.map((c) => ({ id: c, how: "journal" as const }))];
 }
 
-/** The undo of a delete, taken by the account. */
+/** The undo of a delete, taken by the account. What this computer told the others went with it, it tells them is back. */
 export function takeRelease(store: Store, tables: SyncTables, p: Payloads["release"]): Outcome {
-  const was = undoReached(store, tables, tables.here(p.id), new Set([p.heldAt]));
-  return was === "busy" ? LATER : { is: was === "known" ? "already" : "applied" };
+  const id = tables.here(p.id);
+  const going = undoneBy(store, id).map((u) => ({ id: u.id, asks: u.asks.filter((at) => at === p.heldAt) }));
+  const was = undoReached(store, tables, id, new Set([p.heldAt]));
+  if (was === "busy") return LATER;
+  const told = toldHere(store, going.filter((u) => u.asks.length > 0 && !asksOf(store, u.id).standing.includes(p.heldAt))).filter((x) => x.id !== p.id);
+  tell(store, tables, told.map((x) => ({ kind: "release" as const, payload: x })));
+  neverSay(tables, going, store.now());
+  return { is: was === "known" ? "already" : "applied" };
 }
 
 /**
@@ -163,18 +180,15 @@ function undoReached(store: Store, tables: SyncTables, id: Ref, asks: ReadonlySe
   if (state === null) {
     // Kept, so that an erase of that delete which comes later is known to be undone.
     const { undone } = asksOf(store, id);
-    for (const at of asks) {
-      if (undone.has(at)) continue;
-      store.appendRemovalRecord({ memoryId: id, stage: "held", actor: "self", reason: `${HOLD_WHY}${ELSEWHERE}` }, { at });
-      store.appendRemovalRecord({ memoryId: id, stage: "released", actor: "self", reason: HOLD_WHY });
-    }
+    const fresh = [...asks].filter((at) => !undone.has(at));
+    if (fresh.length > 0) dropAsks(store, id, fresh);
     return "known";
   }
   if (state.claims > 0) return "busy";
   const going = undoneBy(store, id).map((u) => u.id);
-  if (!releaseTogether(store, id, { undoing: asks }).ok) return "stands";
+  const out = releaseTogether(store, id, { undoing: asks });
   showAround(store, going.filter((x) => store.holdState(x) === null));
-  return "released";
+  return out.ok ? "released" : "stands";
 }
 
 /** An erase the account took. The words sync keeps of it go now; the memory's own go in this computer's own removal, which the sweep runs next. */
@@ -195,7 +209,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
     const from = store.removalSeq();
     placeHold(store, id, { at: p.heldAt ?? at, actor: "self", why: HOLD_WHY, elsewhere: true });
     holdMade(store, tables, id, p.heldAt ?? at);
-    tell(store, tables, holdDraftsSince(store, from).filter((d) => d.kind === "hold" && d.payload.id !== p.id));
+    tell(store, tables, holdDraftsSince(store, from, p.id));
     lookHere(store, tables, id, p.id, hideAround(store, id));
   }
   // Its own sweep may be on it already: that one finishes it.
@@ -207,7 +221,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
 /** What a night here made of it goes on the same hold, as an exact copy does. */
 function holdMade(store: Store, tables: SyncTables, id: Ref, at: Instant): void {
   if (onAccount(store)) return;
-  for (const made of madeUnsent(store, tables, [id, ...heldCopies(store, id)])) store.appendRemovalRecord({ memoryId: made, stage: "held", actor: "self", reason: `${WITH}${id}${ELSEWHERE}` }, { at });
+  for (const made of madeUnsent(store, tables, [id, ...heldCopies(store, id)])) addAsk(store, made, at, `${WITH}${id}${ELSEWHERE}`);
 }
 
 /**
@@ -270,7 +284,7 @@ export function settleDeletes(store: Store): { readonly released: readonly Ref[]
   const waiting = store.syncRead((t) => keysUnder(t, DELETE_KEY.UNDO)) ?? [];
   if (waiting.length === 0 || store.observer) return out;
   for (const { ref: id } of waiting) {
-    let back: Ref[] = [];
+    let back: Undone[] = [];
     const was = store.syncStep((t) => {
       const key = `${DELETE_KEY.UNDO}${id}`;
       const json = t.get(key);
@@ -280,12 +294,13 @@ export function settleDeletes(store: Store): { readonly released: readonly Ref[]
       const states = undo.actions.map((a) => ({ ...a, state: off ? "sent" : sentState(t, a.action) }));
       if (states.some((a) => a.state !== "sent" && a.state !== "refused")) return null;
       const taken = new Set(states.filter((a) => a.id === id && a.state === "sent").map((a) => a.heldAt));
-      const going = undoneBy(store, id).map((u) => u.id);
+      const going = undoneBy(store, id);
       const got = taken.size === 0 ? "refused" : undoReached(store, t, id, taken);
       // While it is being erased at this moment the key stays, and the next round asks again.
       if (got === "busy") return null;
       t.set(key, null);
-      if (got === "released") back = going.filter((x) => store.holdState(x) === null && !store.isErased(x));
+      if (got === "released") t.set(`${DELETE_KEY.UNDID}${id}`, String(store.now()));
+      if (got === "released") back = going.map((u) => ({ id: u.id, asks: [...taken] })).filter((u) => store.holdState(u.id) === null && !store.isErased(u.id));
       if (got !== "known") t.clash({ action: undo.actions[0]?.action ?? id, what: got === "refused" ? NEWS.LATE : got === "stands" ? NEWS.STANDS : NEWS.UNDONE, stands: id, at: store.now() });
       return got;
     }, { applying: true });

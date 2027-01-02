@@ -13,7 +13,8 @@ import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { openServer } from "../src/adapters/mcp/index.js";
-import { deleteNews, finishDeletes, settleDeletes } from "../src/core/sync/deletes.js";
+import { syncRound } from "../src/adapters/sync/round.js";
+import { deleteNews } from "../src/core/sync/deletes.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { wordsAgain } from "../src/core/removal-hold.js";
 import type { LogEntry } from "../src/core/sync/log.js";
@@ -65,21 +66,10 @@ function pass(ms: number): void {
 async function worker(c: Computer): Promise<void> {
   await runOnce({ config: { dataDir: c.dir, injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => c.now } as Parameters<typeof runOnce>[0]);
 }
-/** One round with the account, in the order the worker's is: read, sweep, send, settle, finish, and send what that made. */
+/** One round with the account, as the worker runs it, and then the worker's own pass. */
 async function round(c: Computer): Promise<void> {
-  await c.receive();
+  expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store) })).stopped).toBeNull();
   await worker(c);
-  for (let i = 0; i < 2; i += 1) {
-    await send(c);
-    settleDeletes(c.store);
-  }
-  await finishDeletes(c.store, log);
-  await c.receive();
-}
-/** As the worker sends: marked as tried before it goes. */
-async function send(c: Computer): Promise<void> {
-  c.store.syncStep((t) => t.db.run("UPDATE sync_queue SET tried_at = ?, tries = tries + 1 WHERE state = 'queued'", c.now));
-  await c.send();
 }
 async function rounds(...cs: Computer[]): Promise<void> {
   for (let i = 0; i < 2; i += 1) for (const c of cs) await round(c);
@@ -325,7 +315,7 @@ describe("an undo", () => {
     for (const c of [a, b]) expect(await found(c, id)).toBe(true);
   });
 
-  test("made on another computer in time beats the erase of one that was offline, which gets the memory back; a later delete still erases it everywhere", async () => {
+  test("made on another computer in time: one that was offline has kept the memory, hidden, until it heard; a later delete still erases it everywhere", async () => {
     const [laptop, phone] = [await add("laptop"), await add("phone")];
     const id = await save(laptop, WORDS, { title: "The greenhouse key", tags: ["greenhouse"] });
     await rounds(laptop, phone);
@@ -342,11 +332,11 @@ describe("an undo", () => {
 
     pass(15 * HOUR);
     await worker(laptop);
-    expect(laptop.store.isErased(id)).toBe(true);
-    expect(holding(laptop.dir, MARK)).toEqual([]);
+    expect(laptop.store.isErased(id)).toBe(false);
+    expect(await found(laptop, id)).toBe(false);
 
     await rounds(laptop, phone);
-    expect(await kinds()).toContain("erase");
+    expect(await kinds()).not.toContain("erase");
     for (const c of [laptop, phone]) {
       expect(c.store.isErased(id)).toBe(false);
       expect(await found(c, id)).toBe(true);
@@ -475,7 +465,7 @@ describe("what goes along, and what else says it", () => {
       await rounds(a, b);
       const put = (): Ref => a.store.put({ type: "memory", kind: "semantic", body: `By the gate: ${WORDS}`, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 }, meta: { dreamed: true, dream: "drm_x", sources: [id] } } as never) as unknown as Ref;
       const made = goes ? a.did(put) : (a.store.syncStep(put, { applying: true }) as Ref);
-      if (!goes) a.did(() => undefined, () => wordsAgain(a.store, [made]));
+      if (!goes) a.did(() => undefined, () => wordsAgain(a.store, [{ id: made, asks: [] }]));
       await remove(b, id);
       await rounds(b, a, b);
       expect(a.store.holdState(made) !== null).toBe(goes);
