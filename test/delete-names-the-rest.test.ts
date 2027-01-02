@@ -417,3 +417,25 @@ test("a belief that rests on the deleted memory and says something else is not n
   expect(s.counterpart.store.supportOf(String(belief)).map((r) => r.memoryId)).toContain(id);
   expect(stillSaid(s.counterpart.store, id, [])).toMatchObject({ said: null, named: [], more: [], unnamed: [] });
 });
+
+// A MEMORY THAT SAYS IT, WITH NOTHING BETWEEN THE TWO (2027-01-02): an update can carry an earlier memory's title along.
+test("an ordinary memory whose title or words say it is named once; one on the same subject that doesn't say it isn't", () => {
+  const store = s.counterpart.store;
+  const keep = (body: string, title?: string): string => store.put({ type: "memory", kind: "fact", body, ...(title === undefined ? {} : { title }), salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
+  const id = keep("Ottoline keeps the spare kiln key under the blue flowerpot.");
+  const titled = keep("It has moved twice since then.", "Ottoline keeps the spare kiln key under the blue flowerpot");
+  const near = keep("The spare kiln key, as Ottoline keeps it, is under that blue flowerpot by the steps.");
+  keep("Ottoline fired the kiln twice in May and sold the blue bowls at the market.");
+  const open = stillSaid(store, id, []);
+  expect(open.named.map((n) => n.id).sort()).toEqual([titled, near].sort());
+  expect(open.more).toEqual([]);
+});
+
+test("in writing without spaces too", () => {
+  const store = s.counterpart.store;
+  const keep = (body: string, title?: string): string => store.put({ type: "memory", kind: "fact", body, ...(title === undefined ? {} : { title }), salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
+  const id = keep("窯の合鍵は青い植木鉢の下に置いてある。");
+  const titled = keep("その後二度動いた。", "窯の合鍵は青い植木鉢の下に置いてある");
+  keep("青い皿を市場で売った。");
+  expect(stillSaid(store, id, []).named.map((n) => n.id)).toEqual([titled]);
+});

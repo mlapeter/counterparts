@@ -13,8 +13,10 @@
  *
  * Reads only. `store/` sits below `sleep/`, so the two names are spelled here; a test pins them equal.
  */
+import { sentencesOf } from "../time.js";
+import { indexTerms } from "./cache.js";
 import { quotesOf } from "./night-words.js";
-import { isCardFact } from "./card-fact.js";
+import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
 import type { Store } from "./index.js";
 import type { MemoryRow } from "./operational.js";
 
@@ -114,10 +116,10 @@ export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean
  * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one. `source`: this one was
  * written by a dream from it. `earlier`: one that this one
  * updated, which stays as an earlier version. `corrected`: one it corrected, kept out of recall. `replaced`: a row
- * whose place it took, kept the same way. `belief`: a belief that says it in a sentence of its own, as one taken up from
- * a dream can (2027-01-02).
+ * whose place it took, kept the same way. `says`: nothing links them, and it says it in its own words or title, as
+ * a belief taken up from a dream can, or a memory that took an earlier one's title along (2027-01-02).
  */
-export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" | "corrected" | "replaced" | "belief" };
+export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" | "corrected" | "replaced" | "says" };
 
 /** The sources of a pair in which one says the same as the other, and corrects nothing (`recall/standing.ts#SAME_SAID_SOURCES`; a test pins them equal). */
 export const SAME_SAID: ReadonlySet<string> = new Set(["fold", "dream-merge", "retell"]);
@@ -153,12 +155,54 @@ export function writtenFrom(store: Store, ids: readonly string[]): string[] {
   return [...seen].slice(new Set(ids).size);
 }
 
-/** The beliefs held now that say what this memory said, told as a night's sentence is (`night-words.ts`). Nothing links them to it. */
-function beliefsSaying(store: Store, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): string[] {
-  const held = store["ops"].all<{ id: string; body: string }>("SELECT id, body FROM memories WHERE type = 'schema' AND archived = 0 AND superseded_by IS NULL AND body != '' AND meta LIKE '%\"role\":\"belief\"%' ORDER BY id");
-  if (held.length === 0) return [];
+/** So many memories at most are read for what one said, those that share the most of its words first. */
+const READ_AT_MOST = 100;
+
+/**
+ * Memories that may say what this one said, to be asked. By the word index: two words of it that few others have. And
+ * by its title as it stands, which an update can carry along; in any writing but plain letters, which the index doesn't
+ * have, by its first sentences too.
+ */
+function maySay(store: Store, memory: { readonly title: string | null; readonly body: string }): string[] {
+  const text = `${memory.title ?? ""}\n${memory.body}`;
+  const terms = [...new Set(indexTerms(text))];
+  const many = Math.max(20, store["cache"].get<{ n: number }>("SELECT COUNT(*) AS n FROM doc_lens")!.n * 0.05);
+  const df = store.docFrequency(terms);
+  const few = terms.filter((t) => (df.get(t) ?? 0) <= many).sort((a, b) => (df.get(a) ?? 0) - (df.get(b) ?? 0)).slice(0, 60);
+  const found = few.length === 0 ? [] : store["cache"].all<{ id: string }>(
+    `SELECT memory_id AS id FROM doc_tokens WHERE token IN (${few.map(() => "?").join(", ")}) GROUP BY memory_id HAVING COUNT(*) >= ? ORDER BY COUNT(*) DESC, memory_id LIMIT ?`,
+    ...few,
+    Math.min(2, few.length),
+    READ_AT_MOST,
+  );
+  const plain = !/[^\p{ASCII}\p{P}\p{S}\s]/u.test(text);
+  const said = [memory.title ?? "", ...(plain ? [] : sentencesOf(memory.body).slice(0, 8))].map((t) => t.trim().replace(/[\p{P}\s]+$/u, "")).filter((t) => t.length >= (plain ? 8 : 4));
+  const like = said.length === 0 ? [] : store["ops"].all<{ id: string }>(
+    `SELECT id FROM memories WHERE type = 'memory' AND archived = 0 AND (${said.map(() => "instr(COALESCE(title, '') || char(10) || body, ?) > 0").join(" OR ")}) LIMIT ?`,
+    ...said,
+    READ_AT_MOST,
+  );
+  return [...new Set([...found, ...like].map((r) => r.id))];
+}
+
+/**
+ * The beliefs and memories held now that say what this memory said, title or words, told as a night's sentence is
+ * (`night-words.ts`): nothing links them to it. Left to those who look after them: a night's own entry (it is shown
+ * without those sentences already), a chapter and a handoff (`self/mentions.ts`), a person card's fact.
+ */
+function sayingIt(store: Store, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): string[] {
+  const may = maySay(store, memory);
+  const held = store["ops"].all<{ id: string; title: string | null; body: string }>(
+    `SELECT id, title, body FROM memories
+      WHERE archived = 0 AND superseded_by IS NULL AND body != ''
+        AND ((type = 'schema' AND meta LIKE '%"role":"belief"%')
+          OR (type = 'memory' AND id IN (${may.map(() => "?").join(", ")}) AND COALESCE(source, '') NOT IN ('episode', 'told')
+            AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL) AND ${NOT_CARD_FACT}))
+      ORDER BY id`,
+    ...may,
+  );
   const quotes = quotesOf(store, store["ops"], memory, gone);
-  return held.filter((b) => quotes(b.body)).map((b) => b.id);
+  return held.filter((m) => quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id);
 }
 
 /** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. */
@@ -190,7 +234,7 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
     }
   }
   for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
-  for (const x of beliefsSaying(store, root, [id, ...taken])) add(x, "belief");
+  for (const x of sayingIt(store, root, [id, ...taken])) add(x, "says");
   return [...out].map(([x, how]) => ({ id: x, how }));
 }
 
