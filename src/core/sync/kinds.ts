@@ -124,7 +124,8 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
     needs: (p) => [p.dream, p.entryId],
     words: (p) => [...p.shown, ...p.cites, ...p.shareCites, p.entryId],
   },
-  "night.undone": { fields: { id: ref, date: day }, needs: (p) => [p.id], words: none },
+  // Needs nothing: the night's own entry may have been emptied by the time this is read (`handlers/night-undone.ts` remembers it).
+  "night.undone": { fields: { id: ref, date: day }, needs: none, words: none },
 
   setting: { fields: { key: text, value: nul(text) }, needs: none, words: none },
 };
