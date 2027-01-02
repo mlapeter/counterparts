@@ -50,7 +50,7 @@ export const FILL_KEY = "log.fill";
 /** In `sync_state`, with a computer's id after it: the sign-in it last used. */
 const SIGN_IN_KEY = "log.sign-in.";
 
-/** In `sync_state`: words were taken out, and the file's freed pages still hold them (`sync-copy.ts#reclaim`). */
+/** In `sync_state`: words were taken out, and the file's freed pages still hold them (`sync-copy.ts#reclaim`). Something else each time, so that what is taken out while the file is rebuilt isn't cleared with what was asked before. */
 export const RECLAIM_KEY = "log.reclaim";
 
 // ── how long words stay (main, 2027-01-01) ──────────────────────────────────
@@ -278,7 +278,7 @@ export class StoreLog implements AccountLog {
       t.db.run("DELETE FROM sync_log"); // the numbers go on from where they were: AUTOINCREMENT keeps its own count
       t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND how IN ('words', 'hold', 'old')");
       t.db.run("UPDATE sync_computers SET cursor = 0");
-      t.set(RECLAIM_KEY, "1");
+      t.set(RECLAIM_KEY, newActionId());
       this.newIdentity(t, "again");
       return { log: identityOf(t) };
     });
@@ -409,7 +409,7 @@ export class StoreLog implements AccountLog {
         t.markApplied(r.id, r.seq, this.store.now(), "cleared");
       }
       this.emptyEntries(t, rows.map((r) => r.id));
-      if (rows.length > 0) t.set(RECLAIM_KEY, "1");
+      if (rows.length > 0) t.set(RECLAIM_KEY, newActionId());
       return rows.length;
     });
   }
@@ -471,7 +471,7 @@ export class StoreLog implements AccountLog {
       t.db.run("UPDATE sync_log SET action = ?, bytes = ?, blanked_at = ? WHERE seq = ?", json, Buffer.byteLength(json, "utf8"), now, r.seq);
       if (less?.whole !== false) this.wentFor(t, r.action_id, r.seq);
     }
-    if (rows.length > 0) t.set(RECLAIM_KEY, "1");
+    if (rows.length > 0) t.set(RECLAIM_KEY, newActionId());
     return rows.length;
   }
 
@@ -527,7 +527,7 @@ export class StoreLog implements AccountLog {
       inLog += t.db.get<{ n: number } & Row>("SELECT COUNT(*) AS n FROM sync_refs r JOIN sync_log l ON l.action_id = r.action_id WHERE r.ref = ? AND r.how = 'words' AND r.place = 'log' AND l.blanked_at IS NULL", m)?.n ?? 0;
       anywhere += blankWords(t.db, m, this.store.now());
     }
-    if (anywhere > 0) t.set(RECLAIM_KEY, "1");
+    if (anywhere > 0) t.set(RECLAIM_KEY, newActionId());
     return inLog;
   }
 
@@ -545,7 +545,7 @@ export class StoreLog implements AccountLog {
       n += 1;
     }
     if (pages.size > 0) this.forgetPrints(t, pages);
-    if (n > 0) t.set(RECLAIM_KEY, "1");
+    if (n > 0) t.set(RECLAIM_KEY, newActionId());
     return n;
   }
 
