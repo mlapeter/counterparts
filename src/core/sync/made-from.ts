@@ -8,6 +8,7 @@
  */
 import { parseMeta } from "../store/prose.js";
 import { linesRestOn, nightHadAt } from "./page-cut.js";
+import { handedAtNight, nightDays } from "./handed.js";
 import { unnamedSources } from "./unnamed-sources.js";
 import type { MemoryRow } from "../store/operational.js";
 import type { Store } from "../store/index.js";
@@ -45,7 +46,7 @@ function saidFrom(store: Store, row: Pick<MemoryRow, "id" | "meta">): Ref[] {
   const said = namesAsSource(row);
   // A reflection's entry may say what it was shown and didn't cite.
   const r = typeof bag["reflection"] === "string" ? store.reflection(bag["reflection"]) : undefined;
-  const shown = r === undefined ? [] : [r.shown, r.cites, r.share_cites].flatMap(list);
+  const shown = r === undefined ? [] : [...[r.shown, r.cites, r.share_cites].flatMap(list), ...handedAtNight(store, nightDays(r.date))];
   // A line my page set down rests on what it rested on there, and a practice moved off the page on the line it was.
   const down = setDownOf(bag);
   const lines = down === null ? [] : [...(down.restedOn ?? []), ...linesRestOn(store, down.lines ?? [down.line])];

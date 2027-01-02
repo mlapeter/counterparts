@@ -222,7 +222,7 @@ import { MENTION_CUT_REVISE_REASON, pendingKeys } from "./mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "./deleted-titles.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
-import { UNSEEN_META, cutForNight, nightCut, weave, withoutHeld, wovenTrace } from "../sync/page-cut.js";
+import { UNSEEN_META, cutForNight, keptFromNight, nightCut, weave, withoutHeld, wovenTrace } from "../sync/page-cut.js";
 import { pairOrder, standingOf, unsettledAmong, withNewer } from "../recall/standing.js";
 
 export * from "./behind.js";
@@ -871,6 +871,8 @@ export type PageRefusal =
   // THE PAGE SPLIT (2026-10-23): a reflection's write with headings but no
   // "## Core", so nothing in its lane.
   | "lane-empty"
+  // Sync: what a night wasn't shown of the page can't be told, so its page, which would drop it, isn't written.
+  | "held-unknown"
   // A page past its room from a nightly door (the page writer, the
   // reflection), the first time in a night (2026-10-20, `PAGE_HELD_TO_ROOM`):
   // cut and sent again, it is written; sent again still past it, it is kept.
@@ -922,6 +924,8 @@ export interface PageRevision {
   readonly overRoom: number | null;
   /** What became of the short version sent with it; null when none was sent. */
   readonly short: PageShortOutcome | null;
+  /** Sentences its writer wasn't shown, as they stay on this computer, and that are still on the page (sync). */
+  readonly putBack?: number;
   /**
    * Its claims and how many a sent trace named (2026-10-20): `unmatched`, the
    * passages that named no sentence. Absent when no trace was sent or nothing
@@ -1009,6 +1013,8 @@ export interface PageWriteOptions {
    * there. Omit it and the write behaves exactly as it always has.
    */
   readonly ifVersion?: number;
+  /** Keys of the sentences this write is made to take out ("remove it now"). */
+  readonly takesOut?: ReadonlySet<string>;
   readonly day?: number;
   /**
    * The model writing the page, from host state (schema v7's `memories.model`;
@@ -1050,6 +1056,9 @@ export interface PageWriteOptions {
 function inputOf(t: StoredTrace): TraceInput {
   return { cites: t.cites, claims: t.claims === null ? null : t.claims.map((c) => ({ of: c.of, cites: c.cites })) };
 }
+
+/** A page's room less what its writer isn't shown of it. Never under a quarter. */
+const roomLess = (room: number, held: number): number => Math.max(Math.ceil(room / 4), room - held);
 
 /** The nightly doors the room holds (2026-10-20, `PAGE_HELD_TO_ROOM`). */
 export const PAGE_HELD_DOORS: readonly SelfPageAuthor[] = ["writer", "reflection"];
@@ -2224,7 +2233,19 @@ export class Self {
   }
 
   /** Is this process the nightly run's own, whose readers never got a wake? Only then is what a night wasn't shown of the page sure. */
-  nightAlone = false;
+  get nightAlone(): boolean {
+    return this.nightRun !== null;
+  }
+  /** That run's id. */
+  nightRun: string | null = null;
+
+  /** The sentences the page was last read without here, by a session with a part of the night under way: what it writes didn't take them out. */
+  private readWithout: readonly string[] = [];
+  /** The page as `self_page` shows it: to a night without what stays on this computer, else as the wake does. */
+  pageToRead(night: boolean): SelfPage | null {
+    this.readWithout = night ? cutForNight(this.store, this.nightRun) : [];
+    return this.readWithout.length > 0 ? this.nightPage() : this.wakePage();
+  }
 
   /**
    * THE PAGE AS A NIGHT READS IT (sync, 2027-01-01): without the sentences that
@@ -2233,7 +2254,7 @@ export class Self {
    */
   nightPage(): SelfPage | null {
     const page = this.page();
-    const cut = page === null ? [] : cutForNight(this.store);
+    const cut = page === null ? [] : cutForNight(this.store, this.nightRun);
     if (page === null || cut.length === 0) return page;
     const gone = new Set(cut);
     const body = withoutHeld(page.body, cut);
@@ -2243,13 +2264,13 @@ export class Self {
 
   /** Is a night shown my page without some of it? */
   nightCuts(): boolean {
-    return cutForNight(this.store).length > 0;
+    return cutForNight(this.store, this.nightRun).length > 0;
   }
 
   /** A night's room for the page: less what the sentences it isn't shown take. Never under a quarter of it. */
   nightRoom(room: number): number {
     const held = (this.page()?.bytes ?? 0) - (this.nightPage()?.bytes ?? 0);
-    return held <= 0 ? room : Math.max(Math.ceil(room / 4), room - held);
+    return held <= 0 ? room : roomLess(room, held);
   }
 
   /**
@@ -2315,6 +2336,7 @@ export class Self {
       ...(opts.session === undefined ? {} : { session: opts.session }),
       ...(trace === undefined ? {} : { trace }),
       ...(short === null || short.body.trim().length === 0 ? {} : { short: short.body }),
+      takesOut: keys,
     });
   }
 
@@ -2725,10 +2747,25 @@ export class Self {
     // reflection "## Core" alone. Restored, never refused; the answer names
     // what was kept (`PageRevision.laneKept`).
     let laneKept: readonly string[] | null = null;
-    // WHAT THIS NIGHT WASN'T SHOWN (`nightPage`) goes back in its place, below.
-    const stood = !this.observer && PAGE_HELD_DOORS.includes(opts.by) ? readSelfPage(this.store) : null;
-    const unshown = stood === null ? null : nightCut(this.store, stood.body);
-    const shown = (body: string): string => (unshown === null || unshown.cut.length === 0 ? body : withoutHeld(body, unshown.cut));
+    // WHAT THE WRITER WASN'T SHOWN of the page as it stands now goes back in its place, below: only the person,
+    // or a writer who saw it, takes a sentence out. A night is its two doors, and any part of its run.
+    const night = PAGE_HELD_DOORS.includes(opts.by) || (this.nightAlone && opts.by === "session");
+    const stood = !this.observer && (night || (opts.by === "session" && this.readWithout.length > 0)) ? readSelfPage(this.store) : null;
+    // Read before `keptFromNight`, which reads the page as a night does.
+    const unseen = stood === null || !night ? [] : nightCut(this.store, stood.body).unseen;
+    let back: readonly string[] = [];
+    let untold = false;
+    if (stood !== null) {
+      try {
+        const on = new Set(pageClaims(stood.body).map(claimKey));
+        // A line it sets down word for word, it saw.
+        const named = new Set((opts.setDown ?? []).flatMap((n) => pageClaims(n.line)).map(claimKey));
+        back = (night ? keptFromNight(this.store) : this.readWithout).filter((k) => on.has(k) && opts.takesOut?.has(k) !== true && !named.has(k));
+      } catch {
+        untold = true;
+      }
+    }
+    const shown = (body: string): string => withoutHeld(body, back);
     if (SELF_TUNABLES.PAGE_SPLIT && !this.observer && (opts.by === "writer" || opts.by === "reflection") && draft.length > 0) {
       const lane = splicePageLane(draft, stood === null ? null : shown(stood.body), opts.by);
       if (lane.empty) {
@@ -2743,7 +2780,11 @@ export class Self {
       draft = lane.body;
       laneKept = lane.kept;
     }
-    if (stood !== null && unshown !== null && unshown.cut.length > 0 && draft.length > 0) draft = weave(stood.body, unshown.cut, draft);
+    const said = new Set(back.length === 0 ? [] : pageClaims(draft).map(claimKey));
+    const putBack = back.filter((k) => !said.has(k));
+    if (stood !== null && putBack.length > 0 && draft.length > 0) draft = weave(stood.body, putBack, draft);
+    // What they take of the page: not the writer's to cut.
+    const theirs = draft.length === 0 || back.length === 0 ? 0 : Math.max(0, byteLength(draft) - byteLength(shown(draft)));
     let bytes = byteLength(draft);
     const session = opts.session ?? null;
     const none = {
@@ -2784,6 +2825,7 @@ export class Self {
       return { ...none, written: false, reason: "observer", bytes };
     }
     if (draft.length === 0) return refuse("empty", { bytes: 0 });
+    if (untold) return refuse("held-unknown", { bytes });
     // THE CEILING, NOT THE ROOM (2026-10-10). `PAGE_MAX_BYTES` is the sanity
     // ceiling (16,384); the room the wake guarantees (`PAGE_ROOM_BYTES`) is a
     // target the writer is told, and a page past it is KEPT — #358 refused it,
@@ -2882,7 +2924,9 @@ export class Self {
     // Read for a page kept at the run's end too, for its row; the hold below
     // never applies to one (`keepPastRoom`).
     const reserve = opts.by === "writer" ? this.storyReserve() : null;
-    const heldRoom = reserve === null ? room : reserve.room;
+    const toldRoom = reserve === null ? room : reserve.room;
+    // Less what it wasn't shown, as it was told (`nightRoom`): over it by its own words alone.
+    const heldRoom = theirs === 0 ? toldRoom : theirs + roomLess(toldRoom, theirs);
     if (
       this.tunables.PAGE_HELD_TO_ROOM &&
       opts.keepPastRoom !== true &&
@@ -2928,7 +2972,7 @@ export class Self {
       } catch {
         /* a refusal that cannot be recorded is still a refusal (§5 G7) */
       }
-      return { ...none, written: false, reason: "past-room", bytes, overRoom: room };
+      return { ...none, written: false, reason: "past-room", bytes: bytes - theirs, overRoom: room - theirs };
     }
 
     // THE SHORT VERSION, through the page's own gates (2026-10-10), and kept
@@ -2964,7 +3008,7 @@ export class Self {
     let carried = 0;
     // The trace of the page it replaces, for what a set-down line rested on (PG1).
     let prevTrace: StoredTrace | null = null;
-    if (existing !== null && PAGE_HELD_DOORS.includes(opts.by)) {
+    if (existing !== null && (PAGE_HELD_DOORS.includes(opts.by) || putBack.length > 0)) {
       try {
         const prev = this.store.readProse(existing);
         prevTrace = storedTraceOf(prev.meta, prev.body);
@@ -2982,9 +3026,9 @@ export class Self {
         /* the page before unread: nothing carried */
       }
     }
-    if (unshown !== null && unshown.cut.length > 0) {
+    if (back.length > 0) {
       const own = new Set(trace?.claims?.map((c) => c.of) ?? []);
-      trace = wovenTrace(stored, trace, prevTrace, unshown.cut.filter((k) => !own.has(k)));
+      trace = wovenTrace(stored, trace, prevTrace, back.filter((k) => !own.has(k)));
     }
     const meta: Record<string, unknown> = {
       role: SELF_PAGE_ROLE,
@@ -2995,7 +3039,7 @@ export class Self {
       [PAGE_META_CLEARED]: null,
       [PAGE_META_SHORT]: sent === null || sent.text === null ? null : { body: sent.text, of: hashText(stored), bytes },
       [PAGE_META_TRACE]: trace,
-      ...(this.nightAlone && unshown !== null && unshown.unseen.length > 0 ? { [UNSEEN_META]: { of: hashText(stored), keys: [...unshown.unseen] } } : {}),
+      ...(this.nightAlone && unseen.length > 0 ? { [UNSEEN_META]: { of: hashText(stored), keys: [...unseen] } } : {}),
     };
     let id: string;
     let version: number;
@@ -3057,6 +3101,8 @@ export class Self {
         // The split (2026-10-23): sections taken from the page as it stood, and claims whose ids were carried.
         ...(laneKept === null || laneKept.length === 0 ? {} : { laneKept: [...laneKept] }),
         ...(carried === 0 ? {} : { claimsCarried: carried }),
+        // Sentences its writer wasn't shown, put back (sync).
+        ...(putBack.length === 0 ? {} : { putBack: putBack.length }),
       },
     });
     this.emit("self.page.revised", id, {
@@ -3128,8 +3174,9 @@ export class Self {
       gate: null,
       redacted,
       current: null,
-      overRoom: bytes > room ? room : null,
+      overRoom: bytes > (theirs === 0 ? room : theirs + roomLess(room, theirs)) ? room : null,
       short: sent?.outcome ?? null,
+      ...(putBack.length === 0 ? {} : { putBack: putBack.length }),
       ...(traced === null ? {} : { traced: { claims: traced.claims, cited: traced.cited, unmatched: traced.unmatched } }),
       ...(laneKept === null || laneKept.length === 0 ? {} : { laneKept }),
       ...(carried === 0 ? {} : { carried }),

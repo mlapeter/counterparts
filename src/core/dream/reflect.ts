@@ -1413,7 +1413,7 @@ export class Reflections {
             `- feelingWeeks: how the recorded feelings ran over the last weeks — counts by core per week (oldest first), mine and ${who}'s, what changed, and restsOn, the memories it rests on. If it means something, you may say it in your entry, and on your self page in your own words, citing those memories (read them first) — never a dreamed gist. A count is not a feeling: say it only where the memories bear it out.`,
           ]
         : []),
-      ...(bundle.beliefs === null || bundle.beliefs === undefined ? [] : beliefLines(bundle.beliefs, L.beliefFilings)),
+      ...(bundle.beliefs === null || bundle.beliefs === undefined ? [] : beliefLines(bundle.beliefs, L.beliefFilings, this.store.syncRead((t) => t.on()) === true)),
       `- traits (optional, at most ${String(L.traits)}): only where a memory you were shown really shows how you acted — often where you acted unlike your page; most carry none, and a quiet night has none. Each: id, axis, toward (one of its two poles), strength 0-1, carried_by (briefly, what showed it). The axes, the first pole roughly where training puts you: ${TRAIT_AXES.map((a) => `${a.id} (${a.poles[0]} or ${a.poles[1]}${a.gloss.length > 0 ? `, ${a.gloss}` : ""})`).join(", ")}. Don't make up depth.`,
       `- line (optional): ${ownLineAsk(this.ctx.ownerName())}`,
       `If a part comes back not written, its reason says what tripped it: fix that and call finish again with the same reflection and just that part — the entry and everything written stand. Never say a part was written when it was not.`,
@@ -4878,12 +4878,12 @@ function beliefsDetailOf(d: Record<string, unknown>): BeliefsShownDetail {
  * THE ASK (lane C, 2026-10-21): plain and short, in the finish's own style.
  * A belief is a claim life has to back; filing beats writing a new one.
  */
-function beliefLines(b: ReflectBeliefs, filings: number): string[] {
+function beliefLines(b: ReflectBeliefs, filings: number, synced: boolean): string[] {
   const contested = b.subjects.some((s) => s.beliefs.some((x) => x.contested === true));
   return [
     `- beliefs (optional; most nights need few or none): beliefs.subjects is what I hold about the subjects in play tonight — each belief with its strength, and how many memories back it (support) or go against it. A belief is a claim life has to back: it starts weak and grows only as lived memories back it, each counted once. Filing support for a belief already here beats writing a new one.`,
     `  filings (at most ${String(filings)}): {belief, memory, stance: "support" or "contrary"} — a lived memory you were shown that backs a belief here, or goes against it. One counted before adds nothing.`,
-    `  births (at most ${String(b.births)} new beliefs; most nights need none): {subject: "me" (for me or us) or a subject's id, statement: one short claim in your own words — not a memory's words, cites: every lived memory it draws on, about: "me" or "us" on me}. One that says what a belief here already says is refused with that belief's id: file to it instead.`,
+    `  births (at most ${String(b.births)} new beliefs; most nights need none): {subject: "me" (for me or us) or a subject's id, statement: one short claim in your own words — not a memory's words, cites: ${synced ? "every lived memory it draws on" : "the lived memories it rests on"}, about: "me" or "us" on me}. One that says what a belief here already says is refused with that belief's id: file to it instead.`,
     ...(b.candidates !== undefined && b.candidates.length > 0
       ? [
           `  candidates: tonight's dream proposed ${b.candidates.length === 1 ? "a belief" : `${String(b.candidates.length)} beliefs`} — a dream suggests, you decide. adopt: {candidate, subject?, statement?} for one that rings true (you may say it better); the rest are let go. An adopted one starts weak, its lived sources its first support.`,

@@ -33,6 +33,7 @@
  * Two things are not looked at: a heading's own words, while anything under it
  * goes, and what stands in a code fence.
  */
+import { handedAtNight } from "./handed.js";
 import { FENCE, HEADING, LIST_ENTRY, PAGE_META_BY, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, claimKey, clearedMarker, cutSentences, findPageRow, pageClaims, storedTraceOf } from "../self/page.js";
 import type { StoredTrace } from "../self/page.js";
 import { hashText } from "../store/prose.js";
@@ -66,7 +67,7 @@ export const copyOf = (t: SyncTables, full: WordsHash): WordsHash => sentCopy(t,
 
 /** On a page a night wrote that was never shown these sentences of the one before it. Tied to its words, and never sent. */
 export const UNSEEN_META = "unseen";
-/** What a night reads the page without. `at`: when the first of it asked. */
+/** What a night reads the page without. `at`: when it last asked. */
 interface NightPage {
   readonly of: WordsHash;
   readonly at: Instant;
@@ -80,6 +81,77 @@ const NIGHT = "night.page";
 const NIGHT_MS = 12 * 3_600_000;
 const NOT_CUT: Pick<NightPage, "cut" | "unseen"> = { cut: [], unseen: [] };
 
+/**
+ * Each sentence some night was shown my page without: when last, and to which
+ * run, where that is known. It outlives the page's changes, the folder's and
+ * sync's: a write that lacks one of them didn't take it out (`keptFromNight`).
+ * It goes once another night is shown the page with it.
+ */
+const KEPT = "night.kept";
+interface NotShown {
+  readonly at: Instant;
+  readonly run: string | null;
+}
+/** Longer than a night waits, where it can't be told whether this is still the same one. */
+const KEPT_MS = 72 * 3_600_000;
+/** So that not every reading writes. */
+const AGAIN_MS = 600_000;
+/** Throws when it can't be read. */
+function notShown(store: Store): Readonly<Record<string, NotShown>> {
+  const json = store.syncRead((t) => t.get(KEPT)) ?? undefined;
+  if (json === undefined) return {};
+  const v: unknown = JSON.parse(json);
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("what a night wasn't shown can't be read");
+  return v as Record<string, NotShown>;
+}
+/** A night reads the page without `cut`, and with the rest. */
+function noteNotShown(store: Store, cut: readonly string[], run: string | null): void {
+  if (store.observer) return;
+  let was: Readonly<Record<string, NotShown>> | null = null;
+  try {
+    was = notShown(store);
+  } catch {
+    /* begun again below */
+  }
+  const now = store.now();
+  const old = (x: NotShown): boolean => (x.run === null || run === null ? now - x.at >= KEPT_MS : x.run !== run && now - x.at >= NIGHT_MS);
+  const gone = new Set(cut);
+  const next = Object.fromEntries(Object.entries(was ?? {}).filter(([k, x]) => gone.has(k) || !old(x)));
+  let changed = was === null || Object.keys(next).length < Object.keys(was).length;
+  for (const k of cut) {
+    const x = next[k];
+    if (x !== undefined && now - x.at < AGAIN_MS && (run === null || x.run === run)) continue;
+    next[k] = { at: now, run: run ?? x?.run ?? null };
+    changed = true;
+  }
+  if (changed) store.syncStep((t) => t.set(KEPT, Object.keys(next).length === 0 ? null : JSON.stringify(next)));
+}
+
+/** What is written down for a night goes with the words it is of: only the page as it stands is needed. */
+export function unprintNight(t: SyncTables, stands: string): void {
+  const was = t.get(NIGHT);
+  if (was !== undefined && (readJson(was) as NightPage | null)?.of !== hashText(stands)) t.set(NIGHT, null);
+  const json = t.get(KEPT);
+  const kept = json === undefined ? null : (readJson(json) as Record<string, NotShown> | null);
+  if (kept === null) return;
+  const on = new Set(pageClaims(stands).map(claimKey));
+  const left = Object.entries(kept).filter(([k]) => on.has(k));
+  if (left.length < Object.keys(kept).length) t.set(KEPT, left.length === 0 ? null : JSON.stringify(Object.fromEntries(left)));
+}
+
+/**
+ * The sentences of my page as it stands that a night writing it now wasn't shown,
+ * or can't be told to have been. Throws when that can't be told.
+ */
+export function keptFromNight(store: Store): readonly string[] {
+  const id = findPageRow(store);
+  const body = id === null ? undefined : store.row(id)?.body;
+  if (body === undefined) return [];
+  const before = notShown(store);
+  const now = new Set(cutNow(store));
+  return [...new Set(pageClaims(body).map(claimKey))].filter((k) => now.has(k) || before[k] !== undefined);
+}
+
 /** What this night was shown the page `body` without, for the write that follows. */
 export function nightCut(store: Store, body: string): Pick<NightPage, "cut" | "unseen"> {
   const json = store.syncRead((t) => (t.on() ? t.get(NIGHT) : undefined));
@@ -88,7 +160,13 @@ export function nightCut(store: Store, body: string): Pick<NightPage, "cut" | "u
 }
 
 /** The sentences of my page that a night isn't shown: those that stay here. None with sync off. Written down, so every part of one night is shown the same. */
-export function cutForNight(store: Store): readonly string[] {
+export function cutForNight(store: Store, run: string | null = null): readonly string[] {
+  const cut = cutNow(store);
+  noteNotShown(store, cut, run);
+  return cut;
+}
+
+function cutNow(store: Store): readonly string[] {
   const t = store.syncRead((x) => (x.on() ? x : undefined)) ?? undefined;
   const id = findPageRow(store);
   const body = id === null ? undefined : store.row(id)?.body;
@@ -102,8 +180,8 @@ export function cutForNight(store: Store): readonly string[] {
   const was = nightCut(store, body);
   const first = was === NOT_CUT;
   if (first && now.length === 0) return [];
-  const next = { of, at: first ? store.now() : (was as NightPage).at, cut: [...new Set([...was.cut, ...now])], unseen: first ? now : was.unseen };
-  if (first || next.cut.length > was.cut.length) store.syncStep((x) => x.set(NIGHT, JSON.stringify(next)));
+  const next = { of, at: store.now(), cut: [...new Set([...was.cut, ...now])], unseen: first ? now : was.unseen };
+  if (first || next.cut.length > was.cut.length || next.at - (was as NightPage).at >= AGAIN_MS) store.syncStep((x) => x.set(NIGHT, JSON.stringify(next)));
   return next.cut;
 }
 
@@ -268,6 +346,8 @@ export class PageHistory {
     const days = [day, addDays(day, -1)];
     for (const d of store.dreams({ limit: 1_000_000 })) if (days.includes(d.date ?? localDate(d.started_at, store.zone()))) for (const x of ids(d.shown)) on.add(x);
     for (const r of store.reflections({ limit: 1_000_000 })) if (days.includes(r.date ?? localDate(r.started_at, store.zone()))) for (const l of [r.shown, r.cites, r.share_cites]) for (const x of ids(l)) on.add(x);
+    // What it opened itself, and what its session was told while awake.
+    for (const x of handedAtNight(store, days)) on.add(x);
     const fenced = this.fencedFrom !== null && lived !== null && lived > this.fencedFrom;
     for (const m of store.syncRead((t) => t.db.all<{ id: string; folder: string | null; created_at: number | null }>("SELECT id, origin_scope AS folder, created_at FROM memories WHERE learned_on IN (?, ?) AND type != 'schema'", ...days)) ?? []) {
       // Saved before its folder was turned off, and that on an earlier day. One saved after says the setting's date isn't the day it was turned off.
@@ -450,6 +530,20 @@ export function weave(ours: string, held: readonly string[], arrived: string): s
     const apart = (x: Item | undefined): Item[] => (x === undefined || isBlank(x) || (isEntry(x) && isEntry(one)) ? [] : [blank()]);
     to.splice(i + 1, 0, ...apart(to[i]), one, ...apart(to[i + 1]));
   };
+  /** In the paragraph itself, its lines and marks as they are. False where the two would then read as other sentences than they are. */
+  const beside = (p: Item, i: number, after: 0 | 1, s: string): boolean => {
+    const text = p.lines.join("\n");
+    const n = p.sentences[i] as string;
+    const found = text.indexOf(n);
+    const sentences = [...p.sentences.slice(0, i + after), s, ...p.sentences.slice(i + after)];
+    const at = after === 1 ? found + n.length : found;
+    const next = found < 0 || text.indexOf(n, found + 1) >= 0 ? `${leadOf(p)}${sentences.join(" ")}` : after === 1 ? `${text.slice(0, at)} ${s}${text.slice(at)}` : `${text.slice(0, at)}${s} ${text.slice(at)}`;
+    const reads = pageClaims(next);
+    if (reads.length !== sentences.length || reads.some((r, k) => claimKey(r) !== claimKey(sentences[k] as string))) return false;
+    p.lines = next.split("\n");
+    p.sentences = sentences;
+    return true;
+  };
   /** The last place of the part a heading begins. */
   const endOf = (i: number): number => {
     let j = i + 1;
@@ -458,7 +552,27 @@ export function weave(ours: string, held: readonly string[], arrived: string): s
     return j - 1;
   };
   const placeOf = (y: Item): number => to.findIndex((z) => y.sentences.some((n) => z.sentences.some((m) => claimKey(m) === claimKey(n))));
-  const headingAt = (y: Item): number => to.findIndex((z) => z.is === "heading" && headingKey(z) === headingKey(y));
+  const named = (l: readonly Item[], y: Item): Item[] => l.filter((z) => z.is === "heading" && headingKey(z) === headingKey(y));
+  /** It stood over nothing but what was held, so the page came without it. */
+  const cameOff = (y: Item): boolean => {
+    const part = from.slice(from.indexOf(y) + 1);
+    const end = part.findIndex((z) => z.is === "heading");
+    if (end >= 0 && levelOf(part[end] as Item) > levelOf(y)) return false;
+    const under = (end < 0 ? part : part.slice(0, end)).filter((z) => !isBlank(z));
+    return under.length > 0 && under.every((z) => z.is === "block" && z.sentences.length > 0 && z.sentences.every((n) => back.has(claimKey(n))));
+  };
+  const putBack = new Map<Item, Item>();
+  /** Of two headings with one name, the same one of them. */
+  const headingAt = (y: Item): number => {
+    const again = putBack.get(y);
+    if (again !== undefined) return to.indexOf(again);
+    const old = named(to, y).filter((z) => ![...putBack.values()].includes(z));
+    const off = named(from, y).filter(cameOff);
+    const stayed = named(from, y).filter((z) => !off.includes(z));
+    // One that came off may have been written again since.
+    const at = off.includes(y) ? old[stayed.length + off.indexOf(y)] : (old[stayed.indexOf(y)] ?? old.at(-1));
+    return at === undefined ? -1 : to.indexOf(at);
+  };
   const first = (l: readonly number[]): number | undefined => l.find((p) => p >= 0);
 
   from.forEach((x, i) => {
@@ -469,9 +583,7 @@ export function weave(ours: string, held: readonly string[], arrived: string): s
       for (const [n, after] of near) {
         const p = at(claimKey(n));
         if (p === null) continue;
-        const lead = leadOf(p[0]);
-        p[0].sentences.splice(p[1] + after, 0, s);
-        p[0].lines = [`${lead}${p[0].sentences.join(" ")}`];
+        if (!beside(p[0], p[1], after, s)) put(after === 1 ? to.indexOf(p[0]) : to.indexOf(p[0]) - 1, x, s);
         return;
       }
       // After the paragraph before it, or else before the one after it, under the same heading.
@@ -488,9 +600,15 @@ export function weave(ours: string, held: readonly string[], arrived: string): s
       if (headingAt(over) < 0) {
         // It came off with everything under it: back before the next heading that is still here.
         const next = first(from.slice(head + 1).filter((y) => y.is === "heading").map(headingAt)) ?? to.length;
-        to.splice(next, 0, ...(next > 0 && !isBlank(to[next - 1] as Item) ? [blank()] : []), { is: "heading", lines: [...over.lines], sentences: [] }, ...(next < to.length ? [blank()] : []));
+        const again: Item = { is: "heading", lines: [...over.lines], sentences: [] };
+        putBack.set(over, again);
+        to.splice(next, 0, ...(next > 0 && !isBlank(to[next - 1] as Item) ? [blank()] : []), again, ...(next < to.length ? [blank()] : []));
       }
-      put(endOf(headingAt(over)), x, s);
+      // Nothing that stood beside it is left: as many paragraphs down as it was, so that it doesn't sink to the end night after night.
+      const above = from.slice(head + 1, i).filter((y) => y.is === "block").length;
+      const h = headingAt(over);
+      const here = to.slice(h + 1, endOf(h) + 1).flatMap((y, n) => (y.is === "block" ? [h + 1 + n] : []));
+      put(above === 0 && here.length > 0 ? h : (here[Math.min(above, here.length) - 1] ?? endOf(h)), x, s);
     });
   });
   return to.flatMap((x) => x.lines).join("\n");

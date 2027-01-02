@@ -55,6 +55,7 @@
  * Telemetry is content-by-reference throughout: ids, counts, tiers, reasons.
  * No body text, no question text, no note text ever reaches an event.
  */
+import { noteHanded } from "../../core/sync/note-handed.js";
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
@@ -605,7 +606,7 @@ export class McpServer {
 
   constructor(opts: McpServerOptions) {
     this.counterpart = opts.counterpart;
-    this.counterpart.self.nightAlone = ((opts.env ?? process.env)[NIGHT_RUN_ENV] ?? "").trim().length > 0;
+    this.counterpart.self.nightRun = ((opts.env ?? process.env)[NIGHT_RUN_ENV] ?? "").trim() || null;
     this.launchedSession =
       opts.session !== undefined && opts.session.length > 0 ? opts.session : null;
     const scope = resolveScope(opts.scope, opts.counterpart.store.dir);
@@ -1000,8 +1001,11 @@ export class McpServer {
     const desktopCall = this.desktop && this.callAs === null && name !== "wake" && !this.observer && place !== "off";
     if (desktopCall) this.bindDesktopCall(args, name);
     let result: ToolResult | null = null;
+    const night = this.nightReading();
     try {
       this.noteProject();
+      // What the night's session was told before this call (`sync/handed.ts`).
+      if (night) noteHanded(this.counterpart.store, this.session, null, true);
       try {
         result = await this.dispatch(name, args);
       } catch (err) {
@@ -1017,7 +1021,9 @@ export class McpServer {
       const served = this.withoutNightSessionWords(name, bound);
       const out = this.withinCeiling(name, args, this.withUpdateNotice(name, served));
       this.writePart(out);
-      return this.sendOnce(out);
+      const sent = this.sendOnce(out);
+      noteHanded(this.counterpart.store, this.session, [sent.structuredContent, sent.content], night || this.nightReading());
+      return sent;
     } finally {
       this.recordWrites();
       this.onceField = null;

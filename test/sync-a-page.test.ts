@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
@@ -54,7 +54,7 @@ async function add(name: string): Promise<Computer> {
   all.push(c);
   return c;
 }
-const nameOf = (c: Computer): string => c.dir.split("/").at(-1) as string;
+const nameOf = (c: Computer): string => basename(c.dir);
 const folder = (c: Computer, mode: "on" | "off" | "broken", since = "2026-12-01T00:00:00.000Z"): void =>
   writeFileSync(join(root, `${nameOf(c)}.json`), mode === "broken" ? "{ no" : JSON.stringify({ version: 1, scopes: { [`/work/${nameOf(c)}`]: { mode, since } } }));
 function pass(ms = HOUR): void {
@@ -419,4 +419,35 @@ test("any sentences held out of any page go back where they stood, and none of a
     expect(held.filter((x) => !back.includes(x))).toEqual([]);
     expect(back).toHaveLength(new Set(back).size);
   }
+});
+
+describe("a sentence put back never runs into the one beside it", () => {
+  const ENDS = ["cools for two hours", "cools for two hours…", "cools for two hours...", "cools for two hours:", "cools for two hours;", "cools for two hours 🙂", "belongs to Mr.", "cools at 5 p.m."];
+  const HELD = [...ENDS.map((e) => `The zanzibar kiln ${e}`), "窯は二時間で冷える。"];
+  const PAGES: readonly ((h: string) => string)[] = [
+    (h) => `## Lately\n\nOdile came by. ${h}`,
+    (h) => `## Lately\n\n${h}\n\nOdile came by.`,
+    (h) => `## Lately\n\n- The gate is green.\n- Odile came by. ${h}\n- The shed roof is mended.`,
+    (h) => `## Lately\n\n> Odile came by. ${h}`,
+  ];
+  for (const held of HELD)
+    test(JSON.stringify(held), () => {
+      for (const page of PAGES) for (const add of ["Then it rained.", "then it rained", "🌧 It rained."]) {
+        const ours = page(held);
+        const keys = pageClaims(ours).filter((c) => /zanzibar|窯/.test(c)).map(claimKey);
+        expect(keys.length).toBeGreaterThan(0);
+        const shown = withoutHeld(ours, keys);
+        // What a night, or another computer, adds after the sentence it stood beside.
+        const theirs = shown.includes("Odile came by.") ? shown.replace("Odile came by.", `Odile came by. ${add}`) : `${shown}\n\n${add}`;
+        const back = weave(ours, keys, theirs);
+        for (const k of [...pageClaims(theirs).map(claimKey), ...keys]) expect(pageClaims(back).map(claimKey).filter((x) => x === k)).toHaveLength(1);
+      }
+    });
+
+  test("its own lines and marks are as they were, and of two headings with one name it goes under its own", () => {
+    const ours = "## Days\n\nOdile came by.\n\n## Us\n\n> The gate is green. The zanzibar kiln cools.\n> The shed roof\n> is mended.\n\n## Days\n\nThe zanzibar clay is dry.";
+    const keys = pageClaims(ours).filter((c) => c.includes("zanzibar")).map(claimKey);
+    const theirs = "## Days\n\nOdile came by.\n\n## Us\n\n> The gate is green.\n> The shed roof\n> is mended.\n\n## Days\n\nIt rained.";
+    expect(weave(ours, keys, theirs)).toBe("## Days\n\nOdile came by.\n\n## Us\n\n> The gate is green. The zanzibar kiln cools.\n> The shed roof\n> is mended.\n\n## Days\n\nThe zanzibar clay is dry.\n\nIt rained.");
+  });
 });

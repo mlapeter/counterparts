@@ -1097,6 +1097,10 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
       ...pageRoomAnswer(written, server.counterpart.self.tunables.PAGE_ROOM_BYTES),
       // HELD TO ITS LANE, SAID (2026-10-23, `self.PAGE_SPLIT`).
       ...pageLaneAnswer(written),
+      // To a session with a part of the night under way; a night of its own is told nothing of them (sync).
+      ...(written.putBack === undefined || server.counterpart.self.nightAlone
+        ? {}
+        : { putBack: `${written.putBack === 1 ? "1 sentence of the page stays" : `${String(written.putBack)} sentences of the page stay`} on this computer, so you were shown the page without ${written.putBack === 1 ? "it. It is" : "them. They are"} still there: to take one out, the person edits the page (\`counterparts self-page\`).` }),
       // WHAT IT RESTS ON, SAID (2026-10-23): how the claims sent landed, and
       // the ids that name no memory here.
       ...(written.traced === undefined ? {} : { traced: written.traced }),
@@ -1323,9 +1327,9 @@ export function selfPageRead(server: McpServer): ToolResult {
   // THE PAGE AS THE WAKE SHOWS IT (DEL1): less the sentences that mention a
   // deleted memory, until the night rewrites them. Its version is the
   // stored page's, so a write sent back from this read is a write over it.
-  // To a night it is the page without what stays on this computer (`Self#nightPage`).
+  // To a night it is the page without what stays on this computer (`Self#pageToRead`).
   const { self } = server.counterpart;
-  const page = server["nightReading"]() && self.nightCuts() ? self.nightPage() : self.wakePage();
+  const page = self.pageToRead(server["nightReading"]());
   if (page === null) {
     return server["result"](
       {

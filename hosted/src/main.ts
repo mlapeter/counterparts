@@ -144,6 +144,7 @@ import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import { livedMemories } from "./move-in-stage.js";
+import { LOOK_APART_MS, SideFiles } from "./side-file.js";
 import { emptyLog, hasLog } from "./sync-copy.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
@@ -493,32 +494,54 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * Into a store that already holds memories it is refused. With `HOSTED_SYNC=1` and `--together` (the person's own
  * choice, asked for) the two are put together; `import <email> --undo` takes that back, for a day, switch or no switch.
  */
+/** A little over the time between two looks, so each finds the next one due. */
+const LOOK_MS = LOOK_APART_MS + 5_000;
+
 /**
  * `main.ts sync-empty`: every word out of every account's sync log, now. For after `HOSTED_SYNC` is switched off, when
  * nothing of sync runs and so nothing empties them in time. Beside a running server or without one. The memories stay, and
  * so does each entry's place, and every delete; with sync on again a computer that had missed some is sent them from its online memory.
- * Says counts, and a store by its tag.
+ * With backups running the write-ahead files beside the stores are cleared as after an erase (`side-file.ts`), by this process:
+ * it waits for that, `LOOKS` looks at most, about six minutes. One still owed then is the server's from its next start. Says counts, and a store by its tag.
  */
-export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string; ok: boolean }> {
+export async function syncEmptyCommand(dataRoot: string, time: { readonly now: () => number; readonly aLook: () => Promise<unknown> } = { now: Date.now, aLook: () => new Promise((r) => setTimeout(r, LOOK_MS)) }): Promise<{ text: string; ok: boolean }> {
+  const LOOKS = 12;
   const accountsPath = join(dataRoot, "control", "accounts.sqlite");
   if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
-  const accounts = new Accounts({ path: accountsPath });
+  const accounts = new Accounts({ path: accountsPath, now: time.now });
   let emptied = 0;
   const inUse: string[] = [];
   const unread: string[] = [];
-  const beside: string[] = [];
+  const beside = new Set<string>();
   const failed: string[] = [];
+  const dirOf = (storeId: string): string => join(tenantDir(join(dataRoot, "tenants"), storeId), "store");
+  const sideFiles = new SideFiles({
+    accounts,
+    databaseOf: (id) => join(dirOf(id), DATABASE_FILE),
+    // No queue here: a running server's calls are another process's, which wait for the lock (`clear-file.ts#BOUNDS`).
+    aside: (_id, fn) => fn(),
+    now: time.now,
+    // Still owed, and said below.
+    onError: () => undefined,
+  });
   try {
     for (const storeId of accounts.liveStoreIds()) {
-      const dir = join(tenantDir(join(dataRoot, "tenants"), storeId), "store");
+      const dir = dirOf(storeId);
       // One set to be deleted is never opened, and goes whole within the day.
       if (accounts.storeLocked(storeId)) continue;
       try {
         if (!hasLog(join(dir, DATABASE_FILE))) continue;
-        const store = Store.open({ dir });
+        const store = Store.open({ dir, now: time.now });
         try {
-          const got = await emptyLog(store);
-          if (got !== "done") (got === "in use" ? inUse : got === "unread" ? unread : beside).push(storeTag(storeId));
+          const got = await emptyLog(store, () => sideFiles.owe(storeId));
+          if (got === "in use") inUse.push(storeTag(storeId));
+          if (got === "unread") unread.push(storeTag(storeId));
+          // Also what the last run of this, or an erase, left.
+          if (accounts.sideFile(storeId) !== null) {
+            beside.add(storeId);
+            // Now, whenever the server would have come back to it.
+            accounts.sideFileLater(storeId, time.now());
+          }
           emptied += 1;
         } finally {
           store.close();
@@ -527,17 +550,22 @@ export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string
         failed.push(storeTag(storeId));
       }
     }
+    for (let n = 0; n < LOOKS && beside.size > 0; n += 1) {
+      if (n > 0) await time.aLook();
+      await sideFiles.run();
+      for (const id of beside) if (accounts.sideFile(id) === null) beside.delete(id);
+    }
   } finally {
     accounts.close();
   }
   const text = [
     `emptied the words of ${String(emptied)} sync log${emptied === 1 ? "" : "s"}; the memories are as they were`,
     ...(inUse.length === 0 ? [] : [`in use just now, so their files still hold what was taken out (run this again): ${inUse.join(", ")}`]),
-    ...(beside.length === 0 ? [] : [`cleared, but the write-ahead files beside them still hold what was taken out, because backups are reading from them (run this again in a few minutes): ${beside.join(", ")}`]),
+    ...(beside.size === 0 ? [] : [`cleared, but the write-ahead files beside them still hold what was taken out, because backups are reading from them (run this again in a few minutes): ${[...beside].map((id) => storeTag(id)).join(", ")}`]),
     ...(unread.length === 0 ? [] : [`kept whole, entries their online memory was sent and hasn't read yet (HOSTED_SYNC on reads them): ${unread.join(", ")}`]),
     ...(failed.length === 0 ? [] : [`couldn't be opened (run this again): ${failed.join(", ")}`]),
   ].join("\n");
-  return { text, ok: inUse.length + unread.length + beside.length + failed.length === 0 };
+  return { text, ok: inUse.length + unread.length + beside.size + failed.length === 0 };
 }
 
 /** The page's question, as the operator meets it. */

@@ -2,7 +2,7 @@
 
 *This contract guides the work; it doesn't limit it. Anything here can be raised for discussion at any time and revised when there's a better way (constitution line 13).*
 
-*Status, 2027-01-01: built, and not released. Every kind has its handler, the doors record, `counterparts sync --on` turns it on, and the online memory keeps the log. Nobody uses it yet. Sections 9 and 10 are from the build.*
+*Status, 2027-01-01: built, and not released. The doors record, every kind has its handler, `counterparts sync --on` turns it on, and the account's log runs in the hosted server. It lives on `sync/integration` only: no version on npm has it, and the online server doesn't run it. What is left is in §10.*
 
 ## 1. Purpose
 
@@ -49,14 +49,17 @@ None. A person has one brain; this is what lets one memory be in two places.
 
 ## 6. The path of one action
 
-`door → Store#withAction → record.ts → sync_queue → AccountLog.append → AccountLog.read → applyIncoming → handlers/<kind>.ts → a store door`
+`door → Store#withAction → describe.ts, record.ts → sync_queue → AccountLog.append → AccountLog.read → applyIncoming → handlers/<kind>.ts → a store door`
 
+- **When it goes**: in a round (`adapters/sync/round.ts`), run by the background worker and by `counterparts sync --now`, never by a hook or a tool call. A round reads to the end first, lets what is due be erased, and then sends. One that didn't read to the end sends nothing.
+- **Over the wire**: `adapters/sync/http-log.ts` on a person's computer, `hosted/src/sync-door.ts` and `sync-log.ts` on the server. The online memory is one more reader of the log, by the same `applyIncoming`.
 - **Adding a kind**: `types.ts#Payloads`, `kinds.ts#KINDS`, a handler file, `handlers/index.ts`. It does not compile until all four have it. `ENTRY_FORMAT` goes up only when an existing payload changes meaning.
-- **A handler** is synchronous, puts every id through `ctx.here()`, passes `action.at` as `authoredAt`, and answers in codes, never the payload's words. It runs in a savepoint; the word index is written outside it, so a handler that writes and then says no can leave an index row with no memory (readers skip it; `pruneDeadIndex` clears it).
-- **A door** wraps what it does in `withAction`. With sync on that is one transaction: synchronous, no embedder call inside. It may hold several store writes and describe several actions. Three things about `remember`, read off `counterpart-deposit.ts` and `mcp/server.ts`:
-  - every `await` of a deposit comes before its mint, so mint to last write can be one `withAction`;
-  - the proposal ledger is a file and doesn't roll back. Today it is claimed right after the mint (`settleProposal`): inside `withAction`, a later throw would leave words claimed and no memory. Claim it after `withAction` returns;
-  - feelings, nudges and the about mark are written after the deposit returns, so they are actions of their own, in a `withAction` each.
+- **A handler** is synchronous, puts every id through `ctx.here()`, passes `action.at` as `authoredAt`, and answers in codes, never the payload's words. It runs in a savepoint (`Store#syncStep`, `applying`, so nothing it writes is recorded again); the word index is written outside it, so a handler that writes and then says no can leave an index row with no memory (readers skip it; `pruneDeadIndex` clears it).
+- **A door** wraps what it does in `withAction` (`Store#door` where an observer may stand too). What it did is read off its writes (`describe.ts`), so most doors say nothing themselves. With sync on that is one transaction: synchronous, no embedder call inside. It may hold several store writes and describe several actions. Three things about `remember` (`counterpart-deposit.ts`, `mcp/server.ts`):
+  - every `await` of a deposit comes before its mint, so mint to last write is one `withAction`;
+  - the proposal ledger is a file and doesn't roll back. With sync on it is claimed once the door has committed (`Store#recordingNow` says whether one is open): claimed earlier, a later throw would leave words claimed and no memory;
+  - feelings, nudges and the about mark are written after the deposit returns, so they are actions of their own, in a door each.
+- **A file isn't in the transaction** either, whoever writes it: a chapter's copy in `journal/` is written after the door, or the arriving page, has been kept (`counterpart.ts#chapterFiles`, `apply.ts#withChapterFiles`), and only where the chapter has a file already. One that can't be written waits for the next boundary.
 - **SQL of your own** goes in your own file over `tables.db`, on `sync_*` tables only.
 
 ## 7. Store format 16
@@ -128,12 +131,21 @@ A session's `why` for an answer goes as its saves do, unless it saved in a folde
 - The page here keeps every sentence. What was left out is written down by version, so a page that comes back gets them back in their places; lacking them never reads as somebody having taken them out.
 - A sentence rests on what was said of it. A night's with nothing said of it rests on what that night had before it. One of the person's or a session's rests on nothing and goes. So does one the others have already, and one that stood before that night.
 - A night isn't shown those sentences (`Self#nightPage`): not the page's writer, the dream, the reflection, their recall, nor the host's wake. What it writes gets them back (`revisePage`), and it is told only the room that is left. It reads no memory that stays here either, whatever that memory's folder is set to now. So its new sentences go like any others. With none held, or sync off, a night is as it was.
+- **Such a sentence leaves the page only when the person, or a writer who saw it, takes it out** (`keptFromNight`). What is put back is found as the page stands at the write: what stays here then, and what any part of a night was shown the page without. So it holds when the page changed since the night read it, the folder or sync was switched, or hours went by. It is noted by sentence and run (`night.kept`) until another night is shown the sentence. Where that note can't be read, the night's page isn't written and the record says `held-unknown`.
+- That goes for every part of a night's run and for a session with a part of one under way, whichever door it writes by. Such a session is told how many were put back. "Remove it now" does take one out.
+- Over its room, a night is held to its own words only, and is told only their size. A sentence put back stands beside what it stood beside (in a paragraph of its own where the two would read as one), or else as many paragraphs under its heading as before.
 - A night run inside a session has that session's wake, page and all: what it is shown is cut too, but its uncited sentences stay.
 - Not looked at: a heading's own words while anything under it goes, and what stands in a code fence.
 - The status says how many sentences are only here.
 
+**What a night had before it** (`handed.ts`, `note-handed.ts`; working default, 2027-01-01). Its bundles, its days' memories and the page; and what it opened itself or its session was told while awake. That is noted where every text leaves, a tool's answer or a hook's, by the ids in it and by the words of the memories that stay (six in a row, or a title of two telling words). So recall, the wake, and the near ones `remember` shows all count. Its reasons, tags, page sentences, journal and reflection are held by it. A session's settle is too.
+- Ids only, under the session, and under the night's date once a part of the night runs in it. An id the account doesn't have yet is noted too: it may still come to stay. With sync off it is noted only where a folder keeps its own, as those nights go once sync is on.
+- Not seen: a kept memory told in other words, without its id. What a session itself says in a save, a chapter that names no source, or a handoff goes, by night as by day.
+- The nightly run's own children are closed to every memory that stays here.
+- With sync off a night's prompts are what they were. "Name every memory" is said only with sync on. A chapter's `drewOn` is kept in its row either way; with sync off nothing reads it.
+
 **A source a night didn't name** (`unnamed-sources.ts`; working default, 2027-01-01). The night is asked to name every memory a new text draws on. Its merges, gists, folds and beliefs are also compared with the memories that stay here and that the night had before it. One it quotes (six words in a row) or has two telling words of counts as its source, so the text stays and the status counts it. A word doesn't tell when a source it names says it, or any open memory the night had.
-- **A paraphrase still gets through**: the same thing in other words, or with one telling word. So does a memory the night opened itself that wasn't in what it was shown.
+- **A paraphrase still gets through**: the same thing in other words, or with one telling word.
 - It also holds back some that took nothing. On invented nights none of 55; over long notes of one project, where much of the wording is shared, 2 to 10 in 100.
 - **It goes when its source may**: with a folder turned on again, or settings that read again. A memory first saved while its folder kept its memories here stays for good, and so does what was made from it.
 
