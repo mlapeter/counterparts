@@ -20,7 +20,7 @@ import { noteTags } from "./tag-words.js";
 import type { Db } from "../store/db.js";
 import type { MemoryRow, Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
-import type { AnyAction, ComputerId, Instant, Ref } from "./types.js";
+import type { ActionDraft, AnyAction, ComputerId, Instant, Ref } from "./types.js";
 
 export interface Name {
   readonly at: Instant;
@@ -170,6 +170,16 @@ export function noteCame(t: SyncTables, n: Name, came: Instant | null | undefine
 }
 /** When it counts as made: when it says, and never later than the account took it. */
 export const momentOf = (t: SyncTables, n: Name): Instant => Math.min(n.at, Number(t.get(cameKey(n)) ?? Infinity));
+/**
+ * AN ANSWER HEARD FROM THIS LOG, and why, is known there: it isn't told again from the row here. What its reason quotes may
+ * have been erased here before it came, and then nothing here could tell, and the words would go back in after their erase.
+ * Under `told.`, which goes with the log (`tables.ts#follow`): another one is told everything.
+ */
+const heardKey = (n: Name): string => `told.answer.${String(n.at)}.${n.computer ?? ""}`;
+export const noteHeard = (t: SyncTables, n: Name): void => t.set(heardKey(n), "1");
+export const heardHere = (t: SyncTables, d: ActionDraft): boolean =>
+  d.kind === "settle" && d.payload.why !== null && d.payload.first !== undefined && t.get(heardKey(d.payload.first)) !== undefined;
+
 /** As it goes in an entry made from a row. */
 export function firstOf(t: SyncTables, n: Name): First {
   const came = momentOf(t, n);
