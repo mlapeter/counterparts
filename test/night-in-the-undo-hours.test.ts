@@ -15,10 +15,14 @@ import { Dashboard } from "../src/adapters/dashboard/index.js";
 import { dreamsView } from "../src/adapters/dashboard/web/views/dreams.js";
 import { todayView } from "../src/adapters/dashboard/web/views/today.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { ClaudeCodeAdapter } from "../src/adapters/claude-code/index.js";
 import { CUT_MARK } from "../src/core/cut-night.js";
-import { CLAUDE_CODE_BUDGET_BYTES } from "../src/adapters/config.js";
+import { CLAUDE_CODE_BUDGET_BYTES, loadConfig } from "../src/adapters/config.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { ONBOARDING_DONE_KEY, ONBOARDING_MEET_KEY, recordAnswer } from "../src/core/onboarding.js";
+import { findPageRow } from "../src/core/self/page.js";
+import { writeUpCheck } from "../src/core/write-up-check.js";
 import { heldView } from "../src/core/reconsolidation.js";
 import { requestsOf } from "../src/core/recall/standing.js";
 import type { Store } from "../src/core/store/index.js";
@@ -139,6 +143,30 @@ describe("in the hours a delete can be undone", () => {
     expect([c.store.asShown().dream(n.dream), c.store.asShown().reflection(n.reflection), c.store.asShown().row(n.entry)!.body, c.store.asShown().row(n.entry)!.title]).toEqual(seen);
     expect(raw()).not.toContain(MARK);
   });
+
+  for (const [ms, order] of [[0, "first first"], [25, "last first"]] as const) {
+    test(`three erased together, in pieces of ${String(ms)} ms, held ${order}: every night is stored as it was seen`, async () => {
+      const n = await night();
+      // One says what the other does, one has the sentence beside it.
+      const ids = [n.id, put(`Zebulon sold the ${MARK} so that he could pay the vet.`), put("The boats were out when the kettle sang at the harbour.")];
+      // A second dream, with both beside each other and something of its own.
+      const text = `The lid sticks, and it was cold. ${SAID} The boats were out when the kettle sang at the harbour. We were all late for the train.`;
+      c.store["ops"].run("INSERT INTO dreams (id, day, state, started_at, title, journal, shown) VALUES ('drm_second', 1, 'dreamt', 0, 'A frame', ?, '[]')", text);
+      if (order === "last first") ids.reverse();
+      for (const id of ids) expect(holdForRemoval(c.store, id).ok).toBe(true);
+      const all = (s: Pick<Store, "dreams" | "dreamChanges" | "reflections" | "row" | "versions">): string =>
+        JSON.stringify([s.dreams(), s.dreamChanges(n.dream).map((x) => [x.seq, x.detail]), s.reflections(), s.row(n.entry)!.title, s.row(n.entry)!.body]);
+      const seen = all(c.store.asShown());
+      expect(seen).not.toContain(MARK);
+      expect(seen).toContain("The lid sticks, and it was cold. We were all late for the train.");
+      now += DAY + 3_600_000;
+      (c.store as unknown as { pieceMs: number }).pieceMs = ms;
+      expect(sweepHeldRemovals(c.store, { now }).erased.map((e) => e.id).sort()).toEqual([...ids].sort());
+      expect(all(c.store)).toBe(seen);
+      expect(all(c.store.asShown())).toBe(seen);
+      expect(raw()).not.toContain(MARK);
+    });
+  }
 
   test("a second finish keeps the stored words for the undo, and every writer reads them", async () => {
     const n = await night();
@@ -317,6 +345,70 @@ test("what a writer is handed of the memory a close one would change is as it is
   const view = heldView(c.store, c.store.row(n.entry)!);
   expect(view.text).toContain("I like the harbour early.");
   expect(JSON.stringify(view)).not.toContain(MARK);
+});
+
+describe("a night's entry that is also something else says nothing of it there", () => {
+  const TODAY = "2026-12-01";
+  const start = (): string => c.wake(CLAUDE_CODE_BUDGET_BYTES, { date: TODAY }, { scope: dir, session: "fresh", exportsFrom: () => true }).text;
+  const set = (entry: string, columns: Record<string, string | number>): void => {
+    for (const [k, v] of Object.entries(columns)) c.store["ops"].run(`UPDATE memories SET ${k} = ? WHERE id = ?`, v, entry);
+  };
+  const plain = (entry: string): string => JSON.stringify({ ...c.store.readProse(entry).meta, remind: "plain" });
+  const open = (entry: string): void => set(entry, { about: "us", meta: JSON.stringify({ ...c.store.readProse(entry).meta, unresolved: true }) });
+  const core = (entry: string): void => set(entry, { promoted_identity: 1, band: "identity", about: "me" });
+  const PLACES: Record<string, { readonly shape?: "off"; readonly is: (entry: string) => void; readonly says: (entry: string) => unknown }> = {
+    "the core list": { is: core, says: () => c.coreList().core },
+    "the list of who I am": { is: core, says: () => c.self.enumerate() },
+    "who I am, at a chat's start": {
+      shape: "off",
+      is: (entry) => {
+        core(entry);
+        // With a page, the page is who I am.
+        c.store["ops"].run("UPDATE memories SET archived = 1 WHERE id = ?", findPageRow(c.store)!);
+      },
+      says: () => (c.rebrief({ budgetBytes: CLAUDE_CODE_BUDGET_BYTES, at: TODAY }), start()),
+    },
+    "a reminder due today": { is: (entry) => set(entry, { event_date: TODAY, meta: plain(entry) }), says: () => c.plainDueToday({ at: TODAY }) },
+    "a reminder from another folder, days later": {
+      is: (entry) => set(entry, { event_date: "2026-11-20", learned_on: "2026-11-01", meta: plain(entry), origin_scope: "/elsewhere", kind: "project", about: "world", created_at: Date.UTC(2026, 10, 1) }),
+      says: () => c.plainCrossing({ at: TODAY, lived: () => new Set(["2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30"]) }),
+    },
+    "the first meeting's line": {
+      is: (entry) => {
+        c.store.setMeta(ONBOARDING_MEET_KEY, "done");
+        c.store.setMeta(ONBOARDING_DONE_KEY, JSON.stringify({ session: "met" }));
+        recordAnswer(c.store, "work", entry);
+      },
+      says: () => new ClaudeCodeAdapter({ counterpart: c, config: loadConfig({ dataDir: dir }).config, now: () => now }).onboardingLine({ sessionId: "second", at: TODAY } as never),
+    },
+    "a write-up's own check": { is: open, says: (entry) => writeUpCheck(c.store, { title: c.store.row(entry)!.title, content: c.store.row(entry)!.body, unresolved: true, status: null, updates: null }, { since: 1, day: null }) },
+    "Still open, at a chat's start": { is: open, says: start },
+    "what waits for an answer, at a chat's start": { is: (entry) => (open(entry), set(entry, { status: "asked" })), says: start },
+  };
+  for (const [place, { shape, is, says }] of Object.entries(PLACES)) {
+    test(place, async () => {
+      if (shape !== undefined) c.store.setMeta(WAKE_SHAPE_KEY, shape);
+      const n = await night();
+      is(n.entry);
+      const of = (): string => JSON.stringify(says(n.entry)) ?? "";
+      const before = of();
+      expect(before).toContain(MARK);
+      holdForRemoval(c.store, n.id);
+      expect(of()).not.toContain(MARK);
+      releaseHold(c.store, n.id);
+      expect(of()).toContain(MARK);
+    });
+  }
+});
+
+test("what a later night writes of it into a share is its first words, not a title cut for the delete", async () => {
+  const n = await night();
+  const line = (): string => String(c.reflections["closeSentences"]([{ id: n.entry, why: "it is done" } as never]));
+  expect(line()).toContain(`Reflected: Zebulon and the ${MARK}`);
+  holdForRemoval(c.store, n.id);
+  // It is stored, and the undo doesn't reach it.
+  expect(line()).toContain('"I like the harbour early. The kettle sang."');
+  expect(line()).not.toMatch(/redacted|Some sentences/u);
 });
 
 test("an update of a night's entry, sent with no title, asks for one and doesn't take the old one", async () => {

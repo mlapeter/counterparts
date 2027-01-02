@@ -85,6 +85,7 @@ import {
   rowToPhysics,
   splitNote,
 } from "../store/index.js";
+import { REDACTED_REFLECTION } from "../store/reflection-words.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, ProseDoc, ReflectionRow, ReadOnlyStore, Store } from "../store/index.js";
 import type { Kind } from "../types.js";
 import { AliasMap, FIT_TUNABLES, TOOL_RESULT_CEILING, clipWire, fit, leanNumber, lineOf, offeredInPart, offeredOf, plainValue, readIndex, wireChars, writeIndex } from "../fit/index.js";
@@ -4535,7 +4536,9 @@ export class Reflections {
   private handle(id: string): string {
     const row = this.shown.row(id);
     if (row === undefined) return id;
-    const line = ((row.title ?? "").trim() || (row.body.split("\n").find((l) => l.trim().length > 0) ?? "")).replace(/\s+/g, " ").trim();
+    // It is written into a share, and a title cut for a delete would stay there after the undo: its first words then.
+    const title = row.title === this.store.row(id)?.title ? (row.title ?? "").trim() : "";
+    const line = (title || (row.body === REDACTED_REFLECTION ? "" : row.body.split("\n").find((l) => l.trim().length > 0) ?? "")).replace(/\s+/g, " ").trim();
     return line.length > 80 ? `${line.slice(0, 79)}…` : line || id;
   }
 
