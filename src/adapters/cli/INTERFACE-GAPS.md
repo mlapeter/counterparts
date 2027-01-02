@@ -468,8 +468,11 @@ the install → connect → wake → recall → night path:
 
 - **A computer that gets a new number reads the whole log again** (a copied memory folder; `--leave-account`, then the
   same account). It sends nothing a second time and adds nothing to the log. Measured on a busy Mac with no network:
-  33 s for 17,000 memories, 301 s for 50,000, in the background. So it grows faster than the store, and why isn't found
-  yet; reading the log into an empty computer doesn't (25 s and 87 s). Rare, and left.
+  33 s for 17,000 memories, 301 s for 50,000, in the background: three times the memories, nine times the time, so it
+  goes with about the square. Reading the log into an empty computer doesn't (25 s and 87 s). A guess, not looked into:
+  each memory that comes again is put beside what is here (`merge/rows.ts`, `merge/queue.ts`, `named.ts`), and one of
+  those looks reads more the more there is. To find it: time the queries of one page at both sizes. Nobody is near
+  50,000 (2027-01-02). Rare, and left.
 - **After a late undo, whoever has more of a memory reads all its rows again** (`core/sync/apply.ts#moreAfterAnUndo`),
   not that memory's alone. The online memory has no rounds, so a tag only it has isn't sent again. Found and checked by
   a random world (147); it has no test of its own in the repository yet.
