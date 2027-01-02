@@ -43,7 +43,7 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
-import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
+import { REDACTED_REFLECTION, clearCandidates, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -276,6 +276,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // way: its entry and its share are replaced by a line saying so, and the
     // id leaves its lists. The row stays — the reflection happened.
     const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "");
+    // The beliefs a dream proposed from it, or that became it, or that quote it (2027-01-01).
+    const proposed = clearCandidates(db, (x) => x === id, (said) => quotes(row?.body ?? "", said));
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words
@@ -520,6 +522,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         ...(copiedWords > 0 ? [{ surface: "operational.feelings.copies", count: copiedWords }] : []),
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
+        ...(proposed > 0 ? [{ surface: "operational.dream_changes", count: proposed }] : []),
         ...(pairsGone + pairsKept > 0 ? [{ surface: "operational.contradictions", count: pairsGone + pairsKept }] : []),
         ...(restoredFade + unarchived.length - earlier > 0 ? [{ surface: "operational.contradictions.restored", count: restoredFade + unarchived.length - earlier }] : []),
       ],
