@@ -8,7 +8,7 @@ import { STANDS_AGAIN, TWO_REPLACEMENTS, TWO_SETTLES, UNDO_UNKNOWN, UNDO_UNNAMED
 import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
 import { landFields, bornThere, noteBorn, ownLanded, ownSent } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
-import { actorOf, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
+import { actorOf, coreStands, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
 import { correctsDeleted } from "../deletes.js";
 import type { ContradictionRow, Store } from "../../store/index.js";
 import type { Handler, Outcome } from "../apply.js";
@@ -176,6 +176,7 @@ function settled(store: Store, tables: SyncTables, a: Ref, b: Ref, came: Answer 
     // Taken back at the keyboard, and another correction over it stands.
     moved = outStands(store, tables, m).changed || moved;
     questionsOn(store, tables, m);
+    moved = coreStands(store, tables, m) || moved;
   }
   const pair = store.contradictionBetween(a, b)?.id ?? null;
   // In a move-in the one that came and gave way has nobody else to tell of it.
@@ -247,6 +248,10 @@ export function ownCame(store: Store, tables: SyncTables, a: AnyAction, received
     const p = a.payload as { readonly id: Ref; readonly after?: Instant };
     ownLanded(store, tables, tables.here(p.id), a.at, p.after, receivedAt);
   }
+  if (a.kind === "mark.core" && a.payload !== null) {
+    noteCame(tables, nameOf(a), receivedAt);
+    coreStands(store, tables, tables.here((a.payload as { readonly id: Ref }).id));
+  }
   if (!OF_WHAT_STANDS.has(a.kind)) return null;
   const name = nameOf(a);
   if (a.kind !== "settle.undo" && a.kind !== "supersede.undo") noteCame(tables, name, receivedAt);
@@ -263,6 +268,8 @@ export function ownCame(store: Store, tables: SyncTables, a: AnyAction, received
   const old = ids[0];
   if (old === undefined) return null;
   const out = outStands(store, tables, old);
+  // Brought back at the keyboard: a word on its place in the core may have come while it was out.
+  coreStands(store, tables, old);
   return out.beaten !== null && saidHere(tables, out.beaten) ? { is: "applied", clash: { what: TWO_REPLACEMENTS, stands: out.stands?.by ?? null, other: out.beaten.by } } : null;
 }
 const OF_WHAT_STANDS: ReadonlySet<string> = new Set(["settle", "settle.undo", "supersede", "supersede.undo", "archive"]);

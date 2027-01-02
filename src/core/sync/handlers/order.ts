@@ -6,6 +6,7 @@
  * replacement stands doesn't go by the log (`stands.ts`). Builder D.
  */
 import { causeBack, nameOf } from "../named.js";
+import { noteTagsSent } from "../tag-words.js";
 import { readJson } from "../tables.js";
 import { normalizeTag } from "../../store/wave2.js";
 import type { ApplyContext } from "../apply.js";
@@ -15,7 +16,7 @@ import type { Action, ActionId, ActionKind, AnyAction, Instant, Ref } from "../t
 const lastKey = (kind: string, what: string): string => `last.${kind}.${what}`;
 
 /** What a decision is about, by kind. */
-const ABOUT: Readonly<Record<string, string>> = { "mark.about": "id", "mark.core": "id", setting: "key", "tag.merge": "alias", "project.join": "address" };
+const ABOUT: Readonly<Record<string, string>> = { "mark.about": "id", "mark.core": "id", setting: "key", "project.join": "address" };
 
 /** The log took one of this computer's own: after this its words are gone from the queue, and this is how it is known. */
 export function noteSent(tables: SyncTables, a: AnyAction, seq: number): void {
@@ -27,10 +28,11 @@ export function noteSent(tables: SyncTables, a: AnyAction, seq: number): void {
     for (const t of marks.added) tables.set(tagKey(id, t.tag), `${String(seq)} on`);
     for (const t of marks.removed) tables.set(tagKey(id, t), `${String(seq)} off`);
   }
+  noteTagsSent(tables, a, seq);
   const field = ABOUT[a.kind];
   const what = field === undefined ? undefined : (a.payload as Record<string, unknown> | null)?.[field];
   if (typeof what !== "string") return;
-  const key = lastKey(a.kind, a.kind === "tag.merge" ? normalizeTag(what) : tables.here(what));
+  const key = lastKey(a.kind, tables.here(what));
   if (Number(tables.get(key) ?? -1) < seq) tables.set(key, String(seq));
 }
 

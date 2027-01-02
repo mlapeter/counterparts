@@ -9,7 +9,7 @@
  * Asked at the moment it is told: what was settled again since, or is deleted
  * by now, isn't news any more.
  */
-import { outStands, questionsOn, saidHere, saidOf, settleStands } from "./handlers/stands.js";
+import { coreStands, outStands, questionsOn, saidHere, saidOf, settleStands } from "./handlers/stands.js";
 import type { ContradictionRow, Store } from "../store/index.js";
 import type { Answer } from "./handlers/stands.js";
 import type { SyncTables } from "./tables.js";
@@ -77,6 +77,7 @@ export function afterUndo(store: Store, pair: Ref): string | null {
     for (const m of [p.a, p.b]) {
       outStands(store, t, m);
       questionsOn(store, t, m);
+      coreStands(store, t, m);
     }
     const { stands } = between(t, p);
     return stands === null ? null : `The answer before it stands again, ${where(t, stands)}: ${said(p, stands)}.`;

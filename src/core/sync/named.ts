@@ -14,6 +14,7 @@
  * Ids, moments and fixed reasons. Never a word of anybody's.
  */
 import { mergeDayArchive } from "./defaults.js";
+import { noteOwnTags } from "./tag-words.js";
 import type { MemoryRow, Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { AnyAction, ComputerId, Instant, Ref } from "./types.js";
@@ -96,7 +97,7 @@ export const stillTwo = (t: SyncTables, id: Ref): boolean => t.db.get("SELECT 1 
 /** A memory is erased: what put it away, and what took its place, is asked no more. */
 export function forgetStands(t: SyncTables, id: Ref): void {
   const pairs = list<Ref>(t, `${TWO}${id}`);
-  for (const key of [`${TWO}${id}`, outKey(id), backKey(id)]) t.set(key, null);
+  for (const key of [`${TWO}${id}`, outKey(id), backKey(id), coreKey(id)]) t.set(key, null);
   for (const p of pairs) if (!stillTwo(t, p)) t.db.run("UPDATE contradictions SET state = 'withdrawn', how = NULL, via = NULL, settled_day = NULL WHERE id = ? AND source = ? AND (state = 'unsettled' OR via IS NOT NULL)", p, TWO_SOURCE);
 }
 
@@ -130,10 +131,22 @@ export function noteOwn(t: SyncTables, a: AnyAction): void {
   if (a.kind === "archive") noteCause(t, id("id"), { ...nameOf(a), by: null, why: p["reason"] as string });
   if (a.kind === "supersede.undo" && of !== undefined) noteCauseBack(t, id("old"), { ...of, by });
   if (a.kind === "settle.undo" && of !== undefined) noteSettleUndone(t, id("a"), id("b"), of);
+  noteOwnTags(t, a);
+  if (a.kind === "mark.core") noteCoreWord(t, id("id"), nameOf(a), p["action"] as string);
   if (a.kind === "settle" && p["first"] === undefined) {
     t.db.run("UPDATE contradiction_settles SET detail = json_set(detail, '$.first', json(?)) WHERE pair_id = ? AND action = 'settle' AND at = ? AND json_extract(detail, '$.first') IS NULL", JSON.stringify(nameOf(a)), id("pair"), a.at);
   }
 }
+
+// ── the core ────────────────────────────────────────────────────────────────
+
+const coreKey = (id: Ref): string => `stand.core.${id}`;
+/** Somebody's last word on a memory's place in the core (`mark.core`): which, and when it was given. */
+export interface CoreWord extends Name {
+  readonly kept: boolean;
+}
+export const coreWord = (t: SyncTables, id: Ref): CoreWord | null => JSON.parse(t.get(coreKey(id)) ?? "null") as CoreWord | null;
+export const noteCoreWord = (t: SyncTables, id: Ref, n: Name, action: string): void => t.set(coreKey(id), JSON.stringify({ at: n.at, computer: n.computer, kept: action !== "demoted" }));
 
 // ── read off a store's own rows ─────────────────────────────────────────────
 

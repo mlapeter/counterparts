@@ -22,8 +22,8 @@
 import { createHash } from "node:crypto";
 
 import { CORRECTED_REASON, SETTLE_ACTORS, SLOT_SOURCE, supersede, undo } from "../../reconsolidation.js";
-import { changedFade } from "../../physics/index.js";
-import { TWO, TWO_SOURCE, stillTwo, causesOf, causesStanding, isBeaten, momentOf, nameInTrail, noteCause, sameName, settleBack } from "../named.js";
+import { band, changedFade } from "../../physics/index.js";
+import { TWO, TWO_SOURCE, stillTwo, causesOf, causesStanding, coreWord, isBeaten, momentOf, nameInTrail, noteCause, sameName, settleBack } from "../named.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { ContradictionRow, MemoryRow, Store } from "../../store/index.js";
 import type { SettleHow } from "../../types.js";
@@ -225,7 +225,9 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   if (why === null) {
     // Back: only what one of these had taken out. Anything else that holds it back is this store's own.
     if (row.archived !== 1 || (row.archived_reason !== CORRECTED_REASON && !known.some((c) => c.why === row.archived_reason))) return { ...done, changed: false };
-    return { ...done, changed: store.restoreSuperseded(old, row.archived_reason ?? "") };
+    const back = store.restoreSuperseded(old, row.archived_reason ?? "");
+    coreStands(store, t, old);
+    return { ...done, changed: back };
   }
   if (row.archived === 1 && row.superseded_by === by) return { ...done, changed: false };
   // Put away by this store itself, and now by somebody as well: theirs is the reason.
@@ -256,6 +258,29 @@ function twoSuccessors(store: Store, t: SyncTables, old: Ref, standing: readonly
   }
   for (const x of new Set([...had.flatMap((id) => store.contradiction(id)?.a ?? []), ...want.map((w) => w.x)])) questionsOn(store, t, x);
 }
+// ── its place in the core ───────────────────────────────────────────────────
+
+/**
+ * Somebody kept it in the core, or let it go, and a settle over it takes it out
+ * (`reconsolidation.ts#supersede`): whichever was said later, as on one computer,
+ * whatever order the two came in. With nobody's word each store goes by its own
+ * count, and this does nothing.
+ */
+export function coreStands(store: Store, t: SyncTables, id: Ref): boolean {
+  const word = coreWord(t, id);
+  const row = store.row(id);
+  if (word === null || row === undefined || row.archived === 1 || !isHere(store, id)) return false;
+  const over = t.db
+    .all<{ at: number; detail: string }>("SELECT s.at, s.detail FROM contradictions c JOIN contradiction_settles s ON s.pair_id = c.id AND s.action = 'settle' AND s.undone = 0 WHERE c.state = 'settled' AND c.via IS NULL AND c.over = ? AND c.how != 'open'", id)
+    .map((s) => momentOf(t, nameInTrail(s)));
+  const into = word.kept && !over.some((at) => at > momentOf(t, word));
+  if (into === (row.promoted_identity === 1)) return false;
+  const day = store.livedDay();
+  store.updatePhysics(id, into ? { promotedIdentity: true } : { promotedIdentity: false, lastUsedDay: Math.max(row.last_used_day, day) });
+  store.setBand(id, band(store.physicsOf(id), day), day);
+  return true;
+}
+
 // ── whose it was ────────────────────────────────────────────────────────────
 
 /** Was this said here? Then the person is told when another takes its place. In a move-in there is no other side to tell them. */
