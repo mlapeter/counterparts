@@ -10,7 +10,8 @@
  * nothing is left to send, and no words of an erased memory.
  *
  * `SYNC_E2E_PAIRS=60` runs sixty, `17-17` the seventeenth alone; `SYNC_E2E_MILD=1`
- * with right clocks, `SYNC_E2E_TAKE_BACKS=1` with each pair taken back once at most, anywhere.
+ * with right clocks, `SYNC_E2E_TAKE_BACKS=1` with each pair taken back once at most, anywhere;
+ * `SYNC_E2E_KILLS=1` with background workers that die (SIGKILL) all through it, at a request or anywhere at all.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -23,6 +24,7 @@ const [from, to] = range(process.env["SYNC_E2E_PAIRS"] ?? "0");
 const THINGS = ["kettle", "ladder", "violin"];
 const WHERE = ["in the attic", "behind the stove", "under the stairs", "at the boathouse", "with the neighbours", "in the blue trunk", "on the veranda"];
 
+const KILLS = process.env["SYNC_E2E_KILLS"] === "1";
 const TAKE_BACKS = Number(process.env["SYNC_E2E_TAKE_BACKS"] ?? "1000");
 /** `SYNC_E2E_STEPS=3,17,41`: these steps of the seed alone. */
 const only = process.env["SYNC_E2E_STEPS"] === undefined ? undefined : new Set(process.env["SYNC_E2E_STEPS"].split(",").map(Number));
@@ -148,6 +150,15 @@ for (let seed = from; seed <= to; seed += 1) {
         } else {
           await m.worker();
           done.push(`${String(i)}. ${m.name}'s worker runs`);
+        }
+        // Dice of their own: the life is the same with and without.
+        const fate = dice(seed * 6151 + (i + 1) * 15_485_863);
+        if (KILLS && fate() < 0.25) {
+          const x = machines[Math.floor(fate() * machines.length)]!;
+          const at = fate() < 0.6 ? { ms: Math.floor(fate() * 160) } : { path: fate() < 0.6 ? "/sync/append" : "/sync/read", when: fate() < 0.5 ? ("before" as const) : ("after" as const), nth: fate() < 0.7 ? 1 : 2 };
+          const died = await x.workerKilledIfIn(at);
+          done.push(`${String(i)}. ${x.name}'s worker ${died ? "is killed" : "was done before its death"}: ${JSON.stringify(at)}`);
+          if (fate() < 0.5) await w.pass(4 * MINUTE);
         }
         const days = roll() < 0.06 ? 2 * DAY : 0;
         if (days > 0) done.push(`${String(i)}. two days pass`);

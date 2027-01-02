@@ -209,6 +209,7 @@ export class World {
     // What the server's own ten-minute timer does.
     await this.r.app.finishDueHolds();
     sweepBefore(this.r.app.tenants.root, now());
+    for (const p of this.people) if (p.online.talked) await p.online.worker();
   }
 
   heard(args: Said, out: Said): Said {
@@ -385,6 +386,8 @@ export class Online implements Place {
   get used(): boolean {
     return this.r.app.accounts.personByIdentity("email", this.of.email) != null && this.of.storeId !== undefined;
   }
+  /** Said or asked something since its worker last ran. */
+  talked = false;
   private signedIn: { access: string; refresh: string; client: string } | null = null;
   private session: string | null = null;
   private woke = 0;
@@ -399,6 +402,14 @@ export class Online implements Place {
     return this.of.world.r;
   }
 
+  /** The server's background worker on this store, as it runs after a conversation: the rig starts none (`oauth-rig.ts`). In this process, for its clock. */
+  async worker(): Promise<void> {
+    this.talked = false;
+    const configPath = join(this.of.tenant, "config.json");
+    const out = await runOnce({ config: JSON.parse(readFileSync(configPath, "utf8")) as AdapterConfig, embedder: null, build: null, configPath, session: String(this.session) });
+    assert.equal(out.ran, true, String(out.code));
+  }
+
   /** A new conversation. */
   async wake(): Promise<Said> {
     const out = await this.raw("wake", {});
@@ -411,6 +422,7 @@ export class Online implements Place {
     // A conversation a day.
     if (this.session === null || now() - this.woke > DAY) await this.wake();
     const out = await this.raw(name, { session: this.session, ...args });
+    this.talked = true;
     assert.equal(out["sessionRefused"], undefined, JSON.stringify(out).slice(0, 400));
     return this.of.world.heard(args, out);
   }
@@ -595,19 +607,24 @@ export class Machine implements Place {
   async nightKilled(ids: readonly string[], text: string): Promise<void> {
     await this.killed({ night: { ids, text } });
   }
+  /** As `workerKilled`, and it may be done before its moment comes: then it ran whole. With `ms`, that long after it began, wherever it is. Whether it died. */
+  async workerKilledIfIn(at: { readonly path: string; readonly when: "before" | "after"; readonly nth: number } | { readonly ms: number }): Promise<boolean> {
+    return await this.killed({ ...at, may: true });
+  }
   /** `counterparts sync --on` in a process of its own, Allow pressed and "yes" typed, that dies at its nth request of all (none counted: at the question), or, `at: "kept"`, within moments of the sign-in being kept. */
   async syncOnKilled(how: { readonly when: "before" | "after"; readonly nth: number } | { readonly at: "asked" | "kept" }): Promise<void> {
     await this.killed({ on: this.of.world.r.origin, ...how });
   }
-  private async killed(how: Said): Promise<void> {
+  private async killed(how: Said): Promise<boolean> {
     const kid = fileURLToPath(new URL("./sync-end-to-end-kid.ts", import.meta.url));
     const p = spawn(process.execPath, [...(process.versions["bun"] === undefined ? ["--import", NODE_HOOKS] : []), kid], {
-      env: { PATH: process.env["PATH"], HOME: this.home, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off", KID: JSON.stringify({ now: time.now(), root: this.of.world.root, name: this.name, work: this.work, ...how }) },
+      env: { PATH: process.env["PATH"], HOME: this.home, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off", BUN_RUNTIME_TRANSPILER_CACHE_PATH: join(this.of.world.root, "bun"), KID: JSON.stringify({ now: time.now(), root: this.of.world.root, name: this.name, skew: this.skew, offline: this.offline, ...how }) },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let err = "";
     // The browser is this process's. It may end at a computer that is no longer there.
     p.stdout.on("data", (d: Buffer) => {
+      if (typeof how["ms"] === "number" && d.toString("utf8").startsWith("BEGUN")) setTimeout(() => p.kill("SIGKILL"), how["ms"]);
       const url = /^OPEN (.+)$/mu.exec(d.toString("utf8"))?.[1];
       if (url !== undefined) void this.of.press(url).catch(() => undefined);
     });
@@ -619,8 +636,10 @@ export class Machine implements Place {
       look();
     }
     p.stderr.on("data", (d: Buffer) => (err += d.toString("utf8")));
-    const signal = await new Promise((done) => p.once("exit", (_c, s) => done(s)));
+    const [code, signal] = await new Promise<[number | null, string | null]>((done) => p.once("exit", (c, s) => done([c, s])));
+    if (how["may"] === true && code === 0) return false;
     assert.equal(signal, "SIGKILL", `it was to die at ${JSON.stringify(how)}: ${err}`);
+    return true;
   }
 
   /** The nightly run, its model a made-up seat. */
@@ -716,6 +735,16 @@ async function shown<T>(p: Place, first: Said, then: Said, at: string | undefine
   }
   await p.tool("recall", first);
   return read(await p.tool("remember", then));
+}
+/** Their AI asks, is shown a memory, and made its answer from it: a use, as it says itself when it ends. */
+export async function drawOn(p: Place, id: string, question: string, at?: string): Promise<void> {
+  const ask = { question };
+  const end = { entries: [], drewOn: [id] };
+  const out = await (p instanceof Machine ? p.session(async (call) => {
+    await call("recall", ask);
+    return await call("session_end", end);
+  }, at) : p.tool("recall", ask).then(() => p.tool("session_end", end)));
+  assert.deepEqual((out["drewOn"] as Said | undefined)?.["credited"], [id], JSON.stringify(out).slice(0, 600));
 }
 /** A delete, and taking one back: `remember`'s `remove` on a computer, a tool of its own online. */
 async function remove(p: Place, first: Said, what: Said, at: string | undefined): Promise<Said> {
