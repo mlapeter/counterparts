@@ -3726,7 +3726,8 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   ones it keeps, on one line; clumsy, the night smooths it. The page's trace is carried for
   the sentences that stay, less the deleted id. A summary left empty is archived
   (`deleted-mention`); a handoff left empty is retired.
-- **Not reached (named):** earlier page versions (until the ordinary version retention), chapter
+- **Not reached (named):** earlier page versions (until the ordinary version retention; since 2027-01-02 the erase takes the
+  sentences that say it in its own words from them too, `store/page-words.ts`), chapter
   bodies (the journal), Last here's excerpts, dream journals and reflections, set-downs written
   before, day's-end summaries already written (held back when they cite it), other memories.
 - Human-memory check: a friend asked to forget something stops repeating it at once, even in
@@ -4003,3 +4004,28 @@ Each boundary also compares the file of every chapter a delete ever cut, or gave
 (`journal-file.ts#syncCutCopies`). That covers a cut by an older build, a process killed between the row and the file,
 and a file that would not be written. The sign is the earlier version the cut keeps, with its reason. Versions go after
 90 lived days, so a file whose cut is older than that is not found this way.
+
+## My page is read without a deleted memory's words (2027-01-02, `store/page-words.ts`)
+
+- **The fault.** A night reads a memory, it is deleted, and then the page is written, or kept after it was held as too
+  long. DEL1 had looked at the page as it stood at the delete, so the words stood on the page after the erase, and in its
+  earlier versions for good. The same with a page that quoted it before, in everyday words or in a store of under 100
+  memories, where DEL1 asks only for its id and its title.
+- **Like a night's text.** For the 24 hours the page is stored whole and read without the sentences that say it
+  (`Store#asShown`, so `readSelfPage`, the wake, the tool, the versions, the dashboard, and what a writer is given). The
+  erase cuts the page and every earlier version the same way. An undo needs nothing. A first build wrote the page without
+  them and kept the whole one on a row in the log: two deletes, or a kill between the two writes, lost a sentence.
+- **DEL1's search is as it was**, by id, title and three rare words: the reason it asks so little (single words took
+  unrelated sentences, #983) says nothing against a whole phrase. What says it in its own words is counted in the answer
+  beside what DEL1 finds, and not recorded: no night cuts it, so an undo on the next day still has it. "Remove it now"
+  does cut it.
+- **Written from what was shown.** `revisePage` puts back what the writer couldn't see where its own words around it are
+  unchanged (`cut-night.ts#putBack`). Where it rewrote them, the sentence is gone from the page, and the undo's answer says
+  that an earlier version has it (`Self#rewrittenWithout`). The room is measured on what was sent: nobody is asked to cut
+  what they aren't shown.
+- **What goes.** Six words in a row, unless three other memories have them; a sentence nearly the same; a title of six
+  words or more. A heading stays when only its sentence goes, "## Core" and "## Lately" always. A sentence that only
+  refers back ("He...") stays, unlike in a night. A page that says nothing else says so (`PAGE_CUT_BODY`).
+- **Cost** at 32,000 memories, a page of 50 sentences and 367 versions of which 120 quote it: the delete's look 0.17 s, the
+  first read of all versions after it 1.6 s (then 0.07 s), before the erase's write 0.46 s in pieces of 52 ms at most, in
+  the write 0.11 s. The page alone, as the wake reads it: 1 ms.

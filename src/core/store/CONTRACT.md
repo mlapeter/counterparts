@@ -315,7 +315,8 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    A reflection it redacts loses every word its `detail` held too, its title with them (2027-01-01,
    `reflection-words.ts`); what erases before that left there, a session's end clears once per store.
    A night that only quotes the memory loses those sentences and stays (2027-01-02, `night-words.ts`).
-   A reason somebody wrote on another row goes whole when it quotes the memory, and what was decided stands (`reasons.ts`).
+   A reason somebody wrote on another row goes whole when it quotes the memory, and what was decided stands (`reasons.ts`). The self page and every version
+   of it lose the sentences that say it, and only those (`page-words.ts`); the versions themselves stay.
    From the hold on, `asShown()` gives both that way to whatever shows them; the store's own reads give what is stored.
    Copies taken BEFORE a removal still hold the memory, and the report says so rather than
    implying the machine is clean (G19's `VACUUM INTO` is why no copy taken AFTER one does).

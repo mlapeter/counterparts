@@ -1,4 +1,5 @@
-- **A page written just after a delete no longer brings the deleted words back.** Your counterpart's page is written at
-  night. If you deleted a memory after the night had read it, and before its page was written or kept, the page could
-  still quote it, and the words stayed there after the 24 hours. Now such a sentence is left off the page. If you undo
-  the delete, it is put back, as long as the page wasn't rewritten since.
+- **Your counterpart's page no longer keeps the words of a memory you deleted.** If the page quoted it, or was written
+  just after the delete by a night that had read it, the sentence could stay on the page after the 24 hours, and in its
+  earlier versions for good. Now the page is shown without it from the delete on, and the erase takes it from the page and
+  from every earlier version. The answer to a delete counts such sentences. If you undo the delete, they are there again;
+  if that part of the page was rewritten meanwhile, the answer says an earlier version has them.
