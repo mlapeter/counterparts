@@ -167,7 +167,7 @@ holds("B2-3", "a handoff that quotes a memory: erased, its words leave the accou
   assert.deepEqual(filesSaying(`${w.root}/hosted`, "old blue battery"), []);
 });
 
-known("K-4", "deleted elsewhere and erased: its words leave the wake text kept here, with no save and no night", async ({ w, laptop, desk }) => {
+known("K-4", "deleted elsewhere and erased, heard by `sync --now` typed by hand with no worker after: its words leave the wake text kept here", async ({ w, laptop, desk }) => {
   const id = await save(laptop, ATTIC);
   await level(laptop, desk);
   await w.pass(HOUR);

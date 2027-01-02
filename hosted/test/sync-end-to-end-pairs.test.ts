@@ -9,7 +9,8 @@
  * away or erased, how each pair stands, and all there is to see of a memory; that
  * nothing is left to send, and no words of an erased memory.
  *
- * `SYNC_E2E_PAIRS=60` runs sixty, `17-17` the seventeenth alone; `SYNC_E2E_MILD=1` with right clocks.
+ * `SYNC_E2E_PAIRS=60` runs sixty, `17-17` the seventeenth alone; `SYNC_E2E_MILD=1`
+ * with right clocks, `SYNC_E2E_TAKE_BACKS=1` with each pair taken back once at most, anywhere.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,6 +23,7 @@ const [from, to] = range(process.env["SYNC_E2E_PAIRS"] ?? "0");
 const THINGS = ["kettle", "ladder", "violin"];
 const WHERE = ["in the attic", "behind the stove", "under the stairs", "at the boathouse", "with the neighbours", "in the blue trunk", "on the veranda"];
 
+const TAKE_BACKS = Number(process.env["SYNC_E2E_TAKE_BACKS"] ?? "1000");
 /** `SYNC_E2E_STEPS=3,17,41`: these steps of the seed alone. */
 const only = process.env["SYNC_E2E_STEPS"] === undefined ? undefined : new Set(process.env["SYNC_E2E_STEPS"].split(",").map(Number));
 
@@ -57,6 +59,12 @@ for (let seed = from; seed <= to; seed += 1) {
       for (const m of machines) await m.syncOn();
       await level(...machines);
       const off = new Set<Machine>();
+      const taken = new Map<string, number>();
+      const spent = (pair: string): boolean => {
+        const so = taken.get(pair) ?? 0;
+        taken.set(pair, so + 1);
+        return so >= TAKE_BACKS;
+      };
 
       /** Those of a thing that this place has, standing so. */
       const here = async (p: Place, thing: string, ...is: string[]): Promise<string[]> => {
@@ -90,6 +98,7 @@ for (let seed = from; seed <= to; seed += 1) {
           // Somebody settled it before: taken back first, as the answer then says to.
           const before = typed ? await p.look((s) => s.contradictionBetween(holds, over)) : undefined;
           if (before?.state === "settled") {
+            if (spent(before.id)) continue;
             await (p as Machine).cli(["settle", "--undo", before.id]);
             done.push(`${String(i)}. ${p.name}: takes back ${short.get(before.a)!}/${short.get(before.b)!}, to settle it anew`);
           }
@@ -107,7 +116,7 @@ for (let seed = from; seed <= to; seed += 1) {
           const ids = wordings.get(thing)!;
           const pair = await m.look((s) => s.contradictions({ state: "settled" }).filter((c) => ids.includes(c.a) && ids.includes(c.b)).map((c) => ({ id: c.id, a: c.a, b: c.b })));
           const c = one(pair);
-          if (c === undefined) continue;
+          if (c === undefined || spent(c.id)) continue;
           const out = await m.cli(["settle", "--undo", c.id]);
           done.push(`${String(i)}. ${m.name}: takes back ${short.get(c.a)!}/${short.get(c.b)!}${out.code === 0 ? "" : `, refused: ${out.text.slice(0, 120)}`}`);
         } else if (what < 0.64) {

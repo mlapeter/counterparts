@@ -249,7 +249,7 @@ function inRows(text: string): string[] {
   return words.slice(2).map((_, i) => words.slice(i, i + 3)).filter((r) => r.every((x) => /^[a-z0-9]/.test(x))).map((r) => r.join(" "));
 }
 
-/** K-4, UNTIL IT IS FIXED: words in the kept wake text and in no other row. `SYNC_E2E_KNOWN=K-4` allows none; then this goes. */
+/** K-4, UNTIL IT IS FIXED: words in the kept wake text and in no other row, where a delete was heard by `sync --now` and no worker ran since. `SYNC_E2E_KNOWN=K-4` allows none; then this goes. */
 const K4_OPEN = !(process.env["SYNC_E2E_KNOWN"] ?? "").split(",").includes("K-4");
 async function onlyInWakeText(m: Machine, words: string): Promise<boolean> {
   if (!K4_OPEN) return false;

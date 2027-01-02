@@ -25,7 +25,7 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     const ann = w.person("ann@example.com");
     const laptop = await ann.computer("laptop");
     const desk = await ann.computer("desk");
-    /** One that is on and syncs, and where nobody says anything and no night runs. */
+    /** One that is on and syncs, where somebody says one thing before the first delete, nobody anything after, and no night runs. */
     const den = await ann.computer("den");
     const phone = ann.online;
     const book = new Book(w);
@@ -99,6 +99,15 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     const regret = await book.save(desk, "Jasperine is thinking of leaving the *larkspur* _choir_.", { people: ["Jasperine"] });
     const secret = await book.save(laptop, "The *kestrelby* _alarm_ code is four two one seven.", { title: "Kestrelby alarm", tags: ["kestrelbytag"] });
     await day(...both);
+    // The last thing anyone says on the computer in the den: its wake text is written now, and names what is deleted first.
+    const fitting = await book.save(desk, "The *kingcup* fitting is at the _tailor_ on the 18th.", { eventDate: "2035-04-18", remind: "plain", unresolved: true, settlesWhen: "the coat is collected" });
+    await desk.worker();
+    await den.worker();
+    await book.save(den, "The *tansy* lamp in the den has a new bulb.");
+    await den.worker();
+    assert.match((await den.look((s) => s.getMeta("self.briefing")))!, /kingcup/);
+    await day(...both);
+    await book.forget(phone, fitting);
     await book.forget(phone, regret);
     await day(...both);
     await book.forget(laptop, secret);
