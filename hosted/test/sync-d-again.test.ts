@@ -139,6 +139,19 @@ describe("rows sent again, from before something was taken back here", () => {
     );
   });
 
+  test("one that only weakened the older memory: as strong again everywhere", async () => {
+    let [a, b] = ["", ""];
+    await again(
+      async (d) => {
+        [a, b] = [await d.say({ text: NINE }), await d.say({ text: TEN })];
+        d.m.did(() => assert.equal(supersede(d.store, { holds: b, over: a, how: "changed", source: "settle", actor: "owner" }).ok, true));
+        assert.ok(d.store.row(a)!.fade < 1);
+      },
+      (d) => void d.m.did(() => assert.equal(undo(d.store, { pair: d.store.contradictionBetween(a, b)!.id, actor: "owner" }).ok, true)),
+      async (w) => assert.deepEqual(await w.everywhere((s) => s.row(a)?.fade), thrice(1)),
+    );
+  });
+
   for (const reason of ["supersede", "dream-merge"]) {
     test(`a replacement taken back (${reason})`, async () => {
       let [a, b] = ["", ""];
@@ -331,6 +344,21 @@ describe("a computer that comes after the words went, and all was taken back bef
       },
       null,
       async (w) => assert.deepEqual(await w.everywhere(inRecall(a, b)), thrice([true, true])),
+    );
+  });
+
+  test("a settle that stands: weakened once, not twice", async () => {
+    let [a, b] = ["", ""];
+    await again(
+      async (d) => {
+        [a, b] = [await d.say({ text: NINE }), await d.say({ text: TEN })];
+        d.m.did(() => assert.equal(supersede(d.store, { holds: b, over: a, how: "changed", source: "settle", actor: "owner" }).ok, true));
+      },
+      null,
+      async (w) => {
+        const [desk, online, late] = await w.everywhere((s) => s.row(a)!.fade);
+        assert.deepEqual([online, late], [desk, desk]);
+      },
     );
   });
 });
