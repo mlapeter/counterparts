@@ -63,7 +63,7 @@ const REFUSALS: Readonly<Record<SyncErrorCode, { readonly status: number; readon
   token: { status: 401, words: "this computer isn't signed in to the account any more. Sign in again." },
   locked: { status: 401, words: "this account is set to be deleted, so its memory is closed." },
   "not-registered": { status: 409, words: "the account doesn't know this computer yet. Register it first." },
-  "other-account": { status: 403, words: "what was sent is meant for another account than the one this computer is signed in to, so none of it was taken." },
+  "other-account": { status: 403, words: "this is meant for another account than the one this computer is signed in to, so nothing was read or taken." },
   "account-id": { status: 409, words: "this memory is a copy of the online one and carries its id, so it can't sync as a computer of its own." },
   full: { status: 507, words: "the online memory has reached its size limit, so nothing was added. What is on this computer is safe." },
   "rate-limited": { status: 429, retryAfter: 60, words: "too many sync calls for this account just now. Try again in a minute." },
@@ -111,15 +111,15 @@ const date = like(/^\d{4}-\d{2}-\d{2}$/);
 
 /** One check per field. A field that isn't here is refused. */
 const FIELDS: { readonly [R in SyncRoute]: { readonly [F in keyof SyncAsk[R]]-?: Check } } = {
-  register: { computer, level: whole(1_000_000) },
-  computers: {},
+  register: { account, computer, level: whole(1_000_000) },
+  computers: { account },
   identity: {},
-  append: { computer, account, log, batch: Array.isArray },
-  read: { computer, log, after: cursor, limit: maybe(whole(1_000_000)), looking: maybe((v) => typeof v === "boolean") },
-  blank: { computer, log, memories: (v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every(isRef), entries: maybe((v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every((id) => typeof id === "string" && ACTION_ID.test(id))) },
-  reset: { computer, log },
-  claimNight: { computer, log, date, cursor, forMs: whole(Number.MAX_SAFE_INTEGER) },
-  endNight: { computer, log, date, token: like(/^[0-9a-f]{1,64}$/), how: (v) => v === "done" || v === "given-back" },
+  append: { account, computer, log, batch: Array.isArray },
+  read: { account, computer, log, after: cursor, limit: maybe(whole(1_000_000)), looking: maybe((v) => typeof v === "boolean") },
+  blank: { account, computer, log, memories: (v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every(isRef), entries: maybe((v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every((id) => typeof id === "string" && ACTION_ID.test(id))) },
+  reset: { account, computer, log },
+  claimNight: { account, computer, log, date, cursor, forMs: whole(Number.MAX_SAFE_INTEGER) },
+  endNight: { account, computer, log, date, token: like(/^[0-9a-f]{1,64}$/), how: (v) => v === "done" || v === "given-back" },
 };
 
 const ROUTES: ReadonlyMap<string, SyncRoute> = new Map((Object.entries(SYNC_PATHS) as [SyncRoute, string][]).map(([name, path]) => [path, name]));
@@ -283,8 +283,8 @@ export function syncDoor(opts: SyncDoorOptions): Route {
     if (body === "gone") return null;
     if (body === "too-big") throw new Refusal("too-big");
     const a = ask(route, body);
-    // Said by the sender, and asked again here: a wrong token must not put a word in the wrong account.
-    if (route === "append" && (a as SyncAsk["append"]).account !== syncAccountId(caller.personId)) throw new Refusal("other-account");
+    // Said by the sender, and asked again here: a wrong token must not put a word in the wrong account, or bring one out of it.
+    if (route !== "identity" && (a as SyncAsk["read"]).account !== syncAccountId(caller.personId)) throw new Refusal("other-account");
     if (route === "reset" && !resets.take(caller.personId)) throw new Refusal("rate-limited");
     const batch = route === "append" ? (a as SyncAsk["append"]).batch : null;
     if (batch !== null && !batchFits(batch)) throw new Refusal("too-big");

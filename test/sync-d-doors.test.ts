@@ -15,6 +15,7 @@ import { syncFindings } from "../src/adapters/claude-code/doctor-sync.js";
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { run } from "../src/adapters/cli/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
+import { noteHere } from "../src/adapters/sync/here.js";
 import { ROUND } from "../src/adapters/sync/round.js";
 import { readSignIn, signInPath, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
 import { stopped, syncNotes, syncState } from "../src/adapters/sync/state.js";
@@ -48,7 +49,7 @@ test("a session's start: nothing while sync is off; on, it notes the folder and 
   try {
     a.noteSession("start", { sessionId: "one", scope: project });
     expect(started).toEqual([]);
-    store.syncStep((t) => t.turnOn());
+    store.syncStep((t) => (t.turnOn(), noteHere(t, dir)));
     writeSignIn(dir, SIGN_IN);
     a.noteSession("start", { sessionId: "two", scope: project });
     expect(started.map((p) => p.env["COUNTERPARTS_SYNC_ONLY"])).toEqual(["1"]);
@@ -169,6 +170,7 @@ test("the directory flavor's built worker opens no connection with sync off, and
     const store = Store.open({ dir });
     store.syncStep((t) => {
       t.turnOn();
+      noteHere(t, dir);
       t.set(ROUND.ACCOUNT, JSON.stringify({ id: "acc_someone", email: "someone@example.com" }));
     });
     store.close();
@@ -192,7 +194,7 @@ test("status and doctor: silent until it is used, then plain, and a stop says wh
   const store = Store.open({ dir });
   try {
     expect(syncFindings(store)).toEqual([]);
-    store.syncStep((t) => t.turnOn());
+    store.syncStep((t) => (t.turnOn(), noteHere(t, dir)));
     writeSignIn(dir, SIGN_IN);
     expect(syncFindings(store)).toMatchObject([{ severity: "green" }]);
     store.syncStep((t) => t.set(ROUND.TROUBLE, JSON.stringify({ code: "offline", at: store.now(), since: store.now() })));

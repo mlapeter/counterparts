@@ -24,8 +24,10 @@ export const SYNC_ERROR_HEADER = "Counterparts-Sync-Error";
 /**
  * WHOSE ACCOUNT IT IS, on every answer once the token is checked, a refusal too:
  * the `account_id` the sign-in gave. The computer compares it with the account
- * its store is tied to before any entry leaves, and says which one it means with
- * each `append`; the server refuses one that means another. So both must agree.
+ * its store is tied to before anything else, and says which one it means with
+ * each call but `identity`; the server refuses one that means another before it
+ * looks at anything. So either end alone keeps one person's words out of
+ * another's account, and out of another's computer.
  */
 export const SYNC_ACCOUNT_HEADER = "Counterparts-Sync-Account";
 
@@ -89,18 +91,23 @@ export interface ComputerSeen {
 }
 
 /** What each route takes, beside `v`. `computer`: who is asking, registered before. */
+/** Whose account it is meant for (`SYNC_ACCOUNT_HEADER`). */
+interface Meant {
+  readonly account: string;
+}
 export interface SyncAsk {
   /** Turns the account's side on the first time. Again: a new level, nothing else. Its name is from its sign-in, where the person saw it. */
-  register: { readonly computer: ComputerId; readonly level: number };
-  computers: Record<never, never>;
+  register: Meant & { readonly computer: ComputerId; readonly level: number };
+  computers: Meant;
+  /** Names no account: it asks for it. */
   identity: Record<never, never>;
-  append: { readonly computer: ComputerId; /** Whose account these are meant for (`SYNC_ACCOUNT_HEADER`). */ readonly account: string; readonly log: LogId; readonly batch: readonly AnyAction[] };
-  read: { readonly computer: ComputerId; readonly log: LogId; readonly after: Cursor; readonly limit?: number; readonly looking?: boolean };
-  blank: { readonly computer: ComputerId; readonly log: LogId; readonly memories: readonly Ref[]; readonly entries?: readonly ActionId[] };
+  append: Meant & { readonly computer: ComputerId; readonly log: LogId; readonly batch: readonly AnyAction[] };
+  read: Meant & { readonly computer: ComputerId; readonly log: LogId; readonly after: Cursor; readonly limit?: number; readonly looking?: boolean };
+  blank: Meant & { readonly computer: ComputerId; readonly log: LogId; readonly memories: readonly Ref[]; readonly entries?: readonly ActionId[] };
   /** `log`: the one to empty. Asked again after it was, the answer is `other-log` and the new one's identity. */
-  reset: { readonly computer: ComputerId; readonly log: LogId };
-  claimNight: { readonly computer: ComputerId; readonly log: LogId; readonly date: CalendarDate; readonly cursor: Cursor; readonly forMs: number };
-  endNight: { readonly computer: ComputerId; readonly log: LogId; readonly date: CalendarDate; readonly token: string; readonly how: "done" | "given-back" };
+  reset: Meant & { readonly computer: ComputerId; readonly log: LogId };
+  claimNight: Meant & { readonly computer: ComputerId; readonly log: LogId; readonly date: CalendarDate; readonly cursor: Cursor; readonly forMs: number };
+  endNight: Meant & { readonly computer: ComputerId; readonly log: LogId; readonly date: CalendarDate; readonly token: string; readonly how: "done" | "given-back" };
 }
 
 /** What each answers with a 200. */
@@ -133,7 +140,7 @@ export type SyncErrorCode =
   | "locked"
   /** 409: register this computer first. Also after the account was put back from a backup older than it. */
   | "not-registered"
-  /** 403: these entries are meant for another account than this token's. Nothing was written. */
+  /** 403: this is meant for another account than this token's. Nothing was read or written. */
   | "other-account"
   /** 409: that id is the online memory's own, so this store is a copy of it and needs an id of its own. */
   | "account-id"

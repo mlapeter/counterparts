@@ -16,7 +16,7 @@ import { pageHeld } from "../../core/sync/page-cut.js";
 import { MADE_OF_KEPT } from "../../core/sync/made-from.js";
 import { STATE } from "../../core/sync/tables.js";
 import { ROUND, troubleOf } from "./round.js";
-import { readSignIn } from "./sign-in-file.js";
+import { signInOf } from "./sign-in-file.js";
 import type { Store } from "../../core/store/index.js";
 import type { Trouble } from "./round.js";
 
@@ -27,6 +27,8 @@ export interface SyncState {
   /** Was it ever on here? */
   readonly ever: boolean;
   readonly signedIn: boolean;
+  /** There is a sign-in, and it is the folder's this one was copied from. */
+  readonly moved: boolean;
   readonly server: string | null;
   readonly doneAt: number | null;
   readonly trouble: Trouble | null;
@@ -50,7 +52,7 @@ export interface SyncState {
 }
 
 export function syncState(store: Store): SyncState {
-  const signIn = readSignIn(store.dir);
+  const { is, signIn } = signInOf(store);
   const read = store.syncRead((t) => {
     const count = (sql: string): Record<string, number> => Object.fromEntries(t.db.all<{ reason: string | null; n: number }>(sql).map((r) => [r.reason ?? "unknown", r.n]));
     return {
@@ -68,7 +70,7 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, pageHeld: 0, madeHeld: 0, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, pageHeld: 0, madeHeld: 0, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: is === "in", moved: is === "moved", server: signIn?.origin ?? null };
 }
 
 /**
@@ -86,13 +88,17 @@ export function inTheirWords(text: string, route: InstallRoute = installRoute(pr
 
 const SIGN_IN = "Run `counterparts sync --on` to sign in again";
 
+/** A memory that says no longer whose account it was in. `import` leaves every sign of sync behind. */
+export const NEW_START = "To sync it again, copy it into a fresh memory: run `counterparts backup`, then `counterparts import` with the .sqlite file that made";
+
 /** What stopped it, and what a person can do: null when there is nothing to do but wait. */
 export const STOPPED: Readonly<Record<string, { readonly words: string; readonly fix: string | null }>> = {
   offline: { words: "the account couldn't be reached", fix: null },
   "signed-out": { words: "this computer isn't signed in", fix: SIGN_IN },
   token: { words: "this computer isn't signed in any more", fix: SIGN_IN },
+  moved: { words: "this memory was copied or moved, so it isn't signed in here", fix: SIGN_IN },
   "other-account": { words: "this computer is signed in to another account than the one this memory syncs with, so nothing was sent or read", fix: SIGN_IN },
-  "no-account": { words: "this memory has no note of which account it syncs with, so nothing was sent or read", fix: SIGN_IN },
+  "no-account": { words: "this memory has no note of which account it syncs with, so nothing was sent or read", fix: NEW_START },
   full: { words: "your online memory is full, so new changes wait on this computer (deletes still go through)", fix: "Make room in your online memory, or write to support@counterparts.ai for more" },
   locked: { words: "your online account is set to be deleted, so it is closed", fix: "Cancel that on your account page, or turn sync off with `counterparts sync --off`" },
   "no-sync": { words: "the server answered, and has no sync", fix: "Try again later; if it goes on, write to support@counterparts.ai" },
@@ -130,7 +136,8 @@ export const NO_SYNC_HERE =
 /** What is not simply fine, one line each. Empty: everything is. */
 export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir">, syncs = INSTALL_SYNCS, route?: InstallRoute): string[] {
   const out: string[] = syncs ? [] : [NO_SYNC_HERE];
-  if (s.on && s.trouble !== null) {
+  if (s.on && s.moved) out.push(`Stopped: ${stopped("moved").words}. ${SIGN_IN}.`);
+  else if (s.on && s.trouble !== null) {
     const t = stopped(s.trouble.code);
     out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
   } else if (s.on && !s.account && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
@@ -174,8 +181,8 @@ export function syncNeedsYou(s: SyncState): boolean {
  * would notice it by what is missing. Again only after a sign-in that worked.
  */
 export function signInLost(store: Store): { readonly line: string; told(): void } | null {
-  const lost = store.syncRead((t) => (t.on() && t.get(ROUND.LOST_TOLD) === undefined ? troubleOf(t)?.code : undefined));
-  if (typeof lost !== "string" || !["token", "signed-out", "other-account", "no-account"].includes(lost)) return null;
+  const lost = store.syncRead((t) => (t.on() && t.get(ROUND.LOST_TOLD) === undefined ? (signInOf(store).is === "moved" ? "moved" : troubleOf(t)?.code) : undefined));
+  if (typeof lost !== "string" || !["token", "signed-out", "moved", "other-account", "no-account"].includes(lost)) return null;
   return {
     line: inTheirWords(`Sync has stopped: ${stopped(lost === "signed-out" ? "token" : lost).words}. Nothing is lost, and new memories stay here until you sign in again. Run \`counterparts sync --on\`.`),
     told: () => store.syncStep((t) => t.set(ROUND.LOST_TOLD, String(store.now()))),

@@ -67,17 +67,21 @@ const states = (a: Answered): string[] => (a.body as { receipts: { state: string
 const refused = (a: Answered, status: number, code: string): void => assert.deepEqual([a.status, a.code], [status, code], a.text);
 
 /** One good call to every route, for `id`, on `log`. */
-const good = (id: string, log: string, account?: string): Record<SyncRoute, Record<string, unknown>> => ({
-  register: { computer: id, level: 1 },
-  computers: {},
-  identity: {},
-  append: { computer: id, account: account ?? `acc_${"0".repeat(32)}`, log, batch: [] },
-  read: { computer: id, log, after: 0 },
-  blank: { computer: id, log, memories: [] },
-  reset: { computer: id, log },
-  claimNight: { computer: id, log, date: "2026-12-01", cursor: 99, forMs: HOUR },
-  endNight: { computer: id, log, date: "2026-12-01", token: "ab", how: "done" },
-});
+const good = (id: string, log: string, account?: string): Record<SyncRoute, Record<string, unknown>> => {
+  // Left out, `call` names the account the token is for.
+  const whose = account === undefined ? {} : { account };
+  return {
+    register: { ...whose, computer: id, level: 1 },
+    computers: { ...whose },
+    identity: {},
+    append: { ...whose, computer: id, log, batch: [] },
+    read: { ...whose, computer: id, log, after: 0 },
+    blank: { ...whose, computer: id, log, memories: [] },
+    reset: { ...whose, computer: id, log },
+    claimNight: { ...whose, computer: id, log, date: "2026-12-01", cursor: 99, forMs: HOUR },
+    endNight: { ...whose, computer: id, log, date: "2026-12-01", token: "ab", how: "done" },
+  };
+};
 const EVERY = Object.keys(SYNC_PATHS) as SyncRoute[];
 
 const ANN = "ann@example.com";
@@ -214,8 +218,7 @@ describe("a call that isn't right", () => {
         refused(await as({ raw: `{"v":1,"__proto__":{"a":1},${JSON.stringify(fields).slice(1)}`.replace(",}", "}") }), 400, "bad-request");
         for (const field of Object.keys(fields)) {
           if (field === "name") continue;
-          const { [field]: _, ...rest } = fields;
-          refused(await call(r.origin, ann.token, route, rest), 400, "bad-request");
+          refused(await call(r.origin, ann.token, route, { ...fields, [field]: undefined }), 400, "bad-request");
           for (const wrong of [null, { a: 1 }, "../x", -1]) refused(await call(r.origin, ann.token, route, { ...fields, [field]: wrong }), 400, "bad-request");
         }
       }
