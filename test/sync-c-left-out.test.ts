@@ -200,3 +200,26 @@ test("an answer that an erase has emptied, between two that are deleted again: i
   const emptied = { id: "mrg_cmp_x_settle_y", kind: "settle", at: 1, computer: "cmp_x", needs: ["mem_aaaaaaaaaaaa", "mem_bbbbbbbbbbbb"], words: ["mem_aaaaaaaaaaaa"], payload: null } as unknown as AnyAction;
   expect(wordless(emptied, "mem_bbbbbbbbbbbb" as Ref)).toBe(true);
 });
+
+for (const where of ["here", "on another computer"])
+  test(`a correction written offline of a memory deleted ${where}, not yet sent, goes to every computer, before its erase and after`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const x = await save(a, WORDS);
+    await rounds(a, b);
+    pass(60_000);
+    const text = "The blue one stands in the shed since spring.";
+    const y = String((await b.remember({ text, updates: x }))["id"]);
+    await remove(where === "here" ? b : a, x);
+    await rounds(a, b);
+    const said = (): unknown => [a, b].map((c) => [c.store.row(y)?.body, c.store.row(y)?.archived]);
+    expect(said()).toEqual([[text, 0], [text, 0]]);
+    expect([a, b].map((c) => c.store.isHeld(x))).toEqual([true, true]);
+    for (let i = 0; i < 3; i += 1) {
+      pass(20 * HOUR);
+      await rounds(a, b);
+    }
+    expect([a, b].map((c) => c.store.isErased(x))).toEqual([true, true]);
+    const late = await add("attic");
+    await rounds(late, a, b);
+    expect([...(said() as unknown[]), [late.store.row(y)?.body, late.store.row(y)?.archived]]).toEqual([[text, 0], [text, 0], [text, 0]]);
+  });
