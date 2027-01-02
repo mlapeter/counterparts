@@ -1308,7 +1308,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       until it is done (`clear-file.ts`).
     - **Words stay in the log for a month at most** (`StoreLog#emptyOld`), whether or not anyone erases them. Looked at
       once a day, an entry's words go once the online memory and every connected computer have read them, or at 29 days,
-      read or not. Its place, id and kind stay (sent again with its words, it moves to the end, once), and every delete stays whole. The entries of a memory being deleted, or
+      read or not. One that registered and never read anything is waited for a day only. Its place, id and kind stay (sent again with its words, it moves to the end, once), and every delete stays whole. The entries of a memory being deleted, or
       taken back from a delete, keep theirs for the whole time, since a computer that erased it is rebuilt from them.
       What only an entry says (an archive, a supersession) stays too, without its reason if that was in somebody's words.
       When the last computer is disconnected, signs itself out or loses its sign-in, all of it goes at once. While none is

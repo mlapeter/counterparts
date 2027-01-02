@@ -420,7 +420,7 @@ export class StoreLog implements AccountLog {
    * EMPTY THE ENTRIES WHOSE WORDS HAVE BEEN HERE LONG ENOUGH: every connected
    * computer and the online memory have read past them, or they are 29 days old,
    * read or not. With no computer connected, and for the operator (`all`), that
-   * is all of them. The online memory has to have read them in any case: it is
+   * is all of them. One that registered and never read is waited for a day. The online memory has to have read them in any case: it is
    * what they are told again from.
    *
    * A MEMORY ON A DELETE, OR BROUGHT BACK FROM ONE, keeps its entries the whole
@@ -452,7 +452,9 @@ export class StoreLog implements AccountLog {
   }
 
   private emptySome(t: SyncTables, now: Instant, all: boolean): number {
-    const read = t.db.get<{ to: number | null } & Row>("SELECT MIN(cursor) AS \"to\" FROM sync_computers WHERE left_at IS NULL")?.to ?? 0;
+    // ONE THAT NEVER READ IS WAITED FOR A DAY, then no longer: a sign-in cut off right after it registered leaves one
+    // behind that never comes. Should it come after all, it has nothing yet, and is sent the rows (`owesRows`).
+    const read = t.db.get<{ to: number | null } & Row>("SELECT MIN(cursor) AS \"to\" FROM sync_computers WHERE left_at IS NULL AND (cursor > 0 OR seen_at > ?)", now - DAY_MS)?.to ?? headOf(t);
     const found = t.db.all<{ seq: number; bytes: number } & Row>(
       `SELECT seq, bytes FROM sync_log l WHERE ${HAS_WORDS} AND seq <= ? AND (? OR received_at <= ? OR (seq <= ? AND NOT EXISTS (
          SELECT 1 FROM sync_refs w JOIN sync_refs d ON d.ref = w.ref AND d.place = 'log' AND d.how IN ('hold', 'released')

@@ -144,6 +144,34 @@ const told = async (c: Mine, text: string): Promise<string> => String((await c.m
 const reword = (c: Mine, id: string, body: string): void => c.m.did(() => void c.m.store.revise(id, { body, reason: "said better" }));
 
 describe("words leave the log", () => {
+  test("a computer that registered and never read anything is waited for a day, and has everything when it comes after all", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      // Cut off right after it registered: its sign-in stands, and it never comes back.
+      const left = await w.join("shed");
+      const kept = await told(a, "The gate by the pond sticks.");
+      await caughtUp(a);
+      await w.later(DAY + HOUR);
+      assert.ok(await w.inLog("gate by the pond"), "it may be about to read");
+      await w.online((s) => s.syncStep((t) => t.db.run("UPDATE sync_computers SET seen_at = seen_at - ? WHERE id = 'cmp_shed'", DAY)));
+      await w.later(DAY);
+      assert.equal(await w.inLog("gate by the pond"), false);
+      assert.equal(a.says(kept), "The gate by the pond sticks.");
+      for (let i = 0; i < 2; i += 1) await left.round();
+      assert.equal(left.says(kept), "The gate by the pond sticks.");
+    }));
+
+  test("the words of an erased memory don't wait for it at all", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      await w.join("shed");
+      const gone = await told(a, "The gate by the pond sticks.");
+      await a.round();
+      assert.ok(await w.inLog("gate by the pond"));
+      await a.append(hold(gone, Date.now() - 2 * DAY), action("erase", { id: gone, heldAt: Date.now() - 2 * DAY }));
+      assert.equal(await w.inLog("gate by the pond"), false);
+    }));
+
   test("once everybody has read them, at the next daily look and not before; each entry keeps its place, and a delete stays whole", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("attic")];
@@ -167,8 +195,10 @@ describe("words leave the log", () => {
 
   test("a computer that never comes back holds them for a month, and no longer", () =>
     world(async (w) => {
-      const a = await w.join("desk");
-      await w.join("lost");
+      const [a, lost] = [await w.join("desk"), await w.join("lost")];
+      await told(a, "The ferry key is under the mat.");
+      await a.round();
+      await caughtUp(lost);
       await told(a, "The ferry bell was cast in the old foundry.");
       await a.round();
       await a.round();
