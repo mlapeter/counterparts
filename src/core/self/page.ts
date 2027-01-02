@@ -301,7 +301,8 @@ export function readSelfPage(store: Store): SelfPage | null {
   const by = doc.meta[PAGE_META_BY];
   const revisedDay = doc.meta[PAGE_META_REVISED_DAY];
   const revisedOn = doc.meta[PAGE_META_REVISED_ON];
-  const reason = doc.meta[PAGE_META_REASON];
+  // Only ever shown, so without one that quotes a deleted memory (`store/reasons.ts`).
+  const reason = store.asShown().readProse(id).meta[PAGE_META_REASON];
   return {
     id,
     body: doc.body,

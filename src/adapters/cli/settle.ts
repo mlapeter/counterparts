@@ -27,6 +27,7 @@ function who(s: SettleRow): string {
 /** One settled pair, in words: how, which holds, who, when and why. */
 export function settleLine(counterpart: Counterpart, pair: ContradictionRow): string {
   const last = counterpart.store
+    .asShown()
     .contradictionSettles({ pairId: pair.id })
     .filter((s) => s.action === "settle" && s.undone === 0)
     .pop();
