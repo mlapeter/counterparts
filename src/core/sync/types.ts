@@ -251,7 +251,7 @@ export interface Payloads {
   /** An old memory gives way to a newer one. The newer one is its own `save`. */
   supersede: { readonly old: Ref; readonly by: Ref; readonly saw: WordsHash; readonly reason: string; readonly first?: First };
   /** `by` null: it was out of recall with nothing in its place, for `reason`. */
-  "supersede.undo": { readonly old: Ref; readonly by: Ref | null; readonly reason: string; /** Which one is taken back (`named.ts`). Without it nothing is. */ readonly of?: Name };
+  "supersede.undo": { readonly old: Ref; readonly by: Ref | null; readonly reason: string; /** Which one is taken back (`named.ts`). Without it nothing is. */ readonly of?: Name; /** For a forgotten one said again: how much it matters, with what was said of it then. */ readonly salience?: Salience };
   /** A person's or a session's own archive. The librarian's never travels (`defaults.ts`). */
   archive: { readonly id: Ref; readonly reason: string; readonly first?: First };
 

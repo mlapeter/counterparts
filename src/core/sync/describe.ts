@@ -33,7 +33,7 @@ import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { hashText } from "../store/prose.js";
 import { normalizeTag } from "../store/wave2.js";
 import { SAME_SAID } from "../store/joined-copies.js";
-import { EARLIER_OF_META } from "../store/operational.js";
+import { EARLIER_OF_META, rowToSalience } from "../store/operational.js";
 import { PRESSURE_SOURCE } from "./named.js";
 import { clearedMarker } from "../self/page.js";
 import { saidAgain } from "./said-again.js";
@@ -206,7 +206,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
         if (tables.get(STATE.ROWS_OWED) === undefined) tables.set(STATE.ROWS_OWED, "new");
         return [];
       }
-      return [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason, ...restoredFrom(store, tables, note.old, note.by, note.reason) } }];
+      return [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason, ...restoredFrom(store, tables, note.old, note.by, note.reason), ...(row !== undefined && note.by === null && FORGOTTEN_REASONS.has(note.reason) ? { salience: rowToSalience(row) } : {}) } }];
     }
     case "archived":
       // The librarian's reasons stay here whoever's door they came through: every computer comes to them by itself.

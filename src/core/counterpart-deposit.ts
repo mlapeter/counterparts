@@ -3,7 +3,8 @@ import { batteryGate } from "./bridge.js";
 import { CLAIMED_DEFAULT_META_KEY, mintProposal, NOT_CARRIED_REMIND_META, settlesWhenOf, THREAD_MOVED_TO_META_KEY, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
-import { BROUGHT_BACK_EVENT, bringBackForgotten, inItsPlace, whyNotBroughtBack } from "./bring-back.js";
+import { BROUGHT_BACK_EVENT, bringBackForgotten, higherSalience, inItsPlace, whyNotBroughtBack } from "./bring-back.js";
+import { rowToSalience } from "./store/operational.js";
 import { screenTags } from "./tag-screen.js";
 import { lineOf } from "./fit/index.js";
 import { CUE_MODE_META, RECURRING_META, cueModeOf, recurrenceOf, dateWasPatch, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
@@ -221,6 +222,18 @@ export async function deposit(
   const forgotten: { id: string; proposal: string }[] = [];
   let repeated: string | null = null;
   let overNewer = false;
+  const came: string[] = [];
+  // ONE RULE for words said before, here or on another computer: are the memories of theirs (`ids`) a repeat still?
+  const saidBefore = (ids: readonly string[], proposal: string, hash: string): boolean => {
+    const id = forgottenOf(cp, ids);
+    if (id !== null) forgotten.push({ id, proposal });
+    if (id !== null) return false;
+    const freed = freedOfNewer(cp, ids, draft);
+    if (freed === "named") overNewer = true;
+    if (freed !== null) return false;
+    repeated = hash;
+    return true;
+  };
   const submit: SubmitContext = {
     session: ctx.session,
     scope: ctx.scope,
@@ -242,17 +255,25 @@ export async function deposit(
       if (deletedPrior(prior.id)) return false;
       if (ctx.host !== undefined ? !mintedByHost(cp, prior.id, ctx.host) : mintedReaderNote(cp, prior.id) || redates(cp, draft, ctx.facts?.occurredOn, prior)) return ctx.host !== undefined;
       if (!awakeWrite) return true;
-      const id = forgottenOf(cp, prior.id);
-      if (id !== null) forgotten.push({ id, proposal: prior.id });
-      if (id !== null) return false;
-      const freed = freedOfNewer(cp, prior.id, draft);
-      if (freed === "named") overNewer = true;
-      if (freed !== null) return false;
-      repeated = prior.contentHash;
-      return true;
+      return saidBefore(mintedFrom(cp, prior.id), prior.id, prior.contentHash);
     },
-    // NOR IS A MEMORY FROM ANOTHER COMPUTER NEWS HERE (2027-01-02): this one has it, though nobody said it here.
-    known: (content) => cameFromElsewhere(cp, content, draft, ctx),
+    // NOR IS A MEMORY FROM ANOTHER COMPUTER NEWS HERE (2027-01-02): this one has it, though nobody said it here. The
+    // same rule, one by one. Put away with nothing in its place, or deleted: new, as the others will have it.
+    known: (content) => {
+      try {
+        const hash = contentHashOf(content);
+        return cameFromElsewhere(cp, content, draft, ctx).filter((id) => {
+          came.push(id);
+          if (!awakeWrite) return true;
+          if (isDenied(cp, id) || goneWithNothing(cp, id)) return false;
+          // A reader host brings back its own note, and repeats any other.
+          if (ctx.host !== undefined && !hostsOwn(cp, id, ctx.host)) return true;
+          return saidBefore([id], claimedUnder(cp, id), hash);
+        }).length > 0;
+      } catch {
+        return false;
+      }
+    },
   };
   // The claim waits for the memory (`settleProposal`, below the mint).
   let result = await prepareProposal(cp.spans, draft, submit);
@@ -277,15 +298,16 @@ export async function deposit(
       malformed: result.malformed,
     });
     cp["recordDeposit"](result, ctx, source, null);
-    const replaced = reason === "duplicate-content" && repeated !== null ? replacedOf(cp, ctx.scope, repeated) : null;
+    const replaced = reason === "duplicate-content" && repeated !== null ? replacedOf(cp, ctx.scope, repeated, came) : null;
     return { ...none(reason, result.gate), malformed: result.malformed, ...redactedOf(result), ...(replaced === null ? {} : { replaced }) };
   }
 
-  // THE FORGOTTEN MEMORY THESE WORDS BRING BACK, the latest said, while it still holds them (a gate that reads them
+  // THE FORGOTTEN MEMORY THESE WORDS BRING BACK, the latest said, while it still holds them (compared as the ledger does,
+  // or another capital would make a second memory beside the one another computer still has live; a gate that reads them
   // otherwise today, or a revise, left other words there: then these are a new memory). The claim goes under the
   // proposal that minted it: removal finds these words by it, and the next repeat finds the memory. An `updates` at
   // the memory itself says the same as none; one at another memory stands.
-  const back = forgotten.reverse().find((f) => cp.store.row(f.id)?.body === result.proposal?.content) ?? null;
+  const back = forgotten.reverse().find((f) => contentHashOf(cp.store.row(f.id)?.body ?? "") === contentHashOf(result.proposal?.content ?? "")) ?? null;
   if (back !== null) {
     const own = result.proposal.updates?.resolved === back.id || (draft as { updates?: unknown }).updates === back.id;
     result = { ...result, proposal: { ...(own ? withoutUpdates(result.proposal) : result.proposal), id: back.proposal } };
@@ -654,10 +676,9 @@ export async function deposit(
   return { ...landed, covers: gated.covers };
 }
 
-/** The forgotten memory this proposal minted, when it may come back and none of its memories is live. Never throws: unknown reads as none, a repeat as before. */
-function forgottenOf(cp: Counterpart, proposalId: string): string | null {
+/** The forgotten one of these memories of one saying, when it may come back and none of them is live. Never throws: unknown reads as none, a repeat as before. */
+function forgottenOf(cp: Counterpart, ids: readonly string[]): string | null {
   try {
-    const ids = mintedFrom(cp, proposalId);
     if (ids.some((id) => cp.store.row(id)?.archived === 0)) return null;
     return ids.find((id) => whyNotBroughtBack(cp.store, id) === null) ?? null;
   } catch {
@@ -672,9 +693,9 @@ function forgottenOf(cp: Counterpart, proposalId: string): string | null {
  * repeat, and the answer says of what (`replacedOf`). The old row stays as it is, so the trail shows all three. Never
  * throws: unknown reads as a repeat, null.
  */
-function freedOfNewer(cp: Counterpart, proposalId: string, draft: unknown): "gone" | "named" | null {
+function freedOfNewer(cp: Counterpart, ids: readonly string[], draft: unknown): "gone" | "named" | null {
   try {
-    const newer = mintedFrom(cp, proposalId).map((id) => inItsPlace(cp.store, id));
+    const newer = ids.map((id) => inItsPlace(cp.store, id));
     const gone = (h: (typeof newer)[number]): boolean => h !== null && h.held !== true && (h.faded || h.erased === true);
     const named = (h: (typeof newer)[number]): boolean => h !== null && h.held !== true && !gone(h) && (draft as { updates?: unknown }).updates === h.id;
     if (newer.length === 0 || !newer.every((h) => named(h) || gone(h))) return null;
@@ -684,8 +705,8 @@ function freedOfNewer(cp: Counterpart, proposalId: string, draft: unknown): "gon
   }
 }
 
-/** What stands in place of the memory these repeated words made, newest telling first; null when they are simply known. Never throws. */
-function replacedOf(cp: Counterpart, scope: string, contentHash: string): DepositResult["replaced"] | null {
+/** What stands in place of the memory these repeated words made, newest telling first; null when they are simply known. `came`: those that say them and came by sync. Never throws. */
+function replacedOf(cp: Counterpart, scope: string, contentHash: string, came: readonly string[]): DepositResult["replaced"] | null {
   try {
     const shown = cp.store.asShown();
     const title = (id: string): string => {
@@ -693,12 +714,11 @@ function replacedOf(cp: Counterpart, scope: string, contentHash: string): Deposi
       return row === undefined ? "" : (row.title ?? lineOf({ body: row.body }));
     };
     const denied = new Set(cp.store.deniedIds());
-    const ids = cp.spans
+    const said = cp.spans
       .proposalRecords<{ id: string; accepted: boolean; contentHash: string }>(scope)
       .filter((p) => p.accepted && p.contentHash === contentHash)
-      .flatMap((p) => mintedFrom(cp, p.id))
-      .filter((id) => !denied.has(id))
-      .reverse();
+      .flatMap((p) => mintedFrom(cp, p.id));
+    const ids = [...new Set([...came, ...said])].filter((id) => !denied.has(id)).reverse();
     const over = ids.map((id) => ({ id, newer: inItsPlace(cp.store, id) }));
     // One of them stands: the words are in recall already.
     if (over.some((x) => x.newer === null && cp.store.row(x.id)?.archived === 0)) return null;
@@ -750,19 +770,8 @@ function writeOnto(cp: Counterpart, id: string, input: PutInput, p: Proposal, dr
     ...(Object.keys(changed).length === 0 ? {} : { meta: changed }),
   };
   if (Object.keys(patch).length > 0) store.revise(id, { ...patch, reason: BROUGHT_BACK_EVENT });
-  const s = input.salience;
-  const more = (a: number | null | undefined, b: number | null | undefined): number | null => (a == null ? (b ?? null) : b == null ? a : Math.max(a, b));
   const kindSent = (draft as { kind?: unknown }).kind !== undefined && p.kind !== row.kind;
-  store.updatePhysics(id, {
-    ...(kindSent ? { kind: p.kind } : {}),
-    salience: {
-      novelty: more(row.novelty, s?.novelty),
-      relevance: more(row.relevance, s?.relevance) ?? 0,
-      emotional: more(row.emotional, s?.emotional) ?? 0,
-      predictive: more(row.predictive, s?.predictive) ?? 0,
-      claimed: more(row.claimed, s?.claimed),
-    },
-  });
+  store.updatePhysics(id, { ...(kindSent ? { kind: p.kind } : {}), salience: higherSalience(rowToSalience(row), input.salience) });
   if (input.tags !== undefined && input.tags.length > 0) store.tagMemory(id, input.tags, input.tagsVia ?? "write");
 }
 
@@ -910,6 +919,7 @@ function deletedProposals(cp: Counterpart): ReadonlySet<string> {
     for (const id of [...cp.store.deniedIds(), ...onlyHere]) {
       const ref = cp.store.row(id)?.origin_ref ?? null;
       if (ref !== null) out.add(ref);
+      out.add(id);
     }
   } catch {
     out.clear();
@@ -944,21 +954,39 @@ function redates(cp: Counterpart, draft: unknown, sent: string | null | undefine
   }
 }
 
-/** Did sync bring these words here, in this folder (`core/sync/came-saying.ts#cameSaying`)? With the exceptions the ledger's repeats have. Never throws: unknown reads as no. */
-function cameFromElsewhere(cp: Counterpart, content: string, draft: unknown, ctx: SessionEndDepositContext): boolean {
+/** The memories sync brought here that say this, in this folder (`core/sync/came-saying.ts#cameSaying`), but for the exceptions the ledger's repeats have. Never throws: unknown reads as none. */
+function cameFromElsewhere(cp: Counterpart, content: string, draft: unknown, ctx: SessionEndDepositContext): string[] {
   try {
-    const updates = (draft as { updates?: unknown }).updates;
-    return cameSaying(cp.store, content, ctx.scope, updates).some(
+    return cameSaying(cp.store, content, ctx.scope).filter(
       (id) => ctx.host !== undefined || (!isReaderHostRow(cp.store.row(id)) && !redates(cp, draft, ctx.facts?.occurredOn, { id, contentHash: contentHashOf(content) })),
     );
   } catch {
-    return false;
+    return [];
   }
 }
 
-/** The memories this proposal minted: one, as a rule. */
+/** Deleted, or on its 24 hours. */
+const isDenied = (cp: Counterpart, id: string): boolean => cp.store.deniedIds().includes(id);
+
+/** Out of recall for good, and nothing stands in its place: a person or a session put it away. */
+function goneWithNothing(cp: Counterpart, id: string): boolean {
+  return cp.store.row(id)?.archived === 1 && whyNotBroughtBack(cp.store, id) === "not-forgotten" && inItsPlace(cp.store, id) === null;
+}
+
+/**
+ * What the claim of a memory from another computer goes under once it is brought back here: the proposal it was minted
+ * by there, which its row names, as it does for one's own. One that no proposal minted (moved in, a chapter's) goes by
+ * its own id (`mintedFrom`).
+ */
+function claimedUnder(cp: Counterpart, id: string): string {
+  const ref = cp.store.row(id)?.origin_ref ?? "";
+  return ref.startsWith("prp_") ? ref : id;
+}
+
+/** The memories this proposal minted: one, as a rule. Or the one that was claimed under its own id (`claimedUnder`). */
 function mintedFrom(cp: Counterpart, proposalId: string): string[] {
-  return cp.store.list({ type: "memory", originRef: proposalId });
+  const minted = cp.store.list({ type: "memory", originRef: proposalId });
+  return minted.length === 0 && cp.store.row(proposalId)?.type === "memory" ? [proposalId] : minted;
 }
 
 /** Did this proposal mint a reader host's own note (`reader-note.ts`)? Never throws: unknown reads as no. */
@@ -973,11 +1001,13 @@ function mintedReaderNote(cp: Counterpart, proposalId: string): boolean {
 /** Did this proposal mint this reader host's own note? Another's, or the counterpart's memory: no. Never throws. */
 function mintedByHost(cp: Counterpart, proposalId: string, host: string): boolean {
   try {
-    return mintedFrom(cp, proposalId).some((id) => cp.store.readProse(id).meta[HOST_META_KEY] === host);
+    return mintedFrom(cp, proposalId).some((id) => hostsOwn(cp, id, host));
   } catch {
     return false;
   }
 }
+
+const hostsOwn = (cp: Counterpart, id: string, host: string): boolean => cp.store.readProse(id).meta[HOST_META_KEY] === host;
 
 /** The marks a plumbing memory may not carry: about me, the two of us, or the owner (TC1; owner after review of #751). */
 const PLUMBING_REFUSED_MARKS: ReadonlySet<string> = new Set(["me", "us", "owner"]);

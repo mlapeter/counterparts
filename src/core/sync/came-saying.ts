@@ -1,5 +1,4 @@
 /** What another computer sent, asked by the door a memory is said through (builder C, 2027-01-02). Apart from `said-again.ts`: the core imports it, and nothing of the applying. */
-import { labelHead } from "../recall/standing.js";
 import { isCardFact } from "../store/card-fact.js";
 import { normalize } from "../remember/proposals.js";
 import { parseMeta } from "../store/prose.js";
@@ -10,16 +9,14 @@ import type { Store } from "../store/index.js";
 import type { Ref } from "./types.js";
 
 /**
- * THE MEMORIES ANOTHER COMPUTER SENT THAT SAY THIS, so that saying it here is a repeat, as it is for words said here (whose
- * ledger the door asks first). Without it the door kept a second one that every other computer took for the first, and a
- * correction then put away one of the two here. In the same folder, as far as anybody can tell: a folder travels as its
- * project's git address, and one without an address not at all.
+ * THE MEMORIES ANOTHER COMPUTER SENT THAT SAY THIS, whatever became of them here. What saying it again then is (a repeat,
+ * the forgotten one back, a new memory) the door decides, by the rule it has for words said here (#1254,
+ * `counterpart-deposit.ts#saidBefore`): its ledger has only what was said on this computer. In the same folder, as far
+ * as anybody can tell: a folder travels as its project's git address, and one without an address not at all.
  *
- * Replaced since: a repeat while the newer one is alive, or held with its delete still to be undone. Once that is let go
- * or erased, or is what `updates` names, the old words are a new memory (the rule one computer has, #1254). Let go with
- * nothing in its place, or on a delete: new. Nor is one that stays on this computer alone: said again, it reaches the others.
+ * Not one that stays on this computer alone: said again, it is a new memory, and that one reaches the others.
  */
-export function cameSaying(store: Store, body: string, folder: string, updates: unknown): Ref[] {
+export function cameSaying(store: Store, body: string, folder: string): Ref[] {
   const said = normalize(body);
   const [here, same] = store.syncRead((t) => [
     t.addressOf(folder) ?? null,
@@ -28,13 +25,10 @@ export function cameSaying(store: Store, body: string, folder: string, updates: 
   ] as const) ?? [null, []];
   return same.filter((id) => {
     const row = store.row(id);
-    if (row === undefined || row.source === TOLD_SOURCE || isCardFact(row) || store.holdState(id) !== null || isOnlyHere(store, id)) return false;
+    if (row === undefined || row.source === TOLD_SOURCE || isCardFact(row) || isOnlyHere(store, id)) return false;
     const bag = parseMeta(row.meta, id);
     if (typeof bag[FROM_COMPUTER_META] !== "string") return false;
     const there = bag[PROJECT_META] ?? null;
-    if (row.origin_scope !== null ? row.origin_scope !== folder && (there === null || there !== here) : there !== null && there !== here) return false;
-    const newer = labelHead(store, id);
-    if (newer === null) return row.archived === 0;
-    return newer.held === true || !(newer.faded || newer.erased === true || newer.id === updates);
+    return row.origin_scope !== null ? row.origin_scope === folder || (there !== null && there === here) : there === null || there === here;
   });
 }

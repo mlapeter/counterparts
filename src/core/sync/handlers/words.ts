@@ -1,10 +1,11 @@
 /** WHAT IS SAID AND CORRECTED: saves, corrections, replacements, archives, two that say one thing, a journal's additions, and what was settled. */
 import { CORRECTED_REASON, undo, withdrawSlot } from "../../reconsolidation.js";
-import { bringBackForgotten } from "../../bring-back.js";
+import { bringBackForgotten, higherSalience } from "../../bring-back.js";
 import { FORGOTTEN_REASONS } from "../../recall/standing.js";
 import { mergeDayArchive } from "../defaults.js";
 import { SAME_SAID } from "../../store/joined-copies.js";
 import { hashText } from "../../store/prose.js";
+import { rowToSalience } from "../../store/operational.js";
 import { meet, meetStarter } from "../merge/meet.js";
 import { aboutOfRow, landAbout } from "./about.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
@@ -18,6 +19,7 @@ import type { ContradictionRow, Store } from "../../store/index.js";
 import type { Handler, Outcome } from "../apply.js";
 import type { Answer, Cause, Name } from "../named.js";
 import type { SyncTables } from "../tables.js";
+import type { Salience } from "../../types.js";
 import type { AnyAction, Instant, Payloads, Ref } from "../types.js";
 
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
@@ -77,13 +79,27 @@ export const supersede: Handler<"supersede"> = ({ store, tables, action, payload
   return { is: out.changed ? "applied" : "already", ...(clash === null ? {} : { clash }) };
 };
 
+/** The higher of the two, dimension by dimension, as the door that heard it has it (`higherSalience`): in any order, and twice, the same. Only for one in recall. */
+function matterMore(store: Store, id: Ref, said: Salience): boolean {
+  const row = store.row(id);
+  if (row === undefined || row.archived !== 0) return false;
+  const had = rowToSalience(row);
+  const now = higherSalience(had, said);
+  if ((Object.keys(now) as (keyof Salience)[]).every((k) => (had[k] ?? null) === (now[k] ?? null))) return false;
+  store.updatePhysics(id, { salience: now });
+  return true;
+}
+
 /** A replacement or an archive taken back on another computer (`supersede.undo`), by its name. The memory is live again if nothing else keeps it out. Builders C and D. */
 export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action, payload, here }) => {
   const old = here(payload.old);
   const by = payload.by === null ? null : here(payload.by);
   // Each store puts these away by itself and nobody is told, so there is none to name: what went for that reason comes back.
   // One that was forgotten there and said again is as strong here as it is there, whether or not it was forgotten here.
-  if (by === null && FORGOTTEN_REASONS.has(payload.reason)) return { is: bringBackForgotten(store, old, { via: "sync" }).ok ? "applied" : "already" };
+  if (by === null && FORGOTTEN_REASONS.has(payload.reason)) {
+    const back = bringBackForgotten(store, old, { via: "sync" }).ok;
+    return { is: (payload.salience !== undefined && matterMore(store, old, payload.salience)) || back ? "applied" : "already" };
+  }
   if (by === null && mergeDayArchive(payload.reason) !== "travels") return { is: store.row(old)?.superseded_by === null && store.restoreSuperseded(old, payload.reason, { authoredAt: action.at }) ? "applied" : "already" };
   if (payload.of === undefined) return { is: "already", clash: { what: UNDO_UNNAMED, stands: old, other: by } };
   const of = { ...payload.of, by };
