@@ -1070,9 +1070,9 @@ describe("back after nights alone", () => {
         await worker(a);
       }
       if (!erased) expect((await logged()).filter((x) => JSON.stringify(x).includes(MARK)).map((x) => x.kind)).toEqual(["page.write"]);
-      // Here the page it once was, and the reason given for it, stay in the page's own history, as with sync off; there
+      // Here the page it once was stays in the page's own history, as with sync off, and the reason given for it is gone; there
       // too, where it was my page for a day.
-      expect({ a: saying(a), b: saying(b) }).toEqual({ a: ["events", "versions"], b: erased ? [] : ["events", "versions"] });
+      expect({ a: saying(a), b: saying(b) }).toEqual({ a: ["versions"], b: erased ? [] : ["versions"] });
       expect(likeList(a.store)).toEqual([]);
       for (const c of [a, b]) expect(c.server.counterpart.self.page()?.body).toBe("I keep the garden notes.");
       // What was merged with it is still there in its own words.
