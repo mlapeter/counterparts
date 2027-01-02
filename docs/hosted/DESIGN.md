@@ -579,13 +579,13 @@ crypto-shred below), not every tiny scrap. Forgetting ONE memory is unchanged: t
   delete, `accounts.sqlite`'s Litestream history still holds the deleted address until that history ages out. That
   history is the snapshot taken before the delete plus the LTX files after it, and it is SSE-C ciphertext under the
   `control` key, which isn't shredded.
-  - **The bound.** The address lasts at most max(snapshot interval, snapshot retention) after the delete, plus
-    Litestream's retention-enforcement lag. Its docs don't state that lag, and it isn't measured (no binary in the
-    build).
-  - **The settings.** Litestream's defaults (24 h / 24 h) would make the honest bound "24 h plus an unknown lag", so the
-    generated configuration sets **`snapshot.interval` 12 h and `snapshot.retention` 12 h**
-    (`backup.ts#SNAPSHOT_HOURS`). That leaves 12 h of room for the lag inside the 24 h promise.
-  - **The cost.** Two snapshots a day instead of one, and a 12 h point-in-time window.
+  - **The settings.** A snapshot every 6 h, kept 11 h (`backup.ts#SNAPSHOT_HOURS`, `SNAPSHOT_KEPT_HOURS`, where the
+    reasons are; 12 h and 12 h until 2027-01-01).
+  - **The bound: 18 hours**, plus the time an upload takes. The files from before an erase go when the first snapshot
+    after it does: at most 6 h to that one, and 12 h until it is removed. The old settings could take 36 h (one was timed
+    at 26), because whether a 12-hour-old snapshot counted as past 12 h was chance.
+  - **The cost.** Up to four small snapshots a day for a database that changed, and a shorter way back: a restore reaches 5
+    to 12 hours back.
   - The audit rows (person id, action codes, invite id, no address) stay with the tombstones, for 365 days (below).
 - **Account events and tombstones: 365 days, then erased** (Mike, 2026-11-10; AR1, `accounts.ts#RETENTION_DAYS`,
   `app.ts#pruneRetention`, run once a day by the finish timer; the reasoning is in hosted/CONTRACT.md §31c).

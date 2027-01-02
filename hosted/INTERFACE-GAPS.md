@@ -25,10 +25,10 @@
    next to the KEK, behind `KeyWrapper`. Not built.
    - Until then, the beta says "your account email is purged from backups within 24 hours", on the account, done and
      202 pages and in DESIGN §5.2.
-   - Why that holds: with `secure_delete` on, snapshots taken after a delete are clean. The pre-delete snapshot and the
-     LTX files after it are pruned within max(interval, retention) plus Litestream's retention lag. The generated config
-     sets 12 h / 12 h (`backup.ts#SNAPSHOT_HOURS`), which leaves 12 h of room for that lag. The lag is unmeasured
-     without the binary; measure it on the first deploy.
+   - Why that holds: with `secure_delete` on, snapshots taken after a delete are clean. What is from before the
+     delete is pruned within 18 h (a snapshot every 6 h, kept 11: `backup.ts#SNAPSHOT_HOURS`), timed with the real
+     Litestream on file replicas. R2's own lag comes on top and is still to measure (RUNBOOK, "The timed run on a test
+     bucket").
 3. **Closed 2026-10-26: the `src/` store contract's `secure_delete` note.** Measured: node:sqlite's default is 0 on
    22.23 and 24.22, and a deleted row stayed in the file through a checkpoint and a close. `openDb` now sets FAST on
    every connection under both runtimes, so tenant memory stores match bun; the removal path's `VACUUM` then
@@ -120,7 +120,7 @@
     `restore <id>` needs a live store, so our tooling never brings back a deleted store. Two narrow windows remain:
     - control writes Litestream hadn't synced when the volume was lost: an account deleted in the last seconds comes
       back `active`, with its email, and no memory (its key and prefix are gone, and no new key is made);
-    - the 12 h snapshot history, reachable only with a manual `-timestamp`.
+    - the snapshot history (5 to 12 h back), reachable only with a manual `-timestamp`.
 
 14. **No global or cost-weighted budget** (the #653 review, L4). The limits are per account and count calls, not
     their cost: a few accounts each inside their own limits, all running heavy calls, still slow everyone (one

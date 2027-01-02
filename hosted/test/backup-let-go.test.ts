@@ -1,7 +1,7 @@
 /**
  * THE BACKUP LETS GO OF WHAT WAS ERASED, when nobody comes back (`backup.ts#LET_GO_STEPS`). Litestream takes no new
  * snapshot of a database that doesn't change, and so never removes the files an erase left behind: the server makes a
- * store up to three writes that change nothing, 11 hours apart, after anything that may have erased.
+ * store up to three writes that change nothing, an hour under the interval apart, after anything that may have erased.
  *
  * Here: the real app over a temp data root with an injected clock and a stand-in sidecar; a write is seen from outside, by
  * a connection of the test's own (`PRAGMA data_version`). What the real Litestream then does: `hosted/scripts/backup-let-go.ts`.
@@ -16,7 +16,7 @@ import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import type { App } from "../src/app.js";
-import { LET_GO_EVERY_MS, LET_GO_STEPS, SNAPSHOT_HOURS } from "../src/backup.js";
+import { LET_GO_EVERY_MS, LET_GO_STEPS, SNAPSHOT_HOURS, SNAPSHOT_KEPT_HOURS } from "../src/backup.js";
 import { memoryObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { tenantDir } from "../src/tenants.js";
@@ -212,6 +212,17 @@ describe("a store nobody comes back to", () => {
     r = await p.start();
     seen.moved();
     assert.equal(await run(72), LET_GO_STEPS);
+  });
+});
+
+describe("the snapshots' two numbers", () => {
+  test("a snapshot is kept under two whole intervals, with room, so what it holds never waits a third; and over one, so there is always one to go back to", () => {
+    assert.ok(SNAPSHOT_KEPT_HOURS <= 2 * SNAPSHOT_HOURS - 1);
+    assert.ok(SNAPSHOT_KEPT_HOURS > SNAPSHOT_HOURS);
+    // To the first snapshot after an erase, and two more: then the files from before it go.
+    const gone = 3 * SNAPSHOT_HOURS;
+    assert.ok(gone <= 24 - 4, "the account email: within 24 hours, with room for the upload");
+    assert.ok(24 + gone <= 48 - 4, "a chat's delete, its day of waiting included: within about two days");
   });
 });
 

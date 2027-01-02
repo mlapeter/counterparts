@@ -20,7 +20,7 @@ Status on 2026-10-26, late:
   - CONTRIBUTING's CI list (#643).
 - **Folded in after that:**
   - dreaming `auto` for new stores (#644, merged up);
-  - Mike's "account email purged from backups within 24 hours", with snapshots at 12 h / 12 h, and email-under-DEK as a
+  - Mike's "account email purged from backups within 24 hours", with snapshots at 12 h / 12 h (6 h / 11 h since 2027-01-01), and email-under-DEK as a
     gate before any non-family user (#648).
 - **Left:** if master moves again, merge it up the stack in order (hosted tests on every branch under bun and Node 24,
   plus the full root suite on #639). Nothing else is open in this pass.
@@ -670,7 +670,7 @@ Journal findings item 15: the journal keeps each person's words in `<tenant>/app
   makes it empty and it is listed and streamed to the same replica path. Litestream 0.5.17 snapshots a database
   that is behind its replica (db.go ~1589 / ~1767), so the replica's LATEST state becomes the empty file: a plain
   `restore` (even `--force`) brings back the empty one. Only a point-in-time restore from before the loss, within
-  the 12 h retention, recovers it: `docs/hosted/RUNBOOK.md`, "A product's database lost while its store stayed".
+  the few hours a restore reaches back, recovers it: `docs/hosted/RUNBOOK.md`, "A product's database lost while its store stayed".
   There is no command for it yet; by hand.
 - The restore counts in `app.start()`, its `store.restored` audit (`1`, `host`, `0`) and the CLI are per store; a
   store where only a host file came back is not opened and is counted apart ("with only a product database back").
@@ -1671,9 +1671,8 @@ before EM1 deploys.
     brings back are deleted again.
   - A reload records its new session and doesn't recount the day.
   - A user's line carries its own send time.
-- **Still to measure (H5):** how long a deleted row really takes to leave R2. The 24-hour bound is Litestream's
-  config (12 h snapshots, 12 h retention) plus its enforcement lag, which its docs don't state. A drill on a test
-  bucket should time it once, as LS1 timed L0 retention.
+- **Still to measure (H5):** how long a deleted row really takes to leave R2. Timed on file replicas: within 18
+  hours (the 2027-01-01 note at the end). R2's own lag is the RUNBOOK's "timed run on a test bucket".
 
 ## The code's box on the sign-in page (2026-12-22)
 

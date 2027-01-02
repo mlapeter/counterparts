@@ -67,8 +67,22 @@ export const controlBaseFor = (keyId: string): string => `control/${keyId}/`;
 export const CONTROL_REKEY_PENDING =
   "a control re-key (migrate-keys) was cut short: keys/keys.sqlite holds the new control key, not yet proven. Stop the server and run migrate-keys again; it finishes it (docs/hosted/RUNBOOK.md, Write-only backups).";
 
-/** Litestream snapshot interval and retention, in hours (see `config()`): the "purged within 24 h" bound's margin. */
-export const SNAPSHOT_HOURS = 12;
+/**
+ * A SNAPSHOT EVERY 6 HOURS, KEPT 11 (2027-01-01; 12 and 12 before). What an account's erase leaves in the control database's
+ * backup must be gone within 24 hours ("your account email is purged from backups within 24 hours"), and a chat's delete
+ * within about two days of being asked for, a day of which is its hold.
+ *
+ * Litestream 0.5.17 removes the files from before an erase when it removes the first snapshot taken AFTER it. It looks only
+ * when it takes snapshots, and removes one older than the keeping time once there is a newer one. So: at most 6 hours to
+ * the first snapshot, and it goes at the second one after that, 12 hours later: 18 hours, and a chat's delete 42.
+ *
+ * NOT 12, WHICH LOOKS ROUNDER: the keeping time has to sit under two whole intervals. A snapshot is a little over or a little
+ * under 12 hours old at that moment, whichever ran later that time, and at 12 the same file goes then or a whole interval
+ * later, by chance. (At 12 and 12 that made the 24 hours up to 36: one was timed at 26.) And over one interval, so that the
+ * snapshot before the newest is still there: a restore always reaches back at least 5 hours, and up to 12.
+ */
+export const SNAPSHOT_HOURS = 6;
+export const SNAPSHOT_KEPT_HOURS = 11;
 
 /**
  * THE BACKUP LETS GO OF WHAT WAS ERASED, EVEN WHEN NOBODY COMES BACK (2027-01-01). Litestream 0.5.17 removes its small
@@ -77,7 +91,7 @@ export const SNAPSHOT_HOURS = 12;
  * could stay for good (timed with `hosted/scripts/backup-let-go.ts`). One write, changing nothing, makes the next snapshot
  * due; it takes one in the interval AFTER the first snapshot since the erase.
  *
- * An hour under the interval (11 hours): less than one, so no interval is missed, whatever the phase or a late tick. Three: the second
+ * An hour under the interval (5 hours): less than one, so no interval is missed, whatever the phase or a late tick. Three: the second
  * covers an erase long after the store was opened, the third a write Litestream was away for.
  * Owed by every store that is opened (`accounts.ts#oweLetGo`), not per kind of erase: a night's cuts and a worker's are
  * then covered like a chat's delete, and a kind added later is too. A store opened for nothing costs three small snapshots.
@@ -132,7 +146,7 @@ function globalLines(): string[] {
     `l0-retention-check-interval: ${L0_RETENTION_CHECK}`,
     "snapshot:",
     `  interval: ${SNAPSHOT_HOURS}h`,
-    `  retention: ${SNAPSHOT_HOURS}h`,
+    `  retention: ${SNAPSHOT_KEPT_HOURS}h`,
   ];
 }
 
@@ -1434,14 +1448,7 @@ export class Backups {
   /** The Litestream configuration for every store that has a key, and the control databases. No secret in it. */
   config(restoring?: string): string {
     const replica = (path: string, keyFile: string): string[] => this.replicaLines(path, keyFile);
-    // SNAPSHOTS EVERY 12 h, KEPT 12 h (Mike, 2026-10-26: "your account email is
-    // purged from backups within 24 h"). A deleted address lives on in the
-    // control database's history until the last snapshot taken before the
-    // delete ages out: at most max(interval, retention) after the delete, plus
-    // Litestream's retention-enforcement lag, which its docs don't state.
-    // Litestream's defaults (24 h / 24 h) would make the bound "24 h plus an
-    // unknown lag"; 12 h / 12 h leaves 12 h of room for that lag. The cost: two
-    // snapshots a day instead of one, and a 12 h point-in-time window.
+    // Snapshots, and how long each is kept: `SNAPSHOT_HOURS`, `SNAPSHOT_KEPT_HOURS`.
     // LITESTREAM'S OWN LINES TO STDERR (0.5.17 logs to stdout unless
     // `logging.stderr`): the sidecar inherits stderr into the container's log,
     // so a sync error, an R2 403 or an SSE-C refusal shows there. `restore`'s

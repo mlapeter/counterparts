@@ -724,7 +724,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
         year after the delete went into it.
       - The other way back, a copy on the volume (`control.aside-*`, `*.pre-restore-*`), is deleted at the first start a day or more later
         (§31a). An older accounts database in the bucket's own history is gone within the 24 h purge's bound
-        (DESIGN §5.4: max(snapshot interval, retention), both 12 h, plus Litestream's unmeasured lag).
+        (18 h: `backup.ts#SNAPSHOT_HOURS`).
       - Until uploads are proven, the marker stays, and so do the account's rows.
     - **What the rows guard.**
       - Store and person ids are 128 random bits made at sign-up (`id128`), so no id is ever reused.
@@ -1600,7 +1600,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **Forget**: `resident <name> forget-conversation <id>` or the resident's own `forget_conversation` (an app tool,
   offered in a chat while the switch is on): hidden from search and the page at once, undone with
   `unforget-conversation` inside a day, then its rows are deleted on the app's timer (`secure_delete`) and the search
-  index rebuilt. It leaves R2 as any deleted row does: snapshots every 12 h, kept 12 h (`backup.ts#SNAPSHOT_HOURS`),
+  index rebuilt. It leaves R2 as any deleted row does: within 18 h (`backup.ts#SNAPSHOT_HOURS`), inside
   the account page's "within 24 hours". In all: hidden at once, erased after a day, out of the backups within a day
   after that. `resident <name> conversations` lists them (no words). A forgotten conversation is fenced off for good
   (erased or not), and an erase deletes again any rows a restore from before it brought back. The same exposure a
