@@ -4584,7 +4584,7 @@ export class Store {
    *
    * THE BYTES ARE NOT THIS METHOD'S, and never were the rebuild's: a deleted row
    * stays legible in its page until the `VACUUM` and the checkpoint that follow
-   * (`cli/removal.ts#chaseWriteAheadLog`), which write the file anew from live
+   * (the console's `chaseWriteAheadLog`), which write the file anew from live
    * rows alone. This sees to it that no live row holds the words.
    *
    * The whole index is rebuilt as before when an earlier erase never got here,
