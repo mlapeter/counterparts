@@ -68,7 +68,7 @@ import { DATABASE_FILE } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Backups } from "./backup.js";
 import { QUOTA_CONTACT } from "./limits.js";
-import { asCopied, beforeOf, dropBefore, dropCopyOfErased, dropTry, keepFirst, keepOn, sweepBefore } from "./move-in-merge.js";
+import { asCopied, beforeOf, dropBefore, dropCopyOfErased, dropTry, keepFirst, keepOn, keepWhole, sweepBefore } from "./move-in-merge.js";
 import type { BeforeMerge, MergeAnswer } from "./move-in-merge.js";
 import { livedMemories } from "./move-in-stage.js";
 import type { StageAnswer, StageRefusal } from "./move-in-stage.js";
@@ -100,8 +100,8 @@ export const MOVE_IN_WORDS = {
     `Your memory is online: ${String(memories)} memor${memories === 1 ? "y" : "ies"} moved in.${cards > 0 ? ` ${MOVE_IN_CARDS_LEFT(cards, cardFacts)}` : ""} The copy on your computer stays as it was, as a backup. To stop Claude Code on that computer writing to it, run counterparts disconnect there; or keep both, as two separate memories.`,
   merged: (memories: number, added: number, joined: number, aside: number, cards = 0, alsoEarlier = 0, wayBack = true, links = 0) =>
     `Your two memories are one now, online: ${String(memories)} memor${memories === 1 ? "y" : "ies"}, ${String(added)} of them new from your computer.${joined > 0 ? ` ${joined === 1 ? "One was" : `${String(joined)} were`} in both, and ${joined === 1 ? "is" : "are"} kept once.` : ""} Something told to both in different words may be there twice.${aside > 0 ? ` ${String(aside)} thing${aside === 1 ? "" : "s"} couldn't be brought over and ${aside === 1 ? "is" : "are"} still on your computer.` : ""}${alsoEarlier > 0 ? ` Something you deleted on your computer is also an earlier version of ${alsoEarlier === 1 ? "a memory" : `${String(alsoEarlier)} memories`} here, which stay${alsoEarlier === 1 ? "s" : ""}.` : ""}${cards > 0 ? ` ${MOVE_IN_CARDS_LEFT(cards)}` : ""}${links > 0 ? " What using your memories there had taught it about which go together isn't brought over; that is learned again online." : ""} The copy on your computer stays as it was. ${wayBack ? "If this looks wrong, you can undo it from your account page for up to a day: your online memory goes back to how it was, keeping what you've said and deleted since. That ends sooner if something in it is erased, and a computer that syncs with it has to be disconnected first." : "This can't be undone: something you had deleted for good on your computer was still in your online memory, and the copy to go back to held its words, so that copy is gone."}`,
-  unmerged: (aside = 0) =>
-    `Your online memory is back as it was before the two were put together, with what you've said, corrected and deleted since.${aside > 0 ? ` ${String(aside)} small thing${aside === 1 ? "" : "s"} from since then couldn't be kept.` : ""} The copy on your computer stays as it was.`,
+  unmerged: (aside = 0, whole = false) =>
+    `Your online memory is back as it was before the two were put together, with what you've said, corrected and deleted since.${aside > 0 ? ` ${String(aside)} small thing${aside === 1 ? "" : "s"} from since then couldn't be kept.` : ""}${whole ? " What your computer wrote between your two move-ins is still there: it couldn't be told apart." : ""} The copy on your computer stays as it was.`,
   noWayBack: "There is no copy from before to go back to: it is kept for up to a day, and goes sooner when something in it is erased. Nothing was changed.",
   syncing: "A computer of yours keeps its memory in step with this one, so putting this one back would only bring the same things in again. Disconnect that computer first, then undo. Nothing was changed.",
   tooBigTogether: (limit: number) =>
@@ -662,6 +662,7 @@ export class MoveIn {
     const release = await tenants.hold(storeId);
     let paused = false;
     let swapped = false;
+    let [short, whole] = [0, false];
     try {
       at.stage = "close";
       await tenants.close(storeId);
@@ -722,7 +723,9 @@ export class MoveIn {
       if (still.storeId !== storeId) return refuse(409, MOVE_IN_WORDS.failed);
       at.stage = "swap";
       // The one it replaces stays a day under another name. If it can't be kept, nothing is swapped.
-      const earlier = beforeOf(tenant, this.now()) !== null;
+      const kept = beforeOf(tenant, this.now());
+      const earlier = kept !== null;
+      if (kept !== null) ({ short, whole } = kept);
       if (merge !== null && what.staged !== null) keepFirst(tenant, db, this.now(), merge.firstHold, what.scratch);
       swapIn(tenants.root, storeId, next);
       swapped = true;
@@ -732,6 +735,7 @@ export class MoveIn {
         } catch (err) {
           // The two are one already, and the first copy stands as it was.
           this.event("store.import.failed", storeId, `stage=keep-on error=${errorClass(err)}`);
+          keepWhole(tenant, this.now());
         }
       }
       if (what.staged === null) dropBefore(tenant);
@@ -776,7 +780,7 @@ export class MoveIn {
       // The next call opens it. Whether a delete waits in it isn't known, so the timer looks.
       accounts.noteRemovalDue(storeId, this.now());
     }
-    const words = merge === null ? {} : { words: what.staged === null ? MOVE_IN_WORDS.unmerged(merge.aside) : MOVE_IN_WORDS.merged(memories, merge.added, merge.joined, merge.aside, cards, merge.alsoEarlier, this.before(storeId) !== null, merge.links) };
+    const words = merge === null ? {} : { words: what.staged === null ? MOVE_IN_WORDS.unmerged(merge.aside + short, whole) : MOVE_IN_WORDS.merged(memories, merge.added, merge.joined, merge.aside, cards, merge.alsoEarlier, this.before(storeId) !== null, merge.links) };
     return { ok: true, memories, ...(cards > 0 ? { cards } : {}), ...(cardFacts > 0 ? { cardFacts } : {}), ...words };
   }
 

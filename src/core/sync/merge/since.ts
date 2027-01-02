@@ -65,10 +65,23 @@ export function noteOf(drafts: readonly ActionDraft[], key: string): Noted {
 /** Tags a night puts on by itself: no reason to keep a memory that came with the merge. */
 const BY_A_NIGHT: ReadonlySet<string> = new Set(["card", "night", "stem"]);
 
+/** Kinds that say something of memories they name and hold none of their own: without the memory there is nothing to say. */
+const SAID_OF: ReadonlySet<string> = new Set(["supersede", "supersede.undo", "archive", "same", "flag", "settle", "settle.undo", "support", "remind.move", "remind.done", "remind.told", "mark.about", "mark.tags", "mark.feelings", "mark.traits", "mark.core", "revise", "card.revise"]);
+/** Somebody's word, and not what a night or the store came to by itself, which is no reason to keep what a merge brought. */
+function bySomebody(d: ActionDraft): boolean {
+  if (!SAID_OF.has(d.kind) || d.kind === "support" || d.kind === "remind.told") return false;
+  const p = d.payload as { readonly actor?: string; readonly via?: string; readonly source?: string };
+  if (d.kind === "same") return p.via !== "night";
+  if (d.kind === "flag") return !/^(?:dream|slot|pressure|interference|sync|fold)/.test(p.source ?? "");
+  return p.actor === undefined || p.actor === "owner" || p.actor === "session";
+}
+
 /**
  * OF ALL `now` SAYS, what was done since `was` was noted, as the entries to
  * apply on `before`. A memory the merge brought goes whole, once anything was
- * said of it here. One that `before` has gets only what was done to it: the
+ * said of it here: on the memory itself, or by an entry that names it (corrected
+ * by another, settled over, marked). What a night made of one that doesn't go has nothing to
+ * be about, and is left out with it. One that `before` has gets only what was done to it: the
  * merge's own part in it is left out.
  *
  * A DELETE STANDS, whoever made it and when: one that stands now, of a memory
@@ -79,23 +92,26 @@ export function doneSince(drafts: readonly ActionDraft[], was: Noted, before: St
   const ids = new Set(was.ids);
   const whole = new Map<Ref, boolean>();
   const out: ActionDraft[] = [];
+  const names = (d: ActionDraft): readonly Ref[] => d.needs ?? needsOf(d.kind, d.payload as never);
+  const named = new Set(drafts.flatMap((d) => (bySomebody(d) && !ids.has(entryOf(d)) ? names(d) : [])));
   // Whether what the merge brought stays, for something was said of it here: decided before what hangs on it.
   for (const d of drafts) {
     const m = savedOf(d)?.memory;
     const said = m === undefined ? undefined : was.rows[m.id];
     if (m === undefined || said === undefined || whole.has(m.id) || before.row(m.id) !== undefined) continue;
     const had = new Set(said);
-    whole.set(m.id, !had.has(wordsOf(print, m)) || m.feelings.some((f) => !had.has(print("f", f))) || m.traits.some((t) => !had.has(print("n", t))) || (m.about !== null && m.aboutBy !== null && m.aboutBy !== "upgrade" && !had.has(aboutOf(print, m))) || m.tags.some((t) => !had.has(tagOf(print, t.tag)) && !BY_A_NIGHT.has(t.via)));
+    whole.set(m.id, named.has(m.id) || !had.has(wordsOf(print, m)) || m.feelings.some((f) => !had.has(print("f", f))) || m.traits.some((t) => !had.has(print("n", t))) || (m.about !== null && m.aboutBy !== null && m.aboutBy !== "upgrade" && !had.has(aboutOf(print, m))) || m.tags.some((t) => !had.has(tagOf(print, t.tag)) && !BY_A_NIGHT.has(t.via)));
   }
   // What lies only between memories that were brought and stay: a settle, a replacement, an archive of one.
   const among = (d: ActionDraft): boolean => {
-    const of = d.needs ?? needsOf(d.kind, d.payload as never);
+    const of = names(d);
     return of.length > 0 && of.every((id) => whole.get(id) === true && before.row(id) === undefined);
   };
+  const ofOneLeft = (d: ActionDraft): boolean => SAID_OF.has(d.kind) && names(d).some((id) => whole.get(id) === false && before.row(id) === undefined);
   for (const d of drafts) {
     const s = savedOf(d);
     if (s === null) {
-      if (!ids.has(entryOf(d)) || standsInBefore(d, before) || among(d)) out.push(d);
+      if ((!ids.has(entryOf(d)) && !ofOneLeft(d)) || standsInBefore(d, before) || among(d)) out.push(d);
       continue;
     }
     const m = s.memory;

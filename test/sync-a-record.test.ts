@@ -140,7 +140,8 @@ describe("remember", () => {
       const again = await ask("Their sister Ana lives in Lisbon and teaches piano to kids at the conservatory.");
       expect(again["retold"]).toMatchObject({ over: old });
       const sent = (store.syncRead((t) => t.unsent(100)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
-      expect(sent.map((x) => x.kind)).toEqual(["save", "save", "settle"]);
+      // The flag says what sort of settle comes next.
+      expect(sent.map((x) => x.kind)).toEqual(["save", "save", "flag", "settle"]);
     } finally {
       server.counterpart.close();
     }

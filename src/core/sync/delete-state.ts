@@ -276,6 +276,8 @@ export const ALONE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** A round begins: what it reads is at least as new as this, once it is done. */
 export function noteRound(store: Store): void {
+  // The account itself has nobody to wait for.
+  if (onAccount(store)) return;
   store.syncStep((t) => t.set(DELETE_KEY.ROUND, `${String(readUpTo(t) ?? 0)} ${String(store.now())}`));
 }
 
