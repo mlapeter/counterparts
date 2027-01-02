@@ -76,7 +76,7 @@ import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
-import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
+import { eraseAbsent, rowsTaken, settleDeletes } from "../../core/sync/deletes.js";
 import { everyReason, hasSynced } from "../../core/sync/tables.js";
 import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter, type Saying } from "../../core/sync/quoted.js";
 import { lookForUntold } from "../../core/sync/untold.js";
@@ -1205,6 +1205,7 @@ export function ownerRemoval(
         const was = syncIsOn(store) ? rowsSay(store) : null;
         const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed), says);
         if (says !== null) clearStaleWake(store, says);
+        if (syncIsOn(store)) store.syncStep((t) => rowsTaken(store, t, targets.map((x) => x.targetId)));
         return { held, report, did: outOfSync(store, targets.map((t) => t.targetId), says, "cleaned", was) };
       },
       (x) => [...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],
@@ -2002,7 +2003,10 @@ function chaseAbsent(store: Store, ids: readonly string[], opts: Pick<RemovalOpt
       const held = store.removalSeq();
       const was = rowsSay(store);
       for (const id of ids) chaseRemoved(store, id, "self");
-      store.syncStep((t) => ids.forEach((id) => [DELETE_KEY.HANGS, DELETE_KEY.ROWS].forEach((k) => t.set(`${k}${id}`, null))));
+      store.syncStep((t) => {
+        for (const id of ids) t.set(`${DELETE_KEY.HANGS}${id}`, null);
+        rowsTaken(store, t, ids);
+      });
       return { held, did: outOfSync(store, ids, () => false, "cleaned", was) };
     },
     (x) => [...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],

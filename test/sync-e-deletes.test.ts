@@ -1400,6 +1400,25 @@ describe("a computer that had sync off while the others went on", () => {
     expect(a.store.syncRead((t) => t.db.all("SELECT reason FROM core_events WHERE memory_id = ?", three))).toEqual([{ reason: `me (was unmarked): ${TAKEN_OUT}` }]);
   });
 
+  test("a reflection another computer names with its erase goes here too: where the erased memory still is and nothing ties the two, and when the reflection comes after the erase", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    const entry = (n: string) => a.store.put({ type: "memory", kind: "fact", title: `Reflected: ${n}`, body: `It stayed with me all week, ${n}, in words of its own.`, meta: { reflection: `rfl_${n}`, cites: [] }, source: "reflection", learnedOn: "2026-12-01" });
+    const its = (x: string) => [{ kind: "save" as const, payload: { memory: asWritten(a.store, x)! } }];
+    const first = a.did(() => entry("first"), its);
+    const late = entry("late");
+    await rounds(a, b);
+    expect([b.store.row(id)?.body, b.store.row(first)?.body.includes("first"), b.store.row(late)]).toEqual([WORDS, true, undefined]);
+    a.did(() => null, () => [{ kind: "erase", payload: { id, heldAt: null, rows: [first, late] } }]);
+    await a.send();
+    await rounds(b);
+    expect([b.store.isErased(id), b.store.row(first)?.body]).toEqual([true, REDACTED_REFLECTION]);
+    a.did(() => null, () => its(late));
+    await a.send();
+    await rounds(b);
+    expect(b.store.row(late)?.body).toBe(REDACTED_REFLECTION);
+  });
+
   test("the line an erase leaves of a reflection is no earlier wording of it: one sent again by a computer that still has the words doesn't bring them back", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);

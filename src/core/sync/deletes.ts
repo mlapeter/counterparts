@@ -222,10 +222,14 @@ function undoReached(store: Store, tables: SyncTables, id: Ref, asks: ReadonlySe
 /** An erase the account took. The words sync keeps of it go now; the memory's own go in this computer's own removal, which the sweep runs next. */
 export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"], at: Instant, action: string, seq: number | null): Outcome {
   const id = tables.here(p.id);
-  // For a computer without its words to look by: it never came, or was erased here already, and somebody who hadn't heard wrote of it since.
-  if ((store.row(id) === undefined || store.isErased(id)) && (p.rows ?? []).length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...(p.rows ?? [])])].join(" "));
+  // For everybody, also who has its words to look by (2027-01-02): a reflection may be tied to it by a link alone, which
+  // came here with the memory's id taken out already. Or the memory never came, or was erased here before this.
+  const named = (): void => {
+    if ((p.rows ?? []).length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...(p.rows ?? [])])].join(" "));
+  };
   tables.set(`${DELETE_KEY.UNHEARD}${id}`, null);
   if (store.isErased(id)) {
+    named();
     // Erased here by its own clock, and another says now which rows say it.
     if (tables.get(`${DELETE_KEY.ROWS}${id}`) !== undefined) owesHanging(tables, id);
     return DONE;
@@ -237,6 +241,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   }
   const row = store.row(id);
   if (row !== undefined && isSelfPageRow(store, id)) return { is: "aside", reason: "is-the-self-page", retry: false };
+  named();
   // What waits here for it says what its erase has to take off others: on it first, then out of what waits.
   if (row !== undefined) landWaiting(store, [id, ...heldCopies(store, id)]);
   dropTakenOver(store, tables, id);
@@ -379,6 +384,22 @@ function barId(store: Store, tables: SyncTables, id: Ref, reason: string): void 
 function owesHanging(tables: SyncTables, id: Ref): void {
   tables.set(`${DELETE_KEY.HANGS}${id}`, "1");
   owesFiles(tables);
+}
+
+/**
+ * THE ROWS SOMEBODY NAMED FOR THESE ARE DONE (`takeErase`), once the chase has gone over them. One that hasn't come yet
+ * stays named: it was on its way with the words in it, and is chased when it comes (`namedBefore`).
+ */
+export function rowsTaken(store: Store, tables: SyncTables, ids: readonly Ref[]): void {
+  for (const id of ids) {
+    const left = (tables.get(`${DELETE_KEY.ROWS}${id}`) ?? "").split(" ").filter((r) => r.startsWith("mem_") && store.row(tables.here(r)) === undefined);
+    tables.set(`${DELETE_KEY.ROWS}${id}`, left.length === 0 ? null : left.join(" "));
+  }
+}
+
+/** A memory has come that an erase named before it did: what it says of the erased one goes at the next sweep. */
+export function namedBefore(store: Store, tables: SyncTables, id: Ref): void {
+  for (const { ref, value } of keysUnder(tables, DELETE_KEY.ROWS)) if (value.split(" ").includes(id) && store.isErased(ref)) owesHanging(tables, ref);
 }
 
 /** The sweep's half for a delete whose memory never got here: nothing to remove, and the same said of it. */

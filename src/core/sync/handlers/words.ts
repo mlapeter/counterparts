@@ -11,7 +11,7 @@ import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCa
 import { landFields, bornThere, noteBorn, ownLanded, ownSent } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
 import { actorOf, coreStands, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
-import { correctsDeleted } from "../deletes.js";
+import { correctsDeleted, namedBefore } from "../deletes.js";
 import type { ContradictionRow, Store } from "../../store/index.js";
 import type { Handler, Outcome } from "../apply.js";
 import type { Cause } from "../named.js";
@@ -24,6 +24,7 @@ export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
   bornThere(ctx);
   const out = meetStarter(ctx) ?? byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed }));
+  if (out.is === "applied") namedBefore(ctx.store, ctx.tables, ctx.payload.memory.id);
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
   // And what it took the place of names it now.
   if (out.is === "applied") for (const old of waitedFor(ctx.tables, ctx.here(ctx.payload.memory.id))) outStands(ctx.store, ctx.tables, old);

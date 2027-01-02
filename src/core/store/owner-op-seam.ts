@@ -762,8 +762,9 @@ function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: s
   if (!hasSynced(db)) return 0;
   const says = sayer(title, body);
   let n = 0;
-  // A reason on a row of others: what it says of it goes, and what was done stands.
-  const named = new Set([...told, ...(told.has(MY_PAGE) ? myPages(db) : [])]);
+  // A reason on a row of others: what it says of it goes, and what was done stands. By the words, and only where they
+  // aren't here by the rows that were named.
+  const named = body !== "" ? new Set<string>() : new Set([...told, ...(told.has(MY_PAGE) ? myPages(db) : [])]);
   for (const r of everyReason(db)) if (r.of !== id && (named.has(r.of) || (inReasons ?? says)(r.why))) r.takeOut();
   for (const m of entryMemories(db)) {
     if (m.id === id || m.body === REDACTED_REFLECTION) continue;
