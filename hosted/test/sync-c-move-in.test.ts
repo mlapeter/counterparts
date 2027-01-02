@@ -28,6 +28,7 @@ import { importCommand } from "../src/main.js";
 import { MOVE_IN_DOING, MOVE_IN_WORDS, MoveIn, mergeLimitMs } from "../src/move-in.js";
 import type { MoveInResult } from "../src/move-in.js";
 import { BEFORE_MERGE, BEFORE_MERGE_MS, MAY_DIFFER, beforeOf, changedSince, copyBefore, sweepBefore } from "../src/move-in-merge.js";
+import { MOVE_IN_SCRIPT } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
@@ -416,6 +417,97 @@ describe("the online memory stays in use while the two are put together", () => 
     assert.equal(again, 1);
     assert.ok((await online.recall("rained allotment Saturday")).includes(rain));
     assert.ok(!(await online.recall("glaze kiln flue landlord")).includes(kiln));
+  });
+
+  test("the account page is told what is being done with the person's own file, and nobody else is", async () => {
+    const { laptop, online } = await twoLives();
+    const file = await laptop.exported();
+    const other = await connect(online.r, { email: "other@example.com", invite: online.r.app.accounts.createInvite().code });
+    const doing = async (b: Browser): Promise<unknown> => {
+      const res = await b.go("/account/import/doing");
+      assert.deepEqual([res.status, res.headers.get("cache-control")], [200, "no-store"]);
+      return ((await res.json()) as { words: unknown }).words;
+    };
+    assert.equal(await doing(online.browser), null);
+    let going = true;
+    const all = online.bring(file).finally(() => (going = false));
+    const said = new Set<unknown>();
+    while (going) {
+      const [mine, theirs] = [await doing(online.browser), await doing(other.browser)];
+      assert.equal(theirs, null);
+      if (mine !== null) said.add(mine);
+    }
+    assert.equal((await all).status, 200);
+    assert.ok(said.has(MOVE_IN_DOING.together), JSON.stringify([...said]));
+    for (const w of said) assert.ok(Object.values(MOVE_IN_DOING).includes(w as never), String(w));
+    assert.equal(await doing(online.browser), null);
+    const out = await fetch(`${online.r.origin}/account/import/doing`);
+    assert.deepEqual([out.status, await out.json()], [401, {}]);
+  });
+
+  test("with move-ins off there is no such address", async () => {
+    const r = await rig(tmp.root, { sync: true });
+    closers.push(() => r.close());
+    const c = await connect(r, { email: "owner@example.com", invite: r.app.accounts.createInvite().code });
+    const [a, b] = [await c.browser.go("/account/import/doing"), await c.browser.go("/account/import/no-such")];
+    assert.deepEqual([a.status, b.status], [404, 404]);
+  });
+
+  test("the page's script asks while the file is being worked on, one question at a time, and stops at the answer", () => {
+    interface El {
+      textContent: string;
+      files: unknown[];
+      on: Record<string, (e: unknown) => void>;
+    }
+    const el = (): El & Record<string, unknown> => {
+      const e: El & Record<string, unknown> = { textContent: "", files: [], on: {}, getAttribute: () => "t", addEventListener: (n: string, f: (x: unknown) => void) => void (e.on[n] = f), querySelector: (q: string) => (q === "button" ? button : input) };
+      return e;
+    };
+    const [form, button, input, said] = [el(), el(), el(), el()];
+    input.files = [{}];
+    const sent: Record<string, unknown>[] = [];
+    class Xhr {
+      upload: Record<string, () => void> = {};
+      open(method: string, path: string): void {
+        Object.assign(this, { method, path });
+      }
+      setRequestHeader(): void {}
+      send(): void {
+        sent.push(this as never);
+      }
+    }
+    let tick: (() => void) | null = null;
+    new Function("document", "XMLHttpRequest", "setInterval", "clearInterval", MOVE_IN_SCRIPT)(
+      { getElementById: (id: string) => ({ "cp-move-in": form, "cp-move-in-said": said })[id] ?? null, createElement: el }, Xhr, (f: () => void) => ((tick = f), 1), () => (tick = null),
+    );
+    const now = (): (() => void) | null => tick;
+    form.on["submit"]!({ preventDefault: () => undefined });
+    const up = sent[0] as { upload: { onload: () => void }; onload: () => void; onerror: () => void; responseText: string };
+    assert.equal(now(), null, "not while it is still being sent");
+    up.upload.onload();
+    now()!();
+    now()!();
+    assert.deepEqual(sent.slice(1).map((x) => x["path"]), ["/account/import/doing"]);
+    const answer = (x: Record<string, unknown>, status: number, body: string): void => {
+      Object.assign(x, { status, responseText: body });
+      (x["onloadend"] as () => void)();
+    };
+    answer(sent[1]!, 200, JSON.stringify({ words: MOVE_IN_DOING.together }));
+    assert.equal(said.textContent, MOVE_IN_DOING.together);
+    now()!();
+    answer(sent[2]!, 503, "not json");
+    assert.equal(said.textContent, MOVE_IN_DOING.together, "a question that fails changes nothing");
+    now()!();
+    up.responseText = JSON.stringify({ ok: true, words: "Done." });
+    up.onload();
+    answer(sent[3]!, 200, JSON.stringify({ words: MOVE_IN_DOING.swapping }));
+    assert.deepEqual([said.textContent, now()], ["Done.", null]);
+    // Cut off after the file arrived, it may be going on: nothing is claimed.
+    form.on["submit"]!({ preventDefault: () => undefined });
+    const again = sent.at(-1) as typeof up;
+    again.upload.onload();
+    again.onerror();
+    assert.ok(!said.textContent.includes("Nothing was changed"), said.textContent);
   });
 
   test("the time it may take goes by the size of the two", () => {

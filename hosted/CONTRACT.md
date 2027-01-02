@@ -1254,6 +1254,14 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       lasts (`POST /account/import/undo`, its own form only); `main.ts import <email> --undo` is the operator's. The
       copy goes on hosted's ten-minute timer and at start-up, whether or not move-ins are switched on
       (`test/sync-b-way-back.test.ts`).
+      **While the store stays open** (`test/sync-c-move-in.test.ts`): the merge is made into a copy, then the store is
+      shut, compared with the copy table by table, and swapped if nothing differs. Anything new in it: that try is
+      thrown away at once and made again, and after two tries it is done with the store shut. Only tool-use log lines,
+      `gate_session`, one counter and Litestream's own tables may differ (`MAY_DIFFER`; a table nobody has placed counts
+      as a change), and those are dropped: a chat going on in those seconds may be shown a memory twice, and what it used
+      then isn't strengthened. The page asks what is being done (`GET /account/import/doing`: one of `MOVE_IN_DOING`'s
+      sentences or null, for the signed-in person's own file only).
+      **No way back** when the file brought an erase of something still here: the copy would hold its words.
     - **The operator's door** for a big one: `main.ts import <email> <file>`, refused beside a running server's
       mark (`SERVING_MARK`), the same code.
     - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
