@@ -23,10 +23,10 @@
  */
 import { applyIncoming } from "./apply.js";
 import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, asksOf, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, namesOf, onAccount, sentState } from "./delete-state.js";
-import { emptyPages } from "./quoted.js";
+import { cutUnsent, emptyPages, emptyQuoted, madeUnsent } from "./quoted.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
-import { placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
+import { heldCopies, placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
 import { markWakeBehind } from "../self/behind.js";
 import { cutTitles, restoreTitles } from "../self/deleted-titles.js";
 import { dropMentions, findMentions, recordMentions } from "../self/mentions.js";
@@ -112,7 +112,10 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], 
   // It goes with one that is here, whose own hold does the rest. With one that never came here, this is the delete.
   const beside = p.with !== null && store.row(tables.here(p.with)) !== undefined;
   if (beside || row === undefined) held(p.heldAt, `${why}${ELSEWHERE}`);
-  else placeHold(store, id, { at: p.heldAt, actor: "self", why, elsewhere: true });
+  else {
+    placeHold(store, id, { at: p.heldAt, actor: "self", why, elsewhere: true });
+    holdMade(store, tables, id, p.heldAt);
+  }
   heard();
   if (row === undefined) return { is: "applied" };
   // Copies and facts only this computer had joined to it, and its other names: the rest hear of those from here.
@@ -191,12 +194,37 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   if (hold === null) {
     const from = store.removalSeq();
     placeHold(store, id, { at: p.heldAt ?? at, actor: "self", why: HOLD_WHY, elsewhere: true });
+    holdMade(store, tables, id, p.heldAt ?? at);
     tell(store, tables, holdDraftsSince(store, from).filter((d) => d.kind === "hold" && d.payload.id !== p.id));
     lookHere(store, tables, id, p.id, hideAround(store, id));
   }
   // Its own sweep may be on it already: that one finishes it.
   if (hold === null || hold.claims === 0) store.appendRemovalRecord({ memoryId: id, stage: "erasing", actor: "self", reason: ERASED_ELSEWHERE });
+  if (!onAccount(store)) nothingLeaves(store, tables, id);
   return { is: "applied" };
+}
+
+/** What a night here made of it goes on the same hold, as an exact copy does. */
+function holdMade(store: Store, tables: SyncTables, id: Ref, at: Instant): void {
+  if (onAccount(store)) return;
+  for (const made of madeUnsent(store, tables, [id, ...heldCopies(store, id)])) store.appendRemovalRecord({ memoryId: made, stage: "held", actor: "self", reason: `${WITH}${id}${ELSEWHERE}` }, { at });
+}
+
+/**
+ * ERASED EVERYWHERE ELSE, AND THIS COMPUTER IS ABOUT TO SEND (its own sweep comes later, and a night's rounds have none):
+ * what it has still to send is emptied of those words now. The account couldn't: it has none of them left to look by.
+ */
+function nothingLeaves(store: Store, tables: SyncTables, id: Ref): void {
+  const along = heldCopies(store, id);
+  for (const made of along) {
+    const row = store.row(made);
+    // What a night made of it goes right after it, not a day later. An exact copy goes in its own erase.
+    if (row !== undefined && /"(?:dream|reflection)":/.test(row.meta) && store.holdState(made)?.claims === 0) store.appendRemovalRecord({ memoryId: made, stage: "erasing", actor: "self", reason: ERASED_ELSEWHERE });
+  }
+  const all = [id, ...along];
+  forgetWords(tables, along.flatMap((x) => namesOf(store, x)), store.now());
+  cutUnsent(store, tables, all);
+  tell(store, tables, emptyQuoted(store, tables, all, all.flatMap((x) => namesOf(store, x))).again);
 }
 
 /** A memory that isn't here, erased: its id is barred, so its words can't come later. */
@@ -223,7 +251,7 @@ export function takeFound(store: Store, tables: SyncTables, p: Payloads["delete.
   const id = tables.here(p.id);
   if (!store.removalRecord(id).some((r) => r.stage === "held" && !(r.reason ?? "").endsWith(ELSEWHERE))) return DONE;
   // What this computer found itself was in the delete's own answer.
-  const said = new Set(alsoSaid(store, id, []).map((a) => a.id));
+  const said = new Set<Ref>(JSON.parse(tables.get(`${DELETE_KEY.SAID}${id}`) ?? "[]") as Ref[]);
   const denied = new Set(store.deniedIds());
   const fresh = p.also.map((a) => ({ id: tables.here(a.id), how: a.how })).filter((a) => !said.has(a.id) && !denied.has(a.id));
   for (const a of fresh) tables.clash({ action, what: `${NEWS.FOUND}${a.how}:${a.id}`, stands: id, other: a.id, at: store.now() });

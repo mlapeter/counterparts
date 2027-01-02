@@ -14,7 +14,8 @@
  *   have all arrived is ended.
  *
  * A computer that can't reach the account gets no claim and skips its night
- * (`claude-code/night-run.ts`). A claim runs out by itself, and then the next
+ * (`claude-code/night-run.ts`), for three days; then it dreams by itself
+ * (`night-door.ts#goAlone`). A claim runs out by itself, and then the next
  * to ask has it: a computer that died over its night had sent nothing. One that
  * stopped while sending keeps it (`NIGHT.CAME`), and sends the rest when it is back.
  *
@@ -26,7 +27,7 @@ import { DREAM_TUNABLES, Dreams, nightRunLost, nightRunOf } from "../dream/index
 import { markWakeBehind } from "../self/behind.js";
 import { applyIncoming } from "./apply.js";
 import { MAX_BATCH } from "./wire.js";
-import { HELD, NIGHT, forgetHeld, keepMine, nightMine } from "./night-door.js";
+import { HELD, NIGHT, forgetHeld, heardFrom, keepMine, nightMine } from "./night-door.js";
 import { readJson } from "./tables.js";
 import type { Mine } from "./night-door.js";
 import type { AccountLog } from "./log.js";
@@ -40,6 +41,8 @@ export const CLAIM_MS = 45 * 60_000;
 const RENEW_BELOW_MS = 30 * 60_000;
 /** A night nobody here is found running for this long is given back: after a sleep, a round may run a moment before the night's own process wakes. */
 const IDLE_MS = 10 * 60_000;
+/** How closely it is kept when the account was last heard from. */
+const HEARD_MS = 60 * 60_000;
 /** Asks for a night in one round, when something comes in each time. */
 const ASKS = 3;
 
@@ -85,6 +88,9 @@ export async function nightsBefore(store: Store, log: AccountLog): Promise<void>
 export async function nightsAfter(store: Store, log: AccountLog): Promise<boolean> {
   const at = store.observer ? null : where(store);
   if (at === null) return false;
+  if (store.now() - Number(store.syncRead((t) => t.get(NIGHT.HEARD)) ?? 0) >= HEARD_MS) store.syncStep((t) => heardFrom(t, store.now()));
+  // Reached: a night dreamed alone is over, and the next begin asks again.
+  if (store.syncRead((t) => t.get(NIGHT.ALONE)) !== undefined) store.syncStep((t) => t.set(NIGHT.ALONE, null));
   const mine = nightMine(store);
   let more = false;
   if (mine?.stage === "sent") {
