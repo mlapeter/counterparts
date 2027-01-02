@@ -154,8 +154,8 @@ describe("a person's folders", () => {
     expect(out.sent).toContain("github.com/someone/quay");
     for (const path of [quay, quay.replaceAll("\\", "/"), JSON.stringify(quay).slice(1, -1), "RUNNER~1"]) expect(out.sent).not.toContain(path);
     if (process.platform !== "win32") return;
-    // Typed by hand: slashes, and a small drive letter.
-    const typed = quay.replaceAll("\\", "/").replace(/^[A-Z]/, (c) => c.toLowerCase());
+    // As an editor or a person may write it: slashes, and all in small letters.
+    const typed = quay.replaceAll("\\", "/").toLowerCase();
     writeFileSync(scopes, JSON.stringify({ version: 1, scopes: { [typed]: { mode: "off", since: "2026-12-01T00:00:00.000Z" } } }));
     expect((await saved(quay, scopes, "The quay lamp was changed on Tuesday for a brighter one.")).kinds).toEqual([]);
   });

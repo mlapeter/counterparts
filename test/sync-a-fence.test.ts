@@ -70,7 +70,8 @@ describe("settings that will not read", () => {
   });
 });
 
-test("an entry that will not read could be this folder's, or a folder's above it: held; another folder's is not", () => {
+// Not on Windows, where `/work/shed` isn't inside `/work` (`\\` parts them); a real folder in one that is off is in `sync-j-computer.test.ts`.
+test.skipIf(process.platform === "win32")("an entry that will not read could be this folder's, or a folder's above it: held; another folder's is not", () => {
   const entry = { mode: "offf", since: "2026-12-01T00:00:00.000Z" };
   const ask = (key: string): boolean | null => {
     writeFileSync(scopes, JSON.stringify({ version: 1, scopes: { [key]: entry } }));
