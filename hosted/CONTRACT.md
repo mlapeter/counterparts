@@ -1616,9 +1616,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
 
 53. **Erased words leave the file beside a store too** (2027-01-02; `src/side-file.ts`, `src/clear-file.ts`; the number
-    before is kept for work under way). An erase takes a memory's words out of the rows at once and rebuilds the store's
-    file. Where they still are after that, and for how long:
-    - **The store's own file**, until Litestream next folds the write-ahead file (`-wal`) into it: about a minute.
+    before is kept for work under way). An erase takes a memory's words out of the rows at once, in pieces of about 25 ms with
+    everybody's calls let in between. Old copies stay in unused parts of the store's two files until each is written anew
+    (`src/rewrite.ts`), and the record says `complete` only after both. Where the words still are, and for how long:
+    - **The database file**: written anew right after the erase, then until Litestream next folds the write-ahead file
+      (`-wal`) into it: about a minute.
+    - **The search index's file**: written anew after a minute without a call of that person's, and no later than an
+      hour after the erase, called or not. It is never backed up.
     - **The `-wal`.** Backups keep it open, so it can't be emptied. Once it has begun again at its start, and two looks 25 s
       apart found it so, SQLite writes over the old part. In real time beside Litestream: a minute or two, at most three
       in the runs in NOTES, with a save every 10 s, every two minutes or none. A look opens no store.
@@ -1630,9 +1634,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       there a day after the erase are said there too, once a day.
     - **What it costs others.** While it writes over, the store's own calls wait behind it, and a save from another process
       waits: two seconds as a rule and four at the very most, inside the five it waits. The process
-      that does it is started before that, with nobody waiting for it, however long it takes. The erase's own rebuild holds saves
-      longer than that, and has no such limit: on a slow disk it can pass the five seconds, and that save fails.
-    - **Owed after a restart too** (`side_files` in the accounts database: a round and times, no words). With backups on, each
+      that does it is started before that, with nobody waiting for it, however long it takes. The writing anew is in a process
+      of its own too, one file at a time, with only that person's calls waiting: at 30,000 memories 0.3 s, then 2 to 3.5 s
+      for the index. It is killed after 4 s for the database file (about 500 MB on a fast disk) and 30 s for the index, and
+      that counts as a fault. The store's worker, outside that queue, waits for the database file up to five seconds.
+    - **Owed after a restart too** (`side_files` and `rewrites` in the accounts database: rounds, numbers and times, no words). With backups on, each
       store nothing was noted for is looked at once after a start, which also clears what older builds left.
     - **Only stores.** The accounts, sign-in and host databases have a `-wal` of their own, and nothing clears those.
 

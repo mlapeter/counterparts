@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { overdueDeletionFindings } from "../src/adapters/claude-code/doctor.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { finishBeside, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
-import { CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, holdForRemoval, nextHoldAt, overdueHolds } from "../src/core/removal-hold.js";
+import { CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, filesWaiting, holdForRemoval, nextHoldAt, overdueHolds } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
 import type { Db } from "../src/core/store/db.js";
 import { REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
@@ -208,6 +208,17 @@ test("the background worker, a process of its own, doesn't keep others from savi
   expect(longest).toBeLessThan(2_500);
 }, 60_000);
 
+test("the worker beside a server leaves the files to the server, and says so; on a person's own computer it does them", async () => {
+  const run = (walPages?: number): Promise<unknown> =>
+    runOnce({ config: { dataDir: join(root, "store"), injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => clock, ...(walPages === undefined ? {} : { walPages }) } as Parameters<typeof runOnce>[0]);
+  await run(5_000);
+  expect([filesWaiting(s).map((w) => w.id), stages().slice(-3)]).toEqual([[id], ["dark", "chased", "chased"]]);
+  expect(s.row(id)!.body).toBe("");
+  // The store came back to a computer of its own: whoever sweeps next ends it.
+  await run();
+  expect([filesWaiting(s), stages().at(-1), holding()]).toEqual([[], "complete", []]);
+}, 60_000);
+
 test("which frames are an older round's", () => {
   const file = join(root, "made.sqlite");
   const [now, old, zeros] = ["00000002bbbbbbbb", "00000001aaaaaaaa", "0000000000000000"];
@@ -268,6 +279,37 @@ describe("what is different from that", () => {
     const out = ownerRemoval(s, { targetId: id, actor: "owner", reason: "asked", requestedAt: clock });
     expect([out.waits, stages().at(-1), holding()]).toEqual([undefined, "complete", []]);
   });
+
+  test("whoever read it stops, and keeps the file open: the next sweep on a person's own computer empties it and says so", () => {
+    const r = reader(main());
+    sweepHeldRemovals(s, { now: clock });
+    // Past what a round takes before SQLite begins again, so no later one would reach the end of it.
+    for (let n = 0; n < 60; n++) s.put({ type: "memory", kind: "fact", body: `Row ${String(n)} `.repeat(3000) });
+    r.exec("COMMIT");
+    for (let n = 0; n < 200; n++) s.put({ type: "memory", kind: "fact", body: `Later note ${String(n)}.` });
+    expect([finishBeside(s), stages().at(-1)]).toEqual([[main()], "chased"]);
+    clock += HOUR + 1;
+    expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ beside: [], nextAt: null });
+    expect([stages().at(-1), holding()]).toEqual(["complete", []]);
+  }, 30_000);
+
+  for (const who of ["the next sweep", "the next run of the worker"] as const) {
+    test(`a backup was reading both files and has gone, and nothing at all is saved after: ${who} empties them and says so`, async () => {
+      const both = [reader(main()), reader(index())];
+      sweepHeldRemovals(s, { now: clock });
+      const waits = [stages().at(-1), holding()];
+      for (const r of both) leave(r);
+      // Looking is not enough, however often: nobody writes, so nobody begins the file again.
+      for (let hour = 0; hour < 30; hour++) expect(finishBeside(s).length).toBe(2);
+      expect([stages().at(-1), holding()]).toEqual(waits);
+      expect(waits).toEqual(["chased", ["counterparts.sqlite-wal", "cache.sqlite-wal"]]);
+      clock += HOUR + 1;
+      if (who === "the next sweep") expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ beside: [], nextAt: null });
+      // The person's AI has the store open all the while.
+      else await runOnce({ config: { dataDir: join(root, "store"), injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => clock } as Parameters<typeof runOnce>[0]);
+      expect([stages().at(-1), holding()]).toEqual(["complete", []]);
+    }, 30_000);
+  }
 
   test("the owner's erase beside a reader says it is not finished, and the worker's sweep ends it", () => {
     const r = reader(main());

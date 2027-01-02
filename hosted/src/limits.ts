@@ -38,6 +38,8 @@ import { RateLimit } from "./web.js";
 export const MCP_CALLS_PER_MINUTE = 120;
 export const MCP_CALLS_PER_HOUR = 1500;
 export const MCP_IN_FLIGHT = 8;
+/** So many more wait for a slot, unread, while the store's files are written anew (`Tenants#aside`, up to seconds). */
+export const MCP_LATE = 64;
 /** 100 MB (2026-11-17). `mb()` prints it as "100 MB". */
 export const STORE_QUOTA_BYTES = 100 * 1024 * 1024;
 /** Where a person whose memory is full writes for more room (forwards to the operator). */
@@ -116,6 +118,7 @@ export class McpLimits {
   private readonly minute: RateLimit;
   private readonly hour: RateLimit;
   private readonly flying = new Map<string, number>();
+  private readonly late = new Map<string, (() => void)[]>();
   private readonly sizes = new Map<string, { bytes: number; at: number }>();
   private readonly opts: McpLimitsOptions;
   private readonly now: () => number;
@@ -139,7 +142,35 @@ export class McpLimits {
     return true;
   }
 
+  /** Is somebody waiting for a slot of this account's? Who comes after them waits too, until all have had theirs. */
+  isLate(personId: string): boolean {
+    return this.late.has(personId);
+  }
+
+  /** At the cap: a slot as soon as one is given back, in order. Null when too many wait. `gone` when the client has:
+   *  it gives back the slot if it has just had one. */
+  enterLate(personId: string): { readonly turn: Promise<void>; readonly gone: () => void } | null {
+    const line = this.late.get(personId) ?? [];
+    if (line.length >= MCP_LATE) return null;
+    let mine!: () => void;
+    const turn = new Promise<void>((done) => (mine = done));
+    line.push(mine);
+    this.late.set(personId, line);
+    const gone = (): void => {
+      const at = line.indexOf(mine);
+      if (at < 0) return this.leave(personId);
+      line.splice(at, 1);
+      if (line.length === 0 && this.late.get(personId) === line) this.late.delete(personId);
+    };
+    return { turn, gone };
+  }
+
   leave(personId: string): void {
+    const line = this.late.get(personId);
+    const next = line?.shift();
+    if (line?.length === 0) this.late.delete(personId);
+    // The slot goes from one to the other.
+    if (next !== undefined) return next();
     const n = (this.flying.get(personId) ?? 1) - 1;
     if (n <= 0) this.flying.delete(personId);
     else this.flying.set(personId, n);
