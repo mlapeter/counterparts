@@ -5,6 +5,7 @@
  * before reading, and one that waited. Both are asked for here. Which settle or
  * replacement stands doesn't go by the log (`stands.ts`). Builder D.
  */
+import { noteUndoTaken } from "../delete-state.js";
 import { causeBack, momentOf, nameOf, noteBackSent, noteCoreWord } from "../named.js";
 import { noteTags } from "../tag-words.js";
 import { readJson } from "../tables.js";
@@ -20,6 +21,8 @@ const ABOUT: Readonly<Record<string, string>> = { "mark.about": "id", setting: "
 
 /** The log took one of this computer's own: after this its words are gone from the queue, and this is how it is known. */
 export function noteSent(tables: SyncTables, a: AnyAction, seq: number): void {
+  const undo = a.kind === "release" ? (a as Action<"release">).payload : null;
+  if (undo !== null) noteUndoTaken(tables, undo.id, undo.heldAt, a.at);
   // Its words go once it is sent, and with them what sort of undo it was.
   if (a.kind === "settle.undo" && (a as Action<"settle.undo">).payload?.withdrawn === true) tables.set(withdrewKey(a.id), "1");
   const marks = a.kind === "mark.tags" ? (a as Action<"mark.tags">).payload : null;

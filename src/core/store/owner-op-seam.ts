@@ -554,7 +554,6 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   return report;
 }
 
-
 /**
  * Of a settle's trail detail, only what `reconsolidation.ts#undo` reads to put the OTHER memory back: its fade, its
  * archive, its place in the core, its own reminder, and the flags it closed. Named one by one, so nothing a settle

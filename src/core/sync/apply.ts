@@ -23,6 +23,7 @@
  * WHILE THIS RUNS NOTHING IS RECORDED (`Store#syncStep` with `applying`), so
  * what arrives is never sent back as if this computer had done it.
  */
+import { othersHaveIt } from "./delete-state.js";
 import { settledOverDeleted } from "./deletes.js";
 import { HANDLERS } from "./handlers/index.js";
 import { aboutOfRow } from "./handlers/about.js";
@@ -407,6 +408,8 @@ class Run {
     this.tables.markApplied(a.id, seq, this.store.now(), all ? ROW : (out.why ?? out.is));
     if (!all) this.moreAfterAnUndo(a);
     this.alsoAsRow(a, seq);
+    // The account took words about it after its erase, so it has the memory.
+    if (a.payload !== null) for (const r of a.words) othersHaveIt(this.tables, this.tables.here(r), this.store.now(), seq);
     if (out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
     this.counts[out.is] += 1;
     return out.is;

@@ -213,13 +213,13 @@ export function draftsOf(store: Store, id: Ref, opts: ReadOptions): readonly Act
   return new Reader(store, { heldBack: (x) => store.heldBack(x), folderFenced: (f) => store.folderFenced(f), ...opts }).readOne(id);
 }
 
-/** A row's id without the part only its own computer can work out (`Reader#keyOf`). */
 /**
  * A row sent again because its first entry was emptied: a new id, and the same row still (`queue.ts#rowOf`, `waitingRows`), so
  * what reads the rows again finds it. Before the number of a part, which is read off the end (`isLaterPart`).
  */
 export const renewed = (id: string, fresh: string): string => id.replace(/(_p\d+)?$/, (part) => `.r${fresh}${part}`);
 
+/** A row's id without the part only its own computer can work out (`Reader#keyOf`). */
 export const withoutMark = (id: string): string => id.replace(/\.m[0-9a-f]{24}/g, "");
 
 /** When something was last added to a memory that its own number doesn't count: a feeling, a tag, a nudge, a name, what it is about. */

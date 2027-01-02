@@ -282,7 +282,7 @@ export interface Payloads {
   release: { readonly id: Ref; readonly heldAt: Instant };
   erase: { readonly id: Ref; readonly heldAt: Instant | null };
   /** What another computer found that still says a deleted memory. Ids there, never words. */
-  "delete.found": { readonly id: Ref; readonly also: readonly { readonly id: Ref; readonly how: "copy" | "gist" | "version" | "card" | "journal" }[] };
+  "delete.found": { readonly id: Ref; readonly also: readonly { readonly id: Ref; readonly how: "copy" | "gist" | "version" | "card" | "journal" | "only-there" }[] };
 
   // Handoffs
   /** Filed under the git address, one per session. `earlier`: the entry a rewrite kept. */

@@ -30,7 +30,7 @@
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { correctedOrChanged } from "../store/joined-copies.js";
-import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
+import { MADE_OF_KEPT, ONLY_HERE, madeFromAll } from "./made-from.js";
 import { firstOf, forgetStands, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
 import { tagsOf } from "./handlers/order.js";
@@ -40,7 +40,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
 /** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for (`finishBeside`). */
 export const SYNC_BESIDE = "beside ";
@@ -293,12 +293,34 @@ export function wasTold(store: Store, id: Ref): boolean {
 const holdEntry = (t: SyncTables, id: Ref, at: Instant, told: Record<string, ActionId>): QueueRow | undefined =>
   told[String(at)] === undefined ? t.db.get<QueueRow>("SELECT * FROM sync_queue WHERE kind = 'hold' AND instr(action_id, ?) > 0", `hold_${id}_${String(at)}`) : queued(t, told[String(at)] as ActionId);
 
-/** Did the account take an undo of this delete from here? */
-export const undoTaken = (t: SyncTables, names: readonly Ref[], heldAt: Instant): boolean =>
-  t.db.all<{ action: string }>("SELECT action FROM sync_queue WHERE kind = 'release' AND state = 'sent'").some(({ action }) => {
-    const p = readJson(action)?.payload as { id?: string; heldAt?: number } | null | undefined;
-    return p?.heldAt === heldAt && names.includes(p.id ?? "");
-  });
+/**
+ * THE ACCOUNT TOOK AN UNDO OF THIS DELETE, sent from here or from another computer: then it has the memory, whoever
+ * erases a copy of their own later. Noted by the delete's moment, since a sent entry keeps none of its payload.
+ */
+export function noteUndoTaken(t: SyncTables, called: Ref, heldAt: Instant, at: Instant): void {
+  const id = t.here(called);
+  const key = `${DELETE_KEY.TAKEN}${id}`;
+  t.set(key, JSON.stringify([...new Set([...momentsOf(t.get(key)), heldAt])]));
+  othersHaveIt(t, id, at);
+}
+
+const momentsOf = (json: string | undefined): Instant[] => JSON.parse(json ?? "[]") as Instant[];
+
+export const undoTaken = (t: SyncTables, id: Ref, heldAt: Instant): boolean => momentsOf(t.get(`${DELETE_KEY.TAKEN}${id}`)).includes(heldAt);
+
+/**
+ * It was marked as only here (`ONLY_HERE`), and the others have it: it is everybody's again, and what was done to it here
+ * meanwhile is read from its rows. `seq`: of an entry with words about it, which shows that only where it came after the
+ * erase (`ALONE`): one from before may have waited here.
+ */
+export function othersHaveIt(t: SyncTables, id: Ref, at: Instant, seq?: number | null): void {
+  if (t.whyHere(id) !== ONLY_HERE) return;
+  const [log, erased] = (t.get(`${DELETE_KEY.ALONE}${id}`) ?? "").split(" ");
+  if (seq !== undefined && (seq === null || (log === t.log() && seq <= Number(erased)))) return;
+  t.unkeep(id);
+  t.set(`${DELETE_KEY.ALONE}${id}`, null);
+  if (t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(at));
+}
 
 /** `round.ts#ROUND.DONE_AT`, not imported: `core/` sits below it. A test pins them equal. */
 export const ROUND_DONE = "round.doneAt";
