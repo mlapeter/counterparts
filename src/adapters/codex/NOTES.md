@@ -43,3 +43,15 @@ writes an on-marker in an on folder, and the reader tags each `response_item` me
 with provenance `user` as a typed prompt's start, keyed by `promptKey` of its text. That
 the prompt hook's `prompt` equals the rollout's `input_text` was NOT measured; a
 mismatch refuses an on turn and is counted as `refusedPrompts` on the boundary row.
+
+## 2027-01-01 — the note in `AGENTS.md`
+
+The first real Codex run (0.180, our 0.4.18, an invented person, a throwaway store) found that Codex saved nothing in
+9 of 9 chats while the hooks waited for approval. Giving it the SessionStart wake as developer text changed nothing, and
+neither did a better `CODEX_INSTRUCTIONS`: asked to quote them, Codex said it had been given none. The same words in `AGENTS.md`
+worked at once. So `connect` writes a marked block there and `disconnect` takes it out.
+
+- Two `recall`s, because "short, metric, no bullets" was saved and then not found by a question about garlic.
+- Codex reads `AGENTS.override.md` alone when it has words in it, so the note follows it there.
+- Measured with the file in the project folder, where Codex reads the same kind of file; not yet from `~/.codex`.
+- Not measured: approved hooks. The Stop ask may save too, and then a chat may hold the same fact twice.

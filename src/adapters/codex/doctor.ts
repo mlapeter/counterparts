@@ -16,6 +16,7 @@ import {
   CODEX_EVENTS,
   codexMcpEntry,
   codexMemoriesOn,
+  hasCodexAgents,
   hookStates,
   ourPositions,
   trustOf,
@@ -117,7 +118,7 @@ export function codexFindings(input: CodexDoctorInput): CodexFinding[] {
       key: "codex.hooks",
       severity: "amber",
       title: "Codex hooks",
-      detail: `${unapproved.length > 0 ? `Not approved yet: ${unapproved.join(", ")}` : ""}${unapproved.length > 0 && disabled.length > 0 ? "; " : ""}${disabled.length > 0 ? `switched off in Codex: ${disabled.join(", ")}` : ""}. Codex skips a hook until it is approved, so there is no wake, recall or capture there yet.`,
+      detail: `${unapproved.length > 0 ? `Not approved yet: ${unapproved.join(", ")}` : ""}${unapproved.length > 0 && disabled.length > 0 ? "; " : ""}${disabled.length > 0 ? `switched off in Codex: ${disabled.join(", ")}` : ""}. Codex skips a hook until it is approved, so sessions there don't open with the memory or get written up yet; Codex can still look things up and save.`,
       fix: "Start Codex, type /hooks, approve the Counterparts hooks, then restart Codex",
       data: { unapproved: unapproved.length, disabled: disabled.length },
     });
@@ -144,6 +145,15 @@ export function codexFindings(input: CodexDoctorInput): CodexFinding[] {
         : { key: "codex.mcp", severity: "amber", title: "Codex MCP", detail: `counterparts in ${tomlPath} is not launched with --host codex, so it serves as if Codex's model were the counterpart.`, fix: connect, data: { present: true, host: false } },
     );
   }
+
+  // THE NOTE IN THE INSTRUCTIONS FILE CODEX READS (the override alone, when it has words).
+  const override = read(join(input.codexHome, "AGENTS.override.md"));
+  const agentsPath = join(input.codexHome, override !== null && override.trim().length > 0 ? "AGENTS.override.md" : "AGENTS.md");
+  out.push(
+    hasCodexAgents(read(agentsPath) ?? "")
+      ? { key: "codex.agents", severity: "green", title: "Codex instructions", detail: `${agentsPath} tells Codex to use the memory.`, fix: "", data: { present: true } }
+      : { key: "codex.agents", severity: "amber", title: "Codex instructions", detail: `${agentsPath} doesn't tell Codex to use the memory, and without that it rarely saves anything on its own.`, fix: connect, data: { present: false } },
+  );
 
   // CODEX'S OWN MEMORY, which would disagree with this one.
   if (codexMemoriesOn(toml)) {

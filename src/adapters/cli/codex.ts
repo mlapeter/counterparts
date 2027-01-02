@@ -1,10 +1,12 @@
 /**
  * `counterparts connect --host codex` and `disconnect --host codex` (2026-11-09,
- * CX2): Codex's two files, read, backed up, edited (`codex/wire.ts`) and
+ * CX2): Codex's own files, read, backed up, edited (`codex/wire.ts`) and
  * written whole, atomically.
  *
  *   - `$CODEX_HOME/hooks.json` — our four hooks (SessionStart, UserPromptSubmit,
  *     Stop, SessionEnd), appended after every other tool's; theirs untouched.
+ *   - `$CODEX_HOME/AGENTS.md` — one marked block, after what the person wrote
+ *     (2027-01-01): what makes Codex use the memory before the hooks are approved.
  *   - `$CODEX_HOME/config.toml` — our `[mcp_servers.counterparts]` table, the
  *     store and the configuration named in its `env`; on disconnect, that table
  *     and the `hooks.state` rows at our hooks' positions.
@@ -27,10 +29,13 @@ import {
   mergeCodexMcp,
   ourPositions,
   formatLike,
+  hasCodexAgents,
   hasCodexMcp,
+  mergeCodexAgents,
   tomlProblem,
   stateKey,
 } from "../codex/wire.js";
+import { CODEX_AGENTS_TEXT } from "../codex/words.js";
 import { CODEX_HOST } from "../hosts.js";
 import { MCP_SCRIPT, runCommand, shellQuote } from "./install.js";
 import { copyToFreeBackup, tilde } from "./wire.js";
@@ -44,6 +49,9 @@ export function codexHome(home: string, env: Readonly<Record<string, string | un
   const named = env["CODEX_HOME"];
   return typeof named === "string" && named.length > 0 ? named : join(home, ".codex");
 }
+
+/** Codex's own instruction files: it reads the override alone when that one has words in it. */
+export const CODEX_AGENTS_FILES = ["AGENTS.override.md", "AGENTS.md"] as const;
 
 /** The hook command Codex is told to run; `--config` only when the configuration is not where the hook looks by default. */
 export function codexHookCommand(configPath: string | undefined, exe: string = process.execPath): string {
@@ -149,11 +157,19 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
     if (dropped.dropped > 0) toml = { ...toml, text: dropped.text, changed: true };
   }
 
+  // AGENTS.md: connect writes the file Codex will read; disconnect looks in both.
+  const agentsAll = CODEX_AGENTS_FILES.map((name) => ({ path: join(codex, name), raw: readText(join(codex, name)) }));
+  const reads = agentsAll.find((f) => f.raw !== null && f.raw.trim().length > 0)?.path ?? join(codex, "AGENTS.md");
+  const agents = agentsAll
+    .filter((f) => (direction === "wire" ? f.path === reads : f.raw !== null))
+    .map((f) => ({ ...f, ...mergeCodexAgents(f.raw ?? "", direction === "wire" ? CODEX_AGENTS_TEXT : null) }));
+
   const verb = direction === "wire" ? "connect" : "disconnect";
   if (input.dryRun === true) {
     io.out(`Codex (${verb}, dry run — nothing written):`);
     for (const e of hooks.events) io.out(`  hook ${e.event}: ${e.outcome}`);
     io.out(`  MCP server "${CODEX_MCP_NAME}" in ${tilde(tomlPath, home)}: ${toml.changed ? (direction === "wire" ? (toml.had ? "updated" : "added") : "removed") : "unchanged"}`);
+    for (const a of agents) io.out(`  memory lines in ${tilde(a.path, home)}: ${a.changed ? (direction === "wire" ? (a.had ? "updated" : "added") : "removed") : "unchanged"}`);
     return "ok";
   }
 
@@ -166,11 +182,21 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
       if (existsSync(tomlPath)) io.out(`Backed up ${tilde(tomlPath, home)} to ${tilde(copyToFreeBackup(tomlPath, now), home)}.`);
       writeWhole(tomlPath, toml.text);
     }
+    for (const a of agents) {
+      if (!a.changed) continue;
+      if (a.raw !== null) io.out(`Backed up ${tilde(a.path, home)} to ${tilde(copyToFreeBackup(a.path, now), home)}.`);
+      writeWhole(a.path, a.text);
+    }
   } catch (err) {
     io.err(`failed: could not write Codex's files (${err instanceof Error ? err.message : String(err)}). What was backed up is beside each file.`);
     return "failed";
   }
 
+  for (const a of agents) {
+    if (a.broken) {
+      io.err(`Codex instructions: ${tilde(a.path, home)} holds only part of the Counterparts block, so it was left as it is. Delete the lines from "counterparts:begin" to "counterparts:end" by hand${direction === "wire" ? ", then run this again" : ""}.`);
+    }
+  }
   const changed = hooks.events.filter((e) => e.outcome !== "already" && e.outcome !== "absent");
   if (direction === "wire") {
     io.out(
@@ -183,11 +209,19 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
         ? `Codex MCP server "${CODEX_MCP_NAME}": ${toml.had ? "updated" : "added"} in ${tilde(tomlPath, home)}.`
         : `Codex MCP server "${CODEX_MCP_NAME}": already in ${tilde(tomlPath, home)}; nothing changed.`,
     );
+    for (const a of agents) {
+      if (a.broken) continue;
+      io.out(
+        a.changed
+          ? `Codex instructions: ${a.had ? "updated" : "added"} a short note in ${tilde(a.path, home)} telling Codex to use the memory. The rest of that file is as it was.`
+          : `Codex instructions: already in ${tilde(a.path, home)}; nothing changed.`,
+      );
+    }
     io.out("");
     io.out("One step is yours: Codex runs a new hook only once you approve it.");
     io.out("  1. Start Codex, type /hooks, and approve the four Counterparts hooks (SessionStart, UserPromptSubmit, Stop, SessionEnd).");
     io.out("  2. Quit Codex and start it again. The next session wakes with the memory.");
-    io.out("Until then the memory tools work and the hooks are skipped. `counterparts doctor` says which hooks are approved.");
+    io.out("Until then Codex looks things up and saves when it judges it should, and the hooks are skipped. `counterparts doctor` says which hooks are approved.");
     io.out("Codex reads this memory as itself, not as your counterpart, and runs no dreams or reflection: those stay in Claude.");
   } else {
     io.out(
@@ -205,12 +239,13 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
         ? `Codex MCP server "${CODEX_MCP_NAME}": removed from ${tilde(tomlPath, home)}${statesDropped > 0 ? `, with its ${String(statesDropped)} hook approval row${statesDropped === 1 ? "" : "s"}` : ""}.`
         : `Codex MCP server "${CODEX_MCP_NAME}": not in ${tilde(tomlPath, home)}; nothing changed.`,
     );
+    for (const a of agents) if (a.changed) io.out(`Codex instructions: removed our note from ${tilde(a.path, home)}; the rest is as it was.`);
     io.out("Your memory is not touched.");
   }
   return "ok";
 }
 
-/** Is anything of ours in Codex's files (our hooks, or our MCP table)? A read; never throws. */
+/** Is anything of ours in Codex's files (our hooks, our MCP table, or our note)? A read; never throws. */
 export function codexWired(home: string, env: Readonly<Record<string, string | undefined>>): boolean {
   const codex = codexHome(home, env);
   let doc: unknown = {};
@@ -219,5 +254,5 @@ export function codexWired(home: string, env: Readonly<Record<string, string | u
   } catch {
     doc = {};
   }
-  return ourPositions(doc).length > 0 || hasCodexMcp(readText(join(codex, "config.toml")) ?? "");
+  return ourPositions(doc).length > 0 || hasCodexMcp(readText(join(codex, "config.toml")) ?? "") || CODEX_AGENTS_FILES.some((f) => hasCodexAgents(readText(join(codex, f)) ?? ""));
 }
