@@ -36,9 +36,9 @@ import { STATE, blankWords, readJson } from "./tables.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf } from "../store/index.js";
 import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
-import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
+import type { ActionDraft, ActionId, AnyAction, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", HANGS: "delete.hangs.", ROWS: "delete.rows.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", HANGS: "delete.hangs.", NIGHT_TOLD: "told.night.", ROWS: "delete.rows.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
 /** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
 export const SYNC_BESIDE = "beside ";
@@ -317,6 +317,12 @@ export function othersHaveIt(t: SyncTables, id: Ref, at: Instant, seq?: number |
   t.unkeep(id);
   t.set(`${DELETE_KEY.ALONE}${id}`, null);
   if (t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(at));
+}
+
+/** A dream or a reflection that went out from here, or came in: somebody else has it too, and an erase may name it to them (`eraseDrafts`). */
+export function noteNightTold(t: SyncTables, a: AnyAction): void {
+  const id = a.kind === "night" || a.kind === "reflection" ? (a.payload as { id?: unknown } | null)?.id : undefined;
+  if (typeof id === "string") t.set(`${DELETE_KEY.NIGHT_TOLD}${id}`, "1");
 }
 
 /** `round.ts#ROUND.DONE_AT`, not imported: `core/` sits below it. A test pins them equal. */

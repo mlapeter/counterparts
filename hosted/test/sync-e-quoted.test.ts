@@ -617,8 +617,8 @@ describe("a night that was shown the memory, and says its words", () => {
     }
   };
 
-  for (const how of ["joins", "is back, away since before it was written"]) {
-    test(`a computer that ${how} within the 24 hours has no row of it: what hangs on it goes there too, what only quotes it once that is told, and it is called complete no sooner; sync off and on sends none of it`, () =>
+  for (const [how, rewritten] of [["joins", ""], ["is back, away since before it was written", ""], ["joins", "there, and no longer quotes it"], ["joins", "before that, and still quotes it"]] as const) {
+    test(`a computer that ${how} within the 24 hours${rewritten === "" ? "" : ` (the reflection was rewritten ${rewritten})`} has no row of it: what hangs on it goes there too, what only quotes it once that is told, and it is called complete no sooner; sync off and on sends none of it`, () =>
       world(async (w) => {
         const [a, b] = [await w.add("laptop"), await w.add("desk")];
         let c = how === "joins" ? null : await w.add("attic");
@@ -632,12 +632,15 @@ describe("a night that was shown the memory, and says its words", () => {
         const dream = String((await call(a, "dream", { phase: "begin" }))["dream"]);
         await call(a, "dream", { phase: "journal", dream, title: "An errand", text: "I ran the moon's own errand, twice." });
         const reflection = String((await call(a, "reflect", { phase: "begin", dream }))["reflection"]);
-        await call(a, "reflect", { phase: "finish", reflection, entry: `I read it again: ${WORDS} It makes me laugh.`, cites: [], share: null });
+        await call(a, "reflect", { phase: "finish", reflection, entry: `I read it again: ${WORDS} It makes me laugh.`, cites: [ids[1]!], share: null });
         // As one written by a night that doesn't say what it was shown.
         a.store.syncStep((t) => {
-          t.db.run("UPDATE reflections SET shown = '[]', cites = '[]' WHERE id = ?", reflection);
-          t.db.run("UPDATE sync_queue SET action = json_set(action, '$.payload.shown', json('[]'), '$.payload.cites', json('[]')) WHERE kind = 'reflection' AND json_extract(action, '$.payload.id') = ?", reflection);
+          t.db.run("UPDATE reflections SET shown = '[]' WHERE id = ?", reflection);
+          t.db.run("UPDATE sync_queue SET action = json_set(action, '$.payload.shown', json('[]')) WHERE kind = 'reflection' AND json_extract(action, '$.payload.id') = ?", reflection);
         });
+        const entry = a.store.reflection(reflection)!.entry_id!;
+        const AGAIN = "I read something again, and it still makes me laugh.";
+        if (rewritten.startsWith("before")) reword(a, entry, `Once more: ${WORDS}`);
         await asTheDoor(w, a, b);
         const ITS = ["aunt's pencil", "moon's own errand", MARK];
         const has = (x: { dir: string }): string[] => ITS.filter((m) => holding(x.dir, m).length > 0);
@@ -650,6 +653,7 @@ describe("a night that was shown the memory, and says its words", () => {
         c ??= await w.add("attic");
         await asTheDoor(w, c);
         assert.deepEqual([c.store.row(ids[0]!), c.store.isHeld(ids[0]!), has(c)], [undefined, true, ITS]);
+        if (rewritten.startsWith("there")) reword(c, entry, AGAIN);
 
         // Its own clock first: nobody who had the words has spoken yet.
         w.pass(25 * HOUR);
@@ -666,6 +670,7 @@ describe("a night that was shown the memory, and says its words", () => {
           assert.deepEqual([x.dir.split("/").at(-1), has(x)], [x.dir.split("/").at(-1), []]);
           assert.deepEqual([x.feelingsFor(later).map((f) => [f.emotion, f.carried_by]), /redacted/.test(x.dream(dream)?.journal ?? ""), /redacted/.test(x.reflection(reflection)?.entry ?? "")], [[["proud", ""]], true, true]);
         }
+        for (const x of [w.online, a.store, b.store, c.store]) assert.equal(x.row(entry)?.body === AGAIN, rewritten.startsWith("there"), `${x.dir.split("/").at(-1)}: ${x.row(entry)?.body}`);
         assert.equal(stages().at(-1), "complete");
         const from = (await w.entries()).length;
         c.store.syncStep((t) => t.turnOff());
@@ -676,6 +681,34 @@ describe("a night that was shown the memory, and says its words", () => {
         assert.deepEqual(ITS.filter((m) => since.includes(m)), []);
       }));
   }
+
+  test("a reflection that quotes it and stays on its computer is redacted there, and named to nobody", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const x of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) x.store.advanceClock(d);
+      a.store.fenceWith((folder) => folder === "/work/boathouse");
+      const id = await save(a, WORDS);
+      let kept = "";
+      a.did(() => {
+        kept = a.store.put({ type: "memory", kind: "fact", title: "Boats", body: "The boathouse roof leaks over the red canoe.", origin: { scope: "/work/boathouse" } } as unknown as Parameters<typeof a.store.put>[0]);
+      });
+      assert.equal(a.store.heldBack(kept), "fenced");
+      const reflection = String((await call(a, "reflect", { phase: "begin" }))["reflection"]);
+      a.store.syncStep((t) => t.db.run("UPDATE reflections SET shown = ? WHERE id = ?", JSON.stringify([kept]), reflection));
+      await call(a, "reflect", { phase: "finish", reflection, entry: `I read it again: ${WORDS} It makes me laugh.`, cites: [], share: null });
+      await real(w, a, b);
+      assert.equal(b.store.reflection(reflection), undefined);
+      assert.match(a.store.reflection(reflection)?.entry ?? "", /blue watering can/);
+      await removeIt(a, id);
+      await real(w, a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await real(w, a, b);
+      assert.match(a.store.reflection(reflection)?.entry ?? "", /redacted/);
+      const erases = (await w.entries()).filter((e) => (e.action as AnyAction).kind === "erase");
+      assert.ok(erases.length > 0);
+      assert.equal(JSON.stringify(erases).includes(reflection) || JSON.stringify(erases).includes(String(a.store.reflection(reflection)?.entry_id)), false);
+    }));
 
   test("erased in the middle of the night: what waited to go out doesn't say it", () =>
     world(async (w) => {

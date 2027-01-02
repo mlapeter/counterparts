@@ -44,8 +44,8 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import { COPIED, cameFrom } from "../sync/made-from.js";
-import { DELETE_KEY, keysUnder } from "../sync/delete-state.js";
-import { blankWords } from "../sync/tables.js";
+import { DELETE_KEY, keysUnder, onAccount } from "../sync/delete-state.js";
+import { blankWords, syncOn } from "../sync/tables.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
@@ -653,10 +653,17 @@ export function quotedByNights(store: Store, id: string): string[] {
   if (row === undefined) return [];
   const named = row.title !== null && row.title.trim().length >= 8 ? row.title.trim().toLowerCase() : null;
   const quoted = (text: string): boolean => quotes(row.body, text) || (named !== null && text.toLowerCase().includes(named));
-  return [
+  // One that stays on this computer is nobody else's, and isn't named. The account keeps nothing to itself.
+  const told = (x: string): boolean => onAccount(store) || store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${x}`)) !== undefined;
+  const nights = [
     ...store.dreams({ limit: EVERY }).filter((d) => d.journal !== REDACTED_JOURNAL && quoted(`${d.title ?? ""}\n${d.journal ?? ""}`)),
     ...store.reflections({ limit: EVERY }).filter((r) => quoted(`${r.entry ?? ""}\n${r.share ?? ""}\n${saidInDetail(r.detail)?.words ?? ""}`)),
-  ].filter((x) => !`${x.shown} ${"cites" in x ? `${x.cites} ${x.share_cites}` : ""}`.includes(JSON.stringify(id))).map((x) => x.id);
+  ].filter((x) => !`${x.shown} ${"cites" in x ? `${x.cites} ${x.share_cites}` : ""}`.includes(JSON.stringify(id)) && told(x.id));
+  return nights.flatMap((x) => {
+    // The reflection's own memory as well, while what it says now quotes it: it may have been rewritten since.
+    const entry = "entry_id" in x && x.entry_id !== null && store.heldBack(String(x.entry_id)) === null ? store.row(String(x.entry_id)) : undefined;
+    return entry !== undefined && quoted(entry.body) ? [x.id, entry.id] : [x.id];
+  });
 }
 const EVERY = 1_000_000;
 
@@ -762,7 +769,8 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.words ?? ""}`;
     // A row already redacted is read again only for a line sent since (a later `finish`).
     const quoted = (r.entry !== REDACTED_REFLECTION || own !== null) && (quotes(body, text) || (named !== null && text.toLowerCase().includes(named)));
-    if (!shown.had && !cites.had && !shareCites.had && !quoted && !(told.has(r.id) && r.entry !== REDACTED_REFLECTION)) continue;
+    const linked = shown.had || cites.had || shareCites.had;
+    if (!linked && !quoted && !(told.has(r.id) && r.entry !== REDACTED_REFLECTION)) continue;
     db.run(
       `UPDATE reflections
           SET entry = ?, share = ?, share_state = CASE WHEN share_state IN ('offered', 'carried') THEN 'none' ELSE share_state END,
@@ -783,7 +791,7 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     // and its earlier versions lose their words. The row stays — the
     // reflection happened. The removal then indexes the line (`Store#reindexSince`
     // sees that the row changed).
-    if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id);
+    if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id, linked ? null : rewrittenSince(db, r.entry_id, quoted ? (now) => !quotes(body, now) && (named === null || !now.toLowerCase().includes(named)) : null, told));
     n += 1;
   }
   return n;
@@ -792,8 +800,28 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
 /** The title a redacted reflection entry's memory carries. */
 const REDACTED_ENTRY_TITLE = "Reflected: [redacted]";
 
-/** Blank one reflection entry's memory: words, the removed id in its citations, its versions' words. */
-function redactEntryMemory(db: Db, entryId: string, removedId: string): void {
+/**
+ * With sync on: what of it has the person rewritten since, so that what it says now isn't what was found? That stays, on
+ * every computer alike; the title and the text each by itself. `clean` asks them, where the erased words are here to ask
+ * with. Where they never were (`nightsTold`), all goes if whoever had them found them in it as it stands (the memory is
+ * named too), unless this computer has a rewriting that nobody has heard of.
+ */
+function rewrittenSince(db: Db, entryId: string, clean: ((text: string) => boolean) | null, told: ReadonlySet<string>): Kept | null {
+  if (!syncOn(db)) return null;
+  const now = db.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ?", entryId);
+  const was = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ?", entryId);
+  if (now === undefined || was.every((v) => v.body === now.body)) return null;
+  if (clean !== null) return clean(now.body) ? { title: clean(now.title ?? "") } : null;
+  if (told.has(entryId) && db.get("SELECT 1 FROM sync_queue WHERE state IN ('queued', 'night') AND kind = 'revise' AND blanked_at IS NULL AND instr(action, ?) > 0 LIMIT 1", JSON.stringify(entryId)) === undefined) return null;
+  return { title: was.some((v) => v.title !== null) && was.every((v) => v.title !== now.title) };
+}
+/** Its text stays, and its title if this says so. */
+interface Kept {
+  readonly title: boolean;
+}
+
+/** Blank one reflection entry's memory: words, the removed id in its citations, its versions' words. `kept`: what stays as it is now. */
+function redactEntryMemory(db: Db, entryId: string, removedId: string, kept: Kept | null): void {
   const row = db.get<{ meta: string; body: string }>("SELECT meta, body FROM memories WHERE id = ?", entryId);
   if (row === undefined || row.body === "") return;
   let meta: Record<string, unknown> = {};
@@ -803,7 +831,8 @@ function redactEntryMemory(db: Db, entryId: string, removedId: string): void {
     meta = {};
   }
   if (Array.isArray(meta["cites"])) meta["cites"] = (meta["cites"] as unknown[]).filter((x) => x !== removedId);
-  db.run(
+  if (kept?.title === false) db.run("UPDATE memories SET title = ? WHERE id = ?", REDACTED_ENTRY_TITLE, entryId);
+  if (kept === null) db.run(
     "UPDATE memories SET title = ?, body = ?, content_hash = ?, meta = ? WHERE id = ?",
     REDACTED_ENTRY_TITLE,
     REDACTED_REFLECTION,
@@ -817,6 +846,7 @@ function redactEntryMemory(db: Db, entryId: string, removedId: string): void {
     hashText(REDACTED_REFLECTION),
     entryId,
   );
+  if (kept !== null) return;
   // v12: its subject links said which cards the redacted words named; the
   // words are gone, so what they named goes with them.
   try {
