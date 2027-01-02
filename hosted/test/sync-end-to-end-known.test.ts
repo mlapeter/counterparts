@@ -308,6 +308,36 @@ known("K-6", "sync off on both, a feeling noted on one, and the other turned on 
   await alike(laptop, desk, online);
 });
 
+known("K-6", "sync off on both, what a memory is about marked by hand on one, and the other turned on first: the mark reaches the others", async ({ w, laptop, desk, online }) => {
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await laptop.syncOff();
+  await desk.syncOff();
+  const out = await laptop.cli(["about", id, "owner", "--why", "it's hers"]);
+  assert.equal(out.code, 0, out.text);
+  await w.pass(HOUR);
+  await desk.syncOn();
+  await laptop.syncOn();
+  await level(laptop, desk);
+  await alike(laptop, desk, online);
+});
+
+known("K-7", "a delete taken back with sync off, after the others erased it: the same everywhere, or she is told that only this computer has it", async ({ w, laptop, desk, everywhere }) => {
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await forget(laptop, id);
+  await level(laptop, desk);
+  await laptop.syncOff();
+  await w.pass(2 * DAY);
+  await desk.worker();
+  await undo(laptop, id);
+  await laptop.syncOn();
+  await level(laptop, desk);
+  const has = await Promise.all(everywhere.map(async (p) => await p.look((s) => (s.row(id)?.body ?? "") !== "")));
+  const told = (await laptop.cli(["sync"])).text;
+  assert.ok(new Set(has).size === 1 || /only (?:on )?this computer/.test(told), `${has.join(", ")}\n${told}`);
+});
+
 holds("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
   laptop.offline = desk.offline = true;
   await save(laptop, "Marisol teaches the early swimming class.", { people: ["Marisol"] });
