@@ -129,7 +129,7 @@ export const flag: Handler<"flag"> = ({ store, tables, action, payload, seq, her
   if (gone.length > 0 || a === b) return { is: "already" };
   // Withdrawn already, there or here.
   if (isWithdrawn(tables, payload.pair) || store.contradiction(payload.pair)?.state === "withdrawn" || ownUnsettled(tables, seq, (x) => needing(a, b)(x) || needing(payload.a, payload.b)(x)).question) return { is: "already", why: TAKEN_BACK };
-  // Each computer finds these itself (`stands.ts#twoSuccessors`).
+  // Each computer finds these itself (`two-kept.ts`).
   if (payload.source === TWO_SOURCE) return { is: "already" };
   const out = store.flagContradiction({ id: payload.pair, x: a, y: b, source: payload.source, day: store.livedDay() });
   if (out.id !== payload.pair) tables.join(payload.pair, out.id, "same-pair", store.now());

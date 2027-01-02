@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 
 import { CORRECTED_REASON, SETTLE_ACTORS, SLOT_SOURCE, supersede, undo } from "../../reconsolidation.js";
 import { band, changedFade } from "../../physics/index.js";
-import { TWO, TWO_SOURCE, stillTwo, causesOf, causesStanding, coreWord, isBeaten, momentOf, nameInTrail, noteCause, sameName, settleBack } from "../named.js";
+import { TWO_SOURCE, stillTwo, causesOf, causesStanding, coreWord, isBeaten, momentOf, nameInTrail, noteCause, sameName, settleBack } from "../named.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { ContradictionRow, MemoryRow, Store } from "../../store/index.js";
 import type { SettleHow } from "../../types.js";
@@ -213,8 +213,6 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   const known = causesOf(t, old);
   const standing = causesStanding(store, t, old);
   for (const c of standing) if (!known.includes(c)) noteCause(t, old, c);
-  const successors = [...new Set(standing.flatMap((c) => c.by ?? []))].filter((b) => store.row(b) !== undefined && !store.isErased(b) && b !== old);
-  twoSuccessors(store, t, old, standing, successors);
   const last = [...standing].reverse().find((c) => c.by !== null) ?? standing.at(-1) ?? null;
   // One on a delete, or erased by now, is still what took its place, as it is where the delete came after.
   const by = last === null || last.by === null || store.row(last.by) === undefined ? null : last.by;
@@ -239,25 +237,6 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   return done;
 }
 
-/**
- * Two memories took one's place, apart: both are kept, and are a question for as
- * long as both stand, asked when the later of the two was made. Every computer
- * finds it by itself, so it never travels.
- */
-function twoSuccessors(store: Store, t: SyncTables, old: Ref, standing: readonly Cause[], successors: readonly Ref[]): void {
-  const had = JSON.parse(t.get(`${TWO}${old}`) ?? "[]") as Ref[];
-  const since = (x: Ref): Instant => Math.max(...standing.filter((c) => c.by === x).map((c) => momentOf(t, c)));
-  const want = successors.flatMap((x, i) => successors.slice(i + 1).map((y) => ({ id: pairId(x, y), x, y, at: Math.max(since(x), since(y)) })));
-  if (want.length > 0 || had.length > 0) t.set(`${TWO}${old}`, want.length === 0 ? null : JSON.stringify(want.map((w) => w.id)));
-  for (const { id, x, y, at } of want) {
-    if (store.contradictionBetween(x, y) === undefined && isHere(store, x) && isHere(store, y)) {
-      if (store.contradiction(id) === undefined) store.flagContradiction({ id, x, y, source: TWO_SOURCE, day: store.livedDay() });
-      else t.db.run("UPDATE contradictions SET state = 'unsettled', how = NULL, via = NULL, settled_day = NULL WHERE id = ? AND state = 'withdrawn'", id);
-    }
-    t.db.run("UPDATE contradictions SET created_at = ? WHERE id = ? AND source = ? AND created_at != ?", at, id, TWO_SOURCE, at);
-  }
-  for (const x of new Set([...had.flatMap((id) => store.contradiction(id)?.a ?? []), ...want.map((w) => w.x)])) questionsOn(store, t, x);
-}
 // ── its place in the core ───────────────────────────────────────────────────
 
 /**
