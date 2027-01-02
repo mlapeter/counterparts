@@ -21,7 +21,7 @@ import type { NightRun } from "../src/core/dream/index.js";
 import { openCloseSweep } from "../src/core/open-close.js";
 import { setCardsWriting } from "../src/core/person-card.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
-import { nightMine } from "../src/core/sync/night-door.js";
+import { goAlone, mayDream, nightMine } from "../src/core/sync/night-door.js";
 import { pagesApart } from "../src/core/sync/page.js";
 import { CLAIM_MS } from "../src/core/sync/nights.js";
 import type { AccountLog } from "../src/core/sync/log.js";
@@ -711,6 +711,11 @@ describe("back after nights alone", () => {
   /** Every file of a store that still holds these words, as plain bytes. */
   const holding = (c: Computer): string[] =>
     (readdirSync(c.dir, { recursive: true }) as string[]).filter((f) => statSync(join(c.dir, f)).isFile() && readFileSync(join(c.dir, f)).toString("latin1").includes(MARK)).sort();
+  /** The tables of a store in which a row still says it. */
+  const saying = (c: Computer): string[] =>
+    c.store["ops"].all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").map((t) => t.name).filter((t) => JSON.stringify(c.store["ops"].all(`SELECT * FROM "${t}"`)).includes(MARK)).sort();
+  /** Everything can be read, and nothing can be sent. */
+  const cannotSend = (): AccountLog => ({ ...through(log), append: () => { throw new SyncStopped("offline"); }, claimNight: () => { throw new SyncStopped("offline"); } });
   const worker = (c: Computer): Promise<unknown> =>
     runOnce({ config: { dataDir: c.dir, injectionBudgetBytes: 9_000, snapshots: { daily: false } }, embedder: null, build: null, date: c.store.today(), now: () => c.now } as Parameters<typeof runOnce>[0]);
   /** Four days shut with no account, and then a day and a night by itself. */
@@ -750,17 +755,24 @@ describe("back after nights alone", () => {
     },
   });
 
-  for (const erased of [true, false]) {
-    test(`a memory ${erased ? "erased" : "deleted"} elsewhere meanwhile doesn't come back through what was dreamed, thought or written from it`, async () => {
+  for (const how of ["erased elsewhere meanwhile", "deleted elsewhere meanwhile", "erased elsewhere after a round that could send nothing"] as const) {
+    const [erased, tried] = [how !== "deleted elsewhere meanwhile", how.endsWith("nothing")];
+    test(`a memory ${how} doesn't come back through what was dreamed, thought or written from it`, async () => {
       const [a, b] = [await add("laptop"), await add("desk")];
       const ids = await lived(a, b);
       await b.server.call("self_page", {});
       await b.server.call("self_page", { body: "I keep the garden notes.", reason: "begun" });
       await rounds(b, a);
-      if (erased) await removes(b, ids.one);
+      if (erased && !tried) await removes(b, ids.one);
       await alone(a, repeats(ids));
       expect(a.store.reflections({ limit: 5 })).toHaveLength(1);
       expect(a.server.counterpart.self.page()?.body).toBe(SAYS);
+      if (tried) {
+        expect(await round(a, cannotSend)).toBe("offline");
+        expect(a.store.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_queue WHERE state = 'queued' AND tries > 0")?.n)).toBeGreaterThan(3);
+        await removes(b, ids.one);
+        pass(24 * 60 * MINUTE);
+      }
       pass(12 * 60 * MINUTE);
       if (!erased) await removes(b, ids.one);
       await worker(b);
@@ -790,7 +802,10 @@ describe("back after nights alone", () => {
         await worker(a);
         await rounds(b, a, b);
       }
-      // Here the page it once was stays in the page's own history, as with sync off.
+      if (!erased) expect((await logged()).filter((x) => JSON.stringify(x).includes(MARK)).map((x) => x.kind)).toEqual(["page.write"]);
+      // Here the page it once was, and the reason given for it, stay in the page's own history, as with sync off; there
+      // too, where it was my page for a day.
+      expect({ a: saying(a), b: saying(b) }).toEqual({ a: ["events", "versions"], b: erased ? [] : ["events", "versions"] });
       for (const c of [a, b]) expect(c.server.counterpart.self.page()?.body).toBe("I keep the garden notes.");
       // What was merged with it is still there in its own words.
       for (const c of [a, b]) expect(c.store.readProse(ids.two)?.body).toBe(TWICE[1]);
@@ -798,6 +813,25 @@ describe("back after nights alone", () => {
       expect(live(a)).toEqual(live(b));
     });
   }
+
+  test("the account is back before a night alone has begun: whoever claims it has it, and nobody dreams it twice", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    await lived(a, b);
+    pass(4 * 24 * 60 * MINUTE);
+    for (const c of [a, b]) c.store.advanceClock(c.store.today());
+    await a.remember({ text: "The oars need a coat of oil." });
+    await rounds(b);
+    // Alone, as far as it knows; then its network is back, and the other has the night.
+    expect(goAlone(a.store, a.store.today())).toBe(true);
+    expect(mayDream(a.store, a.store.today())).toBe(true);
+    await begin(b);
+    await rounds(b);
+    expect((await begin(b))["dream"]).toMatch(/^drm_/);
+    await rounds(a);
+    await begin(a);
+    await rounds(a);
+    expect((await begin(a))["reason"]).toBe("elsewhere");
+  });
 
   test("both nights folded the same two away: the same on both, and no wording is lost", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];

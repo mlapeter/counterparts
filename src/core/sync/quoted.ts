@@ -113,8 +113,8 @@ export function sayingOf(store: Store, ids: readonly Ref[]): (text: string | nul
   return (text) => [...runsIn(text ?? "", runs)].some(([n, run]) => runs.get(n)?.has(run) === true);
 }
 
-/** Entries the account was never offered: nobody has heard of what they say. */
-const UNSENT = "state IN ('queued', 'night') AND tries = 0 AND blanked_at IS NULL";
+/** Entries the account hasn't said it has: as far as is known here, nobody has heard of what they say. */
+const UNSENT = "state IN ('queued', 'night') AND blanked_at IS NULL";
 
 /**
  * WHAT A NIGHT HERE MADE OF THESE, AND NOBODY HAS HEARD OF: a computer that was alone for some nights dreamed and thought
@@ -125,7 +125,7 @@ const UNSENT = "state IN ('queued', 'night') AND tries = 0 AND blanked_at IS NUL
  */
 export function madeUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): Ref[] {
   const says = sayingOf(store, ids);
-  const saves = t.db.all<{ id: Ref | null }>(`SELECT json_extract(action, '$.payload.memory.id') AS id FROM sync_queue WHERE kind = 'save' AND action_id LIKE 'act\\_%' ESCAPE '\\' AND ${UNSENT} AND json_valid(action)`);
+  const saves = t.db.all<{ id: Ref | null }>(`SELECT json_extract(action, '$.payload.memory.id') AS id FROM sync_queue WHERE kind = 'save' AND action_id NOT LIKE 'mrg\\_%' ESCAPE '\\' AND ${UNSENT} AND json_valid(action)`);
   return [...new Set(saves.flatMap((s) => (s.id === null || ids.includes(s.id) ? [] : [s.id])))].filter((id) => {
     const row = store.row(id);
     if (row === undefined || row.type !== "memory" || row.body === "" || store.holdState(id) !== null) return false;
@@ -206,8 +206,9 @@ class Sieve {
     for (const v of row === null ? [] : store.versions(row)) if (this.said(v.body).size > 0) this.pagePrints.add(hashText(v.body));
   }
 
-  private unsent(id: ActionId): boolean {
-    return this.store.syncRead((t) => t.db.get(`SELECT 1 AS x FROM sync_queue WHERE action_id = ? AND ${UNSENT}`, id) !== undefined) === true;
+  /** How often an entry still to be sent was tried; null for one that was sent. */
+  private triesOf(id: ActionId): number | null {
+    return this.store.syncRead((t) => t.db.get<{ tries: number }>(`SELECT tries FROM sync_queue WHERE action_id = ? AND ${UNSENT}`, id)?.tries ?? null) ?? null;
   }
 
   /** Is this a memory of which an earlier wording was taken out? */
@@ -258,8 +259,9 @@ class Sieve {
     if (found.size === 0) return;
     if (a.kind === "page.write") {
       // The last one stands, and so does the one that is my page here.
-      // One that nobody has heard of goes empty: the cut that follows writes the page again.
-      if (this.pageBody !== null && p["body"] === this.pageBody && !this.unsent(a.id)) this.standing.push(a.id);
+      // One still to be sent goes empty: the cut that follows writes the page again. Tried before, it may be there all the same.
+      const tries = this.pageBody !== null && p["body"] === this.pageBody ? this.triesOf(a.id) : undefined;
+      if (tries === null) this.standing.push(a.id);
       else this.pages.push(a.id);
       if (typeof p["body"] === "string") this.pagePrints.add(hashText(p["body"]));
       return;
@@ -328,8 +330,9 @@ class Sieve {
 
   /** After the last entry: the last page stands, whether or not it has come here. */
   done(): { readonly empty: readonly ActionId[]; readonly standing: readonly ActionId[] } {
-    const last = this.pages.filter((p) => p === this.lastPage && !this.unsent(p));
-    return { empty: [...this.gone, ...this.pages.filter((p) => !last.includes(p))], standing: [...this.standing, ...last] };
+    const last = this.pages.filter((p) => p === this.lastPage && this.triesOf(p) === null);
+    const tried = this.pages.filter((p) => (this.triesOf(p) ?? 0) > 0);
+    return { empty: [...this.gone, ...this.pages.filter((p) => !last.includes(p))], standing: [...this.standing, ...last, ...tried] };
   }
 
   /** What to send for the ones to be emptied, under ids of their own: the merge's may be the ones just emptied. */

@@ -89,6 +89,8 @@ export async function nightsAfter(store: Store, log: AccountLog): Promise<boolea
   const at = store.observer ? null : where(store);
   if (at === null) return false;
   if (store.now() - Number(store.syncRead((t) => t.get(NIGHT.HEARD)) ?? 0) >= HEARD_MS) store.syncStep((t) => heardFrom(t, store.now()));
+  // Reached: a night dreamed alone is over, and the next begin asks again.
+  if (store.syncRead((t) => t.get(NIGHT.ALONE)) !== undefined) store.syncStep((t) => t.set(NIGHT.ALONE, null));
   const mine = nightMine(store);
   let more = false;
   if (mine?.stage === "sent") {
