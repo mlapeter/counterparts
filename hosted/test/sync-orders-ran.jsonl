@@ -15,3 +15,7 @@
 {"on": "713cad605", "how": "FROM=A.B.nB.qB.B.A STEPS=dB,xB,eB,uA,vA,uB,A,B,day,C", "carrier": "feeling", "steps": 7, "looked": 3, "red": 0, "redOrders": {}}
 {"on": "713cad605", "how": "FROM=A.B.nB.qB.B.A STEPS=dB,xB,eB,uA,vA,uB,A,B,day,C", "carrier": "feeling", "steps": 8, "looked": 15, "red": 0, "redOrders": {}}
 {"on": "713cad605", "how": "FROM=A.B.nB.qB.B.A STEPS=dB,xB,eB,uA,vA,uB,A,B,day,C", "carrier": "feeling", "steps": 9, "looked": 67, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "FROM=A STEPS=qO,qA,dO,uO,dA,uA,A,B,day,C", "carrier": "settle", "steps": 2, "looked": 2, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "FROM=A STEPS=qO,qA,dO,uO,dA,uA,A,B,day,C", "carrier": "settle", "steps": 3, "looked": 13, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "FROM=A STEPS=qO,qA,dO,uO,dA,uA,A,B,day,C", "carrier": "settle", "steps": 4, "looked": 74, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "FROM=A STEPS=qO,qA,dO,uO,dA,uA,A,B,day,C", "carrier": "settle", "steps": 5, "looked": 353, "red": 1, "redOrders": {"threw": ["A.dA.day.A.uO"]}}
