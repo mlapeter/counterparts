@@ -3,7 +3,7 @@
  * too (`adapters/sync/this-computer.ts`). Invented tokens; the home is this
  * test's own, and so is the other computer's.
  */
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { syncKeyFindings } from "../src/adapters/claude-code/doctor-sync.js";
 import { folderNow, noteHere, sameFolder } from "../src/adapters/sync/here.js";
 import { forgetSignIn, keptIn, readSignIn, signInOf, signInPath, strayKeys, sweepLeftovers, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
 import type { SignIn } from "../src/adapters/sync/sign-in-file.js";
+import { HttpLog } from "../src/adapters/sync/http-log.js";
 import { signOutOf } from "../src/adapters/sync/sign-in.js";
 import { cantKeep, placeOf } from "../src/adapters/sync/this-computer.js";
 import { Store } from "../src/core/store/index.js";
@@ -185,4 +186,76 @@ test("signing out where the key can't be read says that the computer is still li
 test("under `bun test` the real home is refused even with nothing else set", () => {
   expect(() => placeOf({ HOME: "/home/ann" }, "linux")).toThrow("refused");
   expect(() => placeOf({ HOME: "/home/ann", XDG_STATE_HOME: join(root, "state") }, "linux")).not.toThrow();
+});
+
+describe("two programs renew one sign-in", () => {
+  const WIRE = { "x-counterparts-sync": "1" };
+  const given = (n: string): Response => new Response(JSON.stringify({ access_token: `access-${n}`, refresh_token: `refresh-${n}`, expires_in: 900, token_type: "Bearer" }), { status: 200 });
+  const RAN_OUT = { ...ANNS(), until: 0 };
+  /** What a program asks with once its renewal was answered with `answer`; then it is stopped. */
+  async function renews(s: Store, answer: () => Promise<Response>): Promise<string | undefined> {
+    let used: string | undefined;
+    const log = new HttpLog({
+      kept: keptIn(s), computer: "cmp_a", level: 1, account: "acc",
+      fetch: (url, init) => {
+        if (String(url).endsWith("/oauth/token")) return answer();
+        used = new Headers(init?.headers as HeadersInit).get("authorization")?.slice("Bearer access-".length);
+        return Promise.resolve(new Response("{}", { status: 500, headers: WIRE }));
+      },
+    });
+    await log.identity().catch(() => undefined);
+    return used;
+  }
+
+  test("the one asked for later is kept, whichever answer comes last", async () => {
+    const dir = signedIn();
+    const s = Store.open({ dir });
+    try {
+      for (const [slow, kept] of [["first", "b"], ["second", "b"]] as const) {
+        writeSignIn(dir, RAN_OUT);
+        const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+        const a = renews(s, async () => (await wait(slow === "first" ? 120 : 30), given("a")));
+        await wait(20);
+        // It had read the old one before the first was kept.
+        const b = renews(s, async () => (await wait(slow === "first" ? 20 : 80), given("b")));
+        expect([slow, await a, await b]).toEqual([slow, slow === "first" ? "b" : "a", "b"]);
+        expect([slow, readSignIn(dir)?.access]).toEqual([slow, `access-${kept}`]);
+      }
+    } finally {
+      s.close();
+    }
+  });
+
+  test("told to try again, it waits for the other program's and goes on with that; with none, it is offline and nothing is lost", async () => {
+    const dir = signedIn();
+    const s = Store.open({ dir });
+    const busy = (): Response => new Response('{"error":"temporarily_unavailable"}', { status: 503 });
+    try {
+      writeSignIn(dir, RAN_OUT);
+      const used = await renews(s, () => {
+        setTimeout(() => keptIn(s).write({ ...ANNS("other"), asked: Date.now() }, RAN_OUT), 300);
+        return Promise.resolve(busy());
+      });
+      expect(used).toBe("other");
+      writeSignIn(dir, RAN_OUT);
+      expect(await renews(s, () => Promise.resolve(busy()))).toBeUndefined();
+      expect(readSignIn(dir)?.refresh).toBe("refresh-1");
+    } finally {
+      s.close();
+    }
+  });
+
+  test("turned off, or off and on again meanwhile: a late answer puts nothing back", async () => {
+    const dir = signedIn();
+    const s = Store.open({ dir });
+    try {
+      for (const then of [() => forgetSignIn(dir), () => writeSignIn(dir, { ...ANNS("new"), client: "another" })]) {
+        writeSignIn(dir, RAN_OUT);
+        expect(await renews(s, () => (then(), Promise.resolve(given("late"))))).toBeUndefined();
+        expect([undefined, "access-new"]).toContain(readSignIn(dir)?.access);
+      }
+    } finally {
+      s.close();
+    }
+  });
 });
