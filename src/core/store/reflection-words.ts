@@ -136,7 +136,7 @@ export function clearRedactedDetails(db: Db): number {
 
 /**
  * Meta: the files are to be written anew though no erase waits for it. Set here, by the clean-up above; whoever sweeps
- * erases does it and takes the note away (`adapters/cli/removal.ts`). A value of its own each time, so that what was asked
+ * erases does it and takes the note away (the console's removal, `FILES_OWED_KEY`). A value of its own each time, so that what was asked
  * for meanwhile isn't taken as done.
  */
 export const FILES_OWED_KEY = "erase.files";
