@@ -1335,9 +1335,19 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **At most one renewal at a time gives a computer's sign-in new tokens.** Spending the refresh token is one write. Whoever
       comes with one spent within the last 30 seconds gets a 503, `temporarily_unavailable`: nothing is given and nothing
       ends (`oauth-adapter.ts#JUST_RENEWED_MS`). A sign-in disconnected during its renewal gets no token either.
-    - **One lost answer to a renewal doesn't sign a computer out.** Its last refresh token is taken once more for ten
-      minutes after it was spent, unless the one that followed has been used. What the lost answer held is spent then, so
-      if two hold one sign-in, it ends as soon as the other comes. An AI's sign-in has no such second time.
+    - **One lost answer to a renewal doesn't sign a computer out.** Its last refresh token is taken once more within
+      seven days after it was spent, as long as nothing of the answer was ever used, for a call or for a renewal: a laptop
+      closed at that moment is rarely open again in minutes. What the lost answer held is spent then, so if two hold one
+      sign-in, it ends as soon as the other comes. Disconnecting the computer or closing the account ends both at once. An
+      AI's sign-in has no such second time.
+    - **What a thief could do with a copy of that one spent token.** Nothing, once the computer has made a single call with
+      the new one, normally within a second. If the answer really was lost, whoever brings the old token first, in those
+      seven days, is signed in as that computer: able to read the whole memory that is synced, and to add, change and delete in it, until the sign-in ends.
+      It ends the moment the real computer wakes and asks. The person sees it there: sync has stopped and asks them to sign
+      in again. Until then the account page shows that computer as used at a time when it was off, and disconnecting it
+      there ends it. If the real computer comes first, the thief gets nothing, and asking ends the sign-in, which the
+      person sees in the same way. On the computer the token is kept encrypted, with its key in another place
+      (`src/core/sync/CONTRACT.md`), so a copied memory folder doesn't hold it.
     - **A computer's name is the one the person saw when they allowed it.** It comes from the sign-in, never from a later
       request, is theirs to change on the account page, and is kept in their own store only: the sign-in's record lets
       it go once the store has it (`OidcStore#forgetClientName`). It goes when the computer leaves.
