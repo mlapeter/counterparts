@@ -24,7 +24,7 @@ import { mergeActionId } from "../record.js";
 import { STATE } from "../tables.js";
 import { strayIn } from "../travel.js";
 import { envelope, queueRows } from "./queue.js";
-import { isLaterPart, readRows } from "./rows.js";
+import { isLaterPart, readRows, secretOf } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, AnyAction, ComputerId, Instant, LogId, MemoryAsWritten, Ref } from "../types.js";
@@ -71,7 +71,7 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
   if (!opts.backup()) return { ok: false, reason: "no-backup" };
   const before = into.countMemories({ type: "memory", archived: false });
   const folders = nameFolders(from, into);
-  const read = readRows(from, { computer: opts.computer });
+  const read = readRows(from, { computer: opts.computer, key: secretOf(into) });
   const left = [...read.left];
   const drafts = opts.only === undefined ? [...read.drafts] : read.drafts.filter(opts.only);
   const deletes = drafts.filter((d) => d.kind === "hold" || d.kind === "erase" || d.kind === "release").length;

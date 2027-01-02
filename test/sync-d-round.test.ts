@@ -77,12 +77,55 @@ test("with folder settings that can't be read nothing of a folder is sent, it sa
   await round(a);
   await round(b);
   expect(b.store.row(id)).toBeUndefined();
+  // None there, and some that won't read.
+  expect(notes(a)).toContain("1 memory waits on this computer: this memory has no settings beside it");
+  writeFileSync(join(root, "scopes.json"), "{");
   expect(notes(a)).toContain("1 memory waits on this computer: the folder settings");
   a.store.fenceWith(() => false);
   await round(a);
   await round(b);
   expect(b.store.row(id)).toBeDefined();
-  expect(notes(a)).not.toContain("folder settings");
+  expect(notes(a)).not.toContain("waits on this computer");
+});
+
+test("a folder turned off while what it holds waits to be sent: that stays; what may have gone already is followed, until the account is a new one", async () => {
+  const a = await add("a");
+  const off = (folder: boolean): void => a.store.fenceWith((f) => folder && f === "/work/a");
+  const sent = async (): Promise<string> => {
+    const { log: id } = await log.identity();
+    const page = await log.read(id, 0, 1_000);
+    return page.ok ? JSON.stringify(page.entries.map((e) => e.action)) : "";
+  };
+  off(false);
+  await round(a);
+  await a.remember({ text: "The zanzibar kiln needs two hours to cool.", tags: ["zanzitag"], people: ["Zanziquill"] });
+  expect(unsent(a).map((x) => x.kind)).toContain("save");
+  off(true);
+  await round(a);
+  await round(a);
+  expect(await sent()).not.toMatch(/zanz/i);
+  expect(unsent(a)).toEqual([]);
+
+  // Sent, and no answer came: the account may have it, so it goes on, and so does what is done to it.
+  off(false);
+  const tried = await save(a, "The awning sticks when it rains.");
+  const dropped = { append: () => Promise.reject(new SyncStopped("offline")) };
+  expect((await round(a, {}, dropped)).stopped).toBe("offline");
+  off(true);
+  await round(a);
+  expect(await sent()).toContain("awning");
+  a.store.reinforce(tried, a.store.livedDay(), "referenced", { session: "s" });
+  expect(unsent(a).length).toBeGreaterThan(0);
+  await round(a);
+
+  // The same, and then the account begins again: the new one never had it.
+  off(false);
+  await save(a, "The gutter hums in a north wind.");
+  await round(a, {}, dropped);
+  off(true);
+  log = new FakeLog(() => NOON);
+  for (let i = 0; i < 2; i += 1) expect((await round(a)).stopped).toBeNull();
+  expect(await sent()).not.toMatch(/gutter|awning|zanz/i);
 });
 
 test("a delete beats a correction made apart, whichever reaches the account first, and both end erased", async () => {
@@ -455,6 +498,11 @@ describe("a folder by its git address", () => {
   test("every way of writing one remote is one address, and a secret in it is dropped", () => {
     for (const url of ["git@github.com:Someone/Kiln.git", "https://github.com/someone/kiln", "https://me:s3cret@github.com/someone/kiln.git", "ssh://git@github.com:22/someone/kiln.git/"]) expect(normalAddress(url)).toBe("github.com/someone/kiln");
     for (const url of ["/srv/git/kiln.git", "file:///srv/git/kiln.git", "../kiln", "C:\\work\\kiln"]) expect(normalAddress(url)).toBeNull();
+    // No piece of a password, and no name a path on somebody's server says.
+    for (const url of ["https://me:pa/ss@word@host.example/o/r", "https://me:12/ss@host.example/o/r", "https://me:12/x?y@host.example/o/r", "https://me:p@ss/word@host.example/o/r", "me:pa/ss@word@host.example:o/r"]) expect(normalAddress(url)).toBeNull();
+    for (const url of ["me@host.example:/home/me/kiln.git", "me@host.example:~/kiln.git", "ssh://host.example/~me/kiln", "ssh://me@host.example/Users/me/kiln", "host.example:/export/home/me/kiln"]) expect(normalAddress(url)).toBeNull();
+    expect(normalAddress("git@github.com:home/assistant.git")).toBe("github.com/home/assistant");
+    expect(normalAddress("git@host.example:team/kiln.git")).toBe("host.example/team/kiln");
   });
 
   test("a repository, a folder inside one, a worktree of one, and one with no remote", () => {

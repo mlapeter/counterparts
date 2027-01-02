@@ -4,10 +4,13 @@
  * what becomes one and what stays two; here is where it runs and how it is
  * undone.
  *
- * IN THE STAGING CHILD, ON A COPY. The online store is held shut and its file
- * only read; the merge is made on a copy in scratch, and the result takes the
- * store's place by the move-in's own one rename. Stopped anywhere before that,
- * nothing has changed, and the same file sent again does the whole of it.
+ * IN THE STAGING CHILD, ON A COPY, WHILE THE ONLINE STORE STAYS OPEN. The merge
+ * is made from a copy in scratch. Then the store is held shut, compared with
+ * what was copied (`changedSince`), and where nothing has changed the result
+ * takes its place by the move-in's own one rename. Anything changed: the result
+ * is thrown away and made again, twice, and then with the store shut. Stopped
+ * anywhere before the rename, nothing has changed, and the same file sent again
+ * does the whole of it.
  *
  * THE WAY BACK. At the rename the old database isn't deleted: it gets a second
  * name, `<tenant>/before-merge/counterparts.sqlite`, for 24 hours. Undoing puts
@@ -65,6 +68,63 @@ export interface MergeFileOptions {
   readonly heapLimitBytes?: number;
   /** Absent: a merge. Else the way back from the one made then. */
   readonly undo?: { readonly mergedAt: number };
+  /** The online store is in use: read it once, into `asCopied`, for `changedSince` to compare with. */
+  readonly open?: boolean;
+}
+
+/** In scratch: the online store as the merge read it. */
+export const asCopied = (scratch: string): string => join(scratch, "as-copied.sqlite");
+
+/** What a try left in scratch goes at once: something in it may have been erased since. */
+export function dropTry(scratch: string): void {
+  for (const d of ["merged", "other", "snapshots"]) rmSync(join(scratch, d), { recursive: true, force: true });
+  dropCopy(scratch);
+}
+
+function dropCopy(scratch: string): void {
+  for (const end of ["", "-wal", "-shm", "-journal"]) rmSync(`${asCopied(scratch)}${end}`, { force: true });
+}
+
+/**
+ * WHAT MAY DIFFER between the store now and as it was copied, and is then lost at the swap. Everything else, and any
+ * table not named here, starts the merge again. What a chat that only asks writes, and what is lost with it:
+ * `gate_session`, which memories one conversation was already shown, so one may be shown to it again and the ones it
+ * used in those minutes aren't strengthened for it; `mcp.recall`, a line in the log of tool use; a count of background
+ * processes. `_litestream_*` is the backup's own, written by it with nobody there.
+ */
+export const MAY_DIFFER = {
+  tables: ["gate_session", "sqlite_sequence", "_litestream_seq", "_litestream_lock"],
+  /** New lines of these names, with no once-only key. A line gone or altered is a change. */
+  events: ["mcp.recall"],
+  meta: ["adapter.spawn.started.count"],
+} as const;
+
+/** The tables that differ between the store at `live`, which nobody may be writing to, and the copy `then`. Throws if it can't tell. */
+export function changedSince(then: string, live: string): string[] {
+  if (!existsSync(then) || !existsSync(live)) throw new Error("nothing to compare");
+  const db = openDb(live);
+  try {
+    db.exec(`ATTACH DATABASE '${then.replace(/'/g, "''")}' AS was`);
+    const list = (names: readonly string[]): string => names.map((n) => `'${n}'`).join(", ");
+    const shape = (of: string): string =>
+      JSON.stringify(db.all(`SELECT type, name, sql FROM ${of}.sqlite_master WHERE tbl_name NOT IN (${list(MAY_DIFFER.tables)}) ORDER BY type, name`));
+    if (shape("main") !== shape("was")) return ["sqlite_master"];
+    const out: string[] = [];
+    for (const { name } of db.all<{ name: string }>("SELECT name FROM main.sqlite_master WHERE type = 'table' ORDER BY name")) {
+      if ((MAY_DIFFER.tables as readonly string[]).includes(name)) continue;
+      const t = `"${name.replace(/"/g, '""')}"`;
+      const but = name === "meta" ? ` WHERE key NOT IN (${list(MAY_DIFFER.meta)})` : "";
+      // Only what is new in `main` may be passed over, so a line gone from the log still counts.
+      const fresh = name === "events" ? ` WHERE NOT (dedup_key IS NULL AND name IN (${list(MAY_DIFFER.events)}) AND seq > (SELECT COALESCE(MAX(seq), 0) FROM was.events))` : but;
+      const differs =
+        db.get(`SELECT 1 WHERE (SELECT COUNT(*) FROM main.${t}${fresh}) <> (SELECT COUNT(*) FROM was.${t}${but})`) ??
+        db.get(`SELECT 1 FROM (SELECT * FROM main.${t}${fresh} EXCEPT SELECT * FROM was.${t}${but}) LIMIT 1`);
+      if (differs !== undefined) out.push(name);
+    }
+    return out;
+  } finally {
+    db.close();
+  }
 }
 
 /**
@@ -84,6 +144,14 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
       mkdirSync(d, { mode: 0o700 });
     }
     const db = join(dir, DATABASE_FILE);
+    // One look at a store in use, and everything after from that: the merge, and the comparison at the end.
+    if (opts.open === true) {
+      dropCopy(scratch);
+      const online = opts.undo === undefined ? base : other;
+      if (!vacuumInto(online, asCopied(scratch)).ok) return no(500, "failed", "merge:copy-open");
+      if (opts.undo === undefined) base = asCopied(scratch);
+      else other = asCopied(scratch);
+    }
     if (!vacuumInto(base, db).ok) return no(500, "failed", "merge:copy");
     if (!vacuumInto(other, join(fromDir, DATABASE_FILE)).ok) return no(500, "failed", "merge:copy-other");
     if (opts.heapLimitBytes !== undefined) {

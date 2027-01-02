@@ -3,7 +3,8 @@
  * `counterparts status` and doctor. Read from the store alone, with no network.
  * Counts and reasons, never a memory's words.
  */
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { scopesPath } from "../scopes.js";
 import { localDate, localTime, readableDate } from "../../core/time.js";
@@ -124,7 +125,7 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
   if (s.heldForFolders > 0) {
     const file = scopesPath(join(store.dir, "..", "claude-code.json"));
-    out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: the folder settings (${file}) can't be read, so which folders keep theirs here can't be told. Nothing of them was sent. Once that file is right, they go.`);
+    out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: ${existsSync(file) ? `the folder settings (${file}) can't be read` : `this memory has no settings beside it (${join(dirname(file), "claude-code.json")})`}, so which folders keep theirs here can't be told. Nothing of them was sent. They go once ${existsSync(file) ? "that file is right" : "it has: `counterparts install` writes them"}.`);
   }
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);

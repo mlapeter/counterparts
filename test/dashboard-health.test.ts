@@ -234,7 +234,7 @@ describe("where archived memories went", () => {
     // gets the general phrase (`archiveWords`, tested in dashboard-memories). These places alone hand one on.
     const handlers = join("core", "sync", "handlers");
     expect(written.unresolved.sort()).toEqual(
-      ["birth.ts: carried.archived", "handoffs.ts: payload.reason", "land.ts: archivedAs", "reminders.ts: row.archived_reason", "words.ts: payload.reason", "words.ts: payload.reason"].map((x) => join(handlers, x)),
+      ["birth.ts: carried.archived.reason", "handoffs.ts: payload.reason", "land.ts: archivedAs", "reminders.ts: row.archived_reason", "words.ts: payload.reason", "words.ts: payload.reason"].map((x) => join(handlers, x)),
     );
     // `dream-merge` and `revised-by-pressure` are no longer WRITTEN by a merge or a crossing (Group 2b, random-06's ruling: both settle
     // `changed`, live); its old rows keep their phrase, checked in the list above.
