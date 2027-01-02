@@ -235,7 +235,9 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // v9: its trait nudges go the same way — `carried_by` is words about the
     // moment. A development store that has not yet gained the table (a writer
     // open adds it) has nothing to delete.
+    let copiedNudges = 0;
     if (db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'traits'")?.n) {
+      copiedNudges = blankCopiedNudgeWords(db, id);
       db.run("DELETE FROM traits WHERE memory_id = ?", id);
     }
     db.run("DELETE FROM gate_session WHERE ref = ?", id);
@@ -518,6 +520,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         { surface: "operational.versions", count: versions },
         ...(deposits > 0 ? [{ surface: "operational.events.deposit", count: deposits }] : []),
         ...(copiedWords > 0 ? [{ surface: "operational.feelings.copies", count: copiedWords }] : []),
+        ...(copiedNudges > 0 ? [{ surface: "operational.traits.copies", count: copiedNudges }] : []),
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
         ...(pairsGone + pairsKept > 0 ? [{ surface: "operational.contradictions", count: pairsGone + pairsKept }] : []),
@@ -598,6 +601,27 @@ function blankCopiedFeelingWords(db: Db, id: string): number {
       f.carried_by,
       f.other_word,
       f.rowid,
+    );
+    n += db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
+  }
+  return n;
+}
+
+/**
+ * The same for its trait nudges, which a dream's merge copies with the moment each was recorded (`dream/index.ts`): the
+ * nudge stays, its words about the moment go from every later copy. Inside the caller's transaction.
+ */
+function blankCopiedNudgeWords(db: Db, id: string): number {
+  let n = 0;
+  for (const t of db.all<{ rowid: number; axis: string; toward: string; carried_by: string; created_at: number }>("SELECT rowid, axis, toward, carried_by, created_at FROM traits WHERE memory_id = ? AND carried_by <> ''", id)) {
+    db.run(
+      "UPDATE traits SET carried_by = '' WHERE memory_id <> ? AND axis = ? AND toward = ? AND created_at = ? AND carried_by = ? AND rowid > ?",
+      id,
+      t.axis,
+      t.toward,
+      t.created_at,
+      t.carried_by,
+      t.rowid,
     );
     n += db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
   }
