@@ -37,7 +37,7 @@ const version = shape({ reason: text, title: nul(text), body: text, meta: bag, l
 const strength = shape({ uses: num, reinforcedDays: count, consolidated: flag, promotedIdentity: flag, protected: flag, legacy: flag, fade: num, lastUsedOn: nul(day), returned: opt(list(shape({ on: day, source: text, weight: num, session: nul(text) }))) });
 const salience = shape({ novelty: nul(num), relevance: num, emotional: num, predictive: num, claimed: opt(nul(num)) });
 const archived = shape({ reason: text, at: num });
-const changed = shape({ born: num, fields: list(shape({ field: text, at: num, computer: nul(ref) })) });
+const changed = shape({ born: num, fields: list(shape({ field: text, at: num, computer: nul(ref), said: opt(num) })) });
 /** Which settle or replacement (`named.ts`). */
 const name = shape({ at: num, computer: nul(ref) });
 const first = shape({ at: num, computer: nul(ref), came: opt(num) });

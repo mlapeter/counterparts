@@ -186,7 +186,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       const role = roleOf(store, note.id);
       if (role === PAGE_ROLE) return pageDraft(store, tables, note.at, note);
       if (role === HANDOFF_ROLE) return handoffDraft(store, tables, note.id, note.saw, note.at);
-      return [withAfter(revisedDraft(store, note), writtenAfter(store, tables, note.id, note.at))];
+      return [withAfter(revisedDraft(store, note), writtenAfter(store, tables, note.id))];
     }
     case "appended":
       return [{ kind: "journal.append", at: note.at, payload: { id: note.id, added: note.added, before: note.before, meta: travelMeta(note.meta), model: store.row(note.id)?.model ?? null } }];

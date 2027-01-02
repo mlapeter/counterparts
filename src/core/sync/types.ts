@@ -161,7 +161,7 @@ export interface StrengthCarried {
 /** For a memory sent again whole: when it was born, and when and where each field that changed last did, as the sender counts it (`handlers/land.ts`). */
 export interface ChangedThere {
   readonly born: Instant;
-  readonly fields: readonly { readonly field: string; readonly at: Instant; readonly computer: ComputerId | null }[];
+  readonly fields: readonly { readonly field: string; readonly at: Instant; readonly computer: ComputerId | null; readonly said?: Instant }[];
 }
 
 /** A memory, a card or a chapter as its door wrote it, whole. */
