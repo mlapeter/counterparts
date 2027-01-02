@@ -66,3 +66,5 @@
 {"on": "0a042e4f8", "how": "FROM=A.B.nB.qB.B.A.dB.B.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "settle", "steps": 12, "looked": 0, "red": 0, "redOrders": {}}
 {"on": "0a042e4f8", "how": "FROM=A.B.nB.qB.B.A.dB.B.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "night", "steps": 11, "looked": 0, "red": 0, "redOrders": {}}
 {"on": "0a042e4f8", "how": "FROM=A.B.nB.qB.B.A.dB.B.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "night", "steps": 12, "looked": 0, "red": 0, "redOrders": {}}
+{"on": "8e53fd85e", "how": "FROM=A.B.nB.qB.B.A.dB.B.A.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "settle", "steps": 12, "looked": 7, "red": 0, "redOrders": {}}
+{"on": "8e53fd85e", "how": "FROM=A.B.nB.qB.B.A.dB.B.A.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "settle", "steps": 13, "looked": 37, "red": 0, "redOrders": {}}
