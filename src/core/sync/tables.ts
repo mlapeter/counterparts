@@ -340,10 +340,12 @@ export class SyncTables {
   /** For a builder's own SQL on `sync_*` tables, in that builder's own file (`nights.ts`, the account's log). Nothing else is touched through it. */
   readonly db: Db;
   private readonly waits: (enough: number) => ReadonlyMap<ActionId, unknown>;
+  private readonly goes: (t: SyncTables, a: AnyAction) => AnyAction | null;
 
-  /** `waits`: the entries that mustn't go now (`waiting.ts`), found among as many as hold `enough` that may. The store says, and everyone who sends gets these from the store. */
-  constructor(db: Db, waits: (enough: number) => ReadonlyMap<ActionId, unknown> = () => new Map()) {
+  /** `waits`: the entries that mustn't go now (`waiting.ts`), found among as many as hold `enough` that may. The store says, and everyone who sends gets these from the store. `goes`: an entry without the words in it that stay here (`night-words.ts`), or null for none of it. */
+  constructor(db: Db, waits: (enough: number) => ReadonlyMap<ActionId, unknown> = () => new Map(), goes: (t: SyncTables, a: AnyAction) => AnyAction | null = (_t, a) => a) {
     this.db = db;
+    this.goes = goes;
     this.waits = waits;
   }
 
@@ -405,9 +407,11 @@ export class SyncTables {
 
   // ── the queue ─────────────────────────────────────────────────────────────
 
-  /** False when the id is already here: making a night's step again adds nothing. */
-  enqueue(a: AnyAction, queuedAt: Instant): boolean {
-    if (this.seen(a.id)) return false;
+  /** False when the id is already here: making a night's step again adds nothing. Or when nothing of it may go (`goes`). */
+  enqueue(whole: AnyAction, queuedAt: Instant): boolean {
+    if (this.seen(whole.id)) return false;
+    const a = this.goes(this, whole);
+    if (a === null) return false;
     this.db.run("INSERT INTO sync_queue (action_id, kind, at, queued_at, action) VALUES (?, ?, ?, ?, ?)", a.id, a.kind, a.at, queuedAt, JSON.stringify(a));
     this.keepRefs("queue", a);
     // Its own: it comes back from the log, and a store put back from an older backup must still take what it had sent since.

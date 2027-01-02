@@ -6002,7 +6002,7 @@ export class Counterpart {
      *  (2026-10-01, `self/index.ts#appendChapter`). `summary`: the chapter's
      *  summary memory in the session's words (2026-10-15), gated by `self/`.
      *  `newDayOpens`: `self/episodes.ts#appendChapter`. */
-    opts: { day?: number; title?: string; happenedOn?: string; model?: string; scope?: string; about?: AboutMark; summary?: string; host?: string; newDayOpens?: boolean } = {},
+    opts: { day?: number; title?: string; happenedOn?: string; model?: string; scope?: string; about?: AboutMark; summary?: string; host?: string; newDayOpens?: boolean; drewOn?: readonly string[] } = {},
   ): ChapterResult {
     const verdict = episodeGate()({ text, handles: [], sessionId });
     if (!verdict.ok) {

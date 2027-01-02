@@ -27,6 +27,7 @@
 import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { MERGE_DAY_ARCHIVES } from "./defaults.js";
 import { isCard } from "./describe.js";
+import { NightWords } from "./night-words.js";
 import { readJson } from "./tables.js";
 import { KINDS_PAST_FULL } from "./wire.js";
 import type { Store } from "../store/index.js";
@@ -117,6 +118,7 @@ export function waitingNow(store: Store, t: SyncTables, enough = Number.POSITIVE
  */
 export function waitsItself(store: Store, t: SyncTables): (a: AnyAction) => Waits | null {
   const asked = new Map<Ref, Staying>();
+  const words = new NightWords(store);
   const staying = (id: Ref): Staying => {
     let s = asked.get(id);
     if (s === undefined) {
@@ -130,6 +132,8 @@ export function waitsItself(store: Store, t: SyncTables): (a: AnyAction) => Wait
     if (wordless(a) || KINDS_PAST_FULL.has(a.kind)) return null;
     const states = [...new Set([...a.needs, ...a.words])].map(staying);
     states.push(saysUnnamed(store, t, a, staying));
+    // A night's short words, and whether the night had one that stays can't be told.
+    if (words.of(a).unread) states.push("unread");
     return waits(any(states.filter((s) => s !== "kept")));
   };
 }

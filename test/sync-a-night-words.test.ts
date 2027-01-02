@@ -1,0 +1,250 @@
+/**
+ * A NIGHT'S SHORT WORDS WHEN IT HAD A MEMORY THAT STAYS HERE BEFORE IT
+ * (`core/sync/night-words.ts`): through the memory server's own `dream`,
+ * `reflect` and `self_page`, a whole night and real rounds. "zanzibar" is the
+ * kept memory's mark, and each field the night writes says it with a name of
+ * its own. Every check reads the queue's raw rows and the account's log.
+ * Invented text.
+ */
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { McpServer, openServer } from "../src/adapters/mcp/index.js";
+import { syncRound, turnOn } from "../src/adapters/sync/round.js";
+import { syncNotes, syncState } from "../src/adapters/sync/state.js";
+import { FakeLog } from "../src/core/sync/fake-log.js";
+import { computer } from "./sync-d-fixture.js";
+import type { Computer } from "./sync-d-fixture.js";
+
+const DAY = 86_400_000;
+type Json = Record<string, unknown>;
+let root: string;
+let log: FakeLog;
+let clock: number;
+let a: Computer;
+let b: Computer;
+/** The same memory, from a session in the folder that keeps its own. */
+let kept: McpServer;
+/** What that folder is set to: `null` can't be read. */
+let off: boolean | null;
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), "counterparts-sync-night-words-"));
+  clock = Date.UTC(2026, 11, 1, 12);
+  log = new FakeLog(() => clock);
+  off = true;
+  [a, b] = [await computer(root, "a", log, clock), await computer(root, "b", log, clock)];
+  kept = openServer({ dir: a.dir, session: "sess_kept", scope: "/work/kept", storeNow: () => a.now, timeZone: "UTC" });
+  for (const s of [a.store, b.store, kept.counterpart.store]) s.fenceWith((f) => (f === "/work/kept" ? off : false));
+  for (const c of [a, b]) for (const d of ["2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+});
+afterEach(() => {
+  kept.counterpart.close();
+  for (const c of [a, b]) c.server.counterpart.close();
+  rmSync(root, { recursive: true, force: true });
+});
+function pass(ms: number): void {
+  const day = Math.floor(clock / DAY);
+  clock += ms;
+  for (const c of [a, b]) c.now = clock;
+  for (let d = day + 1; d <= Math.floor(clock / DAY); d += 1) for (const c of [a, b]) c.store.advanceClock(new Date(d * DAY).toISOString().slice(0, 10));
+}
+const here = async (text: string, more: Json = {}): Promise<string> => String((await a.remember({ text, ...more }))["id"]);
+const keep = async (text: string): Promise<string> => String((await kept.call("remember", { text })).structuredContent["id"]);
+const call = async (tool: string, args: Json, s: McpServer = a.server): Promise<Json> => (await s.call(tool, args)).structuredContent;
+async function rounds(): Promise<void> {
+  pass(1_000);
+  for (const c of [a, b, a]) expect((await syncRound(c.store, () => log)).stopped).toBeNull();
+}
+const raw = (): string => JSON.stringify(a.store.syncRead((t) => t.db.all("SELECT * FROM sync_queue")));
+async function account(): Promise<string> {
+  const page = await log.read((await log.identity()).log, 0, 5_000);
+  if (!page.ok) throw new Error(page.reason);
+  return JSON.stringify(page.entries);
+}
+const said = async (): Promise<string[]> => [...new Set(`${raw()}${await account()}`.match(/zanzibar\w*/gi) ?? [])];
+async function begin(): Promise<string> {
+  await call("dream", { phase: "begin" });
+  await rounds();
+  return String((await call("dream", { phase: "begin" }))["dream"]);
+}
+
+/** A whole night that says "zanzibar…" in everything it may write, on memories that travel. */
+async function night(ids: Record<"ferry" | "tide" | "oars" | "lamp" | "open", string>, d?: string): Promise<Json> {
+  d ??= await begin();
+  const did = await call("dream", { phase: "propose", dream: d, changes: [
+    { action: "feeling-now", id: ids.tide, core: "calm", emotion: "zanzibarword", strength: 0.2, carried_by: "zanzibarcarried closes in March" },
+    { action: "settle", holds: ids.ferry, over: ids.oars, how: "changed", why: "zanzibarwhy closes in March" },
+    { action: "contradiction", a: ids.tide, b: ids.lamp },
+    { action: "nominate-core", id: ids.lamp, why: "zanzibarcore closes in March" },
+  ] });
+  expect(JSON.stringify(did)).not.toContain('"ok":false');
+  await call("dream", { phase: "journal", dream: d, title: "Zanzibartitle", text: "zanzibarjournal: a closing in March." });
+  const r = await call("reflect", { phase: "begin" });
+  const done = await call("reflect", {
+    phase: "finish", reflection: r["reflection"], title: "Zanzibarnight", entry: "zanzibarentry: I thought of March.", cites: [ids.ferry], line: "zanzibarline",
+    share: { text: "zanzibarshare: March is near.", cites: [ids.ferry] },
+    feelings: [{ id: ids.ferry, core: "calm", emotion: "content", strength: 0.3, carried_by: "zanzibarlater" }],
+    traits: [{ id: ids.ferry, axis: "inward-outward", toward: "outward", strength: 0.3, carried_by: "zanzibarnudge" }],
+    about: [{ id: ids.lamp, about: "world", why: "zanzibarabout" }],
+    closeNow: [{ id: ids.open, why: "zanzibarclosed", shows: ids.ferry }],
+    page: { text: "## Core\n\nI like the sea. zanzibarpage closes in March.", cites: [ids.ferry], setDown: [{ line: "I row on Sundays.", why: "zanzibardown closes in March", skill: "zanzibarskill: row only when the wind is low." }] },
+  });
+  expect(JSON.stringify(done)).not.toMatch(/"notWritten":\[\{"id":"[^"]*","reason":"(?!birth-day)|"again"|notRead/);
+  return { did, done };
+}
+async function tagNight(id: string, tags: string[]): Promise<Json> {
+  const child = new McpServer({ counterpart: a.server.counterpart, session: "sess_tags", scope: "/work/a", now: () => clock, env: { COUNTERPARTS_NIGHT_CHILD: "tags", COUNTERPARTS_NIGHT_RUN: "nrn_1" } });
+  // A server without the person's settings file says for itself which folders keep theirs.
+  a.store.fenceWith((f) => (f === "/work/kept" ? off : false));
+  await call("dream", { phase: "tags", session: "sess_tags" }, child);
+  return call("dream", { phase: "tags", session: "sess_tags", tagged: [{ id, tags }] }, child);
+}
+async function lived(): Promise<Record<"ferry" | "tide" | "oars" | "lamp" | "open", string>> {
+  const open = await here("The pier still needs a railing.", { unresolved: true });
+  pass(8 * DAY);
+  await call("self_page", {});
+  expect((await call("self_page", { body: "## Core\n\nI like the sea. I row on Sundays.", reason: "first words" }))["stored"]).toBe(true);
+  const out = { open, ferry: await here("The ferry leaves at seven on weekdays."), tide: await here("The tide table hangs by the back door."), oars: await here("The oars are kept in the loft."), lamp: await here("The lamp on the pier is green.") };
+  return out;
+}
+
+const KEPT = "The zanzibar merger closes in March, says Ines.";
+/** What another computer has of that night: the acts. */
+function acts(c: Computer, ids: Record<"ferry" | "tide" | "oars" | "lamp" | "open", string>): Json {
+  const felt = (id: string): Json[] => c.store.feelingsFor(id).map((f) => ({ source: f.source, core: f.core }));
+  return {
+    tide: felt(ids.tide), ferry: felt(ids.ferry), nudge: c.store.traitsFor(ids.ferry).map((t) => t.toward), about: c.store.row(ids.lamp)?.about, open: c.store.readProse(ids.open).meta["unresolved"],
+    settled: c.store.contradictions({}).filter((p) => p.state === "settled").map((p) => [p.how, p.holds, p.over]), flagged: c.store.contradictions({}).length,
+  };
+}
+
+test("a whole night with a kept memory before it: no field it writes leaves with a word of it, and every act arrives", async () => {
+  const ids = await lived();
+  await keep(KEPT);
+  await rounds();
+  await night(ids);
+  await tagNight(ids.lamp, ["zanzibartag", "pier"]);
+  expect(await said()).toEqual([]);
+  await rounds();
+  expect(await said()).toEqual([]);
+  expect(acts(b, ids)).toEqual(acts(a, ids));
+  expect(acts(b, ids)).toMatchObject({ tide: [{ source: "dream", core: "calm" }], ferry: [{ source: "reflection", core: "calm" }], nudge: ["outward"], about: "world", open: false, settled: [["changed", ids.ferry, ids.oars]], flagged: 2 });
+  // A tag is all word. One the memory says itself goes.
+  expect(b.store.tagsOf(ids.lamp).map((t) => t.tag)).toEqual(["pier"]);
+  // Taken off again, it isn't named either; and here nothing was lost.
+  expect(a.store.feelingsFor(ids.ferry)[0]?.carried_by).toContain("zanzibarlater");
+  a.did(() => a.store.untagMemory(ids.lamp, ["zanzibartag", "pier"]));
+  await rounds();
+  expect(await said()).toEqual([]);
+  expect(b.store.tagsOf(ids.lamp)).toEqual([]);
+});
+
+test("the same night with nothing kept says all of it: what the test above looks for is what would go", async () => {
+  off = false;
+  const ids = await lived();
+  await keep(KEPT);
+  await rounds();
+  await night(ids);
+  await tagNight(ids.lamp, ["zanzibartag", "pier"]);
+  await rounds();
+  const all = (await said()).map((w) => w.toLowerCase());
+  for (const f of ["word", "carried", "why", "title", "journal", "night", "entry", "share", "later", "nudge", "about", "closed", "page", "down", "skill", "tag"]) expect(all).toContain(`zanzibar${f}`);
+  // These two are told to nobody: a nomination is this store's own, and so is the night's own line.
+  for (const f of ["core", "line"]) expect(all).not.toContain(`zanzibar${f}`);
+});
+
+test("turned off after the night wrote and before it was sent, the words come out of the queue", async () => {
+  off = false;
+  const ids = await lived();
+  await keep(KEPT);
+  await rounds();
+  await night(ids);
+  await tagNight(ids.lamp, ["zanzibartag", "pier"]);
+  expect(raw()).toContain("zanzibarwhy");
+  off = true;
+  await rounds();
+  expect(await account()).not.toMatch(/zanzibar(?! merger)/i);
+  expect(acts(b, ids)).toEqual(acts(a, ids));
+});
+
+for (const then of ["off", "on"] as const) {
+  test(`settings that can't be read: the night waits whole, and once the folder is ${then} it goes ${then === "off" ? "without the words" : "with them"}`, async () => {
+    const ids = await lived();
+    off = null;
+    await keep(KEPT);
+    await rounds();
+    await night(ids);
+    await tagNight(ids.lamp, ["zanzibartag", "pier"]);
+    await rounds();
+    expect(await account()).not.toMatch(/zanzibar/i);
+    expect(b.store.contradictionSettles({})).toEqual([]);
+    off = then === "off";
+    await rounds();
+    await rounds();
+    expect(acts(b, ids)).toEqual(acts(a, ids));
+    if (then === "off") expect(await said()).toEqual([]);
+    else expect(b.store.contradictionSettles({})[0]?.why).toContain("zanzibarwhy");
+  });
+}
+
+test("sync turned on after that night: the rows are read without the words", async () => {
+  const d = await computer(root, "d", log, clock, { keep: true });
+  a.server.counterpart.close();
+  kept.counterpart.close();
+  for (const day of ["2026-11-30", "2026-12-01"]) d.store.advanceClock(day);
+  d.store.fenceWith((f) => f === "/work/kept");
+  a = d;
+  kept = openServer({ dir: a.dir, session: "sess_kept", scope: "/work/kept", storeNow: () => a.now, timeZone: "UTC" });
+  kept.counterpart.store.fenceWith((f) => f === "/work/kept");
+  const ids = await lived();
+  await keep(KEPT);
+  const first = await call("dream", { phase: "begin" });
+  expect(String(first["dream"])).toStartWith("drm_");
+  await night(ids, String(first["dream"]));
+  await tagNight(ids.lamp, ["zanzibartag", "pier"]);
+  turnOn(a.store, (await log.identity()).log);
+  await rounds();
+  await rounds();
+  expect(await said()).toEqual([]);
+  expect(acts(b, ids)).toEqual(acts(a, ids));
+});
+
+test("a session's answer goes as its saves do; one from a session that used a kept memory goes without its why", async () => {
+  const [one, two, three] = [await here("The ferry leaves at seven."), await here("The ferry leaves at eight."), await here("The ferry leaves at nine.")];
+  const k = await keep(KEPT);
+  await rounds();
+  const c = a.server.counterpart;
+  pass(DAY);
+  expect(c.settleContradiction({ holds: two, over: one, how: "changed", why: "the new timetable", actor: "session", actorId: "sess_other" }).ok).toBe(true);
+  a.did(() => a.store.reinforce(k, a.store.livedDay(), "referenced", { session: "sess_a" }));
+  expect(c.settleContradiction({ holds: three, over: two, how: "changed", why: "zanzibarwhy again", actor: "session", actorId: "sess_a" }).ok).toBe(true);
+  await rounds();
+  expect(await said()).toEqual([]);
+  expect(b.store.contradictionSettles({}).map((s) => s.why)).toEqual(expect.arrayContaining(["the new timetable", null]));
+});
+
+test("a chapter that says it drew on a kept memory stays, with its summary, and the status counts it; one that didn't goes", async () => {
+  const k = await keep(KEPT);
+  const ferry = await here("The ferry leaves at seven on weekdays.");
+  await rounds();
+  const wrote = await call("chapter", { text: "zanzibarchapter: we spoke of March.", title: "Zanzibarname", summary: "zanzibarsummary: March.", drewOn: [k, ferry, "mem_nobody"] });
+  expect(wrote["stored"]).toBe(true);
+  const id = String(wrote["episodeId"]);
+  expect(a.store.readProse(id).meta["drewOn"]).toEqual([k, ferry]);
+  await rounds();
+  expect(await said()).toEqual([]);
+  expect(a.store.syncRead((t) => t.whyHere(id))).toBe("made-from-what-stays");
+  expect(syncState(a.store).madeHeld).toBe(1);
+  expect(syncNotes(syncState(a.store), a.store).join(" ")).toContain("1 memory here was made from one of a folder that keeps its memories here");
+  await call("chapter", { text: "zanzibarmore, later the same day." });
+  await rounds();
+  expect(await said()).toEqual([]);
+  const plain = openServer({ dir: a.dir, session: "sess_plain", scope: "/work/a", storeNow: () => a.now, timeZone: "UTC" });
+  plain.counterpart.store.fenceWith((f) => f === "/work/kept");
+  const other = await call("chapter", { text: "We mended the oars today and hung them back in the loft to dry, and then we had tea by the window.", drewOn: [ferry] }, plain);
+  plain.counterpart.close();
+  await rounds();
+  expect(b.store.row(String(other["episodeId"]))?.body).toContain("mended the oars");
+});

@@ -6,7 +6,7 @@
  * stores (`merge/rows.ts`).
  */
 import { parseMeta } from "../store/prose.js";
-import { linesRestOn } from "./page-cut.js";
+import { linesRestOn, nightHadAt } from "./page-cut.js";
 import type { MemoryRow } from "../store/operational.js";
 import type { Store } from "../store/index.js";
 import type { Ref } from "./types.js";
@@ -16,10 +16,11 @@ export const MADE_OF_KEPT = "made-from-what-stays";
 
 /**
  * A merge's, a gist's or a fold's, a reflection's, a belief's new wording's, a
- * new belief's; and the memory an update says it is the later state of, whose
- * title, tags and feelings it takes over.
+ * new belief's; the memory an update says it is the later state of, whose
+ * title, tags and feelings it takes over; what a session's chapter says it drew
+ * on (`self/episodes.ts#DREW_ON_META`), and for a chapter's summary the chapter.
  */
-const FROM = ["mergedFrom", "sources", "cites", "revisedFrom", "groundedIn", "updates"] as const;
+const FROM = ["mergedFrom", "sources", "cites", "revisedFrom", "groundedIn", "updates", "drewOn", "episodeId"] as const;
 
 export function madeFrom(store: Store, row: Pick<MemoryRow, "id" | "meta"> | undefined): Ref[] {
   if (row === undefined) return [];
@@ -31,13 +32,15 @@ export function madeFrom(store: Store, row: Pick<MemoryRow, "id" | "meta"> | und
   // A line my page set down rests on what it rested on there, and a practice moved off the page on the line it was.
   const down = setDownOf(bag);
   const lines = down === null ? [] : [...(down.restedOn ?? []), ...linesRestOn(store, down.lines ?? [down.line])];
+  // Why it was set down is in its words, and is the night's own: on what, it doesn't say.
+  if (down?.named === true || down?.lines !== undefined) lines.push(...nightHadAt(store, store.row(row.id)?.created_at ?? 0));
   const moved = store.row(row.id)?.kind !== "skill" ? [] : store.idsWithMetaKey(SET_DOWN).filter((id) => setDownOf(parseMeta(store.row(id)?.meta ?? "{}", id))?.skill === row.id);
   return [...new Set([...said, ...shown, ...lines, ...moved].filter((x): x is string => typeof x === "string" && x !== row.id))];
 }
 
 /** `self/set-down.ts#SET_DOWN_META`, and what is read of it here. Not imported: that file reads the store. */
 const SET_DOWN = "setDown";
-function setDownOf(bag: Readonly<Record<string, unknown>>): { readonly line: string; readonly lines?: readonly string[]; readonly restedOn?: readonly string[]; readonly skill?: string } | null {
+function setDownOf(bag: Readonly<Record<string, unknown>>): { readonly line: string; readonly lines?: readonly string[]; readonly named?: boolean; readonly restedOn?: readonly string[]; readonly skill?: string } | null {
   const v = bag[SET_DOWN];
   return v !== null && typeof v === "object" && typeof (v as { line?: unknown }).line === "string" ? (v as { line: string }) : null;
 }
