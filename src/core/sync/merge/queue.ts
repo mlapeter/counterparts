@@ -8,7 +8,8 @@ import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
 import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
-import { FOLDERS_UNREAD } from "../tables.js";
+import { FOLDERS_UNREAD, STATE } from "../tables.js";
+import { waitsItself } from "../waiting.js";
 import { addedAt, atOnce, readRows, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
@@ -108,9 +109,17 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     const of = (draft.payload as { memory?: { id?: string } }).memory?.id;
     return came !== undefined && (of === undefined || addedAt(store, of) <= came);
   };
+  // The account has this row, and its folder keeps its memories now, or can't be told. Anything new about it is in the queue and
+  // waits there; a second copy of the whole row would read as news. It is read again once a folder is set otherwise.
+  const waits = store.foldersStay() ? store.syncRead((t) => waitsItself(store, t)) : null;
+  let owed = false;
   const one = (tables: SyncTables, draft: ActionDraft): void => {
     if (theirsStill(draft) && !tables.seen(draft.id as string)) return;
     const action = envelope(draft, computer, at);
+    if (waits !== null && waits(action) !== null) {
+      owed = true;
+      return;
+    }
     const stray = strayIn(action.payload);
     // Never sent with a folder's path or a lived day in it. Named, so it is not a silent loss.
     if (stray !== null) refused.push({ id: action.id, why: `must-not-travel:${stray}` });
@@ -131,6 +140,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     });
     yield;
   }
+  if (owed) store.syncStep((t) => t.set(STATE.FOLDERS_OWED, JSON.stringify({ folders: store.foldersSet(), again: opts.again === true })));
   return { queued, left: [...left, ...refused] };
 }
 

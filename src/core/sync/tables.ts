@@ -197,8 +197,12 @@ export const STATE = {
   WRITER_LEVEL: "writerLevel",
   /** Since when an older build has written here without recording it. The next send reads the rows again. */
   GAP_SINCE: "gapSince",
+  /** The whole store is to be read into the queue: `new`, or `again` after the log was reset. */
+  ROWS_OWED: "round.rowsOwed",
   /** `<n> <m>`: how many memories waited for the folder settings, and how many for a folder that is off, when a round last looked. */
   FOLDERS_WAITING: "folders.waiting",
+  /** Rows weren't read into the queue for how these folders were set, and are read again once that changes (`merge/queue.ts`). */
+  FOLDERS_OWED: "folders.owed",
   /** The account's side: its log's own identity. */
   LOG_IDENTITY: "log.identity",
 } as const;

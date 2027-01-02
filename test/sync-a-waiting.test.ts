@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { foldersFenced } from "../src/adapters/scopes.js";
-import { syncRound } from "../src/adapters/sync/round.js";
+import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { notSameKey } from "../src/core/schemas/tags.js";
 import { Store } from "../src/core/store/index.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
@@ -155,6 +155,43 @@ for (const [why, stop] of Object.entries(stops)) {
     });
   });
 }
+
+test("sync off and on again while a folder keeps its memories: the rows of what it shared are no news, and what was changed meanwhile is read once the folder sends", async () => {
+  set("on");
+  const id = await save("The kiln needs two hours to cool.", { tags: ["kiln", "kilns"] });
+  a.did(() => void a.store.recordTagMerge("kilns", "kiln", "night"));
+  await round(a);
+  await round(b);
+  a.store.syncStep((t) => t.turnOff());
+  a.store.revise(id, { body: "The zanzibar kiln needs three hours to cool.", reason: "correction" });
+  set("off");
+  turnOn(a.store, (await log.identity()).log);
+  for (let i = 0; i < 2; i += 1) await round(a);
+  expect([waiting(), counts()]).toEqual([[], [0, 0]]);
+  mistyped();
+  for (let i = 0; i < 2; i += 1) await round(a);
+  expect([waiting(), counts()]).toEqual([[], [0, 0]]);
+  expect(await sent()).not.toMatch(/zanzibar/i);
+  set("on");
+  await round(a);
+  await round(b);
+  expect(b.store.row(id)!.body).toContain("zanzibar");
+  same();
+});
+
+test("the log was reset while a folder keeps its memories: the new one never had them, so they stay", async () => {
+  set("on");
+  const id = await save("The zanzibar kiln needs two hours to cool.");
+  const goes = String((await open.call("remember", { text: "The ferry leaves at seven on weekdays." })).structuredContent["id"]);
+  await round(a);
+  set("off");
+  await log.reset("asked");
+  for (let i = 0; i < 2; i += 1) await round(a);
+  await round(b);
+  expect([b.store.has(id), b.store.has(goes)]).toEqual([false, true]);
+  expect(await sent()).not.toMatch(/zanzibar/i);
+  expect([waiting(), counts()]).toEqual([[], [0, 0]]);
+});
 
 test("more than one batch waits, and what may go behind it still goes", async () => {
   set("on");

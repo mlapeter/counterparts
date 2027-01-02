@@ -1911,11 +1911,16 @@ export class Store {
     return off ? "off" : null;
   }
 
-  /** Is there a folder here that doesn't plainly send, or a memory that waits since one couldn't be told of? */
+  /** The folders here that don't plainly send: kept (true), or not to be told (null). */
+  foldersSet(): readonly (readonly [folder: string, keeps: boolean | null])[] {
+    return this.ops
+      .all<{ folder: string | null }>("SELECT DISTINCT COALESCE(origin_scope, CASE WHEN type = 'schema' AND json_valid(meta) THEN json_extract(meta, '$.scope') END) AS folder FROM memories ORDER BY 1")
+      .flatMap(({ folder }) => (typeof folder !== "string" ? [] : [[folder, this.folderFenced(folder)] as const]))
+      .filter(([, keeps]) => keeps !== false);
+  }
+  /** Is there one, or a memory that stays here for any reason? */
   foldersStay(): boolean {
-    return (this.syncRead((t) => t.db.get("SELECT 1 FROM sync_local LIMIT 1")) ?? undefined) !== undefined || this.ops
-      .all<{ folder: string | null }>("SELECT DISTINCT COALESCE(origin_scope, CASE WHEN type = 'schema' AND json_valid(meta) THEN json_extract(meta, '$.scope') END) AS folder FROM memories")
-      .some(({ folder }) => typeof folder === "string" && this.folderFenced(folder) !== false);
+    return (this.syncRead((t) => t.db.get("SELECT 1 FROM sync_local LIMIT 1")) ?? undefined) !== undefined || this.foldersSet().length > 0;
   }
 
   /** Each folder's setting is read once while `fn` runs. */
@@ -2050,8 +2055,21 @@ export class Store {
   settleHeldFolders(): number {
     if (this.observer || !syncOn(this.ops)) return 0;
     const gone = (this.syncRead((t) => t.heldUnread().length) ?? 0) === 0 ? 0 : this.askHeldAgain();
+    this.readAgainIfSet();
     this.noteWaiting();
     return gone;
+  }
+  /** Rows that weren't read for how their folders were set (`STATE.FOLDERS_OWED`): read again once any is set otherwise. */
+  private readAgainIfSet(): void {
+    const owed = this.syncRead((t) => t.get(STATE.FOLDERS_OWED));
+    if (owed === undefined || owed === null) return;
+    const was = JSON.parse(owed) as { folders: unknown; again: boolean };
+    if (JSON.stringify(was.folders) === JSON.stringify(this.foldersSet())) return;
+    this.syncStep((t) => {
+      t.set(STATE.FOLDERS_OWED, null);
+      if (was.again) t.set(STATE.ROWS_OWED, "again");
+      else if (t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(this.nowFn()));
+    });
   }
   private askHeldAgain(): number {
     return this.syncStep((t) => {

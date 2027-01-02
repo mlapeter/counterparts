@@ -110,9 +110,11 @@ export function waitingNow(store: Store, t: SyncTables, enough = Number.POSITIVE
   return some ? store.foldersOnce(() => (store.foldersStay() ? look(store, t, enough) : { entries: new Map(), memories: new Map() })) : { entries: new Map(), memories: new Map() };
 }
 
-function look(store: Store, t: SyncTables, enough: number): Waiting {
-  const entries = new Map<ActionId, Waits>();
-  const memories = new Map<Ref, Waits>();
+/**
+ * Would this entry wait, for what it says itself? For one that isn't in the queue
+ * yet (`merge/queue.ts`). Asked of many: each memory is looked at once.
+ */
+export function waitsItself(store: Store, t: SyncTables): (a: AnyAction) => Waits | null {
   const asked = new Map<Ref, Staying>();
   const staying = (id: Ref): Staying => {
     let s = asked.get(id);
@@ -123,16 +125,23 @@ function look(store: Store, t: SyncTables, enough: number): Waiting {
     }
     return s;
   };
-  // For good is no reason to wait: such a one is taken out when it is found (`Store#heldBack`).
-  const waits = (s: Staying): Waits | null => (s === "kept" ? null : s);
-  const own = (a: AnyAction): Waits | null => {
-    if (wordless(a)) return null;
+  return (a) => {
+    if (wordless(a) || KINDS_PAST_FULL.has(a.kind)) return null;
     const states = [...new Set([...a.needs, ...a.words])].map(staying);
     // The page names nobody; its trace says what it rests on. For a folder that is off it is cut instead.
     if (a.kind === "page.write") states.push(...texts(bagOf(bagOf(bagOf(a.payload)["meta"])["trace"])["cites"]).map(staying).filter((s) => s === "unread"));
     states.push(saysUnnamed(store, t, a, staying));
-    return states.includes("unread") ? "unread" : waits(any(states.filter((s) => s !== "kept")));
+    return waits(any(states.filter((s) => s !== "kept")));
   };
+}
+
+// For good is no reason to wait: such a one is taken out when it is found (`Store#heldBack`).
+const waits = (s: Staying): Waits | null => (s === "kept" ? null : s);
+
+function look(store: Store, t: SyncTables, enough: number): Waiting {
+  const entries = new Map<ActionId, Waits>();
+  const memories = new Map<Ref, Waits>();
+  const own = waitsItself(store, t);
   const nightOf = new Map<string, Waits>();
   const withNights = t.db.get("SELECT 1 FROM sync_queue WHERE state = 'queued' AND tried_at IS NULL AND json_valid(action) AND json_extract(action, '$.night') IS NOT NULL LIMIT 1") !== undefined;
   // Round again while another night is found to have one that waits.

@@ -83,6 +83,15 @@ None of these tables goes along in a move-in. `SHIPPED_STORE_FORMAT` stays 15 un
 
 In `defaults.ts`, each open to change. A handoff with no git address, and a memory saved in a fenced folder, stay on their computer. A fact true of one computer travels, with that computer's id on it. A night is undone on the computer that ran it. Three kinds of named setting travel: the first meeting being done, its answers, and "these two tags are not the same". On merge day an archive by a person or a session travels (so does a summary that told only of a deleted memory), a delete goes as a delete, and the librarian's stay.
 
+**A folder's own memories** (`waiting.ts`; working default, 2027-01-01). Whether a folder keeps its memories here is asked when a change is recorded and again when it would go.
+
+- **Its setting can't be read:** everything with words about its memories waits in the queue, and so does a whole night that touched one. It goes, or leaves the queue, once the setting reads.
+- **It is off, and the account never had the memory:** it stays, with what was made from it.
+- **It is off, and the account has the memory:** what it shared stays shared. What is new about it (a correction, a feeling, a tag, a name, a memory made from it) waits here, and goes if the folder is turned on again. This replaces "what may have gone is followed": turning a folder off is a person saying that its words stay here, and a correction carries new ones.
+- **Always:** a delete and its undo go. A mark without words goes too, unless an earlier change to the same memory waits: then it waits behind it, so the others never have the later one alone.
+- **Once the log was reset** the new one never had what the old one had, so a memory of a folder that is off stays.
+- The status counts both (`Store#heldForFolders`, `heldForOffFolders`).
+
 ## 9. FILE OWNERSHIP
 
 Five builders, no file with two. What isn't listed belongs to nobody: ask before editing. `docs/`, `CHANGELOG`, `test/sync-shape.test.ts` and this file are the integration pass's. New tests go in your own files, `test/sync-<letter>-*.test.ts` (B and C: `hosted/test/sync-<letter>-*.test.ts` too).
