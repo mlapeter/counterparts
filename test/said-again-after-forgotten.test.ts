@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
 import { run } from "../src/adapters/cli/commands.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
+import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import { CODEX_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
@@ -56,12 +57,13 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-type Extra = { host?: string; env?: Record<string, string>; embedder?: ReturnType<typeof openStaticEmbedder>; session?: string };
+type Extra = { host?: string; env?: Record<string, string>; embedder?: ReturnType<typeof openStaticEmbedder>; session?: string; scope?: string; scopesFile?: string };
 function server(x: Extra = {}): McpServer {
   const s = openServer({
     dir,
     env: x.env ?? {},
-    scope: SCOPE,
+    scope: x.scope ?? SCOPE,
+    ...(x.scopesFile === undefined ? {} : { scopesFile: x.scopesFile }),
     session: x.session ?? A,
     now: () => clock,
     storeNow: () => clock,
@@ -475,6 +477,24 @@ describe("old words said again after a newer memory took their place", () => {
       expect(row(s, old).archived).toBe(1);
     });
   }
+
+  test("replaced from a folder that is off since: given by its id alone, and the advice still works", async () => {
+    const AWAY = "/work/elsewhere";
+    const scopesFile = join(root, "scopes.json");
+    const s = server({ scopesFile });
+    const old = String((await say(s, { text: NOTE, title: TITLE }))["id"]);
+    clock += 60_000;
+    const newer = String((await say(server({ session: B, scope: AWAY, scopesFile }), { text: MOVED, title: "Nail by the door", updates: old, how: "changed" }))["id"]);
+    expect(await say(s, { text: NOTE })).toMatchObject({ replaced: { now: { id: newer, title: "Nail by the door" } } });
+    writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "off", { at: today() }));
+    const out = await say(s, { text: NOTE });
+    const end = sc(await s.call("session_end", { session: A, memories: [{ content: NOTE, kind: "fact" }] }));
+    for (const r of [out, (end["outcomes"] as Out[])[0]!]) {
+      expect(r["replaced"]).toMatchObject({ id: old, now: { id: newer } });
+      expect(JSON.stringify(r)).not.toMatch(/nail/iu);
+    }
+    expect(await say(s, { text: NOTE, updates: newer, how: "changed" })).toMatchObject({ stored: true });
+  });
 
   for (const source of ["fold", "dream-merge"]) {
     test(`a dream's ${source} stands over them: it says the same, so a plain repeat`, async () => {

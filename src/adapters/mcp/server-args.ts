@@ -798,17 +798,19 @@ export function knownBeforeNote(deposit: DepositResult, terminal = false): strin
   const was = `Known before as ${r.id}, and replaced${r.on === null ? "" : ` on ${r.on}`}`;
   // A memory held for deletion is never named.
   if (r.now === null) return `${was}; the memory that took its place is being deleted. Nothing was stored while that delete can be undone; once it is done, the same words are stored. To keep them now, say them in other words.`;
-  return `${was}. What holds now is ${r.now.id} ("${r.now.title}"), so nothing was stored. If the old words are right after all, ${terminal ? "say so in a chat with your counterpart" : `send them again with updates: "${r.now.id}"`}: they then stand, and the newer one gives way.`;
+  return `${was}. What holds now is ${r.now.id}${r.now.title === "" ? ", in a folder that's off, so it isn't named here" : ` ("${r.now.title}")`}, so nothing was stored. If the old words are right after all, ${terminal ? "say so in a chat with your counterpart" : `send them again with updates: "${r.now.id}"`}: they then stand, and the newer one gives way.`;
 }
 
-/** Words known before (2027-01-02): said plainly, where the answer was a bare `duplicate-content`. */
-export function broughtBackEcho(deposit: DepositResult): Record<string, unknown> {
+/** Words known before (2027-01-02): said plainly, where the answer was a bare `duplicate-content`. `closed`: a memory whose folder is off is given by its id alone. */
+export function broughtBackEcho(result: DepositResult, closed: (id: string) => boolean): Record<string, unknown> {
+  const over = result.replaced?.now;
+  const deposit = result.replaced !== undefined && over != null && closed(over.id) ? { ...result, replaced: { ...result.replaced, now: { id: over.id, title: "" } } } : result;
   const note = knownBeforeNote(deposit);
   if (note === null) return {};
   const b = deposit.broughtBack;
   if (b !== undefined) return { broughtBack: { ...(b.letGoOn === null ? {} : { letGoOn: b.letGoOn }), note } };
   const { id, title, on, now } = deposit.replaced!;
-  return { replaced: { id, title, ...(on === null ? {} : { on }), ...(now === null ? {} : { now }), note } };
+  return { replaced: { id, title, ...(on === null ? {} : { on }), ...(now === null ? {} : { now: now.title === "" ? { id: now.id } : now }), note } };
 }
 
 /** The tags' half of a deposit's answer (v14, lane B): what was recorded — after a revision's carry-over — and what was dropped. Nothing when nothing was sent, dropped or carried. */
