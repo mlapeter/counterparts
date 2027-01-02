@@ -73,7 +73,7 @@ import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
 import { indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
-import { claimHold, dueHolds, nextHoldAt, removalRefusal } from "../../core/removal-hold.js";
+import { claimHold, claimUnfinished, dueHolds, nextHoldAt, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
 import type {
   ProseDoc,
   OwnerRemovalOutcome,
@@ -214,6 +214,8 @@ export interface PlanOptions {
   echoScanMax?: number;
   /** This plan is a joined copy's, inside another's: it looks for no copies of its own. */
   asCopy?: boolean;
+  /** An erase cut short after `dark`, being finished (`unfinishedErases`): its id is denied already, and its words are still here. */
+  finish?: boolean;
 }
 
 export interface RemovalOptions extends PlanOptions {
@@ -251,7 +253,7 @@ function doomedProse(store: Store, id: string): ProseDoc | null {
   try {
     return store.readProse(id);
   } catch {
-    return store.heldProse(id);
+    return store.heldProse(id) ?? store.unfinishedProse(id);
   }
 }
 
@@ -794,7 +796,7 @@ export function planRemoval(
 
   // STEP 1, through the seam the console's picker asks through, so the two
   // cannot drift: an id this turns away is one the picker never offered.
-  const refusal = removalRefusal(store, targetId);
+  const refusal = removalRefusal(store, targetId, opts.finish === true ? { finish: true } : {});
   if (refusal !== null) return none(refusal);
   const row = store.row(targetId);
   // `removalRefusal` has just proved there is one; this is the narrowing, and
@@ -816,7 +818,7 @@ export function planRemoval(
   // hash is still reachable through `origin_ref` and the coverage marks.
   const chase = chaseHashes(store, doc, row);
   const copyIds = opts.asCopy === true ? [] : exactCopiesOf(store, targetId);
-  const copies = copyIds.map((c) => planRemoval(store, c, { ...opts, asCopy: true })).filter((p) => p.valid);
+  const copies = copyIds.map((c) => planRemoval(store, c, { ...opts, asCopy: true, finish: false })).filter((p) => p.valid);
   const otherWords = opts.asCopy === true ? [] : otherWordsOf(store, targetId, copyIds);
   const contamination: string[] = [];
   if (body.trim().length > 0) {
@@ -968,6 +970,7 @@ export function ownerRemoval(
 
   const plan = planRemoval(store, request.targetId, {
     ...(opts.crossScopeContent === undefined ? {} : { crossScopeContent: opts.crossScopeContent }),
+    ...(opts.finish === true ? { finish: true } : {}),
   });
   if (!plan.valid) {
     // Nothing is recorded for a target that was never removable: a record here
@@ -993,7 +996,8 @@ export function ownerRemoval(
   const copyIds = plan.copies.map((c) => c.targetId);
 
   // 3. REQUESTED — if this throws, nothing has moved and nothing will (§16 G10).
-  append("requested");
+  //    One being finished has both on its record already.
+  if (opts.finish !== true) append("requested");
   for (const c of copyIds) append("requested", undefined, c);
 
   // Read the body BEFORE `dark`, and keep it local: it is the strike's fallback
@@ -1014,7 +1018,7 @@ export function ownerRemoval(
   /* null: already gone; the hashes are the chase then, or nothing is */
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
-  append("dark");
+  if (opts.finish !== true) append("dark");
   for (const c of copyIds) append("dark", undefined, c);
 
   const chased: string[] = [];
@@ -1384,7 +1388,7 @@ export function verifyRemoval(store: Store, targetId: string): {
 
 /** What one pass of the hold sweep did. Ids and counts only — never a word of a memory. */
 export interface HoldSweepReport {
-  /** Holds whose window (or a failed erase's backoff) had passed when the pass listed them. */
+  /** Holds whose window (or a failed erase's backoff) had passed when the pass listed them, and erases cut short that it took up. */
   readonly due: number;
   /** Erased now, each with how many surfaces went unchased (0 is the whole chase). */
   readonly erased: readonly { readonly id: string; readonly unchased: number }[];
@@ -1432,6 +1436,24 @@ export function sweepHeldRemovals(
   const erased: { id: string; unchased: number }[] = [];
   const failed: { id: string; why: string; attempt: number }[] = [];
   let skipped = 0;
+  // FIRST, WHAT AN EARLIER ERASE LEFT HALF DONE (2027-01-01): dark, and its words still in the row.
+  let taken = 0;
+  for (const u of unfinishedErases(store)) {
+    if (u.nextAt > now) continue;
+    try {
+      if (!claimUnfinished(store, u.id, now)) continue;
+      taken += 1;
+      const outcome = ownerRemoval(
+        store,
+        { targetId: u.id, actor: u.actor, reason: u.reason, requestedAt: now },
+        { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true, finish: true },
+      );
+      erased.push({ id: u.id, unchased: outcome.unchased.length });
+    } catch (err) {
+      // Its claim stands, and it is tried again after a longer wait.
+      failed.push({ id: u.id, why: failureCode(err), attempt: u.tries + 1 });
+    }
+  }
   for (const hold of due) {
     let claimed: boolean;
     try {
@@ -1458,8 +1480,8 @@ export function sweepHeldRemovals(
   }
   const active = store.holds();
   const nextAt = nextHoldAt(store);
-  opts.onEvent?.("cli.removal.sweep", { due: due.length, erased: erased.length, failed: failed.length, skipped, waiting: active.length });
-  return { due: due.length, erased, failed, skipped, nextAt };
+  opts.onEvent?.("cli.removal.sweep", { due: due.length + taken, erased: erased.length, failed: failed.length, skipped, waiting: active.length });
+  return { due: due.length + taken, erased, failed, skipped, nextAt };
 }
 
 /**
