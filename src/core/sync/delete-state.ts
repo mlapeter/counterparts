@@ -33,7 +33,7 @@ import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
 import { newActionId } from "./record.js";
 import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
-import { REMOVAL_HOLD_MS } from "../store/index.js";
+import { REMOVAL_HOLD_MS, earlierHandoffOf } from "../store/index.js";
 import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
@@ -388,14 +388,21 @@ export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always
   return namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt } })));
 }
 
+/** Whose deletes count for it: its own, or its handoff's for an earlier version of one. */
+export function askedAs(store: Store, id: Ref): Ref {
+  const row = store.row(id);
+  return (row === undefined ? null : earlierHandoffOf(row)) ?? id;
+}
+
 /**
  * WHICH DELETES AN ERASED MEMORY'S ERASE WAS THE END OF. Null: of none, it was asked to go for good (the console), and
  * that counts always. One at the end of its 24 hours is the end of ITS deletes and no more: undone elsewhere in time,
  * which a computer that wasn't syncing can't know, it counts nowhere. None left: all of them were undone, so nothing is said.
+ * A handoff's earlier version has none of its own, and goes by its handoff's.
  */
 export function endsOf(store: Store, id: Ref): readonly Instant[] | null {
   if (store.removalRecord(id).filter((r) => r.stage === "dark").at(-1)?.reason?.startsWith(HELD_ERASE_WHY) !== true) return null;
-  const { standing, undone } = asksOf(store, id);
+  const { standing, undone } = asksOf(store, askedAs(store, id));
   return standing.length === 0 && undone.size === 0 ? null : standing;
 }
 

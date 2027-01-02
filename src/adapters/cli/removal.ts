@@ -1039,10 +1039,14 @@ export function ownerRemoval(
   //    gone after this (`core/sync/quoted.ts`).
   const over = opts.claimed === true && request.reason !== ASKED_NOW ? "its-deletes" : "always";
   const all = [...targets.map((x) => x.targetId), ...copyIds];
-  if (syncIsOn(store)) landWaiting(store, all);
-  const says = syncIsOn(store) ? likeThese(store, all) : null;
+  let says: ReturnType<typeof likeThese> | null = null;
   store.withAction(
     () => {
+      // In this same write: stopped before it, an undo still finds the memory as it was hidden.
+      if (syncIsOn(store)) {
+        landWaiting(store, all);
+        says = likeThese(store, all);
+      }
       // One being finished went dark when it was cut short, and was told of then.
       if (opts.finish !== true) append("dark");
       for (const c of copyIds) append("dark", undefined, c);

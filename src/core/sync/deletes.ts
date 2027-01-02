@@ -22,7 +22,7 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
+import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
@@ -215,7 +215,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   // Undone in time, and erased by a computer that hadn't heard.
-  if (p.heldAt !== null && asksOf(store, id).undone.has(p.heldAt)) return DONE;
+  if (p.heldAt !== null && asksOf(store, askedAs(store, id)).undone.has(p.heldAt)) return DONE;
   const row = store.row(id);
   if (row !== undefined && isSelfPageRow(store, id)) return { is: "aside", reason: "is-the-self-page", retry: false };
   // What waits here for it says what its erase has to take off others: on it first, then out of what waits.
@@ -421,7 +421,7 @@ async function bringBack(store: Store, log: AccountLog, at: string, keys: readon
         }
         applyIncoming(store, { ok: true, log: at, after: 0, entries: its, through: 0, head, more: false });
         if (store.row(r.id) === undefined) throw new NotYet();
-        t.set(`${DELETE_KEY.BACK}${r.id}`, null);
+        for (const x of [r.id, ...store.earlierHandoffs(r.id).map((e) => e.id)]) t.set(`${DELETE_KEY.BACK}${x}`, null);
       }, { applying: true });
       out.push(r.id);
     } catch (err) {

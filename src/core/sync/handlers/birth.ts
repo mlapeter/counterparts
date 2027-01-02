@@ -113,7 +113,8 @@ export function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWri
   const scope = m.project === null ? null : folderOf(tables, m.project);
   const { origin: _o, source: _s, ...bag } = metaHere(m.meta, ctx.here);
   return {
-    id: m.id,
+    // By the name it has here: one brought back after its erase has other names already.
+    id: ctx.here(m.id),
     type: m.type,
     kind: m.kind,
     body: m.body,

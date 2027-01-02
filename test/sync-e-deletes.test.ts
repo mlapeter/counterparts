@@ -1069,6 +1069,38 @@ describe("a computer that had sync off while the others went on", () => {
     });
   }
 
+  test("a handoff with an earlier version, and a memory with its twin: both back whole, and no earlier version is lost to anybody", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    for (const c of [a, b]) c.store.syncStep((t) => t.setAddress(`/work/${c.name}`, "git.invented.example/odile/garden", c.now));
+    for (const words of ["Next: oil the hinge on the saffron gate, then lift the last dahlias.", "Next: lift the last dahlias; the hinge of the cobalt shed is oiled."]) {
+      await a.server.call("session_end", { handoff: words });
+      a.now += 1_000;
+    }
+    const twins = [await save(a, WORDS), await save(b, WORDS)];
+    await rounds(a, b);
+    const handoff = a.store.list({ type: "schema", archived: false }).find((x) => a.store.row(x)!.meta.includes('"handoff"'))!;
+    const ids = [handoff, ...a.store.earlierHandoffs(handoff).map((e) => e.id), ...twins];
+    expect(ids).toHaveLength(4);
+    const all = (c: Computer): unknown => ids.map((id) => [c.store.isErased(id), c.store.holdState(id), c.store.row(id)?.body, c.store.row(id)?.archived]);
+    const was = [all(a), all(b)];
+    await remove(a, handoff);
+    await remove(a, twins[0]!);
+    await rounds(a, b);
+    off(b);
+    pass(HOUR);
+    for (const id of [handoff, twins[0]!]) expect(await remove(a, id, true)).toMatchObject({ reason: "waits-for-account" });
+    await rounds(a);
+    expect(all(a)).toEqual(was[0]);
+    pass(DAY);
+    await worker(b);
+    // The twin goes by one id there.
+    expect(ids.filter((id) => b.store.row(id) !== undefined).map((id) => b.store.isErased(id))).toEqual([true, true, true]);
+    await on(b);
+    await rounds(b, a);
+    expect([all(a), all(b)]).toEqual(was);
+    expect(b.store.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.back.%'"))).toEqual([]);
+  });
+
   test("its whole store taken into the one where it was undone (a move between stores): the undo stands", async () => {
     const { a, b, id } = await known();
     await remove(a, id);
