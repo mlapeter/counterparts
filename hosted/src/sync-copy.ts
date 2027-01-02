@@ -28,12 +28,13 @@ import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
 import { queueingRows } from "../../src/core/sync/merge/queue.js";
+import { endCarried } from "../../src/core/sync/handlers/handoffs.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
-import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
 import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
+import { clearFile } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
 import { openReadOnly } from "./signups.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
@@ -47,9 +48,30 @@ const RECLAIM_RETRY_MS = 10 * 60 * 1000;
 /** Other stores' calls run between two pages: every one of them shares this process's one thread. */
 const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
 
+/** About how long one step may take. */
+const STEP_MS = 100;
+
+/**
+ * HOW MANY ENTRIES TO ONE STEP. A step is one transaction that nobody else gets
+ * into, and long texts take long, so the next takes as many as would have fitted
+ * in the time. Few at first: nothing is known yet of these.
+ */
+class Pace {
+  most = 10;
+  private from = 0;
+  begin(): number {
+    this.from = performance.now();
+    return this.most;
+  }
+  did(n: number): void {
+    if (n > 0) this.most = Math.min(MAX_BATCH, Math.max(1, Math.floor((n * STEP_MS) / Math.max(1, performance.now() - this.from))));
+  }
+}
+
 /** Everything this store has done into its log. Inside the store's turn. */
 export async function drain(store: Store): Promise<void> {
-  while (await sendSome(store)) await breathe();
+  const pace = new Pace();
+  while (await sendSome(store, pace)) await breathe();
 }
 
 /**
@@ -59,15 +81,25 @@ export async function drain(store: Store): Promise<void> {
  */
 export async function sendAgain(store: Store): Promise<void> {
   const log = new StoreLog(store);
-  store.syncStep((t) => {
-    log.rowsFromHere(t);
-    for (const { action } of t.db.all<{ action: string }>("SELECT action FROM sync_aside WHERE blanked_at IS NULL ORDER BY seq")) log.take(t, parsed(action), store.now());
-  });
+  const pace = new Pace();
+  // What waits first, and that the rows are owed last: cut short before that, it is all done again, and what is there already stays once.
+  for (let after = 0; ; ) {
+    const some = store.syncStep((t) => {
+      const rows = t.db.all<{ n: number; action: string }>("SELECT rowid AS n, action FROM sync_aside WHERE blanked_at IS NULL AND rowid > ? ORDER BY rowid LIMIT ?", after, pace.begin());
+      for (const { action } of rows) log.take(t, parsed(action), store.now());
+      return rows;
+    });
+    pace.did(some.length);
+    if (some.length === 0) break;
+    after = some[some.length - 1]!.n;
+    await breathe();
+  }
+  store.syncStep((t) => log.rowsFromHere(t));
   await drain(store);
 }
 
 /** One page of the queue into the log. True: there is more. */
-async function sendSome(store: Store): Promise<boolean> {
+async function sendSome(store: Store, pace: Pace): Promise<boolean> {
   const log = new StoreLog(store);
   if (!log.started()) return false;
   const fill = store.syncRead((t) => t.get(FILL_KEY));
@@ -83,7 +115,8 @@ async function sendSome(store: Store): Promise<boolean> {
       t.set(LEFT_KEY, left.length === 0 ? null : JSON.stringify(left));
     });
   }
-  const rows = store.syncRead((t) => t.unsent(MAX_BATCH)) ?? [];
+  const most = pace.begin();
+  const rows = store.syncRead((t) => t.unsent(most)) ?? [];
   if (rows.length === 0) return false;
   store.syncStep((t) => {
     for (const row of rows) {
@@ -93,20 +126,25 @@ async function sendSome(store: Store): Promise<boolean> {
       else t.markSent(row.action_id, row.rev, got.seq, store.now());
     }
   });
-  return rows.length === MAX_BATCH;
+  pace.did(rows.length);
+  return rows.length === most;
 }
 
 /** What the log has and this store hasn't read yet, applied. Inside the store's turn. */
 async function catchUp(store: Store): Promise<void> {
   const log = new StoreLog(store);
+  const pace = new Pace();
   for (;;) {
     const at = store.syncRead((t) => ({ log: t.log() ?? "", cursor: t.cursor() }));
     if (at === null) return;
-    const page = log.readPage(at.log, at.cursor, MAX_BATCH);
+    const page = log.readPage(at.log, at.cursor, pace.begin());
     if (!page.ok || page.entries.length === 0) return;
     const did = applyIncoming(store, page);
+    pace.did(page.entries.length);
     // The next wake online should know it too: the refresh that follows a turn goes by this mark (`Tenants`).
     if (did.ok && (did.counts.applied > 0 || did.landed.length > 0)) markWakeBehind(store, "memory");
+    // Many waited for the same thing: they land some hundreds at a time.
+    if (did.ok && did.more === true) do await breathe(); while (retryAside(store).length > 0);
     if (!did.ok || !page.more) return;
     await breathe();
   }
@@ -141,8 +179,14 @@ export async function settle(store: Store): Promise<number | null> {
   await go(() => exchange(store, log));
   await go(() => dropCopyOfErased(store));
   await go(() => due.push(nextHoldAt(store)));
+  await go(() => {
+    if (store.syncRead((t) => t.db.get("SELECT 1 FROM sync_aside WHERE state = 'carried' LIMIT 1")) === undefined) return;
+    const { ended, next } = endCarried(store);
+    if (ended > 0) store.syncStep((t) => t.set(RECLAIM_KEY, "1"));
+    due.push(next);
+  });
   await go(async () => due.push(await log.emptyOld(breathe)));
-  await go(() => due.push(reclaim(store)));
+  await go(async () => due.push(await reclaim(store)));
   if (failed.length > 0) throw failed[0];
   const at = due.filter((x) => x !== null);
   return at.length === 0 ? null : Math.min(...at);
@@ -183,12 +227,13 @@ export function hasLog(database: string): boolean {
 /**
  * THE OPERATOR'S: every word out of the log now (`main.ts sync-empty`). `in use`: it is done, but another process had the
  * store, so the file's freed pages still hold them; once more clears those. `unread`: entries the online memory was sent
- * and hasn't read yet are still whole, since nothing else here has what they say.
+ * and hasn't read yet are still whole, since nothing else here has what they say. `backups read it`: the store's file is
+ * clear, and the write-ahead file beside it isn't yet (`reclaim`).
  */
-export async function emptyLog(store: Store): Promise<"done" | "in use" | "unread"> {
+export async function emptyLog(store: Store): Promise<"done" | "in use" | "backups read it" | "unread"> {
   const log = new StoreLog(store);
   await log.emptyOld(breathe, { all: true });
-  if (reclaim(store) !== null) return "in use";
+  if ((await reclaim(store, true)) !== null) return store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined ? "backups read it" : "in use";
   return log.withWords() === 0 ? "done" : "unread";
 }
 
@@ -200,62 +245,75 @@ const looked = new WeakMap<Store, number>();
  * an erased memory. It knows of the deletes that were waiting when it was made;
  * a computer can send one that began long before, or an erase with no wait. So
  * once a memory it holds is erased here, the copy goes, and the way back with it.
+ * So does a copy that can't be read: nobody can say what is in it, and no undo
+ * could use it.
  */
 function dropCopyOfErased(store: Store): void {
   const tenant = dirname(store.dir);
   const before = beforeOf(tenant, Date.now());
   const seq = store.removalSeq();
   if (before === null || looked.get(store) === seq) return;
-  const copy = openReadOnly(before.db, true);
-  try {
-    const row = copy.prepare("SELECT 1 FROM memories WHERE id = ? AND body <> ''");
-    const holds = (id: string): boolean => (row.all(id) as unknown[]).length > 0;
-    if (store.deniedIds().some((id) => store.isErased(id) && holds(id))) dropBefore(tenant);
-  } finally {
-    copy.close();
-  }
+  const erased = store.deniedIds().filter((id) => store.isErased(id));
+  if (holdsAny(before.db, erased)) dropBefore(tenant);
   looked.set(store, seq);
+}
+
+/** Does this copy still have one of these memories? One that can't be read counts as having them. */
+function holdsAny(database: string, ids: readonly string[]): boolean {
+  let copy: ReturnType<typeof openReadOnly> | null = null;
+  try {
+    copy = openReadOnly(database, true);
+    const row = copy.prepare("SELECT 1 FROM memories WHERE id = ? AND body <> ''");
+    return ids.some((id) => (row.all(id) as unknown[]).length > 0);
+  } catch {
+    return true;
+  } finally {
+    copy?.close();
+  }
 }
 
 /** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
 const RECLAIM_KEYS = [RECLAIM_KEY, DELETE_KEY.RECLAIM] as const;
+/** In `sync_state`: the write-ahead file still holds what left the file. How often it was looked at since, when next, and its round then (`clear-file.ts`). */
+export const FOLD_KEY = "log.fold";
+const FOLD_RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 /** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
 const RECLAIM_REST = 50;
 
 /**
- * ERASED WORDS LEAVE THE FILE, not only the rows: a page an UPDATE freed still
- * holds them (store CONTRACT G17; the console's removal does the same for its
- * own). On a connection of its own, as there, that hardly waits. The write-ahead
- * log is folded if it can be at once; while backups run Litestream reads from it
- * and does that itself.
+ * ERASED WORDS LEAVE THE FILES, not only the rows (store CONTRACT G17; the
+ * console's removal does the same for its own): `clear-file.ts` has the how.
+ * While backups run the write-ahead file needs a second look some minutes
+ * later, so that is remembered by itself (`FOLD_KEY`), and the file isn't
+ * rebuilt for it again.
  *
- * It rebuilds the whole file and every other store waits meanwhile, so one
- * store's come spaced by what the last one took. Null: nothing left to clear.
- * Otherwise when to try again.
+ * It rewrites the whole file, and the backup sends all of it, so one store's
+ * come spaced by what the last one took. Null: nothing left to clear. Otherwise
+ * when to try again. `now`: a second look isn't put off.
  */
-function reclaim(store: Store): number | null {
-  if (store.syncRead((t) => RECLAIM_KEYS.some((k) => t.get(k) !== undefined)) !== true) return null;
+async function reclaim(store: Store, now = false): Promise<number | null> {
+  const asked = store.syncRead((t) => ({ file: RECLAIM_KEYS.some((k) => t.get(k) !== undefined), beside: t.get(FOLD_KEY) }));
+  if (asked === null || (!asked.file && asked.beside === undefined)) return null;
   const began = store.now();
-  const from = performance.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
+  const [tried = "0", next = "0", round = null] = asked.beside?.split(" ") ?? [];
+  if (!asked.file && !now && began < Number(next)) return Number(next);
+  const from = performance.now();
   reclaimAfter.set(store, began + RECLAIM_RETRY_MS);
-  let db: ReturnType<typeof openDb> | null = null;
-  try {
-    db = openDb(paths.operational(store.dir), { busyTimeoutMs: 100 });
-    db.exec("VACUUM");
-    foldWal(db);
-  } catch (err) {
-    // The store's own worker was writing: a busy moment, not a fault.
-    if (isLocked(err)) return began + RECLAIM_RETRY_MS;
-    throw err;
-  } finally {
-    db?.close();
-  }
-  store.syncStep((t) => RECLAIM_KEYS.forEach((k) => t.set(k, null)));
+  const got = await clearFile(paths.operational(store.dir), { rebuild: asked.file, round });
+  // The store's own worker was writing: a busy moment, not a fault.
+  if (got.is === "busy") return began + RECLAIM_RETRY_MS;
+  // The longer it takes, the longer between two looks.
+  const times = asked.file ? 0 : Number(tried) + 1;
+  const again = got.is === "clear" ? null : began + Math.min(FOLD_RETRY_MAX_MS, RECLAIM_RETRY_MS * 2 ** times);
+  store.syncStep((t) => {
+    RECLAIM_KEYS.forEach((k) => t.set(k, null));
+    t.set(FOLD_KEY, got.is === "clear" ? null : `${String(times)} ${String(again)} ${got.round}`);
+  });
   reclaimAfter.set(store, store.now() + RECLAIM_REST * Math.ceil(performance.now() - from));
-  return null;
+  return again;
 }
 
 function parsed(json: string): unknown {

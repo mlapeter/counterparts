@@ -165,8 +165,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     case "superseded":
       return [{ kind: "supersede", at: note.at, payload: { old: note.old, by: note.by, saw: note.saw, reason: note.reason } }];
     case "restored":
-      // One that was archived with no successor has no kind of its own: its undo is told by what undid it.
-      return note.by === null ? [] : [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason } }];
+      return [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason } }];
     case "archived":
       // The librarian's reasons stay here whoever's door they came through: every computer comes to them by itself.
       if (mergeDayArchive(note.reason) !== "travels") return [];

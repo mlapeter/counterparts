@@ -88,7 +88,7 @@ export class FakeLog implements AccountLog {
       e.action = blanked(e.action);
       blankedOne += 1;
     }
-    return { ok: true, blanked: blankedOne + this.erase(memories) };
+    return { ok: true, blanked: blankedOne + this.erase(memories.filter((m) => this.erased.has(m) || this.entries.some((e) => e.action.words.includes(m)))) };
   }
 
   private erase(memories: readonly Ref[]): number {

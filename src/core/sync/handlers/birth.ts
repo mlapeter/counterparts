@@ -14,7 +14,7 @@ import { setStamps, stampsOf } from "./land.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionKind, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
+import type { ActionKind, ArchivedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
 
 /** Where an arriving memory keeps its project, as a git address: this computer may have no folder for it. */
 export const PROJECT_META = "projectAddress";
@@ -22,8 +22,8 @@ export const PROJECT_META = "projectAddress";
 export interface Carried {
   readonly earlier?: readonly VersionAsWritten[] | undefined;
   readonly strength?: StrengthCarried | undefined;
-  /** Leave it out of recall from birth, for this reason (a handoff's earlier words). */
-  readonly archived?: string;
+  /** Leave it out of recall from birth (a handoff's earlier words; one the librarian archived where it comes from). */
+  readonly archived?: ArchivedThere | undefined;
 }
 
 export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten, carried: Carried = {}): Outcome {
@@ -44,7 +44,7 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   if (m.confidence !== null) store.setBeliefFields(id, { confidence: m.confidence });
   addMarks(store, tables, id, m);
   if (m.type === "schema") linksWaitingFor(store, tables, id);
-  if (carried.archived !== undefined) store.archive(id, carried.archived, { authoredAt: action.at });
+  if (carried.archived !== undefined) store.archive(id, carried.archived.reason, { authoredAt: carried.archived.at });
   return { is: "applied" };
 }
 

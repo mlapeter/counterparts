@@ -14,7 +14,8 @@ import type { AddressInfo } from "node:net";
 import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../core/sync/wire.js";
 import { REQUEST_MS, signInFrom } from "./http-log.js";
 import type { FetchLike } from "./http-log.js";
-import type { SignIn } from "./sign-in-file.js";
+import { forgetUnanswered, readUnanswered } from "./sign-in-file.js";
+import type { Account, SignIn } from "./sign-in-file.js";
 
 export const SIGN_IN_WAIT_MS = 10 * 60_000;
 const LOOPBACK = "127.0.0.1";
@@ -24,8 +25,12 @@ export type SignInFailed = "offline" | "no-sync" | "denied" | "timed-out" | "ref
 export interface SignInOptions {
   readonly origin: string;
   readonly fetch: FetchLike;
-  /** Show the person the address, and open it if this computer can. */
-  readonly show: (url: string) => void;
+  /**
+   * Show the person the address, and open `short` if this computer can: a
+   * program is opened with its address on a command line, which anybody on the
+   * computer can read. `short` is on this computer, leads there, and works once.
+   */
+  readonly show: (url: string, short: string) => void;
   /** What this computer is called where the person allows it, and on their account page, where they can change it. */
   readonly name: string;
   readonly waitMs?: number;
@@ -33,7 +38,7 @@ export interface SignInOptions {
   readonly port?: number;
 }
 
-export async function signIn(o: SignInOptions): Promise<{ readonly ok: true; readonly signIn: SignIn } | { readonly ok: false; readonly why: SignInFailed }> {
+export async function signIn(o: SignInOptions): Promise<{ readonly ok: true; readonly signIn: SignIn; readonly account: Account | null } | { readonly ok: false; readonly why: SignInFailed }> {
   const state = randomBytes(24).toString("base64url");
   const verifier = randomBytes(48).toString("base64url");
   let back: Awaited<ReturnType<typeof listen>>;
@@ -48,8 +53,7 @@ export async function signIn(o: SignInOptions): Promise<{ readonly ok: true; rea
     const client = await post(o, "/oauth/register", "application/json", JSON.stringify({ client_name: o.name, redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }));
     const id = (client.said as Record<string, unknown> | null)?.["client_id"];
     if (client.why !== null || typeof id !== "string") return { ok: false, why: client.why ?? "refused" };
-    o.show(
-      `${o.origin}/oauth/authorize?${new URLSearchParams({
+    const url = `${o.origin}/oauth/authorize?${new URLSearchParams({
         client_id: id,
         response_type: "code",
         redirect_uri: redirect,
@@ -58,16 +62,32 @@ export async function signIn(o: SignInOptions): Promise<{ readonly ok: true; rea
         state,
         code_challenge: createHash("sha256").update(verifier).digest("base64url"),
         code_challenge_method: "S256",
-      }).toString()}`,
-    );
+      }).toString()}`;
+    o.show(url, back.leadTo(url));
     const came = await back.answer(o.waitMs ?? SIGN_IN_WAIT_MS);
     if (came.code === null) return { ok: false, why: came.why };
     const token = await post(o, "/oauth/token", "application/x-www-form-urlencoded", new URLSearchParams({ grant_type: "authorization_code", code: came.code, redirect_uri: redirect, client_id: id, code_verifier: verifier, resource }).toString());
     const kept = token.why === null ? signInFrom(o.origin, id, token.said, null) : null;
-    return kept === null ? { ok: false, why: token.why ?? "refused" } : { ok: true, signIn: kept };
+    return kept === null ? { ok: false, why: token.why ?? "refused" } : { ok: true, signIn: kept, account: accountIn(token.said) };
   } finally {
     back.close();
   }
+}
+
+/** Whose account the server says this is, fit to print: it comes from the network. Null: it didn't say. */
+function accountIn(said: unknown): Account | null {
+  const { account, account_id: id } = said as Record<string, unknown>;
+  if (typeof account !== "string" || typeof id !== "string" || id === "") return null;
+  const email = account.replaceAll(/[\p{C}\p{Z}]/gu, "").slice(0, 254);
+  return email === "" ? null : { id, email };
+}
+
+/** A sign-in nobody said yes to in time is over, there and here. */
+export async function endUnanswered(storeDir: string, fetch: FetchLike, now: number, how: { readonly all?: boolean } = {}): Promise<void> {
+  const u = readUnanswered(storeDir);
+  if (u === null || (how.all !== true && now < u.until)) return;
+  forgetUnanswered(storeDir);
+  await signOut(u.signIn, fetch);
 }
 
 /** Tell the server this sign-in is over. Best effort: it is forgotten here either way. */
@@ -87,20 +107,28 @@ async function post(o: Pick<SignInOptions, "origin" | "fetch">, path: string, ty
 
 type Came = { readonly code: string } | { readonly code: null; readonly why: "denied" | "timed-out" };
 
-async function listen(state: string, port: number): Promise<{ port: number; answer: (ms: number) => Promise<Came>; close: () => void }> {
+async function listen(state: string, port: number): Promise<{ port: number; leadTo: (url: string) => string; answer: (ms: number) => Promise<Came>; close: () => void }> {
   let settle: (c: Came) => void = () => undefined;
   const came = new Promise<Came>((resolve) => {
     settle = resolve;
   });
+  const short = `/${randomBytes(6).toString("base64url")}`;
+  let to: string | null = null;
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", `http://${LOOPBACK}`);
+    if (url.pathname === short) {
+      if (to === null) res.writeHead(410, { "Content-Type": "text/plain", "Cache-Control": "no-store" }).end("This address worked once. Use the one in your terminal.\n");
+      else res.writeHead(302, { Location: to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
+      to = null;
+      return;
+    }
     // Anything else, another page's guess at this port included, is told nothing and ends nothing.
     if (url.pathname !== "/signed-in" || url.searchParams.get("state") !== state) {
       res.writeHead(404, { "Content-Type": "text/plain" }).end("Nothing here.\n");
       return;
     }
     const code = url.searchParams.get("code");
-    const words = code === null ? "Nothing was connected. You can close this page." : "Signed in. Go back to your terminal; you can close this page.";
+    const words = code === null ? "Nothing was connected. You can close this page." : "Signed in. Nothing has been sent yet: go back to where you started this, and say whether this is your account. You can close this page.";
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'", Connection: "close" });
     res.end(`<!doctype html><title>Counterparts</title><p>${words}</p>\n`, () => settle(code === null ? { code: null, why: "denied" } : { code }));
   });
@@ -108,9 +136,14 @@ async function listen(state: string, port: number): Promise<{ port: number; answ
     server.once("error", reject);
     server.listen(port, LOOPBACK, resolve);
   });
+  const at = (server.address() as AddressInfo).port;
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
-    port: (server.address() as AddressInfo).port,
+    port: at,
+    leadTo: (url) => {
+      to = url;
+      return `http://${LOOPBACK}:${String(at)}${short}`;
+    },
     answer: (ms) => {
       timer = setTimeout(() => settle({ code: null, why: "timed-out" }), ms);
       return came;

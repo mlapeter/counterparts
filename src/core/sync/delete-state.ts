@@ -17,6 +17,7 @@
  *   delete.since.<memory>  a delete from another computer: when it got here, by this computer's clock
  *   row.cut.<memory>       its earlier wordings (`versions.seq`) that said an erased memory, never to be sent: numbers, or `whole`
  *   delete.blank.<entry>   an entry of my page that said an erased memory's words, to empty once the page is written anew
+ *   delete.said.<memory>   deleted here: the ids its answer named as saying it too, so what comes later is told (ids)
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { newActionId } from "./record.js";
@@ -26,7 +27,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim" } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim" } as const;
 
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
 export const HOLD_WHY = "asked in chat";

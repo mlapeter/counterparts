@@ -34,6 +34,8 @@ export const release = (id: string, heldAt: number): AnyAction => action("releas
 export const LOOPBACK = "http://127.0.0.1/callback";
 
 export interface SignInAsk {
+  /** A client known by its address, in place of one that registers. */
+  readonly clientId?: string;
   /** The computer's name. */
   readonly name?: string;
   readonly scope?: string;
@@ -56,6 +58,9 @@ export interface SignedIn {
   readonly clientId: string;
   readonly browser: Browser;
   readonly scope: string | undefined;
+  /** Whose account it joined, as that answer said. */
+  readonly account: string | undefined;
+  readonly accountId: string | undefined;
   /** The Allow page as it was shown. */
   readonly html: string;
 }
@@ -70,7 +75,7 @@ export async function switchTo(r: Rig, browser: Browser, email: string): Promise
 export async function signInComputer(r: Rig, ask: SignInAsk = {}): Promise<SignedIn | { readonly refused: string; readonly html: string }> {
   const redirectUri = ask.redirectUri ?? LOOPBACK;
   const resource = ask.resource ?? `${r.origin}/sync`;
-  const reg = (await (await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: "none", client_name: ask.name ?? "Anns-Laptop", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }) })).json()) as { client_id: string };
+  const reg = ask.clientId !== undefined ? { client_id: ask.clientId } : (await (await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: "none", client_name: ask.name ?? "Anns-Laptop", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }) })).json()) as { client_id: string };
   const verifier = randomBytes(32).toString("base64url");
   const browser = ask.browser ?? new Browser(r.origin);
   const query = new URLSearchParams({
@@ -96,9 +101,9 @@ export async function signInComputer(r: Rig, ask: SignInAsk = {}): Promise<Signe
       const code = loc.searchParams.get("code");
       if (code === null) return { refused: loc.searchParams.get("error") ?? "nothing", html };
       const got = await fetch(endpoints.token_endpoint, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: reg.client_id, redirect_uri: redirectUri, code_verifier: verifier, resource: ask.tradeFor ?? resource }) });
-      const t = (await got.json()) as { access_token: string; refresh_token: string; scope?: string; error?: string };
+      const t = (await got.json()) as { access_token: string; refresh_token: string; scope?: string; account?: string; account_id?: string; error?: string };
       if (got.status !== 200) return { refused: t.error ?? String(got.status), html };
-      return { access: t.access_token, refresh: t.refresh_token, clientId: reg.client_id, browser, scope: t.scope, html };
+      return { access: t.access_token, refresh: t.refresh_token, clientId: reg.client_id, browser, scope: t.scope, account: t.account, accountId: t.account_id, html };
     }
     if (loc.pathname === "/login") res = await signInByLink(r, browser, ask.email ?? "someone@example.com", "", loc.searchParams.get("next")!);
     else res = await browser.go(loc.toString());

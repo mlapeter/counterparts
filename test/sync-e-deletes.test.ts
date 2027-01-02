@@ -15,6 +15,7 @@ import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { deleteNews, finishDeletes, settleDeletes } from "../src/core/sync/deletes.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
+import { wordsAgain } from "../src/core/removal-hold.js";
 import type { LogEntry } from "../src/core/sync/log.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer } from "./sync-d-fixture.js";
@@ -466,6 +467,26 @@ describe("what goes along, and what else says it", () => {
     deleteNews(a.store).told();
     expect(news(a)).toBe("");
   });
+
+  for (const [when, goes] of [["made since, and nobody has heard of it", true], ["from before this computer joined", false]] as const) {
+    test(`a merge that says it, ${when}: ${goes ? "goes with it, and comes back with its undo" : "stays, and the person hears of it"}`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      await rounds(a, b);
+      const put = (): Ref => a.store.put({ type: "memory", kind: "semantic", body: `By the gate: ${WORDS}`, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 }, meta: { dreamed: true, dream: "drm_x", sources: [id] } } as never) as unknown as Ref;
+      const made = goes ? a.did(put) : (a.store.syncStep(put, { applying: true }) as Ref);
+      if (!goes) a.did(() => undefined, () => wordsAgain(a.store, [made]));
+      await remove(b, id);
+      await rounds(b, a, b);
+      expect(a.store.holdState(made) !== null).toBe(goes);
+      if (goes) {
+        expect((await remove(b, id, true))["reason"]).toBe("waits-for-account");
+        await rounds(b, a, b);
+        expect([a, b].map((c) => c.store.holdState(made))).toEqual([null, null]);
+      } else expect(news(b)).toContain(made);
+      expect(b.store.readProse(made)?.body).toBe(`By the gate: ${WORDS}`);
+    });
+  }
 });
 
 describe("a handoff", () => {

@@ -612,14 +612,17 @@ export function createApp(opts: AppOptions): App {
   // DEMO D2: the demo is made after the pages (it needs the delete path); the pages reach it through this.
   let demoRef: Demo | null = null;
   const linkCounts = new LinkCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") });
-  /** A person's log hears which of their computers can still sync: one disconnected, or cut off with the rest by a delete since undone, has left. */
+  /** A person's log hears which of their computers can still sync: one disconnected, or cut off with the rest by a delete since undone, has left. Also with the switch off: or it would be waited for when it is on again. */
   const noteComputersLeft = async (personId: string): Promise<void> => {
-    await onLog(personId, async (log) => log.stillSignedIn(((await oauth?.connections.computers(personId)) ?? []).map((c) => c.id)));
+    await onLog(personId, async (log) => {
+      const all = (await oauth?.connections.computers(personId)) ?? [];
+      log.stillSignedIn(all.filter((c) => c.active).map((c) => c.id), all.map((c) => c.id));
+    }, { evenOff: true });
   };
   /** A turn on a person's log, where they have one. Null: they don't, or it couldn't be, which is reported. */
-  const onLog = async <T>(personId: string, fn: (log: StoreLog) => T | Promise<T>): Promise<T | null> => {
+  const onLog = async <T>(personId: string, fn: (log: StoreLog) => T | Promise<T>, how: { readonly evenOff?: boolean } = {}): Promise<T | null> => {
     const storeId = accounts.person(personId)?.storeId ?? null;
-    if (opts.sync !== true || storeId === null) return null;
+    if ((opts.sync !== true && how.evenOff !== true) || storeId === null) return null;
     try {
       // Most have none, and are not opened for it.
       if (!hasLog(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE))) return null;
@@ -646,15 +649,19 @@ export function createApp(opts: AppOptions): App {
       computers: async (personId: string): Promise<ConnectionView[]> => {
         const all = (await oauth?.connections.computers(personId)) ?? [];
         const names = all.length === 0 ? null : await onLog(personId, (log) => log.names());
-        return all.map((c) => ({ ...c, client: names?.get(c.id) ?? c.client }));
+        return all.map((c) => ({ ...c, client: names?.get(c.id) ?? c.client, ...(opts.sync === true && names?.has(c.id) !== true ? { joined: false as const } : {}) }));
       },
-      renameComputer: async (personId: string, id: string, name: string): Promise<boolean> => (await onLog(personId, (log) => log.rename(id, name))) === true,
-      waiting: (personId: string): Promise<Waiting | null> => onLog(personId, (log) => log.waiting()),
-      clearWaiting: async (personId: string, shown: string): Promise<number | null> => {
-        const n = await onLog(personId, (log) => log.clearWaiting(shown));
-        if (n !== null && n > 0) accounts.audit(personId, accounts.person(personId)?.storeId ?? null, "sync.waiting.cleared", `${String(n)} cleared`);
-        return n;
-      },
+      ...(opts.sync !== true
+        ? {}
+        : {
+          renameComputer: async (personId: string, id: string, name: string): Promise<boolean> => (await onLog(personId, (log) => log.rename(id, name))) === true,
+          waiting: (personId: string): Promise<Waiting | null> => onLog(personId, (log) => log.waiting()),
+          clearWaiting: async (personId: string, shown: string): Promise<number | null> => {
+            const n = await onLog(personId, (log) => log.clearWaiting(shown));
+            if (n !== null && n > 0) accounts.audit(personId, accounts.person(personId)?.storeId ?? null, "sync.waiting.cleared", `${String(n)} cleared`);
+            return n;
+          },
+          }),
       disconnect: async (personId: string, id: string): Promise<void> => {
         const computer = (await oauth?.connections.computers(personId))?.some((c) => c.id === id) ?? false;
         await oauth?.connections.disconnect(personId, id);
@@ -1093,6 +1100,8 @@ export function createApp(opts: AppOptions): App {
       const personId = accounts.personOfStore(storeId);
       // A store waiting for a restore can't open; it is left due, unaudited, until it is back.
       if (accounts.wasOpened(storeId) && !existsSync(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE))) continue;
+      // A computer whose sign-in ran out told nobody. Nothing is opened for a store that has no log.
+      if (personId !== null) await noteComputersLeft(personId);
       try {
         const report = await tenants.withTenant(storeId, {}, (t, server) =>
           t.serial(async () => {

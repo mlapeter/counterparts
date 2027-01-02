@@ -14,7 +14,7 @@ import type { Ref } from "../types.js";
 import type { Stamp } from "./land.js";
 
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
-export const save: Handler<"save"> = (ctx) => byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength }));
+export const save: Handler<"save"> = (ctx) => byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
 
 /** A correction in place, made on another computer (`revise`). The later change of each field stands (`land.ts`). Builder D. */
 export const revise: Handler<"revise"> = (ctx) => {
@@ -70,7 +70,9 @@ export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action
   const old = here(payload.old);
   const row = store.row(old);
   // Replaced by another since: that one is not what was taken back.
-  if (row?.superseded_by !== here(payload.by) || row.archived_reason === null) return { is: "already" };
+  if (row === undefined || row.archived_reason === null || row.superseded_by !== (payload.by === null ? null : here(payload.by))) return { is: "already" };
+  // Nothing took its place: only what took it out of recall there is taken back here.
+  if (payload.by === null && row.archived_reason !== payload.reason) return { is: "already" };
   const stamps = stampsOf(store, tables, old);
   if (!store.restoreSuperseded(old, row.archived_reason, { authoredAt: action.at })) return { is: "already" };
   setStamps(store, tables, old, { ...stamps, [REPLACED]: [action.at, action.computer] });

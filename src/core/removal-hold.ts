@@ -25,7 +25,7 @@
 import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
-import { exactCopiesOf, heldSaying } from "./store/joined-copies.js";
+import { exactCopiesOf, heldSaying, otherWordsOf } from "./store/joined-copies.js";
 import { draftsOf } from "./sync/merge/rows.js";
 import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, asksOf, countsFrom, heardElsewhere, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
@@ -180,7 +180,15 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string;
   if (already === null) {
     // One write (2026-12-23): a memory never waits without its copy, nor the copy without it.
     // With sync on, the same write tells the person's other computers of each.
-    tellingHolds(store, () => store.removalStep(() => placeHold(store, id, { at: freshInstant(store, id, store.now()), actor: opts.actor ?? "self", why: opts.unnamed === true ? UNNAMED : HOLD_WHY })));
+    tellingHolds(store, () =>
+      store.removalStep(() => {
+        placeHold(store, id, { at: freshInstant(store, id, store.now()), actor: opts.actor ?? "self", why: opts.unnamed === true ? UNNAMED : HOLD_WHY });
+        if (!syncIsOn(store)) return;
+        // What the answer names now: what another computer finds besides is told when it comes (`deletes.ts#takeFound`).
+        const named = otherWordsOf(store, id, heldCopies(store, id)).map((o) => o.id);
+        store.syncStep((t) => t.set(`${DELETE_KEY.SAID}${id}`, named.length === 0 ? null : JSON.stringify(named)));
+      }),
+    );
   } else if (undoWaits(store, id)) {
     // DELETED AGAIN while an undo waited for the account: a delete of its own, which that undo doesn't reach.
     const at = freshInstant(store, id, Math.max(store.now(), already.at + 1));

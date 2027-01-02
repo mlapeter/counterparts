@@ -24,6 +24,7 @@
  * what arrives is never sent back as if this computer had done it.
  */
 import { HANDLERS } from "./handlers/index.js";
+import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
 import { isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { readJson } from "./tables.js";
@@ -299,6 +300,13 @@ class Run {
   }
 
   private keep(id: ActionId, action: unknown, out: Extract<Outcome, { is: "waiting" | "aside" }>, seq: number | null, receivedAt: Instant | null): void {
+    const write = (action as AnyAction | null)?.kind === "handoff.write" ? (action as Action<"handoff.write">) : null;
+    // The last one a session wrote is the handoff: those it replaced stop waiting, or being carried.
+    if (out.is === "waiting" && write !== null && write.payload !== null) dropWrites(this.store, this.tables, write.payload.memory.id, id);
+    if (out.reason === CARRIED && write !== null) {
+      this.tables.keep({ id, action: asCarried(write), state: "carried", reason: CARRIED, retry: false, seq, receivedAt, at: this.store.now(), build: runningBuild() });
+      return;
+    }
     // Never a delete: one of those that can't be done yet is looked at each time.
     const over = out.is === "waiting" && !KINDS_PAST_FULL.has(String((action as AnyAction).kind)) && this.tables.kept(id)?.state !== "waiting" && this.count() >= MAX_WAITING;
     const as = over ? { is: "aside" as const, reason: OVERFLOW, retry: true } : out;

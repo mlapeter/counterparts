@@ -40,8 +40,9 @@ export function readSignIn(storeDir: string): SignIn | null {
   }
 }
 
-export function writeSignIn(storeDir: string, s: SignIn): void {
-  const file = signInPath(storeDir);
+export const writeSignIn = (storeDir: string, s: SignIn): void => writeWhole(signInPath(storeDir), s);
+
+function writeWhole(file: string, s: SignIn | Unanswered): void {
   mkdirPrivate(dirname(file));
   const tmp = `${file}.${String(process.pid)}.tmp`;
   try {
@@ -56,6 +57,39 @@ export function writeSignIn(storeDir: string, s: SignIn): void {
     rmSync(tmp, { force: true });
     throw err;
   }
+}
+
+/** Whose account a sign-in is for. `id` stays the same when the address changes. */
+export interface Account {
+  readonly id: string;
+  readonly email: string;
+}
+
+/** A sign-in the person hasn't said yes to yet, with no terminal to ask them in: nothing uses it until they do (`sync --yes <code>`). */
+export interface Unanswered {
+  readonly signIn: SignIn;
+  readonly account: Account;
+  /** Printed with the question, so that a yes is to this sign-in and no other. */
+  readonly code: string;
+  readonly until: number;
+}
+
+export const unansweredPath = (storeDir: string): string => join(dirname(signInPath(storeDir)), "unanswered.json");
+
+export function readUnanswered(storeDir: string): Unanswered | null {
+  try {
+    const r = JSON.parse(readFileSync(unansweredPath(storeDir), "utf8")) as Unanswered;
+    const ok = typeof r.code === "string" && typeof r.until === "number" && typeof r.account.id === "string" && typeof r.account.email === "string" && typeof r.signIn.refresh === "string";
+    return ok && serverOrigin(r.signIn.origin) === r.signIn.origin ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+export const writeUnanswered = (storeDir: string, u: Unanswered): void => writeWhole(unansweredPath(storeDir), u);
+
+export function forgetUnanswered(storeDir: string): void {
+  rmSync(unansweredPath(storeDir), { force: true });
 }
 
 export function forgetSignIn(storeDir: string): void {
