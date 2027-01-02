@@ -17,6 +17,7 @@ import { randomBytes } from "node:crypto";
 
 import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
+import { isCard } from "../../core/sync/describe.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
@@ -27,7 +28,7 @@ import { SyncStopped } from "./http-log.js";
 import type { StopCode } from "./http-log.js";
 import type { AccountLog, Receipt } from "../../core/sync/log.js";
 import type { QueueRow, SyncTables } from "../../core/sync/tables.js";
-import type { AnyAction, LogId } from "../../core/sync/types.js";
+import type { AnyAction, LogId, Ref } from "../../core/sync/types.js";
 import type { Store } from "../../core/store/index.js";
 
 /** `sync_state` keys of the sender's and receiver's. */
@@ -134,6 +135,8 @@ function startOver(t: SyncTables, log: LogId): void {
   if (t.log() !== null) t.set(ROUND.ROWS_OWED, "again");
   t.follow(log);
   t.db.run("UPDATE sync_queue SET seq = NULL WHERE state = 'sent'");
+  // Tried on the old one only: this one never had it.
+  t.db.run("UPDATE sync_queue SET tried_at = NULL WHERE state = 'queued'");
   t.db.run("DELETE FROM sync_state WHERE key LIKE 'last.%'");
 }
 
@@ -299,7 +302,13 @@ class Round {
 
   /** The next entries to send, within what one request may hold. Null: one was too big and is put aside, ask again. */
   private next(onlyDeletes: boolean): { row: QueueRow; action: AnyAction }[] | null {
-    const rows = this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(MAX_BATCH))) ?? [];
+    const unsent = (): QueueRow[] => this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(MAX_BATCH))) ?? [];
+    let rows = unsent();
+    const ids = (): string => rows.map((r) => r.action_id).join();
+    for (let was = ""; was !== ids() && this.takenBack(rows); ) {
+      was = ids();
+      rows = unsent();
+    }
     const out: { row: QueueRow; action: AnyAction }[] = [];
     let bytes = ENVELOPE_ROOM;
     let refs = 0;
@@ -318,6 +327,30 @@ class Round {
       out.push({ row, action });
     }
     return out;
+  }
+
+  /**
+   * A FOLDER TURNED OFF SINCE THESE WERE QUEUED keeps its own: what was never
+   * tried leaves the queue (`Store#heldBack`), and a card only such memories
+   * name goes with them, for the name it says. True when any did.
+   */
+  private takenBack(rows: readonly QueueRow[]): boolean {
+    const { store } = this;
+    const names = new Set(rows.filter((r) => r.tried_at === null && !KINDS_PAST_FULL.has(r.kind)).flatMap((r) => ((a) => (a === null ? [] : [...a.needs, ...a.words]))(readJson(r.action))));
+    let any = false;
+    const cards: Ref[] = [];
+    for (const id of names) {
+      const row = store.row(id);
+      if (row !== undefined && isCard(row)) cards.push(id);
+      else if (store.heldBack(id) !== null) any = true;
+    }
+    for (const id of cards) {
+      const by = store.memoriesNaming(id, { archived: true });
+      if (by.length === 0 || store.syncRead((t) => t.travelled(id)) === true) continue;
+      store.keepWithThese(id, by);
+      if (store.syncStep((t) => t.staysHere(id) && t.takeBack(id, store.now()) > 0)) any = true;
+    }
+    return any;
   }
 
   /** How many of these the log answered for. */

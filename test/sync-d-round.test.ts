@@ -88,6 +88,46 @@ test("with folder settings that can't be read nothing of a folder is sent, it sa
   expect(notes(a)).not.toContain("waits on this computer");
 });
 
+test("a folder turned off while what it holds waits to be sent: that stays; what may have gone already is followed, until the account is a new one", async () => {
+  const a = await add("a");
+  const off = (folder: boolean): void => a.store.fenceWith((f) => folder && f === "/work/a");
+  const sent = async (): Promise<string> => {
+    const { log: id } = await log.identity();
+    const page = await log.read(id, 0, 1_000);
+    return page.ok ? JSON.stringify(page.entries.map((e) => e.action)) : "";
+  };
+  off(false);
+  await round(a);
+  await a.remember({ text: "The zanzibar kiln needs two hours to cool.", tags: ["zanzitag"], people: ["Zanziquill"] });
+  expect(unsent(a).map((x) => x.kind)).toContain("save");
+  off(true);
+  await round(a);
+  await round(a);
+  expect(await sent()).not.toMatch(/zanz/i);
+  expect(unsent(a)).toEqual([]);
+
+  // Sent, and no answer came: the account may have it, so it goes on, and so does what is done to it.
+  off(false);
+  const tried = await save(a, "The awning sticks when it rains.");
+  const dropped = { append: () => Promise.reject(new SyncStopped("offline")) };
+  expect((await round(a, {}, dropped)).stopped).toBe("offline");
+  off(true);
+  await round(a);
+  expect(await sent()).toContain("awning");
+  a.store.reinforce(tried, a.store.livedDay(), "referenced", { session: "s" });
+  expect(unsent(a).length).toBeGreaterThan(0);
+  await round(a);
+
+  // The same, and then the account begins again: the new one never had it.
+  off(false);
+  await save(a, "The gutter hums in a north wind.");
+  await round(a, {}, dropped);
+  off(true);
+  log = new FakeLog(() => NOON);
+  for (let i = 0; i < 2; i += 1) expect((await round(a)).stopped).toBeNull();
+  expect(await sent()).not.toMatch(/gutter|awning|zanz/i);
+});
+
 test("a delete beats a correction made apart, whichever reaches the account first, and both end erased", async () => {
   for (const first of ["delete", "correction"] as const) {
     const [a, b] = [await add(`a-${first}`), await add(`b-${first}`)];
