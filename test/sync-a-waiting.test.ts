@@ -112,6 +112,26 @@ for (const [why, stop] of Object.entries(stops)) {
       same();
     });
 
+    test("a night's text that has words of one of its own and doesn't name it waits, and goes with it", async () => {
+      set("on");
+      const id = await save("Bettina hid the lighthouse keys under the third flowerpot.");
+      const walk = String((await open.call("remember", { text: "Bettina walks the harbour wall at low tide." })).structuredContent["id"]);
+      await round(a);
+      await round(b);
+      stop();
+      const [took, plain] = ["Bettina's walks end at a flowerpot with lighthouse keys.", "Bettina goes where the water has just been."].map((body) => a.did(() => a.store.put({ type: "memory", kind: "fact", body, meta: { dream: "drm_1", sources: [walk] }, origin: { scope: "/work/open" } }))) as [string, string];
+      await round(a);
+      await round(b);
+      expect(await sent()).not.toMatch(/flowerpot with/);
+      expect([took, plain].map((x) => b.store.has(x))).toEqual([false, true]);
+      expect(a.store.heldForFolders() + a.store.heldForOffFolders()).toBeGreaterThan(0);
+      set("on");
+      await round(a);
+      await round(b);
+      expect([id, took].map((x) => b.store.has(x))).toEqual([true, true]);
+      same();
+    });
+
     test("a memory made from one of its own waits too, whatever folder it was made in; another folder's goes meanwhile", async () => {
       set("on");
       const id = await save("The kiln needs two hours to cool.");
@@ -179,6 +199,29 @@ test("sync off and on again while a folder keeps its memories: the rows of what 
   await round(b);
   expect(b.store.row(id)!.body).toContain("zanzibar");
   same();
+});
+
+test("a round on a memory nobody gave folder settings: what it has of a folder waits and is counted, also for who only reads", async () => {
+  await save("The zanzibar kiln needs two hours to cool.");
+  a.server.counterpart.close();
+  const bare = Store.open({ dir: a.dir, now: () => a.now, timeZone: "UTC" });
+  expect((await syncRound(bare, () => log)).stopped).toBeNull();
+  expect([await sent(), bare.heldForFolders()]).toEqual(["[]", 1]);
+  bare.close();
+});
+
+test("the log was reset while the folder keeps its memories, and another computer has one and tells the new log: turned on again, what is new about it goes", async () => {
+  set("on");
+  const id = await save("The kiln needs two hours to cool.");
+  await round(a);
+  await round(b);
+  set("off");
+  await log.reset("asked");
+  for (const c of [a, b, a]) await round(c);
+  set("on");
+  a.did(() => a.store.revise(id, { body: "The zanzibar kiln needs three hours to cool.", reason: "correction" }));
+  for (const c of [a, b]) await round(c);
+  expect(b.store.row(id)?.body).toContain("zanzibar");
 });
 
 test("the log was reset while a folder keeps its memories: the new one never had them, so they stay", async () => {
@@ -293,13 +336,16 @@ describe("a night", () => {
     const sea = [await other("The tide table hangs by the back door."), await other("The ferry times are beside the tide table.")];
     await round(a);
     await round(b);
-    await dreamt(kiln, sea);
+    const d = await dreamt(kiln, sea);
     set("off");
     for (let i = 0; i < 2; i += 1) await round(a);
     await round(b);
     expect(await sent()).not.toMatch(/zanzibar/i);
     expect(await sent()).toContain("has a table for it");
     expect(a.store.syncRead((t) => t.get("night.mine"))).toBeUndefined();
+    // Its journal was written over those memories too: it waits with them, and nothing there waits for it.
+    expect([b.store.dream(d), b.store.syncRead((t) => [...t.aside(), ...t.waiting()].length)]).toEqual([undefined, 0]);
+    expect(b.store.list().map((id) => b.store.row(id)!.body).join()).toContain("has a table for it");
     const made = a.store.list({ type: "memory" }).find((id) => a.store.row(id)!.body.includes("zanzibar"))!;
     expect(a.store.syncRead((t) => t.whyHere(made))).toBe("fenced");
     // The two it was made of stay in use there.
@@ -309,6 +355,7 @@ describe("a night", () => {
     await round(b);
     expect(waiting()).toEqual([]);
     expect(b.store.has(made)).toBe(false);
+    expect(b.store.dream(d)?.title).toBe("The kiln");
   });
 
   test("dreamed on a memory that had not gone yet, and then its folder is turned off: neither it nor what the night made of it goes", async () => {

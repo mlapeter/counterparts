@@ -37,6 +37,10 @@ export const NIGHT = {
   CAME: "night.came",
   /** + a reflection's id: it was shown a memory that has been erased since (`shownErased`). */
   READ: "night.read.",
+  /** `new` or `again`: rows were read while a night was going on here, and are to be read again once it is over (`night-unfinished.ts`). */
+  OWES: "night.owes",
+  /** Dreams that did something here while sync was on, by id: until each is over, nobody hears of it (`night-unfinished.ts`). */
+  OPEN: "night.open",
   /** + a dream's id: the computer that dreamed it, when that isn't this one. */
   BY: "night.by.",
 } as const;
@@ -172,10 +176,25 @@ export function askNight(store: Store, date: CalendarDate): void {
   });
 }
 
+/** The dreams written down as open here that nobody has finished or taken back. */
+export const openDreams = (store: Store): Ref[] => (kept<Ref[]>(store, NIGHT.OPEN) ?? []).filter((id) => store.dream(id)?.state === "begun");
+
+/**
+ * THIS DREAM IS OPEN, written down by its id: when it begins with sync on, at its next step when sync came on in the
+ * middle of it, and when sync is turned on beside it (`merge/queue.ts#switchOn`). Turning sync off leaves it written. A
+ * dream given up before sync was ever on never is.
+ */
+export function noteOpen(store: Store, dream: Ref): void {
+  if (store.observer || store.syncRead((t) => t.on()) !== true) return;
+  const open = openDreams(store);
+  if (!open.includes(dream)) store.syncStep((t) => t.set(NIGHT.OPEN, JSON.stringify([...open, dream])));
+}
+
 /** The night's dream is this one. */
 export function nightIs(store: Store, dream: Ref): void {
   const mine = nightMine(store);
   if (mine !== null && mine.dream !== dream) store.syncStep((t) => keepMine(t, { ...mine, dream }));
+  noteOpen(store, dream);
 }
 
 type Describe<T> = (out: T, noted: () => readonly ActionDraft[]) => readonly ActionDraft[];
@@ -183,12 +202,23 @@ type Describe<T> = (out: T, noted: () => readonly ActionDraft[]) => readonly Act
 /** One step of a dream: what it does, and what the others are told of it, in one write. */
 export function dreamStep<T>(store: Store, dream: Ref, write: () => T, describe?: Describe<T>): T {
   const door = (): T => (store.withAction as (w: () => T, d?: Describe<T>) => T).call(store, write, describe);
+  noteOpen(store, dream);
   const mine = nightMine(store);
-  if (mine === null || mine.dream !== dream || mine.stage !== "running") return door();
+  // Dreamed by a computer long alone (`goAlone`), its changes are ordinary ones as they are made.
+  const unclaimed = mine === null && store.syncRead((t) => t.on() && t.get(NIGHT.ALONE) !== store.dream(dream)?.date) === true;
+  if (!unclaimed && (mine === null || mine.dream !== dream || mine.stage !== "running")) return door();
   return store.syncStep((t) => {
     const from = t.db.get<{ n: number | null }>("SELECT MAX(n) AS n FROM sync_queue")?.n ?? 0;
     const out = door();
-    for (const r of t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_queue WHERE n > ? AND state = 'queued'", from)) {
+    const made = t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_queue WHERE n > ? AND state = 'queued'", from);
+    if (mine === null) {
+      // Sync was turned on in the middle of it: the rows tell of it once it is over (`night-unfinished.ts`).
+      if (made.length === 0 || store.dream(dream)?.state !== "begun") return out;
+      forgetHeld(t, made.map((r) => r.action_id));
+      if (t.get(NIGHT.OWES) === undefined) t.set(NIGHT.OWES, "new");
+      return out;
+    }
+    for (const r of made) {
       t.db.run("UPDATE sync_queue SET state = ?, action = ? WHERE action_id = ?", HELD, JSON.stringify({ ...(JSON.parse(r.action) as object), night: mine.date }), r.action_id);
     }
     return out;

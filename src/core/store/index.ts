@@ -198,12 +198,14 @@ import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
 import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
+import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
+import { settlePage } from "../sync/page-copy-again.js";
 import { SAYS_UNNAMED, saysUnnamed, waitingNow } from "../sync/waiting.js";
 import type { Staying, Waiting } from "../sync/waiting.js";
 import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
-import type { ActionDraft, StrengthCarried, VersionAsWritten } from "../sync/types.js";
+import type { ActionDraft, AnyAction, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
 import type { RollupRow, RolledDay } from "../event-rollup.js";
 import type { CacheVacuumState, EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
@@ -1629,7 +1631,7 @@ export class Store {
       return result;
     }
     const queue = (result: T): void => {
-      const tables = new SyncTables(this.ops);
+      const tables = new SyncTables(this.ops, undefined, this.goesAs());
       // Asked again under the write lock: it may have been turned off since.
       if (!tables.on()) return;
       say(result);
@@ -1834,11 +1836,21 @@ export class Store {
    * Null: they can't be read just now. An opener that never says counts as that
    * too, so a forgotten line holds memories back and never sends one.
    */
-  fenceWith(fenced: (folder: string) => boolean | null): void {
+  fenceWith(fenced: (folder: string) => boolean | null, since: (folder: string) => number | null = () => null): void {
     this.fenced = fenced;
+    this.fencedSince = since;
     this.fenceGiven = true;
   }
   private fenceGiven = false;
+  /** Since when a folder has kept its memories here, as its setting says; null when it doesn't, or can't be told. */
+  private fencedSince: (folder: string) => number | null = () => null;
+  folderFencedSince(folder: string): number | null {
+    try {
+      return folder === "" ? null : this.fencedSince(folder);
+    } catch {
+      return null;
+    }
+  }
   private fenced: (folder: string) => boolean | null = () => null;
 
   /** Does this folder keep its memories here? Null when that can't be told now: nothing of it may be sent. */
@@ -1911,6 +1923,11 @@ export class Store {
     return off ? "off" : null;
   }
 
+  /** Memories that stay here with sync on, for any reason but a missing git address. */
+  keptHere(): readonly string[] {
+    return this.syncRead((t) => (t.on() ? t.db.all<{ id: string }>("SELECT memory_id AS id FROM sync_local WHERE why != ?", NO_ADDRESS).map((r) => r.id) : [])) ?? [];
+  }
+
   /** The folders here that don't plainly send: kept (true), or not to be told (null). */
   foldersSet(): readonly (readonly [folder: string, keeps: boolean | null])[] {
     return this.ops
@@ -1935,8 +1952,17 @@ export class Store {
   }
   private foldersRead: Map<string, boolean | null> | null = null;
 
+  /** What may go of an entry as it is queued: a night's short words stay when the night had a memory that does (`sync/night-words.ts`). */
+  private goesAs(): (t: SyncTables, a: AnyAction) => AnyAction | null {
+    let words: NightWords | null = null;
+    return (t, a) => cutForQueue((words ??= new NightWords(this)), t, a);
+  }
+  /** What a session saved, and what it was credited with using. */
+  sessionHad(session: string): string[] {
+    return this.ops.all<{ id: string }>("SELECT id FROM memories WHERE origin_session = ? UNION SELECT memory_id AS id FROM returns WHERE session = ?", session, session).map((r) => r.id);
+  }
   private syncTables(): SyncTables {
-    const t: SyncTables = new SyncTables(this.ops, (enough) => waitingNow(this, t, enough).entries);
+    const t: SyncTables = new SyncTables(this.ops, (enough) => waitingNow(this, t, enough).entries, this.goesAs());
     return t;
   }
 
@@ -2025,9 +2051,10 @@ export class Store {
   heldForOffFolders(): number {
     return this.waitForFolders()[1];
   }
-  private waitForFolders(): readonly [unread: number, off: number] {
+  private waitForFolders(round = false): readonly [unread: number, off: number] {
     return this.syncRead((t) => {
-      if (!this.fenceGiven) return [0, 1].map((i) => Number((t.get(STATE.FOLDERS_WAITING) ?? "").split(" ")[i]) || 0) as [number, number];
+      // Who doesn't send has no say in it, and hears what the round wrote.
+      if (!this.fenceGiven && !round) return [0, 1].map((i) => Number((t.get(STATE.FOLDERS_WAITING) ?? "").split(" ")[i]) || 0) as [number, number];
       const unread = new Set(t.heldUnread().filter((id) => ((r) => r !== undefined && !isCard(r))(this.row(id))));
       let off = 0;
       for (const [id, why] of waitingNow(this, t).memories) if (why === "unread") unread.add(id);
@@ -2037,8 +2064,12 @@ export class Store {
   }
   /** Once a round, before it sends: the count for who can't ask, and a night told of without what waits for a folder that is off. */
   private noteWaiting(): void {
+    this.syncStep((t) => {
+      settlePage(this, t);
+      cutQueued(this, t);
+    });
     const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));
-    const said = ((n) => (n[0] + n[1] === 0 ? null : n.join(" ")))(this.waitForFolders());
+    const said = ((n) => (n[0] + n[1] === 0 ? null : n.join(" ")))(this.waitForFolders(true));
     const off = [...(all?.entries ?? [])].filter(([, why]) => why === "off").map(([id]) => id);
     this.syncStep((t) => {
       if ((t.get(STATE.FOLDERS_WAITING) ?? null) !== said) t.set(STATE.FOLDERS_WAITING, said);
