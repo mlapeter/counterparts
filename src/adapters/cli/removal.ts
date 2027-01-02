@@ -77,6 +77,7 @@ import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
+import { hasSynced } from "../../core/sync/tables.js";
 import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter } from "../../core/sync/quoted.js";
 import { lookForUntold } from "../../core/sync/untold.js";
 import type {
@@ -1068,10 +1069,8 @@ export function ownerRemoval(
       targets = [plan, ...plan.copies.filter((c) => copies.has(c.targetId))];
       // In this same write, and before they go dark: stopped before it, an undo still finds the memory as it was hidden.
       const all = targets.map((t) => t.targetId);
-      if (syncIsOn(store)) {
-        landWaiting(store, all);
-        says = likeThese(store, all);
-      }
+      if (syncIsOn(store)) landWaiting(store, all);
+      if (hasSynced(store["ops"])) says = likeThese(store, all);
       // One being finished went dark when it was cut short, and was told of then (or, with sync turned on since, by the first merge).
       if (opts.finish !== true) append("dark");
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
@@ -1173,7 +1172,7 @@ export function ownerRemoval(
       };
       store.withAction(
         () => {
-          const its = syncIsOn(store) ? likeThese(store, [e.id]) : null;
+          const its = hasSynced(store["ops"]) ? likeThese(store, [e.id]) : null;
           record("dark");
           const held = store.removalSeq();
           const was = syncIsOn(store) ? rowsSay(store) : null;

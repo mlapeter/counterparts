@@ -282,6 +282,11 @@ export function syncOn(db: Db): boolean {
   return peek(db, STATE.ON) === "1";
 }
 
+/** Or was it once? What other computers wrote is here then, and an erase made while it is off looks at that as well. */
+export function hasSynced(db: Db): boolean {
+  return syncOn(db) || (peek(db, STATE.COMPUTER) ?? "") !== "";
+}
+
 /** One state value, or undefined; also undefined when the file has no such table. */
 export function peek(db: Db, key: string): string | undefined {
   try {
@@ -350,11 +355,16 @@ export function blankReasonsOn(db: Db, memory: Ref): void {
 /** What a reason says that said an erased memory's words. */
 export const TAKEN_OUT = "(taken out with a deleted memory)";
 
-/** Every reason somebody wrote on a row, and whose row it is: a memory's, or a pair's. Not a code, and not one taken out already. */
+/**
+ * Every reason somebody wrote on a row, and whose row it is: a memory's, or a pair's. Not a code, and not one taken out
+ * already. A mark's has the mark in front ("me (was unmarked): ..."), which the doctor reads, and stays.
+ */
 export function reasonsOnRows(db: Db): { readonly of: Ref; readonly why: string; takeOut(): void }[] {
-  const rows = ([["contradiction_settles", "seq", "pair_id", "why"], ["memories", "rowid", "id", "archived_reason"], ["versions", "rowid", "memory_id", "reason"], ["core_events", "seq", "memory_id", "reason"]] as const).flatMap(([table, key, of, why]) =>
-    db.all<{ k: number; of: Ref; why: string }>(`SELECT ${key} AS k, ${of} AS "of", ${why} AS why FROM ${table} WHERE ${why} IS NOT NULL`)
-      .map((r) => ({ of: r.of, why: r.why, takeOut: () => db.run(`UPDATE ${table} SET ${why} = ? WHERE ${key} = ?`, TAKEN_OUT, r.k) })));
+  const rows = ([["contradiction_settles", "seq", "pair_id", "why"], ["memories", "rowid", "id", "archived_reason"], ["versions", "rowid", "memory_id", "reason"], ["core_events", "seq", "memory_id", "reason"]] as const).flatMap(([table, key, of, column]) =>
+    db.all<{ k: number; of: Ref; why: string }>(`SELECT ${key} AS k, ${of} AS "of", ${column} AS why FROM ${table} WHERE ${column} IS NOT NULL`).map((r) => {
+      const mark = table === "core_events" ? (/^[a-z]+ \(was [a-z]+\)(?:: |$)/.exec(r.why)?.[0] ?? "") : "";
+      return { of: r.of, why: r.why.slice(mark.length), takeOut: () => db.run(`UPDATE ${table} SET ${column} = ? WHERE ${key} = ?`, `${mark}${TAKEN_OUT}`, r.k) };
+    }));
   return [...rows, ...causeReasons(db).map((r) => ({ ...r, takeOut: () => r.takeOut(TAKEN_OUT) }))].filter((r) => !["", NO_LONGER_KEPT, TAKEN_OUT].includes(r.why) && !REASON_CODE.test(r.why));
 }
 

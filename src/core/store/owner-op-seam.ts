@@ -45,7 +45,7 @@ import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import { COPIED, cameFrom } from "../sync/made-from.js";
 import { DELETE_KEY, keysUnder } from "../sync/delete-keys.js";
-import { blankReasonsOn, blankWords, reasonsOnRows, syncOn } from "../sync/tables.js";
+import { blankReasonsOn, blankWords, hasSynced, reasonsOnRows, syncOn } from "../sync/tables.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 import { REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, entryMemories, quotes, sayer } from "./night-quotes.js";
 import type { Db } from "./db.js";
@@ -752,13 +752,13 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
 }
 
 /**
- * THE LAST LOOK, with sync on, at the result and by no link of this computer's: every reflection's own memory, and every
- * reason somebody wrote, as it stands once the rest is done, by what it says itself. The reflection may never have come here, or was redacted for another
- * memory and this one rewritten since (2027-01-02). Where the words never were, by what whoever had them named. Returns
- * how many it still found.
+ * THE LAST LOOK, where sync is on or was, at the result and by no link of this computer's: every reflection's own memory,
+ * and every reason somebody wrote, as it stands once the rest is done, by what it says itself. The reflection may never
+ * have come here, or was redacted for another memory and this one rewritten since (2027-01-02). Where the words aren't,
+ * by what whoever had them named. Returns how many memories it still found.
  */
 function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: string, told: ReadonlySet<string>, inReasons: ((text: string) => boolean) | null = null): number {
-  if (!syncOn(db)) return 0;
+  if (!hasSynced(db)) return 0;
   const says = sayer(title, body);
   let n = 0;
   // A reason on a row of others: what it says of it goes, and what was done stands.

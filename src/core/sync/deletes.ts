@@ -222,10 +222,11 @@ function undoReached(store: Store, tables: SyncTables, id: Ref, asks: ReadonlySe
 /** An erase the account took. The words sync keeps of it go now; the memory's own go in this computer's own removal, which the sweep runs next. */
 export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"], at: Instant, action: string, seq: number | null): Outcome {
   const id = tables.here(p.id);
-  if (store.row(id) === undefined && (p.rows ?? []).length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...(p.rows ?? [])])].join(" "));
+  // For a computer without its words to look by: it never came, or was erased here already, and somebody who hadn't heard wrote of it since.
+  if ((store.row(id) === undefined || store.isErased(id)) && (p.rows ?? []).length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...(p.rows ?? [])])].join(" "));
   tables.set(`${DELETE_KEY.UNHEARD}${id}`, null);
   if (store.isErased(id)) {
-    // Erased here by its own clock, and another says now which nights quote it.
+    // Erased here by its own clock, and another says now which rows say it.
     if (tables.get(`${DELETE_KEY.ROWS}${id}`) !== undefined) owesHanging(tables, id);
     return DONE;
   }

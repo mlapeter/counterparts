@@ -21,7 +21,7 @@ import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE } from "../src/core/sync/made-from.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
-import { DELETE_KEY, ROUND_DONE, owesFiles } from "../src/core/sync/delete-state.js";
+import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, owesFiles } from "../src/core/sync/delete-state.js";
 import { computerOf, mergeStores } from "../src/core/sync/merge/stores.js";
 import type { LogEntry } from "../src/core/sync/log.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
@@ -1292,6 +1292,26 @@ describe("a computer that had sync off while the others went on", () => {
     });
   }
 
+  test("and where that newer wording is on a delete itself by then, the erase is done all the same, and an undo brings it back without them", async () => {
+    const { a, b } = await known();
+    const id = await save(a, "Tamsin hid the brass lantern behind the cellar stairs.", { title: "The brass lantern", tags: ["cellar"] });
+    await rounds(a, b);
+    await remove(b, id);
+    await rounds(b);
+    pass(20 * HOUR);
+    const next = await save(a, "Tamsin gave it to the harbour master.", { updates: id, how: "changed" });
+    await remove(a, next);
+    pass(5 * HOUR);
+    await rounds(b);
+    await rounds(a, b);
+    expect([a.store.isErased(id), b.store.isErased(id), holding(a.dir, "brass lantern")]).toEqual([true, true, []]);
+    expect(a.store.syncRead((t) => t.db.all("SELECT kind, reason FROM sync_aside WHERE reason LIKE 'threw%'"))).toEqual([]);
+    expect(await remove(a, next, true)).toMatchObject({ reason: "waits-for-account" });
+    await rounds(a, b);
+    for (const x of [a, b]) expect([x.name, x.store.row(next)?.title, x.store.tagsOf(next), x.store.row(next)?.body]).toEqual([x.name, null, [], "Tamsin gave it to the harbour master."]);
+    expect(a.store.search("harbour master").map((h) => h.id)).toEqual([next]);
+  });
+
   test("a newer wording said offline, before its erase elsewhere was heard of: the title, tags and trigger it took over go nowhere, and its own stay", async () => {
     const { a, b } = await known();
     const id = await save(a, "Tamsin hid the brass lantern behind the cellar stairs.", { title: "The brass lantern", tags: ["cellar"] });
@@ -1315,6 +1335,66 @@ describe("a computer that had sync off while the others went on", () => {
       for (const words of ["brass lantern", "cellar"]) expect([x.name, words, holding(x.dir, words)]).toEqual([x.name, words, []]);
     }
     expect(a.store.search("lantern").map((h) => h.id)).toEqual([]);
+  });
+
+  /** Two that don't agree, answered with a reason that says the deleted one. */
+  const reasonOf = (c: Computer, pair: string): unknown => c.store.contradictionSettles({ pairId: pair }).map((s) => [s.action, s.why]);
+  const answer = async (c: Computer, holds: Ref, over: Ref): Promise<string> => {
+    await c.server.call("recall", { ids: [holds, over] });
+    const r = sc(await c.server.call("remember", { settle: { holds, over, how: "corrected", why: `I asked her, and she said: ${WORDS} So ten it is.` } }))["settle"] as Record<string, unknown>;
+    expect(r).toMatchObject({ ok: true });
+    return String(r["pair"]);
+  };
+  for (const when of ["before the delete", "where nobody had heard of it, after the others erased", "before, and it is erased with sync off"] as const)
+    test(`a reason somebody gave for an answer about two others goes where it says the deleted one (${when}), on every computer, and the answer stands`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      const [nine, ten] = [await save(a, "The mill closes at nine on Fridays."), await save(a, "The mill closes at ten on Fridays.")];
+      await rounds(a, b);
+      const late = when.startsWith("where");
+      let pair = late ? "" : await answer(a, ten, nine);
+      if (!late) await rounds(a, b);
+      const alone = when.endsWith("off");
+      if (alone) off(a);
+      await remove(alone ? a : b, id);
+      if (!late && !alone) await rounds(b, a);
+      if (!alone) await rounds(b);
+      // One that never had the memory, and hears the answer.
+      const c = await add("attic");
+      if (!alone) await rounds(c);
+      pass(DAY + HOUR);
+      await (alone ? worker(a) : rounds(b, c));
+      expect((alone ? a : b).store.isErased(id)).toBe(true);
+      if (late) pair = await answer(a, ten, nine);
+      if (alone) {
+        expect(holding(a.dir, MARK)).toEqual([]);
+        await on(a);
+      }
+      await rounds(a, b, c);
+      await rounds(a, b, c);
+      for (const x of [a, b, c]) {
+        expect([x.name, reasonOf(x, pair)]).toEqual([x.name, [["settle", TAKEN_OUT]]]);
+        expect([x.name, holding(x.dir, MARK)]).toEqual([x.name, []]);
+        expect([x.name, x.store.row(nine)?.archived, x.store.row(ten)?.archived]).toEqual([x.name, 1, 0]);
+      }
+    });
+
+  test("and so does any other reason: of an earlier wording, of one put away, and why one is mine, whose mark stays", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    const [one, two, three] = [await save(a, "The mill closes at nine on Fridays."), await save(a, "The bus stop has moved to the quay."), await save(a, "I like the sound of the weir.")];
+    const why = `She told me that ${WORDS}`;
+    a.did(() => a.store.revise(one, { body: "The mill closes at ten on Fridays.", reason: why }));
+    a.did(() => a.store.archive(two, why));
+    a.did(() => a.store.setAbout(three, "me", { by: "owner", why }));
+    await rounds(a, b);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    for (const x of [a, b]) expect([x.name, holding(x.dir, MARK)]).toEqual([x.name, []]);
+    expect([a.store.versions(one)[0]?.reason, a.store.row(two)?.archived_reason]).toEqual([TAKEN_OUT, TAKEN_OUT]);
+    expect(a.store.syncRead((t) => t.db.all("SELECT reason FROM core_events WHERE memory_id = ?", three))).toEqual([{ reason: `me (was unmarked): ${TAKEN_OUT}` }]);
   });
 
   test("what a night makes of one that is only here stays there, is counted, and goes if it is said", async () => {

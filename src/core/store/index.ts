@@ -6673,7 +6673,8 @@ export class Store {
       if (what.trigger) this.ops.run("UPDATE memories SET meta = json_remove(meta, ?) WHERE id = ?", `$.${SETTLES_WHEN_META_KEY}`, memoryId);
       if (what.tags.length > 0) wave2.untagMemory(this, memoryId, what.tags);
     });
-    this.indexOne(this.readProse(memoryId));
+    // On a delete itself it is in no index, and an undo indexes the row as it then is.
+    if (!this.isDenied(memoryId)) this.indexOne(this.readProse(memoryId));
   }
 
   /** A memory's tags, sorted, with how each was found. */
