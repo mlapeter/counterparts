@@ -53,6 +53,8 @@ export const ROUND = {
 export const LEASE_MS = 3 * 60_000;
 /** New logs followed in one round. */
 const MAX_RESTARTS = 3;
+/** Old rows let go in one write. */
+const STALE_ROWS = 500;
 /** Room in a request for what is around the entries. */
 const ENVELOPE_ROOM = 64 * 1024;
 
@@ -238,24 +240,34 @@ class Round {
   /**
    * THE ROWS WERE READ BEFORE THE LOG WAS, and would tell the others of what
    * they have since taken back: a tag, a correction, a place in the core. So
-   * once the log brought anything, those that haven't left are read anew. In
-   * one step, so that they are never missing from the queue.
+   * once the log brought anything, those that haven't left are read anew.
+   *
+   * A save in another window waits for a write here, and gives up after five
+   * seconds (`BUSY_TIMEOUT_MS`), so the old ones go a few at a time. The rows are
+   * read and queued in one step, as when sync is turned on: a delete between
+   * the two would find its words queued after it. Cut short, the next round
+   * reads them (`GAP_SINCE`, set with the first that goes).
    */
   private freshRows(): void {
     const { store } = this;
+    const was = store.syncRead((t) => ({ at: t.get(ROUND.ROWS_AT), cursor: t.cursor(), mine: mergeActionId(t.computer() ?? "", "") }));
+    if (was === null || was.at === undefined) return;
+    const now = store.now();
+    for (let n = Number(was.at) === was.cursor ? 0 : STALE_ROWS; n === STALE_ROWS; ) {
+      this.go();
+      n = store.syncStep((t) => {
+        const stale = t.db.all<{ action_id: string; night: null }>(
+          "SELECT action_id, NULL AS night FROM sync_queue WHERE state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND substr(action_id, 1, ?) = ? LIMIT ?",
+          was.mine.length, was.mine, STALE_ROWS,
+        );
+        return t.takeOut(stale, now);
+      });
+    }
     store.syncStep((t) => {
-      const at = t.get(ROUND.ROWS_AT);
-      if (at === undefined) return;
+      // Asked again inside: a cut before this left the note, and so does another window that took something out.
+      if (t.get(STATE.GAP_SINCE) !== undefined) queueRows(store);
+      t.set(STATE.GAP_SINCE, null);
       t.set(ROUND.ROWS_AT, null);
-      if (Number(at) === t.cursor()) return;
-      const gap = t.get(STATE.GAP_SINCE);
-      const stale = t.db.all<{ action_id: string; night: null }>(
-        "SELECT action_id, NULL AS night FROM sync_queue WHERE state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND substr(action_id, 1, ?) = ?",
-        mergeActionId(t.computer() as string, "").length, mergeActionId(t.computer() as string, ""),
-      );
-      t.takeOut(stale, store.now());
-      queueRows(store);
-      t.set(STATE.GAP_SINCE, gap ?? null);
     });
   }
 

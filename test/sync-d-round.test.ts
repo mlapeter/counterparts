@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/folders.js";
+import { foldersFenced } from "../src/adapters/scopes.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
 import { run } from "../src/adapters/cli/index.js";
 import { snapshot } from "../src/adapters/cli/snapshot.js";
@@ -545,5 +546,61 @@ describe("a folder by its git address", () => {
     expect(noteFolder(b.store, here)).toBe(true);
     await round(b);
     expect(b.server.counterpart.handoffs.readAll(here).map((x) => x.body)).toEqual(["The flue is half done."]);
+  });
+});
+
+describe("rows read anew before they are sent", () => {
+  /** Two that share, then `a` off, something new there meanwhile, and a change on `b` so that the log brings something. */
+  async function offMeanwhile(): Promise<{ a: Computer; b: Computer; kept: Ref; fresh: Ref }> {
+    const [a, b] = [await add("a"), await add("b")];
+    const kept = await save(a, "The kiln needs two hours to cool.");
+    await round(a);
+    await round(b);
+    a.store.syncStep((t) => t.turnOff());
+    const fresh = await save(a, "The awning sticks when it rains.");
+    a.store.tagMemory(kept, ["workshop"], "write");
+    b.did(() => b.store.archive(kept, "no longer so"));
+    await round(b);
+    return { a, b, kept, fresh };
+  }
+  const on = async (c: Computer): Promise<void> => turnOn(c.store, (await log.identity()).log);
+
+  test("cut when the old ones had gone and the new weren't there yet: the next round reads them, and nothing is missing", async () => {
+    const { a, b, kept, fresh } = await offMeanwhile();
+    await on(a);
+    // Up to the cut: the rows queued, the log read, the rows taken out.
+    await round(a, {}, { append: () => Promise.reject(new SyncStopped("offline")), read: () => Promise.reject(new SyncStopped("offline")) });
+    expect(state(a, ROUND.ROWS_AT)).toBeDefined();
+    a.store.syncStep((t) => t.takeOut(t.allUnsent().map((q) => ({ action_id: q.action_id, night: null })), a.now));
+    expect(unsent(a)).toEqual([]);
+    expect((await round(a)).stopped).toBeNull();
+    await round(b);
+    expect([state(a, ROUND.ROWS_AT), state(a, STATE.GAP_SINCE)]).toEqual([undefined, undefined]);
+    expect([a, b].map((c) => [c.store.row(kept)!.archived, c.store.row(fresh)?.archived])).toEqual([[1, 0], [1, 0]]);
+    same(a, b);
+  });
+
+  test("more old rows than one write lets go", async () => {
+    const { a, b } = await offMeanwhile();
+    a.store.syncStep(() => {
+      for (let i = 0; i < 1_200; i += 1) a.store.put({ type: "memory", kind: "fact", body: `Invented note ${String(i)} about the ferry.`, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } });
+    });
+    await on(a);
+    expect((await round(a)).stopped).toBeNull();
+    await round(b);
+    expect(b.store.list({ type: "memory" })).toHaveLength(1_202);
+    expect(unsent(a)).toEqual([]);
+  });
+
+  test("its folder was turned off while sync was off: what is new there stays", async () => {
+    const { a, b, fresh } = await offMeanwhile();
+    a.store.fenceWith(foldersFenced(join(root, "scopes.json")));
+    writeFileSync(join(root, "scopes.json"), JSON.stringify({ version: 1, scopes: { "/work/a": { mode: "off", since: "2026-12-01T00:00:00.000Z" } } }));
+    await on(a);
+    for (let i = 0; i < 2; i += 1) await round(a);
+    await round(b);
+    const page = await log.read((await log.identity()).log, 0, 1_000);
+    expect(JSON.stringify(page)).not.toMatch(/awning|workshop/);
+    expect(b.store.row(fresh)).toBeUndefined();
   });
 });
