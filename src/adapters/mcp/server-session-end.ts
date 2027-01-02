@@ -4,6 +4,7 @@ import { DREW_ON_MAX_PER_BOUNDARY, RECALL_CREDIT_EVENT } from "../../core/counte
 import type { ChapterResult, Counterpart, DepositResult } from "../../core/counterpart.js";
 import { CONTRADICTION_TUNABLES, NEIGHBOURS_HINT } from "../../core/reconsolidation.js";
 import type { Neighbour } from "../../core/reconsolidation.js";
+import { conditionOf } from "../../core/said-line.js";
 import { UNBOUND_SESSION } from "../../core/types.js";
 import { CLAUDE_AI_HOST } from "../hosts.js";
 import { installedVersion, isSessionId, markNothingNew, readSession, sameScope } from "../sessions.js";
@@ -572,7 +573,7 @@ export async function depositEntries(
       // Review of #822: an entry with no words (often a close — `{updates, unresolved: false}`
       // alone) is refused; say what to send rather than leave the author to guess.
       ...(malformed === "CONTENT_MISSING" || malformed === "CONTENT_EMPTY" ? { detail: ENTRY_CONTENT_REQUIRED } : {}),
-      ...broughtBackEcho(result, (id) => server["folderShut"](id)),
+      ...broughtBackEcho(result, (id) => server["folderShut"](id), (id) => conditionOf(server["asksOf"](id))),
       ...server["recordFeelings"](result, reader.feelings, model, false),
       ...server["readerOwnNote"](reader),
       ...server["readerHeldNote"](result),

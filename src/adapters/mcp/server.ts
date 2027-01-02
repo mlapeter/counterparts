@@ -2548,7 +2548,7 @@ export class McpServer {
     return this.depositResult("remember", answered, {
       // FEELINGS CARRY ACROSS A REVISION (TRY gauntlet, 12-21): a revision that sends no `feelings` at all keeps the
       // ones the memory it replaced had; any `feelings` sent, even none, are the new memory's own.
-      ...broughtBackEcho(deposit, (id) => this.folderShut(id)),
+      ...broughtBackEcho(deposit, (id) => this.folderShut(id), (id) => conditionOf(this.asksOf(id))),
       ...felt,
       ...this.readerOwnNote(reader),
       ...this.readerHeldNote(deposit),

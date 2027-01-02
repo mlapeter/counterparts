@@ -31,7 +31,7 @@ import type { Kind } from "../../core/types.js";
 import { holdsUntilOf } from "../../core/types.js";
 import { holdsUntilDate } from "../../core/remember/proposals.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "../../core/remember/tunables.js";
-import { HOLDS_UNTIL_NOTE, removedLine } from "./server-words.js";
+import { HOLDS_UNTIL_NOTE, conditionNote, removedLine } from "./server-words.js";
 import type { DeliberateResult } from "./deliberate.js";
 import type { QuestionEmbedder } from "./server-options.js";
 
@@ -801,8 +801,9 @@ export function knownBeforeNote(deposit: DepositResult, terminal = false): strin
   return `${was}. What holds now is ${r.now.id}${r.now.title === "" ? ", in a folder that's off, so it isn't named here" : ` ("${r.now.title}")`}, so nothing was stored. If the old words are right after all, ${terminal ? "say so in a chat with your counterpart" : `send them again with updates: "${r.now.id}"`}: they then stand, and the newer one gives way.`;
 }
 
-/** Words known before (2027-01-02): said plainly, where the answer was a bare `duplicate-content`. `closed`: a memory whose folder is off is given by its id alone. */
-export function broughtBackEcho(result: DepositResult, closed: (id: string) => boolean): Record<string, unknown> {
+/** Words known before (2027-01-02): said plainly, where the answer was a bare `duplicate-content`. `closed`: a memory whose folder is off is given by its id alone.
+ * `marked`: what a memory asks of who may be told (`said-line.ts#conditionOf`), before its title. The old one's holds what the newer asks, so neither is marked where the newer isn't named. */
+export function broughtBackEcho(result: DepositResult, closed: (id: string) => boolean, marked: (id: string) => { condition?: string }): Record<string, unknown> {
   const over = result.replaced?.now;
   const deposit = result.replaced !== undefined && over != null && closed(over.id) ? { ...result, replaced: { ...result.replaced, now: { id: over.id, title: "" } } } : result;
   const note = knownBeforeNote(deposit);
@@ -810,7 +811,10 @@ export function broughtBackEcho(result: DepositResult, closed: (id: string) => b
   const b = deposit.broughtBack;
   if (b !== undefined) return { broughtBack: { ...(b.letGoOn === null ? {} : { letGoOn: b.letGoOn }), note } };
   const { id, title, on, now } = deposit.replaced!;
-  return { replaced: { id, title, ...(on === null ? {} : { on }), ...(now === null ? {} : { now: now.title === "" ? { id: now.id } : now }), note } };
+  const named = now !== null && now.title !== "";
+  const [was, is] = named ? [marked(id), marked(now.id)] : [{}, {}];
+  const at = now === null ? {} : { now: named ? { id: now.id, ...is, title: now.title } : { id: now.id } };
+  return { replaced: { id, ...was, title, ...(on === null ? {} : { on }), ...at, note: `${note}${conditionNote([was, is])}` } };
 }
 
 /** The tags' half of a deposit's answer (v14, lane B): what was recorded — after a revision's carry-over — and what was dropped. Nothing when nothing was sent, dropped or carried. */
