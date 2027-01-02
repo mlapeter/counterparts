@@ -673,7 +673,7 @@ export interface ReflectContext {
    * 2026-11-13): the room the reflection is told is the room `writePage` sends
    * it back at. Absent: `self/briefing.ts#PAGE_ROOM_BYTES`.
    */
-  readonly pageRoom?: number;
+  readonly pageRoom?: () => number;
   /**
    * THE HOST'S MORNING-SHARE SETTING (2026-11-13, an experiment, lightly
    * held; `CounterpartOptions.shares`): `off`, or a cap of `perWeek` shares
@@ -1314,7 +1314,7 @@ export class Reflections {
     // store's writers keep its sections and form, not "How I work" by name.
     const form = pageFormOf(this.store);
     const own = form === "own";
-    const rule = pageWritingRule(form, this.ctx.pageRoom);
+    const rule = pageWritingRule(form, this.ctx.pageRoom?.());
     // THE PAGE'S STORIES (PS1, `self/stories.ts`): an own-form store's
     // reflection, when it writes the whole page (split off; split on, it
     // writes Core alone, which tells no stories), is told the mix, its test,
@@ -4351,7 +4351,7 @@ export class Reflections {
       r = null;
     }
     if (r === null) return null;
-    const room = this.ctx.pageRoom ?? SELF_TUNABLES.PAGE_ROOM_BYTES;
+    const room = this.ctx.pageRoom?.() ?? SELF_TUNABLES.PAGE_ROOM_BYTES;
     // What is actually free under the room now: day's end left the held bytes only if it wrote tonight.
     const free = info?.bytes === undefined ? 0 : Math.max(0, room - info.bytes);
     // Room is HELD for a story tonight only when the reserve still holds some and day's end left it free.

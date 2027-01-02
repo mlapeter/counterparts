@@ -1922,6 +1922,11 @@ export class Store {
     return off ? "off" : null;
   }
 
+  /** Memories that stay here with sync on, for any reason but a missing git address. */
+  keptHere(): readonly string[] {
+    return this.syncRead((t) => (t.on() ? t.db.all<{ id: string }>("SELECT memory_id AS id FROM sync_local WHERE why != ?", NO_ADDRESS).map((r) => r.id) : [])) ?? [];
+  }
+
   /** The folders here that don't plainly send: kept (true), or not to be told (null). */
   foldersSet(): readonly (readonly [folder: string, keeps: boolean | null])[] {
     return this.ops

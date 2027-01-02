@@ -220,6 +220,7 @@ import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageC
 import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
+import { UNSEEN_META, cutForNight, nightCut, weave, withoutHeld, wovenTrace } from "../sync/page-cut.js";
 import { pairOrder, standingOf, unsettledAmong, withNewer } from "../recall/standing.js";
 
 export * from "./behind.js";
@@ -2196,6 +2197,35 @@ export class Self {
     return readSelfPage(this.store);
   }
 
+  /** Is this process the nightly run's own, whose readers never got a wake? Only then is what a night wasn't shown of the page sure. */
+  nightAlone = false;
+
+  /**
+   * THE PAGE AS A NIGHT READS IT (sync, 2027-01-01): without the sentences that
+   * stay on this computer (`sync/page-cut.ts#cutForNight`). `revisePage` puts
+   * them back in what the night writes. With sync off, or none of them, the page.
+   */
+  nightPage(): SelfPage | null {
+    const page = this.page();
+    const cut = page === null ? [] : cutForNight(this.store);
+    if (page === null || cut.length === 0) return page;
+    const gone = new Set(cut);
+    const body = withoutHeld(page.body, cut);
+    const claims = page.trace?.claims?.filter((c) => !gone.has(claimKey(c.text))) ?? null;
+    return { ...page, body, bytes: byteLength(body), short: null, reason: null, trace: claims === null ? null : { cites: [...new Set(claims.flatMap((c) => c.cites))], claims } };
+  }
+
+  /** Is a night shown my page without some of it? */
+  nightCuts(): boolean {
+    return cutForNight(this.store).length > 0;
+  }
+
+  /** A night's room for the page: less what the sentences it isn't shown take. Never under a quarter of it. */
+  nightRoom(room: number): number {
+    const held = (this.page()?.bytes ?? 0) - (this.nightPage()?.bytes ?? 0);
+    return held <= 0 ? room : Math.max(Math.ceil(room / 4), room - held);
+  }
+
   /**
    * THE PAGE AS THE WAKE SHOWS IT (DEL1, 2026-12-10): the page, less the
    * sentences that mention a deleted memory the night has not yet rewritten
@@ -2669,8 +2699,12 @@ export class Self {
     // reflection "## Core" alone. Restored, never refused; the answer names
     // what was kept (`PageRevision.laneKept`).
     let laneKept: readonly string[] | null = null;
+    // WHAT THIS NIGHT WASN'T SHOWN (`nightPage`) goes back in its place, below.
+    const stood = !this.observer && PAGE_HELD_DOORS.includes(opts.by) ? readSelfPage(this.store) : null;
+    const unshown = stood === null ? null : nightCut(this.store, stood.body);
+    const shown = (body: string): string => (unshown === null || unshown.cut.length === 0 ? body : withoutHeld(body, unshown.cut));
     if (SELF_TUNABLES.PAGE_SPLIT && !this.observer && (opts.by === "writer" || opts.by === "reflection") && draft.length > 0) {
-      const lane = splicePageLane(draft, readSelfPage(this.store)?.body ?? null, opts.by);
+      const lane = splicePageLane(draft, stood === null ? null : shown(stood.body), opts.by);
       if (lane.empty) {
         this.emit("self.page.refused", undefined, { reason: "lane-empty", by: opts.by });
         try {
@@ -2683,6 +2717,7 @@ export class Self {
       draft = lane.body;
       laneKept = lane.kept;
     }
+    if (stood !== null && unshown !== null && unshown.cut.length > 0 && draft.length > 0) draft = weave(stood.body, unshown.cut, draft);
     let bytes = byteLength(draft);
     const session = opts.session ?? null;
     const none = {
@@ -2768,7 +2803,7 @@ export class Self {
           { bytes, expected: opts.ifVersion, at },
           {
             current:
-              before === null ? null : { version: before.version, body: before.body },
+              before === null ? null : { version: before.version, body: shown(before.body) },
           },
         );
       }
@@ -2921,6 +2956,10 @@ export class Self {
         /* the page before unread: nothing carried */
       }
     }
+    if (unshown !== null && unshown.cut.length > 0) {
+      const own = new Set(trace?.claims?.map((c) => c.of) ?? []);
+      trace = wovenTrace(stored, trace, prevTrace, unshown.cut.filter((k) => !own.has(k)));
+    }
     const meta: Record<string, unknown> = {
       role: SELF_PAGE_ROLE,
       [PAGE_META_BY]: opts.by,
@@ -2930,6 +2969,7 @@ export class Self {
       [PAGE_META_CLEARED]: null,
       [PAGE_META_SHORT]: sent === null || sent.text === null ? null : { body: sent.text, of: hashText(stored), bytes },
       [PAGE_META_TRACE]: trace,
+      ...(this.nightAlone && unshown !== null && unshown.unseen.length > 0 ? { [UNSEEN_META]: { of: hashText(stored), keys: [...unshown.unseen] } } : {}),
     };
     let id: string;
     let version: number;
@@ -3133,7 +3173,7 @@ export class Self {
       ...(nominated.size === 0 ? {} : { nominated }),
       ...(own ? { headStart: (about: string | null) => storyHeadStart(about, true) } : {}),
     });
-    const page = this.page();
+    const page = this.nightPage();
     const back = opts.setDownsBack ?? this.setDownsBack(page?.body ?? null);
     return {
       about: opts.about,

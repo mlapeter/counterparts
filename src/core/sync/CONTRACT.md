@@ -93,6 +93,16 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 - **A dream's journal** that was shown such a memory waits with it; the rest of that night goes.
 - The status counts both (`Store#heldForFolders`, `heldForOffFolders`).
 
+**My page, and a memory that stays here** (`page-cut.ts`; working default, 2027-01-01).
+
+- The copy that is sent goes without each sentence that rests on such a memory, at any remove, in every earlier version and in the first merge. Its ids and the short version go too, and the reason becomes "amended". A line set down off the page and a practice moved to a skill stay with what they rested on.
+- The page here keeps every sentence. What was left out is written down by version, so a page that comes back gets them back in their places; lacking them never reads as somebody having taken them out.
+- A sentence rests on what was said of it. A night's with nothing said of it rests on what that night had before it. One of the person's or a session's rests on nothing and goes. So does one the others have already, and one that stood before that night.
+- A night isn't shown those sentences (`Self#nightPage`): not the page's writer, the dream, the reflection, their recall, nor the host's wake. What it writes gets them back (`revisePage`), and it is told only the room that is left. It reads no memory that stays here either, whatever that memory's folder is set to now. So its new sentences go like any others. With none held, or sync off, a night is as it was.
+- A night run inside a session has that session's wake, page and all: what it is shown is cut too, but its uncited sentences stay.
+- Not looked at: a heading's own words while anything under it goes, and what stands in a code fence.
+- The status says how many sentences are only here.
+
 ## 9. FILE OWNERSHIP
 
 Five builders, no file with two. What isn't listed belongs to nobody: ask before editing. `docs/`, `CHANGELOG`, `test/sync-shape.test.ts` and this file are the integration pass's. New tests go in your own files, `test/sync-<letter>-*.test.ts` (B and C: `hosted/test/sync-<letter>-*.test.ts` too).

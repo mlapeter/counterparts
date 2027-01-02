@@ -26,6 +26,10 @@
  * them, never because somebody took them out: they are put back in their places
  * (`weave`).
  *
+ * A NIGHT reads the page without them too (`cutForNight`), and they are put back
+ * in what it writes (`Self#revisePage`): so its new sentences can't have come
+ * from one, and go like any others.
+ *
  * Two things are not looked at: a heading's own words, while anything under it
  * goes, and what stands in a code fence.
  */
@@ -33,6 +37,7 @@ import { FENCE, HEADING, LIST_ENTRY, PAGE_META_BY, PAGE_META_REASON, PAGE_META_R
 import type { StoredTrace } from "../self/page.js";
 import { hashText } from "../store/prose.js";
 import { localDate } from "../time.js";
+import { readJson } from "./tables.js";
 import type { Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { Instant, Ref, WordsHash } from "./types.js";
@@ -56,6 +61,49 @@ export function sentCopy(t: SyncTables, full: WordsHash): SentCopy | null {
 export const noteCopy = (t: SyncTables, full: WordsHash, copy: SentCopy | null): void => t.set(`${COPY}${full}`, copy === null ? null : JSON.stringify(copy));
 /** What a version's copy is called, or its own print: nothing is written down of one that went whole before this was kept. */
 export const copyOf = (t: SyncTables, full: WordsHash): WordsHash => sentCopy(t, full)?.of ?? full;
+
+/** On a page a night wrote that was never shown these sentences of the one before it. Tied to its words, and never sent. */
+export const UNSEEN_META = "unseen";
+/** What a night reads the page without. `at`: when the first of it asked. */
+interface NightPage {
+  readonly of: WordsHash;
+  readonly at: Instant;
+  /** Every sentence some part of this night was not shown. */
+  readonly cut: readonly string[];
+  /** Those no part of it was shown. */
+  readonly unseen: readonly string[];
+}
+const NIGHT = "night.page";
+/** Longer than a night and its retries take. */
+const NIGHT_MS = 12 * 3_600_000;
+const NOT_CUT: Pick<NightPage, "cut" | "unseen"> = { cut: [], unseen: [] };
+
+/** What this night was shown the page `body` without, for the write that follows. */
+export function nightCut(store: Store, body: string): Pick<NightPage, "cut" | "unseen"> {
+  const json = store.syncRead((t) => (t.on() ? t.get(NIGHT) : undefined));
+  const was = typeof json !== "string" ? null : (readJson(json) as NightPage | null);
+  return was !== null && was.of === hashText(body) && store.now() - was.at < NIGHT_MS ? was : NOT_CUT;
+}
+
+/** The sentences of my page that a night isn't shown: those that stay here. None with sync off. Written down, so every part of one night is shown the same. */
+export function cutForNight(store: Store): readonly string[] {
+  const t = store.syncRead((x) => (x.on() ? x : undefined)) ?? undefined;
+  const id = findPageRow(store);
+  const body = id === null ? undefined : store.row(id)?.body;
+  if (t === undefined || body === undefined || !store.foldersStay()) return [];
+  const of = hashText(body);
+  const pages = new PageHistory(store);
+  const sent: Sent = (full) => sentCopy(t, full);
+  // What went of it is settled once it went; while it waits, its folder may have been turned off since.
+  const went = t.notGone(["page.write"]).length === 0 ? sent(of) : null;
+  const now = pages.copy(pages.last, sent).held.filter((k) => went === null || went.held.includes(k));
+  const was = nightCut(store, body);
+  const first = was === NOT_CUT;
+  if (first && now.length === 0) return [];
+  const next = { of, at: first ? store.now() : (was as NightPage).at, cut: [...new Set([...was.cut, ...now])], unseen: first ? now : was.unseen };
+  if (first || next.cut.length > was.cut.length) store.syncStep((x) => x.set(NIGHT, JSON.stringify(next)));
+  return next.cut;
+}
 
 /** How many sentences of the page as it stands the others don't have, as they stay here. */
 export function pageHeld(store: Store, t: SyncTables): number {
@@ -85,6 +133,7 @@ interface Read extends PageVersion {
   readonly arrived: boolean;
   readonly keys: ReadonlySet<string>;
   readonly trace: StoredTrace | null;
+  readonly unseen: ReadonlySet<string>;
 }
 
 /** What goes of a version. */
@@ -110,6 +159,10 @@ const ids = (json: string): Ref[] => {
   const v: unknown = JSON.parse(json);
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 };
+function unseenOf(meta: Readonly<Record<string, unknown>>, hash: WordsHash): ReadonlySet<string> {
+  const mark = meta[UNSEEN_META] as { of?: unknown; keys?: unknown } | null | undefined;
+  return new Set(mark !== null && typeof mark === "object" && mark.of === hash && Array.isArray(mark.keys) ? mark.keys.filter((k): k is string => typeof k === "string") : []);
+}
 /** In place of a reason that may say what was left out. */
 export const PLAIN_REASON = "amended";
 
@@ -137,7 +190,7 @@ export class PageHistory {
       const hash = hashText(r.body);
       const mark = r.meta[ARRIVED_META] as { of?: unknown; aside?: unknown } | null | undefined;
       const arrived = mark !== null && typeof mark === "object" && mark.of === hash;
-      return { ...r, hash, arrived, aside: arrived && mark.aside === true, keys: new Set(pageClaims(r.body).map(claimKey)), trace: storedTraceOf(r.meta, r.body) };
+      return { ...r, hash, arrived, aside: arrived && mark.aside === true, keys: new Set(pageClaims(r.body).map(claimKey)), trace: storedTraceOf(r.meta, r.body), unseen: unseenOf(r.meta, hash) };
     });
     this.versions = this.all;
     this.all.forEach((v, i) => {
@@ -204,7 +257,7 @@ export class PageHistory {
     const b = this.before(i);
     // What of that page the others have tells them nothing new.
     const shared = b < 0 ? null : this.shared(i, sent);
-    if (b >= 0) for (const key of (this.all[b] as Read).keys) if (shared?.has(key) !== true) for (const x of this.restsOn(b, key, sent)) on.add(x);
+    if (b >= 0) for (const key of (this.all[b] as Read).keys) if (shared?.has(key) !== true && !v.unseen.has(key)) for (const x of this.restsOn(b, key, sent)) on.add(x);
     this.nights.set(i, on);
     return on;
   }
@@ -252,7 +305,7 @@ export class PageHistory {
     const body = withoutHeld(v.body, stay);
     const prev = b < 0 ? null : (this.all[b] as Read);
     const saw = prev === null ? null : had === null ? prev.hash : had.of === "" ? null : had.of;
-    const { [ARRIVED_META]: _a, ...meta } = v.meta;
+    const { [ARRIVED_META]: _a, [UNSEEN_META]: _u, ...meta } = v.meta;
     const cleared = clearedMarker(v.meta) !== null;
     const touched = stay.length > 0 || (had?.held.length ?? 0) > 0;
     // A night's reason is its own words on what it had before it.
