@@ -296,11 +296,11 @@ describe("a claimer that stops", () => {
       expect([felt["refused"] ?? null, a.store.feelingsFor(ids.tide).length]).toEqual([null, 1]);
       await again(a);
       await rounds(a, b, a, b);
-      const half = JSON.stringify((await logged()).filter((x) => x.kind !== "save" || !(ids.one === (x as unknown as Action<"save">).payload.memory.id)));
+      const half = JSON.stringify((await logged()).filter((x) => x.kind !== "save" || !(ids.one === (x as unknown as Action<"save">).payload!.memory.id)));
       expect([half.includes(ONE), half.includes(d), half.includes("settled"), (await logged()).some((x) => x.kind === "flag" || x.kind === "settle")]).toEqual([false, false, false, false]);
       expect([merged(b), b.store.dream(d), b.store.feelingsFor(ids.tide)]).toEqual([[], undefined, []]);
       // What isn't the dream's went.
-      for (const id of Object.values(ids)) expect((await logged()).some((x) => x.kind === "save" && (x as unknown as Action<"save">).payload.memory.id === id)).toBe(true);
+      for (const id of Object.values(ids)) expect((await logged()).some((x) => x.kind === "save" && (x as unknown as Action<"save">).payload!.memory.id === id)).toBe(true);
 
       await journal(a, d);
       await rounds(a, b, a, b);
