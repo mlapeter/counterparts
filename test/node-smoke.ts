@@ -327,6 +327,21 @@ describe("under Node", () => {
     assert.ok(recalled.includes('\\"matched\\": 1'), `facts mode did not count one match: ${recalled}`);
   });
 
+  test("one sentence in Japanese, Chinese, Thai and Korean is kept, and a word of each refused (Intl.Segmenter)", () => {
+    const keep = ["母は京都に住んでいる。", "我妈妈住在北京。", "แม่ของฉันอยู่ที่เชียงใหม่", "엄마는 부산에 사신다.", "Yukiは東京で働いている。"];
+    const refuse = ["プレースホルダー", "占位符", "กรุงเทพ", "감사합니다"];
+    const res = run(
+      SERVE,
+      [],
+      rpc([...INIT, ...[...keep, ...refuse].map((text, i) => ({ jsonrpc: "2.0", id: 10 + i, method: "tools/call", params: { name: "remember", arguments: { content: text, kind: "fact" } } }))]),
+      childEnv({ COUNTERPARTS_DATA_DIR: join(work, "words"), COUNTERPARTS_CONFIG: config }),
+    );
+    assert.equal(res.code, 0, res.stderr);
+    const got = responses(res.stdout);
+    keep.forEach((t, i) => assert.ok(JSON.stringify(got.get(10 + i) ?? {}).includes('\\"stored\\": true'), `${t}: ${JSON.stringify(got.get(10 + i))}`));
+    refuse.forEach((t, i) => assert.match(JSON.stringify(got.get(10 + keep.length + i) ?? {}), /content-too-(short|few-words)/, t));
+  });
+
   test("the store is private under Node: a new store, the server's writes and a backup copy (R1)", () => {
     // In this process, under a loose umask: the core's own modes (the store
     // 0700, a new database 0600 with its -wal/-shm, a VACUUM INTO copy 0600).
