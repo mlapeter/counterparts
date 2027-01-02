@@ -4,6 +4,7 @@ import { mergeDayArchive } from "../defaults.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
+import { STANDS_AGAIN, TWO_REPLACEMENTS, TWO_SETTLES, UNDO_UNKNOWN, UNDO_UNNAMED } from "../stand-news.js";
 import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
 import { landFields, bornThere, noteBorn, ownLanded, ownSent } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
@@ -218,15 +219,18 @@ export const settleUndo: Handler<"settle.undo"> = ({ store, tables, action, payl
     if (!out.ok) return { is: "aside", reason: `undo:${out.reason}`, retry: true };
   } else tables.db.run("UPDATE contradiction_settles SET detail = json_remove(detail, '$.beaten') WHERE seq = ?", had.seq);
   const out = settled(store, tables, a, b, null);
-  return out.is === "already" && had.stands ? { is: "applied" } : out;
+  const again = had.stands ? standsAgain(store, tables, a, b, false) : null;
+  const done: Outcome = out.is === "already" && had.stands ? { is: "applied" } : out;
+  return again !== null && (done.is === "applied" || done.is === "already") && done.clash === undefined ? { ...done, clash: again } : done;
 };
 
-/** What the person may hear of, in `sync_clashes`. */
-export const TWO_SETTLES = "two-settles";
-export const TWO_REPLACEMENTS = "two-replacements";
-/** An undo that doesn't say which, or names one that isn't here: nothing was changed. */
-const UNDO_UNNAMED = "undo-unnamed";
-const UNDO_UNKNOWN = "undo-unknown";
+/** An answer was taken back and one it had beaten stands again. Told where it was taken back, and to whoever had heard that theirs gave way. */
+function standsAgain(store: Store, tables: SyncTables, a: Ref, b: Ref, all: boolean): { what: string; stands: Ref; other: Ref | null } | null {
+  const s = saidOf(tables, a, b).find((x) => x.stands);
+  if (s === undefined) return null;
+  const heard = tables.db.get("SELECT 1 FROM sync_clashes WHERE what = ? AND told_at IS NOT NULL AND stands IN (SELECT id FROM contradictions WHERE (a = ? AND b = ?) OR (a = ? AND b = ?))", TWO_SETTLES, a, b, b, a) !== undefined;
+  return all || (heard && saidHere(tables, s)) ? { what: STANDS_AGAIN, stands: s.pair, other: s.holds } : null;
+}
 
 /**
  * THIS COMPUTER'S OWN, READ BACK FROM THE LOG: the account says when it took it, which may make it the earlier of two; and
@@ -250,7 +254,11 @@ export function ownCame(store: Store, tables: SyncTables, a: AnyAction, received
   const p = a.payload as { readonly pair?: Ref; readonly a?: Ref; readonly b?: Ref } | null;
   if (a.kind === "settle" || a.kind === "settle.undo") {
     const [x, y] = p?.a !== undefined && p.b !== undefined ? [tables.here(p.a), tables.here(p.b)] : ids;
-    return x === undefined || y === undefined || x === y || waitsForHeld(store, x, y) !== null ? null : settled(store, tables, x, y, null);
+    if (x === undefined || y === undefined || x === y || waitsForHeld(store, x, y) !== null) return null;
+    const out = settled(store, tables, x, y, null);
+    // Undone at the keyboard, and said then which one stands (`stand-news.ts#afterUndo`), unless the other came only since.
+    const again = a.kind === "settle.undo" && out.is === "applied" && out.clash === undefined ? standsAgain(store, tables, x, y, true) : null;
+    return again === null ? out : { ...out, clash: again } as Outcome;
   }
   const old = ids[0];
   if (old === undefined) return null;

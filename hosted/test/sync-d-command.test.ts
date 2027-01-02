@@ -20,6 +20,7 @@ import { computerName } from "../../src/adapters/sync/account.js";
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { NODE_HOOKS } from "../../src/adapters/runtime.js";
 import { forgetSignIn, readSignIn, readUnanswered, signInPath, writeSignIn, writeUnanswered } from "../../src/adapters/sync/sign-in-file.js";
+import { useHome } from "./own-home.js";
 import { Store } from "../../src/core/store/index.js";
 import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -29,9 +30,11 @@ const words = (w: string): RegExp => new RegExp(w.replaceAll(/[.*+?^${}()|[\]\\]
 const EMAIL = "someone@example.com";
 const OTHER = "partner@example.com";
 let root: string;
+let back: () => void;
 let r: Rig;
 before(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-command-"));
+  back = useHome(join(root, "home"));
   r = await rig(join(root, "hosted"), { sync: true, syncLimits: { perMinute: 100_000, perHour: 100_000 } });
   browser = new Browser(r.origin);
   // The install's own file, beside every store here: the folder settings are looked for next to it.
@@ -39,6 +42,7 @@ before(async () => {
 });
 after(async () => {
   await r.close();
+  back();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -395,7 +399,7 @@ test("another account than before is refused, when sync was on and when it was o
     const w = watched();
     const said = await on("couch", { as: partner, fetch: w.fetch });
     assert.notEqual(said.code, 0);
-    assert.match(said.text, words(`This computer synced with another account before (${EMAIL.replace(/^(.)[^@]*/, "$1…")}). Going on would put that memory into ${OTHER}'s.`));
+    assert.match(said.text, words(`This memory was first used with another account, and going on would put it into ${OTHER}'s. Sign in with the account this memory was first used with (${EMAIL.replace(/^(.)[^@]*/, "$1…")}): sign out of ${OTHER} in your browser first`));
     assert.deepEqual(traces("couch"), was);
     assert.deepEqual(w.asked, IN_AND_OUT);
     const again = await on("couch");

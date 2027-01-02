@@ -71,6 +71,9 @@ const TEMP_HOME = mkdtempSync(join(realpathSync(nodeOs.tmpdir()), "counterparts-
 
 process.env["HOME"] = TEMP_HOME;
 process.env["USERPROFILE"] = TEMP_HOME;
+// Where a sign-in's key is kept goes by these before the home (`adapters/sync/this-computer.ts`).
+process.env["LOCALAPPDATA"] = join(TEMP_HOME, "AppData", "Local");
+delete process.env["XDG_STATE_HOME"];
 delete process.env["COUNTERPARTS_DATA_DIR"];
 process.env["COUNTERPARTS_REQUIRE_EXPLICIT_DIR"] = "1";
 // NO TEST ASKS NPM FOR THE NEWEST VERSION (U1b, 2026-10-28): the worker's daily

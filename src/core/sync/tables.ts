@@ -586,10 +586,10 @@ export class SyncTables {
    * dreamed on a memory already kept is. Answers how many.
    */
   takeBack(memory: Ref, at: Instant): number {
-    return this.takeOut(
-      this.db.all<{ action_id: string; night: string | null }>(`SELECT action_id, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND ${SAYS_WORDS} AND instr(action, ?) > 0`, JSON.stringify(memory)),
-      at,
-    );
+    return this.takeOut(this.untriedNaming(memory), at);
+  }
+  untriedNaming(memory: Ref): { action_id: string; night: string | null; action: string }[] {
+    return this.db.all(`SELECT action_id, action, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND ${SAYS_WORDS} AND instr(action, ?) > 0`, JSON.stringify(memory));
   }
 
   /** What never left, of these kinds. */

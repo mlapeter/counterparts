@@ -99,7 +99,7 @@
  */
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, normalize, posix, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, normalize, posix, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 import { type BundleRequest, type BundleResult, CHUNK_DIR, bundleSync, entryOutput, entryStub } from "./bundle-js.js";
 
@@ -1365,7 +1365,9 @@ export function checkoutBranch(dir: string): string | null {
 export function writeBundle(plan: Plan, out: string, repo: string = REPO): void {
   const target = resolve(out);
   const rel = relative(repo, target);
-  if (rel === "" || !rel.startsWith("..") || relative(target, repo) === "" || !relative(target, repo).startsWith("..")) {
+  // On Windows, from one drive to another there is no relative path, and the answer is the whole one.
+  const inside = (r: string): boolean => r === "" || (!r.startsWith("..") && !isAbsolute(r));
+  if (inside(rel) || inside(relative(target, repo))) {
     throw new Error(`refusing to write the bundle at ${target}: inside this repository, or one of its parents`);
   }
   // The bundle repository's `directory` branch (under review) takes the

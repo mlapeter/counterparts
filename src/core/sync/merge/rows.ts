@@ -46,7 +46,7 @@ import { travelMeta } from "../travel.js";
 import type { First, Name } from "../named.js";
 import type { Store } from "../../store/index.js";
 import type { MemoryStatus, SaidBy } from "../../store/marks.js";
-import type { MemoryRow, SettleRow, VersionRow } from "../../store/operational.js";
+import type { ContradictionRow, MemoryRow, SettleRow, VersionRow } from "../../store/operational.js";
 import type { ActionDraft, CalendarDate, ComputerId, Instant, MemoryAsWritten, Payloads, Ref, VersionAsWritten } from "../types.js";
 
 /** A row that was not sent, and why. Ids only, never words. */
@@ -157,6 +157,11 @@ export interface ReadOptions {
   readonly key?: string;
   /** Tests: a smaller entry. */
   readonly roomBytes?: number;
+  /**
+   * Handed what was read since the last stop, at each one, in order; the answer then has no drafts. Whoever writes each
+   * piece down before anybody else may write (`queue.ts`) may let others in between two: each row is read in its own piece.
+   */
+  readonly take?: (drafts: readonly ActionDraft[]) => void;
 }
 
 export function readRows(store: Store, opts: ReadOptions): RowsRead {
@@ -165,8 +170,8 @@ export function readRows(store: Store, opts: ReadOptions): RowsRead {
 
 /**
  * The same, stopping whenever it has run for `STEP_MS`, for a server whose
- * other people wait meanwhile. The store must not change between two steps:
- * only inside its own turn.
+ * other people wait meanwhile. The store must not change between two steps
+ * (only inside its own turn), but with `take`.
  */
 export function readingRows(store: Store, opts: ReadOptions): Generator<void, RowsRead> {
   return new Reader(store, opts).read();
@@ -227,8 +232,12 @@ class Reader {
   private readonly left: LeftBehind[] = [];
   /** Every memory, card or chapter that goes: what another action may name. */
   private readonly going = new Set<Ref>();
-  private readonly denied: ReadonlySet<string>;
-  private readonly held: readonly { readonly id: Ref; readonly title: string; readonly sentences: readonly string[] }[];
+  private denied: ReadonlySet<string> = new Set();
+  private held: readonly { readonly id: Ref; readonly title: string; readonly sentences: readonly string[] }[] = [];
+  private deletesSeen = "";
+  private readonly take: ((drafts: readonly ActionDraft[]) => void) | undefined;
+  /** What settles that go weakened, and by how much (`uncut`). */
+  private cuts: ReadonlyMap<Ref, readonly number[]> = new Map();
   private readonly store: Store;
   private readonly computer: ComputerId;
   private readonly room: number;
@@ -258,24 +267,51 @@ class Reader {
     this.outOfRecall = opts.outOfRecall === true;
     this.keep = opts.keep ?? ((): void => undefined);
     this.folderFenced = opts.folderFenced ?? ((): false => false);
-    this.denied = new Set(store.deniedIds());
-    this.held = store.holds().map((h) => {
+    this.take = opts.take;
+    this.lookAtDeletes();
+  }
+
+  private lookAtDeletes(): void {
+    const { store } = this;
+    const denied = store.deniedIds();
+    const holds = store.holds();
+    const now = JSON.stringify([denied, holds.map((h) => [h.id, h.at])]);
+    if (now === this.deletesSeen) return;
+    this.deletesSeen = now;
+    this.denied = new Set(denied);
+    this.held = holds.map((h) => {
       const doc = store.heldProse(h.id);
       return { id: h.id, title: plain(doc?.title ?? ""), sentences: sentencesOf(doc?.body ?? "").map(plain).filter((s) => s.length >= 20) };
     });
   }
 
+  /** Let the others in. What they deleted meanwhile is not read out after. */
+  private *stop(): Generator<void> {
+    this.hand();
+    yield;
+    if (this.take !== undefined) this.lookAtDeletes();
+  }
+  private hand(): void {
+    if (this.take !== undefined && this.drafts.length > 0) this.take(this.drafts.splice(0));
+  }
+
   *read(): Generator<void, RowsRead> {
     this.whole = true;
     this.deletes();
-    const rows: MemoryRow[] = [];
+    const found: { readonly id: Ref; readonly at: Instant }[] = [];
     yield* this.each(this.store.list(), (id) => {
       const row = this.readable(id);
-      if (row !== null) rows.push(row);
+      if (row !== null) found.push({ id, at: bornAt(row) });
     });
-    rows.sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
+    // By id, and each read again when its turn comes: it may have changed meanwhile, or gone.
+    const rows = found.sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)).map((r) => r.id);
     const page = findPageRow(this.store);
-    yield* this.each(rows, (row) => {
+    const eachRow = (ids: readonly Ref[], f: (row: MemoryRow) => void): Generator<void> =>
+      this.each(ids, (id) => {
+        const row = this.readable(id);
+        if (row !== null) f(row);
+      });
+    yield* eachRow(rows, (row) => {
       if (row.id === page || this.roleOf(row) === "entity") return;
       const why = this.mayGo(row);
       if (why === null) return;
@@ -284,43 +320,45 @@ class Reader {
     });
     this.nightsOfKept();
     if (this.kept.size > 0) {
-      yield* this.each(rows, (row) => {
+      yield* eachRow(rows, (row) => {
         if (row.id === page || this.kept.has(row.id) || !this.madeOfKept(row)) return;
         this.keepWhatWasMade(row.id);
       });
     }
-    const sent: MemoryRow[] = [];
+    this.cuts = this.cutsOfSettles();
+    const sent: Ref[] = [];
     for (const cards of [true, false]) {
-      yield* this.each(rows, (row) => {
-        if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
+      yield* eachRow(rows, (row) => {
+        if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row.id);
       });
     }
-    yield* this.each(sent, (row) => {
+    yield* eachRow(sent, (row) => {
       this.whatBecameOf(row);
       this.broughtBack(row);
     });
-    yield* this.each(sent, (row) => this.marks(row));
+    yield* eachRow(sent, (row) => this.marks(row));
     yield* this.pairs();
-    if (page !== null) this.page(page);
-    yield;
-    this.nights();
-    yield;
+    if (page !== null && this.readable(page) !== null) this.page(page);
+    yield* this.stop();
+    yield* this.nights();
+    yield* this.stop();
     yield* this.settings();
+    this.hand();
     return { drafts: this.drafts, left: this.left, pages: this.pages };
   }
 
   private *each<T>(all: Iterable<T>, f: (x: T) => void): Generator<void> {
     for (const x of all) {
       f(x);
-      if (this.timeUp()) yield;
+      if (this.timeUp()) yield* this.stop();
     }
   }
 
   readOne(id: Ref): readonly ActionDraft[] {
     const row = this.readable(id);
     if (row !== null && id !== findPageRow(this.store) && this.mayGo(row) === null) {
+      this.cuts = new Map([[id, this.cutsOn(id)]]);
       this.one(row);
-      this.uncut(new Map([[id, this.cutsOn(id)]]));
     }
     return this.drafts;
   }
@@ -331,9 +369,8 @@ class Reader {
       const other = c.a === id ? c.b : c.a;
       const row = this.store.row(other);
       if (!this.isGone(other) && (row === undefined || this.mayGo(row) !== null)) return [];
-      const s = this.store.contradictionSettles({ pairId: c.id }).find((x) => x.action === "settle" && x.undone === 0);
-      const f = c.state === "unsettled" ? provisionalOf(this.store, c)?.fade : s === undefined ? null : settleDetail(s.detail).fade;
-      return f?.id === id ? [f.factor] : [];
+      const stands = this.store.contradictionSettles({ pairId: c.id }).filter((x) => x.action === "settle" && x.undone === 0 && x.how !== null);
+      return this.cutBy(c, stands, !this.isGone(other)).flatMap((f) => (f.id === id ? [f.factor] : []));
     });
   }
 
@@ -418,8 +455,9 @@ class Reader {
       return false;
     }
     const written = asWritten(this.store, row.id);
-    const strength = strengthAsWritten(this.store, row.id);
-    if (written === null || strength === null) return false;
+    const as = strengthAsWritten(this.store, row.id);
+    if (written === null || as === null) return false;
+    const strength = { ...as, fade: this.uncut(row.id, as.fade) };
     const cut = this.cutOf(row.id);
     const memory: MemoryAsWritten = cut === null ? { ...written, body: this.sayable(row.id, written.body) } : unprinted({ ...written, body: this.sayable(row.id, written.body) });
     // What other computers call it: once the entry that first said so has lost its words, only this one tells a later computer,
@@ -750,13 +788,9 @@ class Reader {
       }
     }
     const settles = store.contradictionSettles({ limit: NO_LIMIT });
-    const cuts = new Map<Ref, number[]>();
-    const cut = (f: { readonly id: Ref; readonly factor: number } | null): void => {
-      if (f !== null) cuts.set(f.id, [...(cuts.get(f.id) ?? []), f.factor]);
-    };
-    yield;
+    yield* this.stop();
     for (const c of store.contradictions({ limit: NO_LIMIT }).reverse()) {
-      if (this.timeUp()) yield;
+      if (this.timeUp()) yield* this.stop();
       const withdrawn = c.state === "withdrawn";
       // One that is erased takes nothing with it: what was settled over the other still is, and what was taken back still was.
       const [a, b] = [this.going.has(c.a), this.going.has(c.b)];
@@ -778,7 +812,6 @@ class Reader {
           this.put(unsettledId(c.id, name), by?.at ?? c.updated_at, { kind: "settle.undo", ...alone, payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: null, of: name } });
           continue;
         }
-        if (s.undone === 0) cut(settleDetail(s.detail).fade);
         this.put(settledId(c.id, name), s.at, {
           kind: "settle", ...alone,
           payload: { pair: c.id, a: c.a, b: c.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: !both || this.tellsOfHeld(s.why) ? null : s.why, archived: s.how === CORRECTED_REASON, first: this.named(name) },
@@ -790,10 +823,7 @@ class Reader {
         const why = last?.why ?? null;
         this.put(unsettledId(c.id, "asked"), last?.at ?? c.updated_at, { kind: "settle.undo", payload: { pair: c.id, a: c.a, b: c.b, actor: last?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why, withdrawn: true } });
       }
-      // Only proposed: this store's own cut until somebody answers, and never told. The question is.
-      if (c.state === "unsettled") cut(provisionalOf(store, c)?.fade ?? null);
     }
-    this.uncut(cuts);
     for (const e of store.coreEvents({ limit: NO_LIMIT }).reverse()) {
       // The owner's own word on what is core. The rest of that history is this store's nights'.
       if (e.actor !== "owner" || !this.going.has(e.memory_id) || (e.action !== "promoted" && e.action !== "demoted" && e.action !== "reaffirmed")) continue;
@@ -804,18 +834,36 @@ class Reader {
   /**
    * WEAKENED ONCE, NOT TWICE (2027-01-01). A settle that is sent weakens the older memory where it arrives, by that store's
    * own arithmetic, and undoes that there if it is taken back. So its memory goes as strong as it was without it. Where the
-   * other side stays here no settle is sent, and the cut goes with the memory.
+   * other side stays here no settle is sent, and the cut goes with the memory. One only proposed is this store's own cut
+   * until somebody answers, and never told; the question is.
    */
-  private uncut(cuts: ReadonlyMap<Ref, readonly number[]>): void {
-    if (cuts.size === 0) return;
-    this.drafts.forEach((d, i) => {
-      if (d.kind !== "save" && d.kind !== "card.save") return;
-      const by = cuts.get(d.payload.memory.id);
-      const strength = d.payload.strength;
-      if (by === undefined || strength === undefined) return;
-      const fade = by.reduce((f, factor) => unfade(f, factor), strength.fade);
-      this.drafts[i] = { ...d, payload: { ...d.payload, strength: { ...strength, fade } } } as ActionDraft;
-    });
+  private uncut(id: Ref, fade: number): number {
+    return (this.cuts.get(id) ?? []).reduce((f, factor) => unfade(f, factor), fade);
+  }
+  /** What the settles of one pair that stand have cut; or, only proposed, this store's own cut until somebody answers: never told. The question is. */
+  private cutBy(c: ContradictionRow, stands: readonly SettleRow[], both: boolean): { readonly id: Ref; readonly factor: number }[] {
+    const proposed = both && c.state === "unsettled" ? provisionalOf(this.store, c)?.fade ?? null : null;
+    return [proposed, ...stands.map((s) => settleDetail(s.detail).fade)].filter((f) => f !== null);
+  }
+  /** Worked out before the memories are read: what was settled by then, between two that go, or one that goes and one that is erased (`pairs`). */
+  private cutsOfSettles(): ReadonlyMap<Ref, readonly number[]> {
+    const { store } = this;
+    const cuts = new Map<Ref, number[]>();
+    const all = store.contradictions({ limit: NO_LIMIT }).filter((c) => c.state === "unsettled" || (c.state === "settled" && c.how !== null));
+    if (all.length === 0) return cuts;
+    // Every settle that isn't taken back: where one was replaced and its replacement taken back, both had cut.
+    const stands = new Map<Ref, SettleRow[]>();
+    for (const s of store.contradictionSettles({ limit: NO_LIMIT })) if (s.action === "settle" && s.undone === 0 && s.how !== null) stands.set(s.pair_id, [...(stands.get(s.pair_id) ?? []), s]);
+    const goes = (id: Ref): boolean => {
+      const row = this.readable(id);
+      return row !== null && !this.kept.has(id) && this.reasonToStay(row) === null && Buffer.byteLength(row.body, "utf8") < this.room;
+    };
+    for (const c of all.reverse()) {
+      const [a, b] = [goes(c.a), goes(c.b)];
+      if (!(a && b) && !((a || b) && this.isGone(a ? c.b : c.a))) continue;
+      for (const f of this.cutBy(c, stands.get(c.id) ?? [], a && b)) cuts.set(f.id, [...(cuts.get(f.id) ?? []), f.factor]);
+    }
+    return cuts;
   }
 
   private isLater(x: Ref, y: Ref): boolean {
@@ -880,10 +928,11 @@ class Reader {
 
   // ── nights ────────────────────────────────────────────────────────────────
 
-  private nights(): void {
+  private *nights(): Generator<void> {
     const { store } = this;
     const sentNights = new Set<Ref>();
     for (const d of store.dreams({ limit: NO_LIMIT }).reverse()) {
+      if (this.timeUp()) yield* this.stop();
       if (d.undone_at !== null || d.state === "undone") {
         this.stays(d.id, "night-undone");
         continue;
@@ -912,6 +961,7 @@ class Reader {
       });
     }
     for (const r of store.reflections({ limit: NO_LIMIT }).reverse()) {
+      if (this.timeUp()) yield* this.stop();
       if (r.entry === null && r.share === null) continue;
       const [shown, cites, shareCites] = [idsIn(r.shown), idsIn(r.cites), idsIn(r.share_cites)];
       if (this.namesHeld([...shown, ...cites, ...shareCites, r.entry_id]) || this.tellsOfHeld(r.entry, r.share)) {
@@ -966,7 +1016,7 @@ class Reader {
     }
     type Use = { memory_id: string; date: string; tier: Payloads["use"]["tier"]; session: string | null; cued: number; at: number };
     for (const u of store.syncRead((t) => t.db.all<Use>("SELECT * FROM sync_uses ORDER BY date, memory_id")) ?? []) {
-      if (this.timeUp()) yield;
+      if (this.timeUp()) yield* this.stop();
       if (this.going.has(u.memory_id)) this.put(`use_${u.memory_id}_${u.date}_${u.tier}`, u.at, { kind: "use", payload: { id: u.memory_id, on: u.date, tier: u.tier, session: u.session, cued: u.cued === 1 } });
     }
   }

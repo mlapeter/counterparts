@@ -1,0 +1,205 @@
+/**
+ * Which answer stands, and who hears of it (`core/sync/handlers/stands.ts`,
+ * `stand-news.ts`, `handlers/land.ts`; builder C): two computers that settle one
+ * pair differently, through the person's own command and the memory server's
+ * own answers. Real stores in a temp folder; invented text.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { run } from "../src/adapters/cli/index.js";
+import { supersede } from "../src/core/reconsolidation.js";
+import { FakeLog } from "../src/core/sync/fake-log.js";
+import { TWO_SOURCE } from "../src/core/sync/named.js";
+import type { SettleActor } from "../src/core/reconsolidation.js";
+import type { Ref } from "../src/core/sync/types.js";
+import { computer, picture } from "./sync-d-fixture.js";
+import type { Computer } from "./sync-d-fixture.js";
+
+// The console has the real clock, so the computers start from it too.
+const START = Date.now();
+const HOUR = 3_600_000;
+let root: string;
+let log: FakeLog;
+let logNow: number | null;
+let open: Computer[];
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "counterparts-sync-c-stands-"));
+  open = [];
+  logNow = null;
+  log = new FakeLog(() => logNow ?? Math.max(START, ...open.map((c) => c.now)));
+});
+afterEach(() => {
+  for (const c of open) c.server.counterpart.close();
+  rmSync(root, { recursive: true, force: true });
+});
+async function add(name: string, now = START): Promise<Computer> {
+  const c = await computer(root, name, log, now);
+  open.push(c);
+  return c;
+}
+const save = async (c: Computer, text: string): Promise<Ref> => String((await c.remember({ text }))["id"]);
+async function meet(...who: Computer[]): Promise<void> {
+  for (const c of who) {
+    await c.receive();
+    await c.send();
+  }
+  for (const c of who) await c.receive();
+}
+async function late(): Promise<Computer> {
+  const c = await add(`attic${String(open.length)}`);
+  await c.receive(3);
+  return c;
+}
+function settle(c: Computer, holds: Ref, over: Ref, actor: SettleActor): void {
+  c.did(() => {
+    const pair = c.store.contradictionBetween(holds, over);
+    const r = supersede(c.store, { holds, over, how: "corrected", source: "settle", actor, ...(pair === undefined ? {} : { pair }) });
+    if (!r.ok) throw new Error(r.reason);
+  });
+}
+/** The person's own command, on that computer. */
+async function types(c: Computer, ...argv: string[]): Promise<string> {
+  const out: string[] = [];
+  const code = await run([...argv, "--dir", c.dir], { io: { out: (l) => out.push(l), err: (l) => out.push(l) } });
+  expect([argv, out, code]).toEqual([argv, out, 0]);
+  return out.join("\n");
+}
+/** What the memory server says beside the next recall. */
+async function hears(c: Computer): Promise<readonly string[]> {
+  const r = (await c.server.call("recall", { question: "anything about the pier" })).structuredContent as Record<string, unknown>;
+  return (r["deleteNews"] ?? []) as string[];
+}
+const live = (cs: readonly Computer[], ...ids: Ref[]): unknown[] => cs.map((c) => [c.name.replace(/\d+$/, ""), ...ids.map((id) => c.store.row(id)?.archived === 0)]);
+const unlanded = (c: Computer): unknown[] => (c.store.syncRead((t) => [...t.aside(), ...t.waiting()]) ?? []).map((x) => [x.kind, x.state, x.reason]);
+
+async function pair(): Promise<{ laptop: Computer; desk: Computer; x: Ref; y: Ref }> {
+  const [laptop, desk] = [await add("laptop"), await add("desk")];
+  const [x, y] = [await save(laptop, "The boat is moored at the north pier."), await save(laptop, "The boat is moored at the south pier.")];
+  await meet(laptop, desk);
+  return { laptop, desk, x, y };
+}
+
+describe("the person answers on two computers", () => {
+  for (const heard of [true, false]) {
+    test(`taking back the later answer brings the earlier one back everywhere, and says which one stands (${heard ? "both had been sent" : "the earlier one comes only after"})`, async () => {
+      const { laptop, desk, x, y } = await pair();
+      await types(laptop, "settle", "--holds", y, "--against", x, "--how", "corrected");
+      if (heard) await laptop.send();
+      await new Promise((done) => setTimeout(done, 5));
+      await types(desk, "settle", "--holds", x, "--against", y, "--how", "corrected");
+      if (heard) {
+        await meet(desk, laptop, desk);
+        expect(live([laptop, desk], x, y)).toEqual([["laptop", true, false], ["desk", true, false]]);
+        const [told, ...more] = await hears(laptop);
+        expect(more).toEqual([]);
+        expect(told).toContain(`Here: ${y} corrects ${x}. On another: ${x} corrects ${y}. The other one stands, because it was given later.`);
+        expect(told).toContain("counterparts settle --undo ctr_");
+        expect([await hears(laptop), await hears(desk)]).toEqual([[], []]);
+      }
+      const id = desk.store.contradictionBetween(x, y)!.id;
+      const said = await types(desk, "settle", "--undo", id);
+      const stands = `stands again, given on another computer: ${y} corrects ${x}.`;
+      if (heard) expect(said).toContain(stands);
+      expect(live([desk], x, y)).toEqual([["desk", !heard, true]]);
+      await meet(desk, laptop, desk);
+      const attic = await late();
+      expect(live([laptop, desk, attic], x, y)).toEqual([["laptop", false, true], ["desk", false, true], ["attic", false, true]]);
+      // Said at the keyboard already; or an answer like any other, that came after the undo.
+      expect(await hears(desk)).toEqual([]);
+      expect(await hears(laptop)).toEqual(heard ? [expect.stringContaining(`stands again, given on this computer: ${y} corrects ${x}.`)] : []);
+      for (const c of [laptop, desk, attic]) expect([c.name, unlanded(c)]).toEqual([c.name, []]);
+      expect(picture(desk)).toEqual(picture(laptop));
+    });
+  }
+
+  test("the way back that is told works: the answer from here stands again, and the other computer hears that its own gave way", async () => {
+    const { laptop, desk, x, y } = await pair();
+    await types(laptop, "settle", "--holds", y, "--against", x, "--how", "corrected");
+    await new Promise((done) => setTimeout(done, 5));
+    await types(desk, "settle", "--holds", x, "--against", y, "--how", "corrected");
+    await meet(desk, laptop, desk);
+    const [told] = await hears(laptop);
+    const command = told!.slice(told!.indexOf("counterparts ") + "counterparts ".length).split(" ");
+    expect(await types(laptop, ...command)).toContain(`stands again, given on this computer: ${y} corrects ${x}.`);
+    await meet(laptop, desk);
+    expect(live([laptop, desk, await late()], x, y)).toEqual([["laptop", false, true], ["desk", false, true], ["attic", false, true]]);
+  });
+});
+
+test("a session's answer outranks the page writer's and a dream's given after it, also for a new computer that reads the log from its start", async () => {
+  for (const after of ["page-writer", "dream"] as const) {
+    const [a, b] = [await add(`laptop-${after}`), await add(`desk-${after}`)];
+    const [x, y] = [await save(a, `The ferry leaves at six on weekdays (${after}).`), await save(a, `The ferry leaves at seven on weekdays (${after}).`)];
+    await meet(a, b);
+    settle(a, y, x, "session");
+    b.now = a.now + HOUR;
+    settle(b, x, y, after);
+    for (const order of [[b, a]]) await meet(...order);
+    const c = await late();
+    for (const s of [a, b, c]) expect([after, s.name, s.store.row(x)!.archived, s.store.row(y)!.archived]).toEqual([after, s.name, 1, 0]);
+    // Between those two, the one given later.
+    const [p, q] = [await save(a, `The mill is shut on Mondays (${after}).`), await save(a, `The mill is shut on Tuesdays (${after}).`)];
+    await meet(a, b);
+    a.now = b.now = Math.max(a.now, b.now) + HOUR;
+    settle(a, q, p, after === "dream" ? "page-writer" : "dream");
+    b.now += HOUR;
+    settle(b, p, q, after);
+    await meet(b, a);
+    const d = await late();
+    for (const s of [a, b, d]) expect([after, s.name, s.store.row(p)!.archived, s.store.row(q)!.archived]).toEqual([after, s.name, 0, 1]);
+  }
+});
+
+test("a memory replaced on two computers: whoever's gave way hears of it once, with a command that puts theirs first", async () => {
+  const { laptop, desk, x } = await pair();
+  const replaced: Ref[] = [];
+  for (const [c, text] of [[laptop, "The boat is in the shed for the winter."], [desk, "The boat was sold to a neighbour in the autumn."]] as const) {
+    const by = await save(c, text);
+    c.now = desk.now = laptop.now + 60_000;
+    c.did(() => c.store.supersedeInto(x, by, "updated"));
+    replaced.push(by);
+  }
+  const [mine, theirs] = replaced as [Ref, Ref];
+  await meet(desk, laptop, desk);
+  const told = await hears(laptop);
+  expect(told).toHaveLength(1);
+  expect([await hears(laptop), await hears(desk)]).toEqual([[], []]);
+  expect(laptop.store.contradictionBetween(mine, theirs)).toMatchObject({ source: TWO_SOURCE, state: "unsettled" });
+  await types(laptop, ...told[0]!.slice(told[0]!.indexOf("counterparts ") + "counterparts ".length).split(" "));
+  await meet(laptop, desk);
+  for (const c of [laptop, desk, await late()]) expect([c.name, c.store.row(theirs)!.archived, c.store.row(mine)!.archived]).toEqual([c.name, 1, 0]);
+});
+
+describe("corrections of one memory", () => {
+  for (const ahead of [30 * HOUR, -30 * HOUR])
+    test(`a clock ${ahead > 0 ? "ahead" : "behind"} by more than a day: the one given later by the account's time stands, and several from one computer keep their order`, async () => {
+      const { laptop, desk, x } = await pair();
+      const right = Math.max(laptop.now, desk.now) + HOUR;
+      const edit = (c: Computer, body: string): void => c.did(() => void c.store.revise(x, { body, reason: "corrected" }));
+      const clock = (ms: number): void => {
+        logNow = right + ms;
+        desk.now = logNow;
+        laptop.now = logNow + ahead;
+      };
+      clock(0);
+      for (const n of ["one", "two", "three", "four"]) edit(laptop, `The boat is moored at buoy ${n}.`);
+      clock(60_000);
+      await laptop.send();
+      await meet(desk, laptop);
+      for (const c of [laptop, desk, await late()]) expect([c.name, c.store.row(x)!.body]).toEqual([c.name, "The boat is moored at buoy four."]);
+      // Apart now: the desk's first, and the laptop's an hour after it.
+      clock(HOUR);
+      edit(laptop, "The boat is moored at buoy five.");
+      await laptop.send();
+      clock(2 * HOUR);
+      edit(desk, "The boat is moored at buoy six.");
+      await desk.send();
+      await meet(laptop, desk);
+      for (const c of [laptop, desk, await late()]) expect([c.name, c.store.row(x)!.body]).toEqual([c.name, "The boat is moored at buoy six."]);
+      for (const c of [laptop, desk]) expect(unlanded(c)).toEqual([]);
+    });
+});

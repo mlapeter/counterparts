@@ -14,7 +14,6 @@ import { join } from "node:path";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { supersede } from "../src/core/reconsolidation.js";
-import { STATE } from "../src/core/sync/tables.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Ref } from "../src/core/sync/types.js";
@@ -97,21 +96,26 @@ const KINDS: Record<string, { readonly does: (s: Computer["store"], x: Ref, y: R
   },
 };
 
-/** The process dies with the old rows out of the queue and the new ones not read yet; the next round goes on. */
+/** Killed after its first write, started again and killed after its second, and so on until a round gets to its end. */
 async function killedBetween(c: Computer): Promise<void> {
   const real = c.store.syncStep.bind(c.store);
-  let out = false;
-  (c.store as { syncStep: unknown }).syncStep = (f: never, o: never) => {
-    if (out) throw new Error("killed");
-    const r = real(f, o);
-    if (c.store.syncRead((t) => t.get(STATE.GAP_SINCE)) !== undefined) out = true;
-    return r;
-  };
-  await syncRound(c.store, () => log, {}).catch(() => undefined);
-  (c.store as { syncStep: unknown }).syncStep = real;
-  expect(out).toBe(true);
-  // Its lease runs out by the real clock.
-  c.store.syncStep((t) => t.set(ROUND.LEASE, null));
+  for (let last = 1, dead = true; dead; last += 1) {
+    let n = 0;
+    dead = false;
+    (c.store as { syncStep: unknown }).syncStep = (f: never, o: never) => {
+      if (n >= last) {
+        dead = true;
+        throw new Error("killed");
+      }
+      n += 1;
+      return real(f, o);
+    };
+    await syncRound(c.store, () => log, {}).catch(() => undefined);
+    (c.store as { syncStep: unknown }).syncStep = real;
+    // Its lease runs out by the real clock.
+    c.store.syncStep((t) => t.set(ROUND.LEASE, null));
+    expect(last).toBeLessThan(200);
+  }
 }
 
 describe("done while sync was off here, to a memory deleted meanwhile on another computer", () => {
@@ -133,7 +137,7 @@ describe("done while sync was off here, to a memory deleted meanwhile on another
     }
     for (const undoes of ["here", "there"])
       for (const killed of [false, true])
-        test(`${kind}: undone ${undoes}${killed ? ", the process killed between taking the rows out and reading them again" : ""}, it is everywhere`, async () => {
+        test(`${kind}: undone ${undoes}${killed ? ", the process killed after each step of the round" : ""}, it is everywhere`, async () => {
           const { a, b, x, y } = await start(killed);
           pass(HOUR);
           const c = undoes === "here" ? a : b;

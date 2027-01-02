@@ -21,6 +21,7 @@
  * Nothing here erases: what may is pinned by `test/cli.test.ts`, so an erase
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
+import { isStandNews, standLine } from "./stand-news.js";
 import { applyIncoming } from "./apply.js";
 import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
 import { cutUnsent, emptyPages, emptyQuoted, writtenUnsent } from "./quoted.js";
@@ -466,13 +467,18 @@ export function likeWords(store: Store, id: Ref, deleted: Ref): string {
 
 /** WHAT A DELETE OR AN UNDO CAME TO since it was answered, for the person who asked. Ids and counts: no title and no word of what was deleted. */
 export function deleteNews(store: Store): DeleteNews {
-  const rows = (store.syncRead((t) => t.clashes()) ?? []).filter((c) => c.told_at === null && (c.what.startsWith("undo.") || c.what.startsWith(NEWS.FOUND) || c.what.startsWith(NEWS.LIKE) || c.what.startsWith(NEWS.NEWER)));
+  const rows = (store.syncRead((t) => t.clashes()) ?? []).filter((c) => c.told_at === null && (c.what.startsWith("undo.") || c.what.startsWith(NEWS.FOUND) || c.what.startsWith(NEWS.LIKE) || c.what.startsWith(NEWS.NEWER) || isStandNews(c.what)));
   const denied = new Set(rows.length === 0 ? [] : store.deniedIds());
   const lines: string[] = [];
   const ids: Ref[] = [];
   const found = new Map<Ref, Ref[]>();
   for (const r of rows) {
     const id = r.stands ?? "";
+    if (isStandNews(r.what)) {
+      const line = store.syncRead((t) => standLine(store, t, r)) ?? null;
+      if (line !== null && !lines.includes(line)) lines.push(line);
+      continue;
+    }
     if (r.what.startsWith(NEWS.FOUND)) {
       if (r.other !== null && !denied.has(r.other)) found.set(id, [...new Set([...(found.get(id) ?? []), r.other])]);
       continue;

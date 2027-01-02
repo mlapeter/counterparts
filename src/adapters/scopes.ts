@@ -86,12 +86,12 @@ export function canonicalScopePath(dir: string): string {
   // key, governed only by an entry under that exact name — no directory is its
   // ancestor, because it is not a path (`hosts.ts#isPseudoScope`).
   if (isPseudoScope(dir)) return dir;
-  const abs = resolve(dir);
+  const abs = withDrive(resolve(dir));
   let head = abs;
   const tail: string[] = [];
   for (;;) {
     try {
-      return tail.length === 0 ? realpathSync(head) : join(realpathSync(head), ...tail);
+      return tail.length === 0 ? realPath(head) : join(realPath(head), ...tail);
     } catch {
       const parent = dirname(head);
       // The filesystem root did not resolve either: nothing here exists, so the
@@ -102,6 +102,14 @@ export function canonicalScopePath(dir: string): string {
     }
   }
 }
+
+/**
+ * ON WINDOWS ONE FOLDER HAS MANY SPELLINGS: `c:\work` from an editor and `C:\Work` from a terminal, and a short name
+ * (`RUNNER~1`). The plain call keeps the one it was given, so a folder set to `off` was on again under another
+ * (2027-01-01). The system's own call answers with the one on the disk.
+ */
+const realPath = (p: string): string => (process.platform === "win32" && !p.startsWith("/") ? withDrive(realpathSync.native(p)) : realpathSync(p));
+const withDrive = (p: string): string => (process.platform === "win32" ? p.replace(/^[a-z](?=:)/, (c) => c.toUpperCase()) : p);
 
 /** The file's name. It sits BESIDE the configuration, never inside a store. */
 export const SCOPES_FILE_NAME = "scopes.json";

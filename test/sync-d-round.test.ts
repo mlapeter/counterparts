@@ -8,6 +8,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openServer } from "../src/adapters/mcp/index.js";
 import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/folders.js";
 import { foldersFenced } from "../src/adapters/scopes.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
@@ -64,6 +65,10 @@ function through(l: FakeLog): AccountLog {
 }
 const save = async (c: Computer, text: string): Promise<Ref> => String((await c.remember({ text }))["id"]);
 const correct = (c: Computer, id: Ref, body: string): unknown => c.did(() => c.store.revise(id, { body, reason: "correction" }));
+const logged = async (): Promise<unknown[]> => {
+  const page = await log.read((await log.identity()).log, 0, 1_000);
+  return page.ok ? page.entries.map((e) => e.action) : [];
+};
 const unsent = (c: Computer): AnyAction[] => (c.store.syncRead((t) => t.unsent(10_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
 const state = (c: Computer, key: string): string | undefined => c.store.syncRead((t) => t.get(key)) ?? undefined;
 const notes = (c: Computer): string => syncNotes(syncState(c.store), c.store).join("\n");
@@ -104,6 +109,139 @@ test("status, with one folder off and another's setting unreadable: each says wh
   ]);
   expect(syncNotes({ ...syncState(a.store), signedIn: true, toSend: 1, heldForFolders: 0, heldForOffFolders: 0 }, a.store)).toEqual(["1 change on this computer still to send."]);
 });
+
+/** Laptop and desk have X; the laptop corrects it while off, the desk deletes it; the laptop is on again. */
+async function correctedAndDeleted(): Promise<{ a: Computer; b: Computer; old: Ref; next: Ref; from: number }> {
+  const [a, b] = [await add("a"), await add("b")];
+  const old = await save(a, "The quill kettle is in the attic.");
+  for (const c of [a, b, a]) await round(c);
+  a.store.syncStep((t) => t.turnOff());
+  await a.server.call("recall", { ids: [old] });
+  const said = (await a.server.call("remember", { text: "The quill kettle is in the hall.", updates: old, how: "corrected" })).structuredContent;
+  const next = String(said["id"]);
+  expect(a.store.row(old)?.archived).toBe(1);
+  await b.server.call("recall", { ids: [old] });
+  expect((await b.server.call("remember", { remove: { id: old } })).structuredContent["remove"]).toMatchObject({ ok: true });
+  await round(b);
+  const from = (await log.identity()).head;
+  turnOn(a.store, (await log.identity()).log);
+  return { a, b, old, next, from };
+}
+const undone = async ({ a, b, old, next }: Awaited<ReturnType<typeof correctedAndDeleted>>): Promise<void> => {
+  // Everybody is level while it is on its delete.
+  for (const c of [a, b, a]) await round(c);
+  await b.server.call("remember", { remove: { id: old, undo: true } });
+  for (const c of [b, a, b, a]) await round(c);
+  for (const c of [a, b]) expect([c.name, c.store.row(old)?.archived, c.store.row(next)?.archived]).toEqual([c.name, 1, 0]);
+};
+
+test("what waited is not dropped because the other side is on a delete: it goes, and holds once that is undone", async () => {
+  await undone(await correctedAndDeleted());
+});
+
+test("cut short while the rows are read anew, nothing that waited is lost", async () => {
+  const w = await correctedAndDeleted();
+  for (let i = 0; i < 40; i += 1) await save(w.a, `The quill shelf ${String(i)} was oiled.`);
+  const ids = (): string[] => w.a.store.syncRead((t) => t.db.all<{ k: string }>("SELECT kind || json_extract(action, '$.needs') AS k FROM sync_queue WHERE state = 'queued' ORDER BY k").map((r) => r.k)) ?? [];
+  // The rows are queued, and the log read; then each write in turn is the last there is.
+  await round(w.a, {}, { read: () => Promise.reject(new SyncStopped("offline")) });
+  const was = ids();
+  let cuts = 0;
+  for (let at = 1; at < 60; at += 1) {
+    let n = 0;
+    const step = w.a.store.syncStep.bind(w.a.store);
+    w.a.store.syncStep = ((f: never, o: never) => {
+      // Only the writes of the second reading, in `freshRows`.
+      if (new Error().stack?.includes("queueingRows") === true && ++n === at) throw new Error("cut");
+      return step(f, o);
+    }) as never;
+    const r = await round(w.a, {}, { append: () => Promise.reject(new SyncStopped("offline")) });
+    w.a.store.syncStep = step as never;
+    if (r.stopped === "offline") break;
+    expect(r.stopped).toBe("failed");
+    cuts += 1;
+    expect(ids()).toEqual(was);
+  }
+  expect(cuts).toBeGreaterThan(1);
+  await undone(w);
+});
+
+for (const when of ["between the reading and the sending", "between the first batch and the second"] as const)
+  describe(`${when}: a batch goes by how things are when it is sent`, () => {
+    /** Eight memories from before sync, and `did` at that moment of their first round. Answers which went, as each batch had them. */
+    const first = async (did: (a: Computer, ids: readonly Ref[]) => unknown): Promise<{ a: Computer; ids: Ref[]; sent: string[]; stopped: RoundReport["stopped"] }> => {
+      const a = await computer(root, "a", log, NOON, { keep: true });
+      open.push(a);
+      const ids: Ref[] = [];
+      // The last two in a folder of their own.
+      const shut = openServer({ dir: a.dir, session: "sess_shut", scope: "/work/shut", storeNow: () => a.now, timeZone: "UTC" });
+      for (let i = 0; i < 8; i += 1) {
+        a.now += 1_000;
+        const r = (await (i < 6 ? a.server : shut).call("remember", { text: `The quill${String(i)}feather ferry left the harbour late.` })).structuredContent;
+        ids.push(String(r["id"]));
+      }
+      shut.counterpart.close();
+      turnOn(a.store, (await log.identity()).log);
+      const sent: string[] = [];
+      let once = false;
+      const now = async (): Promise<void> => {
+        if (!once) await ((once = true), did(a, ids));
+      };
+      const between = when.startsWith("between the reading");
+      const append: AccountLog["append"] = async (at, batch) => {
+        sent.push(JSON.stringify(batch));
+        const answer = await log.append(at, batch);
+        if (!between) await now();
+        return answer;
+      };
+      // The reading of the log ends before anything is sent, and comes after the rows were queued.
+      const read: AccountLog["read"] = async (...x) => {
+        const page = await log.read(...x);
+        if (between) await now();
+        return page;
+      };
+      const { stopped } = await round(a, { batch: 2 }, { append, read });
+      expect(once).toBe(true);
+      return { a, ids, sent, stopped };
+    };
+    const last = "quill7feather";
+
+    test("a memory deleted: none of its words go, its delete does, and an undo sends it whole", async () => {
+      const { a, ids, sent, stopped } = await first(async (x, all) => {
+        await x.server.call("recall", { ids: [all[7]!] });
+        const r = (await x.server.call("remember", { remove: { id: all[7] } })).structuredContent as { remove: { ok: boolean } };
+        expect(r.remove.ok).toBe(true);
+      });
+      expect(stopped).toBeNull();
+      expect(sent.join()).not.toContain(last);
+      expect(sent.join()).toContain("quill6feather");
+      expect(sent.join()).toContain('"kind":"hold"');
+      await round(a);
+      expect(JSON.stringify(await logged())).not.toContain(last);
+      const b = await add("b");
+      await round(b);
+      expect(b.store.row(ids[7]!)).toBeUndefined();
+      await a.server.call("remember", { remove: { id: ids[7], undo: true } });
+      for (const c of [a, a, b]) await round(c);
+      expect(b.store.row(ids[7]!)?.body).toContain(last);
+      expect(unsent(a)).toEqual([]);
+    });
+
+    test("its folder turned off: none of it goes, and the rest does", async () => {
+      const { sent, stopped } = await first((x) => {
+        x.store.fenceWith((f) => f === "/work/shut");
+      });
+      expect(stopped).toBeNull();
+      expect(sent.join()).not.toMatch(/quill[67]feather/);
+      expect(sent.join()).toContain("quill5feather");
+    });
+
+    test("sync turned off: no batch goes after it", async () => {
+      const { sent, stopped } = await first((x) => x.store.syncStep((t) => t.turnOff()));
+      expect(stopped).toBe("off");
+      expect(sent).toHaveLength(when.startsWith("between the reading") ? 0 : 1);
+    });
+  });
 
 test("a folder turned off while what it holds waits to be sent: that stays; what may have gone already is followed, until the account is a new one", async () => {
   const a = await add("a");

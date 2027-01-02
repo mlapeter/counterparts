@@ -61,7 +61,7 @@ async function oldStaysAway(places: readonly Place[], old: string): Promise<void
   await is(places, old, "put away");
   for (const p of places) assert.equal((await recalled(p, "where is the heron kettle?")).includes(ATTIC), false, p.name);
 }
-known("K-1", "corrected, the correction deleted and erased, while a computer was away: the old wording stays put away there too", async (h) => {
+holds("K-1", "corrected, the correction deleted and erased, while a computer was away: the old wording stays put away there too", async (h) => {
   const old = await save(h.laptop, ATTIC);
   await level(h.laptop, h.desk);
   h.desk.offline = true;
@@ -85,7 +85,7 @@ for (const after of [0, 20 * DAY])
     assert.notEqual((await standing(third, old)).is, "live");
     assert.equal((await recalled(third, "where is the heron kettle?")).includes(ATTIC), false);
   });
-known("K-1", "the same, and a computer whose sync was off meanwhile turns it on again", async (h) => {
+holds("K-1", "the same, and a computer whose sync was off meanwhile turns it on again", async (h) => {
   const old = await save(h.laptop, ATTIC);
   await level(h.laptop, h.desk);
   await h.desk.syncOff();
@@ -234,7 +234,7 @@ holds("D-M2", "her sign-in joins while his still waits for its yes: his is refus
   assert.deepEqual(filesSaying(bob.tenant, "kittiwake"), []);
 }, true);
 
-known("C3-G4", "a correction brought by the first move-in, into an empty online memory, and taken back later: the second move-in takes it back there too", async ({ w, ann, laptop, online }) => {
+holds("C3-G4", "a correction brought by the first move-in, into an empty online memory, and taken back later: the second move-in takes it back there too", async ({ w, ann, laptop, online }) => {
   const old = await save(laptop, ATTIC);
   const next = await correct(laptop, old, "The heron kettle is in the hall.");
   assert.equal((await ann.moveIn(laptop)).status, 200);

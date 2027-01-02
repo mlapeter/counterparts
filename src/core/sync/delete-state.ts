@@ -163,9 +163,10 @@ export function letTravel(store: Store, ids: readonly Ref[]): void {
  * THE ROWS ARE READ, AND LEAVE OUT WHAT IS ON A DELETE: what was done to it while nothing was recorded (sync was off) is
  * in no entry, here or anywhere. Noted, so that an undo, whoever asks for it, has the rows read again (`leftOut`).
  */
+export const noteLeft = (t: SyncTables, id: Ref): void => t.set(`${DELETE_KEY.LEFT}${id}`, "1");
 export function noteLeftOut(store: Store): void {
   const held = store.holds().filter((h) => likeOf(store, h.id) === null);
-  if (held.length > 0) store.syncStep((t) => held.forEach((h) => t.set(`${DELETE_KEY.LEFT}${h.id}`, "1")));
+  if (held.length > 0) store.syncStep((t) => held.forEach((h) => noteLeft(t, h.id)));
 }
 
 /** These are back: if the rows were read without them, they are owed again. On the account itself, which has no rounds, the caller sends them. */
