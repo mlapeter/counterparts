@@ -76,6 +76,8 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      - name: What only Windows can show of the sign-in's files
+        run: bun test --timeout 60000 ./test/sync-windows.test.ts
       - name: The sync tests, on native Windows
         shell: bash
         run: bun test --preload ./test/windows-names.ts --timeout 60000 test/sync-*.test.ts

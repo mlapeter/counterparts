@@ -147,8 +147,9 @@ export class StoreLog implements AccountLog {
    * they allowed it, and theirs to change until they sign it in anew. The first one starts the log and
    * turns sync on for the online memory: signing in there is the person's say.
    * Null: that id is the online memory's own, so the store asking is a copy of it.
+   * `before`: the other sign-in this computer went by until now, for the caller to end.
    */
-  register(c: { readonly computer: ComputerId; readonly name: string | null; readonly level: number; readonly connection?: string }): { readonly log: LogId; readonly head: Cursor; readonly started: boolean } | null {
+  register(c: { readonly computer: ComputerId; readonly name: string | null; readonly level: number; readonly connection?: string }): { readonly log: LogId; readonly head: Cursor; readonly started: boolean; readonly before: string | null } | null {
     return this.store.syncStep((t) => {
       if (t.computer() === c.computer) return null;
       const started = t.get(STATE.LOG_IDENTITY) === undefined;
@@ -158,6 +159,7 @@ export class StoreLog implements AccountLog {
         this.newIdentity(t, "first");
       }
       const now = this.store.now();
+      const had = t.get(SIGN_IN_KEY + c.computer);
       t.db.run(
         `INSERT INTO sync_computers (id, name, level, first_at, seen_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET name = CASE WHEN ? THEN name ELSE excluded.name END, level = excluded.level, seen_at = excluded.seen_at, left_at = NULL`,
@@ -166,10 +168,10 @@ export class StoreLog implements AccountLog {
         c.level,
         now,
         now,
-        c.connection !== undefined && t.get(SIGN_IN_KEY + c.computer) === c.connection ? 1 : 0,
+        c.connection !== undefined && had === c.connection ? 1 : 0,
       );
       this.signedInAs(t, c.computer, c.connection);
-      return { log: identityOf(t), head: headOf(t), started };
+      return { log: identityOf(t), head: headOf(t), started, before: c.connection !== undefined && had !== undefined && had !== c.connection ? had : null };
     });
   }
 
