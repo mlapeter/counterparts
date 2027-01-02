@@ -1340,11 +1340,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       closed at that moment is rarely open again in minutes. What the lost answer held is spent then, so if two hold one
       sign-in, it ends as soon as the other comes. Disconnecting the computer or closing the account ends both at once. An
       AI's sign-in has no such second time.
-    - **What a thief could do with a copy of that one spent token.** Nothing, once the computer has made a single call with
-      the new one, normally within a second. If the answer really was lost, whoever brings the old token first, in those
+    - **A computer has one sign-in.** When it registers with a new one, the one it had ends, whoever holds it. That goes by
+      the computer's id: a memory folder that was copied or put back from a backup signs in under a new id, and the old
+      sign-in stays on the account page until the person disconnects it or it runs out.
+    - **What a thief could do with a copy of that one spent token.** They can't sign in with it once the computer has
+      made a single call with the new one, normally within a second; but whoever brings a spent token then ends that
+      computer's sign-in, and the person has to sign in again. If the answer really was lost, whoever brings the old token first, in those
       seven days, is signed in as that computer: able to read the whole memory that is synced, and to add, change and delete in it, until the sign-in ends.
-      It ends the moment the real computer wakes and asks. The person sees it there: sync has stopped and asks them to sign
-      in again. Until then the account page shows that computer as used at a time when it was off, and disconnecting it
+      It ends the moment the real computer wakes and asks, within that token's own 30 days; later than that the server no
+      longer knows the token, and it ends when the person signs in on that computer again. The person sees it there: sync
+      has stopped and asks them to sign in again. Until then the account page shows that computer as used at a time when it was off, and disconnecting it
       there ends it. If the real computer comes first, the thief gets nothing, and asking ends the sign-in, which the
       person sees in the same way. On the computer the token is kept encrypted, with its key in another place
       (`src/core/sync/CONTRACT.md`), so a copied memory folder doesn't hold it.

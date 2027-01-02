@@ -559,6 +559,29 @@ describe("signing a computer in", () => {
           assert.equal(await works(r, first.access), false);
         }));
 
+    test("signed in again after the old token's own time was over: whoever renewed with it in between is out, and no other computer", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        assert.ok(await works(r, me.access));
+        const desk = (await signInComputer(r, { browser: me.browser })) as SignedIn;
+        const asDesk = async (): Promise<number> => (await call(r.origin, desk.access, "register", { computer: "cmp_desk", level: 1 })).status;
+        assert.equal(await asDesk(), 200);
+        await renew(r.origin, me.clientId, me.refresh);
+        later(r, 6 * DAYS);
+        const thief = await renew(r.origin, me.clientId, me.refresh);
+        assert.ok(await works(r, thief.access));
+        // The server lets go of it after 30 days: then it knows nothing of who comes with it.
+        r.app.oauth.store.db.run("DELETE FROM oidc WHERE model = 'RefreshToken' AND consumed_at IS NOT NULL");
+        assert.equal((await renew(r.origin, me.clientId, me.refresh)).status, 400);
+        assert.ok(await works(r, thief.access), "nobody is out yet");
+        const again = (await signInComputer(r, { browser: me.browser })) as SignedIn;
+        assert.ok(await works(r, again.access));
+        assert.equal(await works(r, thief.access), false);
+        assert.equal((await renew(r.origin, me.clientId, thief.refresh)).status, 400);
+        assert.deepEqual([await works(r, again.access), await asDesk()], [true, 200]);
+        assert.equal((await r.app.oauth.connections.computers(r.app.accounts.personByIdentity("email", ANN)!)).length, 2);
+      }));
+
     const TIMES = 20;
     test("two programs renew it at the same moment, twenty times over: one is first, the other is told to try again, and one sign-in lives", () =>
       world(async ({ r }) => {
