@@ -25,7 +25,7 @@ import { mergeActionId } from "../record.js";
 import { STATE } from "../tables.js";
 import { strayIn } from "../travel.js";
 import { heldPart } from "./meet.js";
-import { envelope, queueRows } from "./queue.js";
+import { envelope, mendBeforeJoining, queueRows } from "./queue.js";
 import { isLaterPart, readRows, secretOf } from "./rows.js";
 import { doneSince, entryOf, noteOf, standsInBefore } from "./since.js";
 import type { Store } from "../../store/index.js";
@@ -77,6 +77,8 @@ export function computerOf(store: Store): ComputerId {
 
 export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions): MergeStoresReport {
   if (!opts.backup()) return { ok: false, reason: "no-backup" };
+  // Each by itself, while whose cards they are is still plain: once together, nothing tells them apart.
+  for (const store of [from, into]) mendBeforeJoining(store);
   const before = into.countMemories({ type: "memory", archived: false });
   const key = opts.key ?? secretOf(into);
   const folders = nameFolders(from, into, key);

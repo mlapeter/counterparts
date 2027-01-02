@@ -14,6 +14,7 @@ import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
 import { stillOwed } from "./still-owed.js";
 import { addedAt, atOnce, readRows, readingRows, renewed, withoutMark } from "./rows.js";
+import { Schemas, TWINS_MERGED_KEY, repairBirthKindSubjects } from "../../schemas/index.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, ActionId, AnyAction, ComputerId, Instant, Ref } from "../types.js";
@@ -88,6 +89,20 @@ export const rowOf = (id: string): string => whatOf(id).replace(/(?:\.|_u\d+(?:_
 const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-what-is-only-here", "made-from-not-known", "quotes-what-stays", "named-by-what-stays", "named-after-the-home-folder"]);
 
 /**
+ * A STORE THAT JOINS MENDS ITS OWN CARDS FIRST, before anything comes or goes.
+ * Two repairs run once per store, on the first night otherwise, and there they
+ * took others' cards for its own: two of one name that somebody had said are
+ * two became one again, and the kind went off every person's card, since who
+ * said so is noted only where it was said. Done now, an old store's own are
+ * still mended, and the night finds both done.
+ */
+export function mendBeforeJoining(store: Store): void {
+  if (store.observer) return;
+  if (store.getMeta(TWINS_MERGED_KEY) === undefined) Schemas.open({ store }).mergeTwinCards(store.livedDay());
+  repairBirthKindSubjects(store, true);
+}
+
+/**
  * SYNC IS TURNED ON, AND WHAT STAYS HERE IS WRITTEN DOWN IN THE SAME STEP
  * (review, 2027-01-01). The rows are read and sent later, and until then
  * another window may credit, mark or edit a memory from a folder that keeps
@@ -101,6 +116,7 @@ export function switchOn(store: Store, seen: Looked | null = lookBefore(store)):
   if (seen === null || store.syncRead((t) => t.on()) === true) return [];
   const { left } = seen;
   store.syncStep((t) => {
+    mendBeforeJoining(store);
     t.turnOn();
     noteDreaming(store);
     const cards: Ref[] = [...seen.cards];
@@ -278,7 +294,7 @@ const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0
 /** This row's entry was emptied by another memory's erase, and nothing since says what it said: under its own id it would never go again. */
 function emptied(tables: SyncTables, id: ActionId): boolean {
   // What is sent loses its words here as it goes: only one that had none when it went was emptied.
-  const empty = "blanked_at IS NOT NULL AND (sent_at IS NULL OR blanked_at < sent_at)";
+  const empty = "blanked_at IS NOT NULL AND blanked_at IS NOT sent_at";
   if (tables.db.get(`SELECT 1 FROM sync_queue WHERE action_id = ? AND ${empty}`, id) === undefined) return false;
   const [from, part] = [id.replace(/_p\d+$/, ""), /_p\d+$/.exec(id)?.[0] ?? ""];
   return !tables.db

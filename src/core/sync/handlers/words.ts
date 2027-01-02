@@ -129,7 +129,7 @@ export const flag: Handler<"flag"> = ({ store, tables, action, payload, seq, her
   if (gone.length > 0 || a === b) return { is: "already" };
   // Withdrawn already, there or here.
   if (isWithdrawn(tables, payload.pair) || store.contradiction(payload.pair)?.state === "withdrawn" || ownUnsettled(tables, seq, (x) => needing(a, b)(x) || needing(payload.a, payload.b)(x)).question) return { is: "already", why: TAKEN_BACK };
-  // Each computer finds these itself (`stands.ts#twoSuccessors`).
+  // Each computer finds these itself (`two-kept.ts`).
   if (payload.source === TWO_SOURCE) return { is: "already" };
   const out = store.flagContradiction({ id: payload.pair, x: a, y: b, source: payload.source, day: store.livedDay() });
   if (out.id !== payload.pair) tables.join(payload.pair, out.id, "same-pair", store.now());
@@ -249,6 +249,8 @@ function standsAgain(store: Store, tables: SyncTables, a: Ref, b: Ref, all: bool
  * what was done here at the keyboard meanwhile (an undo of the answer that had beaten another) is brought to what stands.
  */
 export function ownCame(store: Store, tables: SyncTables, a: AnyAction, receivedAt: Instant): Outcome | null {
+  // Emptied before it was read back: when the account had it is known all the same, and a clock that runs ahead wins nothing by it.
+  if ((a.kind === "save" || a.kind === "card.save") && a.payload === null) for (const x of a.words) noteBorn(tables, tables.here(x), a.at, receivedAt);
   if ((a.kind === "save" || a.kind === "card.save") && a.payload !== null) {
     const p = a.payload as Payloads["save"];
     const id = tables.here(p.memory.id);

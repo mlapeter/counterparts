@@ -313,3 +313,58 @@ for (const long of [false, true])
     // Every part of its history came. Its first wording said the deleted one's sentence, and isn't sent.
     for (const c of [b, late]) expect([c.name, c.store.row(m)?.body === own, c.store.row(m)?.archived, c.store.versions(m).length]).toEqual([c.name, true, 0, long ? 23 : 0]);
   });
+
+test("an entry emptied before it was sent goes again under a fresh name, also where the clock was set back in between; one that was sent whole doesn't", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  const id = await save(a, "The ferry leaves at six from the north pier.");
+  await rounds(a, b);
+  const sent = (): string[] => a.store.syncRead((t) => t.db.all<{ id: string }>("SELECT action_id AS id FROM sync_queue WHERE instr(action_id, ?) > 0 ORDER BY n", `_save_${id}`).map((r) => r.id)) ?? [];
+  const again = async (): Promise<void> => {
+    a.store.syncStep((t) => t.turnOff());
+    turnOn(a.store, (await log.identity()).log);
+    await rounds(a, b);
+  };
+  await again();
+  const first = sent();
+  expect(first).toHaveLength(1);
+  await again();
+  expect(sent()).toEqual(first);
+  // Its words had been taken off at a later hour than the one it was sent at.
+  a.store.syncStep((t) => t.db.run("UPDATE sync_queue SET blanked_at = sent_at + 3600000 WHERE action_id = ?", first[0]!));
+  await again();
+  expect(sent()).toHaveLength(2);
+  expect(sent()[1]).toContain(".r");
+  await again();
+  expect(sent()).toHaveLength(2);
+});
+
+for (const ahead of [0, 10 * 60_000, 2 * HOUR])
+  test(`a first wording that quoted an erased memory, from a clock ${String(ahead / 60_000)} minutes ahead: corrected elsewhere before its computer read it back, and it has the correction too`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const at = (ms: number): void => {
+      pass(ms);
+      a.now = clock + ahead;
+    };
+    at(0);
+    const quote = "The marzipan key lies beneath the third cellar step by the coal door";
+    const z = await save(b, `${quote}.`);
+    await rounds(b, a);
+    const x = await save(a, `The old loom stands in the shed. ${quote}. It was oiled in the spring.`);
+    await a.send();
+    await rounds(b);
+    await remove(b, z);
+    await rounds(b);
+    at(3 * 60_000);
+    b.did(() => b.store.revise(x, { body: "The old loom went to the mill.", reason: "correction" }));
+    await rounds(b);
+    for (let i = 0; i < 2; i += 1) {
+      at(20 * HOUR);
+      await rounds(b);
+    }
+    // As the online memory's search does: what still says the erased one is emptied in the log.
+    const id = (await log.identity()).log;
+    const page = await log.read(id, 0, 1_000);
+    expect(await log.blank(id, [], page.ok ? page.entries.filter((e) => JSON.stringify(e.action).includes("marzipan")).map((e) => (e.action as AnyAction).id) : [])).toMatchObject({ blanked: 1 });
+    await rounds(a, b);
+    expect([a, b].map((c) => c.store.row(x)?.body)).toEqual(["The old loom went to the mill.", "The old loom went to the mill."]);
+  });

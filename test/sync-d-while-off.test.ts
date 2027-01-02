@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { SUBJECT_KIND_BY_PREFIX } from "../src/core/schemas/index.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { syncState } from "../src/adapters/sync/state.js";
 import { supersede } from "../src/core/reconsolidation.js";
@@ -77,6 +78,8 @@ const DONE: Readonly<Record<string, (c: Computer) => void>> = {
   "a tag": ({ store }) => void store.tagMemory(ids[0]!, ["attic"], "write"),
   "who it is about": ({ store }) => {
     const card = store.put({ type: "schema", kind: "person", title: "Zed Quill", body: "Zed Quill rows.", subjectKind: "person", meta: { role: "entity", name: "Zed Quill", aliases: [] } });
+    // Who said so, as every door that says it notes it; without that it is an old store's guess, and mended.
+    store.setMeta(`${SUBJECT_KIND_BY_PREFIX}${card}`, JSON.stringify({ by: "self", at: store.today(), kind: "person", was: null }));
     store.linkSubjects([{ memoryId: ids[2]!, subjectId: card }], "named");
   },
   "whose it is": ({ store }) => void store.setAbout(ids[0]!, "me", { by: "owner" }),

@@ -39,6 +39,7 @@ import { earlierHandoffOf } from "../store/index.js";
 import { likenessTo } from "../likeness.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
+import { wroteIn } from "./kinds.js";
 import { namesAsSource, COPIED } from "./made-from.js";
 import { nameOf } from "./named.js";
 import { bagOf, draftsOf, renewed } from "./merge/rows.js";
@@ -47,6 +48,7 @@ import { copyOf } from "./page-cut.js";
 import { pagesApart, unprintPages } from "./page.js";
 import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
+import { onlyIntroduces } from "./starters.js";
 import type { AccountLog } from "./log.js";
 import type { SyncTables } from "./tables.js";
 import type { AnyAction, ActionDraft, ActionId, FeelingAsWritten, MemoryAsWritten, Ref, VersionAsWritten } from "./types.js";
@@ -187,7 +189,13 @@ export function cutUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): voi
 /** Records of a delete: ids, and nothing that could quote. */
 const DELETES: ReadonlySet<string> = new Set(["hold", "release", "erase", "delete.found"]);
 /** A memory and what was written about it in passing, sent again without that: only the last of its kind for one memory counts. */
-const ONLY_A_REASON: ReadonlySet<string> = new Set(["settle", "settle.undo", "supersede", "supersede.undo", "archive", "mark.about", "mark.core", "handoff.retire"]);
+const onlyAReason = (kind: string): boolean => wroteIn(kind) === "reason";
+
+/** Which of them only the last counts: what was said of one memory, in one way or taken back. Every settle counts: what stands is worked out from all that were said (`handlers/stands.ts`). */
+function oneOfThem(a: AnyAction): string {
+  const p = a.payload as unknown as Readonly<Record<string, unknown>>;
+  return a.kind === "settle" || a.kind === "settle.undo" ? a.id : `${a.kind.replace(/\.undo$/, "")} ${String(p["old"] ?? p["id"] ?? "")}`;
+}
 
 const NAMED: ReadonlySet<string> = new Set(["settle", "supersede", "archive"]);
 
@@ -326,15 +334,14 @@ class Sieve {
 
   /** Does an entry that isn't a delete's own say it? */
   quotes(a: AnyAction | null): boolean {
-    return a !== null && typeof a === "object" && a.payload !== null && !DELETES.has(a.kind) && this.said(a.payload).size > 0;
+    return a !== null && typeof a === "object" && a.payload !== null && !DELETES.has(a.kind) && !onlyIntroduces(a) && this.said(a.payload).size > 0;
   }
 
   take(a: AnyAction | null): void {
-    if (a === null || typeof a !== "object" || a.payload === null || typeof a.payload !== "object" || DELETES.has(a.kind)) return;
+    if (a === null || typeof a !== "object" || a.payload === null || typeof a.payload !== "object" || DELETES.has(a.kind) || onlyIntroduces(a)) return;
     const p = a.payload as Readonly<Record<string, unknown>>;
     if (a.kind === "page.write") this.lastPage = a.id;
-    const of = `${a.kind.replace(/\.undo$/, "")} ${String(p["pair"] ?? p["old"] ?? p["id"] ?? "")}`;
-    if (ONLY_A_REASON.has(a.kind)) this.last.set(of, a.id);
+    if (onlyAReason(a.kind)) this.last.set(oneOfThem(a), a.id);
     const found = this.said(p);
     // A night that was shown it is taken out whole, as its journal here is (`owner-op-seam.ts#redactDreamJournals`).
     const night = a.kind === "night" || a.kind === "reflection";
@@ -351,11 +358,11 @@ class Sieve {
       if (typeof p["body"] === "string") this.pagePrints.add(hashText(p["body"]));
       return;
     }
-    if (ONLY_A_REASON.has(a.kind)) {
+    if (onlyAReason(a.kind)) {
       const clean = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, (k === "reason" || k === "why") && this.said(v).size > 0 ? TAKEN_OUT : v]));
       // Sent again, it is the same one still.
       if (NAMED.has(a.kind) && clean["first"] === undefined) clean["first"] = nameOf(a);
-      this.reasons.push({ of: a.kind === "settle" || a.kind === "settle.undo" ? a.id : of, id: a.id, draft: { kind: a.kind, at: a.at, payload: clean } as unknown as ActionDraft });
+      this.reasons.push({ of: oneOfThem(a), id: a.id, draft: { kind: a.kind, at: a.at, payload: clean } as unknown as ActionDraft });
       this.gone.push(a.id);
       return;
     }

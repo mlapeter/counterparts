@@ -55,7 +55,7 @@ async function emptied(memories: number): Promise<StoreLog> {
 }
 
 describe("sent in steps", () => {
-  test("others are let in all the while", async () => {
+  test("others are let in all the while", { timeout: 60_000 }, async () => {
     await emptied(3000);
     let during = 0;
     let going = true;

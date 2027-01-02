@@ -132,7 +132,7 @@ export function noteSettleUndone(t: SyncTables, x: Ref, y: Ref, n: Name): void {
   for (const m of [x, y]) noteCauseBack(t, m, { ...n, by: null, why: CORRECTED });
 }
 
-/** The question two successors of one memory are (`handlers/stands.ts#twoSuccessors`): its source, and where each memory's are kept. */
+/** The question two successors of one memory are (`handlers/two-kept.ts`): its source, and where each memory's are kept. */
 export const TWO_SOURCE = "sync";
 export const TWO = "stand.two.";
 /** Does anything still have two successors that these are? */
