@@ -62,6 +62,8 @@ const MARKED = "Ines carries the spare oars down to the slipway herself.";
  */
 export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late", "away"] as const;
 export type Carrier = (typeof CARRIERS)[number];
+/** Made of store calls: no tool, command or night that is known makes or rewords these so. Every other order is made of doors alone. */
+export const NO_DOOR: ReadonlySet<Carrier> = new Set(["own", "rich", "away"]);
 
 // ── places ──────────────────────────────────────────────────────────────────
 
@@ -256,15 +258,16 @@ export class Orders {
     if (!out.ran) throw new Error(`${p.name}'s worker: ${String(out.code)}`);
   }
   /** Time goes by, and the server is up all the while. */
-  async pass(ms: number): Promise<void> {
+  async pass(ms: number, whole = true): Promise<void> {
     time.pass(ms);
     await this.onlineTimer();
-    await this.worker(this.at("O"));
+    if (whole) await this.worker(this.at("O"));
     await this.onlineTurn();
     this.complete();
   }
-  async level(): Promise<void> {
-    for (let i = 0; i < 2; i += 1) for (const n of ["A", "B", "C", "D"] as const) if (this.places.get(n)?.log != null) await this.turn(n, i === 1);
+  /** Everybody twice; the worker's own half (the slow part: it writes the wake) the second time, if at all. */
+  async level(whole = true): Promise<void> {
+    for (let i = 0; i < 2; i += 1) for (const n of ["A", "B", "C", "D"] as const) if (this.places.get(n)?.log != null) await this.turn(n, whole && i === 1);
   }
 
   // ── what their AI does ────────────────────────────────────────────────────
@@ -514,18 +517,16 @@ export class Orders {
   async finish(): Promise<readonly Finding[]> {
     for (const n of ["A", "B", "C"] as const) if (this.places.has(n) && !this.on(n)) await this.join(n);
     await this.level();
-    for (let i = 0; i < 2; i += 1) {
-      await this.pass(25 * HOUR);
-      await this.level();
-    }
-    await this.pass(MINUTE * 11);
+    await this.pass(25 * HOUR, false);
+    await this.level(false);
+    await this.pass(25 * HOUR);
+    await this.level();
+    await this.pass(MINUTE * 11, false);
     this.look(true);
     await this.join("D");
-    await this.level();
-    for (let i = 0; i < 2; i += 1) {
-      await this.pass(16 * DAY);
-      await this.level();
-    }
+    // Longer than words stay in the log, and than a computer waits for the account.
+    await this.pass(32 * DAY, false);
+    await this.level(false);
     await this.pass(11 * MINUTE);
     await this.level();
     this.look(false);

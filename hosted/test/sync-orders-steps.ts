@@ -16,6 +16,7 @@
  *   - a turn at which that computer can have nothing to hear, to send or to erase
  *   - two steps side by side on two places that don't touch what the other does: only one way round is run
  *   - turns, and sync turned on, at the very end: `Orders.finish` begins with them, A before B
+ *   - a day that goes by before anything is deleted
  *   - orders with no delete (run only to see what can follow)
  */
 import type { Name, Orders } from "./sync-orders-kit.js";
@@ -35,6 +36,7 @@ export function mayFollow(order: readonly Step[], s: Step, online: boolean, felt
   if (!online && place(s) === "O") return false;
   const n = order.filter((x) => kind(x) === kind(s) && (kind(s) !== "-" && kind(s) !== "+" ? true : place(x) === place(s))).length;
   if (n >= (MOST[kind(s)] ?? 99)) return false;
+  if (s === "day" && !deletes(order)) return false;
   const last = order.at(-1);
   // A computer that is off or on.
   const off = (p: string): boolean => order.filter((x) => x === `-${p}`).length > order.filter((x) => x === `+${p}`).length;

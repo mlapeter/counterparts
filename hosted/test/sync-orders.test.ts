@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 
-import { CARRIERS, Orders } from "./sync-orders-kit.js";
+import { CARRIERS, NO_DOOR, Orders } from "./sync-orders-kit.js";
 import type { Carrier, Finding, Template } from "./sync-orders-kit.js";
 import { STEPS, deletes, endsIdle, mayFollow, possible, take } from "./sync-orders-steps.js";
 import type { Step } from "./sync-orders-steps.js";
@@ -100,7 +100,7 @@ for (const ask of (process.env["SYNC_ORDERS"] ?? "").split(",").filter((x) => x 
           next!.push(...then.map((s) => [...o, s]));
           if (found.length > 0) {
             counts.red += 1;
-            out({ carrier, order: o.join("."), found });
+            out({ carrier, doors: !NO_DOOR.has(carrier), order: o.join("."), found });
           }
         }
         if (todo.length === 0 && next !== null) {
