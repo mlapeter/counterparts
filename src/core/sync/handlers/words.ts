@@ -7,7 +7,7 @@ import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleBack, sameName, settleBack } from "../named.js";
 import { landFields } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
-import { actorOf, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
+import { TWO_SOURCE, actorOf, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
 import { correctsDeleted } from "../deletes.js";
 import type { ContradictionRow, Store } from "../../store/index.js";
 import type { Handler, Outcome } from "../apply.js";
@@ -115,7 +115,7 @@ export const flag: Handler<"flag"> = ({ store, tables, action, payload, seq, her
   // Withdrawn already, there or here.
   if (isWithdrawn(tables, payload.pair) || store.contradiction(payload.pair)?.state === "withdrawn" || ownUnsettled(tables, seq, (x) => needing(a, b)(x) || needing(payload.a, payload.b)(x)).question) return { is: "already", why: TAKEN_BACK };
   // Each computer finds these itself (`stands.ts#twoSuccessors`).
-  if (payload.source === "sync") return { is: "already" };
+  if (payload.source === TWO_SOURCE) return { is: "already" };
   // No question: it says what sort of settle comes next, and a pair without one would ask what nobody asked.
   if (MADE_BY_A_SETTLE.has(payload.source)) {
     tables.set(sourceKey(payload.pair), payload.source);
@@ -125,7 +125,7 @@ export const flag: Handler<"flag"> = ({ store, tables, action, payload, seq, her
   if (out.id !== payload.pair) tables.join(payload.pair, out.id, "same-pair", store.now());
   // When it was asked, not when it came. A pair that a settle made here is a question too, now.
   const had = store.contradiction(out.id) as ContradictionRow;
-  if (out.created || MADE_BY_A_SETTLE.has(had.source)) tables.db.run("UPDATE contradictions SET created_at = ?, source = ? WHERE id = ?", action.at, payload.source, out.id);
+  if (out.created || had.source === TWO_SOURCE || MADE_BY_A_SETTLE.has(had.source)) tables.db.run("UPDATE contradictions SET created_at = ?, source = ? WHERE id = ?", action.at, payload.source, out.id);
   else if (action.at < had.created_at) tables.db.run("UPDATE contradictions SET created_at = ? WHERE id = ?", action.at, out.id);
   questionsOn(store, tables, a);
   return { is: out.created ? "applied" : "already" };
@@ -162,14 +162,19 @@ export const settle: Handler<"settle"> = ({ store, tables, action, receivedAt, p
 function settled(store: Store, tables: SyncTables, a: Ref, b: Ref, came: Answer | null): Outcome {
   const out = settleStands(store, tables, a, b);
   if (out.refused !== undefined) return { is: "aside", reason: `undo:${out.refused}`, retry: true };
-  for (const m of [a, b]) questionsOn(store, tables, m);
+  let moved = false;
+  for (const m of [a, b]) {
+    // Taken back at the keyboard, and another correction over it stands.
+    moved = outStands(store, tables, m).changed || moved;
+    questionsOn(store, tables, m);
+  }
   const pair = store.contradictionBetween(a, b)?.id ?? null;
   // In a move-in the one that came and gave way has nobody else to tell of it.
   const lost = out.beaten ?? (came !== null && out.stands !== null && !sameSettle(out.stands, came) && !(out.stands.how === came.how && out.stands.holds === came.holds) ? came : null);
   // Theirs after all, before they were told otherwise.
   if (pair !== null && out.stands !== null && saidHere(tables, out.stands)) tables.db.run("DELETE FROM sync_clashes WHERE what = ? AND stands = ? AND told_at IS NULL", TWO_SETTLES, pair);
   const told = lost !== null && saidHere(tables, lost) ? { what: TWO_SETTLES, stands: pair, other: lost.holds } : null;
-  return { is: out.changed ? "applied" : "already", ...(told === null ? {} : { clash: told }) };
+  return { is: out.changed || moved ? "applied" : "already", ...(told === null ? {} : { clash: told }) };
 }
 
 /**
@@ -185,7 +190,7 @@ export const settleUndo: Handler<"settle.undo"> = ({ store, tables, action, payl
     if (gone.length > 0) return { is: "already" };
     noteWithdrawn(tables, p.pair);
     // Raised here too, unheard of there: that one is behind this in the log, and is a question still. So is an answer given since.
-    if (pair?.state !== "unsettled" || pair.source === "sync" || ownAfter(tables, "flag", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
+    if (pair?.state !== "unsettled" || pair.source === TWO_SOURCE || ownAfter(tables, "flag", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
     // A proposal made here as well has its own way out, which puts back what it took.
     const out = withdrawSlot(store, { pair: pair.id, actor: actorOf(p.actor), why: p.why });
     return { is: out.ok || store.withdrawContradiction(pair.id) ? "applied" : "already" };
@@ -203,7 +208,6 @@ export const settleUndo: Handler<"settle.undo"> = ({ store, tables, action, payl
     if (!out.ok) return { is: "aside", reason: `undo:${out.reason}`, retry: true };
   } else tables.db.run("UPDATE contradiction_settles SET detail = json_remove(detail, '$.beaten') WHERE seq = ?", had.seq);
   const out = settled(store, tables, a, b, null);
-  if (had.over !== null) outStands(store, tables, had.over);
   return out.is === "already" && had.stands ? { is: "applied" } : out;
 };
 

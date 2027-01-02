@@ -115,7 +115,7 @@ export interface Settled {
   readonly refused?: string;
 }
 
-/** Bring the store to the answer that stands between these two. */
+/** Bring the store to the answer that stands between these two. Whether each of them is in recall is asked next (`outStands`). */
 export function settleStands(store: Store, t: SyncTables, x: Ref, y: Ref): Settled {
   const said = saidOf(t, x, y);
   const now = said.find((s) => s.stands) ?? null;
@@ -134,8 +134,6 @@ export function settleStands(store: Store, t: SyncTables, x: Ref, y: Ref): Settl
     apply(store, t, pair, best);
     t.db.run("DELETE FROM contradiction_settles WHERE seq = ?", best.seq);
   }
-  const memories = new Set([now?.over, best?.over].filter((m): m is Ref => m !== null && m !== undefined));
-  for (const m of memories) outStands(store, t, m);
   return { changed: true, beaten: now !== null && now.counts && best !== null && !sameAnswer(now, best) ? now : null, stands: best };
 }
 
@@ -182,6 +180,10 @@ export function questionsOn(store: Store, t: SyncTables, x: Ref): void {
   const pairs = t.db.all<ContradictionRow>("SELECT * FROM contradictions WHERE (a = ? OR b = ?) AND (state = 'unsettled' OR (state = 'settled' AND via IS NOT NULL))", x, x);
   for (const q of pairs) {
     if (q.source === SLOT_SOURCE) continue;
+    if (q.source === TWO_SOURCE && !stillTwo(t, q.id)) {
+      t.db.run("UPDATE contradictions SET state = 'withdrawn', how = NULL, via = NULL, settled_day = NULL WHERE id = ?", q.id);
+      continue;
+    }
     const answer = [q.a, q.b]
       .flatMap((m) => t.db.all<{ id: string; how: string; at: number; detail: string }>("SELECT c.id, c.how, s.at, s.detail FROM contradictions c JOIN contradiction_settles s ON s.pair_id = c.id AND s.action = 'settle' AND s.undone = 0 WHERE c.state = 'settled' AND c.via IS NULL AND c.over = ? AND c.how != 'open' AND c.id != ?", m, q.id))
       .map((s) => ({ ...s, at: momentOf(t, nameInTrail(s)) }))
@@ -209,7 +211,7 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   const standing = causesStanding(store, t, old);
   for (const c of standing) if (!known.includes(c)) noteCause(t, old, c);
   const successors = [...new Set(standing.flatMap((c) => c.by ?? []))].filter((b) => store.row(b) !== undefined && !store.isErased(b) && b !== old);
-  twoSuccessors(store, t, old, successors);
+  twoSuccessors(store, t, old, standing, successors);
   const last = [...standing].reverse().find((c) => c.by !== null) ?? standing.at(-1) ?? null;
   const by = last === null || last.by === null || !successors.includes(last.by) ? null : last.by;
   const corrected = t.db.get("SELECT 1 FROM contradictions WHERE state = 'settled' AND via IS NULL AND how = 'corrected' AND over = ?", old) !== undefined;
@@ -230,24 +232,29 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   return done;
 }
 
-/** Two memories took one's place, apart: both are kept, and are a question, for as long as both stand. */
-const TWO_SOURCE = "sync";
-function twoSuccessors(store: Store, t: SyncTables, old: Ref, successors: readonly Ref[]): void {
-  const key = `stand.two.${old}`;
-  const had = JSON.parse(t.get(key) ?? "[]") as Ref[];
-  const want = successors.flatMap((x, i) => successors.slice(i + 1).map((y) => [pairId(x, y), x, y] as const));
-  for (const id of had) {
-    const p = store.contradiction(id);
-    if (!want.some(([w]) => w === id) && p?.state === "unsettled" && p.source === TWO_SOURCE) store.withdrawContradiction(id);
+/**
+ * Two memories took one's place, apart: both are kept, and are a question for as
+ * long as both stand, asked when the later of the two was made. Every computer
+ * finds it by itself, so it never travels.
+ */
+export const TWO_SOURCE = "sync";
+const TWO = "stand.two.";
+function twoSuccessors(store: Store, t: SyncTables, old: Ref, standing: readonly Cause[], successors: readonly Ref[]): void {
+  const had = JSON.parse(t.get(`${TWO}${old}`) ?? "[]") as Ref[];
+  const since = (x: Ref): Instant => Math.max(...standing.filter((c) => c.by === x).map((c) => momentOf(t, c)));
+  const want = successors.flatMap((x, i) => successors.slice(i + 1).map((y) => ({ id: pairId(x, y), x, y, at: Math.max(since(x), since(y)) })));
+  if (want.length > 0 || had.length > 0) t.set(`${TWO}${old}`, want.length === 0 ? null : JSON.stringify(want.map((w) => w.id)));
+  for (const { id, x, y, at } of want) {
+    if (store.contradictionBetween(x, y) === undefined) {
+      if (store.contradiction(id) === undefined) store.flagContradiction({ id, x, y, source: TWO_SOURCE, day: store.livedDay() });
+      else t.db.run("UPDATE contradictions SET state = 'unsettled', how = NULL, via = NULL, settled_day = NULL WHERE id = ? AND state = 'withdrawn'", id);
+    }
+    t.db.run("UPDATE contradictions SET created_at = ? WHERE id = ? AND source = ? AND created_at != ?", at, id, TWO_SOURCE, at);
   }
-  for (const [id, x, y] of want) {
-    if (had.includes(id) || store.contradictionBetween(x, y) !== undefined) continue;
-    if (store.contradiction(id) === undefined) store.flagContradiction({ id, x, y, source: TWO_SOURCE, day: store.livedDay() });
-    else t.db.run("UPDATE contradictions SET state = 'unsettled' WHERE id = ? AND state = 'withdrawn'", id);
-  }
-  const ids = want.map(([id]) => id);
-  if (ids.length > 0 || had.length > 0) t.set(key, ids.length === 0 ? null : JSON.stringify(ids));
+  for (const x of new Set([...had.flatMap((id) => store.contradiction(id)?.a ?? []), ...want.map((w) => w.x)])) questionsOn(store, t, x);
 }
+/** Does anything still have two successors that these are? */
+const stillTwo = (t: SyncTables, id: Ref): boolean => t.db.get("SELECT 1 FROM sync_state WHERE key LIKE ? AND instr(value, ?) > 0", `${TWO}%`, id) !== undefined;
 
 // ── whose it was ────────────────────────────────────────────────────────────
 
