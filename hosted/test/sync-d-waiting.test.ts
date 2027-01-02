@@ -30,6 +30,8 @@ test("with 20,000 entries waiting for a memory that never comes, a batch of 200 
       worst = Math.max(worst, performance.now() - at);
       at = performance.now();
     }, 5);
+    // A call that fails ends the test, not hangs it.
+    tick.unref();
     const began = performance.now();
     await c.append(...Array.from({ length: 200 }, (_, n) => save(`mem_now${String(n)}`, `Pot ${String(n)} is glazed.`)));
     await c.ask("read", { after: 20_000 });
