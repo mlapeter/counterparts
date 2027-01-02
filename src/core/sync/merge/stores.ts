@@ -24,6 +24,7 @@ import { HELD_ERASE_WHY, asksOf } from "../delete-state.js";
 import { mergeActionId } from "../record.js";
 import { STATE } from "../tables.js";
 import { strayIn } from "../travel.js";
+import { heldPart } from "./meet.js";
 import { envelope, queueRows } from "./queue.js";
 import { isLaterPart, readRows, secretOf, settledId } from "./rows.js";
 import { doneSince, entryOf, noteOf, standsInBefore } from "./since.js";
@@ -124,6 +125,11 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
       aside = kept.map((r) => ({ id: r.action_id, kind: r.kind ?? "unknown", why: r.reason }));
       // Their words aren't kept here twice over: they are still in the store they came from, and a later try sends them again.
       if (!had.on) for (const r of kept) t.letGo(r.action_id);
+      // Nor what waits for a delete here to be taken back (`meet.ts`): brought again after that, its entry is read as new.
+      if (!had.on) for (const id of ours) if (t.kept(heldPart(id)) !== undefined) {
+        t.letGo(heldPart(id));
+        t.db.run("DELETE FROM sync_applied WHERE action_id = ?", id);
+      }
       // Said to a log that isn't there.
       if (!had.on) for (const q of t.allUnsent()) if (!queued.has(q.action_id)) t.db.run("DELETE FROM sync_queue WHERE action_id = ?", q.action_id);
       // Applied, and in no log: if the one it came into syncs, its other computers have still to hear of them (`queueRows`).
