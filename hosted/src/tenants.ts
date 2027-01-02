@@ -305,6 +305,7 @@ export class Tenants {
   private readonly retired = new Set<string>();
   /** Stores held shut for a moment (`hold`, UP1's swap): an open waits for the hold's end. */
   private readonly holds = new Map<string, Promise<void>>();
+  private readonly asides = new Set<string>();
   private readonly opts: TenantsOptions;
   private readonly spawner: Spawner;
   private readonly now: () => number;
@@ -579,7 +580,15 @@ export class Tenants {
    * isn't. Opens nothing, so no day is lived and its idle time goes on. Null, and nothing run, when it can't be now:
    * locked, deleted, closing or held.
    */
-  async aside<T>(storeId: string, fn: () => Promise<T>): Promise<T | null> {
+  async aside<T>(storeId: string, run: () => Promise<T>): Promise<T | null> {
+    const fn = async (): Promise<T> => {
+      this.asides.add(storeId);
+      try {
+        return await run();
+      } finally {
+        this.asides.delete(storeId);
+      }
+    };
     const h = this.open.get(storeId);
     if (this.retired.has(storeId) || this.isLocked(storeId) || this.holds.has(storeId) || (h !== undefined && h.closing !== null)) return null;
     if (h === undefined) {
@@ -597,6 +606,11 @@ export class Tenants {
       h.refs -= 1;
       if (h.refs === 0) for (const wake of h.idle.splice(0)) wake();
     }
+  }
+
+  /** Does everybody wait for `aside` just now? */
+  isAside(storeId: string): boolean {
+    return this.asides.has(storeId);
   }
 
   /** How long nobody has used this store: 0 while somebody does. A closed one is quiet. */

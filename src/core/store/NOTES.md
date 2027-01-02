@@ -2930,6 +2930,14 @@ files are written anew once, the next time anybody sweeps. A backup sends that s
 
 No save failed. The times of the queue are of the helper called directly, not through a server. Database files of 87 and 261 MB took 0.7 to 1.3 and 2.0 s, an index of 811 MB up to 9.8 s.
 
+**What that person's AI gets meanwhile** is late, never an error: their queue has no time limit, and the process is killed
+after 30 s. Only the door refused, a ninth call at once (429). While the files are written up to 64 more now wait there
+(`hosted/src/limits.ts#enterLate`). The hooks' own door still refuses a fifth session start at once.
+
+**Beside the real Litestream 0.5.17** (B's script, files as its replica): eight people, Litestream killed or reloaded 34
+times over 9.5 snapshot intervals, and two live ones, one of them with 10,000 memories saving every 10 s. All ten restores
+were the same as the live store row by row, each database whole.
+
 **Somebody who stopped reading and kept the file open.** The `-wal` has grown past what a round takes by then, later
 rounds never reach its end, and the record said "waiting" though the words were gone. A sweep on a person's own computer
 now empties it. Not on a server, where the backup always reads. The same when nothing at all is saved after the reader has

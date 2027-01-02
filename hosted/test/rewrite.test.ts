@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { connect as dial } from "node:net";
 import { describe, test } from "node:test";
 
 import { holdForRemoval } from "../../src/core/removal-hold.js";
@@ -17,6 +18,7 @@ import { paths } from "../../src/core/store/paths.js";
 import type { AppOptions } from "../src/app.js";
 import { startHelper } from "../src/clear-file.js";
 import type { Helper } from "../src/clear-file.js";
+import { MCP_LATE, McpLimits } from "../src/limits.js";
 import { AT_THE_LATEST_MS, QUIET_MS } from "../src/rewrite.js";
 import { RESTS_MS } from "../src/side-file.js";
 import { tenantDir } from "../src/tenants.js";
@@ -153,19 +155,60 @@ describe("a store's files after an erase", () => {
         const text = `Tamsin paints the ${file} boat on Thursdays.`;
         let came = 0;
         const calls = [call("remember", { session, text }), call("recall", { session, question: `Who paints the ${file} boat?` }), call("delete_memory", { session, id: old })];
+        // More than one account may have under way (`MCP_IN_FLIGHT`): late too, and not refused.
+        for (let i = 0; i < 20; i += 1) calls.push(call("recall", { session, question: `Where is jetty ${String(i)}?` }));
         for (const c of calls) void c.then(() => (came += 1), () => (came += 1));
         await new Promise((done) => setTimeout(done, 700));
         assert.equal(came, 0, `${file}: they wait`);
         theirs.exec("COMMIT");
         theirs.close();
         gate.go();
-        const [saved, found, deleted] = await Promise.all(calls);
+        const answers = await Promise.all(calls);
+        const [saved, found, deleted] = answers;
+        assert.deepEqual(answers.filter((a) => a["ok"] === false || a["isError"] === true), []);
         assert.equal(await inStore((s) => s.row(saved!["id"] as string)?.body), text);
         assert.match(JSON.stringify(found), new RegExp(`Tamsin paints the ${file} boat`), "and it finds what was just saved");
         assert.equal(deleted!["ok"], true, JSON.stringify(deleted));
         await pass;
       }
       assert.equal(r.app.accounts.rewrite(storeId), null);
+    });
+  });
+
+  test("of those who wait for a slot meanwhile, one that hangs up gives its place back, and there is an end to how many", { timeout: 60_000 }, () => {
+    const gate = gated();
+    return served({ startRewriting: gate.start, mcpLimits: { inFlight: 1 } }, async ({ r, clock, call, own, erased }) => {
+      await erased("ottermoss");
+      const auth = await connect(r, { email: "ann@example.com" });
+      clock.at += QUIET_MS + 1;
+      const pass = r.app.rewriteFiles();
+      await until(gate.waiting);
+      const first = own();
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "wake", arguments: {} } });
+      const sockets = Array.from({ length: 3 }, () => {
+        const s = dial(Number(new URL(r.origin).port), "127.0.0.1");
+        s.on("error", () => undefined);
+        s.write(`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nAuthorization: Bearer ${auth.access}\r\nContent-Length: ${String(body.length)}\r\n\r\n${body}`);
+        return s;
+      });
+      await new Promise((done) => setTimeout(done, 300));
+      for (const s of sockets) s.destroy();
+      await new Promise((done) => setTimeout(done, 100));
+      const rest = Array.from({ length: MCP_LATE }, () => own());
+      await new Promise((done) => setTimeout(done, 300));
+      await assert.rejects(own(), /HTTP 429/, "one more than may wait");
+      gate.go();
+      await Promise.all([first, pass, ...rest]);
+      assert.equal(typeof (await call("status", {})), "object", "the one slot is free again");
+      // The client is gone at the very moment its turn comes.
+      const limits = new McpLimits({ inFlight: 1, sizeOf: () => 0 });
+      assert.equal(limits.enter("p"), true);
+      const late = limits.enterLate("p")!;
+      limits.leave("p");
+      await late.turn;
+      assert.equal(limits.enter("p"), false);
+      late.gone();
+      assert.deepEqual([limits.isLate("p"), limits.enter("p")], [false, true]);
     });
   });
 
