@@ -3,8 +3,7 @@ import { createHash } from "node:crypto";
 
 import { SETTLE_ACTORS, supersede as supersedeHere, undo, withdrawSlot } from "../../reconsolidation.js";
 import { hashText } from "../../store/prose.js";
-import { meet } from "../merge/meet.js";
-import { meetStarter } from "../starters.js";
+import { meet, meetStarter } from "../merge/meet.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { REPLACED, landFields, later, setStamps, stampsOf } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, givenBack, isWithdrawn, needing, noteUndone, noteUnsettled, noteWithdrawn, ownAfter, ownUnsettled, saidSince, takenBack, unsettledSince } from "./order.js";
