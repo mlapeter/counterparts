@@ -584,6 +584,14 @@ export function drain<T>(steps: Steps<T>): T {
 }
 /** About how long one piece of an erase's work on the index takes, in ms. On a server everybody waits that long. */
 const PIECE_MS = 25;
+/** How long a save waits for an index somebody else is writing (`Store#hardlyWaiting`). */
+const INDEX_WAIT_MS = 500;
+/** What it then left is tried again by the same process after so long, and after longer each time, up to a minute. */
+const INDEX_AGAIN_MS = 1_000;
+const INDEX_AGAIN_MOST_MS = 60_000;
+/** At most so many at once: whoever runs this keeps others waiting. The rest at the next try. */
+const INDEX_AGAIN_IDS = 20;
+
 /** Says when a piece has lasted long enough, and begins the next. */
 function pieces(ms: number): () => boolean {
   let from = performance.now();
@@ -1491,6 +1499,7 @@ export class Store {
       if (wroteOn(this.cache)) folds.push(["cache", foldWal(this.cache)]);
     }
     this.closed = true;
+    if (this.againAt !== null) clearTimeout(this.againAt);
     this.ops.close();
     this.cache.close();
     for (const [box, f] of folds) {
@@ -4627,18 +4636,19 @@ export class Store {
   private reindexUndone(id: string): void {
     try {
       let says = "";
-      this.cache.transaction(() => {
+      this.hardlyWaiting(() => this.cache.transaction(() => {
         // Read once the index is ours: it may have been waited for.
         says = this.saysNow(id);
         const row = this.row(id);
         if (row === undefined || row.archived === 1 || row.superseded_by !== null || this.isDenied(id)) return;
         indexDoc(this.cache, id, indexTextOf(row.title, row.body));
-      });
+      }));
       for (const w of this.writtenMeanwhile) w.add(id);
       this.unpendIndex(new Map([[id, says]]));
     } catch (err) {
       // The undo stands. An erase making the whole index again outlasts the wait, and has left this one out: the worker's.
       this.deferIndex(id, errorCode(err));
+      this.indexAgainSoon(id);
       this.emit("store.removal.reindex.failed", id, {});
     }
   }
@@ -4831,8 +4841,9 @@ export class Store {
     const live = new Set<string>();
     const over = pieces(this.pieceMs);
     for (let after = ""; ; ) {
+      // `+`: by id, and not by an index on `archived` that sorts them all for each page.
       const rows = this.ops.all<{ id: string; title: string | null; body: string }>(
-        "SELECT id, title, body FROM memories WHERE id > ? AND archived = 0 AND superseded_by IS NULL ORDER BY id LIMIT 40",
+        "SELECT id, title, body FROM memories WHERE id > ? AND +archived = 0 AND +superseded_by IS NULL ORDER BY id LIMIT 40",
         after,
       );
       const last = rows.at(-1)?.id;
@@ -4870,7 +4881,7 @@ export class Store {
     const over = pieces(this.pieceMs);
     for (let after = ""; ; ) {
       const rows = this.ops.all<{ id: string; title: string | null; body: string }>(
-        "SELECT id, title, body FROM memories WHERE id > ? AND (archived = 1 OR superseded_by IS NOT NULL) AND body <> '' ORDER BY id LIMIT 40",
+        "SELECT id, title, body FROM memories WHERE id > ? AND (+archived = 1 OR +superseded_by IS NOT NULL) AND body <> '' ORDER BY id LIMIT 40",
         after,
       );
       if (rows.length === 0) return said;
@@ -6690,6 +6701,8 @@ export class Store {
     // `minStrength` (2026-10-10): the ambient prefilter — below-reach rows, as
     // the last decay pass read them, take no slot (`cache.ts#reachJoin`).
     // `without`: ids that take no slot either (a person card's facts, in recall).
+    // Not by every search while the index is busy.
+    if (this.unindexed.size > 0 && performance.now() - this.triedAt > INDEX_AGAIN_MS / 2) this.indexAgain();
     const out = opts.without;
     if (out === undefined || out.size === 0) return searchIndex(this.cache, cue, limit, norm, opts.minStrength ?? null);
     return searchIndex(this.cache, cue, limit + out.size, norm, opts.minStrength ?? null).filter((h) => !out.has(h.id)).slice(0, limit);
@@ -7438,13 +7451,66 @@ export class Store {
    */
   private indexOne(doc: ProseDoc, sameWords = false): void {
     try {
-      this.indexOneNow(doc, sameWords);
+      this.hardlyWaiting(() => this.indexOneNow(doc, sameWords));
       // One whose words stayed kept its vector, whatever that was made of.
       if (!sameWords) for (const w of this.writtenMeanwhile) w.add(doc.id);
     } catch (err) {
       if (!isLocked(err)) throw err;
       this.deferIndex(doc.id, errorCode(err));
+      this.indexAgainSoon(doc.id);
     }
+  }
+
+  /**
+   * A SAVE DOESN'T WAIT LONG FOR THE INDEX (2027-01-02). An erase writes the index's file anew, which takes seconds in a large
+   * memory; the save has its row already, and the index can follow.
+   */
+  private hardlyWaiting<T>(write: () => T, ms = INDEX_WAIT_MS): T {
+    this.cache.exec(`PRAGMA busy_timeout = ${String(ms)}`);
+    try {
+      return write();
+    } finally {
+      this.cache.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}`);
+    }
+  }
+
+  /** What this process saved and could not index, and its next try. The list in `meta` has them too: the worker's, should this process end. */
+  private readonly unindexed = new Set<string>();
+  private againAt: ReturnType<typeof setTimeout> | null = null;
+  private againMs = INDEX_AGAIN_MS;
+  private triedAt = 0;
+
+  /** WHO SAVED IT FINDS IT SOON: this process tries again by itself, and before it searches. */
+  private indexAgainSoon(id?: string): void {
+    if (id !== undefined) {
+      this.unindexed.add(id);
+      this.triedAt = performance.now();
+    }
+    if (this.againAt !== null || this.closed) return;
+    this.againAt = setTimeout(() => {
+      this.againAt = null;
+      this.indexAgain();
+    }, this.againMs);
+    // Nothing is kept running for it.
+    this.againAt.unref?.();
+  }
+
+  /** Waits for nobody, and never throws. */
+  private indexAgain(): void {
+    if (this.unindexed.size === 0 || this.closed) return;
+    this.triedAt = performance.now();
+    try {
+      const some = [...this.unindexed].slice(0, INDEX_AGAIN_IDS);
+      // Of these, the ones still on the list: the worker may have been faster.
+      const waiting = new Set(this.pendingIndexIds());
+      const r = this.hardlyWaiting(() => this.reindexThese(some.filter((id) => waiting.has(id))), 0);
+      const left = new Set(this.pendingIndexIds());
+      for (const id of some) if (!left.has(id)) this.unindexed.delete(id);
+      this.againMs = r.failed === 0 ? INDEX_AGAIN_MS : Math.min(this.againMs * 2, INDEX_AGAIN_MOST_MS);
+    } catch {
+      this.againMs = Math.min(this.againMs * 2, INDEX_AGAIN_MOST_MS);
+    }
+    if (this.unindexed.size > 0) this.indexAgainSoon();
   }
 
   /** Put an id on the pending list (bounded; the oldest fall off to the vector backfill and the next rebuild). */
@@ -7491,10 +7557,11 @@ export class Store {
    */
   private deindexOne(id: string): void {
     try {
-      deindexDoc(this.cache, id);
+      this.hardlyWaiting(() => deindexDoc(this.cache, id));
     } catch (err) {
       if (!isLocked(err)) throw err;
       this.deferIndex(id, errorCode(err));
+      this.indexAgainSoon(id);
     }
   }
 
@@ -7510,7 +7577,10 @@ export class Store {
    */
   reindexPending(): { indexed: number; deindexed: number; failed: number; left: number } {
     this.assertWritable("reindexPending");
-    const pending = this.pendingIndexIds();
+    return this.reindexThese(this.pendingIndexIds());
+  }
+
+  private reindexThese(pending: readonly string[]): { indexed: number; deindexed: number; failed: number; left: number } {
     if (pending.length === 0) return { indexed: 0, deindexed: 0, failed: 0, left: 0 };
     const done = new Map<string, string>();
     let indexed = 0;

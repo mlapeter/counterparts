@@ -292,13 +292,15 @@ describe("the VACUUM's review fixes (2026-12-01)", () => {
       let id = "";
       try {
         other.exec("BEGIN IMMEDIATE");
-        // Waits the busy timeout (5 s), then defers the index write instead of throwing.
+        // Waits half a second, then defers the index write instead of throwing.
+        const from = performance.now();
         id = c.store.put({
           type: "memory",
           kind: "fact",
           body: "the lighthouse keeper paints the railing every spring",
           salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 },
         });
+        expect(performance.now() - from).toBeLessThan(2_500);
         other.exec("ROLLBACK");
       } finally {
         other.close();
@@ -316,6 +318,36 @@ describe("the VACUUM's review fixes (2026-12-01)", () => {
     },
     20_000,
   );
+
+  for (const how of ["by itself after a moment", "when it searches"]) {
+    test(`who saved while the index was busy finds it ${how}, with no worker; what was put away meanwhile is gone`, async () => {
+      const c = brain();
+      fill(c);
+      const mem = (body: string): string =>
+        c.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
+      const kept = mem("the ferry timetable changes in october");
+      const other = openDb(paths.cache(dir), { wal: true });
+      other.exec("BEGIN IMMEDIATE");
+      const id = mem("the lighthouse keeper paints the railing every spring");
+      c.store.archive(kept, "test");
+      // Its first try finds the index busy still.
+      if (how === "by itself after a moment") await Bun.sleep(1_300);
+      expect(new Set(c.store.pendingIndexIds())).toEqual(new Set([id, kept]));
+      other.exec("ROLLBACK");
+      other.close();
+      if (how === "by itself after a moment") {
+        for (let i = 0; i < 100 && c.store.pendingIndexIds().length > 0; i++) await Bun.sleep(50);
+        expect(c.store.pendingIndexIds()).toEqual([]);
+      } else {
+        // Nothing else runs in between.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+      }
+      expect(c.store.search("lighthouse railing", 5).map((h) => h.id)).toContain(id);
+      expect(c.store.search("ferry timetable october", 5).map((h) => h.id)).not.toContain(kept);
+      expect(c.store.pendingIndexIds()).toEqual([]);
+      expect(c.store.vectorOf(id)).not.toBeNull();
+    }, 20_000);
+  }
 
   test("the pending list follows the row as it stands: a write deferred then archived is not indexed back; a locked archive and supersede defer their removal instead of throwing", () => {
     const c = brain();
