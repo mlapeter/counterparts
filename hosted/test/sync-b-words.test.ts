@@ -588,6 +588,29 @@ describe("who spoke last", () => {
         assert.deepEqual(await w.online(heard), ["said online", "ships"]);
       }));
 
+  test("a tag put on online stays on everywhere, though it was taken off on a computer before, unread here after a turn that failed", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      const id = await told(a, "The skiff by the slip leaks a little.");
+      await caughtUp(a, b);
+      const tag = (s: Store, on: boolean): void =>
+        void s.withAction(
+          () => (on ? s.tagMemory(id, ["zinnia"], "authored") : s.untagMemory(id, ["zinnia"])),
+          () => [{ kind: "mark.tags", payload: { id, added: on ? [{ tag: "zinnia", via: "authored" }] : [], removed: on ? [] : ["zinnia"] } }],
+        );
+      await w.online((s) => s.syncStep((t) => t.db.run("CREATE TRIGGER broken BEFORE INSERT ON sync_applied BEGIN SELECT RAISE(ABORT, 'no'); END")));
+      tag(a.m.store, true);
+      tag(a.m.store, false);
+      await a.round();
+      await w.online((s) => {
+        s.syncStep((t) => t.db.run("DROP TRIGGER broken"));
+        tag(s, true);
+      });
+      await caughtUp(a, b);
+      const has = (s: Store): string[] => s.tagsOf(id).map((x) => x.tag);
+      assert.deepEqual([has(a.m.store), has(b.m.store), await w.online(has)], [["zinnia"], ["zinnia"], ["zinnia"]]);
+    }));
+
   test("cut off between noting it and marking it sent, neither is there nor the entry, and the next turn does all of it once", () =>
     world(async (w) => {
       const a = await w.join("desk");
