@@ -205,6 +205,8 @@ Two seams to agree by message, not by editing: what the memory server tells a pe
 - **Waiting** has no end. An entry whose target never comes is counted, and shown by D's status.
 - **Person cards** (E): written by each computer whose own nights write them, for itself. One catches up by itself on whatever the nights it didn't have would have said (it reads what it hasn't read, not the last day). Cards travelling is a later piece.
 - **A dream's weights, links and replays** (E) stay on the computer that dreamed it, so only that one can take a night back.
+- **Words put back in a dream's queue after its night was sent** (`requeueSpilled`) are queued again only on the computer that dreamed it. The others go on counting those memories as dreamed on.
+- **A kept memory used without being named** is found by its words alone (`unnamed-sources.ts`, two telling words). `core/likeness.ts` beside that rule would find light rewordings too.
 
 ## 11. Nights
 
