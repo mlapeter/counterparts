@@ -1070,7 +1070,7 @@ export function createApp(opts: AppOptions): App {
     // has one due there, which a waiting erase always leaves: a start looks at every store.
     onClear: async (id) => {
       if (accounts.removalDueAt(id) === null) return;
-      await tenants.withTenant(id, {}, (t, server) =>
+      await tenants.withTenant(id, { ours: true }, (t, server) =>
         // What is due stays: the sweep works out its next time itself.
         t.serial(async () => void finishBeside(server.counterpart.store, { overwritten: [paths.operational(server.counterpart.store.dir)] })),
       );
@@ -1087,7 +1087,7 @@ export function createApp(opts: AppOptions): App {
     onError: (id, err) => onError("tenant", storeTag(id), err),
     onBeside: (id) => sideFiles.owe(id),
     onDone: (id, marks, rounds) =>
-      tenants.withTenant(id, {}, (t, server) =>
+      tenants.withTenant(id, { ours: true }, (t, server) =>
         t.serial(async () => {
           const { store } = server.counterpart;
           // Cleared since the file was new: then nothing of it is left. Else the round it was written in, and never the one it
@@ -1115,7 +1115,7 @@ export function createApp(opts: AppOptions): App {
       // A store waiting for a restore can't open; it is left due, unaudited, until it is back.
       if (accounts.wasOpened(storeId) && !existsSync(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE))) continue;
       try {
-        const report = await tenants.withTenant(storeId, {}, async (t, server) => {
+        const report = await tenants.withTenant(storeId, { ours: true }, async (t, server) => {
           const now = (opts.now ?? Date.now)();
           // It never waits for a file the backup has open, or writes one anew here: everyone would wait (`wait`, `files`).
           const steps = sweepSteps(server.counterpart.store, { now, wait: false, files: "later" });

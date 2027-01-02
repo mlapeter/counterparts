@@ -175,6 +175,47 @@ describe("a store's files after an erase", () => {
     });
   });
 
+  test("the server's own work, a sweep each 20 seconds, doesn't put off the quiet minute", { timeout: 60_000 }, () =>
+    served({}, async ({ r, clock, storeId, erased }) => {
+      await erased("ottermoss");
+      const since = clock.at;
+      assert.equal(await r.app.rewriteFiles(), 1);
+      for (let i = 0; i < 10 && r.app.accounts.rewrite(storeId) !== null; i += 1) {
+        clock.at += 20_000;
+        r.app.accounts.noteRemovalDue(storeId, clock.at);
+        await r.app.finishDueHolds();
+        await r.app.rewriteFiles();
+      }
+      assert.ok(clock.at - since <= QUIET_MS + 20_000, `${String((clock.at - since) / 1000)} s`);
+    }));
+
+  test("a store that nobody has open: a call that comes meanwhile waits too, and opens it after", { timeout: 60_000 }, () => {
+    const gate = gated();
+    return served({ startRewriting: gate.start }, async ({ r, clock, storeId, call, erased }) => {
+      await erased("ottermoss");
+      const session = (await call("wake", {}))["session"];
+      for (const file of ["store", "index"]) {
+        clock.at += 24 * 60 * MINUTE;
+        for (let i = 0; i < 100 && r.app.tenants.isOpen(storeId); i += 1) {
+          await r.app.tenants.sweepIdle();
+          await new Promise((done) => setTimeout(done, 20));
+        }
+        assert.equal(r.app.tenants.isOpen(storeId), false);
+        const pass = r.app.rewriteFiles();
+        await until(gate.waiting);
+        let came = 0;
+        const calls = Array.from({ length: 12 }, () => call("recall", { session, question: "Where is the jetty?" }));
+        for (const c of calls) void c.then(() => (came += 1), () => (came += 1));
+        await new Promise((done) => setTimeout(done, 300));
+        assert.deepEqual([came, r.app.tenants.isOpen(storeId)], [0, false], file);
+        gate.go();
+        for (const a of await Promise.all(calls)) assert.notEqual(a["ok"], false, JSON.stringify(a));
+        await pass;
+      }
+      assert.equal(r.app.accounts.rewrite(storeId), null);
+    });
+  });
+
   test("of those who wait for a slot meanwhile, one that hangs up gives its place back, and there is an end to how many", { timeout: 60_000 }, () => {
     const gate = gated();
     return served({ startRewriting: gate.start, mcpLimits: { inFlight: 1 } }, async ({ r, clock, call, own, erased }) => {

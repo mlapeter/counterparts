@@ -167,6 +167,7 @@ const likenessOf = (store: Store, db: Db, row: { title: string | null; body: str
  * finds it reads the whole store, and inside the write nobody could save meanwhile. `chaseRemoved` takes the answers; a
  * night written since, or a memory that says something else by then, it asks about itself. It asks about everything
  * again when ANOTHER memory was erased in between: each would have counted the other among those that have a phrase too.
+ * Not when one of those was only corrected or put away meanwhile: that is as if it had been done right after the erase.
  */
 export function* readNights(store: Store, ids: readonly string[]): Generator<void, NightsRead> {
   const access = GRANTS.get(store);
