@@ -1626,7 +1626,9 @@ export class Store {
       if (!tables.on()) return;
       say(result);
       this.keepFenced(tables, mine.bornIds());
-      const recorder = recorderOver(tables, this.nowFn);
+      // ASKED OF EVERY MEMORY AN ACTION NAMES, each time: one from before sync, touched before the rows were first read,
+      // is written down nowhere yet.
+      const recorder = recorderOver(tables, this.nowFn, (r) => this.heldBack(r) !== null);
       for (const draft of draftsOf(mine)) {
         for (const card of this.release(tables, draft)) recorder.record(card);
         recorder.record(draft);
@@ -1811,9 +1813,11 @@ export class Store {
 
   /**
    * DOES THIS MEMORY STAY ON THIS COMPUTER, and why; null when it may travel.
-   * For whoever reads the store's own rows to send them (`sync/merge/rows.ts`):
-   * the recorder asks it only of what is born under it. With sync on, the
-   * answer is written down, so one that couldn't be told is asked again.
+   * For whoever reads the store's own rows to send them (`sync/merge/rows.ts`),
+   * whoever sends, and the recorder. With sync on, the answer is written down,
+   * so one that couldn't be told is asked again; and one whose folder was set
+   * to keep while its entries waited to go has them taken back. Settings that
+   * can't be read take nothing back: it was asked when it was queued.
    */
   heldBack(id: string): string | null {
     const kept = this.syncRead((t) => t.whyHere(id)) ?? null;
@@ -1821,9 +1825,14 @@ export class Store {
     const row = this.row(id);
     const fenced = row === undefined ? false : this.folderFenced(folderOf(row));
     if (row === undefined || fenced === false) return null;
-    if (typeof parseMeta(row.meta, id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => t.travelled(id)) === true) return null;
+    if (typeof parseMeta(row.meta, id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => (fenced === null ? t.queued(id) : t.travelled(id))) === true) return null;
     const why = fenced === null ? FOLDERS_UNREAD : "fenced";
-    if (!this.observer && syncOn(this.ops)) this.syncStep((t) => t.keepHere(id, why, this.nowFn()));
+    if (!this.observer && syncOn(this.ops)) {
+      this.syncStep((t) => {
+        t.keepHere(id, why, this.nowFn());
+        if (fenced === true) t.takeBack(id, this.nowFn());
+      });
+    }
     return why;
   }
 
@@ -1857,7 +1866,7 @@ export class Store {
   private release(tables: SyncTables, draft: ActionDraft): readonly ActionDraft[] {
     const people = (draft.payload as { memory?: { subjects?: readonly string[] } }).memory?.subjects ?? [];
     const refs = [...new Set([...(draft.needs ?? needsOf(draft.kind, draft.payload as never)), ...(draft.words ?? wordsOf(draft.kind, draft.payload as never)), ...people])];
-    const here = refs.filter((r) => tables.staysHere(r));
+    const here = refs.filter((r) => this.heldBack(r) !== null);
     if (here.length === 0 || here.length === refs.length) return [];
     if (!here.every((id) => ((r) => r !== undefined && isCard(r))(this.row(id)))) return [];
     for (const id of here) tables.unkeep(id);
@@ -5334,7 +5343,7 @@ export class Store {
    *
    * THE BYTES ARE NOT THIS METHOD'S, and never were the rebuild's: a deleted row
    * stays legible in its page until the `VACUUM` and the checkpoint that follow
-   * (`cli/removal.ts#chaseWriteAheadLog`), which write the file anew from live
+   * (the console's `chaseWriteAheadLog`), which write the file anew from live
    * rows alone. This sees to it that no live row holds the words.
    *
    * The whole index is rebuilt as before when an earlier erase never got here,
