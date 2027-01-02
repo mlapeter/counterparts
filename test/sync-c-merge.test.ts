@@ -296,6 +296,37 @@ describe("a whole life", () => {
     expect(readRows(c.store, { computer: "cmp_invented", heldBack: (id) => (id === fenced ? "fenced" : null) }).drafts.filter((d) => d.kind === "hold")).toHaveLength(1);
   });
 
+  test("what was added while sync was off reaches the others, to a memory of one's own and to one that came; nothing else goes again", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const ids = [await save(a, { title: "Boat", text: "The boat was repainted in the small harbour." }), await save(a, { title: "Lamp", text: "The jetty lamp was replaced by the ferryman." }), await save(a, { title: "Pier", text: "The north pier closes at eight in winter." }), await save(a, { title: "Heron", text: "The heron nests behind the boathouse." })] as const;
+    await firstMerge(a, b);
+    for (const c of [a, b]) c.store.syncStep((t) => t.turnOff());
+    for (const c of [a, b]) c.now += HOUR;
+    const feel = (c: Computer, id: Ref, by: string): void => void c.server.counterpart.addFeelings(id, [{ whose: "self", core: "calm", emotion: "calm", strength: 0.5, carriedBy: by }] as never);
+    feel(a, ids[0], "the lamp");
+    a.did(() => a.store.tagMemory(ids[1], ["pier"], "owner"));
+    // To one that came from the other computer.
+    feel(b, ids[1], "the light");
+    b.did(() => b.store.setAbout(ids[2], "work", { by: "owner", why: "it is" }));
+    const queued: string[][] = [];
+    for (const c of [a, b]) {
+      c.now += HOUR;
+      c.store.syncStep((t) => void t.turnOn());
+      const had = new Set((c.store.syncRead((t) => t.unsent(10_000)) ?? []).map((q) => q.action_id));
+      queueRows(c.store);
+      queued.push((c.store.syncRead((t) => t.unsent(10_000)) ?? []).filter((q) => !had.has(q.action_id)).map((q) => (JSON.parse(q.action) as { payload: { memory?: { id: string } } }).payload.memory?.id ?? q.action_id).sort());
+    }
+    expect(queued).toEqual([[ids[0], ids[1]].sort(), [ids[1], ids[2]].sort()]);
+    await exchange(a, b);
+    for (const c of [a, b]) {
+      expect(c.store.feelingsFor(ids[0]).map((f) => f.carried_by)).toEqual(["the lamp"]);
+      expect(c.store.feelingsFor(ids[1]).map((f) => f.carried_by)).toEqual(["the light"]);
+      expect(c.store.tagsOf(ids[1]).map((t) => t.tag)).toContain("pier");
+      expect(c.store.row(ids[2])?.about).toBe("work");
+      expect(unlanded(c)).toEqual([]);
+    }
+  });
+
   test("saved before sync in a folder that is off or observed: never queued, at the start or after a reset", async () => {
     const [a, b] = [await lived("a"), await lived("b")];
     const SECRET = "Casimir is being let go at the end of the month.";
@@ -475,7 +506,7 @@ describe("a whole life", () => {
       into.close();
       const db = openDb(join(root, `phone-${n}`, DATABASE_FILE));
       const all: Record<string, unknown[]> = {};
-      for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) all[name] = db.all(`SELECT * FROM "${name}" ORDER BY rowid`);
+      for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) all[name] = JSON.parse(JSON.stringify(db.all(`SELECT * FROM "${name}" WHERE ${name === "sync_state" ? "key <> 'merge.secret'" : "1"} ORDER BY rowid`)).replace(/\.m[0-9a-f]{24}/g, "")) as unknown[];
       db.close();
       return all;
     };

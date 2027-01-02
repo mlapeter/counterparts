@@ -77,7 +77,7 @@ function withDaysKept(store: Store): Store {
 
 /** `sync_state`, and never sent: what makes an id from words on this computer one nobody can guess the words from. */
 const SECRET = "merge.secret";
-function secretOf(store: Store): string {
+export function secretOf(store: Store): string {
   const had = store.syncRead((t) => t.get(SECRET));
   if (had !== undefined && had !== null) return had;
   const made = randomBytes(32).toString("hex");
@@ -98,6 +98,8 @@ export interface ReadOptions {
   readonly heldBack?: (id: Ref) => string | null;
   /** With `heldBack`: is this folder kept here? Null: can't be told, which also means don't send. */
   readonly folderFenced?: (folder: string) => boolean | null;
+  /** What `markOf` is keyed with, when not this store's own: an uploaded file is read with the key of the store it goes into, so that the same file again says the same. */
+  readonly key?: string;
   /** Tests: a smaller entry. */
   readonly roomBytes?: number;
 }
@@ -143,6 +145,18 @@ export function draftsOf(store: Store, id: Ref, opts: ReadOptions): readonly Act
   return new Reader(store, { heldBack: (x) => store.heldBack(x), folderFenced: (f) => store.folderFenced(f), ...opts }).readOne(id);
 }
 
+/** A row's id without the part only its own computer can work out (`Reader#keyOf`). */
+export const withoutMark = (id: string): string => id.replace(/\.m[0-9a-f]{24}/g, "");
+
+/** When something was last added to a memory that its own number doesn't count: a feeling, a tag, a nudge, a name, what it is about. */
+export function addedAt(store: Store, id: Ref): Instant {
+  const about = store.syncRead((t) => t.db.get<{ at: number | null }>("SELECT MAX(at) AS at FROM core_events WHERE memory_id = ? AND action = 'about'", id)?.at) ?? 0;
+  return Math.max(
+    about, ...store.tagsOf(id).map((t) => t.createdAt), ...store.feelingsFor(id).map((f) => f.updated_at), ...store.traitsFor(id).map((t) => t.updated_at),
+    ...store.subjectLinksOf(id).map((l) => l.createdAt),
+  );
+}
+
 /** Does this action bring only more of a long history, the memory itself having gone in the first part? */
 export const isLaterPart = (id: string): boolean => /^mrg_cmp_[A-Za-z0-9-]+_(?:save|card)_.*_p\d+$/.test(id);
 
@@ -180,6 +194,7 @@ class Reader {
     this.room = opts.roomBytes ?? ENTRY_ROOM_BYTES;
     this.heldBack = opts.heldBack ?? ((): null => null);
     this.toComputers = opts.heldBack !== undefined;
+    this.secret = opts.key;
     this.folderFenced = opts.folderFenced ?? ((): false => false);
     this.denied = new Set(store.deniedIds());
     this.held = store.holds().map((h) => {
@@ -309,9 +324,7 @@ class Reader {
     // What other computers call it: once the entry that first said so has lost its words, only this one tells a later computer,
     // and what is done to it under one of those names would wait there for good.
     const names = (this.store.syncRead((t) => t.otherNames(row.id)) ?? []).filter((n) => !this.denied.has(n));
-    // Its number alone isn't enough: two computers that began as copies of one store each have a third wording of it.
-    // A journal is appended to without a revision, so its length says it grew. Another name since is told of as well: an entry of its own.
-    const now = `${row.id}${row.revision > 0 ? `.${String(row.revision)}-${this.changedAt(row)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}`;
+    const now = this.keyOf(row, written, names);
     const role = this.roleOf(row);
     if (role === HANDOFF_ROLE) return this.handoff(row, memory, now);
     const parts = this.inParts(row.id, { memory, strength });
@@ -332,6 +345,20 @@ class Reader {
     });
     this.going.add(row.id);
     return true;
+  }
+
+  /**
+   * WHAT MAKES ITS ENTRY'S ID: the row, and everything the entry says of it. Read again, a memory has the same id while
+   * nothing about it changed, and another as soon as anything did, its number or not: a feeling, a tag, what it is
+   * about, another name, or a third wording of it in two stores that began as copies of one. What a store works out by
+   * itself (strength, confidence, the folder's address) is no change. The last part is keyed (`markOf`); the rest says
+   * the same on every computer, for `queue.ts#theirsStill`.
+   */
+  private keyOf(row: MemoryRow, written: MemoryAsWritten, names: readonly Ref[]): string {
+    const { salience: _s, confidence: _c, project: _p, tags, feelings, traits, subjects, ...words } = written;
+    const sorted = (l: readonly unknown[]): string[] => l.map((x) => JSON.stringify(x)).sort();
+    const mark = this.markOf(JSON.stringify(words), ...[tags, feelings, traits, subjects, names].map((l) => JSON.stringify(sorted(l))));
+    return `${row.id}${row.revision > 0 ? `.${String(row.revision)}-${this.changedAt(row)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}.m${mark}`;
   }
 
   /** When its words were last changed, short. */
