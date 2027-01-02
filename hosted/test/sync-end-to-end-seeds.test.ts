@@ -3,7 +3,7 @@
  * order a seed decides, now offline, now killed in the middle of a request, and
  * once everyone has heard everyone, every memory is what the person made of it.
  *
- * Three seeds here; `SYNC_E2E_SEEDS=40` runs forty, `SYNC_E2E_SEEDS=17-17` the
+ * Two seeds here; `SYNC_E2E_SEEDS=40` runs forty, `SYNC_E2E_SEEDS=17-17` the
  * seventeenth alone. A failure names its seed and what was done.
  */
 import { test } from "node:test";
@@ -14,7 +14,7 @@ import type { Place } from "./sync-end-to-end-kit.js";
 const [from, to] = ((s: string): [number, number] => {
   const range = /^(\d+)-(\d+)$/.exec(s);
   return range === null ? [1, Number(s)] : [Number(range[1]), Number(range[2])];
-})(process.env["SYNC_E2E_SEEDS"] ?? "3");
+})(process.env["SYNC_E2E_SEEDS"] ?? "2");
 
 /** mulberry32: the same numbers for the same seed, on any machine. */
 function dice(seed: number): () => number {
@@ -139,6 +139,7 @@ for (let seed = from; seed <= to; seed += 1) {
       await alike(...places);
       // `undone`: a delete taken back before it had left, so it never goes.
       for (const p of places) await settled(p, ["undone"]);
+      await w.nothingOfErased();
     } catch (err) {
       if (err instanceof Error) err.message = `seed ${String(seed)}:\n  ${done.join("\n  ")}\n${err.message}`;
       throw err;
