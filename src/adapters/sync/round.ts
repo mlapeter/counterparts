@@ -18,12 +18,15 @@ import { randomBytes } from "node:crypto";
 import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { isCard } from "../../core/sync/describe.js";
+import { asTheyCallIt, noteLeft } from "../../core/sync/delete-state.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
-import { mergeActionId } from "../../core/sync/record.js";
+import { endCarried } from "../../core/sync/handlers/handoffs.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
-import { queueRows, switchOn } from "../../core/sync/merge/queue.js";
+import { PAUSE_MS, lookBefore, queueRowsInTurns, rowOf, switchOn, waitingRows } from "../../core/sync/merge/queue.js";
+import { wordless } from "../../core/sync/merge/still-owed.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
+import { lookForUntold, oweUntold } from "../../core/sync/untold.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
 import { ACCOUNT } from "./account.js";
 import { noteFolders } from "./folders.js";
@@ -60,14 +63,12 @@ export const ROUND = {
 export const LEASE_MS = 3 * 60_000;
 /** New logs followed in one round. */
 const MAX_RESTARTS = 3;
-/** Old rows let go in one write. */
-const STALE_ROWS = 500;
 /** Room in a request for what is around the entries. */
 const ENVELOPE_ROOM = 64 * 1024;
 
 export interface RoundReport {
   /** Null: it read to the end and sent everything it could. */
-  readonly stopped: StopCode | "off" | "stands-down" | "busy" | "out-of-time" | "failed" | null;
+  readonly stopped: StopCode | "off" | "stands-down" | "busy" | "out-of-time" | "here" | null;
   readonly read: number;
   readonly landed: number;
   readonly sent: number;
@@ -93,11 +94,13 @@ export async function syncRound(store: Store, log: () => AccountLog, opts: Round
   const lease = new Lease(store);
   if (!lease.take()) return end("busy");
   let stopped: RoundReport["stopped"];
+  let fault: Fault | null = null;
   try {
     await new Round(store, log(), lease, opts, did).run();
     stopped = null;
   } catch (err) {
-    stopped = err instanceof Stop ? err.why : err instanceof SyncStopped ? err.code : "failed";
+    stopped = err instanceof Stop ? err.why : err instanceof SyncStopped ? err.code : "here";
+    if (stopped === "here") fault = faultOf(err);
   }
   try {
     store.syncStep((t) => {
@@ -107,7 +110,9 @@ export async function syncRound(store: Store, log: () => AccountLog, opts: Round
         t.set(ROUND.LOST_TOLD, null);
       } else if (stopped !== "off" && stopped !== "busy" && stopped !== "out-of-time") {
         const was = troubleOf(t);
-        t.set(ROUND.TROUBLE, JSON.stringify({ code: stopped, at: store.now(), since: was?.code === stopped ? was.since : store.now() }));
+        const again = was?.code === stopped;
+        const same = again && was.fault?.kind === fault?.kind && was.fault?.place === fault?.place;
+        t.set(ROUND.TROUBLE, JSON.stringify({ code: stopped, at: store.now(), since: again ? was.since : store.now(), times: same ? (was.times ?? 1) + 1 : 1, ...(fault === null ? {} : { fault }) } satisfies Trouble));
       }
     });
   } finally {
@@ -120,6 +125,21 @@ export interface Trouble {
   readonly code: string;
   readonly at: number;
   readonly since: number;
+  /** Rounds in a row that stopped at just this. */
+  readonly times?: number;
+  readonly fault?: Fault;
+}
+/** An error of this computer's own: what sort, and where in our code. Never what it says, which may be a memory's words. */
+export interface Fault {
+  readonly kind: string;
+  readonly place: string | null;
+}
+function faultOf(err: unknown): Fault {
+  const { code, name, stack } = (err ?? {}) as { code?: unknown; name?: unknown; stack?: unknown };
+  const word = (x: unknown): string | null => (typeof x === "string" && /^[A-Za-z][A-Za-z0-9_]{1,60}$/.test(x) ? x : null);
+  // The message comes first in a stack, and may run over several lines.
+  const frame = typeof stack !== "string" ? undefined : stack.split("\n").filter((l) => /^\s*at .*:\d+:\d+\)?$/.test(l)).map((l) => /[\\/]src[\\/]([\w.\\/-]+\.ts:\d+):\d+\)?$/.exec(l)?.[1]).find((x) => x !== undefined);
+  return { kind: word(code) ?? word(name) ?? "unknown", place: frame?.replaceAll("\\", "/") ?? null };
 }
 
 export function troubleOf(t: SyncTables): Trouble | null {
@@ -135,14 +155,15 @@ export function troubleOf(t: SyncTables): Trouble | null {
  * and whatever the caller ties to it (`first`, `last`) in ONE step, so that
  * there is no moment, and no kill, that leaves sync on with a part missing. A
  * throw from either leaves everything as it was. What the store already holds is
- * queued by the first round. Answers what stays here (`switchOn`, whose look at
- * the rows is inside the step too: how long, `core/sync/CONTRACT.md`, when a person
- * turns it on).
+ * queued by the first round. Answers what stays here (`switchOn`).
  */
 export function turnOn(store: Store, log: LogId, tie: { readonly first?: (t: SyncTables) => void; readonly last?: () => void } = {}): readonly LeftBehind[] {
+  // Before the step, so that no other window waits for it.
+  const seen = lookBefore(store);
   return store.syncStep((t) => {
     tie.first?.(t);
-    const stays = switchOn(store);
+    // None when it was on until this very step, for the folder this one was copied from: looked at inside, once.
+    const stays = switchOn(store, seen ?? undefined);
     if (t.log() !== log) startOver(t, log);
     // Off and on again: what was done meanwhile was not recorded, so the rows are read again.
     if (t.get(ROUND.ROWS_OWED) === undefined) t.set(ROUND.ROWS_OWED, "new");
@@ -221,14 +242,15 @@ class Round {
       noteFolders(this.store);
       this.store.syncStep((t) => t.set(ROUND.FOLDERS_OWED, null));
     }
-    this.rows();
+    await this.rows();
     await this.receive();
     // After an update, what an older build couldn't read; and what waits for a folder or an undo, which no entry brings.
     for (let n = -1; n !== 0; this.did.landed += n) {
       this.go();
       n = retryAside(this.store).length;
     }
-    this.freshRows();
+    endCarried(this.store);
+    await this.freshRows();
     this.opts.between?.();
     await this.send();
     // An undo the account took: the memory is back here, and goes out again.
@@ -247,13 +269,14 @@ class Round {
     if (!this.lease.take()) throw new Stop("busy");
   }
 
-  /** The store's own rows, when they are owed. Nothing is forgotten by a cut: the note goes only after. */
-  private rows(): void {
+  /** The store's own rows, when they are owed. Nothing is forgotten by a cut: the note goes only after, and nothing is sent before. */
+  private async rows(): Promise<void> {
     // What waited because the folder settings couldn't be read: asked again, and read below when it may go.
     this.store.settleHeldFolders();
+    oweUntold(this.store, this.store.now());
     const owed = this.store.syncRead((t) => ({ why: t.get(ROUND.ROWS_OWED), gap: t.get(STATE.GAP_SINCE) }));
     if (owed == null || (owed.why === undefined && owed.gap === undefined)) return;
-    queueRows(this.store, { again: owed.why === "again" });
+    await queueRowsInTurns(this.store, { again: owed.why === "again" }, this.othersTurn);
     this.store.syncStep((t) => {
       if (t.get(ROUND.ROWS_AT) === undefined) t.set(ROUND.ROWS_AT, String(t.cursor()));
       if (t.get(ROUND.ROWS_OWED) === owed.why) t.set(ROUND.ROWS_OWED, null);
@@ -261,38 +284,32 @@ class Round {
     });
   }
 
+  /** Between two writes of a long one: another window's save gets in (`PAUSE_MS`). */
+  private readonly othersTurn = async (): Promise<void> => {
+    await new Promise((done) => setTimeout(done, PAUSE_MS));
+    this.go();
+  };
+
   /**
    * THE ROWS WERE READ BEFORE THE LOG WAS, and would tell the others of what
    * they have since taken back: a tag, a correction, a place in the core. So
-   * once the log brought anything, those that haven't left are read anew.
+   * once the log brought anything, those that haven't left are read anew, and
+   * only those: what the log brought is no news to it. An entry of a claimed
+   * night is no statement of a row, and goes or falls with the night.
    *
-   * A save in another window waits for a write here, and gives up after five
-   * seconds (`BUSY_TIMEOUT_MS`), so the old ones go a few at a time. The rows are
-   * read and queued in one step, as when sync is turned on: a delete between
-   * the two would find its words queued after it. Cut short, the next round
-   * reads them (`GAP_SINCE`, set with the first that goes).
+   * In pieces, as `queueRowsInTurns`. Nothing leaves the queue before what takes
+   * its place is in it, so cut short it is as it was, and read anew next time.
    */
-  private freshRows(): void {
+  private async freshRows(): Promise<void> {
     const { store } = this;
-    const was = store.syncRead((t) => ({ at: t.get(ROUND.ROWS_AT), cursor: t.cursor(), mine: mergeActionId(t.computer() ?? "", "") }));
-    if (was === null || was.at === undefined) return;
-    const now = store.now();
-    for (let n = Number(was.at) === was.cursor ? 0 : STALE_ROWS; n === STALE_ROWS; ) {
-      this.go();
-      n = store.syncStep((t) => {
-        const stale = t.db.all<{ action_id: string; night: null }>(
-          "SELECT action_id, NULL AS night FROM sync_queue WHERE state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND substr(action_id, 1, ?) = ? LIMIT ?",
-          was.mine.length, was.mine, STALE_ROWS,
-        );
-        return t.takeOut(stale, now);
-      });
+    const was = store.syncRead((t) => ({ at: t.get(ROUND.ROWS_AT), cursor: t.cursor(), computer: t.computer() }));
+    if (was === null || was.at === undefined || was.computer === null) return;
+    const { computer } = was;
+    if (Number(was.at) !== was.cursor) {
+      const only = new Set(store.syncRead((t) => waitingRows(t, computer))?.map((r) => rowOf(r.action_id)));
+      if (only.size > 0) await queueRowsInTurns(store, { only }, this.othersTurn);
     }
-    store.syncStep((t) => {
-      // Asked again inside: a cut before this left the note, and so does another window that took something out.
-      if (t.get(STATE.GAP_SINCE) !== undefined) queueRows(store);
-      t.set(STATE.GAP_SINCE, null);
-      t.set(ROUND.ROWS_AT, null);
-    });
+    store.syncStep((t) => t.set(ROUND.ROWS_AT, null));
   }
 
   private async receive(): Promise<void> {
@@ -313,7 +330,7 @@ class Round {
           startOver(t, page.log);
           t.set(ROUND.ROWS_OWED, "again");
         });
-        this.rows();
+        await this.rows();
         continue;
       }
       const r = applyIncoming(this.store, page);
@@ -335,17 +352,19 @@ class Round {
     let onlyDeletes = false;
     for (;;) {
       this.go();
-      const batch = this.next(onlyDeletes);
+      // Chosen and marked in one write: no delete, no folder turned off and no `--off` falls between the look and the mark.
+      const { batch, log } = this.store.syncStep((t) => {
+        if (!t.on()) throw new Stop("off");
+        const batch = this.next(onlyDeletes);
+        // Before it goes: from here on another computer may know of it, whatever becomes of the answer.
+        for (const { row } of batch ?? []) t.db.run("UPDATE sync_queue SET tried_at = ?, tries = tries + 1 WHERE action_id = ?", this.store.now(), row.action_id);
+        return { batch, log: t.log() as LogId };
+      });
       if (batch === null) continue;
       if (batch.length === 0) {
         if (onlyDeletes) throw new SyncStopped("full");
         return;
       }
-      const log = this.store.syncStep((t) => {
-        // Before it goes: from here on another computer may know of it, whatever becomes of the answer.
-        for (const { row } of batch) t.db.run("UPDATE sync_queue SET tried_at = ?, tries = tries + 1 WHERE action_id = ?", this.store.now(), row.action_id);
-        return t.log() as LogId;
-      });
       let said;
       try {
         said = await this.log.append(log, batch.map((b) => b.action));
@@ -389,7 +408,7 @@ class Round {
       refs += action.needs.length + action.words.length;
       bytes += size + 1;
       if (out.length > 0 && (bytes > MAX_REQUEST_BYTES || refs > MAX_BATCH_REFS || out.length >= (this.opts.batch ?? MAX_BATCH))) break;
-      out.push({ row, action });
+      out.push({ row, action: this.store.syncRead((t) => asTheyCallIt(t, action)) ?? action });
     }
     return out;
   }
@@ -397,13 +416,17 @@ class Round {
   /**
    * A FOLDER TURNED OFF SINCE THESE WERE QUEUED keeps its own: what was never
    * tried leaves the queue (`Store#heldBack`), and a card only such memories
-   * name goes with them, for the name it says. True when any did.
+   * name goes with them, for the name it says. ONE DELETED SINCE, and on its 24
+   * hours: none of its words go, and an undo sends it whole (`wordsAgain`).
+   * True when any did.
    */
   private takenBack(rows: readonly QueueRow[]): boolean {
     const { store } = this;
     const names = new Set(rows.filter((r) => r.tried_at === null && !KINDS_PAST_FULL.has(r.kind)).flatMap((r) => ((a) => (a === null ? [] : [...a.needs, ...a.words]))(readJson(r.action))));
     let any = false;
     const cards: Ref[] = [];
+    // One that is being erased has been cut from what waits already (`core/sync/deletes.ts`).
+    for (const { id } of store.pendingHolds()) if (names.has(id) && this.keepsItsWords(id)) any = true;
     for (const id of names) {
       const row = store.row(id);
       if (row !== undefined && isCard(row)) cards.push(id);
@@ -416,6 +439,27 @@ class Round {
       if (store.syncStep((t) => t.staysHere(id) && t.takeBack(id, store.now()) > 0)) any = true;
     }
     return any;
+  }
+
+  /**
+   * What waits and says a word of this deleted memory is taken back, and where
+   * the account never had it, all that is about it. Another memory that only
+   * says it came after this one goes: newer words are the person's own, and
+   * stay. Where an entry told of nothing
+   * else, nothing is owed for it, and the next round needn't read the whole
+   * store again (`GAP_SINCE`).
+   */
+  private keepsItsWords(id: Ref): boolean {
+    return this.store.syncStep((t) => {
+      const known = t.travelled(id);
+      const gone = t.untriedNaming(id).map((r) => ({ ...r, a: readJson(r.action) })).filter(({ a }) => a === null || !wordless(a, id) || (!known && a.needs.includes(id)));
+      const gap = t.get(STATE.GAP_SINCE) ?? null;
+      const n = t.takeOut(gone, this.store.now());
+      // An undo asked for elsewhere doesn't send it: its rows are read again then (`leftOut`).
+      if (n > 0) noteLeft(t, id);
+      if (gone.every(({ a }) => a !== null && a.words.length > 0 && a.words.every((x) => x === id))) t.set(STATE.GAP_SINCE, gap);
+      return n > 0;
+    });
   }
 
   /** How many of these the log answered for. */
@@ -433,6 +477,7 @@ class Round {
           continue;
         }
         noteSent(t, action, r.seq);
+        if (action.payload === null) lookForUntold(t);
         // False: its words were erased while it was on its way, and it goes again without them.
         if (t.markSent(row.action_id, row.rev, r.seq, this.store.now())) this.did.sent += 1;
       }

@@ -81,7 +81,7 @@ for (const [path, when, whole] of [["/sync/register", "before", false], ["/sync/
     assert.ok(peek("anns-other", (s) => s.row(id)?.meta)?.includes(`github.com/someone/${name}`), "with its project");
     await cli(name, ["sync", "--off"]);
     const bobs = await on(name, { as: BOB });
-    assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
+    assert.match(bobs.text, /Sign in with the account this memory was first used with \(a…@example\.com\)/);
     await otherOf(BOB, "bobs-other");
     assert.equal(holds("bobs-other", id), false);
   });
@@ -115,7 +115,7 @@ test("a yes typed in one terminal after another one joined somebody else's accou
     return "yes";
   } });
   assert.notEqual(bobs.code, 0);
-  assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
+  assert.match(bobs.text, /Sign in with the account this memory was first used with \(a…@example\.com\)/);
   await annStays("late", id);
 });
 
@@ -132,7 +132,7 @@ test("the same when it was joined after the yes, just before the step that would
     return res;
   } });
   assert.equal(once, true);
-  assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
+  assert.match(bobs.text, /Sign in with the account this memory was first used with \(a…@example\.com\)/);
   await annStays("later", id);
 });
 
@@ -144,8 +144,24 @@ test("the same for a yes by its code, for a sign-in that waited while another wa
   writeUnanswered(dirOf("coded"), u);
   const asked: string[] = [];
   const said = await cli("coded", ["sync", "--yes", "4821"], { fetch: async (url) => (asked.push(new URL(url).pathname), new Response("{}")) });
-  assert.match(said.text, /synced with another account before \(a…@example\.com\)/);
+  assert.match(said.text, /Sign in with the account this memory was first used with \(a…@example\.com\)/);
   assert.deepEqual(asked, ["/oauth/revoke"]);
   assert.equal(readUnanswered(dirOf("coded")), null);
   await annStays("coded", id);
+});
+
+test("on, and stopped before the note of its question went: nothing is asked, and a no signs nobody out", async () => {
+  // One that is on already: the server takes only so many sign-ins an hour from here.
+  const dir = dirOf("coded");
+  const left = { signIn: readSignIn(dir)!, account: peek("coded", (s) => s.syncRead(accountOf))!, code: "4821", until: Date.now() + 1_800_000 };
+  for (const said of [["sync"], ["sync", "--no", "4821"], ["sync", "--yes", "4821"], ["sync", "--no", "1111"]]) {
+    writeUnanswered(dir, left);
+    const asked: string[] = [];
+    const out = await cli("coded", said, { fetch: async (url) => (asked.push(url), new Response("{}")) });
+    assert.match(out.text, /Sync is on/);
+    assert.doesNotMatch(out.text, /If that is your account|has been sent yet/);
+    assert.equal(out.code === 0, said[1] !== "--no", out.text);
+    assert.deepEqual([asked, readUnanswered(dir), readSignIn(dir)?.client], [[], null, left.signIn.client]);
+  }
+  assert.equal((await cli("coded", ["sync", "--now"])).code, 0);
 });

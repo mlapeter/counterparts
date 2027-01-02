@@ -1134,6 +1134,53 @@ describe("the way back", () => {
     });
   }
 
+  for (const how of ["corrected", "changed", "settled"] as const) {
+    test(`a memory the first move-in brought was ${how} online before the second: an undo still takes the second one back`, async () => {
+      const { laptop, online, kiln } = await twoLives();
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      await online.call("recall", { ids: [kiln] });
+      const FITTED = "The glaze kiln flue was fitted on Tuesday by Odile.";
+      if (how === "settled") {
+        const newer = await online.remember({ title: "Flue fitted", text: FITTED });
+        await online.call("recall", { ids: [newer, kiln] });
+        const r = await online.call("remember", { settle: { holds: newer, over: kiln, how: "corrected", why: "fitted now" } });
+        assert.ok((r["settle"] as { pair?: string } | undefined)?.pair, JSON.stringify(r));
+      } else await online.remember({ title: "Kiln flue", text: FITTED, updates: kiln, how, why: "fitted now" });
+      const CANOE = "A purple canoe was rented from the lakeside hut for August.";
+      await laptop.remember({ title: "Canoe", text: CANOE });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      assert.ok((await online.rows()).said.includes(CANOE));
+
+      const r = await online.door().undo(online.personId);
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.equal(/couldn't be kept|stayed/.test(JSON.stringify(r)), false, JSON.stringify(r));
+      const now = await online.rows();
+      assert.ok(now.said.includes(FITTED), "what was said online");
+      assert.equal(now.said.includes(CANOE), false, "what only the second move-in brought");
+    });
+  }
+
+  test("what a night linked to a memory the computer brought is no reason to keep it, and goes with it", async () => {
+    const { laptop, online, kiln, choir } = await twoLives();
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    await inside(online, (s) => assert.equal(s.linkSame(choir, kiln, "night"), true));
+    await laptop.remember({ title: "Canoe", text: "A purple canoe was rented from the lakeside hut for August." });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const r = await online.door().undo(online.personId);
+    assert.ok(r.ok);
+    assert.equal(/couldn't/.test(JSON.stringify(r)), false, JSON.stringify(r));
+    await inside(online, (s) => assert.deepEqual([s.row(kiln), s.row(choir)?.archived], [undefined, 0]));
+  });
+
+  test("what couldn't go into the copy, or couldn't be told apart, is said when it is undone", async () => {
+    const { laptop, online } = await twoLives();
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const info = join(online.tenant, "before-merge", "merge.json");
+    writeFileSync(info, JSON.stringify({ ...(JSON.parse(readFileSync(info, "utf8")) as object), short: 2, whole: true }));
+    const r = await online.door().undo(online.personId);
+    assert.match(JSON.stringify(r), /2 small things from since then couldn't be kept.*between your two move-ins is still there/);
+  });
+
   test("handoffs: after a second move-in and an undo, the online one stands and neither of the computer's is there", async () => {
     const { laptop, online } = await twoLives();
     const next = (what: string): string => `Next on the kiln, ${what}: sweep the shelf under the window and check the burner hose before anybody lights it again on Saturday.`;

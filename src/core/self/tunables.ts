@@ -20,6 +20,7 @@
  */
 
 import { PAGE_ROOM_BYTES } from "./briefing.js";
+import { WORD_MIN } from "./content-words.js";
 
 export interface SelfTunables {
   // ── briefing lanes ────────────────────────────────────────────────────────
@@ -831,7 +832,7 @@ export const SET_DOWN_LIMITS = {
   /** A writer's why, at most this many characters (cut at a word, "…"). */
   WHY_CHARS: 200,
   /** The shortest word counted: "a", "of" and "to" carry nothing. */
-  WORD_MIN: 3,
+  WORD_MIN,
   /** Most set-down memories one write makes one by one: past it, the rest go into ONE memory with every line in full (a page rewritten from nothing is not forty memories). */
   MAX_PER_WRITE: 12,
   /** Set-down memories read when looking for one life touched since, or one a write brought back: the newest this many. */

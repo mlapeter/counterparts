@@ -8,16 +8,21 @@
  * lived day: uses travel as marks, and the first merge sends what was gathered
  * before (`strength`).
  */
+import { existsSync } from "node:fs";
+
 import { asWritten } from "../as-written.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { isRef } from "../kinds.js";
-import { setStamps, stampsOf } from "./land.js";
+import { aboutOfRow, landAbout } from "./about.js";
+import { setStamps, stampsOf, stampsThere } from "./land.js";
+import { COPIED } from "../made-from.js";
 import { notOfAnUndoneNight } from "./night-undone.js";
 import { ownTagsAfter } from "./order.js";
+import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionKind, ArchivedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
+import type { AboutSaid, ActionKind, ArchivedThere, ChangedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
 
 /** Where an arriving memory keeps its project, as a git address: this computer may have no folder for it. */
 export const PROJECT_META = "projectAddress";
@@ -25,6 +30,7 @@ export const PROJECT_META = "projectAddress";
 export interface Carried {
   readonly earlier?: readonly VersionAsWritten[] | undefined;
   readonly strength?: StrengthCarried | undefined;
+  readonly changed?: ChangedThere | undefined;
   /** Leave it out of recall from birth (a handoff's earlier words; one the librarian archived where it comes from). */
   readonly archived?: ArchivedThere | undefined;
 }
@@ -41,12 +47,14 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   if (earlier.length > 0 || carried.strength !== undefined) {
     store.adoptHistory(id, { earlier, ...(carried.strength === undefined ? {} : { strength: carried.strength }) });
     // Those changes were made there, not here.
-    const stamps = stampsOf(store, tables, id);
-    setStamps(store, tables, id, Object.fromEntries(Object.entries(stamps).map(([f, s]) => [f, [s[0], action.computer] as const])));
+    const stamps = carried.changed === undefined ? stampsOf(store, tables, id) : stampsThere(carried.changed, action.computer, ctx.receivedAt);
+    setStamps(store, tables, id, Object.fromEntries(Object.entries(stamps).map(([f, s]) => [f, carried.changed === undefined ? ([s[0], action.computer] as const) : s])));
   }
   if (m.confidence !== null) store.setBeliefFields(id, { confidence: m.confidence });
   addMarks(store, tables, id, m);
-  if (m.type === "schema") linksWaitingFor(store, tables, id);
+  const marks = (ctx.payload as { readonly marks?: AboutSaid } | null)?.marks;
+  if (marks !== undefined || id !== m.id) landAbout(store, tables, id, aboutOfRow(m, marks, action.at), ctx.receivedAt);
+  if (m.type === "schema") linksWaitingFor(store, tables, id, [id]);
   if (carried.archived !== undefined) store.archive(id, carried.archived.reason, { authoredAt: carried.archived.at });
   return { is: "applied" };
 }
@@ -113,7 +121,8 @@ export function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWri
   const scope = m.project === null ? null : folderOf(tables, m.project);
   const { origin: _o, source: _s, ...bag } = metaHere(m.meta, ctx.here);
   return {
-    id: m.id,
+    // By the name it has here: one brought back after its erase has other names already.
+    id: ctx.here(m.id),
     type: m.type,
     kind: m.kind,
     body: m.body,
@@ -157,16 +166,17 @@ export function metaHere(meta: Readonly<Record<string, unknown>>, here: (id: Ref
   return at(meta) as Record<string, unknown>;
 }
 
-/** This computer's folder for a project: the one seen last, when there are two. */
+/** This computer's folder for a project: when there are two, the one worked in last (`adapters/sync/folders.ts#noteFolder`) of those still there. */
 export function folderOf(tables: SyncTables, address: ProjectAddress): string | null {
-  return tables.db.get<{ folder: string }>("SELECT folder FROM sync_folders WHERE address = ? ORDER BY at DESC, folder LIMIT 1", address)?.folder ?? null;
+  const all = tables.db.all<{ folder: string }>("SELECT folder FROM sync_folders WHERE address = ? ORDER BY at DESC, folder", address).map((r) => r.folder);
+  return (all.length > 1 ? all.find((f) => existsSync(f)) : undefined) ?? all[0] ?? null;
 }
 
 // ── what it gathered ────────────────────────────────────────────────────────
 
 export function addMarks(store: Store, tables: SyncTables, id: Ref, m: Pick<MemoryAsWritten, "tags" | "feelings" | "traits" | "subjects">): void {
   addTags(store, id, m.tags);
-  addFeelings(store, id, m.feelings);
+  addFeelings(store, tables, id, m.feelings);
   addTraits(store, id, m.traits);
   for (const s of m.subjects) {
     const card = tables.here(s);
@@ -181,24 +191,41 @@ function linkList(tables: SyncTables, card: Ref): string[] {
   const v = tables.get(`${LINK}${card}`);
   return v === undefined ? [] : (JSON.parse(v) as string[]);
 }
-/** A card has arrived: link the memories that came before it and named it. */
-function linksWaitingFor(store: Store, tables: SyncTables, card: Ref): void {
-  const ids = linkList(tables, card).filter((id) => store.row(id) !== undefined);
-  if (ids.length > 0) store.linkSubjects(ids.map((memoryId) => ({ memoryId, subjectId: card })), "named");
-  tables.set(`${LINK}${card}`, null);
+/** A card has arrived, a new one or one that is here already: link the memories that came before it and named it, by any of its ids. */
+export function linksWaitingFor(store: Store, tables: SyncTables, card: Ref, names: readonly Ref[]): void {
+  for (const name of new Set(names)) {
+    const ids = linkList(tables, name);
+    if (ids.length === 0) continue;
+    const here = ids.map((id) => tables.here(id)).filter((id) => store.row(id) !== undefined);
+    if (here.length > 0) store.linkSubjects(here.map((memoryId) => ({ memoryId, subjectId: card })), "named");
+    tables.set(`${LINK}${name}`, null);
+  }
 }
+
+/**
+ * An erase emptied this reflection: what somebody who hadn't heard says of it comes in without words, as what was there
+ * lost them (`store/owner-op-seam.ts#redactEntryMemory`). They may be the erased ones, and nobody here can ask.
+ */
+const isEmptied = (store: Store, id: Ref): boolean => store.row(id)?.body === REDACTED_REFLECTION;
 
 /** Returns how many were new. A tag keeps how it was given. */
 export function addTags(store: Store, id: Ref, tags: readonly TagAsWritten[]): number {
   let n = 0;
+  if (isEmptied(store, id)) return n;
   for (const t of tags) n += store.tagMemory(id, [t.tag], t.via);
   return n;
 }
 
-/** Each under the id it was given, so the same one twice is one. Returns how many were new. */
-export function addFeelings(store: Store, id: Ref, feelings: readonly FeelingAsWritten[]): number {
+/**
+ * Each under the id it was given, so the same one twice is one. Returns how many were new. One copied from another
+ * memory (`made-from.ts#copiedFrom`): that is kept, for the erase of that one, and where it is erased already the words
+ * don't come in.
+ */
+export function addFeelings(store: Store, tables: SyncTables, id: Ref, feelings: readonly FeelingAsWritten[]): number {
   const have = new Set(store.feelingsFor(id).map((f) => f.id));
-  let left = feelings.filter((f) => !have.has(f.id));
+  const emptied = isEmptied(store, id);
+  let left = feelings.filter((f) => !have.has(f.id)).map((f) => (emptied || (f.from ?? []).some((x) => store.isErased(tables.here(x))) ? { ...f, carriedBy: "", otherWord: f.otherWord === null ? null : f.core, from: [] } : f));
+  for (const f of left) if ((f.from ?? []).length > 0) tables.set(`${COPIED}${f.id}`, [...new Set((f.from ?? []).map((x) => tables.here(x)))].join(" "));
   const n = left.length;
   // The one beneath goes in first; one whose own isn't anywhere stands by itself.
   while (left.length > 0) {
@@ -223,7 +250,8 @@ export function addFeelings(store: Store, id: Ref, feelings: readonly FeelingAsW
 
 export function addTraits(store: Store, id: Ref, traits: readonly TraitAsWritten[]): number {
   const have = new Set(store.traitsFor(id).map((t) => t.id));
-  const fresh = traits.filter((t) => !have.has(t.id));
+  const emptied = isEmptied(store, id);
+  const fresh = traits.filter((t) => !have.has(t.id)).map((t) => (emptied ? { ...t, carriedBy: "" } : t));
   if (fresh.length === 0) return 0;
   store.addTraits(
     id,

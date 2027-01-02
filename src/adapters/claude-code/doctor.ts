@@ -172,7 +172,7 @@ import { denyFindings, hostFindings, runtimeFindings, desktopFindings } from "./
 import { modesFindings } from "./doctor-modes.js";
 import { recallStepFindings } from "./doctor-recall-steps.js";
 import type { HostReading, DesktopReading } from "./doctor-host.js";
-import { syncFindings } from "./doctor-sync.js";
+import { syncFindings, syncKeyFindings } from "./doctor-sync.js";
 import { transcriptsFindings } from "./doctor-transcripts.js";
 import { owedFolders, readOwed, crashWriteUpFindings, nightHeldFindings, overdueWords } from "./doctor-write-ups.js";
 import type { OwedSource, OwedReading } from "./doctor-write-ups.js";
@@ -2234,21 +2234,37 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
     return [];
   }
   if (late.length === 0) return [];
-  const one = late.length === 1;
-  const tried = late.filter((h) => h.claims > 0).length;
+  // ERASED, AND NOT EVERYWHERE YET (2027-01-01): the memory is blank, and a step after that keeps failing.
+  const behind = late.filter((h) => h.blanked === true).length;
+  // AND ONE THAT ONLY WAITS FOR THE WRITE-AHEAD FILE, for more than a day: something keeps the store open.
+  const beside = late.filter((h) => h.beside === true).length;
+  const held = late.length - behind - beside;
+  const one = held === 1;
+  const tried = late.filter((h) => h.claims > 0 && h.blanked !== true && h.beside !== true).length;
   // One cut short has gone dark, so the console has nothing left to remove: only the sweep finishes it.
   const byHand = late.filter((h) => h.unfinished !== true);
-  const log = "`counterparts log` shows why an erase failed (cli.removal.sweep, holds.threw).";
+  const log = `\`counterparts log\` shows why an erase failed (cli.removal.sweep, ${behind > 0 ? "cli.removal.left, " : ""}holds.threw).`;
+  const say = [
+    held === 0
+      ? null
+      : `${String(held)} ${one ? "deletion" : "deletions"} overdue: ${one ? "a memory" : "memories"} deleted in chat ${one ? "is" : "are"} still not erased${tried > 0 ? ` (${String(tried)} tried and failed; tried again later)` : ", more than 48 hours after the erase was due (no session has run it since)"}. ${one ? "It stays" : "They stay"} hidden, and can no longer be undone from chat once tried.`,
+    behind === 0
+      ? null
+      : `${String(behind)} ${behind === 1 ? "deletion" : "deletions"} not finished: the ${behind === 1 ? "memory is" : "memories are"} erased, but some of the words may still be in the search index, in a chapter's file under journal/ or in unused parts of the store's files.`,
+    beside === 0
+      ? null
+      : `${String(beside)} ${beside === 1 ? "deletion" : "deletions"} almost finished: the ${beside === 1 ? "memory is" : "memories are"} erased, but something has kept the store open for more than a day, so some of the words may still be in its -wal file. Closing every program that uses this memory empties it.`,
+  ].filter((x) => x !== null);
   return [
     finding(
       "deletions-overdue",
       "amber",
       "Deletions",
-      `${String(late.length)} ${one ? "deletion" : "deletions"} overdue: ${one ? "a memory" : "memories"} deleted in chat ${one ? "is" : "are"} still not erased${tried > 0 ? ` (${String(tried)} tried and failed; tried again later)` : ", more than 48 hours after the erase was due (no session has run it since)"}. ${one ? "It stays" : "They stay"} hidden, and can no longer be undone from chat once tried.`,
+      say.join(" "),
       byHand.length === 0
-        ? `The background worker finishes ${one ? "it" : "them"} by itself. ${log}`
+        ? `The background worker finishes ${late.length === 1 ? "it" : "them"} by itself. ${log}`
         : `Erase ${byHand.length === 1 ? "it" : "them"} now: ${byHand.map((h) => `counterparts remove ${h.id} --confirm`).join(" · ")}. ${log}`,
-      { overdue: late.length, tried },
+      { overdue: late.length, tried, ...(behind === 0 ? {} : { behind }), ...(beside === 0 ? {} : { beside }) },
     ),
   ];
 }
@@ -3807,6 +3823,7 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     ...(input.budgetMs !== undefined ? [] : [["updates", (): Finding[] => updateFindings(input, store)] as const]),
     // 2027-01-01: one memory on several computers. Silent while it is off; a few counts while it is on.
     ["sync", () => syncFindings(store, input.install)],
+    ["sync.keys", () => syncKeyFindings()],
     // P8 lane S (2026-12-06): Claude Code's transcripts read or not, and the
     // search index's counts. Never red; opens a cache file: not at session start.
     ...(unread || input.budgetMs !== undefined ? [] : [["transcripts", (): Finding[] => transcriptsFindings(input, store)] as const]),

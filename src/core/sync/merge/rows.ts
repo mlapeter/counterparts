@@ -19,6 +19,10 @@
  *
  * WHAT STAYS has its reason in `left`, and is still in its own store.
  */
+import { saidAgainIn } from "../said-again.js";
+import { changedAsWritten } from "../handlers/land.js";
+import { pairId } from "../handlers/stands.js";
+import { handedAtNight, nightDays } from "../handed.js";
 import { HANDOFF_META_SESSION, HANDOFF_ROLE, handoffAuthorship } from "../../handoff/index.js";
 import { unfade } from "../../physics/index.js";
 import { CORRECTED_REASON, provisionalOf, settleDetail } from "../../reconsolidation.js";
@@ -30,20 +34,28 @@ import { earlierHandoffOf } from "../../store/index.js";
 import { createHmac, randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import { isHome } from "../../counterpart-projects.js";
-import { hashText } from "../../store/prose.js";
+import { folderOf, hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
-import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
+import { aboutTold } from "../handlers/about.js";
+import { staysAsPlanted } from "../starters.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
-import { UNNAMED, WITH, asksOf, cutFrom, plainReason } from "../delete-state.js";
-import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
+import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf } from "../delete-state.js";
+import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
+import { MADE_BY_A_SETTLE, OUT, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
+import { undoneApart } from "../tag-words.js";
+import { DELETE_KEY, asSaid, keysUnder, rowNamed } from "../delete-keys.js";
+import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
+import { REDACTED_JOURNAL } from "../../store/night-quotes.js";
+import { STATE } from "../tables.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
+import type { First, Name } from "../named.js";
 import type { Store } from "../../store/index.js";
 import type { MemoryStatus, SaidBy } from "../../store/marks.js";
-import type { MemoryRow, SettleRow, VersionRow } from "../../store/operational.js";
+import type { ContradictionRow, MemoryRow, SettleRow, VersionRow } from "../../store/operational.js";
 import type { ActionDraft, CalendarDate, ComputerId, Instant, MemoryAsWritten, Payloads, Ref, VersionAsWritten } from "../types.js";
 
 /** A row that was not sent, and why. Ids only, never words. */
@@ -70,9 +82,9 @@ export const ENTRY_ROOM_BYTES = 900 * 1024;
 /**
  * The store, telling each lived day's date once. Every memory asks it, most
  * share a few hundred days, and each answer is a scan (10,000 memories took 12
- * seconds, nearly all of it here). Good for one read of the rows, no longer.
+ * seconds, nearly all of it here). Good for one read of the rows, or one page of the log, no longer.
  */
-function withDaysKept(store: Store): Store {
+export function withDaysKept(store: Store): Store {
   const dates = new Map<number, string | null>();
   const dateOfLivedDay = (day: number): string | null => {
     const had = dates.get(day);
@@ -85,8 +97,12 @@ function withDaysKept(store: Store): Store {
 }
 
 /** What a settle, and its being taken back, are called in an entry's id: a take-back names the settle it is of (`stores.ts#theirsToTakeBack`). */
-export const settledId = (pair: Ref, seq: number): string => `settle_${pair}_${String(seq)}`;
-export const unsettledId = (pair: Ref, seq: number | "asked"): string => `unsettle_${pair}_${String(seq)}`;
+/** By its name and never by its place in the trail: that changes each time another answer takes its place. */
+const settledId = (pair: Ref, n: Name): string => `settle_${pair}_${String(n.at)}_${n.computer ?? ""}`;
+const unsettledId = (pair: Ref, n: Name | "asked"): string => `unsettle_${pair}_${n === "asked" ? n : `${String(n.at)}_${n.computer ?? ""}`}`;
+
+/** What was said of a memory's place in the core. Two stores number theirs alike, so its moment is in it: another word, another row. */
+export const coreRowId = (id: Ref, e: { readonly seq: number; readonly at: Instant }): string => `core_${id}_${String(e.seq)}_${e.at.toString(36)}`;
 
 /** `sync_state`, and never sent: what makes an id from words on this computer one nobody can guess the words from. */
 const SECRET = "merge.secret";
@@ -153,6 +169,11 @@ export interface ReadOptions {
   readonly key?: string;
   /** Tests: a smaller entry. */
   readonly roomBytes?: number;
+  /**
+   * Handed what was read since the last stop, at each one, in order; the answer then has no drafts. Whoever writes each
+   * piece down before anybody else may write (`queue.ts`) may let others in between two: each row is read in its own piece.
+   */
+  readonly take?: (drafts: readonly ActionDraft[]) => void;
 }
 
 export function readRows(store: Store, opts: ReadOptions): RowsRead {
@@ -161,8 +182,8 @@ export function readRows(store: Store, opts: ReadOptions): RowsRead {
 
 /**
  * The same, stopping whenever it has run for `STEP_MS`, for a server whose
- * other people wait meanwhile. The store must not change between two steps:
- * only inside its own turn.
+ * other people wait meanwhile. The store must not change between two steps
+ * (only inside its own turn), but with `take`.
  */
 export function readingRows(store: Store, opts: ReadOptions): Generator<void, RowsRead> {
   return new Reader(store, opts).read();
@@ -196,6 +217,12 @@ export function draftsOf(store: Store, id: Ref, opts: ReadOptions): readonly Act
   return new Reader(store, { heldBack: (x) => store.heldBack(x), folderFenced: (f) => store.folderFenced(f), ...opts }).readOne(id);
 }
 
+/**
+ * A row sent again because its first entry was emptied: a new id, and the same row still (`queue.ts#rowOf`, `waitingRows`), so
+ * what reads the rows again finds it. Before the number of a part, which is read off the end (`isLaterPart`).
+ */
+export const renewed = (id: string, fresh: string): string => id.replace(/(_p\d+)?$/, (part) => `.r${fresh}${part}`);
+
 /** A row's id without the part only its own computer can work out (`Reader#keyOf`). */
 export const withoutMark = (id: string): string => id.replace(/\.m[0-9a-f]{24}/g, "");
 
@@ -223,8 +250,12 @@ class Reader {
   private readonly left: LeftBehind[] = [];
   /** Every memory, card or chapter that goes: what another action may name. */
   private readonly going = new Set<Ref>();
-  private readonly denied: ReadonlySet<string>;
-  private readonly held: readonly { readonly id: Ref; readonly title: string; readonly sentences: readonly string[] }[];
+  private denied: ReadonlySet<string> = new Set();
+  private held: readonly { readonly id: Ref; readonly title: string; readonly sentences: readonly string[] }[] = [];
+  private deletesSeen = "";
+  private readonly take: ((drafts: readonly ActionDraft[]) => void) | undefined;
+  /** What settles that go weakened, and by how much (`uncut`). */
+  private cuts: ReadonlyMap<Ref, readonly number[]> = new Map();
   private readonly store: Store;
   private readonly computer: ComputerId;
   private readonly room: number;
@@ -254,24 +285,51 @@ class Reader {
     this.outOfRecall = opts.outOfRecall === true;
     this.keep = opts.keep ?? ((): void => undefined);
     this.folderFenced = opts.folderFenced ?? ((): false => false);
-    this.denied = new Set(store.deniedIds());
-    this.held = store.holds().map((h) => {
+    this.take = opts.take;
+    this.lookAtDeletes();
+  }
+
+  private lookAtDeletes(): void {
+    const { store } = this;
+    const denied = store.deniedIds();
+    const holds = store.holds();
+    const now = JSON.stringify([denied, holds.map((h) => [h.id, h.at])]);
+    if (now === this.deletesSeen) return;
+    this.deletesSeen = now;
+    this.denied = new Set(denied);
+    this.held = holds.map((h) => {
       const doc = store.heldProse(h.id);
       return { id: h.id, title: plain(doc?.title ?? ""), sentences: sentencesOf(doc?.body ?? "").map(plain).filter((s) => s.length >= 20) };
     });
   }
 
+  /** Let the others in. What they deleted meanwhile is not read out after. */
+  private *stop(): Generator<void> {
+    this.hand();
+    yield;
+    if (this.take !== undefined) this.lookAtDeletes();
+  }
+  private hand(): void {
+    if (this.take !== undefined && this.drafts.length > 0) this.take(this.drafts.splice(0));
+  }
+
   *read(): Generator<void, RowsRead> {
     this.whole = true;
     this.deletes();
-    const rows: MemoryRow[] = [];
+    const found: { readonly id: Ref; readonly at: Instant }[] = [];
     yield* this.each(this.store.list(), (id) => {
       const row = this.readable(id);
-      if (row !== null) rows.push(row);
+      if (row !== null) found.push({ id, at: bornAt(row) });
     });
-    rows.sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
+    // By id, and each read again when its turn comes: it may have changed meanwhile, or gone.
+    const rows = found.sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)).map((r) => r.id);
     const page = findPageRow(this.store);
-    yield* this.each(rows, (row) => {
+    const eachRow = (ids: readonly Ref[], f: (row: MemoryRow) => void): Generator<void> =>
+      this.each(ids, (id) => {
+        const row = this.readable(id);
+        if (row !== null) f(row);
+      });
+    yield* eachRow(rows, (row) => {
       if (row.id === page || this.roleOf(row) === "entity") return;
       const why = this.mayGo(row);
       if (why === null) return;
@@ -280,39 +338,58 @@ class Reader {
     });
     this.nightsOfKept();
     if (this.kept.size > 0) {
-      yield* this.each(rows, (row) => {
+      yield* eachRow(rows, (row) => {
         if (row.id === page || this.kept.has(row.id) || !this.madeOfKept(row)) return;
         this.keepWhatWasMade(row.id);
       });
     }
-    const sent: MemoryRow[] = [];
+    this.cuts = this.cutsOfSettles();
+    const sent: Ref[] = [];
     for (const cards of [true, false]) {
-      yield* this.each(rows, (row) => {
-        if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
+      yield* eachRow(rows, (row) => {
+        if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row.id);
       });
     }
-    yield* this.each(sent, (row) => this.whatBecameOf(row));
-    yield* this.each(sent, (row) => this.marks(row));
+    yield* eachRow(sent, (row) => {
+      this.whatBecameOf(row);
+      this.broughtBack(row);
+    });
+    yield* eachRow(sent, (row) => this.marks(row));
     yield* this.pairs();
-    if (page !== null) this.page(page);
-    yield;
-    this.nights();
-    yield;
+    if (page !== null && this.readable(page) !== null) this.page(page);
+    yield* this.stop();
+    yield* this.nights();
+    yield* this.stop();
     yield* this.settings();
+    this.hand();
     return { drafts: this.drafts, left: this.left, pages: this.pages };
   }
 
   private *each<T>(all: Iterable<T>, f: (x: T) => void): Generator<void> {
     for (const x of all) {
       f(x);
-      if (this.timeUp()) yield;
+      if (this.timeUp()) yield* this.stop();
     }
   }
 
   readOne(id: Ref): readonly ActionDraft[] {
     const row = this.readable(id);
-    if (row !== null && id !== findPageRow(this.store) && this.mayGo(row) === null) this.one(row);
+    if (row !== null && id !== findPageRow(this.store) && this.mayGo(row) === null) {
+      this.cuts = new Map([[id, this.cutsOn(id)]]);
+      this.one(row);
+    }
     return this.drafts;
+  }
+
+  /** What settles and proposals over this memory have cut from it here, where the other side goes too (`uncut`). */
+  private cutsOn(id: Ref): readonly number[] {
+    return (this.store.contradictionsOf([id]).get(id) ?? []).flatMap((c) => {
+      const other = c.a === id ? c.b : c.a;
+      const row = this.store.row(other);
+      if (!this.isGone(other) && (row === undefined || this.mayGo(row) !== null)) return [];
+      const stands = this.store.contradictionSettles({ pairId: c.id }).filter((x) => x.action === "settle" && x.undone === 0 && x.how !== null);
+      return this.cutBy(c, stands, !this.isGone(other)).flatMap((f) => (f.id === id ? [f.factor] : []));
+    });
   }
 
   /** Null, or why its folder keeps it here. A handoff kept for want of a git address: its folder may have one by now (`handoff`). */
@@ -349,7 +426,14 @@ class Reader {
     const gone = new Map<string, Instant>();
     for (const r of this.store.removalRecord()) if (["dark", "chased", "complete"].includes(r.stage) && !gone.has(r.memory_id)) gone.set(r.memory_id, r.at);
     // Erased and brought back (an undo taken in time elsewhere) is not erased.
-    for (const [id, at] of gone) if (this.store.isErased(id)) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null } });
+    for (const [id, at] of gone) {
+      if (!this.store.isErased(id)) continue;
+      const ends = endsOf(this.store, id);
+      // And which rows it took the words from, for a computer where nothing ties them to it (`delete.named.`).
+      const rows = asSaid(this.store.syncRead((t) => t.get(`${DELETE_KEY.NAMED}${id}`))?.split(" ") ?? []);
+      if (ends === null) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null, ...rows } });
+      else for (const heldAt of ends) this.put(`erase_${id}_${String(heldAt)}`, at, { kind: "erase", payload: { id, heldAt, ...rows } });
+    }
     // Taken back: who heard of the delete has to hear of that too, or erases it when its day is over.
     for (const id of new Set(this.store.removalRecord().map((r) => r.memory_id))) {
       if (this.store.isErased(id)) continue;
@@ -360,6 +444,8 @@ class Reader {
     // Every delete that stands, not the last alone, and with which memory it went: one it went with comes after that one.
     const holds: { id: Ref; at: Instant; main: Ref | null; unnamed: boolean }[] = [];
     for (const h of this.store.holds()) {
+      // Hidden here only for its likeness to a deleted one: nobody else's.
+      if (likeOf(this.store, h.id) !== null) continue;
       const why = new Map(this.store.removalRecord(h.id).filter((r) => r.stage === "held").map((r) => [r.at, plainReason(r.reason ?? "")]));
       const { standing } = asksOf(this.store, h.id);
       for (const at of standing.length === 0 ? [h.at] : standing) {
@@ -385,6 +471,12 @@ class Reader {
     return row.type === "schema" ? bagOf(row.meta)["role"] : null;
   }
 
+  private againOf: ((id: Ref) => { again?: readonly Ref[] }) | null = null;
+  private again(id: Ref): { again?: readonly Ref[] } {
+    this.againOf ??= this.store.syncRead((t) => saidAgainIn(this.store, t)) ?? (() => ({}));
+    return this.againOf(id);
+  }
+
   /** One row into its action. False: it stays. */
   private one(row: MemoryRow): boolean {
     if (this.kept.has(row.id)) return false;
@@ -393,9 +485,14 @@ class Reader {
       this.stays(row.id, why);
       return false;
     }
+    if (row.body === REDACTED_REFLECTION && this.emptiedForNothing().has(row.id) && this.store.othersHave(row)) {
+      this.stays(row.id, "emptied-by-an-undone-delete");
+      return false;
+    }
     const written = asWritten(this.store, row.id);
-    const strength = strengthAsWritten(this.store, row.id);
-    if (written === null || strength === null) return false;
+    const as = strengthAsWritten(this.store, row.id);
+    if (written === null || as === null) return false;
+    const strength = { ...as, fade: this.uncut(row.id, as.fade) };
     const cut = this.cutOf(row.id);
     const memory: MemoryAsWritten = cut === null ? { ...written, body: this.sayable(row.id, written.body) } : unprinted({ ...written, body: this.sayable(row.id, written.body) });
     // What other computers call it: once the entry that first said so has lost its words, only this one tells a later computer,
@@ -405,21 +502,22 @@ class Reader {
     const now = `${this.keyOf(row, written, names)}${archived === null ? "" : `.a${archived.at.toString(36)}`}`;
     const role = this.roleOf(row);
     if (role === HANDOFF_ROLE) return this.handoff(row, memory, now);
-    const parts = this.inParts(row.id, { memory, strength });
+    const changed = this.store.syncRead((t) => changedAsWritten(this.store, t, row.id));
+    const parts = this.inParts(row.id, { memory, strength, changed });
     if (parts === null) {
       this.stays(row.id, "too-big");
       return false;
     }
     parts.forEach((earlier, i) => {
       const what = `${now}${i === 0 ? "" : `_p${String(i + 1)}`}`;
-      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(names.length > 0 ? { names } : {}), ...(archived === null ? {} : { archived }) };
+      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(changed === null || changed.fields.length === 0 ? {} : { changed }), ...(names.length > 0 ? { names } : {}), ...(archived === null ? {} : { archived }) };
       if (role === "entity") {
         // As it is written out, not as it stands here: a name only a memory kept here says is off it (`withoutKeptNames`).
         const meta = memory.meta;
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
         this.put(`card_${what}`, bornAt(row), { kind: "card.save", payload });
       } else {
-        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...carried } });
+        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...(memory.type === "memory" ? this.again(row.id) : {}), ...(memory.about === null ? {} : this.store.syncRead((t) => aboutTold(t, row))), ...carried } });
       }
     });
     this.going.add(row.id);
@@ -436,7 +534,10 @@ class Reader {
   private keyOf(row: MemoryRow, written: MemoryAsWritten, names: readonly Ref[]): string {
     const { salience: _s, confidence: _c, project: _p, tags, feelings, traits, subjects, ...words } = written;
     const sorted = (l: readonly unknown[]): string[] => l.map((x) => JSON.stringify(x)).sort();
-    const mark = this.markOf(JSON.stringify(words), ...[tags, feelings, traits, subjects, names].map((l) => JSON.stringify(sorted(l))));
+    // The same said again of whose it is, later: it reads the same, and may be what stands over another computer's.
+    const marks = row.about === null ? undefined : this.store.syncRead((t) => aboutTold(t, row))?.marks;
+    const marked = marks === undefined ? [] : [[...marks.heads.map((w) => w.name), ...marks.gone]];
+    const mark = this.markOf(JSON.stringify(words), ...[tags, feelings, traits, subjects, names, ...marked].map((l) => JSON.stringify(sorted(l))));
     // Deleted and taken back: another entry than the one before, or a computer that erased it has seen that and never has it again.
     const undone = Math.max(0, ...asksOf(this.store, row.id).undone);
     return `${row.id}${row.revision > 0 ? `.${String(row.revision)}-${this.changedAt(row)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}.m${mark}${undone > 0 ? `_u${String(undone)}` : ""}`;
@@ -460,7 +561,7 @@ class Reader {
       if (this.toComputers && this.onlyKeptName(row.id, here !== null)) return "named-by-what-stays";
     } else if (here !== null && !(here === NO_ADDRESS && role === HANDOFF_ROLE)) return here;
     // A starter as it was planted. One whose words somebody changed is theirs, and goes.
-    if (row.source === TOLD_SOURCE && !this.store.versions(row.id).some((v) => !TOLD_REVISE_REASONS.includes(v.reason))) return "starter";
+    if (staysAsPlanted(this.store, row)) return "starter";
     // Each computer's nights write its own people's cards, from memories that do travel.
     if (isCardFact(row)) return "card-fact";
     if (earlierHandoffOf(row) !== null) return null;
@@ -482,14 +583,24 @@ class Reader {
    * memory's. Written down (`keep`), so that what is done to it later doesn't send it either.
    */
   private madeOfKept(row: MemoryRow): boolean {
-    return madeOfKept(this.store, row, (x) => this.isKept(x));
+    return this.madeOfFolders(row) || hangsOnOnlyHere(this.store, row);
+  }
+  /** One that is only here since its undo counts by its folder alone: what hangs on it is asked by a rule of its own. */
+  private madeOfFolders(row: MemoryRow): boolean {
+    return madeOfKept(this.store, row, (x) => {
+      if (!this.isKept(x)) return false;
+      const from = onlyHereFor(this.heldBack(x)) ? this.store.row(x) : undefined;
+      return from === undefined || this.folderFenced(folderOf(from)) === true;
+    });
   }
   private keepWhatWasMade(id: Ref): void {
     // It went before, or came from another computer: what becomes of it has to follow, so it goes on as it was.
-    if (typeof bagOf(this.store.row(id)?.meta ?? "{}")[FROM_COMPUTER_META] === "string" || this.store.syncRead((t) => t.travelled(id)) === true) return;
+    const row = this.store.row(id);
+    const why = row !== undefined && !this.madeOfFolders(row) && hangsOnOnlyHere(this.store, row) ? MADE_OF_ONLY_HERE : MADE_OF_KEPT;
+    if (typeof bagOf(row?.meta ?? "{}")[FROM_COMPUTER_META] === "string" || this.store.syncRead((t) => t.travelled(id)) === true) return;
     this.kept.add(id);
-    this.stays(id, MADE_OF_KEPT);
-    this.keep(id, MADE_OF_KEPT);
+    this.stays(id, why);
+    this.keep(id, why);
   }
 
   /**
@@ -506,10 +617,10 @@ class Reader {
       if (from) this.nightsHere.set(id, MADE_OF_KEPT);
       else if (known.length === 0) this.nightsHere.set(id, FROM_UNKNOWN);
     };
-    for (const d of store.dreams({ limit: NO_LIMIT })) if (d.journal !== null) of(d.id, [...idsIn(d.shown), ...store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2])], null);
+    for (const d of store.dreams({ limit: NO_LIMIT })) if (d.journal !== null) of(d.id, [...idsIn(d.shown), ...handedAtNight(store, nightDays(d.date)), ...store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2])], null);
     for (const r of store.reflections({ limit: NO_LIMIT })) {
       if (r.entry === null && r.share === null) continue;
-      of(r.id, [...idsIn(r.shown), ...idsIn(r.cites), ...idsIn(r.share_cites)], r.dream_id);
+      of(r.id, [...idsIn(r.shown), ...handedAtNight(store, nightDays(r.date)), ...idsIn(r.cites), ...idsIn(r.share_cites)], r.dream_id);
       if (r.entry_id !== null && this.nightsHere.has(r.id) && !this.kept.has(r.entry_id)) this.keepWhatWasMade(r.entry_id);
     }
   }
@@ -566,7 +677,7 @@ class Reader {
    * that stand were written. Null: the memory itself is too big for one entry.
    * What a replacement kept is the `supersede`'s to make.
    */
-  private inParts(id: Ref, whole: { readonly memory: MemoryAsWritten; readonly strength: unknown }): VersionAsWritten[][] | null {
+  private inParts(id: Ref, whole: { readonly memory: MemoryAsWritten; readonly strength: unknown; readonly changed: unknown }): VersionAsWritten[][] | null {
     const size = (x: unknown): number => Buffer.byteLength(JSON.stringify(x), "utf8");
     const room = this.room - size(whole);
     if (room < 0) return null;
@@ -640,9 +751,21 @@ class Reader {
     return true;
   }
 
+  /** Erased: what was settled over the other still is. One on a delete isn't: all that hangs on it is owed until it is back or erased (`delete-state.ts#leftOut`). */
+  private isGone(id: Ref): boolean {
+    return this.store.isErased(id);
+  }
+  /** On a delete the others hear of. What is hidden here for its likeness to a deleted one, or kept here, isn't named to anybody. */
+  private onDelete(id: Ref): boolean {
+    return this.denied.has(id) && !this.isGone(id) && likeOf(this.store, id) === null && this.store.syncRead((t) => t.staysHere(id)) !== true;
+  }
+  private named(n: Name): First {
+    return this.store.syncRead((t) => firstOf(t, n)) ?? n;
+  }
+
   private overs: ReadonlySet<Ref> | null = null;
   private settledOver(): ReadonlySet<Ref> {
-    return (this.overs ??= new Set(this.store.contradictions({ limit: NO_LIMIT }).flatMap((c) => (c.state === "settled" && c.how !== null && c.over !== null && this.going.has(c.a) && this.going.has(c.b) ? [c.over] : []))));
+    return (this.overs ??= new Set(this.store.contradictions({ limit: NO_LIMIT }).flatMap((c) => (c.state === "settled" && c.how !== null && c.over !== null && [c.a, c.b].some((x) => this.going.has(x)) && [c.a, c.b].every((x) => this.going.has(x) || this.isGone(x)) ? [c.over] : []))));
   }
 
   /** It gave way to another, or somebody took it out of recall. */
@@ -652,21 +775,44 @@ class Reader {
     const reason = row.archived_reason ?? "archived";
     // A settle took it out, and goes: that takes it out there too, and back in if it is ever undone. Told apart from it, it couldn't.
     if (reason === CORRECTED_REASON && this.settledOver().has(row.id)) return;
-    const at = this.archivedAt(row);
-    // The next in the chain that goes. One the librarian took out goes only where everything does (`outOfRecall`), and says itself
-    // what it gave way to: skipped there, this would name another than the entry somebody made of it, and read as two answers.
-    let by = row.superseded_by;
-    const between = (x: Ref): boolean => !this.going.has(x);
-    for (const seen = new Set([row.id]); by !== null && between(by); ) {
-      if (seen.has(by)) by = null;
-      else {
-        seen.add(by);
-        by = this.store.row(by)?.superseded_by ?? null;
-      }
+    const causes = this.store.syncRead((t) => causesStanding(this.store, t, row.id)) ?? [];
+    for (const c of causes.length > 0 ? causes : [{ ...this.goneSince(row), by: row.superseded_by, why: reason }]) {
+      const by = this.goesOn(row.id, c.by);
+      const id = `${row.id}_${by ?? ""}_${String(c.at)}_${c.computer ?? ""}`;
+      if (by !== null) this.put(`supersede_${id}`, c.at, { kind: "supersede", payload: { old: row.id, by, saw: row.content_hash, reason: c.why, first: this.named(c) } });
+      else this.put(`archive_${id}`, c.at, { kind: "archive", payload: { id: row.id, reason: c.why, first: this.named(c) } });
     }
-    if (by !== null && by !== row.id) this.put(`supersede_${row.id}_${by}`, at, { kind: "supersede", payload: { old: row.id, by, saw: row.content_hash, reason } });
-    else this.put(`archive_${row.id}_${String(at)}`, at, { kind: "archive", payload: { id: row.id, reason } });
   }
+
+  /** When it went, and by whom. For a correction whose newer memory stays here, the settle's own name: an undo of it says that. */
+  private goneSince(row: MemoryRow): Name {
+    const s = row.archived_reason !== CORRECTED_REASON ? undefined : (this.store.contradictionsOf([row.id]).get(row.id) ?? [])
+      .flatMap((c) => (c.over === row.id && c.how === CORRECTED_REASON ? this.store.contradictionSettles({ pairId: c.id }).filter((x) => x.action === "settle" && x.undone === 0) : []))[0];
+    return s === undefined ? { at: this.archivedAt(row), computer: null } : nameInTrail(s);
+  }
+
+  /** The next in the chain that goes. One the librarian took out goes only where everything does (`outOfRecall`), and says itself
+   * what it gave way to: skipped there, this would name another than the entry somebody made of it, and read as two answers. */
+  private goesOn(from: Ref, by: Ref | null): Ref | null {
+    for (const seen = new Set([from]); by !== null && !this.going.has(by); ) {
+      // On a delete or erased: no other took its place for that.
+      if (seen.has(by) || this.denied.has(by)) return null;
+      seen.add(by);
+      by = this.store.row(by)?.superseded_by ?? null;
+    }
+    return by === from ? null : by;
+  }
+
+  /** In recall, and the others have it out: somebody took that back while sync was off. */
+  private broughtBack(row: MemoryRow): void {
+    this.wasOut ??= new Set(this.store.syncRead((t) => t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key >= 'stand.out.' AND key < 'stand.out/'").map((r) => r.key.slice(OUT.length))) ?? []);
+    if (!this.wasOut.has(row.id)) return;
+    // Still out of recall for another reason: only what is noted as taken back.
+    for (const c of this.store.syncRead((t) => causesOf(t, row.id).filter((x) => !backIsTold(t, row.id, x) && (row.archived !== 1 || causeBack(t, row.id, x)))) ?? []) {
+      this.put(`restore_${row.id}_${String(c.at)}_${c.computer ?? ""}`, row.updated_at ?? c.at, { kind: "supersede.undo", payload: { old: row.id, by: c.by, reason: c.why, of: { at: c.at, computer: c.computer } } });
+    }
+  }
+  private wasOut: ReadonlySet<Ref> | null = null;
 
   private marks(row: MemoryRow): void {
     const { store } = this;
@@ -674,7 +820,7 @@ class Reader {
     for (const w of store.prospectiveFor(id)) {
       if (w.state !== "fired" && w.state !== "suppressed" && w.state !== "expired") continue;
       const at = w.updated_at ?? w.created_at ?? bornAt(row);
-      this.put(`told_${id}_${w.window_key}`, at, { kind: "remind.told", payload: { id, window: w.window_key, on: this.dayIn(at), state: w.state } });
+      this.put(`told_${id}_${w.window_key}_${w.state}`, at, { kind: "remind.told", payload: { id, window: w.window_key, on: this.dayIn(at), state: w.state } });
     }
     if (row.type !== "schema") return;
     for (const s of store.supportOf(id)) {
@@ -695,69 +841,97 @@ class Reader {
       }
     }
     const settles = store.contradictionSettles({ limit: NO_LIMIT });
-    const cuts = new Map<Ref, number[]>();
-    const cut = (f: { readonly id: Ref; readonly factor: number } | null): void => {
-      if (f !== null) cuts.set(f.id, [...(cuts.get(f.id) ?? []), f.factor]);
-    };
-    yield;
+    yield* this.stop();
     for (const c of store.contradictions({ limit: NO_LIMIT }).reverse()) {
-      if (this.timeUp()) yield;
+      if (this.timeUp()) yield* this.stop();
       const withdrawn = c.state === "withdrawn";
-      if (!this.going.has(c.a) || !this.going.has(c.b)) {
+      // One that is erased takes nothing with it: what was settled over the other still is, and what was taken back still was.
+      const [a, b] = [this.going.has(c.a), this.going.has(c.b)];
+      const both = a && b;
+      const other = a ? c.b : c.a;
+      // One on a delete: this one gave way to it all the same, and is told so, by ids alone, as where it is erased. What had given
+      // way to the one on a delete waits for its undo, or its erase.
+      const held = !both && (a || b) && this.onDelete(other);
+      if (!both && !held && !((a || b) && this.isGone(other))) {
         if (!withdrawn) this.stays(c.id, "other-side-left");
         continue;
       }
+      // Ids only then, and it waits for the one that is left.
+      const alone = both ? {} : { needs: [a ? c.a : c.b], words: [] };
       const trail = settles.filter((x) => x.pair_id === c.id).sort((x, y) => x.seq - y.seq);
-      const back = (seq: number, by: SettleRow | undefined, more: { withdrawn?: true }): void => {
-        const why = by?.why ?? null;
-        this.put(unsettledId(c.id, more.withdrawn === true ? "asked" : seq), by?.at ?? c.updated_at, {
-          kind: "settle.undo", payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why, ...more },
+      if (both && !withdrawn) this.put(`flag_${c.id}`, c.created_at, { kind: "flag", payload: { pair: c.id, a: c.a, b: c.b, source: c.source } });
+      // Every one of them by its name: the store that had it from an earlier merge hears which was taken back, and which another has beaten.
+      for (const s of trail) {
+        if (s.action !== "settle" || s.how === null) continue;
+        const name = nameInTrail(s);
+        if (s.undone === 1 && !isBeaten(s.detail)) {
+          const by = trail.find((x) => x.seq > s.seq && x.action === "undo");
+          this.put(unsettledId(c.id, name), by?.at ?? c.updated_at, { kind: "settle.undo", ...alone, payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: null, of: name } });
+          continue;
+        }
+        if (held && (s.over === null || s.over === other)) {
+          this.stays(c.id, "other-side-left");
+          continue;
+        }
+        this.put(settledId(c.id, name), s.at, {
+          kind: "settle", ...alone,
+          payload: { pair: c.id, a: c.a, b: c.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: !both || this.tellsOfHeld(s.why) ? null : s.why, archived: s.how === CORRECTED_REASON, first: this.named(name) },
         });
-      };
-      // Taken back here: the store that had the settle from an earlier merge has to hear of it, before what was settled since.
-      for (const s of trail) if (s.action === "settle" && s.undone === 1) back(s.seq, trail.find((x) => x.seq > s.seq && x.action === "undo"), {});
-      if (withdrawn) {
-        back(0, trail.filter((x) => x.action === "withdraw" || x.action === "undo").at(-1), { withdrawn: true });
-        continue;
       }
-      this.put(`flag_${c.id}`, c.created_at, { kind: "flag", payload: { pair: c.id, a: c.a, b: c.b, source: c.source } });
-      // Only proposed: this store's own cut until somebody answers, and never told. The question is.
-      if (c.state === "unsettled") cut(provisionalOf(store, c)?.fade ?? null);
-      if (c.state !== "settled" || c.how === null) continue;
-      const s = trail.filter((x) => x.action === "settle" && x.undone === 0).at(-1);
-      const why = s?.why ?? null;
-      if (s !== undefined) cut(settleDetail(s.detail).fade);
-      this.put(settledId(c.id, s?.seq ?? 0), s?.at ?? c.updated_at, {
-        kind: "settle",
-        payload: {
-          pair: c.id, a: c.a, b: c.b, how: c.how, holds: c.holds, over: c.over, actor: s?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why,
-          archived: c.over !== null && store.row(c.over)?.archived === 1,
-        },
-      });
+      // A pair that a settle made was no question, and its settle's undo says all there is to say.
+      if (withdrawn && both && !MADE_BY_A_SETTLE.has(c.source)) {
+        const last = trail.filter((x) => x.action === "withdraw" || x.action === "undo").at(-1);
+        const why = last?.why ?? null;
+        this.put(unsettledId(c.id, "asked"), last?.at ?? c.updated_at, { kind: "settle.undo", payload: { pair: c.id, a: c.a, b: c.b, actor: last?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why, withdrawn: true } });
+      }
     }
-    this.uncut(cuts);
+    // The other one is erased, and the pair with it: that it was taken back is all that is left to say.
+    for (const { x, y, names } of store.syncRead((t) => settlesBack(t)) ?? []) {
+      const [id, other] = this.going.has(x) ? [x, y] : [y, x];
+      if (!this.going.has(id) || !this.isGone(other) || store.contradictionBetween(x, y) !== undefined) continue;
+      for (const of of names) this.put(unsettledId(`${id}_${other}`, of), of.at, { kind: "settle.undo", needs: [id], words: [], payload: { pair: pairId(x, y), a: id, b: other, actor: "session", why: null, of } });
+    }
     for (const e of store.coreEvents({ limit: NO_LIMIT }).reverse()) {
       // The owner's own word on what is core. The rest of that history is this store's nights'.
       if (e.actor !== "owner" || !this.going.has(e.memory_id) || (e.action !== "promoted" && e.action !== "demoted" && e.action !== "reaffirmed")) continue;
-      this.put(`core_${e.memory_id}_${String(e.seq)}`, e.at, { kind: "mark.core", payload: { id: e.memory_id, action: e.action, reason: e.reason, actor: "owner" } });
+      this.put(coreRowId(e.memory_id, e), this.noLater(e.at), { kind: "mark.core", payload: { id: e.memory_id, action: e.action, reason: e.reason, actor: "owner" } });
     }
   }
 
   /**
    * WEAKENED ONCE, NOT TWICE (2027-01-01). A settle that is sent weakens the older memory where it arrives, by that store's
    * own arithmetic, and undoes that there if it is taken back. So its memory goes as strong as it was without it. Where the
-   * other side stays here no settle is sent, and the cut goes with the memory.
+   * other side stays here no settle is sent, and the cut goes with the memory. One only proposed is this store's own cut
+   * until somebody answers, and never told; the question is.
    */
-  private uncut(cuts: ReadonlyMap<Ref, readonly number[]>): void {
-    if (cuts.size === 0) return;
-    this.drafts.forEach((d, i) => {
-      if (d.kind !== "save" && d.kind !== "card.save") return;
-      const by = cuts.get(d.payload.memory.id);
-      const strength = d.payload.strength;
-      if (by === undefined || strength === undefined) return;
-      const fade = by.reduce((f, factor) => unfade(f, factor), strength.fade);
-      this.drafts[i] = { ...d, payload: { ...d.payload, strength: { ...strength, fade } } } as ActionDraft;
-    });
+  private uncut(id: Ref, fade: number): number {
+    return (this.cuts.get(id) ?? []).reduce((f, factor) => unfade(f, factor), fade);
+  }
+  /** What the settles of one pair that stand have cut; or, only proposed, this store's own cut until somebody answers: never told. The question is. */
+  private cutBy(c: ContradictionRow, stands: readonly SettleRow[], both: boolean): { readonly id: Ref; readonly factor: number }[] {
+    const proposed = both && c.state === "unsettled" ? provisionalOf(this.store, c)?.fade ?? null : null;
+    return [proposed, ...stands.map((s) => settleDetail(s.detail).fade)].filter((f) => f !== null);
+  }
+  /** Worked out before the memories are read: what was settled by then, between two that go, or one that goes and one that is erased (`pairs`). */
+  private cutsOfSettles(): ReadonlyMap<Ref, readonly number[]> {
+    const { store } = this;
+    const cuts = new Map<Ref, number[]>();
+    const all = store.contradictions({ limit: NO_LIMIT }).filter((c) => c.state === "unsettled" || (c.state === "settled" && c.how !== null));
+    if (all.length === 0) return cuts;
+    // Every settle that isn't taken back: where one was replaced and its replacement taken back, both had cut.
+    const stands = new Map<Ref, SettleRow[]>();
+    for (const s of store.contradictionSettles({ limit: NO_LIMIT })) if (s.action === "settle" && s.undone === 0 && s.how !== null) stands.set(s.pair_id, [...(stands.get(s.pair_id) ?? []), s]);
+    const goes = (id: Ref): boolean => {
+      const row = this.readable(id);
+      return row !== null && !this.kept.has(id) && this.reasonToStay(row) === null && Buffer.byteLength(row.body, "utf8") < this.room;
+    };
+    for (const c of all.reverse()) {
+      const [a, b] = [goes(c.a), goes(c.b)];
+      const other = a ? c.b : c.a;
+      if (!(a && b) && !((a || b) && (this.isGone(other) || this.onDelete(other)))) continue;
+      for (const f of this.cutBy(c, stands.get(c.id) ?? [], a && b)) cuts.set(f.id, [...(cuts.get(f.id) ?? []), f.factor]);
+    }
+    return cuts;
   }
 
   private isLater(x: Ref, y: Ref): boolean {
@@ -789,13 +963,15 @@ class Reader {
       }
       const copy = this.toComputers ? history.copy(i, sent, { held: sent(v.hash)?.held }) : { body: v.body, meta: v.meta, goes: true, held: [], told: true };
       const body = keys.size === 0 ? copy.body : cutSentences(copy.body, (s) => keys.has(claimKey(s))).body;
-      const meta = copy.meta as Record<string, unknown>;
+      const meta: Record<string, unknown> = { ...copy.meta };
       if (!copy.goes) {
         // The others have all there is of it, or nothing of it may go.
         this.pages.set(v.hash, { of: saw ?? "", held: copy.held });
         if (copy.body.trim() === "") this.stays(id, "quotes-what-stays");
         continue;
       }
+      // It was written because of a memory erased since, and says so.
+      if (cut?.at.has(at) === true) meta["reason"] = TAKEN_OUT;
       if (body.trim() === "" || this.tellsOfHeld(body)) {
         this.stays(id, "names-a-deleted-memory");
         continue;
@@ -820,15 +996,16 @@ class Reader {
 
   // ── nights ────────────────────────────────────────────────────────────────
 
-  private nights(): void {
+  private *nights(): Generator<void> {
     const { store } = this;
     const sentNights = new Set<Ref>();
     for (const d of store.dreams({ limit: NO_LIMIT }).reverse()) {
+      if (this.timeUp()) yield* this.stop();
       if (d.undone_at !== null || d.state === "undone") {
         this.stays(d.id, "night-undone");
         continue;
       }
-      if (d.journal === null) continue;
+      if (d.journal === null || this.nightToldWhole(d.id, d.journal)) continue;
       const shown = idsIn(d.shown);
       const touched = this.held.length === 0 ? [] : store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2]);
       if (this.namesHeld([...shown, ...touched]) || this.tellsOfHeld(d.title, d.journal)) {
@@ -852,7 +1029,8 @@ class Reader {
       });
     }
     for (const r of store.reflections({ limit: NO_LIMIT }).reverse()) {
-      if (r.entry === null && r.share === null) continue;
+      if (this.timeUp()) yield* this.stop();
+      if ((r.entry === null && r.share === null) || this.nightToldWhole(r.id, r.entry ?? r.share)) continue;
       const [shown, cites, shareCites] = [idsIn(r.shown), idsIn(r.cites), idsIn(r.share_cites)];
       if (this.namesHeld([...shown, ...cites, ...shareCites, r.entry_id]) || this.tellsOfHeld(r.entry, r.share)) {
         this.stays(r.id, "names-a-deleted-memory");
@@ -879,11 +1057,40 @@ class Reader {
       });
     }
   }
+  /**
+   * WHAT AN ERASE HERE EMPTIED AND SHOULDN'T HAVE: with sync off it went by its own clock, and the delete had been taken
+   * back in time elsewhere. The memory comes back; what quoted it stays empty here (CONTRACT 13, known difference 2). The
+   * others have it whole, and who joins next would take the empty one for what an erase left, and the words no more.
+   */
+  private emptiedForNothing(): ReadonlySet<Ref> {
+    return (this.forNothing ??= new Set(
+      (this.store.syncRead((t) => keysUnder(t, DELETE_KEY.NAMED)) ?? [])
+        .filter(({ ref }) => {
+          const ends = this.store.isErased(ref) ? endsOf(this.store, ref) : [];
+          const back = new Set(JSON.parse(this.store.syncRead((t) => t.get(`${DELETE_KEY.BACK}${ref}`)) ?? "[]") as Instant[]);
+          return ends !== null && ends.every((at) => back.has(at));
+        })
+        .flatMap(({ value }) => value.split(" ").map(rowNamed)),
+    ));
+  }
+  private forNothing: ReadonlySet<Ref> | null = null;
+  private nightToldWhole(id: Ref, now: string | null): boolean {
+    if (now !== REDACTED_REFLECTION && now !== REDACTED_JOURNAL) return false;
+    if (!this.emptiedForNothing().has(id) || this.store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${id}`)) === undefined) return false;
+    this.stays(id, "emptied-by-an-undone-delete");
+    return true;
+  }
+
   private namesHeld(of: readonly (Ref | null)[]): boolean {
     return this.held.length > 0 && of.some((x) => x !== null && this.held.some((h) => h.id === x));
   }
 
   // ── the rest ──────────────────────────────────────────────────────────────
+
+  /** A moment of this computer's own, and no later than the account had it: its clock may run ahead. */
+  private noLater(at: Instant): Instant {
+    return this.store.syncRead((t) => momentOf(t, { at, computer: t.computer() })) ?? at;
+  }
 
   private *settings(): Generator<void> {
     const { store } = this;
@@ -898,7 +1105,10 @@ class Reader {
     }
     for (const t of store.tagMerges()) {
       if (this.onlyKeptTags([t.alias, t.tag])) this.stays("tags", "tag-of-what-stays");
-      else this.put(`tags_${this.markOf(t.alias, t.tag)}`, t.created_at, { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: false } });
+      else this.put(`tags_${this.markOf(t.alias, t.tag)}`, this.noLater(t.created_at), { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: false } });
+    }
+    for (const t of store.syncRead((x) => undoneApart(store, x, Number(x.get(STATE.GAP_SINCE) ?? "0") || null)) ?? []) {
+      this.put(`untagged_${this.markOf(t.alias, t.tag)}_${t.at.toString(36)}`, t.at, { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: true } });
     }
     for (const f of store.folderProjects()) {
       const address = store.syncRead((t) => t.addressOf(f.folder)) ?? null;
@@ -906,7 +1116,7 @@ class Reader {
     }
     type Use = { memory_id: string; date: string; tier: Payloads["use"]["tier"]; session: string | null; cued: number; at: number };
     for (const u of store.syncRead((t) => t.db.all<Use>("SELECT * FROM sync_uses ORDER BY date, memory_id")) ?? []) {
-      if (this.timeUp()) yield;
+      if (this.timeUp()) yield* this.stop();
       if (this.going.has(u.memory_id)) this.put(`use_${u.memory_id}_${u.date}_${u.tier}`, u.at, { kind: "use", payload: { id: u.memory_id, on: u.date, tier: u.tier, session: u.session, cued: u.cued === 1 } });
     }
   }

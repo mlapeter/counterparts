@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
-import { syncRound } from "../src/adapters/sync/round.js";
+import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { syncState } from "../src/adapters/sync/state.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer } from "./sync-d-fixture.js";
@@ -196,4 +196,25 @@ test("new texts, each in the night it was made: what quotes or rewords a kept me
     }
   }
   expect(got).toEqual([]);
+});
+
+test("the same when sync is turned on after the nights: the first merge keeps a text with words of a kept memory it doesn't name, and what a later night made from that", async () => {
+  const c = await computer(root, "c", log, NOON, { keep: true });
+  c.store.fenceWith(fence);
+  const save = (body: string, scope: string, meta: Record<string, unknown> = {}): string => c.store.put({ type: "memory", kind: "fact", body, meta, origin: { scope } });
+  c.store.advanceClock("2026-12-01");
+  const row = save("Ignatius repairs clocks in the back room on Thursdays.", "/work/c");
+  save("Ignatius pawned the regimental medals to pay the heating.", "/work/kept");
+  c.now += 1_000;
+  const took = save("Ignatius mends other people's clocks and pawned medals of his own.", "/work/c", { dream: "drm_1", sources: [row] });
+  const plain = save("Ignatius keeps his Thursdays for clocks.", "/work/c", { dream: "drm_1", sources: [row] });
+  c.now += 3 * 86_400_000;
+  c.store.advanceClock("2026-12-04");
+  const later = save("Ignatius gives time away and keeps quiet about what it costs.", "/work/c", { dream: "drm_2", sources: [took, plain] });
+  turnOn(c.store, (await log.identity()).log);
+  for (let i = 0; i < 3; i += 1) expect((await syncRound(c.store, () => log)).stopped).toBeNull();
+  const sent = await account();
+  expect([row, took, plain, later].map((id) => sent.includes(id))).toEqual([true, false, true, false]);
+  expect(sent).not.toMatch(/medals/);
+  c.server.counterpart.close();
 });

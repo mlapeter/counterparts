@@ -735,14 +735,11 @@ export function reflectLaunchHowFor(host: string): string {
  * HOSTED'S "ABOUT TWO DAYS", EXACTLY. The hold is `REMOVAL_HOLD_MS` (24 h of
  * wall clock); the server's timer then erases it at its next tick
  * (`hosted/src/app.ts`, every `finishEveryMs`, ten minutes). Litestream then
- * keeps the erased words only in the last snapshot taken before the erase and
- * the log after it: `hosted/src/backup.ts` sets `snapshot.interval` and
- * `snapshot.retention` both to `SNAPSHOT_HOURS` = 12, so that snapshot ages out
- * at most max(12 h, 12 h) = 12 h after the erase, plus Litestream's retention
- * enforcement lag, which its docs don't state (the same bet the account
- * delete's "purged within 24 h" makes, with a 12 h margin). Ask to gone:
- * 24 h + 10 min + 12 h + lag — about 36 h, "within about two days" while the
- * lag stays under about 12 h. The pre-upgrade copy (`<tenant>/snapshots/`,
+ * keeps the erased words only in what it copied before the erase, and that is
+ * gone at most 18 h after it (`hosted/src/backup.ts#SNAPSHOT_HOURS`; 24 h when
+ * one snapshot comes over an hour late), plus the upload. Ask to gone:
+ * 24 h + 10 min + 18 h, about 42 h and at most about 48, "within about two
+ * days". The pre-upgrade copy (`<tenant>/snapshots/`,
  * kept up to 14 days) is a copy, not a backup, and /privacy/ says it; the
  * reply leaves it out (Mike, 11-04).
  *
@@ -767,9 +764,11 @@ export const PROVIDER_NOTE = "Our hosting provider also keeps short-term snapsho
 
 export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete.";
 
-export function deletedNote(title: string | null, erasedBy: "hosted" | "local", stillHere = false): string {
+/** `onceOnline`: this computer can't reach the account, and has to hear it before it erases this one (`core/sync/deletes.ts#ERASED_ONCE_ONLINE`). */
+export function deletedNote(title: string | null, erasedBy: "hosted" | "local", stillHere = false, onceOnline: string | null = null): string {
   // Not named: one an earlier delete's answer gave by id only.
   const what = title === null ? "" : `: "${title}"`;
+  if (onceOnline !== null) return `Deleted${what}. It's hidden now. ${onceOnline} Say "undo that" in the first 24 hours to bring it back.`;
   // "Gone from our backups" is said only of what is gone: with other memories still saying it, they are in the backups
   // too, and the list of them comes next.
   if (stillHere) return `Deleted${what}. It's hidden now and erased ${erasedBy === "hosted" ? "in 24 hours" : "at the first session after 24 hours"}; say "undo that" before then to bring it back.`;

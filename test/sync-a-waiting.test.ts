@@ -378,3 +378,35 @@ describe("a night", () => {
     expect(waiting()).toEqual([]);
   });
 });
+
+for (const when of ["before", "after"] as const) test(`somebody first named in a folder that is off, ${when} sync was turned on, is known on the other computer once an open memory names them, and linked there`, async () => {
+  const early = when === "after" ? a : await computer(root, "early", log, NOON, { keep: true });
+  if (when === "before") for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) early.store.advanceClock(d);
+  const shut = openServer({ dir: early.dir, session: "sess_shut", scope: "/work/a", storeNow: () => early.now, timeZone: "UTC" });
+  const plain = openServer({ dir: early.dir, session: "sess_plain", scope: "/work/open", storeNow: () => early.now, timeZone: "UTC" });
+  set("off");
+  for (const s of [early.store, shut.counterpart.store, plain.counterpart.store]) s.fenceWith(foldersFenced(scopes));
+  const say = async (s: McpServer, text: string): Promise<string> => {
+    early.now += 1_000;
+    const r = (await s.call("remember", { text, people: ["Quillfeather"] })).structuredContent;
+    expect(r["stored"]).toBe(true);
+    return String(r["id"]);
+  };
+  const kept = await say(shut, "Dinner with Quillfeather at the zanzibar harbour went well.");
+  if (when === "before") turnOn(early.store, (await log.identity()).log);
+  await round(early);
+  await round(b);
+  const people = (c: { readonly store: Store }): string[] => c.store.list({ type: "schema" }).filter((id) => c.store.row(id)!.meta.includes('"name":"Quillfeather"'));
+  expect([(await sent()).includes("Quillfeather"), people(b)]).toEqual([false, []]);
+
+  const first = await say(plain, "Quillfeather sent a lovely postcard from the coast.");
+  const second = await say(plain, "Quillfeather rang about the summer and the boat.");
+  for (const c of [early, b, early, b]) await round(c);
+  expect(people(b)).toHaveLength(1);
+  expect(people(b)).toEqual(people(early));
+  expect([kept, first, second].map((id) => b.store.has(id))).toEqual([false, true, true]);
+  for (const id of [first, second]) expect(b.store.subjectsOf(id)).toEqual(people(b));
+  expect(await sent()).not.toMatch(/zanzibar/i);
+  for (const s of [shut, plain]) s.counterpart.close();
+  if (when === "before") early.server.counterpart.close();
+});

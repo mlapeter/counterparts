@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { DEFAULT_STORE_SUBDIR, defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
-import { readableDate } from "../../core/time.js";
+import { localDate, readableDate } from "../../core/time.js";
 import { settleDeletes } from "../../core/sync/deletes.js";
 import { copyFirst } from "../../core/sync/merge/first.js";
 import { madeHereWords } from "../../core/sync/merge/rows.js";
@@ -27,11 +27,12 @@ import { fenceStore } from "../scopes.js";
 import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch, tieOf } from "../sync/account.js";
 import { hereNow, isHere, noteHere, readHere, signedInHere } from "../sync/here.js";
 import { HttpLog, SyncStopped } from "../sync/http-log.js";
-import { ROUND, syncRound, turnOn } from "../sync/round.js";
-import { endUnanswered, signIn, signOut } from "../sync/sign-in.js";
-import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, signInOf, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
-import { noteWayBack, wayBack } from "../sync/way-back.js";
-import { NEW_START, NO_SYNC_HERE, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
+import { ROUND, clearSync, syncRound, turnOn } from "../sync/round.js";
+import { endUnanswered, isUsed, signIn, signOut } from "../sync/sign-in.js";
+import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, signInOf, sweepLeftovers, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
+import { WAY_BACK, noteWayBack, wayBacks } from "../sync/way-back.js";
+import { LEAVE, NO_SYNC_HERE, STILL_LISTED, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
+import { cantKeep } from "../sync/this-computer.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { sweepHeldRemovals } from "./removal.js";
 import { EXIT, hostConfigFor, openCounterpart, resolveDir, snapshotsDirBeside } from "./commands-shared.js";
@@ -48,6 +49,7 @@ export const SYNC_FLAG_HELP: Record<string, string> = {
   on: "sign in through your browser and keep this memory the same on your computers and online",
   off: "stop syncing and sign this computer out; the memory here stays whole",
   now: "sync now, instead of after the next turn",
+  "leave-account": "let this memory go from the account it syncs with, so it can go into another; says what that means and asks first",
   yes: "with the code `--on` printed: that is my account, go on",
   no: "with the code `--on` printed: that isn't my account, sign this computer out again",
   port: "with --on: the port the browser comes back to, for a computer with no browser of its own",
@@ -104,9 +106,10 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
     return EXIT.usage;
   }
   const { on, off, now, yes, no } = parsed.flags;
-  const asked = [on, off, now, yes, no].filter((x) => x === true).length;
+  const leave = parsed.flags["leave-account"];
+  const asked = [on, off, now, yes, no, leave].filter((x) => x === true).length;
   if (asked > 1) {
-    io.err("refused: --on, --off, --now, --yes and --no are different things to do. Pass one.");
+    io.err("refused: --on, --off, --now, --yes, --no and --leave-account are different things to do. Pass one.");
     return EXIT.usage;
   }
   if (asked === 1 && observer) {
@@ -127,9 +130,10 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
   try {
     if (yes === true || no === true) return await answer(store, io, parsed.positional, yes === true, fetch, config);
     // One that waited too long ends with any of these; a new answer about sync ends one that still waits.
-    if (!observer) await endUnanswered(store, fetch, store.now(), { all: on === true || off === true });
+    if (!observer) await endUnanswered(store, fetch, store.now(), { all: on === true || off === true || leave === true });
     if (on === true) return await turnSyncOn(store, io, parsed, fetch, seam.open ?? ((url) => openInBrowser(url, env)), route, seam.waitMs, config);
     if (off === true) return await turnSyncOff(store, io, fetch);
+    if (leave === true) return await leaveAccount(store, io, fetch);
     if (now === true) {
       if (!syncState(store).on) {
         io.err("Sync is off, so there is nothing to do. `counterparts sync --on` turns it on.");
@@ -142,7 +146,7 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
     tell(store, io, sends);
     if (sends && !syncState(store).on) io.out("  `counterparts sync --on` keeps it the same on all your computers. Its text is then also kept in your online account.");
     const u = readUnanswered(store.dir);
-    if (sends && u !== null && store.now() < u.until) for (const line of ask(u)) io.out(`  ${line}`);
+    if (sends && u !== null && store.now() < u.until && !isUsed(store, u)) for (const line of ask(u, tied(store))) io.out(`  ${line}`);
     return EXIT.ok;
   } finally {
     counterpart.close();
@@ -157,8 +161,8 @@ function tell(store: Store, io: Io, syncs = true): void {
   const s = syncState(store);
   io.out(syncLine(s, store));
   for (const line of syncNotes(s, store, syncs, "npm")) io.out(`  ${line}`);
-  const w = wayBack(store);
-  if (w !== null && existsSync(w.where)) io.out(`  ${howBack(w)}`);
+  // On its day it is as good as gone.
+  for (const w of wayBacks(store)) if (existsSync(w.where) && localDate(store.now(), store.zone()) < w.until) io.out(`  ${howBack(w)}`);
 }
 
 async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundReport> {
@@ -191,6 +195,11 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   // Before anybody signs in for nothing.
   if (store.syncRead((t) => tieOf(t).is) === "unknown") {
     io.err(NOT_TOLD);
+    return EXIT.refused;
+  }
+  const cant = cantKeep(store.dir);
+  if (cant !== null) {
+    io.err(cant);
     return EXIT.refused;
   }
   const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : (before.server ?? SYNC_SERVER));
@@ -241,10 +250,12 @@ const ANSWER_WAIT_MS = 30 * 60_000;
 const newCode = (): string => String(randomInt(1_000, 10_000));
 const NOT_MINE = "Not turned on. This computer is signed out again, and nothing was sent or changed.";
 
-const joining = (account: Account): string =>
-  `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. What was saved in folders you turned off or set to read only stays here. Nothing has been sent yet.`;
-const ask = (u: Unanswered): readonly [string, string] => [
-  joining(u.account),
+/** `again`: this memory was in that account before, and most of it is there. */
+const joining = (account: Account, again: boolean): string =>
+  `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. What was saved in folders you turned off or set to read only stays here. ${again ? "Nothing new has been sent yet." : "Nothing has been sent yet."}`;
+const tied = (store: Store): boolean => store.syncRead(tieOf)?.is === "tied";
+const ask = (u: Unanswered, again: boolean): readonly [string, string] => [
+  joining(u.account, again),
   `If that is your account, run \`counterparts sync --yes ${u.code}\`. If it isn't, run \`counterparts sync --no ${u.code}\`, which signs this computer out. This waits 30 minutes.`,
 ];
 
@@ -265,7 +276,7 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
   const wrong = notFor(store.syncRead(tieOf), account);
   if (wrong !== null) return await no(wrong, EXIT.refused);
   io.out("");
-  io.out(joining(account));
+  io.out(joining(account, tied(store)));
   if (io.prompt !== undefined) {
     if ((await io.prompt("Is that your account? Type yes to go on: ")).trim().toLowerCase() !== "yes") return await no(NOT_MINE, EXIT.refused);
     return await goOn(store, io, s, account, fetch, config);
@@ -273,13 +284,19 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
   const code = newCode();
   const u = { signIn: s, account, code, until: store.now() + ANSWER_WAIT_MS };
   writeUnanswered(store.dir, u);
-  io.out(ask(u)[1]);
+  io.out(ask(u, tied(store))[1]);
   return EXIT.ok;
 }
 
 /** `--yes <code>` and `--no <code>`: only to the sign-in that waits, and only with the code it was shown with. */
 async function answer(store: Store, io: Io, said: readonly string[], yes: boolean, fetch: FetchLike, config?: Beside): Promise<number> {
+  const asked = readUnanswered(store.dir);
+  const used = asked !== null && isUsed(store, asked);
   await endUnanswered(store, fetch, store.now());
+  if (used) {
+    io.out(`Sync is on already, with ${asked.account.email}, so nothing waits for an answer. Nothing was changed. \`counterparts sync --off\` turns it off.`);
+    return yes ? EXIT.ok : EXIT.refused;
+  }
   const u = readUnanswered(store.dir);
   if (u === null) {
     io.err("refused: no sign-in is waiting for an answer, or it waited too long. Nothing was changed. `counterparts sync --on` starts one.");
@@ -303,16 +320,20 @@ async function answer(store: Store, io: Io, said: readonly string[], yes: boolea
 
 /** Not this account's store: found again in the step that would have tied it. The message is for the person. */
 class NotTheirs extends Error {}
-const NOT_TOLD = `Not turned on. This memory has synced before, and its note of which account with is gone or can't be read. Going on could put it into somebody else's account. Nothing was sent or changed. ${NEW_START}.`;
+const NOT_TOLD = `Not turned on. This memory has synced before, and its note of which account with is gone or can't be read. Going on could put it into somebody else's account. Nothing was sent or changed. ${LEAVE}.`;
 /** Why this store can't go into that account. Null: it can. */
 function notFor(tie: ReturnType<typeof tieOf> | null, account: Account): string | null {
   if (tie?.is === "unknown") return NOT_TOLD;
   return tie?.is === "tied" && tie.account.id !== account.id ? otherAccount(tie.account, account) : null;
 }
-/** Enough for somebody with two addresses to know which; the other one may be another person's. */
+/** A reminder for whose it is. The other one may be another person's, so never the whole of it, and it is not what anybody chooses by. */
 const masked = (email: string): string => email.replace(/^(.)[^@]*/su, "$1…");
-const otherAccount = (before: Account, account: Account): string =>
-  `Not turned on. This computer synced with another account before (${masked(before.email)}). Going on would put that memory into ${account.email}'s. Sign in as ${masked(before.email)} instead: sign out of ${account.email} in your browser first, then run \`counterparts sync --on\`. Nothing was sent or changed.`;
+function otherAccount(before: Account, account: Account): string {
+  // Signing in with that address again only leads back here.
+  if (before.email.toLowerCase() === account.email.toLowerCase())
+    return `Not turned on. This memory synced before with an older account that had the same address, ${account.email}. That one isn't the account you signed in to, as when an account is deleted and made again. Nothing was sent or changed. If both are yours, this memory can start again in the new one. ${LEAVE}.`;
+  return `Not turned on. This memory was first used with another account, and going on would put it into ${account.email}'s. Sign in with the account this memory was first used with (${masked(before.email)}): sign out of ${account.email} in your browser first, then run \`counterparts sync --on\`. Nothing was sent or changed. (If that account is gone for good: \`counterparts sync --help\`.)`;
+}
 
 /**
  * The person said it is theirs. Until the one step that ties this store to that
@@ -322,6 +343,14 @@ const otherAccount = (before: Account, account: Account): string =>
  * before, since a yes can be a late one.
  */
 async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetch: FetchLike, config?: Beside): Promise<number> {
+  const cant = cantKeep(store.dir);
+  if (cant !== null) {
+    forgetUnanswered(store.dir);
+    await signOut(signIn, fetch);
+    io.err(cant);
+    return EXIT.refused;
+  }
+  sweepLeftovers(store.dir);
   let now = signIn;
   const keep = (): void => writeUnanswered(store.dir, { signIn: now, account, code: newCode(), until: store.now() + ANSWER_WAIT_MS });
   keep();
@@ -341,7 +370,7 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
   const copy = copyFirst(store, () => {
     const target = join(folder ?? `${store.dir}-snapshots`, snapshotName(store.now()));
     return snapshot(store, target).ok ? target : null;
-  });
+  }, (where) => existsSync(where) && wayBacks(store).some((w) => w.where === where));
   if (copy.is === "failed") return await no("Not turned on: a copy of this memory is made first, and it couldn't be. Check that the disk has room, and run this again. Nothing was changed.", EXIT.failed);
   if (copy.is === "made") noteWayBack(store, copy);
   const kept: Kept = { read: () => now, write: (s) => ((now = s), keep(), s), forget: () => null };
@@ -365,6 +394,8 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
     // Written, and then the step itself didn't hold.
     if (readSignIn(store.dir)?.client === now.client) forgetSignIn(store.dir);
     if (err instanceof NotTheirs) return await no(err.message, EXIT.refused);
+    const cant = err instanceof SyncStopped ? null : cantKeep(store.dir);
+    if (cant !== null) return await no(cant, EXIT.refused);
     const why = stopped(err instanceof SyncStopped ? err.code : "unreadable");
     return await no(`Not turned on: ${why.words}.${why.fix === null ? " Try again in a few minutes." : ` ${why.fix}.`}`, EXIT.failed);
   }
@@ -411,7 +442,7 @@ async function register(store: Store, o: { readonly kept: Kept; readonly account
 async function turnSyncOff(store: Store, io: Io, fetch: FetchLike): Promise<number> {
   const before = syncState(store);
   // Another computer's, that came with a copied folder, is that one's to end.
-  const had = signInOf(store).signIn;
+  const { signIn: had, is } = signInOf(store);
   if (!before.on && had === null) {
     io.out("Sync is already off.");
     return EXIT.ok;
@@ -422,10 +453,61 @@ async function turnSyncOff(store: Store, io: Io, fetch: FetchLike): Promise<numb
   });
   // An undo that waited for the account is this computer's own again.
   const back = settleDeletes(store).released.length;
-  if (had !== null) await signOut(had, fetch);
+  const left = is === "blocked" || (had !== null && !(await signOut(had, fetch)));
   io.out("Sync is off, and this computer is signed out. The memory here is whole.");
+  if (left) io.out(`  ${STILL_LISTED}.`);
   if (back > 0) io.out(`  ${String(back)} deleted ${back === 1 ? "memory" : "memories"} whose undo was waiting for your account ${back === 1 ? "is" : "are"} back here.`);
   if (before.toSend > 0) io.out(`  ${String(before.toSend)} ${before.toSend === 1 ? "change" : "changes"} from here hadn't been sent yet. If you turn it on again, ${before.toSend === 1 ? "it goes" : "they go"} then${before.heldForFolders + before.heldForOffFolders > 0 ? ", but for what waits for its folder" : ""}.`);
   io.out("  What your online account already has stays there, and your other computers go on syncing.");
+  return EXIT.ok;
+}
+
+/**
+ * ANOTHER ACCOUNT, on purpose: nothing else lets go of the one this memory is
+ * tied to. Never suggested to somebody who signed in as somebody else, and a
+ * person says so in a terminal. What is left is a memory that never synced.
+ */
+async function leaveAccount(store: Store, io: Io, fetch: FetchLike): Promise<number> {
+  const s = syncState(store);
+  if (s.account) {
+    io.err("refused: this is the online memory itself. Nothing was changed.");
+    return EXIT.refused;
+  }
+  const tie = store.syncRead(tieOf);
+  if (tie === null || tie.is === "free") {
+    io.out("This memory isn't in any account, so there is nothing to leave. `counterparts sync --on` puts it in one.");
+    return EXIT.ok;
+  }
+  const whose = tie.is === "tied" ? `the account ${masked(tie.account.email)}` : "the account it synced with";
+  io.out(`This lets this memory go from ${whose}:`);
+  io.out("  Here: every memory stays, with what came from that account and your other computers. Sync is turned off, and this computer is signed out.");
+  io.out("  In that account: everything it has stays, and nothing is deleted. What you change or delete here from now on no longer reaches it or your other computers.");
+  if (s.toSend > 0) io.out(`  ${String(s.toSend)} ${s.toSend === 1 ? "change" : "changes"} made here (a delete counts as one) ${s.toSend === 1 ? "hasn't" : "haven't"} reached it, and won't. To send ${s.toSend === 1 ? "it" : "them"} first, answer no and run \`counterparts sync --now\`.`);
+  io.out("  Next: nothing is sent until you run `counterparts sync --on`. Then all that is here goes to the account you sign in to, what came from the old one too.");
+  io.out("  This can't be undone by signing in to the old account again: the two would be joined like two memories that never met.");
+  if (io.prompt === undefined) {
+    io.err("Nothing was changed: a person has to agree to that, in a terminal.");
+    return EXIT.refused;
+  }
+  if ((await io.prompt("Type leave to go on: ")).trim().toLowerCase() !== "leave") {
+    io.err("Nothing was changed.");
+    return EXIT.refused;
+  }
+  const { signIn: had, is } = signInOf(store);
+  store.syncStep((t) => {
+    t.turnOff();
+    forgetSignIn(store.dir);
+  });
+  const back = settleDeletes(store).released.length;
+  store.syncStep((t) => {
+    // The copies from before keep their date.
+    const copies = t.get(WAY_BACK);
+    clearSync(t);
+    t.set(WAY_BACK, copies ?? null);
+  });
+  const left = is === "blocked" || (had !== null && !(await signOut(had, fetch)));
+  io.out("Done. This memory is whole, syncs with nothing, and is in no account any more.");
+  if (left) io.out(`  ${STILL_LISTED}.`);
+  if (back > 0) io.out(`  ${String(back)} deleted ${back === 1 ? "memory" : "memories"} whose undo was waiting for that account ${back === 1 ? "is" : "are"} back here.`);
   return EXIT.ok;
 }

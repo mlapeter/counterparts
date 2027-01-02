@@ -17,8 +17,8 @@ import { FakeLog } from "../../src/core/sync/fake-log.js";
 import type { AccountLog, LogPage, NightClaim, Receipt } from "../../src/core/sync/log.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
-import { clearFile } from "../src/clear-file.js";
-import { settle } from "../src/sync-copy.js";
+import { rebuild } from "../src/clear-file.js";
+import { emptyLog, settle } from "../src/sync-copy.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
 import { RECLAIM_KEY, StoreLog } from "../src/sync-log.js";
 import { tempRoot } from "./helpers.js";
@@ -302,6 +302,24 @@ describe("the log in a person's store", () => {
       assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), undefined);
     }));
 
+  test("where a delete's side rewrote the file itself and waits for the one beside it alone, it isn't rewritten again", () =>
+    onStore(async ({ store }) => {
+      const file = paths.operational(store.dir);
+      const waits = `beside ${JSON.stringify({ [file]: "00" })}`;
+      store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, waits));
+      // Every rebuild counts one up.
+      const made = (): number => store.syncRead((t) => t.db.get<{ schema_version: number }>("PRAGMA schema_version")?.schema_version) ?? -1;
+      const before = made();
+      await settle(store, () => assert.fail("its sweep said so already"));
+      assert.equal(made(), before);
+      assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), waits, "the sweep ends it");
+      assert.equal(await emptyLog(store, () => undefined), "backups read it");
+      // And one that asks for it since is heard.
+      store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, "1"));
+      await settle(store);
+      assert.notEqual(made(), before);
+    }));
+
   test("erased words that couldn't be cleared yet are not forgotten: the store asks for a turn of its own", () =>
     onStore(async ({ log, store }) => {
       await add(log, save("mem_a", "heron one"), save("mem_b", "heron two"));
@@ -318,45 +336,54 @@ describe("the log in a person's store", () => {
         busy.close();
       }
       assert.equal(again, NOON + HOUR / 6);
-      assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), "1");
+      assert.notEqual(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined);
     }));
 
-  test("words in the write-ahead file, which can't be emptied while backups read from it, aren't forgotten: tried again until they are gone", () =>
-    onStore(async ({ log, clock, store }) => {
+  test("words taken out while the file is being rebuilt are not taken for cleared with the ones before", () =>
+    onStore(async ({ log, store, clock }) => {
+      await add(log, save("mem_a", "heron one"), save("mem_b", "heron two"));
+      const id = await idOf(log);
+      const backup = openDb(paths.operational(store.dir));
+      try {
+        backup.exec("BEGIN");
+        backup.get("SELECT COUNT(*) FROM sync_log");
+        await log.blank(id, ["mem_a"]);
+        // `beside` is said after the rebuild and before its request is cleared: another erase lands just there.
+        let second: Promise<unknown> | null = null;
+        const again = await settle(store, () => void (second ??= log.blank(id, ["mem_b"])));
+        assert.ok(second !== null);
+        await second;
+        assert.notEqual(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined, "the second is still owed its rebuild");
+        assert.ok(again !== null && again <= clock.at + HOUR, "and the store asks for a turn soon");
+        clock.at = again;
+        await settle(store, () => undefined);
+        assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined);
+      } finally {
+        backup.exec("COMMIT");
+        backup.close();
+      }
+    }));
+
+  test("while backups read along, the words are in the file beside the store still: that is said once, for the looks that clear it", () =>
+    onStore(async ({ log, store, clock }) => {
       const file = paths.operational(store.dir);
-      const holds = (f: string): boolean => existsSync(f) && readFileSync(f).includes("heron one");
-      await add(log, save("mem_a", "heron one"));
-      await settle(store);
-      // Litestream, as SQLite sees it: a read that stays open.
-      const reader = openDb(file);
-      reader.exec("BEGIN");
-      reader.get("SELECT COUNT(*) FROM sqlite_master");
+      let said = 0;
+      // One store's rebuilds are spaced.
+      const turn = (): Promise<number | null> => ((clock.at += HOUR / 60), settle(store, () => void (said += 1)));
+      await add(log, save("mem_a", "heron one"), save("mem_b", "heron two"));
+      await turn();
       await log.blank(await idOf(log), ["mem_a"]);
-      const due = await settle(store);
-      assert.ok(holds(`${file}-wal`));
-      assert.equal(due, NOON + HOUR / 6);
-      clock.at = due;
-      const later = (await settle(store))!;
-      assert.equal(later, due + HOUR / 3, "less often, the longer it takes");
-      assert.ok(holds(`${file}-wal`), "it is all still in use");
-      // It folds what it has read, begins at the file's start again, and reads on.
-      reader.exec("COMMIT");
-      reader.get("PRAGMA wal_checkpoint(PASSIVE)");
-      reader.exec("CREATE TABLE IF NOT EXISTS not_ours (x)");
-      reader.exec("BEGIN");
-      reader.get("SELECT COUNT(*) FROM not_ours");
-      const size = statSync(`${file}-wal`).size;
-      // Apple's own SQLite, which Bun uses on a Mac, cuts the file here by itself.
-      assert.ok(holds(`${file}-wal`) || ("Bun" in globalThis && process.platform === "darwin"), "behind the new beginning");
-      clock.at = later;
-      await settle(store);
-      assert.deepEqual([holds(`${file}-wal`), statSync(`${file}-wal`).size], [false, size]);
-      // And the store is as sound as before, for the one that reads along too.
-      for (let i = 0; i < 30; i += 1) await add(log, save(`mem_on${String(i)}`, `The slip is dry. ${"Boat. ".repeat(300)}`));
-      await settle(store);
-      reader.exec("COMMIT");
-      assert.equal(reader.get<{ integrity_check: string }>("PRAGMA integrity_check")!.integrity_check, "ok");
-      reader.close();
+      await turn();
+      assert.equal(said, 0, "nobody reads: it is empty");
+      const backup = openDb(file);
+      backup.exec("BEGIN");
+      backup.get("SELECT COUNT(*) FROM sqlite_master");
+      await log.blank(await idOf(log), ["mem_b"]);
+      for (let i = 0; i < 3; i += 1) await turn();
+      assert.equal(said, 1);
+      assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined, "and the store's file isn't rebuilt again for it");
+      backup.exec("COMMIT");
+      backup.close();
     }));
 
   test("a large file is rebuilt in a process of its own, so that others get in", () =>
@@ -368,7 +395,7 @@ describe("the log in a person's store", () => {
       await log.blank(await idOf(log), ["mem_a"]);
       let ticks = 0;
       const tick = setInterval(() => (ticks += 1), 1);
-      assert.deepEqual(await clearFile(file, { rebuild: true, round: null }), { is: "clear" });
+      assert.equal(await rebuild(file), "clear");
       clearInterval(tick);
       assert.ok(ticks > 3, String(ticks));
       assert.equal(store.syncRead((t) => t.get("filler"))!.length, 12_000_000);

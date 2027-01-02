@@ -668,6 +668,8 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     interface Ended { readonly oidc?: { readonly route?: string; readonly client?: { readonly clientId: string }; readonly entities?: Record<string, { readonly clientId?: string; readonly accountId?: string; readonly scope?: string } | undefined> }; readonly status?: number }
     (provider.use as unknown as (mw: (ctx: Ended, next: () => Promise<void>) => Promise<void>) => void).call(provider, async (ctx, next) => {
       await next();
+      // Another renewal of it is under way: nothing ended.
+      if (ctx.status === 503) return;
       // Signed out, or a refresh refused: the library ends a sign-in whose refresh token is used a second time.
       if (!(ctx.oidc?.route === "revocation" && ctx.status === 200) && !(ctx.oidc?.route === "token" && ctx.status !== 200)) return;
       const token = ctx.oidc.entities?.["RefreshToken"] ?? ctx.oidc.entities?.["AccessToken"];

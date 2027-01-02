@@ -42,7 +42,7 @@ import { join } from "node:path";
 import { mkdirPrivate, storeNeedsTightening, tightenStore } from "./private.js";
 import { randomBytes } from "node:crypto";
 import type { Band, Kind, MemoryPhysics, Salience } from "../types.js";
-import { WRITTEN_UP_BY_META_KEY, isKnownSession, isModelId } from "../types.js";
+import { SETTLES_WHEN_META_KEY, WRITTEN_UP_BY_META_KEY, isKnownSession, isModelId } from "../types.js";
 import {
   addDays,
   daysBetween,
@@ -128,6 +128,7 @@ import type {
   WakeDisplayRow,
 } from "./operational.js";
 import { grantOwnerOps } from "./owner-op-seam.js";
+import { OLD_REFLECTION_WORDS_KEY, clearRedactedDetails } from "./reflection-words.js";
 import { rollbackHeld } from "./rollback-hold.js";
 import {
   DATABASE_FILE,
@@ -135,12 +136,14 @@ import {
   PRE_ROWS_READABLE_BY,
   assertLayoutClassified,
   assertSafeDataDir,
+  chosenDir,
   dataDir,
   paths,
   preRowsLeftoversAreEmpty,
   preRowsMarkersIn,
 } from "./paths.js";
 import {
+  folderOf,
   ID_PREFIX,
   assertIdWellFormed,
   bodyForStorage,
@@ -197,19 +200,23 @@ import { Doing, bornDrafts, isCard } from "../sync/describe.js";
 import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
-import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
+import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, hangsOnOnlyHere, madeFromAll, onlyHereFor } from "../sync/made-from.js";
+import { handedTo } from "../sync/handed.js";
+import { tidyHanded } from "../sync/note-handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
 import { settlePage } from "../sync/page-copy-again.js";
+import { introduce } from "../sync/starters.js";
 import { SAYS_UNNAMED, saysUnnamed, waitingNow } from "../sync/waiting.js";
 import type { Staying, Waiting } from "../sync/waiting.js";
-import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
+import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, hasSynced, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
 import type { ActionDraft, AnyAction, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
 import type { RollupRow, RolledDay } from "../event-rollup.js";
 import type { CacheVacuumState, EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
 import {
+  ABOUT_SETTERS,
   occurredOnOf,
   saidByOf,
   statusOf,
@@ -580,10 +587,21 @@ export interface CacheVacuumReport {
 
 /** Box 2 `meta`: ids whose index write found box 3 locked, for the worker (`Store#reindexPending`). A JSON array. */
 export const INDEX_PENDING_META_KEY = "cacheIndexPending";
-/** Set while an erase is between its first rewrite and the index (`Store#noteRows`): found already there, the whole index is rebuilt. */
+/**
+ * THE INDEX IS OWED AN ERASE, said in box 2 `meta` for all of them together, by a value no two writes share: since when,
+ * and a random tail (`indexOwedSince`). Written as an erase begins (`Store#noteRows`) and again in the very write that
+ * blanks a row (`chaseRemoved`). Found already there, the whole index is rebuilt. It goes only when it still says what it
+ * said before the rows were read for the index (`Store#reindexSince`): a row blanked since then has changed it, whoever
+ * blanked it, and whoever finishes first.
+ */
 export const ERASING_META_KEY = "cacheErasing";
 /** In both files: the last write, with sync on, that the index was part of (`Store#together`). */
 const LAST_DOOR_KEY = "index.lastDoor";
+/** Since when the index has been owed an erase; null when it isn't. 0: owed, and nothing says since when. */
+export function indexOwedSince(store: Pick<Store, "getMeta">): number | null {
+  const v = store.getMeta(ERASING_META_KEY);
+  return v === undefined ? null : Number.parseInt(v, 10) || 0;
+}
 
 /** `Store#noteRows`. */
 export interface EraseMark {
@@ -677,6 +695,7 @@ export const WRITE_METHODS = [
   "appendRemovalRecord",
   "liftDenial",
   "rebuildCache",
+  "noteRows",
   "reindexSince",
   "pruneDeadIndex",
   // v7 cache (2026-10-19, an experiment): the worker's re-stem of the word index.
@@ -739,6 +758,7 @@ export const WRITE_METHODS = [
   // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
   "tagMemory",
   "untagMemory",
+  "dropTakenOver",
   "recordTagMerge",
   "undoTagMerge",
   "setSubjectKind",
@@ -762,6 +782,7 @@ export const WRITE_METHODS = [
   // What the first merge sends with a memory, and a correction that lost to a later one.
   "adoptHistory",
   "keepVersion",
+  "clearOldReflectionWords",
 ] as const;
 
 export type WriteMethod = (typeof WRITE_METHODS)[number];
@@ -923,7 +944,7 @@ export class Store {
     // reaching mkdirSync unchecked is how a test once deposited a skeleton
     // inside the live v1 store (found by the caller-universality build, fixed
     // at this root the same day).
-    this.dir = assertSafeDataDir(opts.dir ?? dataDir());
+    this.dir = chosenDir(opts);
     this.observer = isObserver(opts);
     this.retentionDays = opts.retentionDays ?? DEFAULT_RETENTION_DAYS;
     this.noCardsHere = opts.personCards === "off";
@@ -1045,6 +1066,7 @@ export class Store {
       // For the v7 migration's clamp of `lastActiveDate` (review S1).
       localToday: localDate(this.nowFn(), resolveZone(this.configuredZone)),
       retentionDays: this.retentionDays,
+      ...(opts.walPages === undefined ? {} : { walPages: opts.walPages }),
       ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),
       ...(opts.releaseRollbackHold === true ? { freshMigrationCopy: true } : {}),
       onMigrated: (note) => {
@@ -1208,6 +1230,7 @@ export class Store {
         this.assertWritable(site);
         return this.ops.transaction(() => fn(this.ops));
       },
+      oweIndex: () => this.setMeta(ERASING_META_KEY, this.owedNow()),
       rawRow: (id) => this.row(id),
       isDenied: (id) => this.isDenied(id),
       // The narrowest possible route to box 3, and the LEXICAL half only: it
@@ -1447,8 +1470,9 @@ export class Store {
     }
   }
 
-  static open(opts: StoreOptions = {}): Store {
-    return new Store(opts);
+  /** `open()` is the default store; `open(undefined)` is a missing value, and refused (`paths.ts#chosenDir`). */
+  static open(opts?: StoreOptions): Store {
+    return new Store(arguments.length === 0 ? {} : (opts as StoreOptions));
   }
 
   private closed = false;
@@ -1641,6 +1665,7 @@ export class Store {
       const recorder = recorderOver(tables, this.nowFn, (r) => this.heldBack(r) !== null);
       for (const draft of draftsOf(mine)) {
         if (this.saysKept(draft)) continue;
+        for (const s of introduce(this, tables, draft)) if (recorder.record(s.draft) !== null) s.sent();
         for (const card of this.release(tables, draft)) recorder.record(card);
         recorder.record(draft);
       }
@@ -1698,7 +1723,7 @@ export class Store {
         throw err;
       }
     }
-    const mine: Indexing = { hold: null, touched: new Set(), late: new Set() };
+    const mine: Indexing = { hold: null, touched: new Set(), late: new Set(), undone: new Set() };
     this.indexing = mine;
     let out: T;
     let kept = false;
@@ -1723,7 +1748,17 @@ export class Store {
       throw err;
     }
     this.indexing = null;
-    for (const id of mine.late) this.indexAsItStands(id);
+    // Every one of them, and then the first error, as `indexOne` throws it with no door open.
+    let threw: { readonly err: unknown } | null = null;
+    for (const id of mine.late) {
+      try {
+        this.indexAsItStands(id);
+      } catch (err) {
+        threw ??= { err };
+      }
+    }
+    for (const id of mine.undone) this.reindexUndone(id);
+    if (threw !== null) throw threw.err;
     return out;
   }
   private indexing: Indexing | null = null;
@@ -1764,6 +1799,7 @@ export class Store {
       }
     }
     of.late.clear();
+    of.undone.clear();
   }
 
   /** The index is the open door's to write now; false: locked, and the id waits for the worker (`deferIndex`). */
@@ -1886,7 +1922,7 @@ export class Store {
     if (row === undefined) return null;
     const own = this.folderFenced(folderOf(row));
     const made = own === true ? null : this.madeOfKept(row);
-    const why = own === true ? "fenced" : made === MADE_OF_KEPT ? made : own === null ? FOLDERS_UNREAD : made;
+    const why = own === true ? "fenced" : made === MADE_OF_KEPT || made === MADE_OF_ONLY_HERE ? made : own === null ? FOLDERS_UNREAD : made;
     if (why === null || this.wentAlready(row, why)) return null;
     if (!this.observer && syncOn(this.ops)) {
       this.syncStep((t) => {
@@ -1914,7 +1950,9 @@ export class Store {
     let off = own === true;
     if (own === null) return "unread";
     for (const x of madeFromAll(this, row)) {
-      const kept = this.syncRead((t) => t.whyHere(x)) ?? null;
+      const why = this.syncRead((t) => t.whyHere(x)) ?? null;
+      // What it hangs on that is only here, `heldBack` has asked. Its folder counts by itself.
+      const kept = onlyHereFor(why) ? null : why;
       const from = kept === null ? this.row(x) : undefined;
       const fenced = kept === null ? from !== undefined && this.folderFenced(folderOf(from)) : kept === FOLDERS_UNREAD ? null : kept !== NO_ADDRESS;
       if (fenced === null) return "unread";
@@ -1957,9 +1995,9 @@ export class Store {
     let words: NightWords | null = null;
     return (t, a) => cutForQueue((words ??= new NightWords(this)), t, a);
   }
-  /** What a session saved, and what it was credited with using. */
+  /** What a session saved, what it was credited with using, and what it was handed of what stays here (`sync/handed.ts`). */
   sessionHad(session: string): string[] {
-    return this.ops.all<{ id: string }>("SELECT id FROM memories WHERE origin_session = ? UNION SELECT memory_id AS id FROM returns WHERE session = ?", session, session).map((r) => r.id);
+    return this.ops.all<{ id: string }>("SELECT id FROM memories WHERE origin_session = ? UNION SELECT memory_id AS id FROM returns WHERE session = ?", session, session).map((r) => r.id).concat(handedTo(this, session));
   }
   private syncTables(): SyncTables {
     const t: SyncTables = new SyncTables(this.ops, (enough) => waitingNow(this, t, enough).entries, this.goesAs());
@@ -1971,22 +2009,33 @@ export class Store {
     return typeof parseMeta(row.meta, row.id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => (why === FOLDERS_UNREAD ? t.queued(row.id) : t.travelled(row.id))) === true;
   }
 
+  /**
+   * Do the person's other computers have it? Then it goes on as it did, whatever memory that is only here it was made
+   * from (`hangsOnOnlyHere`): nothing in it is a secret of a folder's.
+   */
+  othersHave(row: MemoryRow): boolean {
+    return !onlyHereFor(this.syncRead((t) => t.whyHere(row.id))) && this.wentAlready(row, ONLY_HERE);
+  }
+
   /** Was it made from a memory that stays here, or (`FOLDERS_UNREAD`) from one of which that can't be told now? Whether or not it went itself. */
-  private madeOfKept(row: MemoryRow): typeof MADE_OF_KEPT | typeof FOLDERS_UNREAD | null {
+  private madeOfKept(row: MemoryRow): typeof MADE_OF_KEPT | typeof MADE_OF_ONLY_HERE | typeof FOLDERS_UNREAD | null {
     let unread = false;
     for (const x of madeFromAll(this, row)) {
       let why = this.syncRead((t) => t.whyHere(x)) ?? null;
+      const alone = onlyHereFor(why);
+      if (alone) why = null;
       const from = why === null ? this.row(x) : undefined;
       if (from !== undefined) {
         const fenced = this.folderFenced(folderOf(from));
         why = fenced === false ? null : fenced ? "fenced" : FOLDERS_UNREAD;
-        if (why !== null && this.wentAlready(from, why)) why = null;
+        // One that is only here went once, and they have it no more.
+        if (why !== null && !alone && this.wentAlready(from, why)) why = null;
       }
       if (why === FOLDERS_UNREAD) unread = true;
       // A handoff kept for want of a git address is no secret of its folder's.
       else if (why !== null && why !== NO_ADDRESS) return MADE_OF_KEPT;
     }
-    return unread ? FOLDERS_UNREAD : null;
+    return hangsOnOnlyHere(this, row) ? MADE_OF_ONLY_HERE : unread ? FOLDERS_UNREAD : null;
   }
 
   /**
@@ -2066,6 +2115,7 @@ export class Store {
   private noteWaiting(): void {
     this.syncStep((t) => {
       settlePage(this, t);
+      tidyHanded(this, t);
       cutQueued(this, t);
     });
     const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));
@@ -2153,6 +2203,11 @@ export class Store {
   /** Sync's tables, to read. Null for a file from before format 16: sync is off there. */
   syncRead<T>(fn: (tables: SyncTables) => T): T | null {
     return this.hasTable("sync_state") ? fn(this.syncTables()) : null;
+  }
+
+  /** Sync is on here, or was: what other computers wrote is here (`core/sync/tables.ts#hasSynced`). */
+  hasSynced(): boolean {
+    return hasSynced(this.ops);
   }
 
   /** What is being written came from another computer (`syncStep`). */
@@ -3398,7 +3453,7 @@ export class Store {
         oldId,
       );
       // v9: the about-me mark travels too (the first original that has one).
-      carryAboutMark(this.ops, oldId, successorId);
+      this.carryMark(oldId, successorId);
       carryWriteFacts(this.ops, oldId, successorId);
       if (opts.carryReturns === true) this.copyReturnsRaw(oldId, successorId);
       return { saw: row.content_hash, at };
@@ -3406,6 +3461,25 @@ export class Store {
     this.note({ did: "superseded", old: oldId, by: successorId, reason, ...told });
     this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: successorId, reason });
+  }
+
+  /**
+   * The old memory's mark for one that was there already: a marking like any
+   * other, by whoever made the old one, so that it is told (`core/sync/`). Made
+   * only where the replacement is: on another computer the old memory's mark
+   * may be another by then, and each would keep its own. A store that never
+   * synced copies it, as it always did.
+   */
+  private carryMark(fromId: string, toId: string): void {
+    if (this.applying) return;
+    const from = this.requireRow(fromId);
+    const to = this.requireRow(toId);
+    const mark = aboutMarkOf(from.about);
+    const by = from.about_by as AboutSetter | null;
+    if (mark === null || to.about !== null) return;
+    const synced = (this.syncRead((t) => t.computer()) ?? null) !== null;
+    if (!synced || to.type !== "memory" || rowTombstoned(to) || by === null || !(ABOUT_SETTERS as readonly string[]).includes(by) || (by !== "owner" && isReaderHostRow(to))) carryAboutMark(this.ops, fromId, toId);
+    else this.setAbout(toId, mark, { by });
   }
 
   /**
@@ -3421,7 +3495,7 @@ export class Store {
     this.mutate("carryInto", () => {
       this.requireRow(fromId);
       this.requireRow(toId);
-      carryAboutMark(this.ops, fromId, toId);
+      this.carryMark(fromId, toId);
       carryWriteFacts(this.ops, fromId, toId);
       this.craftBornInto(fromId, toId);
       if (opts.returns !== false) this.copyReturnsRaw(fromId, toId);
@@ -5467,8 +5541,20 @@ export class Store {
 
   /** Several removal records as one write (2026-12-23): a memory and the copies held with it change together, or not at all. */
   removalStep<T>(fn: () => T): T {
-    return this.mutate("appendRemovalRecord", fn);
+    if (this.released !== null) return this.mutate("appendRemovalRecord", fn);
+    const undone: string[] = (this.released = []);
+    let out: T;
+    try {
+      out = this.mutate("appendRemovalRecord", fn);
+    } finally {
+      this.released = null;
+    }
+    for (const id of undone) this.reindexUndone(id);
+    return out;
   }
+
+  /** What an undo inside a `removalStep` brought back, to be indexed once that is committed. */
+  private released: string[] | null = null;
 
   /**
    * The store's half of the owner-removal seam: the canonical, append-only record.
@@ -5502,15 +5588,8 @@ export class Store {
     // prose — the lexical half; a vector the rebuild dropped comes back with
     // the worker's backfill. Only a row that is live and no longer denied.
     if (note.stage === "released") {
-      const row = this.row(note.memoryId);
-      if (row !== undefined && row.archived === 0 && row.superseded_by === null && !this.isDenied(note.memoryId)) {
-        try {
-          indexDoc(this.cache, note.memoryId, indexTextOf(row.title, row.body));
-        } catch {
-          // The undo stands; a later rebuild indexes it.
-          this.emit("store.removal.reindex.failed", note.memoryId, {});
-        }
-      }
+      if (this.released === null) this.reindexUndone(note.memoryId);
+      else this.released.push(note.memoryId);
     }
     return seq;
   }
@@ -5519,7 +5598,7 @@ export class Store {
    * LIFT ONE ERASE, AND THE ID IS FREE AGAIN (sync; the coordinator's ruling, 2027-01-01): a computer that was offline
    * erased a memory whose undo the person's account had already taken. Nothing else may lift an erase, so the caller
    * (`core/sync/deletes.ts`) holds that undo in its hands, and this refuses an id that isn't erased from a delete made at
-   * exactly `heldAt`.
+   * exactly `heldAt`. A handoff's earlier versions, which went with it and have no delete of their own, are lifted with it.
    *
    * INSIDE THE WRITE THAT PUTS THE MEMORY BACK, and only there: the stripped row goes, and whatever points at the id
    * (an older memory it took the place of) is checked when that write ends. Nothing put back: nothing lifted.
@@ -5530,13 +5609,37 @@ export class Store {
       if (!this.isErased(id) || !this.removalRecord(id).some((r) => r.stage === "held" && r.at === heldAt)) return false;
       if (row !== undefined && !rowTombstoned(row)) return false;
       this.ops.exec("PRAGMA defer_foreign_keys = ON");
-      this.ops.run("DELETE FROM versions WHERE memory_id = ?", id);
-      this.ops.run("DELETE FROM memories WHERE id = ?", id);
-      this.ops.run("DELETE FROM removal_tombstone WHERE memory_id = ?", id);
-      this.ops.run("DELETE FROM meta WHERE key = ?", `${CARD_TOMBSTONE_PREFIX}${id}`);
-      this.appendRemovalRecord({ memoryId: id, stage: "restored", actor: "self", reason: "undone in time on another computer" });
+      const earlier = this.ops.all<MemoryRow>("SELECT * FROM memories WHERE instr(meta, ?) > 0", id).filter((r) => earlierHandoffOf(r) === id && rowTombstoned(r) && this.isErased(r.id));
+      for (const x of [id, ...earlier.map((r) => r.id)]) {
+        this.ops.run("DELETE FROM versions WHERE memory_id = ?", x);
+        this.ops.run("DELETE FROM memories WHERE id = ?", x);
+        this.ops.run("DELETE FROM removal_tombstone WHERE memory_id = ?", x);
+        this.ops.run("DELETE FROM meta WHERE key = ?", `${CARD_TOMBSTONE_PREFIX}${x}`);
+        this.appendRemovalRecord({ memoryId: x, stage: "restored", actor: "self", reason: "undone in time on another computer" });
+      }
       return true;
     });
+  }
+
+  /**
+   * AFTER THE UNDO IS COMMITTED, never inside its write (2027-01-01). Inside it, an erase beside this one still saw the
+   * memory as deleted and took its words out again; and while this waited for the index, nobody else could save.
+   */
+  private reindexUndone(id: string): void {
+    // In a door that isn't committed yet: once it is.
+    if (this.indexing !== null) return void this.indexing.undone.add(id);
+    try {
+      this.cache.transaction(() => {
+        // Read once the index is ours: it may have been waited for.
+        const row = this.row(id);
+        if (row === undefined || row.archived === 1 || row.superseded_by !== null || this.isDenied(id)) return;
+        indexDoc(this.cache, id, indexTextOf(row.title, row.body));
+      });
+    } catch (err) {
+      // The undo stands. An erase making the whole index again outlasts the wait, and has left this one out: the worker's.
+      this.deferIndex(id, errorCode(err));
+      this.emit("store.removal.reindex.failed", id, {});
+    }
   }
 
   /**
@@ -5545,11 +5648,30 @@ export class Store {
    * the erased one (a reflection that quoted it is blanked by plain SQL, an old
    * memory it replaced comes back), so it is the rows that are asked, not a list
    * somebody keeps. One cut short leaves its note, and the next rebuilds the lot.
+   *
+   * ONE WRITE, the note and the reading: another erase's rows are blanked before it, and then its note is here to be
+   * found, or after it, and then the comparison finds the rows.
    */
   noteRows(erasing = ""): EraseMark {
-    const whole = this.getMeta(ERASING_META_KEY) !== undefined;
-    if (!whole) this.setMeta(ERASING_META_KEY, String(this.nowFn()));
-    return { whole, rows: this.rowsAsIndexed(), words: indexTerms(erasing) };
+    const words = indexTerms(erasing);
+    return this.mutate("noteRows", () => {
+      const whole = this.getMeta(ERASING_META_KEY) !== undefined;
+      this.setMeta(ERASING_META_KEY, this.owedNow());
+      return { whole, rows: this.rowsAsIndexed(), words };
+    });
+  }
+
+  private owedNow(): string {
+    return `${String(this.nowFn())}.${randomBytes(8).toString("hex")}`;
+  }
+
+  /** The index has every erase up to when `was` was read; one since then has changed the note, and it stands. Never throws: left behind, the work is only done again. */
+  private indexPaid(was: string | undefined): void {
+    try {
+      this.updateMeta(ERASING_META_KEY, (now) => (now === was ? null : undefined));
+    } catch {
+      this.emit("cache.erased.note", undefined, {});
+    }
   }
 
   /**
@@ -5569,25 +5691,27 @@ export class Store {
    */
   reindexSince(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     this.assertWritable("reindexSince");
+    // Before any row is read: what it says now is what this pays (`ERASING_META_KEY`).
+    const owed = this.getMeta(ERASING_META_KEY);
     const terms = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", TERMS_META_KEY)?.value;
-    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache)) return this.reindexAll();
+    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache)) return this.reindexAll(owed);
     try {
-      return this.reindexChanged(mark);
+      return this.reindexChanged(mark, owed);
     } catch (err) {
       // Busy is for a later try (the note stands). Anything else is an index that can't be read: made again.
       if (isLocked(err)) throw err;
-      return this.reindexAll();
+      return this.reindexAll(owed);
     }
   }
 
   /** In one transaction: one cut short leaves the index as it was, and its note. */
-  private reindexAll(): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+  private reindexAll(owed: string | undefined): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     const report = this.cache.transaction(() => this.rebuildCache());
-    this.updateMeta(ERASING_META_KEY, () => null);
+    this.indexPaid(owed);
     return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
   }
 
-  private reindexChanged(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+  private reindexChanged(mark: EraseMark, owed: string | undefined): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     const now = this.rowsAsIndexed();
     const denied = new Set(this.deniedIds());
     const changed = new Set<string>(this.pendingIndexIds());
@@ -5595,12 +5719,17 @@ export class Store {
     for (const id of now.keys()) if (!mark.rows.has(id)) changed.add(id);
     for (const id of this.leftInIndex(denied, changed, mark.words)) changed.add(id);
     let reindexed = 0;
+    let removed = 0;
     this.cache.transaction(() => {
-      for (const id of denied) forgetDoc(this.cache, id);
+      // ASKED AGAIN, HERE: the comparison took long, and a memory undone meanwhile has its words back in the index. Whoever
+      // writes to it next waits until this is done, so nothing read from here on is old. The rows below are read here too.
+      const still = new Set(this.deniedIds());
+      removed = still.size;
+      for (const id of still) forgetDoc(this.cache, id);
       // Derived notes name memories by id; their writers make them again (`cacheNote`).
       this.cache.run("DELETE FROM cache_meta WHERE key LIKE 'note:%'");
       for (const id of changed) {
-        if (denied.has(id)) continue;
+        if (still.has(id)) continue;
         forgetDoc(this.cache, id);
         const row = this.row(id);
         if (row === undefined || row.archived === 1 || row.superseded_by !== null) continue;
@@ -5610,9 +5739,9 @@ export class Store {
         reindexed += 1;
       }
     });
-    this.updateMeta(ERASING_META_KEY, () => null);
-    this.emit("cache.erased", undefined, { removed: denied.size, reindexed });
-    return { rebuilt: false, removed: denied.size, reindexed };
+    this.indexPaid(owed);
+    this.emit("cache.erased", undefined, { removed, reindexed });
+    return { rebuilt: false, removed, reindexed };
   }
 
   /**
@@ -5655,6 +5784,20 @@ export class Store {
       if (has.some((word) => !says.has(word))) left.add(id);
     });
     return left;
+  }
+
+  /** The words of the memories the index leaves out and nobody erased: put away, replaced, or on a hold. */
+  private saidOutOfIndex(): Set<string> {
+    const erased = new Set(this.deniedIds().filter((id) => this.holdState(id) === null));
+    const held = new Set(this.holds().map((h) => h.id));
+    const said = new Set<string>();
+    for (const { id } of this.ops.all<{ id: string }>("SELECT id FROM memories WHERE body <> ''")) {
+      if (erased.has(id)) continue;
+      const row = this.row(id);
+      if (row === undefined || (row.archived === 0 && row.superseded_by === null && !held.has(id))) continue;
+      for (const term of indexTerms(indexTextOf(row.title, row.body))) said.add(term);
+    }
+    return said;
   }
 
   private eachLiveRow(each: (id: string, terms: string[]) => void): void {
@@ -6524,6 +6667,21 @@ export class Store {
     return removed;
   }
 
+  /**
+   * Off a newer wording, what it took over from a memory that the person's other computers have erased, and nobody said
+   * of it: its title, tags and trigger (`sync/deletes.ts#dropTakenOver`). No earlier version is kept, and its own lose
+   * that title too: they would say it still. Only before it has left this computer.
+   */
+  dropTakenOver(memoryId: string, what: { readonly title: string | null; readonly tags: readonly string[]; readonly trigger: boolean }): void {
+    this.mutate("dropTakenOver", () => {
+      if (what.title !== null) for (const [table, key] of [["memories", "id"], ["versions", "memory_id"]] as const) this.ops.run(`UPDATE ${table} SET title = NULL WHERE ${key} = ? AND title = ?`, memoryId, what.title);
+      if (what.trigger) this.ops.run("UPDATE memories SET meta = json_remove(meta, ?) WHERE id = ?", `$.${SETTLES_WHEN_META_KEY}`, memoryId);
+      if (what.tags.length > 0) wave2.untagMemory(this, memoryId, what.tags);
+    });
+    // On a delete itself it is in no index, and an undo indexes the row as it then is.
+    if (!this.isDenied(memoryId)) this.indexOne(this.readProse(memoryId));
+  }
+
   /** A memory's tags, sorted, with how each was found. */
   tagsOf(memoryId: string): { tag: string; via: string; createdAt: number }[] {
     return wave2.tagsOf(this, memoryId);
@@ -6839,11 +6997,18 @@ export class Store {
    * index terms the word index no longer holds — the privacy guard (df > 0)
    * kept true after the fact, so a word whose only memory was removed does
    * not live on as a cue to another memory. Ask it after the cache rebuild.
+   * `terms` "all": every word there is a pair out of, for an erase whose own
+   * words nobody has any more.
    */
-  sweepCueEdges(opts: { staleOnOrBefore: number; terms?: readonly string[] }, dead: (row: wave2.CueEdgeRow) => boolean): number {
-    const asked = [...new Set(opts.terms ?? [])].filter((t) => t.length > 0);
+  sweepCueEdges(opts: { staleOnOrBefore: number; terms?: readonly string[] | "all" }, dead: (row: wave2.CueEdgeRow) => boolean): number {
+    const asked = [...new Set(opts.terms === "all" ? wave2.cueTokens(this) : (opts.terms ?? []))].filter((t) => t.length > 0);
     const held = asked.length === 0 ? new Map<string, number>() : docFrequency(this.cache, asked);
-    const unheld = asked.filter((t) => !((held.get(t) ?? 0) > 0));
+    let unheld = asked.filter((t) => !((held.get(t) ?? 0) > 0));
+    // "all" asks about words that were never the erased one's: a put-away or held memory isn't in the index, and says its own.
+    if (opts.terms === "all" && unheld.length > 0) {
+      const said = this.saidOutOfIndex();
+      unheld = unheld.filter((t) => !said.has(t));
+    }
     return this.mutate("sweepCueEdges", () =>
       wave2.sweepCueEdges(this, { staleOnOrBefore: opts.staleOnOrBefore, denied: this.deniedIds(), unheld }, dead),
     );
@@ -7594,6 +7759,50 @@ export class Store {
     const built = buildReadIndexesIn(this.ops);
     memoryReads.forgetSchemaIndex(this);
     return { built, ms: built.length === 0 ? 0 : Math.round(performance.now() - started) };
+  }
+
+  /**
+   * ONCE PER STORE (2027-01-01, `reflection-words.ts`): the words that erases
+   * before then left in a redacted reflection's `detail`. Out of the rows, with
+   * `secure_delete` ON so that SQLite writes zeros where they were, in one
+   * transaction with the mark that says the log is next; then out of the log.
+   * No VACUUM: on a hosted store it would send the whole database to the backup
+   * again. The mark says `done` only once the log is clear; killed, refused or
+   * busy before that, the next session's end tries the log alone again. Past the
+   * stance check it never throws. Returns how many reflections it emptied, null
+   * when there was nothing left to do or it could not.
+   */
+  clearOldReflectionWords(): number | null {
+    this.assertWritable("clearOldReflectionWords");
+    try {
+      const at = this.getMeta(OLD_REFLECTION_WORDS_KEY);
+      if (at === "done") return null;
+      let n = 0;
+      if (at !== "log") {
+        this.ops.exec("PRAGMA secure_delete = ON");
+        try {
+          this.mutate("clearOldReflectionWords", () => {
+            n = clearRedactedDetails(this.ops);
+            this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "log");
+          });
+        } finally {
+          this.ops.exec("PRAGMA secure_delete = FAST");
+        }
+        if (n === 0) return 0;
+      }
+      if (this.logCleared()) this.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
+      return n;
+    } catch (err) {
+      // A file another process is using, most often. Codes only.
+      this.emit("store.reflection-words.failed", undefined, { code: errorCode(err) });
+      return null;
+    }
+  }
+
+  /** Box 2's log folded into the file and emptied, now and without waiting; false when a reader (a backup is one) holds it. */
+  private logCleared(): boolean {
+    const fold = foldWal(this.ops);
+    return !fold.busy && fold.error === undefined;
   }
 
   /**
@@ -8437,11 +8646,7 @@ interface Indexing {
   hold: Hold | null;
   readonly touched: Set<string>;
   readonly late: Set<string>;
+  /** Brought back by an undo inside it: indexed once it is committed, and never an error of the door (`reindexUndone`). */
+  readonly undone: Set<string>;
 }
 
-/** The folder a row was written in; a handoff keeps its own in its meta. "" when it has none. */
-function folderOf(row: MemoryRow): string {
-  if (typeof row.origin_scope === "string") return row.origin_scope;
-  const scope = row.type === "schema" ? parseMeta(row.meta, row.id)["scope"] : undefined;
-  return typeof scope === "string" ? scope : "";
-}

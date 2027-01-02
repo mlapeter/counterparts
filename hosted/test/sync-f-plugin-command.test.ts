@@ -15,9 +15,10 @@ import { after, before, test } from "node:test";
 
 import { openServer } from "../../src/adapters/mcp/index.js";
 import { SYNC_SERVER } from "../../src/adapters/sync/account.js";
-import { signInPath, unansweredPath } from "../../src/adapters/sync/sign-in-file.js";
+import { readUnanswered, signInPath, unansweredPath, writeUnanswered } from "../../src/adapters/sync/sign-in-file.js";
 import { Store } from "../../src/core/store/index.js";
 import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
+import { useHome } from "./own-home.js";
 import type { Rig } from "./oauth-rig.js";
 
 const REPO = join(import.meta.dirname, "../..");
@@ -168,8 +169,9 @@ for (const flavor of ["core", "directory"] as const) {
     assert.notEqual((await reply("yes", first)).code, 0);
     // One that waited too long is over, whatever is run next.
     const late = await ask();
-    const waiting = JSON.parse(readFileSync(unansweredPath(store), "utf8")) as object;
-    writeFileSync(unansweredPath(store), JSON.stringify({ ...waiting, until: Date.now() - 1 }));
+    const back = useHome(home);
+    writeUnanswered(store, { ...readUnanswered(store)!, until: Date.now() - 1 });
+    back();
     assert.match((await reply("yes", late)).text, /waited too long/);
     assert.equal(existsSync(unansweredPath(store)), false);
     assert.equal(syncs(), false);

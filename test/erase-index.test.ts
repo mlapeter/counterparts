@@ -254,7 +254,8 @@ describe("what could not be done is come back for", () => {
     busy("cache/cache.sqlite", () => {
       for (let step = steps.next(); ; step = steps.next()) if (step.done === true) return void (end = step.value);
     });
-    expect(end!).toMatchObject({ erased: [{ id: swept, unchased: 1 }], nextAt: now + CLAIM_LEASE_MS });
+    expect(end!).toMatchObject({ erased: [{ id: swept, unchased: 1 }], nextAt: s.removalRecord(swept).at(-1)!.at + CLAIM_LEASE_MS });
+    expect([stages(s, swept).at(-1), now < end!.nextAt!]).toEqual(["chased", true]);
     clock += 2 * CLAIM_LEASE_MS;
     expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ due: 0, nextAt: null });
 
@@ -276,8 +277,10 @@ describe("what could not be done is come back for", () => {
       other!.close();
     }
     clock += CLAIM_LEASE_MS;
+    expect(stages(s, owners).at(-1)).toBe("chased");
     sweepHeldRemovals(s, { now: clock });
     expect(["firstmarkqx", "secondmarkqx"].flatMap(holding)).toEqual([]);
+    expect([swept, owners].map((id) => stages(s, id).at(-1))).toEqual(["complete", "complete"]);
   }, 60_000);
 
   test("the index was busy: said, and done by the next sweep", () => {
@@ -308,7 +311,7 @@ describe("what could not be done is come back for", () => {
     clock += REMOVAL_HOLD_MS + 60_000;
     const real = s.updateMeta.bind(s);
     s.updateMeta = (key, fn) => {
-      if (key === "removalReclaimOwed") throw new Error("disk full");
+      if (key === "cacheErasing") throw new Error("disk full");
       return real(key, fn);
     };
     expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ erased: [{ id, unchased: 0 }], failed: [] });
@@ -403,6 +406,7 @@ describe("an erase cut short before the index", () => {
     s.noteRows();
     s["ops"].run("UPDATE memories SET title = 'Reflected: [redacted]', body = 'gone', content_hash = 'x' WHERE id = ?", entry);
     expect(s.search("evening").map((h) => h.id)).toContain(entry);
+    clock += CLAIM_LEASE_MS;
     expect(sweepHeldRemovals(s, { now: clock }).due).toBe(0);
     expect(s.search("evening")).toEqual([]);
   });

@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 
 import { blanked } from "./tables.js";
-import { deleteIn, readEnvelope } from "./kinds.js";
+import { deleteIn, readEnvelope, reasonCutFor } from "./kinds.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt } from "./log.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref } from "./types.js";
@@ -67,7 +67,7 @@ export class FakeLog implements AccountLog {
     }
     if (del?.kind === "hold") this.held.push({ id: del.id, heldAt: del.heldAt, receivedAt });
     const seq = ++this.seq;
-    this.entries.push({ seq, receivedAt, action: a });
+    this.entries.push({ seq, receivedAt, action: reasonCutFor(a, (x) => this.erased.has(x)) });
     this.byId.set(a.id, { seq, receivedAt });
     if (del?.kind === "erase" && !this.undone.has(`${del.id} ${String(del.heldAt)}`)) this.erase([del.id]);
     return { id: a.id, state: "accepted", seq, receivedAt };
@@ -95,8 +95,9 @@ export class FakeLog implements AccountLog {
     let n = 0;
     for (const m of memories) this.erased.add(m);
     for (const e of this.entries) {
-      if (e.action.payload === null || !e.action.words.some((w) => memories.includes(w))) continue;
-      e.action = blanked(e.action);
+      const less = e.action.payload !== null && e.action.words.some((w) => memories.includes(w)) ? blanked(e.action) : reasonCutFor(e.action, (x) => memories.includes(x));
+      if (less === e.action) continue;
+      e.action = less;
       n += 1;
     }
     return n;

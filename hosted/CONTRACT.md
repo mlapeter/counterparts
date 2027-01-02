@@ -724,7 +724,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
         year after the delete went into it.
       - The other way back, a copy on the volume (`control.aside-*`, `*.pre-restore-*`), is deleted at the first start a day or more later
         (§31a). An older accounts database in the bucket's own history is gone within the 24 h purge's bound
-        (DESIGN §5.4: max(snapshot interval, retention), both 12 h, plus Litestream's unmeasured lag).
+        (18 h: `backup.ts#SNAPSHOT_HOURS`).
       - Until uploads are proven, the marker stays, and so do the account's rows.
     - **What the rows guard.**
       - Store and person ids are 128 random bits made at sign-up (`id128`), so no id is ever reused.
@@ -1306,11 +1306,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       process of its own. One text is one step, so the longest possible (1 MB) takes up to a second. A log can be
       started again four times a day.
     - **An erase takes the words out as the account accepts it**, whether or not its sender is heard from again, unless
-      the account had taken an undo of that same delete inside its 24 hours, by its own clock. The freed pages are
-      cleared at the end of the same turn (`VACUUM`; old backups age out as they do for any delete). While backups run,
-      the write-ahead file beside the store holds the words some minutes longer: Litestream keeps it open, so it can't be
-      emptied, and what no longer counts in it is overwritten at the next look, ten minutes later and then less often
-      until it is done (`clear-file.ts`).
+      the account had taken an undo of that same delete inside its 24 hours, by its own clock. The words leave the files after
+      that, each in its own time: the store's file is rebuilt at the end of the same turn (`VACUUM`), and where they still
+      are then while backups run, and for how long, is item 53's. Old backups age out as they do for any delete.
     - **Words stay in the log for a month at most** (`StoreLog#emptyOld`), whether or not anyone erases them. Looked at
       once a day, an entry's words go once the online memory and every connected computer have read them, or at 29 days,
       read or not. One that registered and never read anything is waited for a day only. Its place, id and kind stay (sent again with its words, it moves to the end, once), and every delete stays whole. The entries of a memory being deleted, or
@@ -1334,6 +1332,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       (`src/core/sync/quoted.ts`, `page.ts`). What a store keeps outside sync is as it was (`src/core/sync/CONTRACT.md`). KNOWN REMAINDER: the id of a setting, a tag merge or a project the online
       memory itself sends is made from its value with a secret key that is in the same file (`merge/rows.ts`). Whoever
       holds that file holds the value too, so it stays.
+    - **At most one renewal at a time gives a computer's sign-in new tokens.** Spending the refresh token is one write. Whoever
+      comes with one spent within the last 30 seconds gets a 503, `temporarily_unavailable`: nothing is given and nothing
+      ends (`oauth-adapter.ts#JUST_RENEWED_MS`). A sign-in disconnected during its renewal gets no token either.
     - **One lost answer to a renewal doesn't sign a computer out.** Its last refresh token is taken once more for ten
       minutes after it was spent, unless the one that followed has been used. What the lost answer held is spent then, so
       if two hold one sign-in, it ends as soon as the other comes. An AI's sign-in has no such second time.
@@ -1697,7 +1698,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **Forget**: `resident <name> forget-conversation <id>` or the resident's own `forget_conversation` (an app tool,
   offered in a chat while the switch is on): hidden from search and the page at once, undone with
   `unforget-conversation` inside a day, then its rows are deleted on the app's timer (`secure_delete`) and the search
-  index rebuilt. It leaves R2 as any deleted row does: snapshots every 12 h, kept 12 h (`backup.ts#SNAPSHOT_HOURS`),
+  index rebuilt. It leaves R2 as any deleted row does: within 18 h (`backup.ts#SNAPSHOT_HOURS`), inside
   the account page's "within 24 hours". In all: hidden at once, erased after a day, out of the backups within a day
   after that. `resident <name> conversations` lists them (no words). A forgotten conversation is fenced off for good
   (erased or not), and an erase deletes again any rows a restore from before it brought back. The same exposure a
@@ -1711,6 +1712,27 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   start, so an unforget days later never reopens it.
 - **Readers**: the resident, and the two link holders through `POST /resident/<name>/past` (`{k}` lists, `{k, id}`
   opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
+
+53. **Erased words leave the file beside a store too** (2027-01-02; `src/side-file.ts`, `src/clear-file.ts`; the number
+    before is kept for work under way). An erase takes a memory's words out of the rows at once and rebuilds the store's
+    file. Where they still are after that, and for how long:
+    - **The store's own file**, until Litestream next folds the write-ahead file (`-wal`) into it: about a minute.
+    - **The `-wal`.** Backups keep it open, so it can't be emptied. Once it has begun again at its start, and two looks 25 s
+      apart found it so, SQLite writes over the old part. In real time beside Litestream: a minute or two, at most three
+      in the runs in NOTES, with a save every 10 s, every two minutes or none. A look opens no store.
+    - **Litestream's own files on the same disk** (`litestream-meta/`): some minutes more, 5 to 15 by its settings.
+    - **The backups**: by their own rules, not settled here.
+    - **Not done in time:** more than 1 GB at once, more than two seconds, or a fault such as a full disk is counted as an
+      error (`server.tenant.ErasedWordsStayError`, so in the daily digest, §47) and tried again after
+      a minute, then after 5, 15 and 60, then every six hours. Words still
+      there a day after the erase are said there too, once a day.
+    - **What it costs others.** While it writes over, the store's own calls wait behind it, and a save from another process
+      waits: two seconds as a rule and four at the very most, inside the five it waits. The process
+      that does it is started before that, with nobody waiting for it, however long it takes. The erase's own rebuild holds saves
+      longer than that, and has no such limit: on a slow disk it can pass the five seconds, and that save fails.
+    - **Owed after a restart too** (`side_files` in the accounts database: a round and times, no words). With backups on, each
+      store nothing was noted for is looked at once after a start, which also clears what older builds left.
+    - **Only stores.** The accounts, sign-in and host databases have a `-wal` of their own, and nothing clears those.
 
 ## What it drops, for now
 

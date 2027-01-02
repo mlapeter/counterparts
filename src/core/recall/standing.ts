@@ -351,10 +351,13 @@ function newestOver(store: HeadStore, id: string): ContradictionRow | undefined 
   return newestOverIn(store.contradictionsOf([id]).get(id) ?? [], id);
 }
 
-/** Erased by the person (`store/owner-op-seam.ts`): the address is left, and none of its words. */
+/**
+ * Erased by the person (`store/owner-op-seam.ts`): the address is left, and none of its words. On a computer that joined
+ * sync after that there is no such row at all, and only what was settled names it.
+ */
 function erasedRow(store: HeadStore, id: string): boolean {
   const r = store.row(id);
-  return r !== undefined && r.archived === 1 && r.body === "" && r.content_hash === "";
+  return r === undefined || (r.archived === 1 && r.body === "" && r.content_hash === "");
 }
 
 /**
@@ -642,8 +645,9 @@ export function labelHead(store: StandingStore, id: string): LabelHead | null {
       if (seen.has(next)) break;
       seen.add(next);
       const r = store.row(next);
-      if (r === undefined) break;
-      if (liveRow(store, next)) {
+      if (r === undefined) {
+        if (!sameSaid && gone === null) erased = next;
+      } else if (liveRow(store, next)) {
         if (stopped) {
           /* past the answer */
         } else if (denied(next)) held = next;

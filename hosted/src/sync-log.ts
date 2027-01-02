@@ -35,9 +35,12 @@ import { hashText } from "../../src/core/store/prose.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { Row } from "../../src/core/store/db.js";
 import { presence } from "../../src/core/sync/apply.js";
-import { deleteIn, readEnvelope } from "../../src/core/sync/kinds.js";
+import { ACTION_KINDS, deleteIn, reachedBy, readEnvelope, reasonCutFor, withoutReason, wroteIn } from "../../src/core/sync/kinds.js";
+import { mendBeforeJoining } from "../../src/core/sync/merge/queue.js";
 import { newActionId } from "../../src/core/sync/record.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
+import { TOLD_SOURCE } from "../../src/core/told.js";
+import { onlyIntroduces } from "../../src/core/sync/starters.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
 import type { ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, Payloads, Ref } from "../../src/core/sync/types.js";
@@ -50,7 +53,7 @@ export const FILL_KEY = "log.fill";
 /** In `sync_state`, with a computer's id after it: the sign-in it last used. */
 const SIGN_IN_KEY = "log.sign-in.";
 
-/** In `sync_state`: words were taken out, and the file's freed pages still hold them (`sync-copy.ts#reclaim`). */
+/** In `sync_state`: words were taken out, and the file's freed pages still hold them (`sync-copy.ts#reclaim`). Something else each time, so that what is taken out while the file is rebuilt isn't cleared with what was asked before. */
 export const RECLAIM_KEY = "log.reclaim";
 
 // ── how long words stay (main, 2027-01-01) ──────────────────────────────────
@@ -63,31 +66,18 @@ const EMPTY_AT_ONCE = 500;
 const EMPTY_BYTES = 4 * 1024 * 1024;
 
 /**
- * WHAT OF EACH KIND IS SOMEBODY'S WORDS. `all`: its payload goes; the account's
- * own rows say the same again for a computer that missed it. `why`: only the
- * reason goes, since no row says that a thing was undone, and the entry must
- * still do it. `none`: ids, dates, codes, tag names and a project's address. So
- * every delete stays whole, for a computer that joins late.
+ * WHAT OF EACH KIND IS SOMEBODY'S WORDS is in `kinds.ts` (`wrote`), for an erase too. `all`: its payload goes; the
+ * account's own rows say the same again for a computer that missed it. `reason`: only that goes, since no row says that a
+ * thing was undone, and the entry must still do it. So every delete stays whole, for a computer that joins late.
  */
-const WORDS_IN: Readonly<Record<ActionKind, "all" | "why" | "none">> = {
-  save: "all", "journal.append": "all", revise: "all", "handoff.write": "all", "page.write": "all", "card.save": "all", "card.revise": "all",
-  "remind.move": "all", "remind.done": "all", "mark.feelings": "all", "mark.traits": "all", night: "all", reflection: "all", setting: "all",
-  supersede: "why", "supersede.undo": "why", archive: "why", settle: "why", "settle.undo": "why", "handoff.retire": "why", "mark.about": "why", "mark.core": "why",
-  hold: "none", release: "none", erase: "none", "delete.found": "none", same: "none", flag: "none", support: "none", "remind.told": "none",
-  "mark.tags": "none", "tag.merge": "none", use: "none", "project.join": "none", "night.undone": "none",
-};
-const WORDLESS = Object.entries(WORDS_IN).flatMap(([k, w]) => (w === "none" ? [k] : []));
-/** SQL: still has words. A kind of a newer build's counts as having them. */
-const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'${k}'`).join(", ")})`;
+const WORDLESS = ACTION_KINDS.filter((k) => wroteIn(k) === "none");
+/** SQL: still has words. A kind of a newer build's counts as having them. The last is `onlyIntroduces`. */
+const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'${k}'`).join(", ")}) AND NOT (kind = 'save' AND json_array_length(action, '$.words') = 0 AND json_extract(action, '$.payload.memory.source') IS '${TOLD_SOURCE}')`;
 /** An entry without somebody's words: its whole payload gone, or only the reason in it. Null: it has none of them. */
 function emptied(a: AnyAction): { readonly entry: AnyAction; readonly whole: boolean } | null {
-  const has = (WORDS_IN as Readonly<Record<string, string | undefined>>)[a.kind];
-  return has === "none" ? null : has === "why" ? { entry: withoutWhy(a), whole: false } : { entry: blanked(a), whole: true };
+  const has = onlyIntroduces(a) ? "none" : wroteIn(a.kind);
+  return has === "none" ? null : has === "reason" ? { entry: withoutWhy(a), whole: false } : { entry: blanked(a), whole: true };
 }
-/** A reason that is a code stays: screens and rules go by it. */
-const CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
-const NO_LONGER_KEPT = "(no longer kept)";
-
 /** Never cleared by a person while it waits: a delete, or the undo of anything. */
 const DELETES_AND_UNDOS: ReadonlySet<string> = new Set<ActionKind>(["hold", "release", "erase", "delete.found", "supersede.undo", "settle.undo", "night.undone"]);
 /**
@@ -96,8 +86,8 @@ const DELETES_AND_UNDOS: ReadonlySet<string> = new Set<ActionKind>(["hold", "rel
  */
 function clearable(kind: string, whole: () => AnyAction | null): boolean {
   if (DELETES_AND_UNDOS.has(kind)) return false;
-  const words = (WORDS_IN as Readonly<Record<string, string | undefined>>)[kind];
-  if (words !== undefined && words !== "none") return true;
+  const wrote = wroteIn(kind);
+  if (wrote !== null && wrote !== "none") return true;
   const a = whole();
   return Array.isArray(a?.words) && a.words.length > 0;
 }
@@ -163,6 +153,7 @@ export class StoreLog implements AccountLog {
       if (t.computer() === c.computer) return null;
       const started = t.get(STATE.LOG_IDENTITY) === undefined;
       if (started) {
+        mendBeforeJoining(this.store);
         t.turnOn();
         this.newIdentity(t, "first");
       }
@@ -278,7 +269,7 @@ export class StoreLog implements AccountLog {
       t.db.run("DELETE FROM sync_log"); // the numbers go on from where they were: AUTOINCREMENT keeps its own count
       t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND how IN ('words', 'hold', 'old')");
       t.db.run("UPDATE sync_computers SET cursor = 0");
-      t.set(RECLAIM_KEY, "1");
+      t.set(RECLAIM_KEY, newActionId());
       this.newIdentity(t, "again");
       return { log: identityOf(t) };
     });
@@ -335,7 +326,8 @@ export class StoreLog implements AccountLog {
   take(t: SyncTables, raw: unknown, receivedAt: Instant): Receipt {
     const read = readEnvelope(raw);
     if (!read.ok) return { id: claimedId(raw), state: "refused", reason: "malformed" };
-    const a = read.action;
+    // A reason that speaks of one erased doesn't come back with a late entry.
+    const a = reasonCutFor(read.action, (r) => this.isErased(t, r));
     const no = (reason: RefusedBecause): Receipt => ({ id: a.id, state: "refused", reason });
     const had = t.db.get<{ seq: number; received_at: number } & Row>("SELECT seq, received_at FROM sync_log WHERE action_id = ?", a.id);
     const back = had !== undefined && a.payload !== null && t.db.get("SELECT 1 FROM sync_refs WHERE place = 'log' AND action_id = ? AND how = 'old'", a.id) !== undefined;
@@ -368,7 +360,7 @@ export class StoreLog implements AccountLog {
     const seq = headOf(t);
     if (unread?.whole === true) this.wentFor(t, a.id, seq);
     if (out) return { id: a.id, state: "accepted", seq, receivedAt };
-    if (a.payload !== null) for (const w of a.words) this.ref(t, a.id, w, "words");
+    for (const w of reachedBy(a)) this.ref(t, a.id, w, "words");
     if (del?.kind === "hold") this.ref(t, a.id, del.id, "hold");
     if (del?.kind === "erase" && !this.undone(t, del.id, del.heldAt)) this.erase(t, [del.id]);
     return { id: a.id, state: "accepted", seq, receivedAt };
@@ -409,7 +401,7 @@ export class StoreLog implements AccountLog {
         t.markApplied(r.id, r.seq, this.store.now(), "cleared");
       }
       this.emptyEntries(t, rows.map((r) => r.id));
-      if (rows.length > 0) t.set(RECLAIM_KEY, "1");
+      if (rows.length > 0) t.set(RECLAIM_KEY, newActionId());
       return rows.length;
     });
   }
@@ -471,7 +463,7 @@ export class StoreLog implements AccountLog {
       t.db.run("UPDATE sync_log SET action = ?, bytes = ?, blanked_at = ? WHERE seq = ?", json, Buffer.byteLength(json, "utf8"), now, r.seq);
       if (less?.whole !== false) this.wentFor(t, r.action_id, r.seq);
     }
-    if (rows.length > 0) t.set(RECLAIM_KEY, "1");
+    if (rows.length > 0) t.set(RECLAIM_KEY, newActionId());
     return rows.length;
   }
 
@@ -527,7 +519,7 @@ export class StoreLog implements AccountLog {
       inLog += t.db.get<{ n: number } & Row>("SELECT COUNT(*) AS n FROM sync_refs r JOIN sync_log l ON l.action_id = r.action_id WHERE r.ref = ? AND r.how = 'words' AND r.place = 'log' AND l.blanked_at IS NULL", m)?.n ?? 0;
       anywhere += blankWords(t.db, m, this.store.now());
     }
-    if (anywhere > 0) t.set(RECLAIM_KEY, "1");
+    if (anywhere > 0) t.set(RECLAIM_KEY, newActionId());
     return inLog;
   }
 
@@ -545,7 +537,7 @@ export class StoreLog implements AccountLog {
       n += 1;
     }
     if (pages.size > 0) this.forgetPrints(t, pages);
-    if (n > 0) t.set(RECLAIM_KEY, "1");
+    if (n > 0) t.set(RECLAIM_KEY, newActionId());
     return n;
   }
 
@@ -661,6 +653,6 @@ function tooDeep(value: unknown): boolean {
 function withoutWhy(a: AnyAction): AnyAction {
   const p = a.payload as unknown as Record<string, unknown> | null;
   if (p === null || typeof p !== "object") return a;
-  const said = Object.entries(p).map(([k, v]) => [k, k === "saw" ? "" : (k === "reason" || k === "why") && typeof v === "string" && !CODE.test(v) ? NO_LONGER_KEPT : v]);
-  return { ...a, payload: Object.fromEntries(said) } as AnyAction;
+  const less = withoutReason(a);
+  return "saw" in p ? ({ ...less, payload: { ...(less.payload as object), saw: "" } } as unknown as AnyAction) : less;
 }

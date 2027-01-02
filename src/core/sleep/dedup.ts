@@ -60,6 +60,7 @@ import { isCardFact } from "../store/card-fact.js";
 import { rowToPhysics } from "../store/operational.js";
 import { isReaderHostRow } from "../store/index.js";
 import { hashText } from "../store/prose.js";
+import { REDACTED_REFLECTION } from "../store/reflection-words.js";
 import { ACCOMMODATION_SOURCE, MERGE_ARCHIVE_REASON, MERGE_RECORD_PREFIX } from "./tunables.js";
 import type { MergeRecord, PhaseCtx, PhaseOutcome, SleepStore } from "./types.js";
 import { countSkip, emptyOutcome, isJournal, isSchemaRow } from "./types.js";
@@ -114,12 +115,17 @@ export function mergeRecordKey(id: string): string {
  */
 export function contentHashCandidates(input: DedupCandidateInput): DedupPair[] {
   const groups = new Map<string, { id: string; birthDay: number }[]>();
+  const synced = input.store.hasSynced?.() === true;
   for (const id of input.liveIds) {
     const row = input.store.row(id);
     if (row === undefined) continue;
     let bodyHash: string;
     try {
-      bodyHash = hashText(input.store.read(id).doc.body);
+      const body = input.store.read(id).doc.body;
+      // Two reflections an erase emptied were two: that they say the same line now says nothing of them, and each
+      // computer counts its own days, so each would keep another one in recall (2027-01-02).
+      if (synced && body === REDACTED_REFLECTION) continue;
+      bodyHash = hashText(body);
     } catch {
       continue;
     }

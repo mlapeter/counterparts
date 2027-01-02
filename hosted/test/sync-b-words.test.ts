@@ -25,6 +25,7 @@ import { computer as laptopStore } from "../../test/sync-d-fixture.js";
 import type { Computer as Machine } from "../../test/sync-d-fixture.js";
 import { syncEmptyCommand } from "../src/main.js";
 import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
+import { openDb } from "../../src/core/store/db.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
@@ -222,8 +223,13 @@ describe("words leave the log", () => {
           await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
         } else if (how === "cut off") {
           // Its refresh token used three times, which ends the sign-in: somebody else may have it.
-          const refresh = (): Promise<Response> => fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
-          assert.deepEqual([(await refresh()).status, (await refresh()).status, (await refresh()).status], [200, 200, 400]);
+          const refresh = async (): Promise<number> => {
+            const res = await fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
+            // Half a minute passes: sooner is two at once, and the second is only told to try again.
+            w.r.app.oauth.store.db.run("UPDATE oidc SET consumed_at = consumed_at - 31 WHERE model = 'RefreshToken' AND consumed_at IS NOT NULL");
+            return res.status;
+          };
+          assert.deepEqual([await refresh(), await refresh(), await refresh()], [200, 200, 400]);
         } else {
           const res = await fetch(`${w.r.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: a.signedIn.refresh, token_type_hint: "refresh_token", client_id: a.signedIn.clientId }) });
           assert.equal(res.status, 200);
@@ -349,6 +355,9 @@ describe("and nobody misses anything", () => {
   test("a computer back after the limit gets what it missed, and what it did meanwhile survives and reaches the others", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      // Behind the account's time, so that the later of two words can be an hour later and still not ahead of it: one that is counts as no later than it came.
+      a.m.now -= 2 * HOUR;
+      b.m.now -= 2 * HOUR;
       const [bell, boat, gone, due] = [await told(a, "The ferry bell was cast in spring."), await told(a, "The boat by the slip is painted green."), await told(a, "The mooring code is on the blue card."), String((await a.m.remember({ text: "Oil the winch on the slip before the season opens.", remind: "2031-05-05" }))["id"])];
       await a.round();
       await b.round();
@@ -540,19 +549,22 @@ describe("and nobody misses anything", () => {
 
   test("an undo the account took still brings the memory back on a computer that had erased it, before the limit and after it", () =>
     world(async (w) => {
-      for (const away of [3 * DAY, 40 * DAY]) {
+      for (const away of [17 * DAY, 40 * DAY]) {
         const [a, b] = [await w.join(`desk${String(away)}`), await w.join(`cabin${String(away)}`)];
         const words = `The ferry bell was cast in spring (${String(away)}).`;
         const id = await told(a, words);
         await a.round();
         await b.round();
-        // Deleted on both; b's day ends while it is away, and a takes it back in time.
+        // b hears of the delete and is away from then on: it keeps the memory hidden, and after two weeks erases it alone. a took it back in time.
         const at = Date.now();
-        await a.append(hold(id, at), release(id, at));
+        await a.append(hold(id, at));
+        await b.round();
+        await a.append(release(id, at));
         await a.round();
-        b.m.now = at;
-        assert.equal(holdForRemoval(b.m.store, id).ok, true);
-        b.m.now = at + DAY + HOUR;
+        b.m.now = at + 2 * DAY;
+        sweepHeldRemovals(b.m.store, { now: b.m.now });
+        assert.ok(b.m.store.isHeld(id), "still there, hidden");
+        b.m.now = at + 16 * DAY;
         sweepHeldRemovals(b.m.store, { now: b.m.now });
         assert.ok(b.m.store.isErased(id), "gone there");
         await w.later(away);
@@ -651,7 +663,7 @@ describe("who spoke last", () => {
         s.syncStep((t) => t.db.run("CREATE TRIGGER broken BEFORE UPDATE ON sync_queue WHEN NEW.state = 'sent' BEGIN SELECT RAISE(ABORT, 'no'); END"));
         say(s, "said online", "ships");
       });
-      const traces = (s: Store): unknown => s.syncRead((t) => [t.db.all("SELECT key FROM sync_state WHERE key LIKE 'last.%'").length, t.unsent().length]);
+      const traces = (s: Store): unknown => s.syncRead((t) => [t.db.all("SELECT key FROM sync_state WHERE key LIKE 'last.%' AND value NOT LIKE '%\"seq\":null%'").length, t.unsent().length]);
       await w.later(0);
       assert.deepEqual([await w.online(traces), (await w.entries()).length], [[0, 2], before]);
       await w.online((s) => s.syncStep((t) => t.db.run("DROP TRIGGER broken")));
@@ -752,6 +764,90 @@ describe("the person clears what waits", () => {
 });
 
 describe("switched off after use", () => {
+  test("with backups reading along, what is cleared on the page leaves the file beside the store too, with nobody using the account", async () => {
+    const { root, remove } = tempRoot("sync-b-timer");
+    let ahead = 0;
+    const clock = (): number => Date.now() + ahead;
+    const r = await rig(root, { sync: true, now: clock, storeClock: clock });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      // Kept beside the log until its person clears it: its words are in no memory.
+      await c.append({ ...save("mem_odd", `The first lantern. ${"Blue and lit. ".repeat(3_000)}`), kind: "some.later.kind" } as unknown as AnyAction);
+      const file = join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", DATABASE_FILE);
+      const wal = (): Buffer => readFileSync(`${file}-wal`);
+      const reader = openDb(file);
+      reader.exec("CREATE TABLE not_ours (x)");
+      const readOn = (): void => {
+        reader.exec("BEGIN");
+        reader.get("SELECT COUNT(*) FROM sqlite_master");
+      };
+      readOn();
+      const browser = c.signedIn.browser;
+      assert.match(await (await browser.form("/account/waiting", formFields(await (await browser.go("/account/waiting")).text(), "/account/waiting")!)).text(), /One change was cleared/);
+      assert.ok(wal().includes("first lantern"));
+      let folded: Buffer = Buffer.alloc(0);
+      let ticks = 0;
+      // Apple's SQLite cuts the file by itself, so the words may be gone one look before the server has noted it.
+      const owed = (): boolean => r.app.accounts.sideFile(r.app.accounts.liveStoreIds()[0]!) !== null;
+      for (; ticks < 8 && (owed() || wal().includes("first lantern")); ticks += 1) {
+        // Litestream folds a minute after something was written, and then writes a row of its own. A turn that
+        // committed every time would keep the file beginning again for good.
+        if (!wal().equals(folded)) {
+          reader.exec("COMMIT");
+          reader.get("PRAGMA wal_checkpoint(PASSIVE)");
+          reader.exec("INSERT INTO not_ours VALUES (1)");
+          readOn();
+          folded = wal();
+        }
+        ahead += HOUR / 120;
+        await r.app.clearSideFiles();
+      }
+      assert.ok(!Buffer.concat([readFileSync(file), wal()]).includes("first lantern"));
+      assert.ok(ticks <= 4, `${String(ticks)} looks`);
+      assert.equal(r.app.accounts.sideFile(r.app.accounts.liveStoreIds()[0]!), null);
+      reader.exec("COMMIT");
+      reader.close();
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
+
+  test("the operator's command waits for the write-ahead file too, when backups read along", async () => {
+    const { root, remove } = tempRoot("sync-b-beside");
+    const r = await rig(root, { sync: true });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      await c.append(save("mem_bell", `The ferry bell. ${"Cast in spring. ".repeat(3_000)}`));
+      await c.ask("read", { after: 0 });
+      const file = join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", DATABASE_FILE);
+      await r.close();
+      const reader = openDb(file);
+      reader.exec("BEGIN");
+      reader.get("SELECT COUNT(*) FROM sqlite_master");
+      let [at, looks] = [Date.now(), 0];
+      const aLook = (): Promise<void> => {
+        at += HOUR / 120;
+        looks += 1;
+        if (looks === 2) {
+          reader.exec("COMMIT");
+          reader.get("PRAGMA wal_checkpoint(PASSIVE)");
+          reader.exec("CREATE TABLE not_ours (x)");
+          reader.exec("BEGIN");
+          reader.get("SELECT COUNT(*) FROM not_ours");
+        }
+        return Promise.resolve();
+      };
+      const out = await syncEmptyCommand(join(root, "data"), { now: () => at, aLook });
+      assert.deepEqual([out.text, out.ok, looks], ["emptied the words of 1 sync log; the memories are as they were", true, 3]);
+      reader.exec("COMMIT");
+      reader.close();
+    } finally {
+      await r.close().catch(() => undefined);
+      remove();
+    }
+  });
+
   test("the operator's one command, in its own process beside the running server, empties every log; an erase still does while it's off; and on again, nothing is lost", async () => {
     const { root, remove } = tempRoot("sync-b-off");
     const data = join(root, "data");

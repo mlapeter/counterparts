@@ -376,6 +376,8 @@ export interface CounterpartOptions extends Stance {
   sameLinks?: "on" | "off";
   /** Person cards off on this host, whatever the store's own settings say (`StoreOptions.personCards`). The hosted service sets it. Absent: the store decides. */
   personCards?: "off";
+  /** `StoreOptions.walPages`, handed to the store. Absent: SQLite's own. */
+  walPages?: number;
   /**
    * "COMING UP" NAMES WHAT IS AHEAD (2026-12-22, an experiment; `counterpart-coming-up.ts`): a wake delivered from the
    * published bundle names the next few dated items weeks out, as something to know, and counts the rest; `recall

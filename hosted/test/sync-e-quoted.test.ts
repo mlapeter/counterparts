@@ -10,20 +10,23 @@ import { describe, test } from "node:test";
 
 import { run as cli } from "../../src/adapters/cli/index.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
-import { syncRound } from "../../src/adapters/sync/round.js";
+import { syncRound, turnOn } from "../../src/adapters/sync/round.js";
 import type { RoundReport } from "../../src/adapters/sync/round.js";
 import { runNight } from "../../src/adapters/claude-code/night-run.js";
 import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
+import { openServer } from "../../src/adapters/mcp/index.js";
+import { BRIEFING_KEY } from "../../src/core/self/index.js";
 import { Store } from "../../src/core/store/index.js";
 import { hashText } from "../../src/core/store/prose.js";
 import { findPageRow } from "../../src/core/self/page.js";
 import { pagesApart, pagesToJoin } from "../../src/core/sync/page.js";
-import type { LogEntry } from "../../src/core/sync/log.js";
+import type { AccountLog, LogEntry } from "../../src/core/sync/log.js";
 import type { ActionDraft, AnyAction, Ref } from "../../src/core/sync/types.js";
 import { computer } from "../../test/sync-d-fixture.js";
 import type { Computer } from "../../test/sync-d-fixture.js";
-import { settle } from "../src/sync-copy.js";
+import { drain, sendAgain, settle } from "../src/sync-copy.js";
+import { asWritten } from "../../src/core/sync/as-written.js";
 import { StoreLog } from "../src/sync-log.js";
 import { tempRoot } from "./helpers.js";
 import { HOUR } from "./sync-b-kit.js";
@@ -122,9 +125,9 @@ async function removeIt(c: Computer, id: Ref): Promise<void> {
 }
 /** In place: the old words are a version of it. */
 const reword = (c: Computer, id: Ref, body: string): void => c.did(() => void c.store.revise(id, { body, reason: "said better" }));
-async function page(c: Computer, body: string): Promise<void> {
+async function page(c: Computer, body: string, reason = "kept up"): Promise<void> {
   await c.server.call("self_page", {});
-  const r = sc(await c.server.call("self_page", { body, reason: "kept up" }));
+  const r = sc(await c.server.call("self_page", { body, reason }));
   assert.equal(r["stored"], true, JSON.stringify(r));
 }
 /** The store's files that hold these words, as plain bytes. */
@@ -151,6 +154,60 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       await w.rounds(c);
       assert.equal(c.store.row(other)?.body, a.store.row(other)?.body);
       assert.deepEqual(holding(c.dir, MARK), []);
+    }));
+
+  test("what was felt about it, and newer words for it, from a computer that hadn't heard of the delete: what has them from it loses them, online too (K-5)", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await w.rounds(a, b);
+      reword(b, id, "Odile moved the spare greenhouse key into the hollow oak stump.");
+      const list = await save(b, "The walk on Sunday. Odile moved the spare greenhouse key into the hollow oak stump.");
+      reword(b, list, "The walk on Sunday: boots and a flask.");
+      b.did(() => void b.store.addFeelings(id, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "what the quince brought back" }]));
+      const next = String((await b.remember({ text: "The neighbour has the spare greenhouse key now.", updates: id, how: "changed" }))["id"]);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      assert.equal((await w.inLog("quince")) && (await w.inLog("hollow oak")), true);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      await w.turn();
+      assert.deepEqual([await w.inLog("quince"), await w.inLog("hollow oak")], [false, false]);
+      for (const c of [w.online, a.store, b.store]) {
+        assert.equal(c.isErased(id), true);
+        assert.deepEqual(c.feelingsFor(next).map((f) => [f.emotion, f.carried_by]), [["proud", ""]]);
+        assert.deepEqual(holding(c.dir, "quince"), []);
+      }
+    }));
+
+  test("the online memory's saved wake, with its first wording or its last, goes when the delete arrives (K-4)", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const open = async (text: string): Promise<Ref> => String((await a.remember({ text, settles: "when a second key is cut" }))["id"]);
+      const wake = (): string => {
+        const server = openServer({ dir: w.online.dir, session: "sess_online", scope: "claude-ai:home", storeNow: () => a.now, timeZone: "UTC" });
+        server.counterpart.rebrief({ budgetBytes: 9000, at: "2026-12-01" });
+        server.counterpart.close();
+        return w.online.getMeta(BRIEFING_KEY) ?? "";
+      };
+      const [first, last] = [await open(WORDS), await open("Tomas lends the saffron kettle to nobody at all.")];
+      await w.rounds(a, b);
+      reword(a, last, "Tomas lends the indigo kettle to nobody at all.");
+      await w.rounds(a, b);
+      const saved = wake();
+      assert.ok(saved.includes(MARK) && saved.includes("indigo kettle"), saved);
+      reword(a, first, "Odile keeps the spare greenhouse key on a nail in the porch.");
+      await w.rounds(a, b);
+      assert.ok((w.online.getMeta(BRIEFING_KEY) ?? "").includes(MARK));
+      await removeIt(a, first);
+      await removeIt(b, last);
+      await w.rounds(a, b);
+      assert.doesNotMatch(w.online.getMeta(BRIEFING_KEY) ?? "", /watering can|kettle/);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      for (const words of [MARK, "indigo kettle", "saffron kettle", "nail in the porch"]) for (const dir of [w.online.dir, a.dir, b.dir]) assert.deepEqual([words, holding(dir, words)], [words, []]);
     }));
 
   test("with every computer away when the 24 hours end, the online memory does it alone; what a laptop still had to send is emptied before it sends", () =>
@@ -228,6 +285,29 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       await w.rounds(b, a);
       for (const c of [a, b]) assert.equal(c.server.counterpart.self.page()?.body, "I look after the garden notes.");
       assert.ok(!(await w.inLog(MARK)));
+    }));
+
+  test("why my page was written says it: the page and its versions stay and the reason goes, in the log too and on one that joined meanwhile", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const why = `Odile told me: ${WORDS}`;
+      await page(a, "I look after the garden notes.", why);
+      await page(a, "I look after the garden notes, gladly.", why);
+      await page(a, "I look after the garden notes, and the gate.", why);
+      await w.rounds(a, b);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      const c = await w.add("attic");
+      await w.rounds(c);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b, c);
+      assert.ok(!(await w.inLog(MARK)));
+      for (const x of [a, b, c]) {
+        assert.equal(x.server.counterpart.self.page()?.body, "I look after the garden notes, and the gate.");
+        assert.deepEqual([x.name, holding(x.dir, MARK)], [x.name, []]);
+      }
     }));
 
   test("my page that says it stays until it is written without it, and then no version of it is there", () =>
@@ -471,6 +551,338 @@ describe("a night that was shown the memory, and says its words", () => {
       }
       assert.equal(await w.inLog(MARK), false);
     }));
+
+  for (const sent of [true, false]) {
+    test(`a reflection that cites it and tells it in other words, ${sent ? "already sent" : "still to be sent"}: nothing of that is left anywhere`, () =>
+      world(async (w) => {
+        const OTHER = "sixpence doorway";
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        for (const c of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+        const ids = [await save(a, WORDS), await save(a, GATE)];
+        await real(w, a, b);
+        const reflection = String((await call(a, "reflect", { phase: "begin" }))["reflection"]);
+        const done = await call(a, "reflect", { phase: "finish", reflection, title: `The ${OTHER}`, entry: `Hers is a ${OTHER}, and I like it.`, cites: [ids[0]!] });
+        assert.equal(a.store.reflection(reflection)?.entry?.includes(OTHER), true, JSON.stringify(done));
+        const holds = (): string[] => [a.store, b.store, w.online].filter((s) => holding(s.dir, OTHER).length > 0).map((s) => s.dir.split("/").at(-1)!);
+        if (sent) {
+          await real(w, a, b);
+          assert.deepEqual(holds(), ["laptop", "desk", "online"]);
+        } else assert.deepEqual(holds(), ["laptop"]);
+        assert.equal(await cli(["remove", ids[0]!, "--confirm", "--dir", a.dir], { io: { out: () => undefined, err: () => undefined, prompt: async () => ids[0]! }, now: () => a.now }), 0);
+        const waits = JSON.stringify(a.store.syncRead((t) => t.db.all("SELECT kind, action FROM sync_queue")) ?? []).toLowerCase();
+        assert.equal(waits.includes(OTHER), false, waits);
+        await real(w, a, b);
+        await w.turn();
+        await real(w, a, b);
+        assert.deepEqual(holds(), []);
+        assert.equal(await w.inLog(OTHER), false);
+      }));
+  }
+
+  for (const undone of [false, true]) {
+    test(`the same, where the reflection itself was deleted in chat since${undone ? ", and is taken back after that" : ""}`, () =>
+      world(async (w) => {
+        const OTHER = "sixpence doorway";
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        for (const c of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+        const ids = [await save(a, WORDS), await save(a, GATE)];
+        await real(w, a, b);
+        const reflection = String((await call(a, "reflect", { phase: "begin" }))["reflection"]);
+        await call(a, "reflect", { phase: "finish", reflection, title: `The ${OTHER}`, entry: `Hers is a ${OTHER}, and I like it.`, cites: [ids[0]!] });
+        await real(w, a, b);
+        const entry = a.store.reflection(reflection)!.entry_id!;
+        const remove = (undo: boolean): Promise<Record<string, unknown>> => call(a, "remember", { remove: { id: entry, ...(undo ? { undo: true } : {}) } });
+        await call(a, "recall", { ids: [entry] });
+        await remove(false);
+        await real(w, a, b);
+        assert.ok(w.online.isHeld(entry));
+        assert.equal(await cli(["remove", ids[0]!, "--confirm", "--dir", a.dir], { io: { out: () => undefined, err: () => undefined, prompt: async () => ids[0]! }, now: () => a.now }), 0);
+        await real(w, a, b);
+        await w.turn();
+        await real(w, a, b);
+        if (undone) {
+          await call(a, "recall", { handle: "deleted" });
+          await remove(true);
+          await real(w, a, b);
+          assert.deepEqual([a.store, b.store, w.online].map((x) => x.isHeld(entry)), [false, false, false]);
+        }
+        assert.deepEqual([a.store, b.store, w.online].map((x) => [x.dir.split("/").at(-1), holding(x.dir, OTHER)]), [["laptop", []], ["desk", []], ["online", []]]);
+        assert.equal(await w.inLog(OTHER), false);
+        // A computer that reads it all from the start has it as the others do, taken back before that or after.
+        const c = await w.add("new");
+        await real(w, a, b, c);
+        if (!undone) {
+          await call(a, "recall", { handle: "deleted" });
+          await remove(true);
+          await real(w, a, b, c);
+        }
+        for (const x of [a.store, b.store, w.online, c.store]) assert.deepEqual([x.isHeld(entry), x.row(entry)?.body], [false, "[This reflection was redacted: it was shown, cited or quoted a memory the owner removed.]"]);
+      }));
+  }
+
+  /** The log as the server's door gives it (`hosted/src/sync-door.ts`). */
+  const door = (w: World, c: Computer): AccountLog => {
+    const me = `cmp_${c.name}`;
+    const read: AccountLog["read"] = async (...x) => {
+      if (x[3]?.looking !== true) {
+        w.log.seen(me, x[1]);
+        if (w.log.owesRows(x[1])) await sendAgain(w.online);
+      }
+      await drain(w.online);
+      return w.log.read(...x);
+    };
+    return new Proxy(w.log as AccountLog, { get: (l, k) => (k === "read" ? read : (l[k as keyof AccountLog] as (...x: unknown[]) => unknown).bind(l)) });
+  };
+  const asTheDoor = async (w: World, ...cs: Computer[]): Promise<void> => {
+    for (const c of [...cs, ...cs]) {
+      const r = await syncRound(c.store, () => door(w, c), { between: () => void sweepHeldRemovals(c.store, { now: c.now }) });
+      assert.equal(r.stopped, null);
+      await w.turn();
+    }
+  };
+
+  for (const [how, rewritten] of [["joins", ""], ["is back, away since before it was written", ""], ["joins", "there, and no longer quotes it"], ["joins", "before that, and still quotes it"], ["joins", "nowhere, and lists it"], ["is back, away since before it was written", "nowhere, and lists it"]] as const) {
+    test(`a computer that ${how} within the 24 hours${rewritten === "" ? "" : ` (the reflection was rewritten ${rewritten})`} has no row of it: what hangs on it goes there too, what only quotes it once that is told, and it is called complete no sooner; sync off and on sends none of it`, () =>
+      world(async (w) => {
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        let c = how === "joins" ? null : await w.add("attic");
+        for (const x of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) x.store.advanceClock(d);
+        if (c !== null) await asTheDoor(w, c);
+        const ids = [await save(a, WORDS), await save(a, GATE)];
+        a.did(() => a.store.addFeelings(ids[0]!, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "my aunt's pencil marks" }]));
+        const later = String((await a.remember({ text: "The neighbour has the key to the glasshouse now.", updates: ids[0], how: "changed" }))["id"]);
+        await call(a, "dream", { phase: "begin" });
+        await asTheDoor(w, a, b);
+        const dream = String((await call(a, "dream", { phase: "begin" }))["dream"]);
+        await call(a, "dream", { phase: "journal", dream, title: "An errand", text: "I ran the moon's own errand, twice." });
+        // One that lists it is held back from who joins; its own memory goes there all the same.
+        const lists = rewritten.startsWith("nowhere");
+        const reflection = String((await call(a, "reflect", { phase: "begin", dream }))["reflection"]);
+        await call(a, "reflect", { phase: "finish", reflection, entry: `I read it again: ${WORDS} It makes me laugh.`, cites: [ids[1]!], share: null });
+        // As one written by a night that doesn't say what it was shown.
+        if (lists) assert.ok(a.store.reflection(reflection)!.shown.includes(ids[0]!));
+        else a.store.syncStep((t) => {
+          t.db.run("UPDATE reflections SET shown = '[]' WHERE id = ?", reflection);
+          t.db.run("UPDATE sync_queue SET action = json_set(action, '$.payload.shown', json('[]')) WHERE kind = 'reflection' AND json_extract(action, '$.payload.id') = ?", reflection);
+        });
+        const entry = a.store.reflection(reflection)!.entry_id!;
+        const AGAIN = "I read something again, and it still makes me laugh.";
+        if (rewritten.startsWith("before")) reword(a, entry, `Once more: ${WORDS}`);
+        await asTheDoor(w, a, b);
+        const ITS = ["aunt's pencil", "moon's own errand", MARK];
+        const has = (x: { dir: string }): string[] => ITS.filter((m) => holding(x.dir, m).length > 0);
+        // The log's old words are emptied, and who reads from before that is sent the rows, which a deleted one isn't in.
+        w.pass(DAY + HOUR);
+        if (lists) await asTheDoor(w, a, b);
+        await w.turn();
+        await removeIt(a, ids[0]!);
+        await asTheDoor(w, a, b);
+        w.pass(3 * HOUR);
+        c ??= await w.add("attic");
+        await asTheDoor(w, c);
+        // A dream that lists it is held back with the reflection.
+        assert.deepEqual([c.store.row(ids[0]!), c.store.isHeld(ids[0]!), has(c)], [undefined, true, lists ? [ITS[0], MARK] : ITS]);
+        if (lists) assert.equal(c.store.reflection(reflection), undefined);
+        if (rewritten.startsWith("there")) reword(c, entry, AGAIN);
+
+        // Its own clock first: nobody who had the words has spoken yet.
+        w.pass(25 * HOUR);
+        const stages = (): string[] => c!.store.removalRecord(ids[0]!).map((r) => r.stage);
+        assert.equal((await syncRound(c.store, () => door(w, c!), { between: () => void sweepHeldRemovals(c!.store, { now: c!.now }) })).stopped, null);
+        sweepHeldRemovals(c.store, { now: c.now });
+        assert.equal(c.store.isErased(ids[0]!), true);
+        assert.deepEqual(has(c), [MARK]);
+        assert.equal(stages().includes("complete"), false, stages().join());
+
+        await w.turn();
+        await asTheDoor(w, a, b, c);
+        for (const x of [w.online, a.store, b.store, c.store]) {
+          assert.deepEqual([x.dir.split("/").at(-1), has(x)], [x.dir.split("/").at(-1), []]);
+          assert.deepEqual([x.feelingsFor(later).map((f) => [f.emotion, f.carried_by]), /redacted/.test(x.dream(dream)?.journal ?? ""), /redacted/.test(x.reflection(reflection)?.entry ?? "")], [[["proud", ""]], !(lists && x === c.store), !(lists && x === c.store)]);
+        }
+        for (const x of [w.online, a.store, b.store, c.store]) assert.equal(x.row(entry)?.body === AGAIN, rewritten.startsWith("there"), `${x.dir.split("/").at(-1)}: ${x.row(entry)?.body}`);
+        assert.equal(stages().at(-1), "complete");
+        const from = (await w.entries()).length;
+        c.store.syncStep((t) => t.turnOff());
+        w.pass(HOUR);
+        turnOn(c.store, (await w.log.identity()).log);
+        await asTheDoor(w, c, a);
+        const since = JSON.stringify((await w.entries()).slice(from)).toLowerCase();
+        assert.deepEqual(ITS.filter((m) => since.includes(m)), []);
+      }));
+  }
+
+  test("two deleted memories quoted in one reflection, rewritten in between: each erase takes its own, also where the first had redacted the reflection", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const x of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) x.store.advanceClock(d);
+      const OTHER = "Bram painted the boathouse door by the jetty in June.";
+      const [one, two, other] = [await save(a, WORDS), await save(a, OTHER), await save(a, GATE)];
+      const reflection = String((await call(a, "reflect", { phase: "begin" }))["reflection"]);
+      await call(a, "reflect", { phase: "finish", reflection, title: "Two doorways", entry: `I read it again this morning, and something in me went quiet, the way a house does after guests. ${WORDS} And then the other one. ${OTHER} It makes me laugh, and I would like to ask her why she chose that one.`, cites: [other], share: null });
+      // As one written by a night that doesn't say what it was shown.
+      a.store.syncStep((t) => {
+        t.db.run("UPDATE reflections SET shown = '[]' WHERE id = ?", reflection);
+        t.db.run("UPDATE sync_queue SET action = json_set(action, '$.payload.shown', json('[]')) WHERE kind = 'reflection'");
+      });
+      const entry = a.store.reflection(reflection)!.entry_id!;
+      await asTheDoor(w, a, b);
+      w.pass(HOUR);
+      const AGAIN = `I still think of it: ${OTHER}`;
+      reword(a, entry, AGAIN);
+      await asTheDoor(w, a, b);
+      await removeIt(a, one);
+      await asTheDoor(w, a, b);
+      w.pass(25 * HOUR);
+      await asTheDoor(w, a, b);
+      for (const x of [w.online, a.store, b.store]) assert.deepEqual([x.isErased(one), x.row(entry)?.body, holding(x.dir, MARK)], [true, AGAIN, []]);
+      await removeIt(b, two);
+      await asTheDoor(w, b, a);
+      w.pass(25 * HOUR);
+      await asTheDoor(w, b, a);
+      for (const x of [w.online, a.store, b.store]) assert.deepEqual([x.dir.split("/").at(-1), x.isErased(two), holding(x.dir, "boathouse door")], [x.dir.split("/").at(-1), true, []]);
+      assert.equal(await w.inLog("boathouse door"), false);
+    }));
+
+  test("a reflection that quotes it and stays on its computer is redacted there, and named to nobody", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const x of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) x.store.advanceClock(d);
+      a.store.fenceWith((folder) => folder === "/work/boathouse");
+      const id = await save(a, WORDS);
+      let kept = "";
+      a.did(() => {
+        kept = a.store.put({ type: "memory", kind: "fact", title: "Boats", body: "The boathouse roof leaks over the red canoe.", origin: { scope: "/work/boathouse" } } as unknown as Parameters<typeof a.store.put>[0]);
+      });
+      assert.equal(a.store.heldBack(kept), "fenced");
+      const reflection = String((await call(a, "reflect", { phase: "begin" }))["reflection"]);
+      a.store.syncStep((t) => t.db.run("UPDATE reflections SET shown = ? WHERE id = ?", JSON.stringify([kept]), reflection));
+      await call(a, "reflect", { phase: "finish", reflection, entry: `I read it again: ${WORDS} It makes me laugh.`, cites: [], share: null });
+      await real(w, a, b);
+      assert.equal(b.store.reflection(reflection), undefined);
+      assert.match(a.store.reflection(reflection)?.entry ?? "", /blue watering can/);
+      await removeIt(a, id);
+      await real(w, a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await real(w, a, b);
+      assert.match(a.store.reflection(reflection)?.entry ?? "", /redacted/);
+      const erases = (await w.entries()).filter((e) => (e.action as AnyAction).kind === "erase");
+      assert.ok(erases.length > 0);
+      assert.equal(JSON.stringify(erases).includes(reflection) || JSON.stringify(erases).includes(String(a.store.reflection(reflection)?.entry_id)), false);
+    }));
+
+  test("a memory that never came online, and a reflection quoting it that did: nothing is complete online while the words are in the file's freed pages", () =>
+    world(async (w) => {
+      const a = await w.add("laptop");
+      const id = await save(a, WORDS);
+      const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      // Deleted before any of it was sent: of the memory itself the others hear the delete alone.
+      await removeIt(a, id);
+      await asTheDoor(w, a);
+      assert.deepEqual([w.online.row(id), w.online.row(entry)?.body.toLowerCase().includes(MARK)], [undefined, true]);
+      w.pass(DAY + HOUR);
+      // The account takes what is sent as it comes, and folds its file then; the sweep that empties the reflection is the
+      // store's own turn, later.
+      await syncRound(a.store, () => door(w, a), { between: () => void sweepHeldRemovals(a.store, { now: a.now }) });
+      await settle(w.online);
+      w.pass(HOUR);
+      await settle(w.online);
+      for (let i = 0; i < 4; i += 1) {
+        await asTheDoor(w, a);
+        if (w.online.removalRecord(id).at(-1)?.stage === "complete") assert.deepEqual(holding(w.online.dir, MARK), []);
+        w.pass(11 * HOUR);
+      }
+      assert.match(w.online.row(entry)?.body ?? "", /redacted/);
+      assert.deepEqual([w.online.removalRecord(id).at(-1)?.stage, a.store.removalRecord(id).at(-1)?.stage, holding(a.dir, MARK), await w.inLog(MARK)], ["complete", "complete", [], false]);
+    }));
+
+  test("a feeling and a tag that reach an emptied reflection from a computer that hadn't heard come in without the words, and the log keeps none", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [id] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      await asTheDoor(w, a, b);
+      await removeIt(a, id);
+      // Away the whole time, and it says more of the reflection.
+      b.did(() => b.store.addFeelings(entry, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.5, carriedBy: `because ${WORDS}` }]));
+      b.did(() => b.store.tagMemory(entry, [`${MARK} key`], "session"));
+      for (let i = 0; i < 5; i += 1) {
+        await asTheDoor(w, a);
+        w.pass(11 * HOUR);
+      }
+      assert.deepEqual([a.store.isErased(id), w.online.isErased(id), w.online.row(entry)?.body.includes("redacted")], [true, true, true]);
+      for (let i = 0; i < 3; i += 1) {
+        await asTheDoor(w, b, a);
+        for (const s of [w.online, a.store]) assert.deepEqual([s.feelingsFor(entry).filter((f) => f.carried_by !== ""), JSON.stringify(s.syncRead((t) => t.db.all("SELECT tag FROM memory_tags WHERE memory_id = ?", entry)))], [[], "[]"]);
+        w.pass(11 * HOUR);
+      }
+      for (const s of [w.online, a.store, b.store]) assert.deepEqual([s.dir.split("/").at(-1), s.feelingsFor(entry).map((f) => [f.emotion, f.carried_by]), holding(s.dir, MARK)], [s.dir.split("/").at(-1), [["proud", ""]], []]);
+      assert.equal(await w.inLog(MARK), false);
+    }));
+
+  test("online, a delete of a memory that never came isn't complete by its own clock while who had its words is away: what quotes it may be there", () =>
+    world(async (w) => {
+      const a = await w.add("laptop");
+      const id = await save(a, WORDS);
+      const other = await save(a, GATE);
+      a.did(() => a.store.archive(other, `Because ${WORDS}`));
+      await removeIt(a, id);
+      await asTheDoor(w, a);
+      w.pass(DAY + HOUR);
+      for (let i = 0; i < 3; i += 1) {
+        await w.turn();
+        w.pass(HOUR);
+      }
+      assert.deepEqual([w.online.isErased(id), holding(w.online.dir, MARK).length > 0, w.online.removalRecord(id).some((r) => r.stage === "complete")], [true, true, false]);
+      for (let i = 0; i < 3; i += 1) {
+        await asTheDoor(w, a);
+        w.pass(11 * HOUR);
+      }
+      assert.deepEqual([w.online.row(other)?.archived_reason, holding(w.online.dir, MARK), w.online.removalRecord(id).at(-1)?.stage], ["(taken out with a deleted memory)", [], "complete"]);
+    }));
+
+  for (const cited of [true, false])
+    test(`erased by its own clock with sync off, and taken back in time elsewhere: who joins later has the reflection that ${cited ? "named" : "quoted"} it whole`, () =>
+      world(async (w) => {
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        for (const x of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) x.store.advanceClock(d);
+        const id = await save(b, WORDS);
+        const entry = b.did(() => b.store.put({ type: "memory", kind: "fact", title: "Reflected: once more", body: `I read it again: ${WORDS}`, meta: { reflection: "rfl_again", cites: cited ? [id] : [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(b.store, x)! } }]);
+        // And a night as the tools write it, on the one that will empty it, or on the other.
+        const n = cited ? a : b;
+        await call(n, "dream", { phase: "begin" });
+        await asTheDoor(w, b, a);
+        const dream = String((await call(n, "dream", { phase: "begin" }))["dream"]);
+        await call(n, "dream", { phase: "journal", dream, title: "A key", text: `I stood in the greenhouse: ${WORDS}` });
+        const night = String((await call(n, "reflect", { phase: "begin", dream }))["reflection"]);
+        await call(n, "reflect", { phase: "finish", reflection: night, entry: `Again and again: ${WORDS}`, cites: cited ? [id] : [], share: null });
+        await asTheDoor(w, b, a);
+        const wrote = (x: { dream(d: string): { journal: string | null } | undefined; reflection(d: string): { entry: string | null } | undefined }): unknown[] => [x.dream(dream)?.journal, x.reflection(night)?.entry];
+        for (const x of [a, b]) assert.deepEqual(wrote(x.store), [`I stood in the greenhouse: ${WORDS}`, `Again and again: ${WORDS}`]);
+        await removeIt(b, id);
+        await asTheDoor(w, b, a);
+        a.store.syncStep((t) => t.turnOff());
+        w.pass(2 * HOUR);
+        await b.server.call("remember", { remove: { id, undo: true } });
+        await asTheDoor(w, b);
+        w.pass(2 * DAY);
+        sweepHeldRemovals(a.store, { now: a.now });
+        assert.equal(a.store.isErased(id), true);
+        turnOn(a.store, (await w.log.identity()).log);
+        for (let i = 0; i < 3; i += 1) {
+          await asTheDoor(w, a, b);
+          w.pass(11 * HOUR);
+        }
+        const c = await w.add("attic");
+        for (let i = 0; i < 3; i += 1) {
+          await asTheDoor(w, c, a, b);
+          w.pass(11 * HOUR);
+        }
+        // On the laptop it stays empty (CONTRACT 13, known differences); the memory itself is back.
+        assert.deepEqual([a.store.row(id)?.body, a.store.row(entry)?.body.startsWith("[This reflection was redacted")], [WORDS, true]);
+        for (const s of [w.online, b.store, c.store]) assert.deepEqual([s.dir.split("/").at(-1), s.row(id)?.body, s.row(entry)?.body, ...wrote(s)], [s.dir.split("/").at(-1), WORDS, `I read it again: ${WORDS}`, `I stood in the greenhouse: ${WORDS}`, `Again and again: ${WORDS}`]);
+      }));
 
   test("erased in the middle of the night: what waited to go out doesn't say it", () =>
     world(async (w) => {

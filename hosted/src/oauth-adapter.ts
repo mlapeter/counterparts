@@ -29,9 +29,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
+import { errors } from "oidc-provider";
+
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { SYNC_SCOPE } from "../../src/core/sync/wire.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS oidc (
@@ -75,6 +78,21 @@ const BEARER = new Set(["AccessToken", "RefreshToken", "AuthorizationCode", "Reg
  * What the lost answer held is spent with it: should its holder turn up after all, two have the sign-in, and it ends.
  */
 export const LATE_RENEWAL_MS = 10 * 60 * 1000;
+/**
+ * TWO AT ONCE (Claude Code and Codex on one computer): whoever comes with a refresh token spent this lately is told to try
+ * again, and nothing changes, neither for it nor for the one that was first. By then the other's answer is on that computer,
+ * or it was lost and the old one is taken once more. Spending is one write (`consume`), so at most one of any number is first.
+ */
+export const JUST_RENEWED_MS = 30 * 1000;
+
+/** A 503 the computer's side reads as "not now" (`src/adapters/sync/http-log.ts#renew`), never as the end of its sign-in. */
+export class RenewingNow extends errors.OIDCProviderError {
+  constructor() {
+    super(503, "temporarily_unavailable");
+    this.error_description = "this sign-in is being renewed just now; try again";
+    this.expose = true;
+  }
+}
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -100,7 +118,7 @@ export class OidcStore {
 
   constructor(path: string, now: () => number = () => Date.now()) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    this.db = openDb(path, { wal: true });
+    this.db = openDb(path, { wal: true, walPages: STREAMED_WAL_PAGES });
     // A revoked grant's rows (account id, client id, token payloads) must not
     // stay in a free cell of this file: Litestream's every later snapshot copies
     // the whole page. node:sqlite's default is OFF (bun's is FAST).
@@ -276,7 +294,7 @@ export class OidcAdapter {
     const rest: StoredPayload = { ...payload };
     if (BEARER.has(this.model)) delete rest.jti;
     const expiresAt = typeof expiresIn === "number" ? Date.now() + expiresIn * 1000 : null;
-    this.store.db.run(
+    const put = (): void => this.store.db.run(
       `INSERT INTO oidc (model, key, payload, grant_id, uid_hash, account_id, expires_at, consumed_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
        ON CONFLICT(model, key) DO UPDATE SET payload = excluded.payload, grant_id = excluded.grant_id, uid_hash = excluded.uid_hash,
          account_id = excluded.account_id, expires_at = excluded.expires_at`,
@@ -288,6 +306,13 @@ export class OidcAdapter {
       this.model === "Grant" && typeof payload.accountId === "string" ? payload.accountId : null,
       expiresAt,
     );
+    if ((this.model === "AccessToken" || this.model === "RefreshToken") && payload["scope"] === SYNC_SCOPE) {
+      // Disconnected on the account page while it was being renewed: nothing of that sign-in is made any more.
+      this.store.db.transaction(() => {
+        if (this.store.db.get("SELECT 1 AS one FROM oidc WHERE model = 'Grant' AND key = ?", payload.grantId ?? "") === undefined) throw new errors.InvalidGrant("grant not found");
+        put();
+      });
+    } else put();
     if (this.model === "Grant" && typeof payload.clientId === "string") {
       this.store.db.run("INSERT OR IGNORE INTO client_use (client_id, first_grant_at) VALUES (?, ?)", payload.clientId, Date.now());
     }
@@ -307,9 +332,11 @@ export class OidcAdapter {
     return payload;
   }
 
-  /** A spent refresh token that is taken once more (`LATE_RENEWAL_MS`). */
+  /** A spent refresh token that doesn't end its sign-in: spent just now (`consume` then says so), or taken once more (`LATE_RENEWAL_MS`). */
   private mayComeAgain(payload: StoredPayload, consumedAt: number): boolean {
-    if (this.model !== "RefreshToken" || payload["scope"] !== SYNC_SCOPE || payload["late"] === true) return false;
+    if (this.model !== "RefreshToken" || payload["scope"] !== SYNC_SCOPE) return false;
+    if (Date.now() - consumedAt * 1000 < JUST_RENEWED_MS) return true;
+    if (payload["late"] === true) return false;
     if (Date.now() - consumedAt * 1000 > LATE_RENEWAL_MS) return false;
     return this.store.db.get(`SELECT 1 AS one FROM oidc WHERE ${RENEWED_FROM} AND consumed_at IS NOT NULL LIMIT 1`, ...renewedFrom(payload)) === undefined;
   }
@@ -336,9 +363,12 @@ export class OidcAdapter {
     const [at, key] = [Math.floor(Date.now() / 1000), this.store.keyOf(this.model, id)];
     this.store.db.transaction(() => {
       const row = this.row("key = ?", key);
-      if (this.model === "RefreshToken" && row !== undefined && row.consumed_at !== null) {
+      const payload = row === undefined ? {} : (JSON.parse(row.payload) as StoredPayload);
+      if (this.model === "RefreshToken" && row !== undefined && payload["scope"] === SYNC_SCOPE && row.consumed_at !== null) {
+        // Asked here, not only when it was looked up: others may have been first since.
+        if (Date.now() - row.consumed_at * 1000 < JUST_RENEWED_MS) throw new RenewingNow();
+        if (!this.mayComeAgain(payload, row.consumed_at)) throw new errors.InvalidGrant("refresh token already used");
         // Taken once more. Not a second time; and what the lost answer held is spent, for good.
-        const payload = JSON.parse(row.payload) as StoredPayload;
         this.store.db.run("UPDATE oidc SET payload = json_set(payload, '$.late', json('true')) WHERE model = ? AND key = ?", this.model, key);
         this.store.db.run(`UPDATE oidc SET consumed_at = ?, payload = json_set(payload, '$.late', json('true')) WHERE ${RENEWED_FROM}`, at, ...renewedFrom(payload));
         this.store.db.run("DELETE FROM oidc WHERE model = 'AccessToken' AND grant_id = ?", payload.grantId ?? "");

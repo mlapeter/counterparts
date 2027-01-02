@@ -1117,3 +1117,20 @@ are spelled again in `encode/words.ts`.
 - **Not built: the night naming people on older memories.** It would be one more list in the tagging
   ask's answer (`dream/tags.ts#applyTagsAnswer`, memory id and names) calling this door.
   Test: `test/named-people.test.ts`.
+
+## 2027-01-02 — what runs once per store, when a store joins sync
+
+A once-per-store step asks "has it run HERE", and a store that has just joined
+holds cards made elsewhere. Looked at one by one, for whether it changes what came:
+
+- Subject kinds from a birth kind (`schemas.kinds.repaired`): did, took "person" off every card that came. Runs before joining now (`sync/merge/queue.ts#mendBeforeJoining`).
+- Twin cards (`schemas.twins.merged`): did, merged again two that somebody had put back as two, on that computer only. Runs before joining now.
+- Subject links of old memories, links of regrown chapters and corrected memories, moved reminders (`Counterpart`'s open): no. The first writable open does them, and joining comes after it.
+- Starters' newer words (`told.ts#reviseTold`), at open too: no, it touches untouched starters only, and those are not sent.
+- Craft's first day (`projects.craft.since`), at open too: changes nothing, but is this store's own day, so an old unmarked skill that kept to its folder where it was learned may show in every folder on a newer computer.
+- The decay curve's signature (`decay.curve`): no. It has each row's next day worked out again, and starts this store's wait before a prune.
+- The v8 census (`physics.v8.census`): no, it counts, and only on a store upgraded from before v8.
+- What old erases left in a reflection's title (`clearOldReflectionWords`): no, it empties the title of reflections an erase has already redacted here.
+- Once per CARD, not per store: a card's look-back (`schema.relinked.<id>`) adds links to memories that name it, and takes nothing away.
+- Every night, not once: cards named by a title alone (`retireTitleCards`), by the same evidence everywhere.
+- Store format upgrades: no, they run as the file is opened, before it can join.

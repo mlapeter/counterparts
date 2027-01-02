@@ -47,13 +47,14 @@ import { serialQueue } from "../../src/adapters/remote/http.js";
 import type { McpTarget, Serial } from "../../src/adapters/remote/http.js";
 import { scopesPath } from "../../src/adapters/scopes.js";
 import { UPDATE_CHECK_ENV } from "../../src/adapters/update-check.js";
-import { CONFIG_ENV, DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, WATCHDOG_ENV, WORKER_RUNNER_PATH } from "../../src/adapters/spawn.js";
+import { CONFIG_ENV, DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, STORE_WAL_PAGES_ENV, WATCHDOG_ENV, WORKER_RUNNER_PATH } from "../../src/adapters/spawn.js";
 import type { SpawnPlan, Spawner } from "../../src/adapters/spawn.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { TUNABLES as SPAWN_TUNABLES } from "../../src/adapters/config.js";
 import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
 import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
+import { eraseWaitsAt } from "../../src/core/removal-hold.js";
 import { wakeBehind } from "../../src/core/self/index.js";
 import { localDate } from "../../src/core/time.js";
 import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
@@ -61,6 +62,7 @@ import { plantTold } from "../../src/core/told.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
 import { RefreshQueue } from "./refresh.js";
 import { StoreLog } from "./sync-log.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 /** 128 bits as lowercase hex: the only shape a store id may have. */
 export const STORE_ID = /^[0-9a-f]{32}$/;
@@ -121,6 +123,11 @@ export interface TenantsOptions {
    * is swallowed by the server.
    */
   readonly onRemovalHeld?: (storeId: string, at: number) => void;
+  /**
+   * A store just opened has an erase waiting, from `at`: a hold, or one cut short (2027-01-01). The timer knows of most;
+   * of one that a build before this left half done it was told to forget.
+   */
+  readonly onEraseWaiting?: (storeId: string, at: number) => void;
   /**
    * What fills a store this open CREATED, before any call (DIR1: a reviewer's
    * sample account, `sample.ts#seedSample`), or null for an ordinary new
@@ -347,6 +354,11 @@ export class Tenants {
   isOpen(storeId: string): boolean {
     const h = this.open.get(storeId);
     return h !== undefined && h.closing === null;
+  }
+
+  /** The stores open now. */
+  openIds(): string[] {
+    return [...this.open.keys()];
   }
 
   /**
@@ -589,6 +601,31 @@ export class Tenants {
     };
   }
 
+  /**
+   * Run `fn` while nobody else uses this store: in its queue when it is open, and held shut for that moment when it
+   * isn't. Opens nothing, so no day is lived and its idle time goes on. Null, and nothing run, when it can't be now:
+   * locked, deleted, closing or held.
+   */
+  async aside<T>(storeId: string, fn: () => Promise<T>): Promise<T | null> {
+    const h = this.open.get(storeId);
+    if (this.retired.has(storeId) || this.isLocked(storeId) || this.holds.has(storeId) || (h !== undefined && h.closing !== null)) return null;
+    if (h === undefined) {
+      const release = await this.hold(storeId);
+      try {
+        return await fn();
+      } finally {
+        release();
+      }
+    }
+    h.refs += 1;
+    try {
+      return await h.serial(fn);
+    } finally {
+      h.refs -= 1;
+      if (h.refs === 0) for (const wake of h.idle.splice(0)) wake();
+    }
+  }
+
   /** Is this store held shut now (`hold`)? */
   isHeld(storeId: string): boolean {
     return this.holds.has(storeId);
@@ -699,6 +736,7 @@ export class Tenants {
       // Nothing in the store is changed. The dashboard and the readable download open their own read-only
       // copy without this; neither reads a switch. Undo, when hosted has cards: drop this line and the one in `config`.
       personCards: "off",
+      walPages: STREAMED_WAL_PAGES,
       // Its wakes are the published bundle, which a write must not leave behind (`refresh.ts`).
       ...(budget === undefined ? { keepsWakeFresh: true } : {}),
       // An experiment (2026-12-22, docs/CHECK-AFTER.md): its briefing names the next dated plans. Undo: drop this line.
@@ -736,6 +774,12 @@ export class Tenants {
       }
     }
     this.tell("tenant.open", storeId);
+    try {
+      const at = eraseWaitsAt(server.counterpart.store);
+      if (at !== null) this.opts.onEraseWaiting?.(storeId, at);
+    } catch {
+      /* the next open asks again */
+    }
     const handle: Handle = { storeId, server, serial: serialQueue(), refs: 0, lastUsed: this.now(), closing: null, tenant, behind: null, idle: [] };
     const seeder = fresh ? (this.opts.seed?.(storeId) ?? null) : null;
     if (seeder !== null) {
@@ -755,11 +799,16 @@ export class Tenants {
    * server does (2026-11-16: a page revised the day before had read "more
    * than 14 days" old in every bundle the worker published). The offset is
    * read when the plan is handed over; the pool may start it later.
+   *
+   * And always the store's `walPages`, so its worker folds the `-wal` no sooner than this server does (`wal.ts`).
    */
   private workerSpawner(): Spawner {
     const clock = this.opts.storeClock;
-    if (clock === undefined) return this.spawner;
-    return (plan) => this.spawner({ ...plan, env: { ...plan.env, [STORE_CLOCK_OFFSET_ENV]: String(Math.round(clock() - Date.now())) } });
+    return (plan) =>
+      this.spawner({
+        ...plan,
+        env: { ...plan.env, [STORE_WAL_PAGES_ENV]: String(STREAMED_WAL_PAGES), ...(clock === undefined ? {} : { [STORE_CLOCK_OFFSET_ENV]: String(Math.round(clock() - Date.now())) }) },
+      });
   }
 
   /** Over the cap: close the least recently used idle handles. A soft cap — in-use handles are never closed. */
@@ -880,7 +929,7 @@ export const WORKER_ENV_ALLOW = ["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR"] as co
  * `COUNTERPARTS_OBSERVER` or `COUNTERPARTS_NIGHT_CHILD` would change what the
  * worker does, and a future secret named that way would leak.
  */
-export const WORKER_COUNTERPARTS_ALLOW = [DATA_DIR_ENV, WATCHDOG_ENV, SESSION_ENV, SCOPE_ENV, CONFIG_ENV, STATIC_WEIGHTS_ENV, STORE_CLOCK_OFFSET_ENV] as const;
+export const WORKER_COUNTERPARTS_ALLOW = [DATA_DIR_ENV, WATCHDOG_ENV, SESSION_ENV, SCOPE_ENV, CONFIG_ENV, STATIC_WEIGHTS_ENV, STORE_CLOCK_OFFSET_ENV, STORE_WAL_PAGES_ENV] as const;
 
 /** The plan's environment, cut down to what a worker needs and nothing of the server's. */
 export function workerEnv(plan: SpawnPlan): Record<string, string> {

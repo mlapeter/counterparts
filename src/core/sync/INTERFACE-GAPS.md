@@ -1,0 +1,72 @@
+# sync/ INTERFACE-GAPS
+
+What this module still owes. Defaults for now, not decisions.
+
+## 1. A "changed" answer and a core mark on one memory, heard in two orders
+
+Today: `physics/index.ts#changedFade` cuts nothing from a core memory, on purpose (it doesn't fade; its path is
+pressure). On one computer an answer over a core memory is refused, and one given before the mark has halved it. With
+sync, a computer that hears the mark first skips the halving, so `fade` differs there. Left as a limit (`CONTRACT.md`).
+
+A possible fix: halve only where the memory wasn't core at the moment the answer was given. `handlers/stands.ts#coreStands`
+goes by those moments already. It needs the check both when an answer comes and when a core mark comes.
+
+Its weak spot: only the last core mark is kept, so a memory marked, unmarked and marked again can be judged wrongly.
+
+Halving whether or not the memory is core is no fix: it drops the exception above.
+
+## 2. Looking for "which is right" on every page
+
+Today: `handlers/two-kept.ts#askWhichIsRight` runs after each page taken in, over every memory that was corrected on two
+computers apart, those already answered too. Measured in review (2027-01-02): 7 to 11 ms with 20 of them, about 150 ms
+with 100.
+
+A possible fix: look only at those a page touched, and at all of them once as a round ends.
+
+## 3. "This row is emptied" as an entry of its own
+
+Today: an `erase` carries a list of what says the erased memory (`rows`, `parts`), made by the computer that had the words, as it
+erases. It may be said again, by any computer and with more in it, and whoever has erased by then goes over the list again.
+Everything a list can miss has had to be thought of one by one: another computer's ids, an earlier wording, a reason.
+
+A possible fix: one entry for each emptied row or part, said by whoever finds it and whenever, which travels as any other change
+to a row does. The receiving side would have one rule: empty it, its history too, and take no words back. `complete` would
+wait for each computer's own look, not for a list.
+
+To settle first: an undo that came in time elsewhere has to give the row its words back, so the entry must say for which
+delete it was emptied; and what two deletes both emptied comes back only when both are undone.
+
+## 4. Rewriting a reflection's memory in place
+
+Today: no door does it. A correction of a reflection's memory makes a new memory, and `reflect` writes its entry once. Only
+`Store#revise` itself can, and the tests that do so call it directly.
+
+Whoever builds such a door has to keep:
+
+- **An erase names a wording, not the row** (`deletes.ts#namesHere`). The new wording needs its stamp (when, by whom, when by
+  that clock), as `revise` sends it. Without one it counts as the first wording and goes with the erase.
+- **The words before it stay in `versions`.** They go with an erase of what they quoted, also where the new text stays.
+- **What hung on the row goes with any wording taken**: its tags, and the words of its feelings and traits, also those
+  given to the new wording. A door that wants to keep those has to say of which wording they were.
+- **A reflection that cites the deleted memory, or was shown it, goes whole**, rewritten or not.
+- **A newer wording that quotes too** is named only by a computer that has the deleted words. If the rewriting is made after
+  every such computer has erased, nobody can name it.
+- **Not held today:** the row is rewritten after the delete, and a computer that joins within the 24 hours brings the same
+  reflection in the old words under an id of its own. Both rows then stand there, the rewritten one and its own, and no name
+  in the erase reaches the second: it keeps the old words, and the erase is called complete.
+
+## 5. Bringing back what an erase emptied that shouldn't have been
+
+Today: a known difference (CONTRACT 13, 2). A computer erased by its own clock, the delete had been undone in time elsewhere,
+and what quoted the memory stays empty there.
+
+A possible way:
+
+1. The erase at the end of the 24 hours notes, for its delete, which rows it emptied or cut, and which part. Ids only.
+2. What brings the memory back out of the log (`deletes.ts#bringBack`) also reads what the log says of those rows, and puts
+   back only the parts that are still empty.
+3. Only where no other delete wants the row empty. That computer can't ask it any more, since those words are gone too: for
+   every other memory erased there it would first have to wait until the account has told its own erase of that one.
+4. The log keeps words for a month. After longer than that the rows would have to come from the account's own copy.
+
+Not built: no words are lost to the person, and 3 is a new road by which the words of another delete could come back.

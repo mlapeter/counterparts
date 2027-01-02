@@ -43,11 +43,15 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
-import { blankWords } from "../sync/tables.js";
+import { COPIED, cameFrom } from "../sync/made-from.js";
+import { DELETE_KEY, keysUnder, namedFor, partOf } from "../sync/delete-keys.js";
+import { blankReasonsOn, blankWords, everyReason, hasSynced, syncOn } from "../sync/tables.js";
+import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
+import { MY_PAGE, REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, entryMemories, quotes, sayer, myPages } from "./night-quotes.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
-import { SAME_SAID } from "./joined-copies.js";
+import { correctedOrChanged, holdCardFacts } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -76,6 +80,8 @@ export interface OwnerRemovalOutcome {
   notes: RemovalNote[];
   /** Hidden, and their words still in the database: the chase failed. A sweep tries again. Absent at none. */
   unfinished?: string[];
+  /** The words are out of the row, and a step after that is left: the record stops at `chased`, and a sweep comes back. */
+  waits?: true;
 }
 
 export interface OwnerRemovalPort {
@@ -98,6 +104,8 @@ export type OwnerOpSite = "chaseRemoved" | "unarchiveMerged" | "unarchiveTwin";
 export interface OwnerOpAccess {
   readonly dir: string;
   ownerMutate<T>(site: OwnerOpSite, fn: (db: Db) => T): T;
+  /** The index is owed what this write does to the rows (`store/index.ts#ERASING_META_KEY`). Inside the write. */
+  oweIndex(): void;
   rawRow(id: string): MemoryRow | undefined;
   isDenied(id: string): boolean;
   /**
@@ -174,10 +182,13 @@ export const REMOVED_REASON = "removed-by-owner";
  * chased the same way inside the same transaction. The caller has taken each
  * one dark; this door never chooses them.
  *
+ * `inReasons`: does somebody's reason say these, by the erase's own measure, asked while the words were here (`sync/quoted.ts#likeThese`).
+ * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
+ *
  * It refuses outright unless the id is already dark: a chase without a record
  * is the one outcome worse than a chase that did not happen (§16 G10).
  */
-export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = []): ChaseReport {
+export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string, inReasons?: ((text: string) => boolean) | null): ChaseReport {
   const access = GRANTS.get(store);
   if (access === undefined) {
     throw new StoreError("OWNER_OP_UNGRANTED", { id, site: "chaseRemoved" });
@@ -227,7 +238,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // words are this memory's, so they go from every later copy; the feeling itself stays, and an older memory the
     // words came FROM keeps its own. A copy keeps the moment it was first felt and is written later, which is how it
     // is told from a feeling sent afresh. Asked before the rows below go.
-    const copiedWords = blankCopiedFeelingWords(db, id);
+    const copiedWords = blankCopiedFeelingWords(db, id) + blankSaidCopies(store, db, id);
     // v7: a feeling carries words about the moment (`carried_by`), so it goes
     // with the memory. One statement, so a `beneath_id` between two of them is
     // never left dangling mid-delete.
@@ -271,11 +282,13 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // dream's own. The journal row stays — the dream happened, and its changes
     // stay listed — but its title and entry are replaced by a line saying they
     // were redacted. Asked before the words below are blanked.
-    const journals = redactDreamJournals(db, id, row?.title ?? null, row?.body ?? "");
+    // `told`: those that whoever had its words found quoting it, where they never were.
+    const told = nightsTold(store, id);
+    const journals = redactDreamJournals(db, id, row?.title ?? null, row?.body ?? "", told);
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
     // id leaves its lists. The row stays — the reflection happened.
-    const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "");
+    const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "", told) + redactWhatStillSaysIt(db, id, row?.title ?? null, row?.body ?? "", told, inReasons);
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words
@@ -435,6 +448,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     }
     // v16 (sync): an action kept to send, waiting or set aside is a second place its words live.
     if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_refs'") !== undefined) blankWords(db, id, store.now());
+    // And the reasons somebody wrote: for its own changes, and for why another memory gave way to it.
+    blankReasonsOn(db, id);
 
     if (row !== undefined) {
       // The skeleton: an address, its family, and nothing else. Physics is
@@ -504,8 +519,9 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     }
 
     // The actor the rest of the record names (`self` for the sweep after a chat's hold, HD1).
-    const note: RemovalNote = { memoryId: id, stage: "chased", actor };
-    store.appendRemovalRecord(note);
+    const note: RemovalNote = { memoryId: id, stage: "chased", actor, ...(missed === undefined ? {} : { reason: missed }) };
+    // Done already, and here again for what came of it since (`sync/deletes.ts#owesHanging`): the record says it as it was.
+    store.appendRemovalRecord(note, { unless: () => noop && store.removalRecord(id).at(-1)?.stage === "complete" });
 
     return {
       id,
@@ -532,21 +548,16 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   };
   // The memory and its joined copies, all or none.
   const report = access.ownerMutate("chaseRemoved", (db) => {
+    // In this write and no other: from the moment a row is blank, the index is known to be behind it.
+    access.oweIndex();
     const own = one(db, id);
-    return { ...own, copies: all.slice(1).map((c) => one(db, c)) };
+    const copied = all.slice(1).map((c) => one(db, c));
+    // In the same write (2027-01-01): killed after it, they were left in sight, with its words.
+    holdCardFacts(store, all);
+    return { ...own, copies: copied };
   });
   for (const back of unarchived) access.reindexLexical(back);
-  // A person card's facts written from it (2026-12-23) are its words again:
-  // out of sight now, and erased by the sweep as anything deleted in chat is.
-  for (const fact of new Set(all.flatMap((x) => store.cardFactsCiting(x, true)))) {
-    if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
-  }
   return report;
-}
-
-/** A pair whose settle outlives the erase of `id`: `id` changed or corrected the other, and wasn't the same thing said again. */
-function correctedOrChanged(pair: { via: string | null; how: string | null; holds: string | null; over: string | null; source: string }, id: string): boolean {
-  return pair.via === null && pair.holds === id && pair.over !== null && pair.over !== id && (pair.how === "changed" || pair.how === "corrected") && !SAME_SAID.has(pair.source);
 }
 
 /**
@@ -571,64 +582,68 @@ function undoOnly(d: Record<string, unknown>, id: string): Record<string, unknow
     // Its date moved to the erased one, and went with it: an undo gives it back to the memory it came from.
     ...(r === null || typeof r["from"] !== "string" || r["from"] === id || typeof r["eventDate"] !== "string" ? {} : { reminder: { from: r["from"], to: null, eventDate: r["eventDate"] } }),
     ...(lifts.length === 0 ? {} : { lifts }),
+    // When and where it was settled, for sync: a moment and ids (`sync/named.ts`).
+    ...(obj(d["first"]) === null ? {} : { first: d["first"] }),
     closes: Array.isArray(d["closes"]) ? d["closes"].filter((x) => typeof x === "string") : [],
   };
 }
 
 /**
- * Take the words off every later copy of memory `id`'s feelings: the same feeling (whose, emotion, the moment it was
- * first recorded, the same words) on another memory, written after this memory's own row (`rowid`: the order written,
- * so a clock set back changes nothing). `carried_by` goes blank; an off-wheel `other_word` becomes the feeling's core
- * ("uneasy"), never nothing: `checkFeelings` refuses `other` without a word, so the next update would lose the feeling
- * and a dream's merge would fail. Returns how many copies changed. Inside the caller's transaction.
+ * Take the words off every copy of memory `id`'s feelings: the same feeling (whose, emotion, the moment it was first
+ * recorded, the same words) on a memory that came from this one (`cameFrom`). By the link and not by which row was
+ * written first (2027-01-01): rows come in another order on each of a person's computers, and two memories that were
+ * felt about in one breath, with the same words, are no copies of each other. `carried_by` goes blank; an off-wheel
+ * `other_word` becomes the feeling's core ("uneasy"), never nothing: `checkFeelings` refuses `other` without a word, so
+ * the next update would lose the feeling and a dream's merge would fail. Returns how many copies changed. Inside the
+ * caller's transaction, with this memory's row as it was.
  */
 function blankCopiedFeelingWords(db: Db, id: string): number {
-  let n = 0;
-  const own = db.all<{ rowid: number; whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number }>(
-    `SELECT rowid, whose, emotion, other_word, carried_by, created_at FROM feelings
+  const own = db.all<{ whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number }>(
+    `SELECT whose, emotion, other_word, carried_by, created_at FROM feelings
       WHERE memory_id = ? AND (carried_by <> '' OR (other_word IS NOT NULL AND other_word <> core))`,
     id,
   );
-  for (const f of own) {
-    db.run(
-      `UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END
-        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ? AND rowid > ?`,
+  const same = own.flatMap((f) =>
+    db.all<{ rowid: number; memory_id: string }>(
+      `SELECT rowid, memory_id FROM feelings
+        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ?`,
       id,
       f.whose,
       f.emotion,
       f.created_at,
       f.carried_by,
       f.other_word,
-      f.rowid,
-    );
-    n += db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
-  }
-  return n;
+    ),
+  );
+  const from = new Map([...new Set(same.map((c) => c.memory_id))].map((m) => [m, cameFrom(db, m, id)]));
+  const copies = new Set(same.filter((c) => from.get(c.memory_id) === true).map((c) => c.rowid));
+  for (const rowid of copies) db.run("UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END WHERE rowid = ?", rowid);
+  return copies.size;
 }
 
-/** What a redacted dream journal says instead, title and entry. */
-const REDACTED_JOURNAL_TITLE = "(redacted)";
-const REDACTED_JOURNAL =
-  "[This dream's journal was redacted: it was shown, changed or quoted a memory the owner removed.]";
-
-/** Lowercase words, the one normalization the quote check uses on both sides. */
-function wordsOf(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length > 0);
+/**
+ * And off those another computer said it copied from `id` (`sync/made-from.ts#COPIED`). By that word alone, so it holds
+ * where the memory never came: there is no feeling of its own here to know them by.
+ */
+function blankSaidCopies(store: Store, db: Db, id: string): number {
+  return store.syncRead((t) => {
+    const names = [id, ...t.otherNames(id)];
+    let n = 0;
+    for (const { ref, value } of keysUnder(t, COPIED)) {
+      if (!value.split(" ").some((x) => names.includes(x))) continue;
+      db.run(
+        `UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END
+          WHERE id = ? AND memory_id <> ? AND (carried_by <> '' OR (other_word IS NOT NULL AND other_word <> core))`,
+        ref, id,
+      );
+      n += db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
+    }
+    return n;
+  }) ?? 0;
 }
 
-/** Does `journal` carry a run of `window` consecutive words of `body`? */
-function quotes(body: string, journal: string, window = 6): boolean {
-  const b = wordsOf(body);
-  const j = wordsOf(journal);
-  if (b.length < window || j.length < window) return false;
-  const seen = new Set<string>();
-  for (let i = 0; i + window <= j.length; i += 1) seen.add(j.slice(i, i + window).join(" "));
-  for (let i = 0; i + window <= b.length; i += 1) if (seen.has(b.slice(i, i + window).join(" "))) return true;
-  return false;
-}
+/** What somebody else found saying it, and which part of it (`erase`'s `rows` and `parts`). */
+const nightsTold = (store: Store, id: string): ReadonlySet<string> => store.syncRead((t) => namedFor(t, id)) ?? new Set<string>();
 
 /**
  * Redact every dream journal that cites or quotes memory `id`: shown it (the
@@ -636,7 +651,7 @@ function quotes(body: string, journal: string, window = 6): boolean {
  * six-word run of its words. The row, its date, its state and its change list
  * stay. Returns how many journals were redacted. Inside the caller's transaction.
  */
-function redactDreamJournals(db: Db, id: string, title: string | null, body: string): number {
+function redactDreamJournals(db: Db, id: string, title: string | null, body: string, told: ReadonlySet<string>): number {
   const dreams = db.all<{ id: string; shown: string; title: string | null; journal: string | null }>(
     "SELECT id, shown, title, journal FROM dreams WHERE journal IS NOT NULL OR title IS NOT NULL",
   );
@@ -658,38 +673,11 @@ function redactDreamJournals(db: Db, id: string, title: string | null, body: str
     }
     const text = `${d.title ?? ""}\n${d.journal ?? ""}`;
     const quoted = quotes(body, text) || (named !== null && text.toLowerCase().includes(named));
-    if (!shown && !changed.has(d.id) && !quoted) continue;
+    if (!shown && !changed.has(d.id) && !quoted && !told.has(d.id)) continue;
     db.run("UPDATE dreams SET title = ?, journal = ? WHERE id = ?", REDACTED_JOURNAL_TITLE, REDACTED_JOURNAL, d.id);
     n += 1;
   }
   return n;
-}
-
-/** What a redacted reflection says instead, entry and share. */
-const REDACTED_REFLECTION =
-  "[This reflection was redacted: it was shown, cited or quoted a memory the owner removed.]";
-
-/**
- * What a reflection's `detail` says in words: its title, its own line (NL1), the lines it closed or settled with. Null
- * when it says nothing. `without`: the same `detail` with those emptied; ids, counts and codes hold no space, and stay.
- */
-function saidInDetail(json: string): { readonly words: string; readonly without: string } | null {
-  const words: string[] = [];
-  const clean = (v: unknown): unknown => {
-    if (typeof v === "string") {
-      if (/^[\x21-\x7e]*$/.test(v)) return v;
-      words.push(v);
-      return "";
-    }
-    if (Array.isArray(v)) return v.map(clean);
-    return v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v;
-  };
-  try {
-    const without = JSON.stringify(clean(JSON.parse(json)));
-    return words.length === 0 ? null : { words: words.join("\n"), without };
-  } catch {
-    return null;
-  }
 }
 
 /** A JSON id list without `id`, and whether it had it. */
@@ -707,12 +695,13 @@ function without(json: string, id: string): { json: string; had: boolean } {
 /**
  * Redact every reflection (v9) that was shown, cited or quotes memory `id`:
  * its entry and share become a line saying so (a share not yet told is not
- * told), what its `detail` says in words (its title, its own line) goes empty, and the id leaves its
+ * told), what its `detail` says in words (its title, its own line, NL1) goes
+ * empty, and the id leaves its
  * `shown`, `cites` and `share_cites`. The row,
  * its date and its dream stay. Returns how many were redacted. Inside the
  * caller's transaction.
  */
-function redactReflections(db: Db, id: string, title: string | null, body: string): number {
+function redactReflections(db: Db, id: string, title: string | null, body: string, told: ReadonlySet<string>): number {
   const rows = db.all<{
     id: string;
     shown: string;
@@ -734,7 +723,8 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.words ?? ""}`;
     // A row already redacted is read again only for a line sent since (a later `finish`).
     const quoted = (r.entry !== REDACTED_REFLECTION || own !== null) && (quotes(body, text) || (named !== null && text.toLowerCase().includes(named)));
-    if (!shown.had && !cites.had && !shareCites.had && !quoted) continue;
+    const linked = shown.had || cites.had || shareCites.had;
+    if (!linked && !quoted && !(told.has(r.id) && r.entry !== REDACTED_REFLECTION)) continue;
     db.run(
       `UPDATE reflections
           SET entry = ?, share = ?, share_state = CASE WHEN share_state IN ('offered', 'carried') THEN 'none' ELSE share_state END,
@@ -755,7 +745,41 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     // and its earlier versions lose their words. The row stays — the
     // reflection happened. The removal then indexes the line (`Store#reindexSince`
     // sees that the row changed).
-    if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id);
+    if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id, linked ? null : rewrittenSince(db, r.entry_id, quoted ? (now) => !quotes(body, now) && (named === null || !now.toLowerCase().includes(named)) : null, told));
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * THE LAST LOOK, where sync is on or was, at the result and by no link of this computer's: every reflection's own memory,
+ * and every reason somebody wrote, as it stands once the rest is done, by what it says itself. The reflection may never
+ * have come here, or was redacted for another memory and this one rewritten since (2027-01-02). Where the words aren't,
+ * by what whoever had them named. Returns how many memories it still found.
+ */
+function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: string, told: ReadonlySet<string>, inReasons: ((text: string) => boolean) | null = null): number {
+  if (!hasSynced(db)) return 0;
+  const says = sayer(title, body);
+  let n = 0;
+  // A reason on a row of others: what it says of it goes, and what was done stands. By the words, and only where they
+  // aren't here by the rows that were named.
+  const pages = body === "" && told.has(partOf("why", MY_PAGE)) ? myPages(db) : [];
+  const named = (of: string): boolean => body === "" && (told.has(partOf("why", of)) || pages.includes(of));
+  for (const r of everyReason(db)) if (r.of !== id && (named(r.of) || (inReasons ?? says)(r.why))) r.takeOut();
+  for (const m of entryMemories(db)) {
+    if (m.id === id) continue;
+    // Its id too, whatever else of the row stays or went before.
+    if (m.cites.includes(id)) db.run("UPDATE memories SET meta = json_set(meta, '$.cites', json(?)) WHERE id = ?", JSON.stringify(m.cites.filter((x) => x !== id)), m.id);
+    if (m.body === REDACTED_REFLECTION) continue;
+    const itself = told.has(m.id);
+    const earlier = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ? AND body <> ?", m.id, REDACTED_REFLECTION);
+    const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (itself || told.has(m.reflection) || told.has(partOf("before", m.id))));
+    const name = body === "" && told.has(partOf("title", m.id));
+    const all = m.cites.includes(id) || says(m.body);
+    if (!all && !itself && !was && !name && !says(m.title ?? "")) continue;
+    // Only its reflection named: the text was found clean. Its title can't be asked here, and stays if it was rewritten too.
+    const since = itself || told.has(m.reflection) ? rewrittenSince(db, m.id, null, told) : null;
+    redactEntryMemory(db, m.id, id, all || (itself && since === null) ? null : { title: name ? false : since === null ? !told.has(m.reflection) && !says(m.title ?? "") : since.title });
     n += 1;
   }
   return n;
@@ -764,8 +788,30 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
 /** The title a redacted reflection entry's memory carries. */
 const REDACTED_ENTRY_TITLE = "Reflected: [redacted]";
 
-/** Blank one reflection entry's memory: words, the removed id in its citations, its versions' words. */
-function redactEntryMemory(db: Db, entryId: string, removedId: string): void {
+/**
+ * With sync on: what of it has the person rewritten since, so that what it says now isn't what was found? That stays, on
+ * every computer alike; the title and the text each by itself. `clean` asks them, where the erased words are here to ask
+ * with. Where they never were (`nightsTold`), all goes if whoever had them found them in it as it stands here (the memory
+ * is named too, `sync/deletes.ts#namesHere`).
+ */
+function rewrittenSince(db: Db, entryId: string, clean: ((text: string) => boolean) | null, told: ReadonlySet<string>): Kept | null {
+  if (!syncOn(db)) return null;
+  const now = db.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ?", entryId);
+  const was = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ?", entryId);
+  // Named for what it said before: what it says now was written after that, whether or not the earlier wording came here.
+  const before = told.has(partOf("before", entryId));
+  if (now === undefined || (!before && was.every((v) => v.body === now.body))) return null;
+  if (clean !== null) return clean(now.body) ? { title: clean(now.title ?? "") } : null;
+  if (told.has(entryId)) return null;
+  return { title: before ? !told.has(partOf("title", entryId)) : was.some((v) => v.title !== null) && was.every((v) => v.title !== now.title) };
+}
+/** Its text stays, and its title if this says so. */
+interface Kept {
+  readonly title: boolean;
+}
+
+/** Blank one reflection entry's memory: words, the removed id in its citations, its versions' words. `kept`: what stays as it is now. */
+function redactEntryMemory(db: Db, entryId: string, removedId: string, kept: Kept | null): void {
   const row = db.get<{ meta: string; body: string }>("SELECT meta, body FROM memories WHERE id = ?", entryId);
   if (row === undefined || row.body === "") return;
   let meta: Record<string, unknown> = {};
@@ -775,7 +821,8 @@ function redactEntryMemory(db: Db, entryId: string, removedId: string): void {
     meta = {};
   }
   if (Array.isArray(meta["cites"])) meta["cites"] = (meta["cites"] as unknown[]).filter((x) => x !== removedId);
-  db.run(
+  if (kept?.title === false) db.run("UPDATE memories SET title = ? WHERE id = ?", REDACTED_ENTRY_TITLE, entryId);
+  if (kept === null) db.run(
     "UPDATE memories SET title = ?, body = ?, content_hash = ?, meta = ? WHERE id = ?",
     REDACTED_ENTRY_TITLE,
     REDACTED_REFLECTION,
@@ -789,6 +836,18 @@ function redactEntryMemory(db: Db, entryId: string, removedId: string): void {
     hashText(REDACTED_REFLECTION),
     entryId,
   );
+  // What hangs on it was said of the words that go, and in them as often as not: what a feeling or a trait was carried
+  // by, and its tags. Also where it was reworded since and the new text stays: nobody can say here which of the two a
+  // feeling was of. Where sync is on or was; alone, as it always was.
+  if (hasSynced(db)) {
+    db.run("UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END WHERE memory_id = ? AND (carried_by <> '' OR (other_word IS NOT NULL AND other_word <> core))", entryId);
+    db.run("UPDATE traits SET carried_by = '' WHERE memory_id = ? AND carried_by <> ''", entryId);
+    db.run("DELETE FROM memory_tags WHERE memory_id = ?", entryId);
+    // Who was last with one of its tags: the tag is in the key.
+    const tags = `last.mark.tags.${entryId}.`;
+    db.run("DELETE FROM sync_state WHERE substr(key, 1, ?) = ?", tags.length, tags);
+  }
+  if (kept !== null) return;
   // v12: its subject links said which cards the redacted words named; the
   // words are gone, so what they named goes with them.
   try {
