@@ -37,6 +37,8 @@ export const NIGHT = {
   CAME: "night.came",
   /** + a reflection's id: it was shown a memory that has been erased since (`shownErased`). */
   READ: "night.read.",
+  /** `new` or `again`: rows were read while a night was going on here, and are to be read again once it is over (`night-unfinished.ts`). */
+  OWES: "night.owes",
   /** + a dream's id: the computer that dreamed it, when that isn't this one. */
   BY: "night.by.",
 } as const;
@@ -184,11 +186,21 @@ type Describe<T> = (out: T, noted: () => readonly ActionDraft[]) => readonly Act
 export function dreamStep<T>(store: Store, dream: Ref, write: () => T, describe?: Describe<T>): T {
   const door = (): T => (store.withAction as (w: () => T, d?: Describe<T>) => T).call(store, write, describe);
   const mine = nightMine(store);
-  if (mine === null || mine.dream !== dream || mine.stage !== "running") return door();
+  // Dreamed by a computer long alone (`goAlone`), its changes are ordinary ones as they are made.
+  const unclaimed = mine === null && store.syncRead((t) => t.on() && t.get(NIGHT.ALONE) !== store.dream(dream)?.date) === true;
+  if (!unclaimed && (mine === null || mine.dream !== dream || mine.stage !== "running")) return door();
   return store.syncStep((t) => {
     const from = t.db.get<{ n: number | null }>("SELECT MAX(n) AS n FROM sync_queue")?.n ?? 0;
     const out = door();
-    for (const r of t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_queue WHERE n > ? AND state = 'queued'", from)) {
+    const made = t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_queue WHERE n > ? AND state = 'queued'", from);
+    if (mine === null) {
+      // Sync was turned on in the middle of it: the rows tell of it once it is over (`night-unfinished.ts`).
+      if (made.length === 0 || store.dream(dream)?.state !== "begun") return out;
+      forgetHeld(t, made.map((r) => r.action_id));
+      if (t.get(NIGHT.OWES) === undefined) t.set(NIGHT.OWES, "new");
+      return out;
+    }
+    for (const r of made) {
       t.db.run("UPDATE sync_queue SET state = ?, action = ? WHERE action_id = ?", HELD, JSON.stringify({ ...(JSON.parse(r.action) as object), night: mine.date }), r.action_id);
     }
     return out;

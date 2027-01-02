@@ -29,6 +29,7 @@ import { applyIncoming } from "./apply.js";
 import { noteRound } from "./delete-state.js";
 import { MAX_BATCH } from "./wire.js";
 import { HELD, NIGHT, forgetHeld, heardFrom, keepMine, nightMine } from "./night-door.js";
+import { dreaming, nothingHalfDreamed, rowsAfterNight } from "./night-unfinished.js";
 import { readJson } from "./tables.js";
 import type { Mine } from "./night-door.js";
 import type { AccountLog } from "./log.js";
@@ -49,13 +50,21 @@ const ASKS = 3;
 
 /** First in a round, whose beginning it notes (`delete-state.ts#mayBeUndone`). No call when no night is this computer's. */
 export async function nightsBefore(store: Store, log: AccountLog): Promise<void> {
-  if (!store.observer) noteRound(store);
+  if (!store.observer) {
+    noteRound(store);
+    const half = nothingHalfDreamed(store);
+    if (half.length > 0) store.syncStep(() => half.forEach((d) => takeBack(store, d)), { applying: true });
+    rowsAfterNight(store);
+  }
   const mine = store.observer ? null : nightMine(store);
   const at = where(store);
   if (mine === null || at === null) return;
   const now = store.now();
-  const alive = mine.stage !== "running" || running(store, mine);
-  const ask = mine.stage === "whole" || (mine.stage === "running" && (mine.until <= now || (alive && mine.until - now < RENEW_BELOW_MS)));
+  const alive = mine.stage !== "running" || dreaming(store, mine.dream, mine.since);
+  // On its way, and not one entry of it there yet when its claim ran out (the folder settings couldn't be read, or the
+  // line was down): another computer may have taken the night since.
+  const late = mine.stage === "sent" && mine.until <= now && !landedOf(store, mine.date);
+  const ask = late || mine.stage === "whole" || (mine.stage === "running" && (mine.until <= now || (alive && mine.until - now < RENEW_BELOW_MS)));
   let has = mine;
   if (ask) {
     const r = await log.claimNight(at.log, { date: mine.date, computer: at.me, cursor: at.cursor, forMs: CLAIM_MS });
@@ -171,19 +180,13 @@ function where(store: Store): { log: LogId; cursor: number; me: ComputerId } | n
   });
 }
 
-/** Is anybody here dreaming it? The headless run until it is given up for lost, or a dream that did something lately. */
-function running(store: Store, mine: Mine): boolean {
-  const now = store.now();
-  const run = nightRunOf(store);
-  if (run !== null && run.state === "started" && !nightRunLost(run, now)) return true;
-  const last = Math.max(mine.since, ...(mine.dream === null ? [] : [store.dream(mine.dream)?.started_at ?? 0, ...store.dreamChanges(mine.dream).map((c) => c.at)]));
-  return now - last <= DREAM_TUNABLES.ABANDONED_AFTER_MS;
-}
-
 /** This computer's entries of a night that the account doesn't have. */
 function ofNight(t: SyncTables, date: CalendarDate): { action_id: string; state: string; reason: string | null; action: string }[] {
   return t.db.all("SELECT action_id, state, reason, action FROM sync_queue WHERE state <> 'sent' AND json_valid(action) AND json_extract(action, '$.night') = ? ORDER BY n", date);
 }
+
+/** Did the account take any of this night from here? */
+const landedOf = (store: Store, date: CalendarDate): boolean => store.syncRead((t) => t.db.get("SELECT 1 FROM sync_queue WHERE state = 'sent' AND json_valid(action) AND json_extract(action, '$.night') = ?", date) !== undefined) === true;
 
 /**
  * IT ISN'T THIS COMPUTER'S NIGHT ANY MORE. Its dream is undone here, as the
@@ -195,7 +198,7 @@ function lose(store: Store, mine: Mine, to: { why: "held" | "done"; by: Computer
   store.syncStep(
     (t) => {
       const left = ofNight(t, mine.date);
-      const landed = mine.stage === "sent" && t.db.get("SELECT 1 FROM sync_queue WHERE state = 'sent' AND json_valid(action) AND json_extract(action, '$.night') = ?", mine.date) !== undefined;
+      const landed = mine.stage === "sent" && landedOf(store, mine.date);
       if (landed) {
         for (const r of left) {
           const a = readJson(r.action);
@@ -205,7 +208,7 @@ function lose(store: Store, mine: Mine, to: { why: "held" | "done"; by: Computer
         }
       } else {
         const made = mine.dream === null ? [] : [mine.dream, ...madeBy(store, mine.dream)];
-        takeBack(store, mine);
+        takeBack(store, mine.dream);
         forgetHeld(t, left.map((r) => r.action_id));
         without(t, new Set(made));
       }
@@ -218,8 +221,8 @@ function lose(store: Store, mine: Mine, to: { why: "held" | "done"; by: Computer
 
 const madeBy = (store: Store, dream: Ref): Ref[] => store.dreamChanges(dream).flatMap((c) => ((c.action === "merge" || c.action === "gist") && c.ref !== null ? [c.ref] : []));
 
-function takeBack(store: Store, mine: Mine): void {
-  const d = mine.dream === null ? undefined : store.dream(mine.dream);
+function takeBack(store: Store, dream: Ref | null): void {
+  const d = dream === null ? undefined : store.dream(dream);
   if (d === undefined || d.state === "undone") return;
   const links = new Associate({ store });
   new Dreams({

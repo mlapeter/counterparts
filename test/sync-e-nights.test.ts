@@ -279,6 +279,101 @@ describe("a claimer that stops", () => {
     same(a, b, c);
   });
 
+  for (const [how, again] of [
+    ["the account's log begins anew", async () => log.reset("asked")],
+    ["sync is turned off and on", async (c: Computer) => {
+      c.store.syncStep((t) => t.turnOff());
+      pass(MINUTE);
+      turnOn(c.store, (await log.identity()).log);
+    }],
+  ] as const) {
+    test(`${how} in the middle of a dream: nothing of it leaves before it is whole, and then all of it`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const ids = await lived(a, b);
+      const d = await given(a);
+      await merge(a, d, ids);
+      const felt = await dream(a, { phase: "propose", dream: d, changes: [{ action: "feeling-now", id: ids.tide, core: "calm", emotion: "settled", strength: 0.4 }, { action: "contradiction", a: ids.tide, b: ids.glaze }] });
+      expect([felt["refused"] ?? null, a.store.feelingsFor(ids.tide).length]).toEqual([null, 1]);
+      await again(a);
+      await rounds(a, b, a, b);
+      const half = JSON.stringify((await logged()).filter((x) => x.kind !== "save" || !(ids.one === (x as unknown as Action<"save">).payload.memory.id)));
+      expect([half.includes(ONE), half.includes(d), half.includes("settled"), (await logged()).some((x) => x.kind === "flag" || x.kind === "settle")]).toEqual([false, false, false, false]);
+      expect([merged(b), b.store.dream(d), b.store.feelingsFor(ids.tide)]).toEqual([[], undefined, []]);
+      // What isn't the dream's went.
+      for (const id of Object.values(ids)) expect((await logged()).some((x) => x.kind === "save" && (x as unknown as Action<"save">).payload.memory.id === id)).toBe(true);
+
+      await journal(a, d);
+      await rounds(a, b, a, b);
+      expect(merged(b)).toEqual(merged(a));
+      expect(merged(b)).toHaveLength(1);
+      expect(b.store.dream(d)?.state).toBe("journaled");
+      expect(b.store.feelingsFor(ids.tide).map((f) => f.emotion)).toEqual(a.store.feelingsFor(ids.tide).map((f) => f.emotion));
+      expect(b.store.feelingsFor(ids.tide)).toHaveLength(1);
+      expect([out(b, ids.one), out(b, ids.two)]).toEqual([true, true]);
+      expect(b.store.contradictionsOf([ids.tide]).get(ids.tide)).toHaveLength(1);
+    });
+  }
+
+  test("sync is turned off and on in the middle of a dream that nobody finishes: it is taken back, and nobody hears of it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    for (const wait of [0, 3 * 60 * MINUTE]) {
+      a.store.syncStep((t) => t.turnOff());
+      pass(wait);
+      turnOn(a.store, (await log.identity()).log);
+      await rounds(a, b, a, b);
+    }
+    expect([a.store.dream(d)?.state, b.store.dream(d)]).toEqual(["undone", undefined]);
+    expect(JSON.stringify(await logged())).not.toContain(ONE);
+    same(a, b);
+  });
+
+  test("rows read again after another computer has taken the night: what was dreamed here is taken back, and never told", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const mine = await given(a);
+    await merge(a, mine, ids);
+    await journal(a, mine);
+    pass(CLAIM_MS + MINUTE);
+    const d = await given(b);
+    await dream(b, { phase: "propose", dream: d, changes: [{ action: "merge", ids: [ids.one, ids.two], text: "Two hours to cool, and only then is the kiln opened." }] });
+    await journal(b, d);
+    await rounds(b);
+    await log.reset("asked");
+    await rounds(a, b, a, b);
+    expect(a.store.dream(mine)?.state).toBe("undone");
+    expect(JSON.stringify(await logged())).not.toContain(ONE);
+    expect([merged(a), merged(b), b.store.dream(mine)]).toEqual([[], [], undefined]);
+  });
+
+  test("a night whose folder settings couldn't be read until its claim had run out is asked for again before it goes", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const mine = await given(a);
+    a.store.fenceWith(() => null);
+    await merge(a, mine, ids);
+    await journal(a, mine);
+    await rounds(a, b);
+    expect((await logged()).some((x) => x.night !== undefined || x.kind === "night")).toBe(false);
+    pass(CLAIM_MS + MINUTE);
+    await begin(b);
+    await rounds(b);
+    const d = String((await begin(b))["dream"]);
+    await dream(b, { phase: "propose", dream: d, changes: [{ action: "merge", ids: [ids.one, ids.two], text: "Two hours to cool, and only then is the kiln opened." }] });
+    await journal(b, d);
+    await rounds(b);
+    a.store.fenceWith(() => false);
+    await rounds(a, b, a, b);
+    pass(CLAIM_MS + MINUTE);
+    await rounds(a, b, a, b);
+    // The night is the desk's, and the laptop's is gone from both.
+    expect((await logged()).filter((x) => x.kind === "night")).toHaveLength(1);
+    expect([merged(a), merged(b)]).toEqual([[], []]);
+    expect([a, b].map((c) => [c.store.dream(mine)?.state ?? null, c.store.dream(d)?.state])).toEqual([["undone", "journaled"], [null, "journaled"]]);
+  });
+
   test("a night nobody here is dreaming any more is given back, and another has it", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const ids = await lived(a, b);
@@ -854,6 +949,8 @@ describe("back after nights alone", () => {
         await nightly(b, quiet);
         await worker(a);
         await rounds(b, a, b);
+        // Its words go once this computer has read the log after the 24 hours: the round above.
+        await worker(a);
       }
       if (!erased) expect((await logged()).filter((x) => JSON.stringify(x).includes(MARK)).map((x) => x.kind)).toEqual(["page.write"]);
       // Here the page it once was, and the reason given for it, stay in the page's own history, as with sync off; there

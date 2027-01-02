@@ -10,6 +10,7 @@ import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
 import { FOLDERS_UNREAD, STATE } from "../tables.js";
 import { waitsItself } from "../waiting.js";
+import { withoutUnfinishedNight } from "../night-unfinished.js";
 import { addedAt, atOnce, readRows, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
@@ -96,7 +97,8 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     t.keepHere(id, why, store.now());
     t.takeBack(id, store.now());
   });
-  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
+  const { drafts: rows, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
+  const drafts = withoutUnfinishedNight(store, rows, opts);
   yield;
   const at = store.now();
   const refused: LeftBehind[] = [];
@@ -158,6 +160,7 @@ export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant)
     needs: draft.needs ?? needsOf(draft.kind, draft.payload as never),
     words: draft.words ?? wordsOf(draft.kind, draft.payload as never),
     payload: draft.payload,
+    ...(draft.night === undefined ? {} : { night: draft.night }),
   };
 }
 
