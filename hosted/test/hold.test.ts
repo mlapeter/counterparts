@@ -25,6 +25,7 @@ import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { openDb } from "../../src/core/store/db.js";
 import { failureCode } from "../../src/adapters/cli/removal.js";
+import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
 import { findSelfPage } from "../../src/core/self/page.js";
 import { followRefresh, freePort, pressLink, rpc, tempRoot, tool } from "./helpers.js";
@@ -458,6 +459,43 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.match(line, /^\[hosted\] removal\.overdue storeTag=\S+: a memory deleted in chat is overdue: more than 48 h past its erase/);
     // Still hidden, and the console's door is the way out.
     assert.equal(await inStore((s) => s.holds(ghost).length), 1);
+  });
+
+  test("several due at once: everyone else's calls get in between two of them, and a second pass joins the one going", async () => {
+    const r = await rig();
+    const who = await connect(r, "several@example.com");
+    await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    const log: string[] = [];
+    const ids = await r.app.tenants.withTenant(who.storeId, {}, (t, server) =>
+      t.serial(async () => {
+        const store = server.counterpart.store;
+        const made = [1, 2, 3].map((n) => store.put({ type: "memory", kind: "fact", body: `Invented line ${String(n)} about a harbour.` }));
+        for (const id of made) assert.equal(holdForRemoval(store, id).ok, true);
+        const real = store.reindexSince.bind(store);
+        store.reindexSince = (mark) => {
+          log.push("erase");
+          return real(mark);
+        };
+        return made;
+      }),
+    );
+    let going = true;
+    const others = (): void => {
+      if (!going) return;
+      if (log.at(-1) === "erase") log.push("other");
+      setImmediate(others);
+    };
+    others();
+    r.clock.at += REMOVAL_HOLD_MS + 60_000;
+    r.app.accounts.noteRemovalDue(who.storeId, r.clock.at - 1);
+    const both = [r.app.finishDueHolds(), r.app.finishDueHolds()];
+    assert.equal(both[0], both[1]);
+    await Promise.all(both);
+    going = false;
+    assert.deepEqual(log.slice(0, 5), ["erase", "other", "erase", "other", "erase"]);
+    const left = await r.app.tenants.withTenant(who.storeId, {}, (t, server) => t.serial(async () => ids.map((id) => server.counterpart.store.row(id)!.body)));
+    assert.deepEqual(left, ["", "", ""]);
+    assert.deepEqual(r.app.accounts.removalsDue(), []);
   });
 
   test("G1 L6: an erase's failure is a short code, never the error's words", () => {

@@ -19,7 +19,7 @@ import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js
 // THE ERASE AFTER A CHAT'S HOLD (HD1, 2026-11-04): the console's own removal,
 // run by this file's timer — never by anything a model talks to. This is the
 // one file under hosted/src that may import it (`test/cli.test.ts` pins it).
-import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import { sweepSteps } from "../../src/adapters/cli/removal.js";
 import { overdueHolds } from "../../src/core/removal-hold.js";
 
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
@@ -1077,7 +1077,13 @@ export function createApp(opts: AppOptions): App {
    * says each still-overdue one once more. Never logged itself.
    */
   const overdueSaid = new Set<string>();
-  const finishDueHolds = async (): Promise<number> => {
+  /** One pass at a time: it lets other calls in between its steps, so the timer can come round before it is done. */
+  let duePass: Promise<number> | null = null;
+  const finishDueHolds = (): Promise<number> =>
+    (duePass ??= eraseDueHolds().finally(() => {
+      duePass = null;
+    }));
+  const eraseDueHolds = async (): Promise<number> => {
     let erased = 0;
     for (const storeId of accounts.removalsDue()) {
       const personId = accounts.personOfStore(storeId);
@@ -1087,7 +1093,14 @@ export function createApp(opts: AppOptions): App {
         const report = await tenants.withTenant(storeId, {}, (t, server) =>
           t.serial(async () => {
             const now = (opts.now ?? Date.now)();
-            const swept = sweepHeldRemovals(server.counterpart.store, { now });
+            // A step at a time: between two, everyone else's calls get in. This store's own wait, as they did.
+            const steps = sweepSteps(server.counterpart.store, { now });
+            let step = steps.next();
+            while (step.done !== true) {
+              await new Promise((r) => setImmediate(r));
+              step = steps.next();
+            }
+            const swept = step.value;
             // A HOLD WHOSE ERASE KEEPS FAILING IS SEEN (ROADMAP 11:55): once
             // it is 48 h past its erase time, or claimed by an erase that
             // didn't finish (`overdueHolds`, R1-a), one codes-only log line
