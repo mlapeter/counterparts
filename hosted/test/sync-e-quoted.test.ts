@@ -15,6 +15,8 @@ import type { RoundReport } from "../../src/adapters/sync/round.js";
 import { runNight } from "../../src/adapters/claude-code/night-run.js";
 import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
+import { openServer } from "../../src/adapters/mcp/index.js";
+import { BRIEFING_KEY } from "../../src/core/self/index.js";
 import { Store } from "../../src/core/store/index.js";
 import { hashText } from "../../src/core/store/prose.js";
 import { findPageRow } from "../../src/core/self/page.js";
@@ -151,6 +153,35 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       await w.rounds(c);
       assert.equal(c.store.row(other)?.body, a.store.row(other)?.body);
       assert.deepEqual(holding(c.dir, MARK), []);
+    }));
+
+  test("the online memory's saved wake, with its first wording or its last, goes when the delete arrives (K-4)", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const open = async (text: string): Promise<Ref> => String((await a.remember({ text, settles: "when a second key is cut" }))["id"]);
+      const wake = (): string => {
+        const server = openServer({ dir: w.online.dir, session: "sess_online", scope: "claude-ai:home", storeNow: () => a.now, timeZone: "UTC" });
+        server.counterpart.rebrief({ budgetBytes: 9000, at: "2026-12-01" });
+        server.counterpart.close();
+        return w.online.getMeta(BRIEFING_KEY) ?? "";
+      };
+      const [first, last] = [await open(WORDS), await open("Tomas lends the saffron kettle to nobody at all.")];
+      await w.rounds(a, b);
+      reword(a, last, "Tomas lends the indigo kettle to nobody at all.");
+      await w.rounds(a, b);
+      const saved = wake();
+      assert.ok(saved.includes(MARK) && saved.includes("indigo kettle"), saved);
+      reword(a, first, "Odile keeps the spare greenhouse key on a nail in the porch.");
+      await w.rounds(a, b);
+      assert.ok((w.online.getMeta(BRIEFING_KEY) ?? "").includes(MARK));
+      await removeIt(a, first);
+      await removeIt(b, last);
+      await w.rounds(a, b);
+      assert.doesNotMatch(w.online.getMeta(BRIEFING_KEY) ?? "", /watering can|kettle/);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      for (const words of [MARK, "indigo kettle", "saffron kettle", "nail in the porch"]) for (const dir of [w.online.dir, a.dir, b.dir]) assert.deepEqual([words, holding(dir, words)], [words, []]);
     }));
 
   test("with every computer away when the 24 hours end, the online memory does it alone; what a laptop still had to send is emptied before it sends", () =>
