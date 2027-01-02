@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Book, DAY, HOUR, World, alike, correct, dreamOf, drawOn, feel, filesSaying, forget, forgetAgain, level, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
+import { Book, DAY, HOUR, World, alike, correct, dreamOf, drawOn, feel, filesSaying, forget, forgetAgain, level, nightQuoting, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
 import type { Machine, Online, Person, Place } from "./sync-end-to-end-kit.js";
 
 interface Home {
@@ -393,6 +393,94 @@ for (const where of ["on the laptop, away", "on the desk, while the laptop is aw
     assert.deepEqual(await Promise.all(everywhere.map(pairs)), everywhere.map(() => [[[old, now].sort(), "changed", now]]));
     await alike(...everywhere);
   });
+// Nights that tell a memory word for word, and who is there when it is deleted (the fifth look at deletes).
+const BARREL = "The juniper barrel leaks at the seam.";
+const PRESS = "The cider press squeaks on cold mornings.";
+for (const cite of [true, false])
+  for (const who of ["a new computer joins", "the desk, off since, comes back"] as const)
+    known("E-5", `a night told two memories word for word${cite ? " and named them" : ""}; days later one is deleted, ${who} within the day, and then the other is deleted: no words of either anywhere`, async (h) => {
+      const { w, ann, laptop, desk } = h;
+      const ids = [await save(laptop, BARREL), await save(desk, PRESS)];
+      await level(laptop, desk);
+      assert.ok(await nightQuoting(laptop, ids, { cite }));
+      await daysLater(h);
+      if (who.startsWith("the desk")) await desk.syncOff();
+      await forget(laptop, ids[0]!);
+      await laptop.worker();
+      await w.pass(5 * HOUR);
+      const late = who.startsWith("the desk") ? desk : await ann.computer("mini");
+      await late.syncOn();
+      await level(laptop, late);
+      const all = [...new Set([laptop, desk, late])];
+      const days = async (): Promise<void> => {
+        for (let d = 0; d < 3; d += 1) {
+          await level(...all);
+          await w.pass(30 * HOUR);
+          for (const m of all) await m.worker();
+        }
+      };
+      await days();
+      await is([...all, ann.online], ids[0]!, "erased");
+      await w.nothingOfErased();
+      await forget(laptop, ids[1]!);
+      await days();
+      await alike(...all, ann.online);
+    });
+for (const how of ["before the laptop heard that the old one is erased", "with sync off, where the delete of the old one was taken back"] as const)
+  known("E-5", `a new wording said ${how}: the old title and tags don't come back to the others with it`, async (h) => {
+    const { w, laptop, desk, online } = h;
+    const old = await save(laptop, "Odile hid the silver ledger behind the third jar.", { title: "The zinnia quay ledger", tags: ["zinniatag"] });
+    await level(laptop, desk);
+    const off = how.startsWith("with sync off");
+    if (off) {
+      await forget(laptop, old);
+      await level(laptop, desk);
+      await laptop.syncOff();
+      await undo(laptop, old);
+    } else {
+      laptop.offline = true;
+      await forget(desk, old);
+    }
+    for (let d = 0; d < 2; d += 1) {
+      await w.pass(26 * HOUR);
+      await desk.worker();
+    }
+    const now = await correct(laptop, old, "The silver ledger behind the third jar went to the bank on Friday, with Odile.", "changed");
+    const titled = (p: Place): Promise<string> => p.look((s) => JSON.stringify([s.readProse(s.syncRead((t) => t.here(now)) ?? now), s.row(s.syncRead((t) => t.here(now)) ?? now)]));
+    assert.match(await titled(laptop), /zinnia quay ledger/, "it took the title over");
+    laptop.offline = false;
+    if (off) await laptop.syncOn();
+    await daysLater(h);
+    await is([laptop, desk, online], now, "live");
+    for (const p of [desk, online]) assert.doesNotMatch(await titled(p), /zinnia/i, p.name);
+  });
+known("K-14", "two cards of one name, put together by the laptop's night and taken apart by her: a computer that joins leaves them so", async (h) => {
+  const { w, laptop, desk, online, everywhere } = h;
+  const made = await save(laptop, "Wren fixed the gate hinge on Saturday.");
+  // Two of one name is what a store from before October 2026 can hold; no door makes them any more.
+  const twins = await laptop.asOlder((s) => ["Wren", "wren"].map((name) => {
+    const id = s.put({ type: "schema", kind: "entity", title: name, body: name, meta: { role: "entity", name, aliases: [] } });
+    s.linkSubjects([{ memoryId: made, subjectId: id }], "birth");
+    return id;
+  }));
+  const live = (p: Place): Promise<string[]> => p.look((s) => twins.filter((id) => s.row(s.syncRead((t) => t.here(id)) ?? id)?.archived === 0));
+  await laptop.worker();
+  assert.equal((await live(laptop)).length, 1, "the night puts them together");
+  const out = await laptop.cli(["dream", "--undo-twins"]);
+  assert.equal(out.code, 0, out.text);
+  assert.deepEqual(await live(laptop), twins);
+  await laptop.syncOn();
+  await online.tool("recall", { question: "what did Wren fix?" });
+  await w.pass(HOUR);
+  await desk.syncOn();
+  for (let d = 0; d < 3; d += 1) {
+    await w.pass(26 * HOUR);
+    await laptop.worker();
+    await desk.worker();
+  }
+  await level(laptop, desk);
+  assert.deepEqual(await Promise.all(everywhere.map(live)), everywhere.map(() => twins));
+}, true);
 known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
   await w.pass(2 * HOUR);
   const id = await save(laptop, ATTIC);

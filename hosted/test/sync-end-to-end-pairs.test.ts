@@ -16,7 +16,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DAY, HOUR, MINUTE, Machine, World, alike, feel, forget, level, onlyHere, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
+import { DAY, HOUR, MINUTE, Machine, World, alike, correct, feel, forget, level, nightQuoting, onlyHere, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
 import type { Place, Said } from "./sync-end-to-end-kit.js";
 import { dice, range } from "./sync-end-to-end-dice.js";
 
@@ -24,6 +24,13 @@ const [from, to] = range(process.env["SYNC_E2E_PAIRS"] ?? "0");
 const THINGS = ["kettle", "ladder", "violin"];
 const WHERE = ["in the attic", "behind the stove", "under the stairs", "at the boathouse", "with the neighbours", "in the blue trunk", "on the veranda"];
 
+/**
+ * FROM THIS SEED ON the life is a fuller one (the ones before stay as they were): memories have titles, which a newer
+ * wording takes over; answers quote a third memory as their reason; dreams and reflections tell memories word for word,
+ * and a reflection is told anew; a new computer joins in the middle; and whoever is on and has had two turns is searched
+ * then and there, every file of it, for the words of what is erased there.
+ */
+const FULLER = 401;
 const KILLS = process.env["SYNC_E2E_KILLS"] === "1";
 const TAKE_BACKS = Number(process.env["SYNC_E2E_TAKE_BACKS"] ?? "1000");
 /** `SYNC_E2E_STEPS=3,17,41`: these steps of the seed alone. */
@@ -57,10 +64,13 @@ for (let seed = from; seed <= to; seed += 1) {
         return short.get(id)!;
       };
       const words = (thing: string): string => `The ${thing} from Odile is ${one(WHERE)!}, as note n${String((n += 1)).padStart(3, "0")} of hers has it.`;
-      for (const [i, t] of THINGS.entries()) add(t, await save(places[i % places.length]!, words(t)));
+      const fuller = seed >= FULLER;
+      const titled = (thing: string, at: number): { title?: string; tags?: string[] } => (!fuller || dice(seed * 2_750_159 + at)() < 0.4 ? {} : { title: `The ${thing} note of entry t${String(at + 10).padStart(3, "0")}`, tags: [`tag${String(at + 10)}`] });
+      for (const [i, t] of THINGS.entries()) add(t, await save(places[i % places.length]!, words(t), titled(t, i)));
       for (const m of machines) await m.syncOn();
       await level(...machines);
       const off = new Set<Machine>();
+      let joined: Machine | null = null as Machine | null;
       const taken = new Map<string, number>();
       const spent = (pair: string): boolean => {
         const so = taken.get(pair) ?? 0;
@@ -86,7 +96,7 @@ for (let seed = from; seed <= to; seed += 1) {
           const old = one(await here(p, thing, "live"));
           if (old === undefined) continue;
           const how = one(["changed", "corrected", "open"])!;
-          const made = add(thing, await save(p, words(thing), { updates: old, how }));
+          const made = add(thing, await save(p, words(thing), { ...titled(thing, 10 + i), updates: old, how }));
           done.push(`${String(i)}. ${p.name}: ${made} replaces ${short.get(old)!} (${how})`);
         } else if (what < 0.42) {
           const two = await here(p, thing, "live", "put away");
@@ -94,9 +104,9 @@ for (let seed = from; seed <= to; seed += 1) {
           const over = one(two.filter((x) => x !== holds));
           if (holds === undefined || over === undefined) continue;
           const how = one(["changed", "corrected", "corrected", "open"])!;
-          // From 401 on (the ones before stay as they were) every other reason quotes a third memory, which may be deleted later.
+          // In the fuller life every other reason quotes a third memory, which may be deleted later.
           const q = dice(seed * 3571 + (i + 1) * 32_452_843);
-          const third = seed > 400 && q() < 0.5 ? [...short.keys()].filter((x) => x !== holds && x !== over)[Math.floor(q() * (short.size - 2))] : undefined;
+          const third = fuller && q() < 0.5 ? [...short.keys()].filter((x) => x !== holds && x !== over)[Math.floor(q() * (short.size - 2))] : undefined;
           const quote = third === undefined ? null : (await standing(p, third)).text;
           const why = quote === null ? `as step ${String(i)} has it` : `since ${quote}`;
           const typed = p instanceof Machine && roll() < 0.8;
@@ -164,7 +174,41 @@ for (let seed = from; seed <= to; seed += 1) {
           done.push(`${String(i)}. ${x.name}'s worker ${died ? "is killed" : "was done before its death"}: ${JSON.stringify(at)}`);
           if (fate() < 0.5) await w.pass(4 * MINUTE);
         }
-        const days = roll() < 0.06 ? 2 * DAY : 0;
+        if (fuller) {
+          const luck = dice(seed * 7_368_787 + (i + 1) * 86_028_121);
+          const what = luck();
+          const x = machines[Math.floor(luck() * machines.length)]!;
+          const on = !x.offline && !off.has(x);
+          if (what < 0.16 && on) {
+            const known: string[] = [];
+            for (const id of short.keys()) if (["live", "put away"].includes((await standing(x, id)).is)) known.push(id);
+            const ids = [...new Set([0, 1].map(() => known[Math.floor(luck() * known.length)]!))].slice(0, luck() < 0.5 ? 1 : 2);
+            const o = { cite: luck() < 0.5, gist: luck() < 0.3 };
+            if (ids.length > 0 && ids[0] !== undefined && (await nightQuoting(x, ids, o))) done.push(`${String(i)}. ${x.name}: a night tells ${ids.map((id) => short.get(id)!).join(" and ")} word for word ${JSON.stringify(o)}`);
+          } else if (what < 0.22) {
+            const entry = await x.look((s) => s.list({ type: "memory", archived: false }).find((id) => s.holdState(id) === null && /What stays with me/.test(s.row(id)?.body ?? "")));
+            if (entry !== undefined) {
+              await correct(x, entry, `I see that night otherwise now, as of step ${String(i)}.`, "changed");
+              done.push(`${String(i)}. ${x.name}: tells its reflection ${entry} anew`);
+            }
+          } else if (i >= 45 && joined === null && what > 0.9) {
+            joined = await ann.computer("mini");
+            add(THINGS[0]!, await save(joined, words(THINGS[0]!), titled(THINGS[0]!, 500)));
+            await joined.syncOn();
+            machines.push(joined);
+            places.splice(places.length - 1, 0, joined);
+            done.push(`${String(i)}. a new computer joins`);
+          }
+          if (i % 12 === 11) {
+            const now = machines.filter((m) => !m.offline && !off.has(m));
+            for (let k = 0; k < 2; k += 1) {
+              for (const m of now) await m.worker();
+              await w.pass(MINUTE);
+            }
+            await w.nothingOfErased(now);
+          }
+        }
+        const days = roll() < (fuller ? 0.1 : 0.06) ? 2 * DAY : 0;
         if (days > 0) done.push(`${String(i)}. two days pass`);
         await w.pass(days + Math.floor(roll() * roll() * 4 * HOUR));
       }

@@ -150,6 +150,8 @@ export class World {
   readonly people: Person[] = [];
   /** Every word given to a tool, and the memory it became. */
   readonly told: { readonly words: string; readonly id: string | null }[] = [];
+  /** The texts saved as memories, as JSON writes them. */
+  private readonly saved: string[] = [];
   /** Each memory somebody asked to delete, with all it said until then. */
   readonly removed = new Map<string, string>();
   /** By name, each memory that was at some time on one computer only (K-7, K-9): a wording of it goes to the others without the link to it, so that link is not compared. Any other is. */
@@ -215,10 +217,10 @@ export class World {
   }
 
   heard(args: Said, out: Said): Said {
-    // An answer's reason may quote a memory: that is no other place where its words were said.
-    const { settle, ...rest } = args;
-    const said = settle === undefined ? args : { ...rest, settle: { ...(settle as Said), why: null } };
-    this.told.push({ words: JSON.stringify(said), id: typeof out["id"] === "string" ? out["id"] : null });
+    // A night, or an answer's reason, may quote a memory word for word: that is no other place where its words were said.
+    const quotes = typeof args["phase"] === "string" || args["settle"] !== undefined;
+    this.told.push({ words: quotes ? this.saved.reduce((w, t) => w.replaceAll(t, " | "), JSON.stringify(args)) : JSON.stringify(args), id: typeof out["id"] === "string" ? out["id"] : null });
+    if (typeof args["text"] === "string" && !quotes) this.saved.push(JSON.stringify(args["text"]).slice(1, -1));
     return out;
   }
 
@@ -227,9 +229,9 @@ export class World {
    * folder or in the account, whichever computer the delete was made on. Words are three in a row that were said of nothing else.
    * Allowed, and nothing more: `snapshots/`, the copy from before sync that the person is told of and its day; and K-4 while it is open.
    */
-  async nothingOfErased(): Promise<void> {
+  async nothingOfErased(places: readonly Place[] = [...this.machines, ...this.people.map((x) => x.online)]): Promise<void> {
     const wrong: string[] = [];
-    for (const p of [...this.machines, ...this.people.map((x) => x.online)]) {
+    for (const p of places) {
       if (p instanceof Online && !p.used) continue;
       const gone = await p.look((s) => [...this.removed].filter(([id]) => ["erased", "never here"].includes(stands(s, id).is)));
       if (gone.length === 0) continue;
@@ -239,7 +241,7 @@ export class World {
       const found = searched(p instanceof Machine ? p.home : join(this.root, "hosted"), words);
       for (const [row, files] of found) {
         const left = files.filter((f) => !(p instanceof Machine && f.startsWith("snapshots/")));
-        if (left.length > 0 && !(p instanceof Machine && (await onlyInWakeText(p, row)))) wrong.push(`${p.name}: "${row}" is still in ${left.join(", ")}`);
+        if (left.length > 0 && !(p instanceof Machine && (await onlyInWakeText(p, row)))) wrong.push(`${p.name}: "${row}" is still in ${left.join(", ")}${await whereIn(p, row)}`);
       }
     }
     assert.deepEqual(wrong, []);
@@ -255,6 +257,12 @@ export class World {
 function inRows(text: string): string[] {
   const words = text.toLowerCase().match(/[a-z0-9'-]+|[^a-z0-9' -]/g) ?? [];
   return words.slice(2).map((_, i) => words.slice(i, i + 3)).filter((r) => r.every((x) => /^[a-z0-9]/.test(x))).map((r) => r.join(" "));
+}
+
+/** Which tables say so, and the row. */
+async function whereIn(p: Place, words: string): Promise<string> {
+  const at = await p.look((s) => s.syncRead((t) => t.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").flatMap(({ name }) => t.db.all<Record<string, unknown>>(`SELECT * FROM "${name}"`).filter((row) => says(JSON.stringify(row), words)).map((row) => `${name} ${String(row["id"] ?? row["key"] ?? row["memory_id"] ?? "")}`))));
+  return at === undefined || at === null || at.length === 0 ? " (in no row)" : ` (${at.slice(0, 4).join(", ")})`;
 }
 
 /** K-4, UNTIL IT IS FIXED: words in the kept wake text and in no other row, where a delete was heard by `sync --now` and no worker ran since. `SYNC_E2E_KNOWN=K-4` allows none; then this goes. */
@@ -710,6 +718,17 @@ export class Machine implements Place {
 
   // ── looking ───────────────────────────────────────────────────────────────
 
+  /** What an older version left in this store, written straight into it: for what no door makes any more. */
+  async asOlder<T>(fn: (s: Store) => T): Promise<T> {
+    return await this.here(async () => {
+      const s = Store.open({ dir: this.dir, timeZone: ZONE });
+      try {
+        return fn(s);
+      } finally {
+        s.close();
+      }
+    });
+  }
   async look<T>(fn: (s: Store) => T): Promise<T> {
     const s = Store.open({ dir: this.dir, observer: true });
     try {
@@ -751,10 +770,18 @@ export async function drawOn(p: Place, id: string, question: string, at?: string
   }, at) : p.tool("recall", ask).then(() => p.tool("session_end", end)));
   assert.deepEqual((out["drewOn"] as Said | undefined)?.["credited"], [id], JSON.stringify(out).slice(0, 600));
 }
+function titlesOfOthers(s: Store, id: string): string[] {
+  const names = new Set([id, ...(s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))]) ?? [])]);
+  return s.list({ type: "memory" }).filter((x) => !names.has(x) && !s.isErased(x) && s.holdState(x) === null).flatMap((x) => s.row(x)?.title ?? []);
+}
 /** A delete, and taking one back: `remember`'s `remove` on a computer, a tool of its own online. */
 async function remove(p: Place, first: Said, what: Said, at: string | undefined): Promise<Said> {
   const id = String(what["id"]);
-  const said = await p.look((s) => (stands(s, id).text === null ? null : JSON.stringify([s.readProse(id).title, s.readProse(id).body, s.versions(id).map((v) => [v.title, v.body])])));
+  // A newer wording that took the title over before the delete keeps it, as on a single computer: those words are its own then.
+  const kept = new Set<string>();
+  for (const x of [...p.world.machines, ...(p.world.people.map((y) => y.online).filter((y) => y.used))]) for (const t of await x.look((s) => titlesOfOthers(s, id))) kept.add(t);
+  const own = (t: string | null | undefined): string | null => (t === null || t === undefined || kept.has(t) ? null : t);
+  const said = await p.look((s) => (stands(s, id).text === null ? null : JSON.stringify([own(s.readProse(id).title), s.readProse(id).body, s.versions(id).map((v) => [own(v.title), v.body])])));
   if (said !== null && what["undo"] !== true) p.world.removed.set(id, said);
   if (p instanceof Machine) return await shown(p, first, { remove: what }, at, (o) => o["remove"] as Said);
   await p.tool("recall", first);
@@ -876,6 +903,31 @@ export function dreamOf(ids: readonly string[], text: string, title: string, the
       await call("dream", { phase: "journal", dream: d, title, text: `I dreamed of ${title}.` });
     },
   };
+}
+
+/**
+ * A dream and a reflection in a session of theirs, both telling memories word for word, as one that remembers does: in the
+ * journal, the entry and the share, and in a gist made from them if `gist`. `cite`: they are named as what it rests on, where
+ * the night was shown them. Whether there was one: a person has one a day, and the first asking waits for the account.
+ */
+export async function nightQuoting(m: Machine, ids: readonly string[], o: { readonly cite?: boolean; readonly gist?: boolean } = {}): Promise<boolean> {
+  const quoted = (await Promise.all(ids.map(async (id) => (await standing(m, id)).text))).filter((t) => t !== null).join(" ");
+  const begin = (call: Call): Promise<Said> => call("dream", { phase: "begin" });
+  if (typeof (await m.session(begin))["dream"] !== "string") await m.worker();
+  return await m.session(async (call) => {
+    const dream = (await begin(call))["dream"];
+    if (typeof dream !== "string") return false;
+    const shown = await m.look((s) => JSON.parse(s.dreams({ limit: 1 })[0]?.shown ?? "[]") as string[]);
+    const sources = ids.filter((id) => shown.includes(id));
+    if (o.gist === true && sources.length > 0) await call("dream", { phase: "propose", dream, changes: [{ action: "gist", text: `They look after their things: ${quoted}`, sources }] });
+    await call("dream", { phase: "journal", dream, title: "A long house", text: `I walked through a long house. ${quoted} Then it was light.` });
+    const reflection = (await call("reflect", { phase: "begin", dream }))["reflection"];
+    if (typeof reflection !== "string") return false;
+    const cites = o.cite === true ? sources : [];
+    const done = await call("reflect", { phase: "finish", reflection, entry: `What stays with me: ${quoted} I keep coming back to it.`, cites, share: { text: `I dreamed of a long house. ${quoted}`, cites } });
+    assert.equal(done["error"], undefined, JSON.stringify(done).slice(0, 600));
+    return true;
+  });
 }
 
 /** Turns that bring everyone level: each hears the others, and each says with its next request how far it has read. */
