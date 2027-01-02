@@ -216,8 +216,11 @@ function withWal<T>(database: string, fn: (wal: Wal | null) => T): T {
   }
 }
 
-/** Is nothing in it but the round in use? Only asked of one that isn't large. */
-export const nothingOlder = (database: string): boolean => withWal(database, (wal) => wal === null || wal.older(true) === 0);
+/** Up to this size its slots are read here: 15 ms measured for 60 MB, and as a rule it is a quarter of that at most (`wal.ts`). */
+const READ_HERE_BYTES = 64 * 1024 * 1024;
+
+/** Is nothing in it but the round in use? False for one too large to ask that here. */
+export const nothingOlder = (database: string): boolean => size(`${database}-wal`) <= READ_HERE_BYTES && withWal(database, (wal) => wal === null || wal.older(true) === 0);
 
 /** Which round the `-wal` is in. Null: there is nothing in it. */
 export const roundOf = (database: string): string | null => withWal(database, (wal) => wal?.round() ?? null);

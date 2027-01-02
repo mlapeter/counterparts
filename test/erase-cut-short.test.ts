@@ -168,7 +168,14 @@ describe("with sync on", () => {
     const id = put(s, "The zanzibarrow ledger is under the stairs.");
     const ask = { targetId: id, actor: "owner" as const, reason: "asked", requestedAt: clock };
     // Dark and the telling are one write: cut short inside it, there is neither.
-    expect(() => ownerRemoval(s, ask, diesAt("dark"))).toThrow("killed");
+    const append = s.appendRemovalRecord.bind(s);
+    s.appendRemovalRecord = (note, opts) => {
+      const seq = append(note, opts);
+      if (note.stage === "dark") throw new Error("killed");
+      return seq;
+    };
+    expect(() => ownerRemoval(s, ask)).toThrow("killed");
+    s.appendRemovalRecord = append;
     expect([erases(s), stages(s, id), s.isErased(id)]).toEqual([0, ["requested"], false]);
     // And just after it.
     const real = s.withAction.bind(s) as (...a: unknown[]) => unknown;

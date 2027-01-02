@@ -522,6 +522,16 @@ export function syncJournalCopy(store: Store, episodeId: string): JournalCopyRes
     }
     return result("failed", { reason: "write-failed", file: rel, bytes });
   }
+  // DELETED WHILE THIS WAS WRITTEN (2027-01-01), by another process: its erase may have looked for the file before it was
+  // here, and nobody would look again. It went dark before that, so this sees it.
+  if (store.deniedIds().includes(episodeId)) {
+    try {
+      rmSync(target, { force: true });
+    } catch {
+      return result("failed", { reason: "unlink-failed", file: rel });
+    }
+    return result("removed", { file: rel });
+  }
   // The copy landed — and if an older name for this same episode would not go,
   // SAY SO rather than report a clean write over a store that now holds two
   // files for one episode.

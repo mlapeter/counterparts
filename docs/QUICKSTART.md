@@ -163,7 +163,8 @@ counterparts connect --host codex
 ```
 
 That appends four hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) after any other tool's, and
-adds a `counterparts` MCP server to `~/.codex/config.toml`; both files are backed up first.
+adds a `counterparts` MCP server to `~/.codex/config.toml`, and adds a short marked note to
+`~/.codex/AGENTS.md` telling Codex to use the memory; each file is backed up first.
 **Then one step is yours:** start Codex, type `/hooks`, approve the four Counterparts hooks, and
 restart Codex. Codex skips a hook until you approve it, and asks again if an update changes its
 command. `counterparts doctor` says which are approved.

@@ -147,7 +147,7 @@ async function served(
 }
 
 describe("erased words in the write-ahead file", () => {
-  test("a memory deleted in a chat and erased a day later leaves it, in use or not, without the store being opened for it", { timeout: 30_000 }, async () => {
+  test("a memory deleted in a chat and erased a day later leaves it, in use or not, and no look opens the store", { timeout: 30_000 }, async () => {
     await served({}, async ({ r, who, storeId, file, backup, clock }) => {
       assert.ok(holds(`${file}-wal`), "the erase itself can't");
       await r.app.tenants.close(storeId);
@@ -157,10 +157,10 @@ describe("erased words in the write-ahead file", () => {
         if (looks % 2 === 0) backup.begins();
         clock.at += LATER;
         await r.app.clearSideFiles();
+        if (r.app.accounts.sideFile(storeId) !== null) assert.equal(r.app.tenants.isOpen(storeId), false);
       }
       assert.ok(looks <= 4, `${String(looks)} looks`);
       assert.deepEqual([holds(file), holds(`${file}-wal`)], [false, false]);
-      assert.equal(r.app.tenants.isOpen(storeId), false);
       await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
       backup.close();
     });
@@ -200,6 +200,82 @@ describe("erased words in the write-ahead file", () => {
       backup.close();
     });
   });
+
+  whole("cleared by a server that stopped before the erase's record said so: the next one's look at every store says it", { timeout: 60_000 }, () =>
+    served({}, async ({ r, storeId, file, backup, clock }) => {
+      const { accounts } = r.app;
+      backup.begins();
+      const stopped = new SideFiles({ accounts, databaseOf: () => file, aside: (id, fn) => r.app.tenants.aside(id, fn), now: () => clock.at, onError: (_id, err) => assert.fail(err as Error) });
+      for (let i = 0; i < 2; i += 1) ((clock.at += LATER), await stopped.run());
+      assert.deepEqual([accounts.sideFile(storeId), holds(`${file}-wal`)], [null, false]);
+      const last = (): Promise<string | undefined> =>
+        r.app.tenants.withTenant(storeId, {}, (_t, server) => Promise.resolve(server.counterpart.store.removalRecord(server.counterpart.store.tombstones().at(-1)!.id).at(-1)?.stage));
+      assert.equal(await last(), "chased");
+      // As a start notes a store nothing is owed for (`SideFiles#start`).
+      accounts.sideFileOwed(storeId, "", clock.at);
+      for (let i = 0; i < 2; i += 1) ((clock.at += LATER), await r.app.clearSideFiles());
+      assert.equal(await last(), "complete");
+      backup.close();
+    }));
+
+  whole("an erase that waits, whose time was lost, in a store nobody opens: found by the first look after a start", { timeout: 60_000 }, () =>
+    served({}, async ({ r, storeId, file, backup, clock }) => {
+      const { accounts } = r.app;
+      await r.app.tenants.close(storeId);
+      accounts.setRemovalDue(storeId, null);
+      backup.begins();
+      // What a start notes, in a server that hasn't looked at it yet.
+      accounts.sideFileOwed(storeId, "", clock.at);
+      clock.at += LATER;
+      await r.app.clearSideFiles();
+      assert.equal(accounts.removalDueAt(storeId), clock.at, "given a time again, with the store still shut");
+      assert.equal(r.app.tenants.isOpen(storeId), false);
+      for (let i = 0; i < 3 && accounts.sideFile(storeId) !== null; i += 1) ((clock.at += LATER), await r.app.clearSideFiles());
+      assert.equal(holds(`${file}-wal`), false);
+      const stage = await r.app.tenants.withTenant(storeId, {}, (_t, server) => Promise.resolve(server.counterpart.store.removalRecord(server.counterpart.store.tombstones().at(-1)!.id).at(-1)?.stage));
+      assert.equal(stage, "complete");
+      backup.close();
+    }));
+
+  whole("the erase's own record ends once its words have left the file, and not before; another sweep meanwhile doesn't begin the wait anew; a start opens no store that waits for nothing", { timeout: 60_000 }, () =>
+    served({}, async ({ r, storeId, file, backup, clock }) => {
+      const { accounts } = r.app;
+      const last = async (): Promise<string | undefined> => {
+        const open = r.app.tenants.isOpen(storeId);
+        const stage = await r.app.tenants.withTenant(storeId, {}, (_t, server) => {
+          const store = server.counterpart.store;
+          return Promise.resolve(store.removalRecord(store.tombstones().at(-1)!.id).at(-1)?.stage);
+        });
+        if (!open) await r.app.tenants.close(storeId);
+        return stage;
+      };
+      const look = async (): Promise<number> => ((clock.at += LATER), r.app.clearSideFiles());
+      const owed = accounts.sideFile(storeId)!;
+      assert.equal(await last(), "chased");
+      assert.equal(await look(), 0);
+      backup.begins();
+      await look();
+      const due = accounts.removalDueAt(storeId)!;
+      assert.ok(due > clock.at, "the sweep comes back for it");
+      accounts.noteRemovalDue(storeId, clock.at - 1);
+      assert.equal(await r.app.finishDueHolds(), 0);
+      assert.deepEqual([accounts.sideFile(storeId)!.round, await last()], [owed.round, "chased"]);
+      await r.app.tenants.close(storeId);
+      for (let i = 0; i < 3 && accounts.sideFile(storeId) !== null; i += 1) await look();
+      assert.equal(holds(`${file}-wal`), false);
+      assert.equal(await last(), "complete");
+      // Nothing waits any more: the sweep looks once, and then has no reason to come.
+      clock.at += 2 * 60 * MINUTE;
+      await r.app.finishDueHolds();
+      assert.equal(accounts.removalDueAt(storeId), null);
+      // A start looks at the store, and opens it for nobody.
+      await r.app.tenants.close(storeId);
+      accounts.sideFileOwed(storeId, "", clock.at);
+      await look();
+      await look();
+      assert.deepEqual([accounts.sideFile(storeId), r.app.tenants.isOpen(storeId)], [null, false]);
+      backup.close();
+    }));
 
   whole("written over only in a round after theirs, that two looks found the same; then said to be clear, once", () =>
     bench(async ({ file, backup, accounts, id, clock, cleared, side }) => {
@@ -241,6 +317,31 @@ describe("erased words in the write-ahead file", () => {
       for (let i = 0; i < 2; i += 1) ((clock.at += LATER), await again.run());
       assert.equal(accounts.sideFile(id), null);
       await again.stop();
+    }));
+
+  test("a file with nothing old in it isn't touched, though it could be emptied: the backup would take a whole new copy", () =>
+    bench(async ({ file, db, backup, accounts, id, clock, side }) => {
+      backup.close();
+      db.get("PRAGMA wal_checkpoint(TRUNCATE)");
+      db.run("INSERT INTO not_ours VALUES (1)");
+      // Folded before the backup starts, as `wal.ts` leaves it: it reads only the store's own, and keeps nobody from emptying this one.
+      db.get("PRAGMA wal_checkpoint(PASSIVE)");
+      const started = openDb(file);
+      started.exec("BEGIN");
+      started.get("SELECT COUNT(*) FROM sqlite_master");
+      const before = readFileSync(`${file}-wal`);
+      const s = side();
+      s.start([id]);
+      clock.at += LATER;
+      await s.run();
+      await s.stop();
+      assert.equal(accounts.sideFile(id), null);
+      assert.ok(readFileSync(`${file}-wal`).equals(before) && before.length > 0);
+      // It could have been, with that read still open.
+      assert.equal(db.get<{ busy: number }>("PRAGMA wal_checkpoint(TRUNCATE)")?.busy, 0);
+      started.exec("COMMIT");
+      started.close();
+      Object.assign(backup, { close: () => undefined });
     }));
 
   whole("another erase while one is owed: its words are waited out too", () =>
