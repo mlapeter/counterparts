@@ -96,8 +96,6 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
       pass: (ms) => {
         now += ms;
         for (const c of open) c.now = now;
-        // Still there, as the door would have noted: one that never read anything is otherwise waited for a day only.
-        for (const { id } of log.computers().computers) log.seen(id);
       },
       turn,
       rounds: async (...cs) => {
