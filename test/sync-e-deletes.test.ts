@@ -1438,6 +1438,43 @@ describe("a computer that had sync off while the others went on", () => {
     expect([b.store.reflection("rfl_late")?.entry, b.store.reflection("rfl_words"), b.store.syncRead((t) => t.waiting().length)]).toEqual([REDACTED_REFLECTION, undefined, 1]);
   });
 
+  for (const [sent, undone] of [[false, false], [true, false], [true, true]] as const)
+    test(`a reflection that was shown the memory and doesn't say it, ${sent ? "sent" : "still to send"} when sync goes off, and the delete ${undone ? "is undone elsewhere in time: whole everywhere but where it was erased" : "stands: it goes whole on every computer"}`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const [id, other] = [await save(a, WORDS), await save(a, "Wendel waxed the blue door twice before the frost came.")];
+      await rounds(a, b);
+      const call = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => (await a.server.call("reflect", args)).structuredContent ?? {};
+      const SAYS = "Wendel waxed it twice, and I like him for it.";
+      const reflection = String((await call({ phase: "begin" }))["reflection"]);
+      await call({ phase: "finish", reflection, entry: SAYS, cites: [other], share: null });
+      const r = a.store.reflection(reflection)!;
+      const entry = r.entry_id!;
+      expect([r.shown.includes(id), r.cites.includes(id), a.store.row(entry)?.body]).toEqual([true, false, SAYS]);
+      if (sent) await rounds(a, b);
+      if (undone) await remove(b, id);
+      if (undone) await rounds(b, a);
+      off(a);
+      if (!undone) await remove(a, id);
+      if (undone) {
+        await remove(b, id, true);
+        await rounds(b);
+      }
+      pass(DAY + HOUR);
+      await worker(a);
+      expect([a.store.isErased(id), a.store.reflection(reflection)?.entry, a.store.row(entry)?.body]).toEqual([true, REDACTED_REFLECTION, REDACTED_REFLECTION]);
+      await on(a);
+      const c = await add("attic");
+      for (let i = 0; i < 3; i += 1) {
+        await rounds(a, b, c);
+        pass(13 * HOUR);
+      }
+      // Undone in time: whole for everybody else, also who joins now.
+      for (const x of [a, b, c]) {
+        const whole = undone && x !== a;
+        expect([x.name, x.store.reflection(reflection)?.entry, x.store.row(entry)?.body, x.store.isErased(id)]).toEqual([x.name, whole ? SAYS : REDACTED_REFLECTION, whole ? SAYS : REDACTED_REFLECTION, !undone]);
+      }
+    });
+
   test("a reflection an erase emptied while it waited for its night waits for nothing any more", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);
