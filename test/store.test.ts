@@ -1923,6 +1923,7 @@ describe("observer mode is enforced at the store seam", () => {
     restemIndex: [],
     coverPostingsIndex: [],
     buildReadIndexes: [],
+    clearOldReflectionWords: [],
     vacuumCache: ["2026-08-26"],
     reindexPending: [],
     embedOne: ["mem_0"],

@@ -311,6 +311,8 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    journal's markdown copy is a named surface too, and it stands down rather than following
    a symlink at or under `journal/` (`journal-symlink`), which is the one place this
    guarantee answers "could not" instead of "did" — said in the report, never passed over.
+   A reflection it redacts loses every word its `detail` held too, its title with them (2027-01-01,
+   `reflection-words.ts`); what erases before that left there, a session's end clears once per store.
    Copies taken BEFORE a removal still hold the memory, and the report says so rather than
    implying the machine is clean (G19's `VACUUM INTO` is why no copy taken AFTER one does).
 8. **[M] Box 3 is behaviorally rebuildable**: a test deletes it, rebuilds from canonical,

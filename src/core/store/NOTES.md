@@ -2729,3 +2729,28 @@ another erase. That was so before, and is not touched here.
 A local store is swept by every background worker. A hosted one is opened only when it has something due: the sweep now
 counts these in that time, but one killed before this build, whose due time a later sweep had cleared, waits for that
 person's next delete.
+
+## 2027-01-01 — a reflection's title outlived an erase
+
+An erase replaced a reflection's entry and share, and emptied its own line. Its title stayed in `detail`, where reading
+the night showed it, and so did the reasons it gave for what it closed or kept. `reflection-words.ts#saidInDetail` names
+the keys that hold words; a key it doesn't know is read by its value (a space, or anything not plain ASCII, is words).
+Folder paths and the build stay. **A new key in `detail` that can hold one plain word belongs in its `SAID` list.**
+
+**Earlier erases' leftovers go once per store**, at a session's end: only rows whose entry is the redaction line, and
+all their words, since nothing says which memory each came from. The `line` stays there: earlier erases emptied it, so
+one found now was written since. The mark (`erase.reflection-words` in `meta`) goes `log` with the rows and `done` once
+the log is clear (`Store#logCleared`, which never waits: a reader, or hosted's backup, can hold it). Until then each
+session's end tries the log alone again. Hosted runs this too, in the worker child its wakes start.
+
+**No VACUUM**, which on hosted would send the whole database to the backup again. The rows are emptied under
+`secure_delete = ON`. On a 70 MB store, one title added 12 KB to the log, ten 87 KB, 500 3.2 MB; a VACUUM added 70 MB.
+What that leaves: our connections run `secure_delete = FAST` (Bun's own default; set under Node too since 2026-10-26),
+which doesn't zero whole freed pages. An erase ends with a VACUUM, so an old copy can only come from a record written
+again after it, or an erase whose VACUUM was refused, and only when the record is long enough for pages of its own. On
+160 invented stores: none in the 80 whose record wasn't written again; in 4 of the 80 made to have one, with reasons
+of up to 4,000 characters. Nothing that reads the store can see it, and the next erase's VACUUM clears it, so no VACUUM locally either.
+
+**What this does not reach.** A reflection begun and never finished has no redaction line, so what an earlier erase left
+in its `detail` (a belief the dream proposed) can't be told from a live one's. A title sent again the same day, after the
+erase, goes with the old one. An older build erasing in this store after `done` leaves the title as it used to.
