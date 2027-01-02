@@ -103,21 +103,3 @@ export const CODEX_STOP_OPENER_WORDS = "Counterparts, before this session closes
 
 /** What the person sees beside the ask, when Codex shows the hook's reason. */
 export const CODEX_STOP_HUMAN_LINE = "Counterparts: asking the model to write up this session's memories.";
-
-/**
- * WHAT CODEX'S OWN INSTRUCTIONS FILE SAYS (2027-01-01). Codex 0.180 shows its
- * model none of our server's `instructions`, and it skips our hooks until the
- * person approves them, so this is the one text a new Codex user's chats carry.
- * Without it Codex saved in 0 of 9 test chats; with it, in every chat that told
- * it something lasting. The second `recall` is there because a saved way of
- * answering is not about the chat's topic, and went unused without it.
- */
-export const CODEX_AGENTS_TEXT = [
-  "# Memory (Counterparts)",
-  "",
-  "You have a lasting memory through the `counterparts` tools, shared with the AI this person works with in Claude.",
-  "",
-  '- At the start of a chat, before your first answer, call `recall` twice: once with what the chat is about, and once with "how does this person like answers written?". Follow what you find.',
-  "- When they tell you something lasting about themselves, their work, how they like things done, a plan or a decision, call `remember` in the same turn, without being asked. Skip small talk and one-off questions. Never save passwords, keys or other people's secrets.",
-  "- Write as yourself, in a sentence or two. Don't narrate these calls. If the tools are missing or say memory is off or paused, carry on without them.",
-].join("\n");

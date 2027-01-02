@@ -49,7 +49,6 @@ import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import type { ObjectStore } from "./egress.js";
 import type { KeyStore, RecoverySealer } from "./keys.js";
 import { KEK_ENV, LEGACY_KEY_NEEDS_RING, litestreamKey, sealedHeader } from "./keys.js";
-import { STREAMED_WAL_PAGES, emptyWal, readsOnRight } from "./wal.js";
 import { LITESTREAM_META, RESTORED_MARKER, STORE_ID, oldLitestreamMeta, settleLitestreamMeta, tenantDir } from "./tenants.js";
 
 /** The pseudo-store whose DEK keys the control databases' backups. */
@@ -67,41 +66,8 @@ export const controlBaseFor = (keyId: string): string => `control/${keyId}/`;
 export const CONTROL_REKEY_PENDING =
   "a control re-key (migrate-keys) was cut short: keys/keys.sqlite holds the new control key, not yet proven. Stop the server and run migrate-keys again; it finishes it (docs/hosted/RUNBOOK.md, Write-only backups).";
 
-/**
- * A SNAPSHOT EVERY 6 HOURS, KEPT 11 (2027-01-01; 12 and 12 before). What an account's erase leaves in the control database's
- * backup must be gone within 24 hours ("your account email is purged from backups within 24 hours"), and a chat's delete
- * within about two days of being asked for, a day of which is its hold.
- *
- * Litestream 0.5.17 removes the files from before an erase when it removes the first snapshot taken AFTER it. It looks only
- * when it takes snapshots, and removes one older than the keeping time once there is a newer one. So: at most 6 hours to
- * the first snapshot, and it goes at the second one after that, 12 hours later: 18 hours, and a chat's delete 42. ONE
- * SNAPSHOT MORE THAN AN HOUR LATE (Litestream down at its hour) makes that 24 and 48: it is under 11 hours old at the second
- * one after it, and waits for the third.
- *
- * NOT 12, WHICH LOOKS ROUNDER: the keeping time has to sit under two whole intervals. A snapshot is a little over or a little
- * under 12 hours old at that moment, whichever ran later that time, and at 12 the same file goes then or a whole interval
- * later, by chance. (At 12 and 12 that made the 24 hours up to 36: one was timed at 26.) And over one interval, so that the
- * snapshot before the newest is still there: a restore reaches back 5 to 12 hours, less by as much as a snapshot came late,
- * for a database in steady use. ONE NOBODY CHANGED FOR 11 HOURS has a single old snapshot, which goes as soon as a change
- * brings a new one: its way back can be gone at the next snapshot, or at the next start of Litestream.
- */
-export const SNAPSHOT_HOURS = 6;
-export const SNAPSHOT_KEPT_HOURS = 11;
-
-/**
- * THE BACKUP LETS GO OF WHAT WAS ERASED, EVEN WHEN NOBODY COMES BACK (2027-01-01). Litestream 0.5.17 removes its small
- * files only below a snapshot that a newer one replaced (`db.go#EnforceSnapshotRetention`), and takes no new snapshot of a
- * database that didn't change. So in an account that went quiet after an erase, the files with the erased words in them
- * could stay for good (timed with `hosted/scripts/backup-let-go.ts`). One write, changing nothing, makes the next snapshot
- * due; it takes one in the interval AFTER the first snapshot since the erase.
- *
- * An hour under the interval (5 hours): less than one, so no interval is missed, whatever the phase or a late tick. Three: the second
- * covers an erase long after the store was opened, the third a write Litestream was away for.
- * Owed by every store that is opened (`accounts.ts#oweLetGo`), not per kind of erase: a night's cuts and a worker's are
- * then covered like a chat's delete, and a kind added later is too. A store opened for nothing costs three small snapshots.
- */
-export const LET_GO_STEPS = 3;
-export const LET_GO_EVERY_MS = (SNAPSHOT_HOURS - 1) * 60 * 60 * 1000;
+/** Litestream snapshot interval and retention, in hours (see `config()`): the "purged within 24 h" bound's margin. */
+export const SNAPSHOT_HOURS = 12;
 
 /**
  * Litestream's metrics address: LOOPBACK ONLY, never a bare ":9090". Its
@@ -139,14 +105,6 @@ export const COMPACTION_LEVELS = ["5m", "5m", "1h"] as const;
  */
 export const L0_RETENTION_CHECK = "5m";
 
-/**
- * In the sidecar's configuration since 2027-01-01: written by a build that looks before each start (`lookBeforeStart`). The
- * file on disk without it says that the last Litestream here was started by an older build, whose restarts could damage a
- * copy, so every database is due one full copy (`Backups.writeConfig`): at the first start of this build, and again
- * after going back to an older one.
- */
-const LOOKED_LINE = "# Every database here is looked at before each start (hosted/src/wal.ts).";
-
 /** The lines both generated configurations start with after their comment: logging, metrics, levels, the L0 check, snapshots. */
 function globalLines(): string[] {
   return [
@@ -158,7 +116,7 @@ function globalLines(): string[] {
     `l0-retention-check-interval: ${L0_RETENTION_CHECK}`,
     "snapshot:",
     `  interval: ${SNAPSHOT_HOURS}h`,
-    `  retention: ${SNAPSHOT_KEPT_HOURS}h`,
+    `  retention: ${SNAPSHOT_HOURS}h`,
   ];
 }
 
@@ -441,8 +399,6 @@ export interface Sidecar {
    * control re-key. A running server's reloads don't ask: there the launch is tried again. Absent ⇒ assumed started.
    */
   launched?(): Promise<void>;
-  /** Run right before every launch (a reload, a try again after a crash or a failed launch), no Litestream running: `Backups` sets it (`lookBeforeStart`). */
-  beforeStart?: (() => void) | undefined;
   stop(): Promise<void>;
 }
 
@@ -491,12 +447,6 @@ export interface BackupsOptions {
    * of it (a symlink), and so is neither streamed nor restored (`outside`).
    */
   readonly onServerDatabase?: (rel: string, what: "set-aside" | "outside") => void;
-  /** A database left out of a start of the sidecar (`lookBeforeStart`), by its store's id, or `control` for the server's own. The app logs it by tag. */
-  readonly onLeftOut?: (storeId: string, what: "waits" | "back") => void;
-  /** How long after that it is tried again (`LEFT_OUT_RETRY_MS`; tests shorten it). */
-  readonly leftOutRetryMs?: number;
-  /** How often one still left out is said again (`LEFT_OUT_SAY_MS`; tests shorten it). */
-  readonly leftOutSayMs?: number;
   /** How many of start-up's per-store reads run at once (`STARTUP_READS_IN_FLIGHT` when absent; tests set it). */
   readonly startupReadsInFlight?: number;
 }
@@ -547,30 +497,15 @@ export function databaseDigest(path: string): string {
   }
 }
 
-/**
- * One committed write that changes nothing: the header's `user_version`, set to what it is. Litestream sees a change, so it
- * ships one and its next snapshot is due (the re-key's proof; `Backups.letGo`). No row and no table of the store's moves,
- * and no other connection has to read its schema again. Throws when the database is locked past the wait.
- */
-function touchDatabase(path: string, busyTimeoutMs?: number): void {
-  const db = openDb(path, { wal: true, walPages: STREAMED_WAL_PAGES, ...(busyTimeoutMs === undefined ? {} : { busyTimeoutMs }) });
+/** One write transaction on a database, changing no row (the re-key's nudge to a Litestream that ships on change). */
+function touchDatabase(path: string): void {
+  const db = openDb(path, { wal: true });
   try {
-    db.transaction(() => {
-      const v = db.get<{ user_version: number }>("PRAGMA user_version")?.user_version ?? 0;
-      db.exec(`PRAGMA user_version = ${String(v)}`);
-    });
+    db.exec("CREATE TABLE IF NOT EXISTS wb1_rekey_touch (x INTEGER); DROP TABLE wb1_rekey_touch;");
   } finally {
     db.close();
   }
 }
-
-/** How long a let-go write waits for a store's lock (a worker's, mostly): it blocks the server's one loop, and the next tick tries again. */
-const LET_GO_BUSY_MS = 100;
-
-/** How often a database left out of the sidecar is tried again. */
-export const LEFT_OUT_RETRY_MS = 15_000;
-/** How often one that stays left out is said again in the log. */
-const LEFT_OUT_SAY_MS = 3_600_000;
 
 /** `lstat`, or null when nothing (not even a dangling link) is there. */
 function lstatQuiet(path: string): Stats | null {
@@ -599,7 +534,6 @@ export class Backups {
     this.serverDatabases = serverDatabasePaths(opts.serverDatabases);
     this.opts = opts;
     this.configPath = join(opts.dataRoot, "litestream.yml");
-    if (opts.sidecar != null) opts.sidecar.beforeStart = () => this.lookBeforeStart();
   }
 
   private tenantsRoot(): string {
@@ -1238,7 +1172,7 @@ export class Backups {
     }
     await this.ensureStore(id, { reload: false });
     // The store being restored is in this configuration even though its file is missing (`config`'s skip).
-    this.writeConfig(this.config(id));
+    writeFileSync(this.configPath, this.config(id), { mode: 0o600 });
     let restored = 0;
     let empty = 0;
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -1381,7 +1315,7 @@ export class Backups {
     }
     await this.ensureStore(CONTROL_KEY_ID, { reload: false });
     // The server databases being restored are in this configuration even though their files are missing (`config`'s skip).
-    this.writeConfig(this.config(CONTROL_KEY_ID));
+    writeFileSync(this.configPath, this.config(CONTROL_KEY_ID), { mode: 0o600 });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     for (const rel of todo) {
       const path = this.serverPath(rel);
@@ -1464,7 +1398,14 @@ export class Backups {
   /** The Litestream configuration for every store that has a key, and the control databases. No secret in it. */
   config(restoring?: string): string {
     const replica = (path: string, keyFile: string): string[] => this.replicaLines(path, keyFile);
-    // Snapshots, and how long each is kept: `SNAPSHOT_HOURS`, `SNAPSHOT_KEPT_HOURS`.
+    // SNAPSHOTS EVERY 12 h, KEPT 12 h (Mike, 2026-10-26: "your account email is
+    // purged from backups within 24 h"). A deleted address lives on in the
+    // control database's history until the last snapshot taken before the
+    // delete ages out: at most max(interval, retention) after the delete, plus
+    // Litestream's retention-enforcement lag, which its docs don't state.
+    // Litestream's defaults (24 h / 24 h) would make the bound "24 h plus an
+    // unknown lag"; 12 h / 12 h leaves 12 h of room for that lag. The cost: two
+    // snapshots a day instead of one, and a 12 h point-in-time window.
     // LITESTREAM'S OWN LINES TO STDERR (0.5.17 logs to stdout unless
     // `logging.stderr`): the sidecar inherits stderr into the container's log,
     // so a sync error, an R2 403 or an SSE-C refusal shows there. `restore`'s
@@ -1474,24 +1415,14 @@ export class Backups {
     // LOG_LEVEL and LITESTREAM_S3_DEBUG never reach the child (`litestreamEnv`).
     const lines = [
       "# Generated by hosted/src/backup.ts. Do not edit: it is rewritten at every sign-up and delete.",
-      LOOKED_LINE,
       // Metrics on loopback and L1 at 5 minutes (`METRICS_ADDR`, `COMPACTION_LEVELS`): the same in `rekeyConfig`.
       ...globalLines(),
       "dbs:",
     ];
     const ids = this.opts.keys.storeIds();
     const listed: string[] = [];
-    const streamed: { path: string; meta: string; id: string }[] = [];
-    // False for one left out of this start (`lookBeforeStart`).
-    const streams = (path: string, meta: string, id: string): boolean => {
-      if (this.leftOut.has(path)) return false;
-      streamed.push({ path, meta, id });
-      return true;
-    };
     if (ids.includes(CONTROL_KEY_ID)) {
       for (const db of CONTROL_DATABASES) {
-        // Its state where Litestream keeps it by itself: no `meta-path` is set.
-        if (!streams(join(this.opts.dataRoot, "control", db), join(this.opts.dataRoot, "control", `.${db}-litestream`), CONTROL_KEY_ID)) continue;
         lines.push(`  - path: ${yamlString(join(this.opts.dataRoot, "control", db))}`, ...replica(`${this.controlBase()}${db}`, this.keyFile(CONTROL_KEY_ID)));
       }
       // The host's own server databases (`serverDatabases`), under the control key at control's base: each only
@@ -1504,7 +1435,6 @@ export class Backups {
           this.serverEvent(rel, "outside");
           continue;
         }
-        if (!streams(file, this.serverDatabaseMeta(rel), CONTROL_KEY_ID)) continue;
         lines.push(`  - path: ${yamlString(file)}`, `    meta-path: ${yamlString(this.serverDatabaseMeta(rel))}`, ...replica(serverDatabasePrefix(this.controlBase(), rel).slice(0, -1), this.keyFile(CONTROL_KEY_ID)));
       }
     }
@@ -1523,10 +1453,8 @@ export class Backups {
       // A store whose database is being replaced (UP1, `pauseStore`) is out of the configuration until it's back.
       if (this.paused.has(id)) continue;
       // Its own state beside the store, never in it (`tenants.ts#LITESTREAM_META`).
-      if (streams(join(dir, "store", DATABASE_FILE), join(dir, LITESTREAM_META), id)) {
-        lines.push(`  - path: ${yamlString(join(dir, "store", DATABASE_FILE))}`, `    meta-path: ${yamlString(join(dir, LITESTREAM_META))}`, ...replica(replicaPrefix(id).slice(0, -1), this.keyFile(id)));
-        listed.push(id);
-      }
+      lines.push(`  - path: ${yamlString(join(dir, "store", DATABASE_FILE))}`, `    meta-path: ${yamlString(join(dir, LITESTREAM_META))}`, ...replica(replicaPrefix(id).slice(0, -1), this.keyFile(id)));
+      listed.push(id);
       // The host's own databases (`tenantDatabases`), under the store's key and
       // inside its prefix: each only once its file exists (the product makes it
       // after sign-up; `refresh` picks it up), or while it is being restored.
@@ -1540,12 +1468,10 @@ export class Backups {
           this.hostEvent(id, "outside");
           continue;
         }
-        if (!streams(file, this.tenantDatabaseMeta(id, rel), id)) continue;
         lines.push(`  - path: ${yamlString(file)}`, `    meta-path: ${yamlString(this.tenantDatabaseMeta(id, rel))}`, ...replica(tenantDatabasePrefix(id, rel).slice(0, -1), this.keyFile(id)));
       }
     }
     this.lastListed = listed;
-    this.lastStreamed = streamed;
     return `${lines.join("\n")}\n`;
   }
 
@@ -1578,116 +1504,6 @@ export class Backups {
 
   /** The stores the configuration last generated listed. */
   private lastListed: string[] = [];
-  /** Every database it listed, with Litestream's own state for it and whose it is. */
-  private lastStreamed: { path: string; meta: string; id: string }[] = [];
-
-  /** The databases left out of the sidecar for now (`lookBeforeStart`), and when they're tried again. */
-  private readonly leftOut = new Set<string>();
-  /** When each was last said (ms), by its path. */
-  private readonly leftOutSaid = new Map<string, { id: string; at: number }>();
-  private leftOutTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /**
-   * BEFORE EVERY START OF LITESTREAM, none running: each database it is about to read on from the wrong place in has its
-   * `-wal` emptied, so it takes a full copy (`wal.ts`). One that can't be emptied now (a reader holds it, a worker writes)
-   * is left out of this start: a backup that stopped for a moment, and says so, over one that went wrong without a word.
-   * Tried again every `LEFT_OUT_RETRY_MS`, and the sidecar restarted once one is ready. Said at once, every hour it lasts
-   * (`/readyz` says `backups: waits` meanwhile), and when it is back.
-   *
-   * And ONCE FOR EVERY DATABASE, whatever it looks like (`copied`): a copy an older build's restart damaged can't be told
-   * from a good one here, since Litestream's own state agrees with it. Its `-wal` emptied, it takes a new full one.
-   */
-  private lookBeforeStart(): void {
-    const were = new Set(this.leftOut);
-    const copied = this.readCopied();
-    this.leftOut.clear();
-    this.config();
-    for (const { path, meta, id } of this.lastStreamed) {
-      let ready: boolean;
-      try {
-        ready = (copied.has(path) && readsOnRight(path, meta)) || emptyWal(path);
-      } catch {
-        ready = false;
-      }
-      if (ready) {
-        copied.add(path);
-        if (were.has(path)) this.sayLeftOut(path, id, "back");
-        continue;
-      }
-      this.leftOut.add(path);
-      if (!were.has(path)) this.sayLeftOut(path, id, "waits");
-    }
-    this.writeCopied(copied);
-    if (were.size > 0 || this.leftOut.size > 0) this.writeConfig(this.config());
-    this.retryLeftOut();
-  }
-
-  private sayLeftOut(path: string, id: string, what: "waits" | "back"): void {
-    if (what === "back") this.leftOutSaid.delete(path);
-    else this.leftOutSaid.set(path, { id, at: Date.now() });
-    try {
-      this.opts.onLeftOut?.(id, what);
-    } catch {
-      /* a log, not a gate */
-    }
-  }
-
-  /** Is a database left out of the backups now (`lookBeforeStart`)? `/readyz` says so. */
-  waits(): boolean {
-    return this.leftOut.size > 0;
-  }
-
-  /** The databases emptied once under this build (`lookBeforeStart`): their paths under the data root. */
-  private copiedPath(): string {
-    return join(this.opts.dataRoot, "litestream.copied.json");
-  }
-  private readCopied(): Set<string> {
-    try {
-      const list: unknown = JSON.parse(readFileSync(this.copiedPath(), "utf8"));
-      return new Set(Array.isArray(list) ? list.filter((p) => typeof p === "string").map((p) => join(this.opts.dataRoot, p)) : []);
-    } catch {
-      return new Set();
-    }
-  }
-  /** Written before Litestream starts, and only for those really emptied. Not written: each is emptied again at the next start, a full copy too many. */
-  private writeCopied(copied: ReadonlySet<string>): void {
-    const streamed = new Set(this.lastStreamed.map((s) => s.path));
-    const text = JSON.stringify([...copied].filter((p) => streamed.has(p) || existsSync(dirname(p))).map((p) => relative(this.opts.dataRoot, p)).sort());
-    try {
-      if (existsSync(this.copiedPath()) && readFileSync(this.copiedPath(), "utf8") === text) return;
-      writeFileSync(`${this.copiedPath()}.tmp`, text, { mode: 0o600 });
-      renameSync(`${this.copiedPath()}.tmp`, this.copiedPath());
-    } catch {
-      /* the next start empties them again */
-    }
-  }
-
-  /** The configuration written. Over one of an older build's, or none: which databases were emptied is forgotten first (`LOOKED_LINE`). */
-  private writeConfig(text: string): void {
-    let ours = false;
-    try {
-      ours = readFileSync(this.configPath, "utf8").includes(LOOKED_LINE);
-    } catch {
-      /* none yet */
-    }
-    if (!ours) rmSync(this.copiedPath(), { force: true });
-    writeFileSync(this.configPath, text, { mode: 0o600 });
-  }
-
-  private retryLeftOut(): void {
-    if (this.leftOut.size === 0 || this.leftOutTimer !== null) return;
-    this.leftOutTimer = setTimeout(() => {
-      this.leftOutTimer = null;
-      if (this.held) return;
-      // All of them, not up to the first: each then needs no second restart.
-      const ready = [...this.leftOut].filter((path) => emptyWal(path));
-      for (const [path, { id, at }] of this.leftOutSaid) if (!this.leftOut.has(path)) this.leftOutSaid.delete(path);
-      else if (Date.now() - at >= (this.opts.leftOutSayMs ?? LEFT_OUT_SAY_MS)) this.sayLeftOut(path, id, "waits");
-      if (ready.length > 0) void this.reload().catch(() => this.retryLeftOut());
-      else this.retryLeftOut();
-    }, this.opts.leftOutRetryMs ?? LEFT_OUT_RETRY_MS);
-    this.leftOutTimer.unref?.();
-  }
 
   /** Stores taken out of the configuration while their database is replaced (UP1). */
   private readonly paused = new Set<string>();
@@ -1732,36 +1548,6 @@ export class Backups {
   async resumeStore(storeId: string): Promise<void> {
     this.paused.delete(storeId);
     await this.ensureStore(storeId);
-  }
-
-  /**
-   * ONE WRITE THAT CHANGES NOTHING in a store's database, and in the host's own beside it, so the backup lets go of what
-   * was erased there (`LET_GO_STEPS`). Its own connection, never the store's: nothing opens as a use does, so no day is
-   * lived, no night falls due and no last-seen moves. False, and nothing touched, for a store that isn't streamed now
-   * (waiting for a restore, its key missing, its database being replaced): still owed.
-   */
-  letGo(storeId: string): boolean {
-    const [store, ...host] = this.dbPaths(storeId);
-    // `openDb` makes a missing file, and an empty one would be streamed over the backup.
-    if (!this.inConfig(storeId) || this.paused.has(storeId) || !existsSync(store!)) return false;
-    for (const path of [store!, ...host.filter((p) => existsSync(p) && this.insideTenant(storeId, p))]) touchDatabase(path, LET_GO_BUSY_MS);
-    return true;
-  }
-
-  /**
-   * The same for the server's own databases, always in use: control's OAuth database and the host's (`serverDatabases`).
-   * The accounts database needs none: it has its heartbeat.
-   */
-  letGoControl(): void {
-    const own = CONTROL_DATABASES.filter((db) => db !== "accounts.sqlite").map((db) => join(this.opts.dataRoot, "control", db));
-    for (const path of [...own, ...this.rekeyServer().map((rel) => this.serverPath(rel))]) if (existsSync(path)) touchDatabase(path, LET_GO_BUSY_MS);
-  }
-
-  /** When a store's database last changed on disk (ms; its file's or its write-ahead file's time), or null when it isn't here. */
-  changedAt(storeId: string): number | null {
-    const store = this.dbPaths(storeId)[0]!;
-    const times = [store, `${store}-wal`].map((p) => lstatQuiet(p)?.mtimeMs).filter((t) => t !== undefined);
-    return lstatQuiet(store) === null ? null : Math.floor(Math.max(...times));
   }
 
   /** Is this store in the configuration as last written (`reload`)? (The #653 re-review, N1.) */
@@ -1812,7 +1598,7 @@ export class Backups {
 
   /** Write the configuration and restart the sidecar on it (resolves when the old child has exited). */
   async reload(): Promise<void> {
-    this.writeConfig(this.config());
+    writeFileSync(this.configPath, this.config(), { mode: 0o600 });
     if (!this.held) await this.opts.sidecar?.reload();
     // Held again by a shutdown (`App.close`): nothing starts, and a delete still waits for the old child's exit before it clears the bucket.
     else if (this.released) await this.opts.sidecar?.stop();
@@ -2022,7 +1808,6 @@ export class UploadWatch {
  * Its environment carries the R2 credentials and nothing else of the server's.
  */
 export class LitestreamSidecar implements Sidecar {
-  beforeStart: (() => void) | undefined;
   private child: ChildProcess | null = null;
   /** Children sent SIGTERM and not yet exited. */
   private dying: Promise<void>[] = [];
@@ -2118,13 +1903,6 @@ export class LitestreamSidecar implements Sidecar {
     if (this.stopping || this.child !== null) return;
     if (this.retry !== null) clearTimeout(this.retry);
     this.retry = null;
-    try {
-      this.beforeStart?.();
-    } catch (err) {
-      // No look, no start: tried again, and said, as a launch that failed.
-      this.launchFailed(err);
-      return;
-    }
     const run = this.opts.spawnFn ?? ((cmd: string, args: string[], env: Record<string, string>) => spawn(cmd, args, { stdio: ["ignore", "ignore", "inherit"], env }));
     let child: ChildProcess;
     try {

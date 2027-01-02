@@ -2233,37 +2233,21 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
     return [];
   }
   if (late.length === 0) return [];
-  // ERASED, AND NOT EVERYWHERE YET (2027-01-01): the memory is blank, and a step after that keeps failing.
-  const behind = late.filter((h) => h.blanked === true).length;
-  // AND ONE THAT ONLY WAITS FOR THE WRITE-AHEAD FILE, for more than a day: something keeps the store open.
-  const beside = late.filter((h) => h.beside === true).length;
-  const held = late.length - behind - beside;
-  const one = held === 1;
-  const tried = late.filter((h) => h.claims > 0 && h.blanked !== true && h.beside !== true).length;
+  const one = late.length === 1;
+  const tried = late.filter((h) => h.claims > 0).length;
   // One cut short has gone dark, so the console has nothing left to remove: only the sweep finishes it.
   const byHand = late.filter((h) => h.unfinished !== true);
-  const log = `\`counterparts log\` shows why an erase failed (cli.removal.sweep, ${behind > 0 ? "cli.removal.left, " : ""}holds.threw).`;
-  const say = [
-    held === 0
-      ? null
-      : `${String(held)} ${one ? "deletion" : "deletions"} overdue: ${one ? "a memory" : "memories"} deleted in chat ${one ? "is" : "are"} still not erased${tried > 0 ? ` (${String(tried)} tried and failed; tried again later)` : ", more than 48 hours after the erase was due (no session has run it since)"}. ${one ? "It stays" : "They stay"} hidden, and can no longer be undone from chat once tried.`,
-    behind === 0
-      ? null
-      : `${String(behind)} ${behind === 1 ? "deletion" : "deletions"} not finished: the ${behind === 1 ? "memory is" : "memories are"} erased, but some of the words may still be in the search index, in a chapter's file under journal/ or in unused parts of the store's files.`,
-    beside === 0
-      ? null
-      : `${String(beside)} ${beside === 1 ? "deletion" : "deletions"} almost finished: the ${beside === 1 ? "memory is" : "memories are"} erased, but something has kept the store open for more than a day, so some of the words may still be in its -wal file. Closing every program that uses this memory empties it.`,
-  ].filter((x) => x !== null);
+  const log = "`counterparts log` shows why an erase failed (cli.removal.sweep, holds.threw).";
   return [
     finding(
       "deletions-overdue",
       "amber",
       "Deletions",
-      say.join(" "),
+      `${String(late.length)} ${one ? "deletion" : "deletions"} overdue: ${one ? "a memory" : "memories"} deleted in chat ${one ? "is" : "are"} still not erased${tried > 0 ? ` (${String(tried)} tried and failed; tried again later)` : ", more than 48 hours after the erase was due (no session has run it since)"}. ${one ? "It stays" : "They stay"} hidden, and can no longer be undone from chat once tried.`,
       byHand.length === 0
-        ? `The background worker finishes ${late.length === 1 ? "it" : "them"} by itself. ${log}`
+        ? `The background worker finishes ${one ? "it" : "them"} by itself. ${log}`
         : `Erase ${byHand.length === 1 ? "it" : "them"} now: ${byHand.map((h) => `counterparts remove ${h.id} --confirm`).join(" · ")}. ${log}`,
-      { overdue: late.length, tried, ...(behind === 0 ? {} : { behind }), ...(beside === 0 ? {} : { beside }) },
+      { overdue: late.length, tried },
     ),
   ];
 }

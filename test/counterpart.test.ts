@@ -1740,7 +1740,7 @@ describe("observer stance — a full lifecycle leaves canonical state byte-ident
     try {
       // The incident: `dataDir` is not an option `Counterpart.open` takes.
       const misnamed = { dataDir: dir } as unknown as Parameters<typeof Counterpart.open>[0];
-      expect(codeOf(() => Counterpart.open(misnamed))).toBe("DIR_ARGUMENT_REFUSED");
+      expect(codeOf(() => Counterpart.open(misnamed))).toBe("IMPLICIT_DEFAULT_DIR_REFUSED");
       expect(codeOf(() => Counterpart.open({}))).toBe("IMPLICIT_DEFAULT_DIR_REFUSED");
       expect(codeOf(() => Counterpart.open({ observer: true }))).toBe("IMPLICIT_DEFAULT_DIR_REFUSED");
       // Refused on path arithmetic alone: the default's parent was never made.

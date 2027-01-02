@@ -18,13 +18,6 @@ export type StoreErrorCode =
    */
   | "IMPLICIT_DEFAULT_DIR_REFUSED"
   /**
-   * The options handed to an open would have reached the default store by
-   * mistake (`paths.ts#chosenDir`): not an object, a `dir` that is there and is
-   * not a folder's name, or another key that plainly meant `dir`. `detail`
-   * carries `{ passed, remedy }`.
-   */
-  | "DIR_ARGUMENT_REFUSED"
-  /**
    * `COUNTERPARTS_REQUIRE_EXPLICIT_DIR` holds a value the guard will not guess
    * at — not blank, not one of `EXPLICIT_DIR_ARMING_VALUES`. Thrown at the
    * guard's decision point instead of falling open: the #80 review measured

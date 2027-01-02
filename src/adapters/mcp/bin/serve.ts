@@ -176,7 +176,7 @@ export function launchOptions(
   return {
     ...(session === undefined || session.length === 0 ? {} : { session }),
     ...(scope === undefined || scope.length === 0 ? {} : { scope }),
-    ...(dir === undefined || (typeof dir === "string" && dir.trim().length === 0) ? {} : { dir }),
+    ...(dir === undefined || dir.length === 0 ? {} : { dir }),
     ...(values["host"] === CODEX_HOST ? { host: CODEX_HOST } : {}),
     ...(typeof values["writer-tier"] === "string" ? { writerTier: readWriterTier({ tier: values["writer-tier"] }) } : {}),
     observer: observer.on,

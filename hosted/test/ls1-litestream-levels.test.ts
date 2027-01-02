@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 afterEach(() => tmp.remove());
 
-const LEVELS = 'addr: "127.0.0.1:9090"\nlevels:\n  - interval: 5m\n  - interval: 5m\n  - interval: 1h\nl0-retention-check-interval: 5m\nsnapshot:\n  interval: 6h\n  retention: 11h\ndbs:\n';
+const LEVELS = 'addr: "127.0.0.1:9090"\nlevels:\n  - interval: 5m\n  - interval: 5m\n  - interval: 1h\nl0-retention-check-interval: 5m\nsnapshot:\n  interval: 12h\n  retention: 12h\ndbs:\n';
 
 /** Bun's own YAML parser where there is one (the bun run in CI); under Node the text assertions stand alone. */
 const yamlParse = (globalThis as { Bun?: { YAML?: { parse: (s: string) => unknown } } }).Bun?.YAML?.parse;
@@ -54,7 +54,7 @@ describe("LS1: the levels and the metrics address in both generated configuratio
         assert.equal(doc.addr, "127.0.0.1:9090");
         assert.equal(doc["l0-retention-check-interval"], "5m");
         assert.deepEqual(doc.levels, [{ interval: "5m" }, { interval: "5m" }, { interval: "1h" }]);
-        assert.equal(doc.snapshot.interval, "6h");
+        assert.equal(doc.snapshot.interval, "12h");
         assert.ok(doc.dbs.length >= 2, `${name}: the databases still listed`);
       }
     }

@@ -514,7 +514,6 @@ export function openCache(path: string): Db {
         // Nothing to index yet, so the covering index costs nothing here. A cache
         // with words keeps the index it has until the worker's `coverPostings`.
         makePostingsCover(db);
-        if (db.get("SELECT 1 AS one FROM embeddings LIMIT 1") === undefined) markVectorsFollowWords(db);
       }
       // v5: a tag found on a cache stamped BELOW 5 means a v5 build tagged it
       // and an OLDER build then stamped the version down (any 0.2.0 process,
@@ -1464,22 +1463,6 @@ export function deindexDoc(db: Db, id: string): void {
     // VECTOR stays, as above — the neighbour rows are free to recompute.)
     forgetNeighbours(db, id);
   });
-}
-
-/**
- * `cache_meta`: every vector here was made of the words its memory says, and has been since. Until 2027-01-01 an edit
- * in a process with no embedder kept the old one, which the full rebuild of each erase put right; so an index without
- * this is rebuilt whole at its next erase, once.
- */
-const VECTORS_FOLLOW_META_KEY = "vectorsFollowWords";
-export const vectorsFollowWords = (db: Db): boolean => db.get("SELECT 1 AS one FROM cache_meta WHERE key = ?", VECTORS_FOLLOW_META_KEY) !== undefined;
-export const markVectorsFollowWords = (db: Db): void => void db.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, '1')", VECTORS_FOLLOW_META_KEY);
-
-/** Everything box 3 has of one memory: its words, its vector, its rank, and its place among others' neighbours. An erase's. */
-export function forgetDoc(db: Db, id: string): void {
-  deindexDoc(db, id);
-  db.run("DELETE FROM embeddings WHERE memory_id = ?", id);
-  db.run("DELETE FROM ranking WHERE memory_id = ?", id);
 }
 
 /** How many documents box 3's word index holds (`doc_lens`, one row per indexed memory). */

@@ -15,17 +15,13 @@
  * The stub list is matched EXACTLY after normalization, never as a substring, so
  * "keeps a TODO list in vim" survives while a bare "TODO" does not.
  *
- * Both minimums were set on English text, so both are measured script by script
- * (`words.ts#floorMeasure`): a sentence in Japanese, Chinese, Thai or Korean is
- * as much as the same sentence in English, and a fragment is still a fragment.
- *
  * §5 G12: the exact minimums and the stub vocabulary are preferences (TUNABLES).
  * That the floor EXISTS is mechanized.
  */
 
 import { stripRedactions } from "./secrets.js";
 import { TUNABLES } from "./tunables.js";
-import { floorMeasure, normalizeForFloor } from "./words.js";
+import { normalizeForFloor } from "./words.js";
 import type { RefusalReason } from "./types.js";
 
 export type FloorReason =
@@ -52,7 +48,8 @@ const STUBS = new Set(TUNABLES.STUB_TOKENS.map((s) => normalizeForFloor(s)));
 export function contentFloor(content: string): FloorResult {
   const real = stripRedactions(content).trim();
   const normalized = normalizeForFloor(real);
-  const { chars, words } = floorMeasure(normalized);
+  const chars = normalized.length;
+  const words = chars === 0 ? 0 : normalized.split(" ").length;
   const blockedBy: Exclude<FloorReason, "above-floor">[] = [];
 
   if (chars === 0) blockedBy.push("content-empty");

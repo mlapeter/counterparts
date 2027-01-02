@@ -236,7 +236,6 @@ import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sle
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
-import { noteJournalCopy, syncJournalCopy } from "./self/journal-file.js";
 import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
@@ -257,7 +256,7 @@ import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
 import type { CoreDecision, CoreDecisionActor } from "./sleep/index.js";
 import type { CyclePartial, CycleReport } from "./sleep/index.js";
-import { earlierHandoffOf, ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, chosenDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
+import { earlierHandoffOf, ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, assertSafeDataDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
 import type {
   AboutMark,
   AddFeelingsResult,
@@ -567,10 +566,14 @@ export class Counterpart {
   private deliveryWalk: { day: number; chapters: Map<string, ChapterHere> } | null = null;
 
   private constructor(opts: CounterpartOptions) {
-    // THE PATH GUARD, BEFORE ANYTHING OPENS (scar §2.13), and the folder read
-    // from the caller's own options (`paths.ts#chosenDir`): what reaches the
-    // store below is rebuilt, and a mistake in the argument would be gone.
-    const dir = chosenDir(opts);
+    // THE PATH GUARD, BEFORE ANYTHING OPENS (scar §2.13). `dataDir()` asserts
+    // this for the environment-resolved path, but an EXPLICIT `dir` reaches
+    // `Store.open` unchecked — so a caller who passes one aims straight at v1's
+    // live memory with nothing in the way. Found live while writing
+    // `test/counterpart.test.ts`, which created a directory under `~/.bansai`
+    // before this line existed. Filed in `INTERFACE-GAPS.md` §2: the assertion
+    // belongs in `Store.open` too, and this is not a substitute for that.
+    if (opts.dir !== undefined) assertSafeDataDir(opts.dir);
     this.observer = isObserver(opts);
     this.pageWriterModeOpt = opts.pageWriterMode ?? "session";
     this.sameLinksOn = opts.sameLinks !== "off";
@@ -587,13 +590,12 @@ export class Counterpart {
       // recall, self, prospective and span-buffer halves already got, and a
       // seeded or replayed brain stops stamping the run day on every row.
       now: this.nowFn,
-      dir,
+      ...(opts.dir === undefined ? {} : { dir: opts.dir }),
       ...(opts.embed === undefined ? {} : { embed: opts.embed }),
       ...(opts.retentionDays === undefined ? {} : { retentionDays: opts.retentionDays }),
       ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),
       ...(opts.timeZone === undefined ? {} : { timeZone: opts.timeZone }),
       ...(opts.personCards === "off" ? { personCards: "off" as const } : {}),
-      ...(opts.walPages === undefined ? {} : { walPages: opts.walPages }),
       onEvent: (e: StoreEvent) => this.relay("store", e),
     });
 
@@ -875,8 +877,8 @@ export class Counterpart {
     if (opts.identity !== undefined) this.self.ensureIdentityCore(opts.identity);
   }
 
-  static open(opts?: CounterpartOptions): Counterpart {
-    return new Counterpart(arguments.length === 0 ? {} : (opts as CounterpartOptions));
+  static open(opts: CounterpartOptions = {}): Counterpart {
+    return new Counterpart(opts);
   }
 
   close(): void {
@@ -3391,7 +3393,6 @@ export class Counterpart {
           // Not new writing: the journal keeps when it was last written.
           this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, touch: false, ...(r.model === null ? {} : { model: r.model }) });
           if (empty) this.store.archive(row, MENTION_CUT_REASON);
-          this.chapterFile(row);
           out.chapters += 1;
         } catch {
           /* one journal that will not read is left as it was */
@@ -3422,15 +3423,6 @@ export class Counterpart {
     } catch {
       return out;
     }
-  }
-
-  /**
-   * A chapter's own file in `journal/` says what the chapter says now (2027-01-01): until then a cut was in the store
-   * alone, and the file kept the deleted memory's words. Never throws; a file that would not be written is a durable row
-   * (doctor reads it), and the next boundary tries it again (`self/journal-file.ts#syncCutCopies`).
-   */
-  private chapterFile(row: string): void {
-    noteJournalCopy(this.store, syncJournalCopy(this.store, row), { day: this.store.livedDay(), site: "cut" });
   }
 
   /** The handoff this row is an earlier version of (`EARLIER_OF_META`), or null. */
@@ -3491,7 +3483,6 @@ export class Counterpart {
           // The body is untouched, so the row keeps its model (`Store#revise`).
           this.store.revise(rid, { title: null, reason: TITLE_CUT_REASON, touch: false });
           cut.push(rid);
-          if (row.type === "episode") this.chapterFile(rid);
           if (row.type === "episode") out.chapters += 1;
           else out.summaries += 1;
         } catch {
@@ -3528,7 +3519,6 @@ export class Counterpart {
         if (title === null) continue;
         try {
           this.store.revise(rid, { title, reason: TITLE_RESTORE_REASON, touch: false });
-          if (this.store.row(rid)?.type === "episode") this.chapterFile(rid);
           restored += 1;
         } catch {
           /* left untitled */

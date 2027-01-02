@@ -224,7 +224,7 @@ function dreamSummary(counterpart: Counterpart, dream: DreamRow, changes: readon
 function reflectionSummary(store: Store, r: ReflectionRow, entryMax: number = NIGHT_ENTRY_CHARS): ReflectionSummary {
   const d = detailOf(r.detail);
   const list = stringList;
-  const title = typeof d["title"] === "string" && d["title"].length > 0 ? d["title"] : null;
+  const title = typeof d["title"] === "string" ? d["title"] : null;
   const entry = r.entry === null ? null : cut(r.entry, entryMax);
   return {
     kind: "reflection",

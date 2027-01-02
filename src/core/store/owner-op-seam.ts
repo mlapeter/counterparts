@@ -43,11 +43,10 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
-import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
-import { SAME_SAID, holdCardFacts } from "./joined-copies.js";
+import { SAME_SAID } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -76,8 +75,6 @@ export interface OwnerRemovalOutcome {
   notes: RemovalNote[];
   /** Hidden, and their words still in the database: the chase failed. A sweep tries again. Absent at none. */
   unfinished?: string[];
-  /** The words are out of the row, and a step after that is left: the record stops at `chased`, and a sweep comes back. */
-  waits?: true;
 }
 
 export interface OwnerRemovalPort {
@@ -100,8 +97,6 @@ export type OwnerOpSite = "chaseRemoved" | "unarchiveMerged" | "unarchiveTwin";
 export interface OwnerOpAccess {
   readonly dir: string;
   ownerMutate<T>(site: OwnerOpSite, fn: (db: Db) => T): T;
-  /** The index is owed what this write does to the rows (`store/index.ts#ERASING_META_KEY`). Inside the write. */
-  oweIndex(): void;
   rawRow(id: string): MemoryRow | undefined;
   isDenied(id: string): boolean;
   /**
@@ -178,12 +173,10 @@ export const REMOVED_REASON = "removed-by-owner";
  * chased the same way inside the same transaction. The caller has taken each
  * one dark; this door never chooses them.
  *
- * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
- *
  * It refuses outright unless the id is already dark: a chase without a record
  * is the one outcome worse than a chase that did not happen (§16 G10).
  */
-export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string): ChaseReport {
+export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = []): ChaseReport {
   const access = GRANTS.get(store);
   if (access === undefined) {
     throw new StoreError("OWNER_OP_UNGRANTED", { id, site: "chaseRemoved" });
@@ -508,7 +501,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     }
 
     // The actor the rest of the record names (`self` for the sweep after a chat's hold, HD1).
-    const note: RemovalNote = { memoryId: id, stage: "chased", actor, ...(missed === undefined ? {} : { reason: missed }) };
+    const note: RemovalNote = { memoryId: id, stage: "chased", actor };
     store.appendRemovalRecord(note);
 
     return {
@@ -536,15 +529,15 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   };
   // The memory and its joined copies, all or none.
   const report = access.ownerMutate("chaseRemoved", (db) => {
-    // In this write and no other: from the moment a row is blank, the index is known to be behind it.
-    access.oweIndex();
     const own = one(db, id);
-    const copied = all.slice(1).map((c) => one(db, c));
-    // In the same write (2027-01-01): killed after it, they were left in sight, with its words.
-    holdCardFacts(store, all);
-    return { ...own, copies: copied };
+    return { ...own, copies: all.slice(1).map((c) => one(db, c)) };
   });
   for (const back of unarchived) access.reindexLexical(back);
+  // A person card's facts written from it (2026-12-23) are its words again:
+  // out of sight now, and erased by the sweep as anything deleted in chat is.
+  for (const fact of new Set(all.flatMap((x) => store.cardFactsCiting(x, true)))) {
+    if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
+  }
   return report;
 }
 
@@ -669,6 +662,20 @@ function redactDreamJournals(db: Db, id: string, title: string | null, body: str
   return n;
 }
 
+/** What a redacted reflection says instead, entry and share. */
+const REDACTED_REFLECTION =
+  "[This reflection was redacted: it was shown, cited or quoted a memory the owner removed.]";
+
+/** A reflection's `detail` and its own line (NL1), when the line holds words. */
+function ownLineOf(json: string): { detail: Record<string, unknown>; line: string } | null {
+  try {
+    const detail = JSON.parse(json) as Record<string, unknown>;
+    return typeof detail["line"] === "string" && detail["line"].length > 0 ? { detail, line: detail["line"] } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A JSON id list without `id`, and whether it had it. */
 function without(json: string, id: string): { json: string; had: boolean } {
   try {
@@ -684,8 +691,7 @@ function without(json: string, id: string): { json: string; had: boolean } {
 /**
  * Redact every reflection (v9) that was shown, cited or quotes memory `id`:
  * its entry and share become a line saying so (a share not yet told is not
- * told), what its `detail` says in words (its title, its own line, NL1) goes
- * empty, and the id leaves its
+ * told), its own line (`detail.line`, NL1) goes empty, and the id leaves its
  * `shown`, `cites` and `share_cites`. The row,
  * its date and its dream stay. Returns how many were redacted. Inside the
  * caller's transaction.
@@ -708,8 +714,8 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     const shown = without(r.shown, id);
     const cites = without(r.cites, id);
     const shareCites = without(r.share_cites, id);
-    const own = saidInDetail(r.detail);
-    const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.words ?? ""}`;
+    const own = ownLineOf(r.detail);
+    const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.line ?? ""}`;
     // A row already redacted is read again only for a line sent since (a later `finish`).
     const quoted = (r.entry !== REDACTED_REFLECTION || own !== null) && (quotes(body, text) || (named !== null && text.toLowerCase().includes(named)));
     if (!shown.had && !cites.had && !shareCites.had && !quoted) continue;
@@ -723,7 +729,7 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
       shown.json,
       cites.json,
       shareCites.json,
-      own === null ? r.detail : own.without,
+      own === null ? r.detail : JSON.stringify({ ...own.detail, line: "" }),
       r.id,
     );
     // THE ENTRY'S MEMORY TOO (owner ruling D4 on #256, as #251's Q6 does for
@@ -731,8 +737,7 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     // record did, and names the removed id among its citations. Its words go
     // (a line saying so, the hash matching it), the id leaves `meta.cites`,
     // and its earlier versions lose their words. The row stays — the
-    // reflection happened. The removal then indexes the line (`Store#reindexSince`
-    // sees that the row changed).
+    // reflection happened. The removal's cache rebuild then indexes the line.
     if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id);
     n += 1;
   }

@@ -1281,7 +1281,7 @@ export async function hostWiringCommand(
     // MCP entry out of Codex's files, as `disconnect --host codex` does. The JSON
     // door prints one object, so there it is said on stderr instead.
     if (left === "ok" && codexWired(home_, env)) {
-      if (json) io.err(`Codex still has the Counterparts hooks, MCP entry and AGENTS.md note: run \`${BIN.cli} disconnect --host codex\`.`);
+      if (json) io.err(`Codex still has the Counterparts hooks and MCP entry: run \`${BIN.cli} disconnect --host codex\`.`);
       else wireCodex({ io, env, home: home_, configPath, custom: custom !== undefined, store, now: now() }, "unwire");
     }
     return exitFor(left);

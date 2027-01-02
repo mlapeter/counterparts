@@ -337,12 +337,13 @@ export function sweepCards(store: Store): number {
  * NO PRINT OF AN ERASED MEMORY'S WORDS STAYS WITH THE CARDS (2026-12-23), nothing to check a guess against: its id and
  * hash come out of every record, the last ask, and every night's before and after. `also`: one about to be erased.
  */
-export function forgetErased(store: Store): void {
+export function forgetErased(store: Store, also: string | null = null): void {
   for (const key of [...OLD_KEYS, ...store.metaWithPrefix(OLD_HOLD_PREFIX).keys()]) if (store.getMeta(key) !== undefined) store.updateMeta(key, () => null);
   const known = new Map<string, boolean>();
   const erased = (x: unknown): boolean => {
     if (typeof x === "object" && x !== null) return erased((x as { id?: unknown }).id);
     if (typeof x !== "string") return false;
+    if (x === also) return true;
     if (!known.has(x)) {
       const row = store.row(x);
       known.set(x, row !== undefined && row.body === "" && row.content_hash === "");
@@ -356,16 +357,13 @@ export function forgetErased(store: Store): void {
         ? Object.fromEntries(Object.entries(v).filter(([k, x]) => !erased(k) && !(typeof x === "string" && erased(x))).map(([k, x]) => [k, clean(x)]))
         : v;
   for (const [key, was] of [PERSON_CARD_PREFIX, CARDS_NIGHT_PREFIX, CARDS_ASK_KEY].flatMap((p) => [...store.metaWithPrefix(p)])) {
-    const cleaned = (said: string): string | null => {
-      try {
-        return JSON.stringify(clean(JSON.parse(said)));
-      } catch {
-        // Unreadable, so nothing can be checked in it.
-        return null;
-      }
-    };
-    // What it says by then, not what it said when this began: a card may be written meanwhile.
-    if (cleaned(was) !== was) store.updateMeta(key, (said) => (said === undefined ? undefined : cleaned(said)));
+    let now: string | null = null;
+    try {
+      now = JSON.stringify(clean(JSON.parse(was)));
+    } catch {
+      // Unreadable, so nothing can be checked in it.
+    }
+    if (now !== was) store.updateMeta(key, () => now);
   }
 }
 

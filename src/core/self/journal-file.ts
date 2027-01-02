@@ -522,16 +522,6 @@ export function syncJournalCopy(store: Store, episodeId: string): JournalCopyRes
     }
     return result("failed", { reason: "write-failed", file: rel, bytes });
   }
-  // DELETED WHILE THIS WAS WRITTEN (2027-01-01), by another process: its erase may have looked for the file before it was
-  // here, and nobody would look again. It went dark before that, so this sees it.
-  if (store.deniedIds().includes(episodeId)) {
-    try {
-      rmSync(target, { force: true });
-    } catch {
-      return result("failed", { reason: "unlink-failed", file: rel });
-    }
-    return result("removed", { file: rel });
-  }
   // The copy landed — and if an older name for this same episode would not go,
   // SAY SO rather than report a clean write over a store that now holds two
   // files for one episode.
@@ -709,28 +699,6 @@ export function backfillJournalCopies(
     more,
     sweptTemps,
   };
-}
-
-/**
- * THE CHAPTERS A DELETE CHANGED, and their files with them (2027-01-01). A delete takes its memory's sentences, or its
- * title, out of a chapter by a `revise`, which writes the row and not the file: the file went on saying them. Whoever
- * cuts calls `syncJournalCopy` at once; this is for a cut from before that, and for one whose process died, or whose file
- * would not be written, in between. Which chapters they are is in the store: the cut kept an earlier version with one of
- * `reasons`, for as long as versions are kept. One whose file says what its row says is read and left alone.
- * Returns those that were not as they should be.
- */
-export function syncCutCopies(store: Store, reasons: readonly string[]): JournalCopyResult[] {
-  const denied = new Set(store.deniedIds());
-  return store["ops"]
-    .all<{ id: string }>(
-      `SELECT id FROM memories WHERE type = 'episode'
-          AND id IN (SELECT memory_id FROM versions WHERE reason IN (${reasons.map(() => "?").join(",")})) ORDER BY id`,
-      ...reasons,
-    )
-    // A deleted chapter's file is the erase's to take, and an undo's to find.
-    .filter((r) => !denied.has(r.id))
-    .map((r) => syncJournalCopy(store, r.id))
-    .filter((r) => r.outcome !== "unchanged" && r.outcome !== "absent");
 }
 
 /**

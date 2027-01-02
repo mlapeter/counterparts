@@ -15,10 +15,6 @@
 #                                      own throwaway TLS certificate and credentials), no R2 and no account:
 #                                      the image built from this checkout's HEAD. For a change before it deploys
 #   hosted/drill/drill.sh --sha <commit>   build the image from that commit instead of production's deployed one
-#   hosted/drill/drill.sh --let-go [--local] [--sha <commit>] [--tick N]   not the drill: one timed run (let-go.ts) of how
-#                                      long the bucket keeps erased words, and of a restart of Litestream that catches up.
-#                                      6 hours take N seconds (120: about 15 minutes in all; 30 is enough with --local).
-#                                      Refuses a bucket that isn't empty; deletes only what it made
 #
 # Run it as one background process. Everything it writes goes to one scratch directory
 # outside the repository, $COUNTERPARTS_DRILL_DIR (default $TMPDIR/counterparts-drill):
@@ -38,10 +34,8 @@ SCRATCH=${COUNTERPARTS_DRILL_DIR:-${TMP%/}/counterparts-drill}
 SCRATCH=${SCRATCH%/}
 GH_REPO=mlapeter/counterparts
 BUN=$HOME/.bun/bin/bun
-ENVFILE=${COUNTERPARTS_DRILL_ENV:-$HOME/.config/counterparts-drill.env} # named: for a run with a HOME of its own
+ENVFILE=$HOME/.config/counterparts-drill.env
 LAST=17
-LETGO=0
-TICK=120
 case $SCRATCH/ in
   /*) ;;
   *) echo "COUNTERPARTS_DRILL_DIR must be an absolute path" >&2; exit 2 ;;
@@ -71,15 +65,11 @@ while (( $# )); do
     --local) LOCAL=1; shift ;;
     --migration) LOCAL=1; MIGRATION=1; LAST=7; shift ;;
     --old-sha) OLD_SHA=${2:?--old-sha <commit>}; shift 2 ;;
-    --let-go) LETGO=1; shift ;;
-    --tick) TICK=${2:?--tick <seconds>}; [[ $TICK =~ ^[0-9]+$ ]] || { echo "--tick takes seconds" >&2; exit 2; }; shift 2 ;;
     --sha) WANT_SHA=${2:?--sha <commit>}; shift 2 ;;
-    *) echo "usage: drill.sh [--rehearse] [--local | --migration [--old-sha <commit>]] [--sha <commit>] [--from N] | --let-go [--local] [--sha <commit>] [--tick N]" >&2; exit 2 ;;
+    *) echo "usage: drill.sh [--rehearse] [--local | --migration [--old-sha <commit>]] [--sha <commit>] [--from N]" >&2; exit 2 ;;
   esac
 done
 (( LOCAL && REHEARSE )) && { echo "--local and --rehearse: the rehearsal has no bucket at all" >&2; exit 2; }
-
-(( LETGO && (REHEARSE || MIGRATION || FROM > 0) )) && { echo "--let-go goes with --local, --sha and --tick only" >&2; exit 2; }
 
 # --local: a local S3 (SeaweedFS, which enforces SSE-C over TLS) on a Docker network of
 # its own. The server reaches it as https://s3:8333, this script's client as
@@ -99,11 +89,9 @@ else
   NAME=drill VOL=cp-drill TAG=drill RESULTS=$SCRATCH/RESULTS.md
   BACKUP_ARGS=(-e R2_ENDPOINT -e R2_BUCKET -e R2_ACCESS_KEY_ID -e R2_SECRET_ACCESS_KEY)
 fi
-if (( LETGO )); then NAME=drill-let-go TAG=$TAG-let-go RESULTS=${RESULTS%.md}-let-go.md; fi
 STATE=$SCRATCH/$TAG-state.env                 # this script's: KEKs, store ids, TXIDs, step reached
 export DRILL_STATE=$SCRATCH/$TAG-state.json   # the client's: emails, invite codes, cookie jars, tokens, nonces
 export DRILL_NAME=$NAME
-(( ! LETGO )) || rm -f "$STATE" "$DRILL_STATE" # one from a run that failed: a local S3's throwaway secret, nothing to resume
 LOGS=$SCRATCH/logs-$TAG
 mkdir -p "$LOGS"
 LOG=$LOGS/none.log
@@ -119,7 +107,7 @@ FAILED=$LOGS/.failed; rm -f "$FAILED" # a marker file: a fail inside a $(…) su
 fail() {
   : > "$FAILED"
   note "- step $STEP **FAIL**: expected $1; saw $2. Log: $LOG"
-  if [[ $STEP != pre ]] && (( ! LETGO )); then note "  (resume after fixing: drill.sh --from $STEP)"; fi
+  if [[ $STEP != pre ]]; then note "  (resume after fixing: drill.sh --from $STEP)"; fi
   exit 1
 }
 # Anything that fails without saying so (a docker or git command under set -e) still leaves its line here.
@@ -127,7 +115,7 @@ trap 'LAST_ERR="line $LINENO: $BASH_COMMAND"' ERR
 trap 'LAST_ERR="a signal (killed)"; exit 143' TERM INT HUP
 # On exit, this script's log followers end too (the detached container lives on); a resume
 # attaches exactly one new follower, so no line is written twice.
-trap 'rc=$?; for j in $(jobs -p); do kill -INT "$j" 2>/dev/null; kill "$j" 2>/dev/null; done; if [[ $rc -ne 0 && ! -f $FAILED ]]; then note "- step $STEP **FAIL**: ${LAST_ERR:-a command} exited $rc. Log: $LOG"; [[ $STEP == pre ]] || (( LETGO )) || note "  (resume after fixing: drill.sh --from $STEP)"; fi' EXIT
+trap 'rc=$?; for j in $(jobs -p); do kill -INT "$j" 2>/dev/null; kill "$j" 2>/dev/null; done; if [[ $rc -ne 0 && ! -f $FAILED ]]; then note "- step $STEP **FAIL**: ${LAST_ERR:-a command} exited $rc. Log: $LOG"; [[ $STEP == pre ]] || note "  (resume after fixing: drill.sh --from $STEP)"; fi' EXIT
 save() { touch "$STATE"; chmod 600 "$STATE"; sed -i '' "/^$1=/d" "$STATE"; printf '%s=%q\n' "$1" "$2" >> "$STATE"; printf -v "$1" '%s' "$2"; }
 # The client: its stdout is the result line, or "expected …; saw …" with exit 1 (its stderr goes to a log).
 # --local: the client reaches the local S3 on the host's port, trusting the drill's own CA.
@@ -309,25 +297,23 @@ fi
 
 # ── the steps ─────────────────────────────────────────────────────────────────
 
-# The commit to build (SHA, IMAGE) and its worktree: production's deployed one, or --sha, or this checkout's with --local.
-ENV_NAME=''
-at_commit() {
+step_0() { # preflight: deployed sha and its worktree, Docker, port, no leftovers, empty bucket, the image
+  LOG=$LOGS/0-build.log
   # The hosted service's environment only (Railway project fabulous-recreation, service counterparts,
   # deploying from the hosted-live branch): its newest deployment whose latest status is success.
   # The image is built from exactly that commit, whatever this checkout is on.
-  ENV_NAME="fabulous-recreation / production"
-  local deployed="" id state
+  local env="fabulous-recreation / production" deployed="" id state
   if [[ -n $WANT_SHA ]] || (( LOCAL )); then
     # --sha, or --local's default: this checkout's HEAD (committed work only: the worktree is made at it).
     deployed=$(git -C "$REPO" rev-parse "${WANT_SHA:-HEAD}^{commit}" 2>/dev/null || true)
-    ENV_NAME="${WANT_SHA:-HEAD} (not production's deployed commit)"
+    env="${WANT_SHA:-HEAD} (not production's deployed commit)"
   else
     for id in $(gh api "repos/$GH_REPO/deployments?environment=fabulous-recreation%20%2F%20production&per_page=10" --jq '.[].id'); do
       state=$(gh api "repos/$GH_REPO/deployments/$id/statuses" --jq '.[0].state')
       if [[ $state == success ]]; then deployed=$(gh api "repos/$GH_REPO/deployments/$id" --jq .sha); break; fi
     done
   fi
-  [[ $deployed =~ ^[0-9a-f]{40}$ ]] || fail "the sha of $ENV_NAME" "${deployed:-none found}"
+  [[ $deployed =~ ^[0-9a-f]{40}$ ]] || fail "the sha of $env" "${deployed:-none found}"
   SHA=$deployed IMAGE=counterparts-drill:${deployed:0:8}
   (( LOCAL )) || git -C "$REPO" fetch -q origin
   git -C "$REPO" cat-file -e "$SHA^{commit}" 2>/dev/null || fail "commit $SHA in this checkout after git fetch" "not found"
@@ -339,23 +325,15 @@ at_commit() {
   fi
   [[ -z $(git -C "$WT" status --porcelain) ]] || fail "the worktree $WT clean" "local changes"
   [[ $(stat -f %Lp "$WT/src") == 755 ]] || fail "the worktree readable by the image's user (src/ mode 755: made under umask 022)" "mode $(stat -f %Lp "$WT/src") (remove it: git -C $REPO worktree remove --force $WT)"
-}
-build_image() { # and its Litestream's version, in LSV
-  docker build -f "$WT/hosted/Dockerfile" -t "$IMAGE" "$WT" > "$LOG" 2>&1 || fail "the image builds" "docker build failed"
-  LSV=$(docker run --rm --entrypoint litestream "$IMAGE" version)
-  local want; want=$(sed -n 's/^ARG LITESTREAM_VERSION=//p' "$WT/hosted/Dockerfile")
-  [[ -n $want && $LSV == *"$want"* ]] || fail "Litestream ${want:-(no ARG LITESTREAM_VERSION in the Dockerfile)} in the image, as the Dockerfile pins" "$LSV"
-}
-
-step_0() { # preflight: deployed sha and its worktree, Docker, port, no leftovers, empty bucket, the image
-  LOG=$LOGS/0-build.log
-  at_commit
   port_free
   gone || fail "no container named $NAME" "one exists"
   ! docker volume inspect "$VOL" >/dev/null 2>&1 || fail "no volume $VOL" "it exists"
   if (( LOCAL )); then local_s3; fi
   if (( ! REHEARSE )); then cn r2-empty; fi
-  build_image
+  docker build -f "$WT/hosted/Dockerfile" -t "$IMAGE" "$WT" > "$LOG" 2>&1 || fail "the image builds" "docker build failed"
+  local lsv; lsv=$(docker run --rm --entrypoint litestream "$IMAGE" version)
+  local want; want=$(sed -n 's/^ARG LITESTREAM_VERSION=//p' "$WT/hosted/Dockerfile")
+  [[ -n $want && $lsv == *"$want"* ]] || fail "Litestream ${want:-(no ARG LITESTREAM_VERSION in the Dockerfile)} in the image, as the Dockerfile pins" "$lsv"
   # Two throwaway recovery keypairs (WB1): P1, the drill's, and P2, a wrong one. The private keys
   # go to 0600 files in the scratch dir (deleted at step 17) and reach a container on stdin only.
   local made p
@@ -372,7 +350,7 @@ step_0() { # preflight: deployed sha and its worktree, Docker, port, no leftover
   save SHA "$SHA"
   . "$STATE"
   export HOSTED_RECOVERY_PUBKEY=$PUB1
-  pass "$ENV_NAME: sha $SHA, port 8080 free, no $NAME container or $VOL volume, image $(docker image inspect -f '{{.Id}}' "$IMAGE" | cut -c8-19) ($(docker image inspect -f '{{.Architecture}}' "$IMAGE")), litestream $LSV; throwaway recovery keypairs P1 ($FP1) and P2 ($FP2, the wrong one) made"
+  pass "$env: sha $SHA, port 8080 free, no $NAME container or $VOL volume, image $(docker image inspect -f '{{.Id}}' "$IMAGE" | cut -c8-19) ($(docker image inspect -f '{{.Architecture}}' "$IMAGE")), litestream $lsv; throwaway recovery keypairs P1 ($FP1) and P2 ($FP2, the wrong one) made"
 }
 
 # --local's S3: a throwaway CA and certificate (s3 and 127.0.0.1), credentials made now, SeaweedFS on
@@ -569,24 +547,13 @@ step_10() { # the Railway restore: hold, recover-keys with P1 (stdin), then REST
   pass "control databases and user 1's store restored, user 2's never-opened store no failure; A recalled; $b; the refresh works"
 }
 
-# Every backup brought back in the container and compared with its live database, row for row (hosted/src/backup-check.ts). Integrity checks and recalls can't see an old row.
-ROWS_SAID=
-same_rows() {
-  ROWS_SAID="rows not compared (this commit has no backup-check)"
-  docker exec "$NAME" test -f hosted/src/backup-check.ts || { note "  $ROWS_SAID"; return 0; }
-  local out
-  out=$(docker exec "$NAME" node --disable-warning=ExperimentalWarning --import ./src/adapters/node-hooks.mjs hosted/src/backup-check.ts --all --control 2>&1) || fail "every backup equal to its database, row for row" "$(redact <<<"$out" | tr '\n' ' ')"
-  ROWS_SAID="every backup brought back equals its database, row for row: $(tail -n 1 <<<"$out")"
-}
-
 step_11() { # replication after a restore
   LOG=$LOGS/10-restore.log; need_running 10
   local t2 t3; t2=$(c r2-settle "tenants/$STORE1/") # after the restore's own writes and the recalls' wakes
   cn remember C
   t3=$(wait_txid "tenants/$STORE1/" "$t2")
   ! lg -q 'sidecar.backoff' || fail "no sidecar.backoff after the restore" "$(lg -c sidecar.backoff) of them"
-  same_rows
-  pass "remember C replicated: tenants/${STORE1:0:8}… maxTXID $t3; no sidecar.backoff; $ROWS_SAID"
+  pass "remember C replicated: tenants/${STORE1:0:8}… maxTXID $t3; no sidecar.backoff"
 }
 
 step_12() { # a second cycle: stop, volume gone, restore, A B C
@@ -714,8 +681,7 @@ step_15() { # after the move-in: M and N recalled, D remembered and replicated
   t=$(wait_txid "tenants/$STORE3/" "$t0")
   movein_errors "$(tail -n +"$from" "$LOG")" "during this step"
   unset DRILL_AS
-  same_rows
-  pass "M and N recalled from the moved-in store; D remembered after it and replicated: tenants/${STORE3:0:8}… maxTXID $t; no failure event during this step; $ROWS_SAID"
+  pass "M and N recalled from the moved-in store; D remembered after it and replicated: tenants/${STORE3:0:8}… maxTXID $t; no failure event during this step"
 }
 
 step_16() { # the volume lost after the move-in: hold + recover-keys, RESTORE_ON_BOOT=1; M, N and D back
@@ -753,8 +719,7 @@ step_16() { # the volume lost after the move-in: hold + recover-keys, RESTORE_ON
   fi
   note "  $out"
   unset DRILL_AS
-  same_rows
-  pass "restored from the bucket: user 3's store holds the moved-in memories (M, N) and the one written after the move-in (D); $ROWS_SAID"
+  pass "restored from the bucket: user 3's store holds the moved-in memories (M, N) and the one written after the move-in (D)"
 }
 
 step_17() { # cleanup
@@ -909,36 +874,6 @@ mstep_7() { # cleanup, and the old image and worktree
   if [[ -e $SCRATCH/worktree-old ]]; then git -C "$REPO" worktree remove --force "$SCRATCH/worktree-old"; fi
   pass "the old image and its worktree removed"
 }
-
-# ── --let-go: the timed run, in one container of the image, its own server inside (let-go.ts) ──
-let_go() {
-  STEP=let-go LOG=$LOGS/build.log
-  at_commit
-  gone || fail "no container named $NAME" "one exists (docker rm -f $NAME)"
-  if (( LOCAL )); then local_s3; fi
-  build_image
-  note "- image from $ENV_NAME, $SHA; litestream $LSV; an interval in $TICK s"
-  LOG=$LOGS/run-$(date +%H%M%S).log
-  # The image has the server alone: the run's own script, the test rig it borrows and its one dependency are this checkout's.
-  local rc=0
-  docker run --name "$NAME" "${BACKUP_ARGS[@]}" -e COUNTERPARTS_REQUIRE_EXPLICIT_DIR=1 -e HOME=/data/home -e LET_GO_DIR=/data/let-go \
-    -v "$REPO/hosted/test:/app/hosted/test:ro" -v "$REPO/hosted/drill:/app/hosted/drill:ro" \
-    -v "$REPO/hosted/node_modules/oauth4webapi:/app/hosted/node_modules/oauth4webapi:ro" \
-    --entrypoint node "$IMAGE" --disable-warning=ExperimentalWarning --import ./src/adapters/node-hooks.mjs hosted/drill/let-go.ts "$TICK" 2>&1 \
-    | redact | tee -a "$RESULTS" "$LOG" >&2 || rc=$?
-  docker cp "$NAME:/data/let-go/litestream.log" - 2>/dev/null | tar -xO 2>/dev/null | redact > "${LOG%.log}-litestream.log" || true
-  docker rm -f "$NAME" >/dev/null
-  git -C "$REPO" worktree remove --force "$WT"
-  if (( LOCAL )); then
-    docker rm -f "$S3NAME" >/dev/null 2>&1 || true
-    docker network rm "$NET" >/dev/null 2>&1 || true
-    rm -f "$CERTS"/* && rmdir "$CERTS"
-  fi
-  rm -f "$STATE" "$DRILL_STATE"
-  (( rc == 0 )) || fail "the timed run to pass" "exit $rc"
-  pass "the timed run; container and worktree removed, the image $IMAGE and the logs ($LOGS) kept"
-}
-if (( LETGO )); then let_go; exit 0; fi
 
 for (( s = FROM; s <= LAST; s++ )); do
   STEP=$s

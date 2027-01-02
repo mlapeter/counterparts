@@ -3992,14 +3992,3 @@ waits on the owner, anything due and its door. The shaped composer re-renders th
 under the claims it already made, so no other section moves. The older road takes lines out of the finished text
 (`makeRoom`) and solves the tags again (`resealed`). What went is on `person.cards.shown`, and a line that went isn't
 a raise. Test: `test/person-cards-start.test.ts`.
-
-## 2027-01-01 — a chapter cut by a delete is cut in its file too
-
-The night, or "remove it now", takes a deleted memory's sentences out of the chapters that quote it, and a delete takes
-its title off them at once. Each is a `revise`, and only the chapter door and the erase synced the markdown copy, so
-`journal/` kept the words. Now whoever cuts syncs the file (`Counterpart#chapterFile`).
-
-Each boundary also compares the file of every chapter a delete ever cut, or gave its title back, with its row
-(`journal-file.ts#syncCutCopies`). That covers a cut by an older build, a process killed between the row and the file,
-and a file that would not be written. The sign is the earlier version the cut keeps, with its reason. Versions go after
-90 lived days, so a file whose cut is older than that is not found this way.

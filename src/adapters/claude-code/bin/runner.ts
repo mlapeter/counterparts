@@ -116,7 +116,7 @@ import { loadConfig, retentionClocks, withBudgetDefault, withEmbedderDefault } f
 import type { AdapterConfig } from "../../config.js";
 import { identityCacheFor, openEmbedder } from "../index.js";
 import type { LiveEmbedder } from "../embed-client.js";
-import { DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, STORE_WAL_PAGES_ENV, WATCHDOG_ENV } from "../../spawn.js";
+import { DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, WATCHDOG_ENV } from "../../spawn.js";
 import { backfillVectors, laggedSemantic } from "../vectors.js";
 import type { BackfillReport, LagReport } from "../vectors.js";
 import { removeSidebarStatus, sidebarInstalled, writeSidebarStatus } from "../../sidebar-status.js";
@@ -438,8 +438,6 @@ export async function runOnce(input: {
   /** The store's clock (`storeClockOf`, hosted's `storeClock` across the spawn).
    *  Absent: the system clock, as before. */
   storeNow?: () => number;
-  /** The store's `walPages` (`walPagesOf`, hosted's across the spawn). Absent: SQLite's own. */
-  walPages?: number;
   onEvent?: (name: string, data: Record<string, string | number | boolean | null>) => void;
 }): Promise<RunReport> {
   const { config } = input;
@@ -479,7 +477,6 @@ export async function runOnce(input: {
     ...(config.sameLinks === undefined ? {} : { sameLinks: config.sameLinks }),
     ...(config.personCards === "off" ? { personCards: "off" as const } : {}),
     ...(input.storeNow === undefined ? {} : { now: input.storeNow }),
-    ...(input.walPages === undefined ? {} : { walPages: input.walPages }),
     // The build stamps the wake it publishes, and a wake another build
     // published is re-rendered at step 3a (`version`, 2026-10-02).
     build: input.build === undefined ? installedVersion() : input.build,
@@ -960,12 +957,6 @@ export function storeClockOf(env: Record<string, string | undefined> = process.e
   return () => Date.now() + offset;
 }
 
-/** The store's `walPages`, when the spawner set it (`spawn.ts#STORE_WAL_PAGES_ENV`). Null otherwise, or when it isn't a whole number above 0. */
-export function walPagesOf(env: Record<string, string | undefined> = process.env): number | null {
-  const pages = Number(env[STORE_WAL_PAGES_ENV] ?? "");
-  return Number.isSafeInteger(pages) && pages > 0 ? pages : null;
-}
-
 export function pinnedScope(env: Record<string, string | undefined> = process.env): string | null {
   const raw = env[SCOPE_ENV];
   return raw !== undefined && raw.trim().length > 0 ? raw : null;
@@ -1063,7 +1054,6 @@ async function main(): Promise<void> {
   const sidebarWanted = sidebarInstalled(process.env, homedir(), choice.path);
   if (!sidebarWanted && removeSidebarStatus(choice.path)) log.event({ name: "runner.sidebar", data: { removed: true } });
   const storeClock = storeClockOf();
-  const walPages = walPagesOf();
   try {
     const report = await runOnce({
       config,
@@ -1073,7 +1063,6 @@ async function main(): Promise<void> {
       ...(pinnedScope() === null ? {} : { scope: pinnedScope() as string }),
       // The store's clock, from the spawner that owns one (hosted's `storeClock`).
       ...(storeClock === null ? {} : { storeNow: storeClock }),
-      ...(walPages === null ? {} : { walPages }),
       // Only where the sidebar is installed (the plugin); otherwise an old file goes.
       ...(sidebarWanted ? { sidebarConfigPath: choice.path } : {}),
       // The update check: never in the directory flavor, which reads nothing
