@@ -1279,8 +1279,8 @@ describe("a computer that had sync off while the others went on", () => {
       await rounds(b, a);
       expect(a.store.row(now)?.body).toBe(NEW);
       expect([a.store.readProse(now).meta["updates"], a.store.readProse(now).meta["updatesMethod"]]).toEqual([undefined, undefined]);
-      // It takes over no title and no tag from one that is gone there. Said before this computer knew, it had them already, and they are its own, as with any update.
-      expect([a.store.row(now)?.title ?? null, a.store.tagsOf(now).map((t) => t.tag)]).toEqual(when.startsWith("once") ? [null, []] : ["The spare key", ["greenhouse"]]);
+      // It takes over no title and no tag from one that is gone there, whenever it was said, and is the same on both.
+      for (const x of [a, b]) expect([x.store.row(now)?.title ?? null, x.store.tagsOf(now).map((t) => t.tag)]).toEqual([null, []]);
       expect(a.store.feelingsFor(now).map((f) => f.carried_by).filter((x) => x !== "")).toEqual([]);
       expect(b.store.readProse(now).meta["updates"]).toBe(id);
       expect(a.store.isErased(id)).toBe(true);
@@ -1291,6 +1291,31 @@ describe("a computer that had sync off while the others went on", () => {
       expect([a.store.row(then)?.body, a.store.readProse(then).meta["updates"]]).toEqual(["The harbour master lost it again.", now]);
     });
   }
+
+  test("a newer wording said offline, before its erase elsewhere was heard of: the title, tags and trigger it took over go nowhere, and its own stay", async () => {
+    const { a, b } = await known();
+    const id = await save(a, "Tamsin hid the brass lantern behind the cellar stairs.", { title: "The brass lantern", tags: ["cellar"] });
+    await rounds(a, b);
+    const said = { updates: id, how: "changed" };
+    await remove(b, id);
+    await rounds(b);
+    // The laptop is away, and hears of nothing.
+    const first = await save(a, "Tamsin gave it to the harbour master.", said);
+    const second = await save(a, "The harbour master hung it up by the tide table.", { updates: first, how: "changed" });
+    const own = await save(a, "A smith on the quay made a second one.", { ...said, title: "A second lamp", tags: ["quay"] });
+    const shown = (c: Computer, x: Ref): unknown => [c.store.row(x)?.title ?? null, c.store.tagsOf(x).map((t) => t.tag)];
+    expect([first, second, own].map((x) => shown(a, x))).toEqual([["The brass lantern", ["cellar"]], ["The brass lantern", ["cellar"]], ["A second lamp", ["quay"]]]);
+    pass(2 * DAY);
+    await rounds(b);
+    expect(b.store.isErased(id)).toBe(true);
+    await rounds(a, b);
+    await rounds(a, b);
+    for (const x of [a, b]) {
+      expect([x.name, ...[first, second, own].map((m) => shown(x, m))]).toEqual([x.name, [null, []], [null, []], ["A second lamp", ["quay"]]]);
+      for (const words of ["brass lantern", "cellar"]) expect([x.name, words, holding(x.dir, words)]).toEqual([x.name, words, []]);
+    }
+    expect(a.store.search("lantern").map((h) => h.id)).toEqual([]);
+  });
 
   test("what a night makes of one that is only here stays there, is counted, and goes if it is said", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];

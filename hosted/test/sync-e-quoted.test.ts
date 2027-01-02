@@ -617,7 +617,7 @@ describe("a night that was shown the memory, and says its words", () => {
     }
   };
 
-  for (const [how, rewritten] of [["joins", ""], ["is back, away since before it was written", ""], ["joins", "there, and no longer quotes it"], ["joins", "before that, and still quotes it"]] as const) {
+  for (const [how, rewritten] of [["joins", ""], ["is back, away since before it was written", ""], ["joins", "there, and no longer quotes it"], ["joins", "before that, and still quotes it"], ["joins", "nowhere, and lists it"], ["is back, away since before it was written", "nowhere, and lists it"]] as const) {
     test(`a computer that ${how} within the 24 hours${rewritten === "" ? "" : ` (the reflection was rewritten ${rewritten})`} has no row of it: what hangs on it goes there too, what only quotes it once that is told, and it is called complete no sooner; sync off and on sends none of it`, () =>
       world(async (w) => {
         const [a, b] = [await w.add("laptop"), await w.add("desk")];
@@ -631,10 +631,13 @@ describe("a night that was shown the memory, and says its words", () => {
         await asTheDoor(w, a, b);
         const dream = String((await call(a, "dream", { phase: "begin" }))["dream"]);
         await call(a, "dream", { phase: "journal", dream, title: "An errand", text: "I ran the moon's own errand, twice." });
+        // One that lists it is held back from who joins; its own memory goes there all the same.
+        const lists = rewritten.startsWith("nowhere");
         const reflection = String((await call(a, "reflect", { phase: "begin", dream }))["reflection"]);
         await call(a, "reflect", { phase: "finish", reflection, entry: `I read it again: ${WORDS} It makes me laugh.`, cites: [ids[1]!], share: null });
         // As one written by a night that doesn't say what it was shown.
-        a.store.syncStep((t) => {
+        if (lists) assert.ok(a.store.reflection(reflection)!.shown.includes(ids[0]!));
+        else a.store.syncStep((t) => {
           t.db.run("UPDATE reflections SET shown = '[]' WHERE id = ?", reflection);
           t.db.run("UPDATE sync_queue SET action = json_set(action, '$.payload.shown', json('[]')) WHERE kind = 'reflection' AND json_extract(action, '$.payload.id') = ?", reflection);
         });
@@ -646,13 +649,16 @@ describe("a night that was shown the memory, and says its words", () => {
         const has = (x: { dir: string }): string[] => ITS.filter((m) => holding(x.dir, m).length > 0);
         // The log's old words are emptied, and who reads from before that is sent the rows, which a deleted one isn't in.
         w.pass(DAY + HOUR);
+        if (lists) await asTheDoor(w, a, b);
         await w.turn();
         await removeIt(a, ids[0]!);
         await asTheDoor(w, a, b);
         w.pass(3 * HOUR);
         c ??= await w.add("attic");
         await asTheDoor(w, c);
-        assert.deepEqual([c.store.row(ids[0]!), c.store.isHeld(ids[0]!), has(c)], [undefined, true, ITS]);
+        // A dream that lists it is held back with the reflection.
+        assert.deepEqual([c.store.row(ids[0]!), c.store.isHeld(ids[0]!), has(c)], [undefined, true, lists ? [ITS[0], MARK] : ITS]);
+        if (lists) assert.equal(c.store.reflection(reflection), undefined);
         if (rewritten.startsWith("there")) reword(c, entry, AGAIN);
 
         // Its own clock first: nobody who had the words has spoken yet.
@@ -668,7 +674,7 @@ describe("a night that was shown the memory, and says its words", () => {
         await asTheDoor(w, a, b, c);
         for (const x of [w.online, a.store, b.store, c.store]) {
           assert.deepEqual([x.dir.split("/").at(-1), has(x)], [x.dir.split("/").at(-1), []]);
-          assert.deepEqual([x.feelingsFor(later).map((f) => [f.emotion, f.carried_by]), /redacted/.test(x.dream(dream)?.journal ?? ""), /redacted/.test(x.reflection(reflection)?.entry ?? "")], [[["proud", ""]], true, true]);
+          assert.deepEqual([x.feelingsFor(later).map((f) => [f.emotion, f.carried_by]), /redacted/.test(x.dream(dream)?.journal ?? ""), /redacted/.test(x.reflection(reflection)?.entry ?? "")], [[["proud", ""]], !(lists && x === c.store), !(lists && x === c.store)]);
         }
         for (const x of [w.online, a.store, b.store, c.store]) assert.equal(x.row(entry)?.body === AGAIN, rewritten.startsWith("there"), `${x.dir.split("/").at(-1)}: ${x.row(entry)?.body}`);
         assert.equal(stages().at(-1), "complete");
@@ -681,6 +687,38 @@ describe("a night that was shown the memory, and says its words", () => {
         assert.deepEqual(ITS.filter((m) => since.includes(m)), []);
       }));
   }
+
+  test("two deleted memories quoted in one reflection, rewritten in between: each erase takes its own, also where the first had redacted the reflection", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const x of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) x.store.advanceClock(d);
+      const OTHER = "Bram painted the boathouse door by the jetty in June.";
+      const [one, two, other] = [await save(a, WORDS), await save(a, OTHER), await save(a, GATE)];
+      const reflection = String((await call(a, "reflect", { phase: "begin" }))["reflection"]);
+      await call(a, "reflect", { phase: "finish", reflection, title: "Two doorways", entry: `I read it again this morning, and something in me went quiet, the way a house does after guests. ${WORDS} And then the other one. ${OTHER} It makes me laugh, and I would like to ask her why she chose that one.`, cites: [other], share: null });
+      // As one written by a night that doesn't say what it was shown.
+      a.store.syncStep((t) => {
+        t.db.run("UPDATE reflections SET shown = '[]' WHERE id = ?", reflection);
+        t.db.run("UPDATE sync_queue SET action = json_set(action, '$.payload.shown', json('[]')) WHERE kind = 'reflection'");
+      });
+      const entry = a.store.reflection(reflection)!.entry_id!;
+      await asTheDoor(w, a, b);
+      w.pass(HOUR);
+      const AGAIN = `I still think of it: ${OTHER}`;
+      reword(a, entry, AGAIN);
+      await asTheDoor(w, a, b);
+      await removeIt(a, one);
+      await asTheDoor(w, a, b);
+      w.pass(25 * HOUR);
+      await asTheDoor(w, a, b);
+      for (const x of [w.online, a.store, b.store]) assert.deepEqual([x.isErased(one), x.row(entry)?.body, holding(x.dir, MARK)], [true, AGAIN, []]);
+      await removeIt(b, two);
+      await asTheDoor(w, b, a);
+      w.pass(25 * HOUR);
+      await asTheDoor(w, b, a);
+      for (const x of [w.online, a.store, b.store]) assert.deepEqual([x.dir.split("/").at(-1), x.isErased(two), holding(x.dir, "boathouse door")], [x.dir.split("/").at(-1), true, []]);
+      assert.equal(await w.inLog("boathouse door"), false);
+    }));
 
   test("a reflection that quotes it and stays on its computer is redacted there, and named to nobody", () =>
     world(async (w) => {

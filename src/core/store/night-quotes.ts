@@ -1,8 +1,9 @@
 /**
- * WHICH NIGHTS QUOTE A MEMORY: reading only, so it isn't in `owner-op-seam.ts`, which exports what destroys and nothing
+ * WHICH ROWS SAY A MEMORY'S WORDS: reading only, so it isn't in `owner-op-seam.ts`, which exports what destroys and nothing
  * else (`test/store.test.ts`). The erase there asks the same question of the same words (`quotes`).
  */
 import { DELETE_KEY, onAccount } from "../sync/delete-keys.js";
+import { reasonsOnRows } from "../sync/tables.js";
 import { saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import type { Store } from "./index.js";
@@ -32,12 +33,13 @@ export function quotes(body: string, journal: string, window = 6): boolean {
 }
 
 /**
- * EVERY ROW A NIGHT WROTE THAT HAS THIS MEMORY'S WORDS, OR LISTS IT, by id: dreams, reflections, and a reflection's own
- * memory by itself, which another computer may have without the reflection. Whoever has the words says all it takes them
- * from, so that one the memory never reached needs no link of its own (`sync/delete-state.ts#eraseDrafts`). Asked before
- * the words go. What stays on this computer is nobody else's, and isn't named; the account keeps nothing to itself.
+ * EVERY ROW THAT ISN'T ITS OWN AND HAS THIS MEMORY'S WORDS, OR LISTS IT, by id: dreams, reflections, a reflection's own
+ * memory by itself (another computer may have it without the reflection), and a memory or a pair with a reason that says
+ * it. Whoever has the words says all it takes them from, so that a computer the memory never reached needs no link of its
+ * own (`sync/delete-state.ts#eraseDrafts`). Asked before the words go. What stays on this computer is nobody else's, and
+ * isn't named; the account keeps nothing to itself. `inReasons`: the erase's own measure, for somebody's reason.
  */
-export function quotedByNights(store: Store, id: string): string[] {
+export function rowsSaying(store: Store, id: string, inReasons?: ((text: string) => boolean) | null): string[] {
   const row = store.row(id);
   if (row === undefined) return [];
   const says = sayer(row.title, row.body);
@@ -50,9 +52,13 @@ export function quotedByNights(store: Store, id: string): string[] {
     if (lists(r.shown, r.cites, r.share_cites)) listed.add(r.id);
     return listed.has(r.id) || says(`${r.entry ?? ""}\n${r.share ?? ""}\n${saidInDetail(r.detail)?.words ?? ""}`);
   });
-  // By what it says now: it may have been rewritten since. One whose title alone says it is named too: in doubt the words go.
-  const entries = entriesOf(store).filter((m) => (m.cites.includes(id) || listed.has(m.reflection) || says(m.title ?? "") || says(m.body)) && store.heldBack(m.id) === null && (all || store.othersHave(store.row(m.id)!)));
-  return [...[...dreams, ...reflections].map((x) => x.id).filter(told), ...entries.map((m) => m.id)];
+  // By what it says now: it may have been rewritten since. Its title is made from its first text, and alone names nothing.
+  const entries = entriesOf(store).filter((m) => (m.cites.includes(id) || listed.has(m.reflection) || says(m.body)) && store.heldBack(m.id) === null && (all || store.othersHave(store.row(m.id)!)));
+  const theirs = (x: string): boolean => ((r) => r !== undefined && store.heldBack(x) === null && (all || store.othersHave(r)))(store.row(x));
+  const reasons = (store.syncRead((t) => reasonsOnRows(t.db)) ?? [])
+    .filter((r) => r.of !== id && (inReasons ?? says)(r.why))
+    .filter((r) => ((pair) => (pair === undefined ? theirs(r.of) : theirs(pair.a) && theirs(pair.b)))(r.of.startsWith("mem_") ? undefined : store.contradiction(r.of)));
+  return [...new Set([...[...dreams, ...reflections].map((x) => x.id).filter(told), ...entries.map((m) => m.id), ...reasons.map((r) => r.of)])];
 }
 const EVERY = 1_000_000;
 

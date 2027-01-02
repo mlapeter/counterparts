@@ -45,7 +45,7 @@ import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import { COPIED, cameFrom } from "../sync/made-from.js";
 import { DELETE_KEY, keysUnder } from "../sync/delete-keys.js";
-import { blankReasonsOn, blankWords, syncOn } from "../sync/tables.js";
+import { blankReasonsOn, blankWords, reasonsOnRows, syncOn } from "../sync/tables.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 import { REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, entryMemories, quotes, sayer } from "./night-quotes.js";
 import type { Db } from "./db.js";
@@ -182,12 +182,13 @@ export const REMOVED_REASON = "removed-by-owner";
  * chased the same way inside the same transaction. The caller has taken each
  * one dark; this door never chooses them.
  *
+ * `inReasons`: does somebody's reason say these, by the erase's own measure, asked while the words were here (`sync/quoted.ts#likeThese`).
  * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
  *
  * It refuses outright unless the id is already dark: a chase without a record
  * is the one outcome worse than a chase that did not happen (§16 G10).
  */
-export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string): ChaseReport {
+export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string, inReasons?: ((text: string) => boolean) | null): ChaseReport {
   const access = GRANTS.get(store);
   if (access === undefined) {
     throw new StoreError("OWNER_OP_UNGRANTED", { id, site: "chaseRemoved" });
@@ -287,7 +288,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
     // id leaves its lists. The row stays — the reflection happened.
-    const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "", told) + redactWhatStillSaysIt(db, id, row?.title ?? null, row?.body ?? "", told);
+    const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "", told) + redactWhatStillSaysIt(db, id, row?.title ?? null, row?.body ?? "", told, inReasons);
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words
@@ -751,15 +752,17 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
 }
 
 /**
- * THE LAST LOOK, with sync on, at the result and by no link of this computer's: every reflection's own memory as it stands
- * once the rest is done, by what it says itself. The reflection may never have come here, or was redacted for another
+ * THE LAST LOOK, with sync on, at the result and by no link of this computer's: every reflection's own memory, and every
+ * reason somebody wrote, as it stands once the rest is done, by what it says itself. The reflection may never have come here, or was redacted for another
  * memory and this one rewritten since (2027-01-02). Where the words never were, by what whoever had them named. Returns
  * how many it still found.
  */
-function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: string, told: ReadonlySet<string>): number {
+function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: string, told: ReadonlySet<string>, inReasons: ((text: string) => boolean) | null = null): number {
   if (!syncOn(db)) return 0;
   const says = sayer(title, body);
   let n = 0;
+  // A reason on a row of others: what it says of it goes, and what was done stands.
+  for (const r of reasonsOnRows(db)) if (r.of !== id && (told.has(r.of) || (inReasons ?? says)(r.why))) r.takeOut();
   for (const m of entryMemories(db)) {
     if (m.id === id || m.body === REDACTED_REFLECTION) continue;
     const named = told.has(m.id);
@@ -767,7 +770,9 @@ function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: s
     const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (named || told.has(m.reflection)));
     const all = m.cites.includes(id) || says(m.body);
     if (!all && !named && !was && !says(m.title ?? "")) continue;
-    redactEntryMemory(db, m.id, id, all ? null : named ? rewrittenSince(db, m.id, null, told) : { title: !says(m.title ?? "") });
+    // Only its reflection named: the text was found clean. Its title can't be asked here, and stays if it was rewritten too.
+    const since = named || told.has(m.reflection) ? rewrittenSince(db, m.id, null, told) : null;
+    redactEntryMemory(db, m.id, id, all || (named && since === null) ? null : { title: since === null ? !told.has(m.reflection) && !says(m.title ?? "") : since.title });
     n += 1;
   }
   return n;

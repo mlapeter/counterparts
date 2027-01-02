@@ -92,7 +92,7 @@ import type {
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
 import { chaseRemoved } from "../../core/store/owner-op-seam.js";
-import { quotedByNights } from "../../core/store/night-quotes.js";
+import { rowsSaying } from "../../core/store/night-quotes.js";
 import { exactCopiesOf, holdCardFacts, otherWordsOf } from "../../core/store/joined-copies.js";
 import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
@@ -1077,7 +1077,7 @@ export function ownerRemoval(
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
       return outOfSync(store, all, says, "before");
     }),
-    (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over, t.targetId, quotedByNights(store, t.targetId))), ...(did?.again ?? [])],
+    (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over, t.targetId, rowsSaying(store, t.targetId, says))), ...(did?.again ?? [])],
   );
   told = null;
   for (const t of said) emit("cli.removal.stage", t);
@@ -1177,7 +1177,7 @@ export function ownerRemoval(
           record("dark");
           const held = store.removalSeq();
           const was = syncIsOn(store) ? rowsSay(store) : null;
-          chaseRemoved(store, e.id, request.actor);
+          chaseRemoved(store, e.id, request.actor, [], undefined, its);
           return { held, did: outOfSync(store, [e.id], its, "cleaned", was) };
         },
         (x) => [...eraseDrafts(store, e.id, over, e.of), ...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],
@@ -1200,7 +1200,7 @@ export function ownerRemoval(
       () => {
         const held = store.removalSeq();
         const was = syncIsOn(store) ? rowsSay(store) : null;
-        const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed));
+        const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed), says);
         return { held, report, did: outOfSync(store, targets.map((t) => t.targetId), says, "cleaned", was) };
       },
       (x) => [...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],

@@ -15,7 +15,7 @@
  */
 import { randomBytes } from "node:crypto";
 
-import { blankCauses, noteOwn, unnoteOwn } from "./named.js";
+import { blankCauses, causeReasons, noteOwn, unnoteOwn } from "./named.js";
 import { NO_LONGER_KEPT, REASON_CODE, reachedBy, reasonCutFor } from "./kinds.js";
 import { SYNC_LEVEL } from "./types.js";
 import { hashText } from "../store/prose.js";
@@ -345,6 +345,17 @@ export function blankReasonsOn(db: Db, memory: Ref): void {
   for (const r of db.all<{ id: string; why: string | null }>("SELECT id, archived_reason AS why FROM memories WHERE superseded_by = ?", memory)) if (free(r.why)) db.run("UPDATE memories SET archived_reason = ? WHERE id = ?", NO_LONGER_KEPT, r.id);
   for (const r of db.all<{ id: string; seq: number; why: string | null }>("SELECT memory_id AS id, seq, reason AS why FROM versions WHERE memory_id = ? OR successor_id = ?", memory, memory)) if (free(r.why)) db.run("UPDATE versions SET reason = ? WHERE memory_id = ? AND seq = ?", NO_LONGER_KEPT, r.id, r.seq);
   blankCauses(db, memory, free);
+}
+
+/** What a reason says that said an erased memory's words. */
+export const TAKEN_OUT = "(taken out with a deleted memory)";
+
+/** Every reason somebody wrote on a row, and whose row it is: a memory's, or a pair's. Not a code, and not one taken out already. */
+export function reasonsOnRows(db: Db): { readonly of: Ref; readonly why: string; takeOut(): void }[] {
+  const rows = ([["contradiction_settles", "seq", "pair_id", "why"], ["memories", "rowid", "id", "archived_reason"], ["versions", "rowid", "memory_id", "reason"], ["core_events", "seq", "memory_id", "reason"]] as const).flatMap(([table, key, of, why]) =>
+    db.all<{ k: number; of: Ref; why: string }>(`SELECT ${key} AS k, ${of} AS "of", ${why} AS why FROM ${table} WHERE ${why} IS NOT NULL`)
+      .map((r) => ({ of: r.of, why: r.why, takeOut: () => db.run(`UPDATE ${table} SET ${why} = ? WHERE ${key} = ?`, TAKEN_OUT, r.k) })));
+  return [...rows, ...causeReasons(db).map((r) => ({ ...r, takeOut: () => r.takeOut(TAKEN_OUT) }))].filter((r) => !["", NO_LONGER_KEPT, TAKEN_OUT].includes(r.why) && !REASON_CODE.test(r.why));
 }
 
 /** An entry's JSON without its payload. One that won't read keeps nothing. */

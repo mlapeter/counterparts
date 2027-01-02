@@ -525,8 +525,7 @@ export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): vo
   }
 }
 
-/** What a reason says that said an erased memory's words. */
-export const TAKEN_OUT = "(taken out with a deleted memory)";
+export { TAKEN_OUT } from "./tables.js";
 
 /** In a `row.cut` key: all of it, an earlier handoff kept as a row of its own. */
 const WHOLE = "whole";

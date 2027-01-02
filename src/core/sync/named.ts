@@ -97,6 +97,17 @@ export function blankCauses(db: Db, by: Ref, free: (why: string) => boolean): vo
     db.run("UPDATE sync_state SET value = ? WHERE key = ?", JSON.stringify(had.map((c) => (c.by === by && free(c.why) ? { ...c, why: NO_LONGER_KEPT } : c))), key);
   }
 }
+/** The same reasons as they are noted here: of which memory, and out with one that says an erased memory's words. */
+export function causeReasons(db: Db): { readonly of: Ref; readonly why: string; takeOut(to: string): void }[] {
+  if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_state'") === undefined) return [];
+  const read = (key: string): Cause[] => JSON.parse(db.get<{ value: string }>("SELECT value FROM sync_state WHERE key = ?", key)?.value ?? "[]") as Cause[];
+  return db.all<{ key: string }>("SELECT key FROM sync_state WHERE key >= 'stand.out.' AND key < 'stand.out/'").flatMap(({ key }) =>
+    read(key).map(({ why }) => ({
+      of: key.slice(OUT.length),
+      why,
+      takeOut: (to) => void db.run("UPDATE sync_state SET value = ? WHERE key = ?", JSON.stringify(read(key).map((c) => (c.why === why ? { ...c, why: to } : c))), key),
+    })));
+}
 /** Taken back. `why`: only one that went for that reason, for a settle's own name on both its memories. */
 type Back = Name & { readonly by: Ref | null; readonly why?: string; /** Said by this entry of its own, still to send: its id. */ readonly unsent?: string };
 export const causeBack = (t: SyncTables, old: Ref, c: Back): boolean => list<Back>(t, backKey(old)).some((b) => sameCause(b, c) && (b.why === undefined || b.why === c.why));
