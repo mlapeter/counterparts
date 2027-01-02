@@ -91,6 +91,9 @@ function* runsIn(text: string, lengths: { has(key: string): boolean } | null): G
   }
 }
 
+/** How I begin the words of a feeling told later (`dream/reflect.ts`): mine, with a date, and the same on every feeling told that day. */
+const TOLD_LATER = /^(?:on reflection|looking back, awake), \d{4}-\d\d-\d\d(?:: |$)/;
+
 /** What these memories said, each text by itself. */
 function textsOf(store: Store, ids: readonly Ref[]): string[] {
   return ids.flatMap((id) => {
@@ -98,7 +101,7 @@ function textsOf(store: Store, ids: readonly Ref[]): string[] {
     const row = store.row(id);
     // A handoff's title is its folder's, and every other handoff there has it.
     const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
-    return [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)].filter((x): x is string => typeof x === "string" && x !== "");
+    return [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by.replace(TOLD_LATER, ""))].filter((x): x is string => typeof x === "string" && x !== "");
   });
 }
 
@@ -452,7 +455,7 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   }
   unprintPages(store, t, sieve.pagePrints);
   // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
-  if (empty.length + aside > 0 && places.length === 3) t.set("log.reclaim", "1");
+  if (empty.length + aside > 0 && places.length === 3) t.set("log.reclaim", newActionId());
   const says = sieve.pageSays();
   if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
