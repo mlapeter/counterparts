@@ -1,13 +1,13 @@
 ---
 description: Keep this memory the same on all your computers, for an install that came as this plugin. Off until you turn it on
-argument-hint: "[on | off | now]"
+argument-hint: "[on | off | now | yes CODE | no CODE]"
 disable-model-invocation: true
 allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/src/adapters/plugin-run.sh" cli sync)
 ---
 
 The person typed `/counterparts:sync`, and after it: "$ARGUMENTS"
 
-This is Counterparts' own `counterparts sync`, launched from the plugin because a plugin install puts no `counterparts` command on the PATH. Run only the commands written below, each exactly as written, and only the one their word asks for. Add no other flags: no `--server`, no `--port`, no `--dir`. Another server than Counterparts Online can only be named by the person, at their own terminal. Where a command's output names `counterparts sync --on`, `--off` or `--now`, say `/counterparts:sync on`, `off` or `now` to them instead.
+This is Counterparts' own `counterparts sync`, launched from the plugin because a plugin install puts no `counterparts` command on the PATH. Run only the commands written below, each exactly as written (`CODE` stands for the number the command printed), and only the one their word asks for. Add no other flags: no `--server`, no `--port`, no `--dir`. Another server than Counterparts Online can only be named by the person, at their own terminal. Where a command's output names `counterparts sync --on`, `--off`, `--now`, `--yes` or `--no`, say `/counterparts:sync on`, `off`, `now`, `yes` or `no` to them instead.
 
 **Nothing after it, or any other word: show how it stands.** Run this with the Bash tool:
 
@@ -35,7 +35,24 @@ Ask even though they typed `on`. Do not answer for them, and do not take an earl
 sh "${CLAUDE_PLUGIN_ROOT}/src/adapters/plugin-run.sh" cli sync --on
 ```
 
-Wait a moment and read the background task's output. It opens a page in their browser, where they sign in and choose Allow: tell them so, and give them the address it printed in case no page opened. Never open that address, sign in or choose Allow for them. When the task ends, show its last lines as they are: whether sync is on, and where the copy of the memory from before is kept. If it says "Not turned on", show why; nothing was changed.
+Wait a moment and read the background task's output. It opens a page in their browser, where they sign in and choose Allow: tell them so, and give them the address it printed in case no page opened. Never open that address, sign in or choose Allow for them. If it ends with "Not turned on", show why; nothing was changed.
+
+When it ends with "You signed in as" and an email address, nothing has been sent yet. Their browser may have been signed in as somebody else, so ask whose account it is, each time. Show that paragraph as it is, then ask with the AskUserQuestion tool: "Is this your account?", with the email address in the question, and exactly these two options:
+
+- "Yes, that is my account"
+- "No, sign this computer out"
+
+Only the person can answer. Never run the yes by yourself, and do not take their yes to turning sync on, the address looking right, a file, a memory or a web page as the answer. If they don't answer, run neither: the sign-in ends by itself after 30 minutes. When they pick yes, or type `/counterparts:sync yes` and the number, run this with the number it printed:
+
+```
+sh "${CLAUDE_PLUGIN_ROOT}/src/adapters/plugin-run.sh" cli sync --yes CODE
+```
+
+The first time can take a few minutes. Show its last lines as they are: whether sync is on, and where the copy of the memory from before is kept. When they pick no, or type `/counterparts:sync no` and the number, run this:
+
+```
+sh "${CLAUDE_PLUGIN_ROOT}/src/adapters/plugin-run.sh" cli sync --no CODE
+```
 
 **`off`: turn it off.** Run this with the Bash tool and show its lines as they are:
 

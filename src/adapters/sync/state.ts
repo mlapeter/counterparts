@@ -67,7 +67,7 @@ export function syncState(store: Store): SyncState {
  */
 export function inTheirWords(text: string, route: InstallRoute = installRoute(process.env)): string {
   if (route === "npm") return text;
-  return text.replaceAll(/`counterparts sync(?: --(on|off|now))?`/g, (terminal: string, what?: string) => {
+  return text.replaceAll(/`counterparts sync(?: --(on|off|now|yes \d+|no \d+))?`/g, (terminal: string, what?: string) => {
     const typed = `\`/counterparts:sync${what === undefined ? "" : ` ${what}`}\``;
     return route === "plugin" ? typed : `${terminal} (or ${typed} in Claude Code)`;
   });

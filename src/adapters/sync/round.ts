@@ -39,6 +39,8 @@ export const ROUND = {
   DONE_AT: "round.doneAt",
   /** `{code, at, since}`: what the last one stopped on. Gone once one gets to the end. */
   TROUBLE: "round.trouble",
+  /** Whose account this computer syncs with, `{ id, email }`: kept when it is turned off. */
+  ACCOUNT: "round.account",
 } as const;
 
 /** Longer than one request can take, so a live round always renews in time. */
