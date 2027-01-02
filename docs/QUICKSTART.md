@@ -255,6 +255,8 @@ Then go back in this order. The other order breaks every hook, and the older ver
 `doctor` still reads green.
 
 1. `counterparts disconnect`, while the newer version is still installed.
+   If you connected Codex, also run `counterparts disconnect --host codex` now: versions
+   before 0.4.19 can't take our note out of Codex's `AGENTS.md`.
 2. Install the older version, for example `bun add -g counterparts@0.3.13`.
 3. `counterparts connect`.
 4. If you connected Claude Desktop: quit it, then run `counterparts install --host claude-desktop`.

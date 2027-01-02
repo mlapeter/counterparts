@@ -1,5 +1,109 @@
 # Changelog
 
+## 0.4.19 — 2027-01-02
+
+If you use Codex: in our tests it saved nothing while its hooks waited for your approval. Connecting Codex now also gives it a short note that tells it to look things up and save from the first chat, and `counterparts doctor` says if the note is missing. Approve the hooks as well (`/hooks` in Codex): until then its chats don't open with your memory or get written up at the end.
+
+A folder you turned off now stays off however its path is written. On Windows, on a Mac where Counterparts runs on Node, and on a Windows network share, a folder set to off, paused or observer could still be recorded. If you turned a folder off on one of those, look for memories from it: `counterparts ask "since 2026-12-01" --full` lists them with the folder each came from, and `counterparts remove <id>` deletes one.
+
+Deletes are more thorough, and much faster in a large memory. One that was interrupted is picked up again and finished, and it is recorded as complete only after that. The first delete after this update takes longer, once: 20 to 50 seconds in our test memories of about 20,000, in the background. What you save in that time is kept, but may take until the next background run to show up in search.
+
+The rest is smaller and listed below. Lines that say claude.ai, "Hosted" or "Online" are about the online version, which is updated separately, not the one on your computer.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`. If you connected Codex, run `counterparts connect --host codex` once.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.18, `counterparts connect`. 0.4.18 opens the same memory as it is, and everything you saved while on 0.4.19 is still there. A delete 0.4.19 had begun and not finished stays hidden on 0.4.18, and is finished when you update again. If you connected Codex, also run `counterparts disconnect --host codex` before you install 0.4.18, and `counterparts connect --host codex` after: 0.4.18 can't take the new note out of Codex's `AGENTS.md`.
+
+- **A first chat on claude.ai or ChatGPT is asked to answer you first.** On a new account the reply could open with talk
+  of the memory and end with a two-line introduction. Now your AI is told to open with what you asked for, and to offer the
+  first meeting once, in one short last line that names Counterparts and needs no answer. Say yes whenever you like. A
+  first message that is itself about the memory, or asks to meet, still starts there. A Claude Code install keeps its
+  offer through the question dialog, and is also told not to open with the memory.
+- **Saving something about a person online no longer mentions person cards.** The online memory has no person cards,
+  and a save said it was "not on a card: person cards are switched off". It now says only that it was saved.
+- **On claude.ai, one message asks Claude to use your memory in every chat.** The account page's setup steps now have a
+  "Turn on memory in Claude" button: it opens a new Claude chat with a message already written, and you press send. It
+  asks Claude to remember to read your Counterparts memory at the start of every chat and to save what matters as you
+  talk. You can copy the message instead, and undo it in Claude's own memory settings. It needs Claude's memory switched
+  on; the text to paste into Claude's instructions is still there for when it's off.
+- **A delete interrupted halfway is now finished.** If the computer or the server stopped after a memory was hidden and
+  before its words were blanked, or the blanking failed, the words stayed in the database and nothing came back for
+  them. A later clean-up, an hour or more after, now blanks them, and one that keeps failing is reported instead of being counted as done.
+  Stopped later than that, the words could stay in the search index and in freed parts of the files, and some other
+  memories out of the word search; and a deleted chapter's own file could stay under `journal/`. That clean-up does
+  every one of those steps again, for deletes an earlier version left half done too. A delete is recorded as complete only
+  after every step that can be tried again has been done; if something couldn't be reached and can't be tried again, the
+  record says so. And `counterparts doctor` says when one can't be finished.
+  Online, a delete no longer holds everyone up for five seconds while the backup has the file open, and it is recorded as
+  complete only when the words have left the file beside the database too.
+  And what you do while a delete runs stays as you did it: a memory or a copy you bring back, a correction, a card.
+- **A deleted memory's sentences now leave your journal files too.** After you delete a memory, the sentences about it are
+  taken out of the chapters that mention it, that night or when you ask for it now. The chapter's own file under `journal/`
+  kept them, and its old title. The file now changes with the chapter. Files an earlier version left that way in about the
+  last 90 days of use are put right after the next session.
+- **A short plain sentence in Japanese, Chinese, Thai or Korean can be kept as a memory.** "母は京都に住んでいる。" ("my mother
+  lives in Kyoto") was refused as too short, because words were counted by spaces and length by English letters. Single
+  words, short names, placeholders and very short sentences are still refused. Searching these memories by word doesn't work yet; they are found by
+  meaning, and not always.
+- **Deleting a memory for good now also clears it from a reflection's title.** When a memory was erased, the
+  reflections that had used it lost their text, but kept their title, which could still say it and showed when you
+  looked at that night. The title goes too now, and ones left by earlier deletes are cleared once, at the end of a
+  session. Backups made before that keep what they had until they age out.
+- **Codex is told to use the memory from the first chat.** `counterparts connect --host codex` now also adds a short marked note to
+  Codex's own instructions file (`~/.codex/AGENTS.md`), telling it to look things up at the start of a chat and to save
+  what lasts. Before, Codex saved nothing in our tests while its hooks weren't approved. If you already connected Codex, run
+  the command once more. `counterparts disconnect --host codex` takes the note out again, and `counterparts doctor` says if
+  it is missing.
+- **`connect --host codex` leaves Codex's files alone when it can't read one.** It could write a new file over one it had no
+  permission to read, and it replaced a linked file with a plain copy. It now stops and says which file, and edits the file
+  behind a link.
+- **A blank `dataDir` in the configuration now means none.** The hooks used to start a memory in whatever folder they
+  ran in; they open your own store now, as the memory server does. If memories seem to be missing, look for a
+  `counterparts.sqlite` in the folders you ran your AI in; `counterparts import <that file> --dir ~/.counterparts/store` puts that
+  memory in use, in place of the one you have now (which is set aside, not deleted): it doesn't merge the two.
+- **For code that opens a store itself:** a mistake in the argument (a path where the options go, `dir` with no value,
+  `dataDir` for `dir`) is refused in words. It used to open your own store, or the folder you were in. Leaving `dir` out still means the default.
+- **Deleting a memory for good is much faster in a large memory.** Each one used to rebuild the whole search index.
+  Now only what the delete touched is taken out or indexed again, and the files are cleaned once for everything due
+  together. The deleted words leave the files as before. The first delete after this update still rebuilds the whole index,
+  as does one after an interrupted delete: 20 to 50 seconds in test memories of about 20,000, where every delete took a
+  minute or more before. What is saved in that time is kept: the save may take 5 seconds, and it may not show up in search until
+  the next background run.
+  Online, other people's calls are answered between the steps of a delete.
+- **Hosted: what you delete leaves our backups even if you never come back.** The backups drop old copies only as new
+  ones are made, and nothing new was made for an account nobody used, so deleted words could stay in one. Now the
+  server sees to it itself, for every kind of delete and for deletes made before this. It doesn't count as you being
+  there.
+- **Hosted: we closed a way a backup could fall behind without a word.** When the program that copies the databases restarted
+  at the wrong moment, it could miss what was written just then. The server now looks before each start, and has it
+  copy the whole database again where that happened. The first start with this copies every database anew, once, in case
+  one had already fallen behind.
+- **Hosted: backups are renewed more often.** After an account is erased, its email leaves our backups sooner than it did.
+- **A folder you turned off stays off however its path is written.** On Windows, and on a Mac where Counterparts runs on
+  Node rather than Bun, the setting was looked up letter for letter. Windows and most Macs take `c:\work` and `C:\Work`
+  for one folder, so if a session gave the path in other letters than the setting did, a folder set to off, paused or
+  observer was treated as on: what was said there was recorded and could become memories. Editors often write a small
+  drive letter, so on Windows this could happen without typing anything unusual. It also held for a folder on a network
+  share on Windows (`\\server\...`): its setting was saved and then not read. Your settings need no change; where
+  one folder has two entries from before, the more private one holds. If you turned a folder off on one of these, look for memories from it:
+  `counterparts ask "since 2026-12-01" --full` lists them with the folder each was learned in (pick your own date; `--page 2`
+  for more), and `counterparts remove <id>` deletes one. Linux wasn't affected.
+- **Deleting a memory finds more of the nights that quote it, and leaves more of the others alone.** When you delete a
+  memory for good, dream journals and reflections that quote it lose their words. Now that can include a quotation with a word
+  changed, a memory of only a few words, and quotations in Japanese, Chinese and Thai. An everyday phrase ("at the end of
+  the day I") or a common title no longer empties a night when several of your other memories have it too. A night that was
+  shown the memory, or changed it, loses its words as before.
+- **Deleting a memory for good takes the words you searched for with it.** The words of a question stay with that
+  conversation for up to 14 days, to help the next turns, and a delete didn't touch them. Now they go from every
+  conversation when a memory is erased. Chats go on as before.
+- **A belief a dream proposed goes with what you delete.** A dream can propose a belief, and its record kept that sentence
+  and the name in it after you deleted the memory it came from, or the belief itself. The next reflection could still be
+  offered it, and it stayed in the memory's file. Now it is hidden as soon as you delete, comes back if you undo, and goes for good with the memory; and
+  no new belief is made from a memory you have deleted. What earlier deletes left behind is cleared once, where the
+  record still says which memory it came from.
+
 ## 0.4.18 — 2026-12-31
 
 Two things you will notice. You can ask about a year: "what did we do last year", "this year", "in 2026" and "last December" now answer from that time. And in a folder you set to observer, your counterpart can look things up in memory. It reads there and records nothing.
