@@ -52,6 +52,8 @@ async function remove(c: Computer, id: Ref, undo = false): Promise<void> {
   await c.server.call("recall", undo ? { handle: "deleted" } : { ids: [id] });
   await c.server.call("remember", { remove: { id, ...(undo ? { undo: true } : {}) } });
 }
+/** Said once more: what the door answers. */
+const again = async (c: Computer, text: string): Promise<unknown> => (await c.server.call("remember", { text })).structuredContent["reason"] ?? null;
 const asked = (c: Computer): string[] => c.store.contradictions({ state: "unsettled", limit: 50 }).map((p) => p.id);
 const takeBack = (c: Computer, x: Ref, y: Ref): void => {
   const [p, q] = c.store.syncRead((t) => [t.here(x), t.here(y)]) as [Ref, Ref];
@@ -61,7 +63,7 @@ const takeBack = (c: Computer, x: Ref, y: Ref): void => {
 const OLD = "The kiln is lit on Mondays by the river gate.";
 const NEW = "The kiln is lit on Thursdays by the upper barn.";
 /** In recall here, with just these words. */
-const standing = (c: Computer, text: string): number => c.store.list({ type: "memory", archived: false }).filter((x) => c.store.row(x)?.body === text).length;
+const standing = (c: Computer, text: string): number => c.store.list({ type: "memory", archived: false }).filter((x) => c.store.row(x)?.body === text && c.store.holdState(x) === null).length;
 const all = (cs: readonly Computer[]): unknown => cs.map((c) => [c.name, standing(c, OLD), standing(c, NEW)]);
 const only = (cs: readonly Computer[], old: number, now: number): unknown => cs.map((c) => [c.name, old, now]);
 const correct = async (c: Computer, x: Ref, how: string): Promise<Ref> => String((await c.remember({ text: NEW, updates: x, how }))["id"]);
@@ -155,14 +157,17 @@ for (const how of ["corrected", "changed"])
 
 describe("said again", () => {
   for (const who of ["attic", "porch"])
-    test(`after the correction, on the ${who}, which had heard it: a new memory everywhere, beside the correction`, async () => {
-      const { a, b, third } = await apart("corrected", "desk");
+    test(`after the correction, on the ${who}, which had heard it: a repeat; and over the correction, a new memory everywhere`, async () => {
+      const { a, b, third, now } = await apart("corrected", "desk");
       const late = await add("porch");
       await rounds(late);
       pass(HOUR);
-      // Where it was said first the door takes the same words for a repeat, as it does on one computer.
-      for (const c of [a, b]) expect((await c.server.call("remember", { text: OLD })).structuredContent["reason"]).toBe("duplicate-content");
-      await save(who === "attic" ? third : late, OLD);
+      // The correction stands, so the same words are a repeat, wherever they were said first.
+      for (const c of [a, b, third, late]) expect([c.name, await again(c, OLD)]).toEqual([c.name, "duplicate-content"]);
+      // Said over the correction, somebody means it.
+      const c = who === "attic" ? third : late;
+      const id = String((await c.remember({ text: OLD, updates: c.store.syncRead((t) => t.here(now)) as Ref, how: "changed" }))["id"]);
+      expect(c.store.row(id)?.body).toBe(OLD);
       await rounds(late, a, b, third);
       const cs = [a, b, third, late];
       expect(all(cs)).toEqual(only(cs, 1, 1));
@@ -177,13 +182,84 @@ describe("said again", () => {
     pass(60_000);
     await save(off, OLD);
     pass(60_000);
-    await correct(a, mine, "corrected");
+    const now = await correct(a, mine, "corrected");
     await rounds(a, b);
     pass(60_000);
-    await save(b, OLD);
+    await b.remember({ text: OLD, updates: now, how: "changed" });
     await rounds(b, a);
     await rounds(off, a, b);
     expect(all([a, b, off])).toEqual(only([a, b, off], 1, 1));
+  });
+});
+
+describe("said again on a computer that has them from another", () => {
+  /** Saved on the laptop, heard by all, and corrected there, which all hear too. */
+  async function heard(): Promise<{ cs: [Computer, Computer, Computer]; x: Ref; now: Ref }> {
+    const cs: [Computer, Computer, Computer] = [await add("laptop"), await add("desk"), await add("attic")];
+    const x = await save(cs[0], OLD);
+    await rounds(...cs);
+    pass(HOUR);
+    const now = await correct(cs[0], x, "corrected");
+    await rounds(...cs);
+    pass(HOUR);
+    return { cs, x, now };
+  }
+
+  test("before anybody corrects them: a repeat, and the correction then stands alone everywhere", async () => {
+    const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+    const x = await save(a, OLD);
+    await rounds(a, b, c);
+    pass(HOUR);
+    expect(await again(b, OLD)).toBe("duplicate-content");
+    await correct(c, x, "corrected");
+    await rounds(b, c, a);
+    expect(all([a, b, c])).toEqual(only([a, b, c], 0, 1));
+  });
+
+  test("the correction is on its 24 hours: a repeat still, since its delete can be undone; erased, a new memory everywhere", async () => {
+    const { cs, now } = await heard();
+    const [a, b, c] = cs;
+    await remove(a, now);
+    await rounds(...cs);
+    expect(await again(b, OLD)).toBe("duplicate-content");
+    for (let i = 0; i < 3; i += 1) {
+      pass(25 * HOUR);
+      await rounds(...cs);
+    }
+    await save(c, OLD);
+    await rounds(c, a, b);
+    expect(all(cs)).toEqual(only(cs, 1, 0));
+  });
+
+  for (const [where, same] of [["the same project", true], ["another project", false]] as const)
+    test(`in ${where}: ${same ? "a repeat" : "a memory of its own, on every computer, as in two folders on one"}`, async () => {
+      const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+      const at = (x: Computer, project: string): unknown => x.store.syncStep((t) => t.setAddress(`/work/${x.name}`, `example.org/${project}`, clock));
+      at(a, "kiln");
+      at(b, same ? "kiln" : "orchard");
+      const x = await save(a, OLD);
+      await rounds(a, b, c);
+      pass(HOUR);
+      expect(await again(b, OLD)).toBe(same ? "duplicate-content" : "minted");
+      await rounds(b, c, a);
+      pass(HOUR);
+      await correct(c, x, "corrected");
+      const late = await add("porch");
+      await rounds(c, b, a, late);
+      expect(all([a, b, c, late])).toEqual(only([a, b, c, late], same ? 0 : 1, 1));
+    });
+
+  test("the old one itself was deleted: a new memory", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const x = await save(a, OLD);
+    await rounds(a, b);
+    pass(HOUR);
+    await remove(a, x);
+    await rounds(a, b);
+    pass(HOUR);
+    await save(b, OLD);
+    await rounds(b, a);
+    expect(all([a, b])).toEqual(only([a, b], 1, 0));
   });
 });
 

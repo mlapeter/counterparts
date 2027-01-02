@@ -31,8 +31,8 @@ import { isCardFact } from "../../store/card-fact.js";
 import { runningBuild } from "../../store/operational.js";
 import { hashText } from "../../store/prose.js";
 import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
-import { FROM_COMPUTER_META } from "../defaults.js";
-import { PROJECT_META, addMarks, bear, metaHere } from "../handlers/birth.js";
+import { FROM_COMPUTER_META, PROJECT_META } from "../defaults.js";
+import { addMarks, bear, metaHere } from "../handlers/birth.js";
 import { aboutOfRow, landAbout } from "../handlers/about.js";
 import { landFields, later, setStamps, stampsOf, stampsThere } from "../handlers/land.js";
 import { mergeActionId } from "../record.js";
@@ -153,7 +153,7 @@ function isTwin(ctx: ApplyContext<"save">, x: Ref, m: MemoryAsWritten, { earlier
   if (row === undefined || row.type !== "memory" || row.body === "" || store.holdState(x) !== null || isCardFact(row)) return false;
   // Faded, or put away by a person: what comes is told anew. Gone to another one: it is that memory still, and what took its
   // place stands, unless whoever said it again had seen that (`said-again.ts`).
-  if (row.archived === 1 && (!gaveWay(store, ctx.tables, x) || (ctx.payload.again ?? []).some((y) => ctx.here(y) === x))) return false;
+  if ((ctx.payload.again ?? []).some((y) => ctx.here(y) === x) || (row.archived === 1 && !gaveWay(store, ctx.tables, x))) return false;
   const bag = bagOf(row.meta);
   if (bag["updates"] !== undefined || row.source === ACCOMMODATION_SOURCE) return false;
   // Two memories one computer kept apart are two here.

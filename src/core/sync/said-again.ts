@@ -16,13 +16,13 @@ export const gaveWay = (store: Store, t: SyncTables, id: Ref, except?: Ref): boo
   (t.db.get("SELECT 1 FROM contradictions WHERE over = ? AND state = 'settled' AND how = 'corrected' AND holds IS NOT NULL AND holds <> ?", id, except ?? "") !== undefined ||
     causesStanding(store, t, id).some((c) => c.by !== null && c.by !== except));
 
-/** Memories with just the words of `id` that had given way here. Not one that stays on this computer: nobody else has it. */
+/** Memories with just the words of `id` that this computer has beside it. Not one that stays here: nobody else has it. */
 function among(store: Store, t: SyncTables, id: Ref, same: readonly Ref[]): { again?: readonly Ref[] } {
-  const again = same.filter((x) => x !== id && store.heldBack(x) === null && gaveWay(store, t, x, id)).sort();
+  const again = same.filter((x) => x !== id && store.heldBack(x) === null).sort();
   return again.length === 0 ? {} : { again };
 }
 
-const SAME = `type = 'memory' AND archived = 1 AND content_hash <> '' AND instr(meta, '"${EARLIER_OF_META}"') = 0`;
+const SAME = `type = 'memory' AND content_hash <> '' AND instr(meta, '"${EARLIER_OF_META}"') = 0`;
 
 /** For one memory, as it is saved. */
 export function saidAgain(store: Store, t: SyncTables, id: Ref): { again?: readonly Ref[] } {

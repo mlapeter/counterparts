@@ -216,7 +216,7 @@ export interface ArchivedThere {
 export interface Payloads {
   // Saving
   /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. */
-  /** `again`: memories with these same words that had given way to others where this was said (`said-again.ts`). */
+  /** `again`: memories with these same words that were there already, in recall or not, where this was said (`said-again.ts`). */
   save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly again?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere; readonly marks?: AboutSaid };
   /** What was added at the end of a session's journal. `before` is the hash of the body it was added to. */
   "journal.append": { readonly id: Ref; readonly added: string; readonly before: WordsHash; readonly meta: Readonly<Record<string, unknown>>; readonly model: string | null };
