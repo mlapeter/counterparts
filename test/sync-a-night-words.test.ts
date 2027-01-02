@@ -11,6 +11,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { handedTo } from "../src/core/sync/handed.js";
 import { McpServer, openServer } from "../src/adapters/mcp/index.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
@@ -71,7 +74,7 @@ async function begin(): Promise<string> {
 }
 
 /** A whole night that says "zanzibar…" in everything it may write, on memories that travel. */
-async function night(ids: Record<"ferry" | "tide" | "oars" | "lamp" | "open", string>, d?: string): Promise<Json> {
+async function night(ids: Record<"ferry" | "tide" | "oars" | "lamp" | "open", string>, d?: string, reflects = true): Promise<Json> {
   d ??= await begin();
   const did = await call("dream", { phase: "propose", dream: d, changes: [
     { action: "feeling-now", id: ids.tide, core: "calm", emotion: "zanzibarword", strength: 0.2, carried_by: "zanzibarcarried closes in March" },
@@ -81,6 +84,7 @@ async function night(ids: Record<"ferry" | "tide" | "oars" | "lamp" | "open", st
   ] });
   expect(JSON.stringify(did)).not.toContain('"ok":false');
   await call("dream", { phase: "journal", dream: d, title: "Zanzibartitle", text: "zanzibarjournal: a closing in March." });
+  if (!reflects) return { did };
   const r = await call("reflect", { phase: "begin" });
   const done = await call("reflect", {
     phase: "finish", reflection: r["reflection"], title: "Zanzibarnight", entry: "zanzibarentry: I thought of March.", cites: [ids.ferry], line: "zanzibarline",
@@ -247,4 +251,109 @@ test("a chapter that says it drew on a kept memory stays, with its summary, and 
   plain.counterpart.close();
   await rounds();
   expect(b.store.row(String(other["episodeId"]))?.body).toContain("mended the oars");
+});
+
+// ── what the night, or its session, was handed by any door (`core/sync/handed.ts`) ──
+
+/** An older kept memory, so that neither the day nor a bundle has it. */
+async function older(): Promise<{ id: string; ids: Awaited<ReturnType<typeof lived>> }> {
+  const id = await keep(KEPT);
+  await rounds();
+  const ids = await lived();
+  await rounds();
+  return { id, ids };
+}
+const opens = async (id: string): Promise<void> => expect(JSON.stringify(await call("recall", { ids: [id] }))).toMatch(/zanzibar/i);
+
+test("an older kept memory nobody opened is not before the night: its words go, which is what the tests below look for", async () => {
+  const { ids } = await older();
+  await night(ids, undefined, false);
+  await rounds();
+  expect((await said()).sort()).toEqual(["Zanzibartitle", "zanzibarcarried", "zanzibarjournal", "zanzibarwhy", "zanzibarword"]);
+});
+
+const WAYS: Record<string, (id: string) => Promise<string | undefined>> = {
+  "the session read it awake, days before": async (id) => {
+    await opens(id);
+    pass(3 * DAY);
+    return undefined;
+  },
+  "the night opens it itself": async (id) => {
+    const d = await begin();
+    await opens(id);
+    return d;
+  },
+  "kept for good, its folder on again, and the night opens it": async (id) => {
+    off = false;
+    await rounds();
+    const d = await begin();
+    await opens(id);
+    return d;
+  },
+  "the night opens an update of it, written in an open folder": async (id) => {
+    const u = await here("The zanzibar merger moved to April, says Ines.", { updates: id, how: "changed" });
+    pass(3 * DAY);
+    const d = await begin();
+    await opens(u);
+    return d;
+  },
+  "the session is shown it beside something it saves": async () => {
+    const r = await a.remember({ text: "The merger closes in March, says Ines." });
+    expect(JSON.stringify(r["neighbours"])).toMatch(/zanzibar/i);
+    pass(3 * DAY);
+    return undefined;
+  },
+  "the night is opened before midnight, and writes after it": async (id) => {
+    pass(11 * 3_600_000 + 40 * 60_000);
+    const d = await begin();
+    await opens(id);
+    pass(30 * 60_000);
+    return d;
+  },
+};
+// The reflection is shown the memory anyway, so without one is the harder case.
+for (const reflects of [false, true]) for (const [how, way] of Object.entries(WAYS))
+  test(`${how}${reflects ? "" : ", and no reflection after the dream"}: no field of the night leaves with a word of it`, async () => {
+    const { id, ids } = await older();
+    const d = await way(id);
+    if (d === undefined) for (const [i, k] of (["ferry", "tide", "oars", "lamp"] as const).entries()) ids[k] = await here(["The heron is back on the pier.", "The heron sleeps on one leg.", "The boat needs a new rope.", "The gate latch sticks."][i] as string);
+    await night(ids, d, reflects);
+    await rounds();
+    expect(await said()).toEqual([]);
+  });
+
+test("a chapter and a session's end written during a night: a chapter that names it stays; what a session says itself goes, as in the day", async () => {
+  const { id } = await older();
+  await begin();
+  await opens(id);
+  await call("chapter", { title: "Zanzibarchapter", text: "We went over the zanzibarmerger again tonight, and what it will mean for the spring and for the boats.", drewOn: [id] });
+  await call("session_end", { memories: [{ text: "The gate latch sticks when it rains." }] });
+  await rounds();
+  expect(await said()).toEqual([]);
+  expect(await account()).toContain("The gate latch sticks when it rains.");
+});
+
+test("a hook's text counts as handed, by the memory's words where its id isn't said", async () => {
+  const { id } = await older();
+  const own = Counterpart.open({ dir: a.dir, now: () => clock, timeZone: "UTC", budgetBytes: 9_000 });
+  own.store.fenceWith((f) => (f === "/work/kept" ? off : false));
+  const hooks = new ClaudeCodeAdapter({ counterpart: own, config: { dataDir: a.dir, injectionBudgetBytes: 9_000 }, command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 1 }), configPath: join(root, "claude-code.json"), now: () => clock } as never);
+  // Said without its id, as a line of the wake can be.
+  Object.assign(hooks, { sessionStart: () => ({ injection: `Yesterday: ${KEPT}` }), userPromptSubmit: () => ({ injection: "Now: a plain morning." }) });
+  hooks.hook("user-prompt-submit", { sessionId: "sess_hook", scope: "/work/a", prompt: "?" } as never);
+  expect(handedTo(own.store, "sess_hook")).toEqual([]);
+  hooks.hook("session-start", { sessionId: "sess_hook", scope: "/work/a" } as never);
+  expect(handedTo(own.store, "sess_hook")).toEqual([id]);
+  own.close();
+});
+
+test("sync off and no folder that keeps its own: nothing is written down", async () => {
+  off = false;
+  const ids = await lived();
+  a.store.syncStep((t) => t.turnOff());
+  const noted = (): unknown => a.store.syncRead((t) => t.db.all("SELECT key, value FROM sync_state WHERE key LIKE 'handed.%'"));
+  const was = noted();
+  const plain = await here("The heron is back on the pier.");
+  await call("recall", { ids: [ids.ferry, plain] });
+  expect(noted()).toEqual(was as never);
 });

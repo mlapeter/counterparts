@@ -462,3 +462,17 @@ test("taken out at once by the person, in a session that was shown the page with
   a.store.syncStep((t) => unprintPages(a.store, t, new Set()));
   expect(noted()).not.toContain(key);
 });
+
+test("the other children of a night, tags and person cards, and a meeting in it: none is handed a word of it", async () => {
+  await kept();
+  const ask = async (call: Call): Promise<void> => {
+    for (const phase of ["tags", "cards", "card"]) await call("dream", { phase });
+    await call("meet", {});
+    for (const handle of ["still open", "coming up", "handoffs", "last exchange"]) await call("recall", { handle });
+  };
+  heard = [];
+  const asked = await nightly({ writer: ask, dream: ask, reflection: ask, tags: ask, cards: ask, card: ask });
+  for (const act of ["writer", "dream", "reflection", "tags"] as const) expect(asked).toContain(act);
+  expect(heard.length).toBeGreaterThan(20);
+  unheard();
+});
