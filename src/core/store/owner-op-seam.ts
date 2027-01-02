@@ -47,7 +47,7 @@ import { COPIED, cameFrom } from "../sync/made-from.js";
 import { DELETE_KEY, keysUnder } from "../sync/delete-keys.js";
 import { blankReasonsOn, blankWords, syncOn } from "../sync/tables.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
-import { REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, quotes } from "./night-quotes.js";
+import { REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, entryMemories, quotes, sayer } from "./night-quotes.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -287,7 +287,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
     // id leaves its lists. The row stays — the reflection happened.
-    const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "", told);
+    const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "", told) + redactWhatStillSaysIt(db, id, row?.title ?? null, row?.body ?? "", told);
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words
@@ -745,6 +745,29 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     // reflection happened. The removal then indexes the line (`Store#reindexSince`
     // sees that the row changed).
     if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id, linked ? null : rewrittenSince(db, r.entry_id, quoted ? (now) => !quotes(body, now) && (named === null || !now.toLowerCase().includes(named)) : null, told));
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * THE LAST LOOK, with sync on, at the result and by no link of this computer's: every reflection's own memory as it stands
+ * once the rest is done, by what it says itself. The reflection may never have come here, or was redacted for another
+ * memory and this one rewritten since (2027-01-02). Where the words never were, by what whoever had them named. Returns
+ * how many it still found.
+ */
+function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: string, told: ReadonlySet<string>): number {
+  if (!syncOn(db)) return 0;
+  const says = sayer(title, body);
+  let n = 0;
+  for (const m of entryMemories(db)) {
+    if (m.id === id || m.body === REDACTED_REFLECTION) continue;
+    const named = told.has(m.id);
+    const earlier = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ? AND body <> ?", m.id, REDACTED_REFLECTION);
+    const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (named || told.has(m.reflection)));
+    const all = m.cites.includes(id) || says(m.body);
+    if (!all && !named && !was && !says(m.title ?? "")) continue;
+    redactEntryMemory(db, m.id, id, all ? null : named ? rewrittenSince(db, m.id, null, told) : { title: !says(m.title ?? "") });
     n += 1;
   }
   return n;

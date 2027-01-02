@@ -42,7 +42,7 @@ import { join } from "node:path";
 import { mkdirPrivate, storeNeedsTightening, tightenStore } from "./private.js";
 import { randomBytes } from "node:crypto";
 import type { Band, Kind, MemoryPhysics, Salience } from "../types.js";
-import { WRITTEN_UP_BY_META_KEY, isKnownSession, isModelId } from "../types.js";
+import { SETTLES_WHEN_META_KEY, WRITTEN_UP_BY_META_KEY, isKnownSession, isModelId } from "../types.js";
 import {
   addDays,
   daysBetween,
@@ -758,6 +758,7 @@ export const WRITE_METHODS = [
   // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
   "tagMemory",
   "untagMemory",
+  "dropTakenOver",
   "recordTagMerge",
   "undoTagMerge",
   "setSubjectKind",
@@ -6659,6 +6660,20 @@ export class Store {
     const off = tags === undefined ? had : tags.map(wave2.normalizeTag).filter((t) => had.includes(t));
     if (removed > 0 && off.length > 0) this.note({ did: "tagged", id: memoryId, tags: off, off: true });
     return removed;
+  }
+
+  /**
+   * Off a newer wording, what it took over from a memory that the person's other computers have erased, and nobody said
+   * of it: its title, tags and trigger (`sync/deletes.ts#dropTakenOver`). No earlier version is kept, and its own lose
+   * that title too: they would say it still. Only before it has left this computer.
+   */
+  dropTakenOver(memoryId: string, what: { readonly title: string | null; readonly tags: readonly string[]; readonly trigger: boolean }): void {
+    this.mutate("dropTakenOver", () => {
+      if (what.title !== null) for (const [table, key] of [["memories", "id"], ["versions", "memory_id"]] as const) this.ops.run(`UPDATE ${table} SET title = NULL WHERE ${key} = ? AND title = ?`, memoryId, what.title);
+      if (what.trigger) this.ops.run("UPDATE memories SET meta = json_remove(meta, ?) WHERE id = ?", `$.${SETTLES_WHEN_META_KEY}`, memoryId);
+      if (what.tags.length > 0) wave2.untagMemory(this, memoryId, what.tags);
+    });
+    this.indexOne(this.readProse(memoryId));
   }
 
   /** A memory's tags, sorted, with how each was found. */

@@ -42,7 +42,8 @@ import type { Outcome } from "./apply.js";
 import type { AccountLog, LogEntry } from "./log.js";
 import type { Undone } from "./delete-state.js";
 import type { SyncTables } from "./tables.js";
-import type { Action, ActionDraft, AnyAction, Instant, Payloads, Ref } from "./types.js";
+import type { Action, ActionDraft, AnyAction, Instant, MemoryAsWritten, Payloads, Ref } from "./types.js";
+import { SETTLES_WHEN_META_KEY } from "../types.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 
@@ -237,6 +238,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   if (row !== undefined && isSelfPageRow(store, id)) return { is: "aside", reason: "is-the-self-page", retry: false };
   // What waits here for it says what its erase has to take off others: on it first, then out of what waits.
   if (row !== undefined) landWaiting(store, [id, ...heldCopies(store, id)]);
+  dropTakenOver(store, tables, id);
   forgetWords(tables, [...new Set([p.id, ...namesOf(store, id)])], store.now());
   if (row === undefined) {
     barId(store, tables, id, ERASED_ELSEWHERE);
@@ -270,11 +272,56 @@ function onlyHere(store: Store, tables: SyncTables, id: Ref, called: Ref, heldAt
   const other = calledElsewhere(tables, id);
   if (tables.whyHere(id) === ONLY_HERE || (other !== null && other !== called)) return;
   tables.set(`${DELETE_KEY.CALLED}${id}`, null);
+  dropTakenOver(store, tables, id);
   tables.keepHere(id, ONLY_HERE, store.now());
   tables.set(`${DELETE_KEY.ALONE}${id}`, `${tables.log() ?? ""} ${String(seq ?? 0)}`);
   tables.takeBack(id, store.now());
   // What went with it, a copy or a fact, is told with it.
   if (tables.get(`${DELETE_KEY.UNDID}${id}`) !== undefined) tables.clash({ action, what: NEWS.ONLY, stands: id, at: store.now() });
+}
+
+/**
+ * A NEW WORDING SAID BEFORE THIS ERASE WAS HEARD OF, and not sent yet, took over the old title, tags and trigger. Nobody
+ * said those of it, and the others have erased them. So it ends as one said afterwards does (`counterpart-deposit.ts`,
+ * `staysWithIt`): without them, here and in what waits. A title or tags of its own stay. One that says exactly the same
+ * again can't be told from one taken over, and goes too.
+ */
+function dropTakenOver(store: Store, tables: SyncTables, id: Ref): void {
+  const old = store.row(id);
+  if (onAccount(store) || old === undefined || old.body === "") return;
+  const tags = store.tagsOf(id).map((t) => t.tag);
+  const trigger = bagOf(old.meta)[SETTLES_WHEN_META_KEY];
+  // An update of that update took them over again.
+  const from = new Set<Ref>([id]);
+  for (const x of from) {
+    for (const m of tables.db.all<{ id: Ref }>("SELECT id FROM memories WHERE body <> '' AND instr(meta, ?) > 0 AND json_extract(meta, '$.updates') = ?", x, x)) {
+      const row = store.row(m.id);
+      if (row === undefined || from.has(m.id) || store.heldBack(m.id) !== null || store.othersHave(row)) continue;
+      from.add(m.id);
+      const its = store.tagsOf(m.id).map((t) => t.tag);
+      const what = {
+        title: row.title !== null && row.title === old.title ? old.title : null,
+        tags: tags.every((t) => its.includes(t)) ? tags : [],
+        trigger: trigger !== undefined && bagOf(row.meta)[SETTLES_WHEN_META_KEY] === trigger,
+      };
+      if (what.title === null && what.tags.length === 0 && !what.trigger) continue;
+      store.dropTakenOver(m.id, what);
+      for (const w of tables.untriedNaming(m.id)) {
+        const a = JSON.parse(w.action) as { payload: { memory?: MemoryAsWritten; earlier?: readonly { readonly title?: string | null }[] } | null };
+        const p = a.payload;
+        if (p?.memory?.id !== m.id) continue;
+        const { [SETTLES_WHEN_META_KEY]: _gone, ...meta } = p.memory.meta;
+        const memory = {
+          ...p.memory,
+          title: p.memory.title === what.title ? null : p.memory.title,
+          tags: p.memory.tags.filter((t) => !what.tags.includes(t.tag)),
+          meta: what.trigger ? meta : p.memory.meta,
+        };
+        const earlier = p.earlier?.map((v) => (v.title === what.title ? { ...v, title: null } : v));
+        tables.db.run("UPDATE sync_queue SET action = ?, rev = rev + 1 WHERE action_id = ?", JSON.stringify({ ...a, payload: { ...p, memory, ...(earlier === undefined ? {} : { earlier }) } }), w.action_id);
+      }
+    }
+  }
 }
 
 /** On the record once, whatever a sweep here is doing with it: cut short, that one is taken up again without waiting for anybody. */
