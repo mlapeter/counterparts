@@ -18,7 +18,7 @@ import type { Bounds, Overwritten } from "../src/clear-file.js";
 import { LOOK_APART_MS, RESTS_MS, SAY_AFTER_MS, SideFiles } from "../src/side-file.js";
 import { tenantDir } from "../src/tenants.js";
 import type { AppOptions } from "../src/app.js";
-import { bearer, connect, rig } from "./oauth-rig.js";
+import { bearer, connect, filesAnew, rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 import { tempRoot, tool } from "./helpers.js";
 
@@ -139,6 +139,7 @@ async function served(
     clock.at += REMOVAL_HOLD_MS + MINUTE;
     r.app.accounts.noteRemovalDue(storeId, clock.at - 1);
     assert.equal(await r.app.finishDueHolds(), 1);
+    await filesAnew(r.app, storeId, clock);
     await run({ r, who, storeId, file, backup, clock });
   } finally {
     await r.close();

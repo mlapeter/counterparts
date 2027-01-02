@@ -1,0 +1,225 @@
+/**
+ * AN ERASE'S FILES WRITTEN ANEW BY A PROCESS OF ITS OWN (`rewrite.ts`), through a real server, a real erase and the real
+ * process. What is asked: the words are in no file when the record says `complete`, and not said before; nobody but the
+ * person whose store it is waits; the index waits for a quiet minute and no longer than an hour; nothing owed is lost.
+ * Invented words only. Hermetic.
+ */
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+
+import { holdForRemoval } from "../../src/core/removal-hold.js";
+import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
+import type { Store } from "../../src/core/store/index.js";
+import type { AppOptions } from "../src/app.js";
+import { startHelper } from "../src/clear-file.js";
+import type { Helper } from "../src/clear-file.js";
+import { AT_THE_LATEST_MS, QUIET_MS } from "../src/rewrite.js";
+import { RESTS_MS } from "../src/side-file.js";
+import { tenantDir } from "../src/tenants.js";
+import { tempRoot, tool } from "./helpers.js";
+import { bearer, connect, filesAnew, rig } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
+
+const MINUTE = 60_000;
+
+interface Served {
+  readonly r: Rig;
+  readonly clock: { at: number };
+  readonly storeId: string;
+  /** A call of the person's own, and one of somebody else's. */
+  readonly own: () => Promise<unknown>;
+  readonly other: () => Promise<unknown>;
+  readonly inStore: <T>(fn: (s: Store) => T) => Promise<T>;
+  /** A long memory with this word at its beginning, in its middle and at its end, and a day later it is erased. */
+  readonly erased: (word: string) => Promise<string>;
+  readonly last: (id: string) => Promise<string | undefined>;
+  readonly holding: (word: string) => string[];
+}
+
+async function served(extra: Partial<AppOptions>, run: (s: Served) => Promise<void>): Promise<void> {
+  const { root, remove } = tempRoot("rewrite-app");
+  const clock = { at: Date.now() };
+  const r = await rig(root, { now: () => clock.at, ...extra });
+  try {
+    const who = await connect(r, { email: "ann@example.com" });
+    const own = (): Promise<unknown> => tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    await own();
+    const storeId = r.app.accounts.liveStoreIds()[0]!;
+    const else_ = await connect(r, { email: "bert@example.com" });
+    const other = (): Promise<unknown> => tool(`${r.origin}/mcp`, "wake", {}, bearer(else_.access));
+    await other();
+    const inStore = <T>(fn: (s: Store) => T): Promise<T> => r.app.tenants.withTenant(storeId, {}, (t, server) => t.serial(async () => fn(server.counterpart.store)));
+    const dir = join(tenantDir(r.app.tenants.root, storeId), "store");
+    await run({
+      r, clock, storeId, own, other, inStore,
+      erased: async (word) => {
+        const id = await inStore((s) => {
+          const fill = Array.from({ length: 2_500 }, (_, i) => `plank${String(i)}`).join(" ");
+          const made = s.put({ type: "memory", kind: "fact", body: `${word} ${fill} ${word} ${fill} ${word}` });
+          assert.equal(holdForRemoval(s, made).ok, true);
+          return made;
+        });
+        clock.at += REMOVAL_HOLD_MS + MINUTE;
+        r.app.accounts.noteRemovalDue(storeId, clock.at - 1);
+        assert.equal(await r.app.finishDueHolds(), 1);
+        return id;
+      },
+      last: (id) => inStore((s) => s.removalRecord(id).at(-1)?.stage),
+      holding: (word) =>
+        (readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile() && readFileSync(join(dir, f)).includes(word)).sort(),
+    });
+  } finally {
+    await r.close();
+    remove();
+  }
+}
+
+/** The real process, let on by hand. */
+function gated(): { start: () => Promise<Helper>; waiting: () => boolean; go: () => void } {
+  let go: (() => void) | null = null;
+  return {
+    start: async () => {
+      const real = await startHelper();
+      return { ...real, rewrite: async (database, ms) => (await new Promise<void>((done) => (go = done)), real.rewrite(database, ms)) };
+    },
+    waiting: () => go !== null,
+    go: () => {
+      const g = go;
+      go = null;
+      g?.();
+    },
+  };
+}
+const until = async (so: () => boolean): Promise<void> => {
+  for (let i = 0; i < 1_000 && !so(); i += 1) await new Promise((done) => setTimeout(done, 10));
+  assert.ok(so(), "it never came");
+};
+
+describe("a store's files after an erase", () => {
+  test("the words are in no file once it says complete, which it doesn't say before", { timeout: 60_000 }, () =>
+    served({}, async ({ r, clock, storeId, erased, last, holding }) => {
+      const id = await erased("ottermoss");
+      assert.equal(await last(id), "chased");
+      assert.notDeepEqual(holding("ottermoss"), [], "pages that no row points at");
+      await filesAnew(r.app, storeId, clock);
+      assert.equal(await last(id), "complete");
+      assert.deepEqual(holding("ottermoss"), []);
+      assert.equal(r.app.accounts.removalDueAt(storeId), null, "and nothing comes back for it");
+    }));
+
+  test("while it is written everybody else is answered; the person whose store it is waits, and gets in between the two", { timeout: 60_000 }, () => {
+    const gate = gated();
+    return served({ startRewriting: gate.start }, async ({ r, clock, storeId, own, other, erased }) => {
+      await erased("ottermoss");
+      for (const file of ["store", "index"]) {
+        clock.at += QUIET_MS + 1;
+        const pass = r.app.rewriteFiles();
+        await until(gate.waiting);
+        let answered = false;
+        const call = own().finally(() => (answered = true));
+        for (let i = 0; i < 3; i += 1) await other();
+        await new Promise((done) => setTimeout(done, 50));
+        assert.equal(answered, false, file);
+        gate.go();
+        await call;
+        await pass;
+      }
+      assert.equal(r.app.accounts.rewrite(storeId), null);
+    });
+  });
+
+  test("the index waits for a minute without a call, and for no more than an hour", { timeout: 60_000 }, () =>
+    served({}, async ({ r, clock, storeId, own, erased }) => {
+      const { accounts } = r.app;
+      await erased("ottermoss");
+      const since = accounts.rewrite(storeId)!.since;
+      assert.equal(await r.app.rewriteFiles(), 1, "the database's own at once");
+      let calls = 0;
+      for (; accounts.rewrite(storeId) !== null && calls < 300; calls += 1) {
+        await own();
+        clock.at += 20_000;
+        await r.app.rewriteFiles();
+      }
+      const took = clock.at - since;
+      assert.ok(took >= AT_THE_LATEST_MS && took < AT_THE_LATEST_MS + MINUTE, `${String(took / MINUTE)} minutes`);
+    }));
+
+  test("another erase between the two begins it anew: neither is complete before both files are", { timeout: 60_000 }, () =>
+    served({}, async ({ r, clock, storeId, erased, last, holding }) => {
+      const { accounts } = r.app;
+      const first = await erased("ottermoss");
+      assert.equal(await r.app.rewriteFiles(), 1, "the database's own at once");
+      const since = accounts.rewrite(storeId)!.since;
+      const second = await erased("quillfen");
+      assert.equal(accounts.rewrite(storeId)!.since, since, "the hour counts from the first");
+      assert.deepEqual([await last(first), await last(second)], ["chased", "chased"]);
+      await filesAnew(r.app, storeId, clock);
+      assert.deepEqual([await last(first), await last(second), holding("ottermoss"), holding("quillfen")], ["complete", "complete", [], []]);
+    }));
+
+  test("a process that dies, or never starts, is a fault: said, tried again after a rest, and nothing is called complete", { timeout: 60_000 }, () => {
+    let how: "dies" | "never starts" | "works" = "never starts";
+    let tries = 0;
+    const startRewriting = async (): Promise<Helper> => {
+      tries += 1;
+      if (how === "never starts") throw new Error("didn't start");
+      const real = await startHelper();
+      return how === "works" ? real : { ...real, rewrite: async (database, ms) => (real.end(), real.rewrite(database, ms)) };
+    };
+    return served({ startRewriting }, async ({ r, clock, storeId, own, erased, last, holding }) => {
+      const id = await erased("ottermoss");
+      await r.app.rewriteFiles();
+      assert.equal(tries, 1);
+      how = "dies";
+      await r.app.rewriteFiles();
+      assert.equal(tries, 1, "not at once");
+      clock.at += RESTS_MS[0]! + 1;
+      await r.app.rewriteFiles();
+      assert.equal(tries, 2);
+      await own();
+      assert.equal(await last(id), "chased");
+      how = "works";
+      clock.at += RESTS_MS[1]!;
+      await filesAnew(r.app, storeId, clock);
+      assert.deepEqual([await last(id), holding("ottermoss")], ["complete", []]);
+    });
+  });
+
+  test("a server that stopped between the two: the next one goes on from there, with the store still shut", { timeout: 60_000 }, async () => {
+    const { root, remove } = tempRoot("rewrite-restart");
+    const clock = { at: Date.now() };
+    let r = await rig(root, { now: () => clock.at });
+    try {
+      const who = await connect(r, { email: "ann@example.com" });
+      await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+      const storeId = r.app.accounts.liveStoreIds()[0]!;
+      const id = await r.app.tenants.withTenant(storeId, {}, (t, server) =>
+        t.serial(async () => {
+          const made = server.counterpart.store.put({ type: "memory", kind: "fact", body: "ottermoss ".repeat(3_000) });
+          assert.equal(holdForRemoval(server.counterpart.store, made).ok, true);
+          return made;
+        }),
+      );
+      clock.at += REMOVAL_HOLD_MS + MINUTE;
+      r.app.accounts.noteRemovalDue(storeId, clock.at - 1);
+      await r.app.finishDueHolds();
+      assert.equal(await r.app.rewriteFiles(), 1);
+      await r.close();
+      r = await rig(root, { now: () => clock.at });
+      const row = r.app.accounts.rewrite(storeId)!;
+      assert.deepEqual([row.storeMark === null, row.indexMark, r.app.tenants.isOpen(storeId)], [false, null, false]);
+      // Nobody has it open, so there is no minute to wait for.
+      assert.equal(await r.app.rewriteFiles(), 1);
+      assert.equal(r.app.accounts.rewrite(storeId), null);
+      const stage = await r.app.tenants.withTenant(storeId, {}, (_t, server) => Promise.resolve(server.counterpart.store.removalRecord(id).at(-1)?.stage));
+      assert.equal(stage, "complete");
+      const dir = join(tenantDir(r.app.tenants.root, storeId), "store");
+      for (const f of ["counterparts.sqlite", "cache/cache.sqlite"]) assert.ok(!readFileSync(join(dir, f)).includes("ottermoss"), f);
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
+});

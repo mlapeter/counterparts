@@ -137,6 +137,8 @@ export interface AppOptions {
   readonly spawner?: Spawner;
   /** For tests: how the process that clears a file beside a store is started (`clear-file.ts`). */
   readonly startClearing?: typeof startHelper;
+  /** The same for the one that writes a store's files anew (`rewrite.ts`). */
+  readonly startRewriting?: typeof startHelper;
   /** The OAuth library's cookie keys, newest first; the first also seeds the forms' CSRF key (`keys.ts#csrfKey`). */
   readonly cookieKeys?: readonly string[];
   readonly cimdFetch?: CimdFetch;
@@ -764,6 +766,7 @@ export function createApp(opts: AppOptions): App {
   };
   const tenants = new Tenants({
     root: join(opts.dataRoot, "tenants"),
+    ...(opts.now === undefined ? {} : { now: opts.now }),
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
     ...(opts.spawner === undefined ? {} : { spawner: opts.spawner }),
     ...(opts.maxOpenStores === undefined ? {} : { maxOpen: opts.maxOpenStores }),
@@ -1090,14 +1093,14 @@ export function createApp(opts: AppOptions): App {
           const { store } = server.counterpart;
           // Cleared since the file was new: then nothing of it is left. Else its round now, which is no older.
           const round = accounts.sideFile(id) === null ? null : walRound(paths.operational(store.dir));
-          finishFiles(store, { marks, rounds: { ...(round === null ? {} : { store: round }), ...(indexRound === null ? {} : { index: indexRound }) } });
+          finishFiles(store, { marks, at: (opts.now ?? Date.now)(), rounds: { ...(round === null ? {} : { store: round }), ...(indexRound === null ? {} : { index: indexRound }) } });
           if (filesWaiting(store).length > 0 || filesOwed(store) !== null) return false;
           // The time of the next sweep, which had counted on this.
           if (indexOwedSince(store) === null) accounts.setRemovalDue(id, eraseWaitsAt(store));
           return true;
         }),
       ),
-    ...(opts.startClearing === undefined ? {} : { startHelper: opts.startClearing }),
+    ...(opts.startRewriting === undefined ? {} : { startHelper: opts.startRewriting }),
   });
   /** One pass at a time: it lets other calls in between its steps, so the timer can come round before it is done. */
   let duePass: Promise<number> | null = null;

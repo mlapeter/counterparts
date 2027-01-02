@@ -1576,6 +1576,23 @@ function reclaim(dir: string, file: FileName, chased: string[], unchased: string
   }
 }
 
+/** One try, and no waiting: the next sweep has another. */
+function emptyBeside(database: string): void {
+  let db;
+  try {
+    db = openDb(database, { busyTimeoutMs: HARDLY_MS });
+    foldWal(db);
+  } catch {
+    /* what is still in it is asked right after */
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      /* the same */
+    }
+  }
+}
+
 /** How long a server's erase waits for another's write to end. */
 const HARDLY_MS = 100;
 /** How often, and how far apart, the fold is tried again on a person's own computer or by a worker: a second in all. */
@@ -1908,7 +1925,14 @@ export function* sweepSteps(
   // Still owed: whoever keeps the time comes back for it, a hold due or not.
   const still = indexOwedSince(store);
   // What waits for a write-ahead file alone, this sweep's among them: looked at, and again in an hour; after a day, daily.
-  const beside = finishBeside(store, opts.onEvent === undefined ? {} : { onEvent: opts.onEvent });
+  let beside = finishBeside(store, told);
+  // Whoever read it may only have stopped reading, with the file still open. It has grown past what a round takes by
+  // then, so later ones never reach its end and nothing says the words have gone (B, 8 of 8 after 600 saves). Emptied
+  // here instead. Not on a server: its backup always reads.
+  if (beside.length > 0 && !later && opts.wait !== false) {
+    beside.forEach(emptyBeside);
+    beside = finishBeside(store, told);
+  }
   const unsaid = filesDue(store);
   const waits = [...waitingBeside(store), ...unsaid].map((w) => (now - w.at > BESIDE_OVERDUE_MS ? BESIDE_OVERDUE_MS : CLAIM_LEASE_MS));
   const nextAt = soonest(soonest(nextHoldAt(store), still === null ? null : Math.max(now, still + CLAIM_LEASE_MS)), waits.length === 0 ? null : now + Math.min(...waits));
