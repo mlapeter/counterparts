@@ -2723,8 +2723,11 @@ keeps it now:
   does it once, at its end, a file a step, and each erase's `complete` waits for it. Killed before that, or the files
   were busy, the next sweep does it and says `complete` for what was left at `chased` (`meta` `removalReclaimOwed`,
   set before every erase, the console's too); killed before the index, the next erase or sweep rebuilds the lot
-  (`cacheErasing`). While either stands a sweep asks to be run again in ten minutes, so a hosted store stays due.
-- **A busy index** is left for the next sweep. **One that can't be read** is rebuilt whole, as before.
+  (`cacheErasing`). While either stands a sweep asks to be run again in an hour, so a hosted store stays due. Nothing is
+  taken over sooner than that: another worker's erase, running now, looks the same (four sweeps at once each said
+  `complete`, and could each have rebuilt the index).
+- **A busy index** is left for the next sweep. **One that can't be read** is rebuilt whole, as before. Where its pages are
+  damaged the rebuild fails too, as it did: the erase says `cache` wasn't reached, and each sweep tries again.
 - **What was left over in the index.** An entry with no live row goes, and so does a pending one. See below for the
   rest. `test/erase-index.test.ts` reads the raw files for all of it.
 

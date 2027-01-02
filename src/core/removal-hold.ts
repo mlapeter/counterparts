@@ -331,11 +331,12 @@ export function unfinishedErases(store: Store): UnfinishedErase[] {
  * Erases whose words are gone and whose record stops at `chased`: the process
  * died before the files were folded, or before it could say so. The sweep that
  * folds them next says `complete`, for the reason and the actor of the erase.
+ * One running now looks the same: `at` is when it was chased.
  */
-export function chasedUnsaid(store: Store): { readonly id: string; readonly actor: "owner" | "self"; readonly reason: string }[] {
+export function chasedUnsaid(store: Store): { readonly id: string; readonly actor: "owner" | "self"; readonly reason: string; readonly at: number }[] {
   return store["ops"]
-    .all<{ id: string; actor: string; reason: string | null }>(
-      `SELECT r.memory_id AS id, r.actor AS actor, d.reason AS reason
+    .all<{ id: string; actor: string; reason: string | null; at: number }>(
+      `SELECT r.memory_id AS id, r.actor AS actor, r.at AS at, d.reason AS reason
          FROM removal_record r
          JOIN memories m ON m.id = r.memory_id
          JOIN removal_record d ON d.seq = (SELECT MIN(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id AND x.stage = 'dark')
@@ -343,7 +344,7 @@ export function chasedUnsaid(store: Store): { readonly id: string; readonly acto
           AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id)
         ORDER BY r.seq`,
     )
-    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "" }));
+    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", at: r.at }));
 }
 
 /** Take up one erase cut short: true for one caller only, as `claimHold` is. */

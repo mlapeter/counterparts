@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
 import { type HoldSweepReport, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
-import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
+import { CLAIM_LEASE_MS, holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
 import { indexDoc } from "../src/core/store/cache.js";
 import { INDEX_PENDING_META_KEY, REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
@@ -213,6 +213,10 @@ const MARKS = ["firstmarkqx", "secondmarkqx", "thirdmarkqx"];
     expect(MARKS.flatMap(holding)).not.toEqual([]);
     const said = (): string[] => ids.map((id) => stages(again, id).at(-1)!);
     expect(said()).toEqual(["chased", "chased", "chased"]);
+    // It could be running still.
+    expect(sweepHeldRemovals(again, { now: clock }).due).toBe(0);
+    expect(said()).toEqual(["chased", "chased", "chased"]);
+    clock += CLAIM_LEASE_MS;
     expect(sweepHeldRemovals(again, { now: clock })).toMatchObject({ due: 0, nextAt: null });
     expect(MARKS.flatMap(holding)).toEqual([]);
     expect(said()).toEqual(["complete", "complete", "complete"]);
@@ -250,7 +254,8 @@ describe("what could not be done is come back for", () => {
     busy("cache/cache.sqlite", () => {
       for (let step = steps.next(); ; step = steps.next()) if (step.done === true) return void (end = step.value);
     });
-    expect(end!).toMatchObject({ erased: [{ id: swept, unchased: 1 }], nextAt: now + 10 * 60_000 });
+    expect(end!).toMatchObject({ erased: [{ id: swept, unchased: 1 }], nextAt: now + CLAIM_LEASE_MS });
+    clock += 2 * CLAIM_LEASE_MS;
     expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ due: 0, nextAt: null });
 
     const owners = put(s, `To go.${LONG} And secondmarkqx.`);
@@ -270,6 +275,7 @@ describe("what could not be done is come back for", () => {
       other!.exec("ROLLBACK");
       other!.close();
     }
+    clock += CLAIM_LEASE_MS;
     sweepHeldRemovals(s, { now: clock });
     expect(["firstmarkqx", "secondmarkqx"].flatMap(holding)).toEqual([]);
   }, 60_000);
@@ -279,6 +285,7 @@ describe("what could not be done is come back for", () => {
     const id = put(s, "The zanzibarrow ledger is under the stairs.");
     busy("cache/cache.sqlite", () => expect(erase(s, id).unchased).toContain("cache"));
     expect(s.search("zanzibarrow").map((h) => h.id)).toEqual([id]);
+    clock += CLAIM_LEASE_MS;
     expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ nextAt: null });
     expect(s.search("zanzibarrow")).toEqual([]);
     expect(holding("zanzibarrow")).toEqual([]);
@@ -435,7 +442,7 @@ describe("one removal whose process is killed once the words are out of the row"
 
         const again = store();
         expect(stages(again, id).at(-1)).toBe("chased");
-        expect(sweepHeldRemovals(again, { now: clock })).toMatchObject({ due: 0, failed: [], nextAt: null });
+        expect(sweepHeldRemovals(again, { now: Date.now() + CLAIM_LEASE_MS })).toMatchObject({ due: 0, failed: [], nextAt: null });
         expect(MARKS_OF_KILLED.flatMap(holding)).toEqual([]);
         expect(others.filter((o, i) => again.search(`number${String(i)}x`)[0]?.id !== o)).toEqual([]);
         expect(stages(again, id).at(-1)).toBe("complete");

@@ -73,7 +73,7 @@ import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
 import { ERASING_META_KEY, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
-import { chasedUnsaid, claimHold, claimUnfinished, dueHolds, nextHoldAt, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
+import { CLAIM_LEASE_MS, chasedUnsaid, claimHold, claimUnfinished, dueHolds, nextHoldAt, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
 import type {
   ProseDoc,
   OwnerRemovalOutcome,
@@ -965,7 +965,10 @@ export function ownerRemoval(
       // record that matters longest.
       reason: addendum === undefined ? because : `${because} [${addendum}]`,
     };
-    store.appendRemovalRecord(note);
+    // `complete` once: a sweep that took this erase for dead (a clock that jumped) may have cleaned the files and said it.
+    const saidSo = (): boolean => store.removalRecord(memoryId).at(-1)?.stage === "complete";
+    if (stage === "complete") store.appendRemovalRecord(note, { unless: saidSo });
+    else store.appendRemovalRecord(note);
     notes.push(note);
     emit("cli.removal.stage", { stage, target: memoryId });
   };
@@ -1019,10 +1022,10 @@ export function ownerRemoval(
   }
   /* null: already gone; the hashes are the chase then, or nothing is */
 
+  // Written down first, that the files are to be folded over it, until they have been: whatever stops this, or that, the next sweep does it.
+  store.setMeta(RECLAIM_OWED_META_KEY, String(store.now()));
   // What every row says now: the erase changes some of them, and the index follows (`Store#reindexSince`).
   const before = store.noteRows(doomedText);
-  // And that the files are to be folded over it, until they have been: whatever stops this, or that, the next sweep does it.
-  store.setMeta(RECLAIM_OWED_META_KEY, "1");
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
   if (opts.finish !== true) append("dark");
@@ -1532,16 +1535,18 @@ export function* sweepSteps(
     yield;
   }
   const left: string[] = [];
-  // Erased by a sweep that died before its end: blanked, and never said to be complete. Read before the index is
-  // looked at, so that what is said of them below is so.
-  const unsaid = chasedUnsaid(store).filter((u) => !erased.some((e) => e.id === u.id));
-  try {
-    // An erase killed before it reached the index, or one the index refused: all of it again, now.
-    if (store.getMeta(ERASING_META_KEY) !== undefined) store.reindexSince(store.noteRows());
-  } catch {
-    left.push("cache");
-  }
-  if (unsaid.length > 0 || store.getMeta(RECLAIM_OWED_META_KEY) !== undefined) {
+  // WHAT ANOTHER ERASE LEFT, once it is old enough to be dead and not running beside this one (`CLAIM_LEASE_MS`, as a
+  // claim is). Erased, and never said to be complete: read before the index is looked at, so that what is said is so.
+  const old = (at: number): boolean => now - at >= CLAIM_LEASE_MS;
+  const unsaid = chasedUnsaid(store).filter((u) => old(u.at) && !erased.some((e) => e.id === u.id));
+  const since = owedSince(store);
+  if (erased.length > 0 || unsaid.length > 0 || (since !== null && old(since))) {
+    try {
+      // An erase killed before it reached the index, or one the index refused: all of it again, now.
+      if (store.getMeta(ERASING_META_KEY) !== undefined) store.reindexSince(store.noteRows());
+    } catch {
+      left.push("cache");
+    }
     // Two files, each a step of its own: in a large memory the index's is most of it.
     foldStore(store.dir, [], left);
     yield;
@@ -1550,10 +1555,19 @@ export function* sweepSteps(
       settleMeta(store, RECLAIM_OWED_META_KEY);
       for (const u of unsaid) {
         try {
-          store.appendRemovalRecord({ memoryId: u.id, stage: "complete", actor: u.actor, reason: u.reason });
+          store.appendRemovalRecord(
+            { memoryId: u.id, stage: "complete", actor: u.actor, reason: u.reason },
+            { unless: () => !chasedUnsaid(store).some((x) => x.id === u.id) },
+          );
         } catch {
           /* the next sweep says it */
         }
+      }
+    } else {
+      try {
+        store.setMeta(RECLAIM_OWED_META_KEY, String(now));
+      } catch {
+        /* it stands as it was */
       }
     }
   }
@@ -1568,17 +1582,21 @@ export function* sweepSteps(
   }
   const active = store.holds();
   // Still owed: whoever keeps the time comes back for it, a hold due or not.
-  const owed = store.getMeta(RECLAIM_OWED_META_KEY) !== undefined || store.getMeta(ERASING_META_KEY) !== undefined || chasedUnsaid(store).length > 0;
-  const nextAt = soonest(nextHoldAt(store), owed ? now + FOLD_RETRY_MS : null);
+  const owed = [owedSince(store), ...chasedUnsaid(store).map((u) => u.at)].filter((at) => at !== null);
+  const nextAt = soonest(nextHoldAt(store), owed.length === 0 ? null : Math.max(now, Math.min(...owed) + CLAIM_LEASE_MS));
   opts.onEvent?.("cli.removal.sweep", { due: due.length + taken, erased: done.length, failed: failed.length, skipped, waiting: active.length });
   return { due: due.length + taken, erased: done, failed, skipped, nextAt };
 }
 
-/** Box 2 `meta`: a sweep's erases are done and the files not yet folded over them (`sweepSteps`). */
+/** Box 2 `meta`: since when the files are to be folded over an erase, and haven't been (`sweepSteps`). */
 const RECLAIM_OWED_META_KEY = "removalReclaimOwed";
 
-/** How long a sweep that couldn't clean the files waits to be run again. */
-const FOLD_RETRY_MS = 10 * 60 * 1000;
+/** Since when something is owed to the files; null when nothing is. 0: owed, and nothing says since when. */
+function owedSince(store: Store): number | null {
+  const at = store.getMeta(RECLAIM_OWED_META_KEY);
+  if (at === undefined) return store.getMeta(ERASING_META_KEY) === undefined ? null : 0;
+  return Number(at) || 0;
+}
 
 const soonest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.min(a, b));
 
