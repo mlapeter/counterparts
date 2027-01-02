@@ -4742,7 +4742,10 @@ describe("the destruction path is importable from this directory only", () => {
         if (/from\s+["'][^"']*\/removal\.js["']|import\s*\(\s*["'][^"']*\/removal\.js["']|require\s*\(\s*["'][^"']*\/removal\.js["']/.test(line)) hits.push(`${name}: ${line.trim()}`);
       }
     }
-    expect(hits).toEqual(['app.ts: import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";']);
+    // `sweepSteps` (2027-01-01) is the sweep this file always ran, a step at a
+    // time, and still all it may import. It takes no id: what it erases it reads
+    // off the store's own record (`test/erase-index.test.ts`, "takes nobody's word").
+    expect(hits).toEqual(['app.ts: import { sweepSteps } from "../../src/adapters/cli/removal.js";']);
   });
 
   test("the seam's CHASE is imported by this directory only — a type import is not a caller", () => {
