@@ -17,6 +17,9 @@
  * ITS WORDS ON ONE SIDE MAY HAVE BEEN CORRECTED SINCE: they are still the same
  * memory if both were written before that correction, and the correction stands.
  *
+ * OR GIVEN WAY TO ANOTHER MEMORY HERE: still the same one, unless it was said
+ * where that was known (`said-again.ts`).
+ *
  * NOTHING IS LOST WHEN TWO BECOME ONE: a second title, a card's other words and
  * every earlier version are kept in its history; tags, feelings and traits are
  * added; its strength is the higher of the two (`Store#adoptHistory`).
@@ -35,6 +38,8 @@ import { landFields, later, setStamps, stampsOf, stampsThere } from "../handlers
 import { mergeActionId } from "../record.js";
 import { NOT_HERE, isReworded, nameOf, ownStarter, reworded } from "../starters.js";
 import { envelope } from "./queue.js";
+import { carryNotes } from "../named.js";
+import { gaveWay } from "../said-again.js";
 import { bagOf, isLaterPart, textsOf } from "./rows.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { FieldPatch, Stamp } from "../handlers/land.js";
@@ -75,6 +80,7 @@ export function meet(ctx: ApplyContext<"save">): Outcome | null {
   const twin = words.saying(hashText(m.body)).find((x) => isTwin(ctx, x, m, carried));
   if (twin !== undefined) {
     tables.join(m.id, twin, "same-words", store.now());
+    carryNotes(tables, m.id, twin);
     return sameOne(ctx, twin, m, carried);
   }
   const held = heldSaying(store, m.body, action.at);
@@ -145,8 +151,9 @@ function isTwin(ctx: ApplyContext<"save">, x: Ref, m: MemoryAsWritten, { earlier
   if (m.body === REDACTED_REFLECTION) return false;
   const row = store.row(x);
   if (row === undefined || row.type !== "memory" || row.body === "" || store.holdState(x) !== null || isCardFact(row)) return false;
-  // Folded away by a night, or gone to a newer one: what stands in its place is the memory now.
-  if (row.archived === 1) return false;
+  // Faded, or put away by a person: what comes is told anew. Gone to another one: it is that memory still, and what took its
+  // place stands, unless whoever said it again had seen that (`said-again.ts`).
+  if (row.archived === 1 && (!gaveWay(store, ctx.tables, x) || (ctx.payload.again ?? []).some((y) => ctx.here(y) === x))) return false;
   const bag = bagOf(row.meta);
   if (bag["updates"] !== undefined || row.source === ACCOMMODATION_SOURCE) return false;
   // Two memories one computer kept apart are two here.

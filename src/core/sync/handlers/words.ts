@@ -1,5 +1,5 @@
 /** WHAT IS SAID AND CORRECTED: saves, corrections, replacements, archives, two that say one thing, a journal's additions, and what was settled. */
-import { undo, withdrawSlot } from "../../reconsolidation.js";
+import { CORRECTED_REASON, undo, withdrawSlot } from "../../reconsolidation.js";
 import { mergeDayArchive } from "../defaults.js";
 import { SAME_SAID } from "../../store/joined-copies.js";
 import { hashText } from "../../store/prose.js";
@@ -7,14 +7,14 @@ import { meet, meetStarter } from "../merge/meet.js";
 import { aboutOfRow, landAbout } from "./about.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { STANDS_AGAIN, TWO_REPLACEMENTS, TWO_SETTLES, UNDO_UNKNOWN, UNDO_UNNAMED } from "../stand-news.js";
-import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack, waitedFor } from "../named.js";
+import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack, settlesBack, waitedFor } from "../named.js";
 import { landFields, bornThere, noteBorn, ownLanded, ownSent } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
 import { actorOf, coreStands, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
 import { correctsDeleted, namedBefore } from "../deletes.js";
 import type { ContradictionRow, Store } from "../../store/index.js";
 import type { Handler, Outcome } from "../apply.js";
-import type { Cause } from "../named.js";
+import type { Cause, Name } from "../named.js";
 import type { SyncTables } from "../tables.js";
 import type { AnyAction, Instant, Payloads, Ref } from "../types.js";
 import type { Answer } from "./stands.js";
@@ -22,12 +22,16 @@ import type { Answer } from "./stands.js";
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
 export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
+  const known = ctx.here(ctx.payload.memory.id);
   bornThere(ctx);
   const out = meetStarter(ctx) ?? byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed }));
   if (out.is === "applied") namedBefore(ctx.store, ctx.tables, ctx.payload.memory.id);
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
   // And what it took the place of names it now.
   if (out.is === "applied") for (const old of waitedFor(ctx.tables, ctx.here(ctx.payload.memory.id))) outStands(ctx.store, ctx.tables, old);
+  // One that was here under another name: what had been taken back under this one is, of the two.
+  const id = ctx.here(ctx.payload.memory.id);
+  if (id !== known) for (const p of settlesBack(ctx.tables)) if (p.x === id || p.y === id) settled(ctx.store, ctx.tables, p.x, p.y, null);
   // A row says where it was when it was read, and a word or a settle since may say otherwise.
   if (out.is === "applied" || out.is === "already") coreStands(ctx.store, ctx.tables, ctx.here(ctx.payload.memory.id));
   return out;
@@ -156,7 +160,7 @@ export const settle: Handler<"settle"> = ({ store, tables, action, receivedAt, p
   const answer: Answer = { ...nameOf(action), how: p.how, holds: p.holds === null ? null : here(p.holds), over: p.over === null ? null : here(p.over), actor: p.actor, why: p.why };
   noteCame(tables, answer, receivedAt);
   noteCame(tables, answer, p.first?.came);
-  if (settleBack(tables, a, b, answer)) return { is: "already", why: TAKEN_BACK };
+  if (settleBack(tables, a, b, answer) || backUnderAnotherName(store, tables, answer)) return { is: "already", why: TAKEN_BACK };
   // The same said again corrected nothing, and the erase of either undid it where it was known (`describe.ts`, "settled").
   const source = tables.get(sourceKey(p.pair)) ?? "settle";
   if (gone.length > 0 && SAME_SAID.has(source)) return { is: "already" };
@@ -171,6 +175,22 @@ export const settle: Handler<"settle"> = ({ store, tables, action, receivedAt, p
     keepAnswer(tables, pair, answer, store.livedDay());
   }
   return settled(store, tables, a, b, answer);
+};
+
+/**
+ * What took its place had two names, and was erased before this computer could hear they were one: the same correction is
+ * told under one of them and taken back under the other. Its own name says it is the same.
+ */
+const backUnderAnotherName = (store: Store, tables: SyncTables, x: Answer): boolean =>
+  x.how === "corrected" && x.over !== null && x.holds !== null && goneHere(store, x.holds) && causeBack(tables, x.over, { at: x.at, computer: x.computer, by: null, why: CORRECTED_REASON });
+const goneHere = (store: Store, id: Ref): boolean => store.row(id) === undefined || store.isErased(id);
+/** The other way round: the one standing here under another name. */
+const underAnotherName = (store: Store, tables: SyncTables, ids: readonly Ref[], of: Name): { readonly a: Ref; readonly b: Ref } | null => {
+  for (const over of ids) {
+    const rows = tables.db.all<{ holds: Ref }>("SELECT holds FROM contradictions WHERE over = ? AND state = 'settled' AND how = 'corrected' AND holds IS NOT NULL", over);
+    for (const { holds } of rows) if (!ids.includes(holds) && goneHere(store, holds) && ids.some((x) => x !== over && goneHere(store, x)) && saidOf(tables, over, holds).some((s) => s.stands && sameName(s, of))) return { a: over, b: holds };
+  }
+  return null;
 };
 
 /** One that gives way, or comes back, can't be touched while it waits on a delete: this lands when it is back. Of the one that stays nothing is asked. */
@@ -205,7 +225,8 @@ function settled(store: Store, tables: SyncTables, a: Ref, b: Ref, came: Answer 
  * an answer it had beaten stands again. `withdrawn`: nobody had settled it, and
  * the question itself is gone; one settled here stands. Builders C and D.
  */
-export const settleUndo: Handler<"settle.undo"> = ({ store, tables, action, payload: p, seq, here, gone }) => {
+export const settleUndo: Handler<"settle.undo"> = (ctx) => {
+  const { store, tables, action, payload: p, seq, here, gone } = ctx;
   const [a, b] = [here(p.a), here(p.b)];
   const pair = store.contradictionBetween(a, b);
   if (p.withdrawn === true) {
@@ -225,6 +246,8 @@ export const settleUndo: Handler<"settle.undo"> = ({ store, tables, action, payl
   if (waits !== null) return waits;
   const had = before.find((s) => sameName(s, of));
   noteSettleUndone(tables, a, b, of);
+  const other = had === undefined ? underAnotherName(store, tables, [a, b], of) : null;
+  if (other !== null) return settleUndo({ ...ctx, payload: { ...p, ...other } });
   // A row read again says so to everybody, also to who never had it.
   if (had === undefined) return { is: "already", ...(isRow(action) ? {} : { clash: { what: UNDO_UNKNOWN, stands: p.pair } }) };
   if (had.stands) {

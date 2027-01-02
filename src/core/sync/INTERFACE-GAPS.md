@@ -52,5 +52,22 @@ Whoever builds such a door has to keep:
 - **A newer wording that quotes too** is named only by a computer that has the deleted words. If the rewriting is made after
   every such computer has erased, nobody can name it.
 - **Not held today:** the row is rewritten after the delete, and a computer that joins within the 24 hours brings the same
-  reflection in the old words under an id of its own. The erase names only what the row said before, so that computer's copy
-  keeps the old words, and its erase is called complete.
+  reflection in the old words under an id of its own. Both rows then stand there, the rewritten one and its own, and no name
+  in the erase reaches the second: it keeps the old words, and the erase is called complete.
+
+## 5. Bringing back what an erase emptied that shouldn't have been
+
+Today: a known difference (CONTRACT 13, 2). A computer erased by its own clock, the delete had been undone in time elsewhere,
+and what quoted the memory stays empty there.
+
+A possible way:
+
+1. The erase at the end of the 24 hours notes, for its delete, which rows it emptied or cut, and which part. Ids only.
+2. What brings the memory back out of the log (`deletes.ts#bringBack`) also reads what the log says of those rows, and puts
+   back only the parts that are still empty.
+3. Only where no other delete wants the row empty. That computer can't ask it any more, since those words are gone too: for
+   every other memory erased there it would first have to wait until the account has told its own erase of that one. What an
+   erase notes now (`delete.named.`, `delete.also.`) says which memories the others may not know; not those they have.
+4. The log keeps words for a month. After longer than that the rows would have to come from the account's own copy.
+
+Not built: no words are lost to the person, and 3 is a new road by which the words of another delete could come back.

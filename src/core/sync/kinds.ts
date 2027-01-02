@@ -76,7 +76,7 @@ const none = (): readonly Ref[] => [];
 export { REASON_CODE };
 
 export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
-  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed), marks: opt(marks) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
+  save: { fields: { memory, names: opt(list(memoryRef)), again: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed), marks: opt(marks) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
   "journal.append": { fields: { id: memoryRef, added: text, before: text, meta: bag, model: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
   same: { fields: { later: memoryRef, earlier: memoryRef, via: one("relay", "night") }, needs: (p) => [p.later, p.earlier], words: none, wrote: "none" },
 

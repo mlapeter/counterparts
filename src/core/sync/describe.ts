@@ -34,6 +34,7 @@ import { SAME_SAID } from "../store/joined-copies.js";
 import { EARLIER_OF_META } from "../store/operational.js";
 import { PRESSURE_SOURCE } from "./named.js";
 import { clearedMarker } from "../self/page.js";
+import { saidAgain } from "./said-again.js";
 import { PLAIN_REASON, PageHistory, noteCopy, sentCopy } from "./page-cut.js";
 import type { SentCopy } from "./page-cut.js";
 import { NO_ADDRESS } from "./tables.js";
@@ -294,7 +295,7 @@ export function bornDrafts(store: Store, tables: SyncTables, id: Ref): readonly 
   // Born into the core, or held there: a revision of a core memory takes its place (`revision.ts`).
   const gathered = row.promoted_identity === 1 || row.protected === 1 ? strengthAsWritten(store, id) : null;
   const strength = gathered === null ? {} : { strength: gathered };
-  return [card === null ? { kind: "save", at, payload: { memory, ...strength } } : { kind: "card.save", at, payload: { memory, ...card, ...strength } }];
+  return [card === null ? { kind: "save", at, payload: { memory, ...(memory.type === "memory" ? saidAgain(store, tables, id) : {}), ...strength } } : { kind: "card.save", at, payload: { memory, ...card, ...strength } }];
 }
 
 // ── the page and a handoff, which have kinds of their own ───────────────────

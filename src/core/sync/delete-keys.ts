@@ -8,7 +8,7 @@ import type { Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { ComputerId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", LOOK: "delete.look", HANGS: "delete.hangs.", CALLED: "delete.called.", NIGHT_TOLD: "told.night.", ROWS: "delete.rows.", NAMED: "delete.named.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", LOOK: "delete.look", HANGS: "delete.hangs.", CALLED: "delete.called.", NIGHT_TOLD: "told.night.", ROWS: "delete.rows.", NAMED: "delete.named.", ALSO: "delete.also.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
 /** Is this the online memory, with the log in its own file? */
 export const onAccount = (store: Store): boolean => store.syncRead((t) => t.get(STATE.LOG_IDENTITY) !== undefined) === true;
@@ -33,7 +33,7 @@ export interface Wording {
   readonly by?: ComputerId | undefined;
   readonly said?: Instant | undefined;
 }
-const PART = /^(text|before|title|why)(?:\.(\d+)(?:\.(\w*)\.(\d+))?)?:/;
+const PART = /^(text|before|title|why)(?:\.(\d+)(?:\.([\w-]*)\.(\d+))?)?:/;
 export const partOf = (what: NamedPart, id: Ref, w: Wording = {}): string => `${what}${w.at === undefined ? "" : `.${String(w.at)}${w.by === undefined ? "" : `.${w.by}.${String(w.said ?? w.at)}`}`}:${id}`;
 /** Which part, and which wording of it. Null for the whole row. */
 export const partNamed = (named: string): ({ readonly what: NamedPart } & Wording) | null =>
@@ -46,7 +46,8 @@ export function asSaid(named: readonly string[]): Said {
   const rows = named.filter((x) => !PART.test(x));
   return { ...(rows.length === 0 ? {} : { rows }), ...(parts.length === 0 ? {} : { parts }) };
 }
-export const asNamed = (p: Said): string[] => [...(p.rows ?? []), ...(p.parts ?? []).map((x) => partOf(x.what, x.id, x))];
+/** One whose wording can't be read here is the whole row: a name that says nothing would empty nothing, and nobody hear of it. */
+export const asNamed = (p: Said): string[] => [...(p.rows ?? []), ...(p.parts ?? []).map((x) => ((named) => (PART.test(named) ? named : x.id))(partOf(x.what, x.id, x)))];
 /** Those named for this memory, by the ids they have here: another computer knows a memory by its own. */
 export const namedFor = (t: SyncTables, id: Ref): ReadonlySet<string> =>
   new Set((t.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []).map((x) => `${PART.exec(x)?.[0] ?? ""}${t.here(rowNamed(x))}`));

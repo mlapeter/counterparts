@@ -842,6 +842,48 @@ describe("a night that was shown the memory, and says its words", () => {
       assert.deepEqual([w.online.row(other)?.archived_reason, holding(w.online.dir, MARK), w.online.removalRecord(id).at(-1)?.stage], ["(taken out with a deleted memory)", [], "complete"]);
     }));
 
+  for (const cited of [true, false])
+    test(`erased by its own clock with sync off, and taken back in time elsewhere: who joins later has the reflection that ${cited ? "named" : "quoted"} it whole`, () =>
+      world(async (w) => {
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        for (const x of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) x.store.advanceClock(d);
+        const id = await save(b, WORDS);
+        const entry = b.did(() => b.store.put({ type: "memory", kind: "fact", title: "Reflected: once more", body: `I read it again: ${WORDS}`, meta: { reflection: "rfl_again", cites: cited ? [id] : [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(b.store, x)! } }]);
+        // And a night as the tools write it, on the one that will empty it, or on the other.
+        const n = cited ? a : b;
+        await call(n, "dream", { phase: "begin" });
+        await asTheDoor(w, b, a);
+        const dream = String((await call(n, "dream", { phase: "begin" }))["dream"]);
+        await call(n, "dream", { phase: "journal", dream, title: "A key", text: `I stood in the greenhouse: ${WORDS}` });
+        const night = String((await call(n, "reflect", { phase: "begin", dream }))["reflection"]);
+        await call(n, "reflect", { phase: "finish", reflection: night, entry: `Again and again: ${WORDS}`, cites: cited ? [id] : [], share: null });
+        await asTheDoor(w, b, a);
+        const wrote = (x: { dream(d: string): { journal: string | null } | undefined; reflection(d: string): { entry: string | null } | undefined }): unknown[] => [x.dream(dream)?.journal, x.reflection(night)?.entry];
+        for (const x of [a, b]) assert.deepEqual(wrote(x.store), [`I stood in the greenhouse: ${WORDS}`, `Again and again: ${WORDS}`]);
+        await removeIt(b, id);
+        await asTheDoor(w, b, a);
+        a.store.syncStep((t) => t.turnOff());
+        w.pass(2 * HOUR);
+        await b.server.call("remember", { remove: { id, undo: true } });
+        await asTheDoor(w, b);
+        w.pass(2 * DAY);
+        sweepHeldRemovals(a.store, { now: a.now });
+        assert.equal(a.store.isErased(id), true);
+        turnOn(a.store, (await w.log.identity()).log);
+        for (let i = 0; i < 3; i += 1) {
+          await asTheDoor(w, a, b);
+          w.pass(11 * HOUR);
+        }
+        const c = await w.add("attic");
+        for (let i = 0; i < 3; i += 1) {
+          await asTheDoor(w, c, a, b);
+          w.pass(11 * HOUR);
+        }
+        // On the laptop it stays empty (CONTRACT 13, known differences); the memory itself is back.
+        assert.deepEqual([a.store.row(id)?.body, a.store.row(entry)?.body.startsWith("[This reflection was redacted")], [WORDS, true]);
+        for (const s of [w.online, b.store, c.store]) assert.deepEqual([s.dir.split("/").at(-1), s.row(id)?.body, s.row(entry)?.body, ...wrote(s)], [s.dir.split("/").at(-1), WORDS, `I read it again: ${WORDS}`, `I stood in the greenhouse: ${WORDS}`, `Again and again: ${WORDS}`]);
+      }));
+
   test("erased in the middle of the night: what waited to go out doesn't say it", () =>
     world(async (w) => {
       const [a, b] = [await w.add("laptop"), await w.add("desk")];

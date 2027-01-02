@@ -19,6 +19,7 @@
  *
  * WHAT STAYS has its reason in `left`, and is still in its own store.
  */
+import { saidAgainIn } from "../said-again.js";
 import { changedAsWritten } from "../handlers/land.js";
 import { pairId } from "../handlers/stands.js";
 import { handedAtNight, nightDays } from "../handed.js";
@@ -43,7 +44,9 @@ import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf 
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
 import { MADE_BY_A_SETTLE, OUT, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
 import { undoneApart } from "../tag-words.js";
-import { DELETE_KEY, asSaid } from "../delete-keys.js";
+import { DELETE_KEY, asSaid, keysUnder, rowNamed } from "../delete-keys.js";
+import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
+import { REDACTED_JOURNAL } from "../../store/night-quotes.js";
 import { STATE } from "../tables.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";
@@ -468,12 +471,22 @@ class Reader {
     return row.type === "schema" ? bagOf(row.meta)["role"] : null;
   }
 
+  private againOf: ((id: Ref) => { again?: readonly Ref[] }) | null = null;
+  private again(id: Ref): { again?: readonly Ref[] } {
+    this.againOf ??= this.store.syncRead((t) => saidAgainIn(this.store, t)) ?? (() => ({}));
+    return this.againOf(id);
+  }
+
   /** One row into its action. False: it stays. */
   private one(row: MemoryRow): boolean {
     if (this.kept.has(row.id)) return false;
     const why = this.reasonToStay(row);
     if (why !== null) {
       this.stays(row.id, why);
+      return false;
+    }
+    if (row.body === REDACTED_REFLECTION && this.emptiedForNothing().has(row.id) && this.store.othersHave(row)) {
+      this.stays(row.id, "emptied-by-an-undone-delete");
       return false;
     }
     const written = asWritten(this.store, row.id);
@@ -504,7 +517,7 @@ class Reader {
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
         this.put(`card_${what}`, bornAt(row), { kind: "card.save", payload });
       } else {
-        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...(memory.about === null ? {} : this.store.syncRead((t) => aboutTold(t, row))), ...carried } });
+        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...(memory.type === "memory" ? this.again(row.id) : {}), ...(memory.about === null ? {} : this.store.syncRead((t) => aboutTold(t, row))), ...carried } });
       }
     });
     this.going.add(row.id);
@@ -992,7 +1005,7 @@ class Reader {
         this.stays(d.id, "night-undone");
         continue;
       }
-      if (d.journal === null) continue;
+      if (d.journal === null || this.nightToldWhole(d.id, d.journal)) continue;
       const shown = idsIn(d.shown);
       const touched = this.held.length === 0 ? [] : store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2]);
       if (this.namesHeld([...shown, ...touched]) || this.tellsOfHeld(d.title, d.journal)) {
@@ -1017,7 +1030,7 @@ class Reader {
     }
     for (const r of store.reflections({ limit: NO_LIMIT }).reverse()) {
       if (this.timeUp()) yield* this.stop();
-      if (r.entry === null && r.share === null) continue;
+      if ((r.entry === null && r.share === null) || this.nightToldWhole(r.id, r.entry ?? r.share)) continue;
       const [shown, cites, shareCites] = [idsIn(r.shown), idsIn(r.cites), idsIn(r.share_cites)];
       if (this.namesHeld([...shown, ...cites, ...shareCites, r.entry_id]) || this.tellsOfHeld(r.entry, r.share)) {
         this.stays(r.id, "names-a-deleted-memory");
@@ -1044,6 +1057,31 @@ class Reader {
       });
     }
   }
+  /**
+   * WHAT AN ERASE HERE EMPTIED AND SHOULDN'T HAVE: with sync off it went by its own clock, and the delete had been taken
+   * back in time elsewhere. The memory comes back; what quoted it stays empty here (CONTRACT 13, known difference 2). The
+   * others have it whole, and who joins next would take the empty one for what an erase left, and the words no more.
+   */
+  private emptiedForNothing(): ReadonlySet<Ref> {
+    if (this.forNothing !== null) return this.forNothing;
+    const [undone, stands] = [new Set<Ref>(), new Set<Ref>()];
+    for (const { ref, value } of this.store.syncRead((t) => keysUnder(t, DELETE_KEY.NAMED)) ?? []) {
+      const ends = this.store.isErased(ref) ? endsOf(this.store, ref) : [];
+      const back = new Set(JSON.parse(this.store.syncRead((t) => t.get(`${DELETE_KEY.BACK}${ref}`)) ?? "[]") as Instant[]);
+      for (const x of value.split(" ")) (ends !== null && ends.every((at) => back.has(at)) ? undone : stands).add(rowNamed(x));
+    }
+    // One that says another memory too, whose erase stands, is empty for that one.
+    for (const x of stands) undone.delete(x);
+    return (this.forNothing = undone);
+  }
+  private forNothing: ReadonlySet<Ref> | null = null;
+  private nightToldWhole(id: Ref, now: string | null): boolean {
+    if (now !== REDACTED_REFLECTION && now !== REDACTED_JOURNAL) return false;
+    if (!this.emptiedForNothing().has(id) || this.store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${id}`)) === undefined) return false;
+    this.stays(id, "emptied-by-an-undone-delete");
+    return true;
+  }
+
   private namesHeld(of: readonly (Ref | null)[]): boolean {
     return this.held.length > 0 && of.some((x) => x !== null && this.held.some((h) => h.id === x));
   }
