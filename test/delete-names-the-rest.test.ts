@@ -404,3 +404,16 @@ test("a belief that says it is named, and a yes deletes it by its id; one that d
   expect(((await call("remember", { remove: { id: says } }))["remove"] as Record<string, unknown>)["ok"]).toBe(true);
   expect(s.counterpart.store.isHeld(says)).toBe(true);
 });
+
+test("a belief that rests on the deleted memory and says something else is not named", async () => {
+  const call = async (name: "remember" | "dream" | "reflect", args: Record<string, unknown>): Promise<Record<string, unknown>> => (await s.call(name, args)).structuredContent;
+  const id = s.counterpart.store.put({ type: "memory", kind: "fact", body: LINES[0]!, salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
+  const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+  await call("dream", { phase: "propose", dream, changes: [{ action: "belief-candidate", subject: "us", text: "We both like a week that has a shape to it.", sources: [id] }] });
+  await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard." });
+  const reflection = String((await call("reflect", { phase: "begin", dream }))["reflection"]);
+  await call("reflect", { phase: "finish", reflection, entry: "I like the mornings.", beliefs: { adopt: [{ candidate: `${dream}#1` }] } });
+  const belief = s.counterpart.store.list({ type: "schema", archived: false }).find((x) => s.counterpart.store.row(x)?.body.includes("has a shape"));
+  expect(s.counterpart.store.supportOf(String(belief)).map((r) => r.memoryId)).toContain(id);
+  expect(stillSaid(s.counterpart.store, id, [])).toMatchObject({ said: null, named: [], more: [], unnamed: [] });
+});
