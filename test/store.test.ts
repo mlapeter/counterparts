@@ -64,6 +64,7 @@ import { bodyOf, makeBodyUnreadable, versionBodies } from "./store-fixture.js";
 // The word `sleep/dedup.ts` writes when it archives a duplicate, imported so
 // the seam's copy of it is pinned equal rather than hoped equal.
 import { MERGE_ARCHIVE_REASON } from "../src/core/sleep/index.js";
+import { writeMethodArgs } from "./write-method-args.js";
 
 const STORE_SRC = fileURLToPath(new URL("../src/core/store/", import.meta.url));
 
@@ -1884,117 +1885,7 @@ describe("an instrument does not write at open (live-verify 2026-08-25)", () => 
 // ── observer mode, at the seam ───────────────────────────────────────────────
 
 describe("observer mode is enforced at the store seam", () => {
-  const args: Record<string, unknown[]> = {
-    put: [mem("x")],
-    putMany: [[mem("x")]],
-    revise: ["mem_000000000000", { body: "y" }],
-    appendBody: ["mem_000000000000", { body: "y and more" }],
-    supersede: ["mem_000000000000", mem("y")],
-    archive: ["mem_000000000000", "reason"],
-    updatePhysics: ["mem_000000000000", { uses: 1 }],
-    reinforce: ["mem_000000000000", 1],
-    setBand: ["mem_000000000000", "semantic", 1],
-    carryInto: ["mem_000000000000", "mem_000000000000"],
-    carryCraftBorn: ["mem_000000000000", "mem_000000000000"],
-    link: [{ src: "mem_000000000000", dst: "mem_000000000000", weight: 1, day: 0 }],
-    linkMany: [[{ src: "mem_000000000000", dst: "mem_000000000000", weight: 1, day: 0 }]],
-    setProspective: [
-      {
-        memoryId: "mem_000000000000",
-        windowKey: "w",
-        eventDate: "2026-09",
-        precision: "month",
-        state: "armed",
-      },
-    ],
-    addFeelings: ["mem_000000000000", [{ whose: "owner", core: "happy", emotion: "hopeful", strength: 0.5 }]],
-    addTraits: ["mem_000000000000", [{ axis: "agreeable-candid", toward: "candid", strength: 0.5 }]],
-    advanceClock: ["2026-08-26"],
-    setMeta: ["k", "v"],
-    setMetaMany: [[["k", "v"]]],
-    updateMeta: ["k", () => "v"],
-    setGateRecords: [[{ sessionId: "s1", kind: "surfaced", ref: "mem_000000000000", turn: 1, lastDay: 0 }]],
-    pruneGateSessions: [],
-    rewriteGateValues: ["scalar", "state", "x", () => null],
-    appendEvent: [{ name: "probe", day: 0 }],
-    pruneEvents: [],
-    setRanking: [[{ id: "mem_000000000000", strength: 0.5, band: "episodic", day: 0 }]],
-    pruneSupersededVersions: [],
-    appendRemovalRecord: [{ memoryId: "mem_000000000000", stage: "requested", actor: "owner" }],
-    rebuildCache: [],
-    noteRows: [],
-    reindexSince: [{ whole: false, rows: new Map(), words: [] }],
-    pruneDeadIndex: [],
-    restemIndex: [],
-    coverPostingsIndex: [],
-    buildReadIndexes: [],
-    clearOldReflectionWords: [],
-    inOneWrite: [() => undefined],
-    vacuumCache: ["2026-08-26"],
-    reindexPending: [],
-    embedOne: ["mem_0"],
-    // v8 (2026-09-26, dreaming + consolidation).
-    replayReturn: ["mem_000000000000", 1, "drm_x"],
-    recordHintDisplay: [1, [{ id: "mem_000000000000", load: 1 }]],
-    supersedeInto: ["mem_000000000000", "mem_000000000000", "dream-merge"],
-    restoreSuperseded: ["mem_000000000000", "dream-merge"],
-    restoreEdge: ["mem_000000000000", "mem_000000000000", null],
-    sweepEdges: [{ floor: 0.02, staleOnOrBefore: 0 }, () => true],
-    sweepArchivedEdges: [["episode-regrown"]],
-    retractFeelings: [["fel_x"]],
-    retractDreamReturns: ["drm_x"],
-    retractDreamNominations: ["drm_x"],
-    appendCoreEvent: [{ memoryId: "mem_000000000000", action: "nominated", day: 0 }],
-    openDream: [{ id: "drm_x", day: 0 }],
-    updateDream: ["drm_x", { state: "undone" }],
-    recordDreamChange: ["drm_x", { action: "link" }],
-    markDreamChangeUndone: ["drm_x", 1],
-    setDreamAsk: [{ date: "2026-09-26", state: "offered", day: 0 }],
-    reclaimDreamAsk: [{ date: "2026-09-26", prevAt: 0, state: "launched", day: 0 }],
-    // v9 (2026-09-27, reflection + core by meaning).
-    reflectReturn: ["mem_000000000000", 1],
-    setAbout: ["mem_000000000000", "me", { by: "writer" }],
-    openReflection: [{ id: "rfl_x", day: 0, questions: [], shown: [] }],
-    updateReflection: ["rfl_x", { state: "reflected" }],
-    // v10 (2026-09-29, contradictions).
-    flagContradiction: [{ id: "ctr_x", x: "mem_000000000000", y: "mem_000000000001", source: "dream", day: 0 }],
-    markContradictionRaised: ["ctr_x", 1],
-    withdrawContradiction: ["ctr_x"],
-    settleContradiction: [{ pairId: "ctr_x", how: "open", holds: null, over: null, actor: "owner", actorId: null, why: null, day: 0 }],
-    undoContradictionSettle: [{ pairId: "ctr_x", settleSeq: 1, actor: "owner", actorId: null, why: null, day: 0 }],
-    proposeContradiction: [{ id: "ctr_y", holds: "mem_a", over: "mem_b", source: "slot", day: 0, actor: "detector", actorId: null, fade: null }],
-    withdrawProposal: [{ pairId: "ctr_x", proposeSeq: 1, actor: "owner", actorId: null, why: null, day: 0, restore: null }],
-    reinstateProposal: [{ pairId: "ctr_x", proposeSeq: 1, withdrawSeq: 2, fade: null }],
-    // v12 (2026-10-03): a card's birth and the backfill link what names it.
-    linkSubjects: [[{ memoryId: "mem_x", subjectId: "sch_x" }], "birth"],
-    // v13 (2026-10-10, the turn-down): derived bookkeeping and box 3.
-    dropRanking: [["mem_000000000000"]],
-    setNextChangeDays: [[{ id: "mem_000000000000", day: 1 }]],
-    clearNextChangeDays: [],
-    setCacheNote: ["habituation", "{}"],
-    putUnless: [mem("x"), () => false],
-    reviseKeeping: ["mem_000000000000", {}, mem("x"), "r"],
-    // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
-    tagMemory: ["mem_000000000000", ["tag"], "write"],
-    linkSame: ["mem_000000000001", "mem_000000000000", "night"],
-    untagMemory: ["mem_000000000000"],
-    recordTagMerge: ["tags", "tag", "night"],
-    undoTagMerge: ["tags"],
-    setSubjectKind: ["mem_000000000000", "topic"],
-    ensureSelfSubject: [],
-    setBeliefFields: ["mem_000000000000", { confidence: 0.5 }],
-    fileSupport: [{ beliefId: "sch_x", memoryId: "mem_000000000000", stance: "support", route: "session", day: 0, weight: 1 }],
-    unfileSupport: ["sch_x", "mem_000000000000"],
-    setFolderProject: ["/work", "sch_x", "owner"],
-    clearFolderProject: ["/work"],
-    recordRecallTurn: [{ sessionId: "s1", turn: 1, day: 0, candidates: 0, shown: [] }],
-    // FD1 step 2 (2026-11-07): the per-turn table's sweep.
-    pruneRecallTurns: [],
-    // v15 (2026-10-24, R3 cue learning).
-    writeCueEdges: [[{ token: "ping", memoryId: "mem_000000000000", weight: 0.5, lastDay: 0, source: "use" }]],
-    sweepCueEdges: [{ staleOnOrBefore: 0 }, () => false],
-    dropGateRecords: ["cues", () => true],
-  };
+  const args = writeMethodArgs("mem_000000000000");
 
   function populated(): { id: string; snapshot: string } {
     const writer = store();
