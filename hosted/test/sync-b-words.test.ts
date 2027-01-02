@@ -191,9 +191,9 @@ describe("words leave the log", () => {
           const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
           await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
         } else if (how === "cut off") {
-          // Its refresh token used twice, which ends the sign-in: somebody else may have it.
+          // Its refresh token used three times, which ends the sign-in: somebody else may have it.
           const refresh = (): Promise<Response> => fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
-          assert.deepEqual([(await refresh()).status, (await refresh()).status], [200, 400]);
+          assert.deepEqual([(await refresh()).status, (await refresh()).status, (await refresh()).status], [200, 200, 400]);
         } else {
           const res = await fetch(`${w.r.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: a.signedIn.refresh, token_type_hint: "refresh_token", client_id: a.signedIn.clientId }) });
           assert.equal(res.status, 200);

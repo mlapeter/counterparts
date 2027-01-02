@@ -1329,6 +1329,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       (`src/core/sync/quoted.ts`, `page.ts`). What a store keeps outside sync is as it was (`src/core/sync/CONTRACT.md`). KNOWN REMAINDER: the id of a setting, a tag merge or a project the online
       memory itself sends is made from its value with a secret key that is in the same file (`merge/rows.ts`). Whoever
       holds that file holds the value too, so it stays.
+    - **One lost answer to a renewal doesn't sign a computer out.** Its last refresh token is taken once more for ten
+      minutes after it was spent, unless the one that followed has been used. What the lost answer held is spent then, so
+      if two hold one sign-in, it ends as soon as the other comes. An AI's sign-in has no such second time.
     - **A computer's name is the one the person saw when they allowed it.** It comes from the sign-in, never from a later
       request, is theirs to change on the account page, and is kept in their own store only: the sign-in's record lets
       it go once the store has it (`OidcStore#forgetClientName`). It goes when the computer leaves.
