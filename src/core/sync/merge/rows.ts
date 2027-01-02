@@ -31,6 +31,7 @@ import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, strengthAsWritten } from "../as-written.js";
 import { SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
+import { cutFrom } from "../delete-state.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
 import type { Store } from "../../store/index.js";
@@ -43,7 +44,7 @@ export interface LeftBehind {
   readonly id: Ref;
   /**
    * `librarian:<reason>`, `starter`, `card-fact`, `no-git-address`, `on-this-computer`, `names-a-deleted-memory`,
-   * `night-undone`, `other-side-left`, `too-big`, `version-too-big`.
+   * `night-undone`, `other-side-left`, `quoted-an-erased-memory`, `too-big`, `version-too-big`.
    */
   readonly why: string;
 }
@@ -297,7 +298,8 @@ class Reader {
     const written = asWritten(this.store, row.id);
     const strength = strengthAsWritten(this.store, row.id);
     if (written === null || strength === null) return false;
-    const memory: MemoryAsWritten = { ...written, body: this.sayable(row.id, written.body) };
+    const cut = this.cutOf(row.id);
+    const memory: MemoryAsWritten = cut === null ? { ...written, body: this.sayable(row.id, written.body) } : unprinted({ ...written, body: this.sayable(row.id, written.body) });
     // What other computers call it: once the entry that first said so has lost its words, only this one tells a later computer,
     // and what is done to it under one of those names would wait there for good.
     const names = (this.store.syncRead((t) => t.otherNames(row.id)) ?? []).filter((n) => !this.denied.has(n));
@@ -378,6 +380,11 @@ class Reader {
     });
   }
 
+  /** Its earlier wordings that said a memory erased since (`quoted.ts`): never sent again. */
+  private cutOf(id: Ref): ReturnType<typeof cutFrom> {
+    return this.store.syncRead((t) => cutFrom(t, id)) ?? null;
+  }
+
   /** A row's words without the sentences a delete's 24 hours hide. */
   private sayable(id: Ref, body: string): string {
     if (this.denied.size === 0) return body;
@@ -397,7 +404,12 @@ class Reader {
     if (room < 0) return null;
     const parts: VersionAsWritten[][] = [[]];
     let used = 0;
+    const cut = this.cutOf(id);
     for (const v of this.store.versions(id).filter((x) => x.successor_id === null && x.body !== "").sort((x, y) => y.seq - x.seq)) {
+      if (cut?.versions.has(v.seq) === true) {
+        this.stays(id, QUOTED_ERASED);
+        continue;
+      }
       if (this.tellsOfHeld(v.title, v.body)) {
         this.stays(id, "names-a-deleted-memory");
         continue;
@@ -442,7 +454,7 @@ class Reader {
     const was = this.store
       .earlierHandoffs(row.id)
       .flatMap((e) => {
-        const m = this.denied.has(e.id) ? null : asWritten(this.store, e.id);
+        const m = this.denied.has(e.id) || this.cutOf(e.id)?.whole === true ? null : asWritten(this.store, e.id);
         return m === null || this.tellsOfHeld(m.body) ? [] : [{ m: elsewhere(m), at: Math.min(handoffAuthorship(this.store, e.id)?.at ?? bornAt(this.store.row(e.id) as MemoryRow), at) }];
       })
       .sort((x, y) => x.at - y.at || (x.m.id < y.m.id ? -1 : 1));
@@ -541,14 +553,21 @@ class Reader {
   private page(id: Ref): void {
     const row = this.store.row(id) as MemoryRow;
     const keys = pendingKeys(this.store).page;
-    const said: { v: Pick<VersionRow, "title" | "body" | "meta" | "model">; at: Instant }[] = [
-      ...this.store.versions(id).sort((x, y) => x.seq - y.seq).map((v) => ({ v, at: v.created_at ?? v.archived_at })),
+    const cut = this.cutOf(id);
+    const said: { v: Pick<VersionRow, "title" | "body" | "meta" | "model">; at: Instant; cut?: boolean }[] = [
+      ...this.store.versions(id).sort((x, y) => x.seq - y.seq).map((v) => ({ v, at: v.created_at ?? v.archived_at, cut: cut?.versions.has(v.seq) === true })),
       { v: row, at: row.updated_at ?? bornAt(row) },
     ];
     let saw: string | null = null;
     const times = new Map<Instant, number>();
-    for (const { v, at } of said) {
+    for (const { v, at, cut: gone } of said) {
       if (v.body === "") continue;
+      if (gone === true) {
+        // The next was written over words nobody has any more: "" says so. Null would say it was written apart.
+        saw = "";
+        this.stays(id, QUOTED_ERASED);
+        continue;
+      }
       const body = keys.size === 0 ? v.body : cutSentences(v.body, (s) => keys.has(claimKey(s))).body;
       const meta = bagOf(v.meta);
       if (body.trim() === "" || this.tellsOfHeld(body)) {
@@ -654,6 +673,15 @@ class Reader {
       if (this.going.has(u.memory_id)) this.put(`use_${u.memory_id}_${u.date}_${u.tier}`, u.at, { kind: "use", payload: { id: u.memory_id, on: u.date, tier: u.tier, session: u.session, cued: u.cued === 1 } });
     }
   }
+}
+
+const QUOTED_ERASED = "quoted-an-erased-memory";
+
+/** Without the print of what it was first made from. */
+function unprinted(m: MemoryAsWritten): MemoryAsWritten {
+  const { origin, ...meta } = m.meta;
+  const from = origin !== null && typeof origin === "object" ? { origin: Object.fromEntries(Object.entries(origin).filter(([k]) => k !== "spanHash")) } : {};
+  return { ...m, origin: { ...m.origin, spanHash: null }, meta: { ...meta, ...from } };
 }
 
 export function versionAsWritten(v: VersionRow): VersionAsWritten {
