@@ -488,7 +488,8 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
     if (held === null || (opts.console !== true && likeOf(store, id) !== null)) return false;
     const h = { ...held, at: countsFrom(store, held), now: erasedElsewhere(store, held) };
     if (h.now && (opts.console !== true || h.claims <= 1)) return holdNextAt(h) <= now;
-    if (opts.console !== true && !askedNow(store, held) && mayBeUndone(store, held, now)) return false;
+    // Asked here too: an undo may have been asked for since the sweep made its list.
+    if (opts.console !== true && !askedNow(store, held) && (undoWaits(store, id) || mayBeUndone(store, held, now))) return false;
     if (opts.console === true) return h.claims === 0 || h.claimedAt === null || now - h.claimedAt >= CLAIM_LEASE_MS;
     return holdNextAt(h) <= now;
   };
