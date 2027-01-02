@@ -162,6 +162,21 @@ test("what nobody erased is never one: a memory on its hold, one undone, one nev
 describe("with sync on", () => {
   const erases = (s: Store): number => s.syncRead((t) => t.db.all("SELECT 1 FROM sync_queue WHERE kind = 'erase'"))!.length;
 
+  test.each([false, true])("killed while the memory and its copies go dark, sync %p: none of them has", (sync) => {
+    const s = store();
+    if (sync) s.syncStep((t) => void t.turnOn());
+    const id = put(s, "The zanzibarrow ledger is under the stairs.");
+    const append = s.appendRemovalRecord.bind(s);
+    s.appendRemovalRecord = (note, opts) => {
+      const seq = append(note, opts);
+      if (note.stage === "dark") throw new Error("killed");
+      return seq;
+    };
+    expect(() => ownerRemoval(s, { targetId: id, actor: "owner", reason: "asked", requestedAt: clock })).toThrow("killed");
+    s.appendRemovalRecord = append;
+    expect([stages(s, id), s.isErased(id), s.row(id)!.body.includes("zanzibarrow")]).toEqual([["requested"], false, true]);
+  });
+
   test("an erase cut short was told of when it went dark, and isn't told of again when it is finished", () => {
     const s = store();
     s.syncStep((t) => void t.turnOn());

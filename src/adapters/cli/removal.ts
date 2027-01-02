@@ -1058,14 +1058,15 @@ export function ownerRemoval(
   const over = opts.claimed === true ? "its-deletes" : "always";
   const said: { stage: string; target: string }[] = (told = []);
   const quoted = store.withAction(
-    () => {
+    // A write of its own inside: with sync off `withAction` makes none.
+    () => store.removalStep(() => {
       const copies = new Set(plan.copies.length === 0 ? [] : exactCopiesOf(store, request.targetId, opts.finish === true ? { finish: true } : {}));
       targets = [plan, ...plan.copies.filter((c) => copies.has(c.targetId))];
-      // One being finished went dark when it was cut short, and was told of then.
+      // One being finished went dark when it was cut short, and was told of then (or, with sync turned on since, by the first merge).
       if (opts.finish !== true) append("dark");
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
       return outOfSync(store, targets.map((t) => t.targetId));
-    },
+    }),
     (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over)), ...(did?.again ?? [])],
   );
   told = null;
@@ -1611,8 +1612,21 @@ export function finishBeside(store: Store, opts: { onEvent?: RemovalOptions["onE
       /* the next look says it */
     }
   }
+  // And the words another computer's erase took out of what sync keeps here, which no record of this store's names.
+  const owing = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM));
+  if (owing?.startsWith(SYNC_BESIDE) === true) {
+    try {
+      const rounds = JSON.parse(owing.slice(SYNC_BESIDE.length)) as Record<string, string>;
+      if (Object.entries(rounds).filter(([file, round]) => !past(file, round)).length === 0) store.syncStep((t) => t.get(DELETE_KEY.RECLAIM) === owing && t.set(DELETE_KEY.RECLAIM, null));
+    } catch {
+      /* the next look does it */
+    }
+  }
   return [...still];
 }
+
+/** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
+const SYNC_BESIDE = "beside ";
 
 function waitingBeside(store: Store): ReturnType<typeof besideWaiting> {
   try {
@@ -1805,7 +1819,8 @@ export function* sweepSteps(
     yield;
   }
   // Or for words another computer's erase took out of what sync keeps here.
-  const fromSync = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) ?? null;
+  const owing = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) ?? null;
+  const fromSync = owing === null || owing.startsWith(SYNC_BESIDE) ? null : owing;
   // WHAT ANOTHER ERASE LEFT, once it is old enough to be dead and not running beside this one (`chasedUnsaid`): every step
   // again. Claimed before any row is read for the index, so what is said of them is so.
   const ours = new Set(erased.flatMap((e) => [e.id, ...(e.ids ?? [])]));
@@ -1842,9 +1857,12 @@ export function* sweepSteps(
       if (file !== AFTER.at(-1)) yield;
     }
   }
-  // Only the one that was read: another may have come while the files were folded.
-  if (fromSync !== null && !left.some((l) => l.step === "store file" || l.step === "index file")) store.syncStep((t) => t.get(DELETE_KEY.RECLAIM) === fromSync && t.set(DELETE_KEY.RECLAIM, null));
   const rounds = besideRounds(left);
+  // Only the one that was read: another may have come while the files were folded. With a reader on a file, what is left
+  // is its `-wal`: that is looked at from now on (`finishBeside`), and nothing is rewritten for it again.
+  if (fromSync !== null && !left.some((l) => l.round === undefined && (l.step === "store file" || l.step === "index file"))) {
+    store.syncStep((t) => t.get(DELETE_KEY.RECLAIM) === fromSync && t.set(DELETE_KEY.RECLAIM, rounds === null ? null : `${SYNC_BESIDE}${JSON.stringify(rounds)}`));
+  }
   const files = left.filter((l) => AFTER.some((step) => step.files === true && step.name === l.step));
   for (const u of over) {
     const its = left.filter((l) => l.round === undefined && (l.id === undefined || l.id === u.id));

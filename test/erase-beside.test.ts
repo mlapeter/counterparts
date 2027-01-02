@@ -281,3 +281,29 @@ describe("what is different from that", () => {
     expect(holding()).toEqual([]);
   }, 30_000);
 });
+
+test("words another computer's erase took out of what sync keeps: the files are rewritten once, and then only the -wal is waited for", () => {
+  sweepHeldRemovals(s, { now: clock });
+  s.syncStep((t) => (t.turnOn(), t.set("delete.reclaim", "one")));
+  const owed = (): string | null | undefined => s.syncRead((t) => t.get("delete.reclaim"));
+  const r = reader(main());
+  const first = swept();
+  expect(first.steps).toContain("store file");
+  expect(first.beside).toEqual([main()]);
+  expect(owed()).toStartWith("beside ");
+  clock += HOUR;
+  const second = swept();
+  expect([second.steps, second.beside, second.nextIn]).toEqual([[], [main()], HOUR]);
+  // More words meanwhile: all of it again.
+  s.syncStep((t) => t.set("delete.reclaim", "two"));
+  expect(swept().steps).toContain("store file");
+  leave(r);
+  s["ops"].get("PRAGMA wal_checkpoint(TRUNCATE)");
+  clock += HOUR;
+  const last = swept();
+  expect([last.beside, owed(), last.nextIn]).toEqual([[], undefined, null]);
+  // Said while the files were being rewritten: it stays.
+  s.syncStep((t) => t.set("delete.reclaim", "three"));
+  sweepHeldRemovals(s, { now: clock, onStep: (n) => void (n === "index file" && s.syncStep((t) => t.set("delete.reclaim", "four"))) });
+  expect(owed()).toBe("four");
+});
