@@ -219,7 +219,7 @@ import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
 import { openedAskedOff, recordSetDowns, setDownHolds, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
-import { MENTION_CUT_REVISE_REASON, NO_MENTIONS, mentionMatcher, pendingKeys, recordMentions } from "./mentions.js";
+import { MENTION_CUT_REVISE_REASON, NO_MENTIONS, mentionMatcher, pendingKeys, recordMentions, sayingIt } from "./mentions.js";
 import { withHidden } from "../store/page-words.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "./deleted-titles.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
@@ -3103,7 +3103,9 @@ export class Self {
       for (const { id } of this.store.pendingHolds()) {
         const hit = mentionMatcher(this.store, id, this.store.heldProse(id), body);
         const cited = (trace?.claims ?? []).filter((c) => c.cites.includes(id)).map((c) => c.of);
-        const page = [...new Set([...pageClaims(body).filter(hit).map(claimKey), ...cited])];
+        // What says it in its own words is hidden without a record, and an undo has it, whatever night comes between.
+        const quoted = new Set(sayingIt(this.store, id, [body]));
+        const page = [...new Set([...pageClaims(body).filter(hit).map(claimKey), ...cited])].filter((k) => !quoted.has(k));
         if (page.length > 0) recordMentions(this.store, id, { ...NO_MENTIONS, page }, this.store.now());
       }
     } catch {

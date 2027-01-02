@@ -1,5 +1,6 @@
 /**
- * MY PAGE WITHOUT WHAT SAYS A DELETED MEMORY (2027-01-02): the page as it stands and every earlier version of it. Treated
+ * MY PAGE WITHOUT WHAT SAYS A DELETED MEMORY (2027-01-02): the page as it stands and every earlier version of it, and day's
+ * end's account of each day, sent with the page (`dayOn`). Treated
  * as a night's text is (`night-words.ts`): stored whole while the delete can be undone, read cut at every door
  * (`shown.ts`), and cut by the erase as it was shown. Only the sentences that say it go, by the word test a reason is
  * asked (`quotedOnPage`), and no mark stays: the page is read every day, and its versions are what I was.
@@ -78,14 +79,34 @@ export function pageWithout(p: PageWords, without: (text: string) => string | nu
   return changed ? { body, meta: changed ? JSON.stringify(meta) : p.meta } : null;
 }
 
-/** A page's row, or a version's, and how its words are stored anew. */
+/** The line of the log that keeps day's end's account of the day (`self/writer.ts#SELF_PAGE_WRITER_EVENT`), which the wake prints. */
+const DAY_EVENT = "self.page.writer.ran";
+
+/** A day's account on that line, asked and cut as a page is; null for any other line. `as`: the line with another account. */
+export function dayOn(r: { readonly name: string; readonly payload: string | null }): (PageWords & { as(now: PageWords): string }) | null {
+  if (r.name !== DAY_EVENT || r.payload?.includes('"summary"') !== true) return null;
+  try {
+    const was = JSON.parse(r.payload) as Record<string, unknown>;
+    if (typeof was["summary"] !== "string" || was["summary"].trim() === "") return null;
+    // A day told of nothing else has no account: the wake names its chapters then.
+    return { body: was["summary"], meta: "{}", as: (now) => JSON.stringify({ ...was, summary: now.body === PAGE_CUT_BODY ? "" : now.body }) };
+  } catch {
+    return null;
+  }
+}
+
+/** A page's row, or a version's, or a day's account, and how its words are stored anew. */
 export interface StoredPage extends PageWords {
   put(now: PageWords): void;
 }
 
-/** The page and its versions as the erase reads them, newest first. Inside the caller's transaction when it writes. */
+/** The page and its versions as the erase reads them, newest first, and the accounts of the days. Inside the caller's transaction when it writes. */
 export function pagesStored(db: Db): StoredPage[] {
-  return db.all<{ id: string }>(PAGE_ROWS).flatMap(({ id }) => [
+  const days = db.all<{ seq: number; name: string; payload: string }>("SELECT seq, name, payload FROM events WHERE name = ? AND payload IS NOT NULL", DAY_EVENT).flatMap((r) => {
+    const day = dayOn(r);
+    return day === null ? [] : [{ body: day.body, meta: day.meta, put: (now: PageWords) => void db.run("UPDATE events SET payload = ? WHERE seq = ?", day.as(now), r.seq) }];
+  });
+  const pages = db.all<{ id: string }>(PAGE_ROWS).flatMap(({ id }) => [
     ...db.all<{ body: string; meta: string }>("SELECT body, meta FROM memories WHERE id = ? AND body != ''", id).map((r) => ({
       ...r,
       put: (now: PageWords) => void db.run("UPDATE memories SET body = ?, content_hash = ?, meta = ? WHERE id = ?", now.body, hashText(now.body), now.meta, id),
@@ -96,6 +117,7 @@ export function pagesStored(db: Db): StoredPage[] {
       put: (now: PageWords) => void db.run("UPDATE versions SET body = ?, content_hash = ?, meta = ? WHERE memory_id = ? AND seq = ?", now.body, hashText(now.body), now.meta, id, r.seq),
     })),
   ]);
+  return [...pages, ...days];
 }
 
 /**

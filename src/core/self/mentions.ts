@@ -261,7 +261,11 @@ export interface DayTold {
 function quotedKeys(store: Store, id: string): string[] {
   const page = readStoredPage(store);
   if (page === null) return [];
-  const texts = [page.body, ...(page.short === null ? [] : [page.short.body])];
+  return sayingIt(store, id, [page.body, ...(page.short === null ? [] : [page.short.body])]);
+}
+
+/** Keys of the sentences of these texts that say it in its own words. */
+export function sayingIt(store: Store, id: string, texts: readonly string[]): string[] {
   const left = store.pageTextsWithout(id, texts);
   return [...new Set(texts.flatMap((text, i) => {
     const stays = new Set(pageClaims(left[i] ?? text).map(claimKey));
@@ -334,7 +338,7 @@ export function findMentions(store: Store, id: string, doc: MemoryWords | null, 
     }
     const told: Mentions["days"][number][] = [];
     for (const d of days) {
-      const keys = keysIn(d.text, hit);
+      const keys = [...new Set([...keysIn(d.text, hit), ...(doc === null ? [] : sayingIt(store, id, [d.text]))])];
       if (keys.length > 0) told.push({ about: d.about, keys });
     }
     let young = false;

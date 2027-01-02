@@ -229,7 +229,7 @@ test("others who said an everyday phrase were put away since: what a night then 
   expect(w.body()).toContain(WORD);
   for (const x of ids.slice(1)) w.c.store.archive(x, "put away");
   w.night("## Lately\n\nA quiet week.");
-  expect(w.c.store.list({ type: "memory" }).map((x) => w.c.store.row(x)?.body).filter((b) => b?.startsWith("Set down") && b.includes(WORD))).toEqual([]);
+  expect(w.c.store.list({ type: "memory" }).map((x) => w.c.store.row(x)?.body).filter((b) => b?.includes("Set down") === true && b.includes(WORD))).toEqual([]);
   // The rest of what it wrote without is.
   expect(kept(w)).toContain("the tide was low. set down".replace(" set", "\\n\\nset"));
   w.c.close();

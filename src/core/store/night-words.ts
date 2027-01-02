@@ -18,7 +18,7 @@ import { contentWords } from "../self/content-words.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
 import type { Db } from "./db.js";
 import type { DreamChangeRow, DreamRow, MemoryRow, ReflectionRow, Store } from "./index.js";
-import { pageTextWithout, pageWithout, pagesStored } from "./page-words.js";
+import { dayOn, pageTextWithout, pageWithout, pagesStored } from "./page-words.js";
 import type { PageWords } from "./page-words.js";
 import { reasonsOnRows } from "./reasons.js";
 import { REDACTED_REFLECTION, candidatesWithout, saidInDetail } from "./reflection-words.js";
@@ -395,6 +395,13 @@ export class SeenNights {
     const now = this.once(`page ${p.body}`, p.meta, () =>
       gone.reduce<PageWords>((was, g) => pageWithout(was, (text) => this.once(`page of ${g.id} ${text}`, "", () => pageTextWithout(text, g.onPage))) ?? was, p));
     return now === p ? p : { ...p, body: now.body, meta: now.meta };
+  }
+
+  /** A line of the log: day's end's account of the day on it. */
+  event<T extends { readonly name: string; readonly payload: string | null }>(r: T): T {
+    const day = dayOn(r);
+    const now = day === null ? null : this.page<PageWords>(day);
+    return day === null || now === day || now === null ? r : { ...r, payload: day.as(now) };
   }
 
   dream(d: DreamRow): DreamRow {

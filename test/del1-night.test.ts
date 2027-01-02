@@ -214,8 +214,10 @@ describe("the night writes without a deleted memory's mentions", () => {
       if (undone) {
         const again = open();
         const s = new McpServer({ counterpart: again, session: "s-chat", scope: SCOPE, registryDir: dir, env: {} });
-        expect((sc(await s.call("remember", { session: "s-chat", remove: { id: y.id, undo: true } }))["remove"] as Record<string, unknown>)["ok"]).toBe(true);
+        await s.call("recall", { session: "s-chat", handle: "deleted" });
+        expect(sc(await s.call("remember", { session: "s-chat", remove: { id: y.id, undo: true } }))["remove"]).toMatchObject({ ok: true });
         expect(again.self.page()?.body).toContain(VICTIM);
+        expect(daySummaries(again.store)[0]?.text).toBe(account);
         again.close();
       } else {
         const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => statSync(join(root, f)).isFile() && readFileSync(join(root, f)).toString("latin1").includes("silica"));

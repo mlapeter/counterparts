@@ -484,7 +484,7 @@ export const PAGE_WRITER_ROW_CEILING = 5_000;
 /** Every recorded attempt in the window, newest first. Never throws. */
 export function pageWriterRuns(
   store: Store,
-  opts: { about?: string; limit?: number; sinceDay?: number } = {},
+  opts: { about?: string; limit?: number; sinceDay?: number; stored?: boolean } = {},
 ): PageWriterRun[] {
   let rows;
   try {
@@ -494,7 +494,8 @@ export function pageWriterRuns(
     // then silently answer about a month that is over. (Sorted below either way.)
     const floor =
       opts.sinceDay ?? Math.max(0, store.livedDay() - PAGE_WRITER_LOOKBACK_DAYS);
-    rows = store.eventLog({
+    // As shown: a day's account without what says a deleted memory (`store/page-words.ts#dayOn`). `stored`: for who searches it.
+    rows = (opts.stored === true ? store : store.asShown()).eventLog({
       name: SELF_PAGE_WRITER_EVENT,
       sinceDay: floor,
       order: "desc",
@@ -690,7 +691,7 @@ export function daySummaries(store: Store, opts: { sinceDay?: number; unhidden?:
   // them for a deleted memory (`mentions.ts#findMentions`); every reader that
   // tells them reads them hidden.
   const hidden = opts.unhidden === true ? new Set<string>() : hiddenDayKeys(store);
-  for (const r of pageWriterRuns(store, opts.sinceDay === undefined ? {} : { sinceDay: opts.sinceDay })) {
+  for (const r of pageWriterRuns(store, { ...(opts.sinceDay === undefined ? {} : { sinceDay: opts.sinceDay }), stored: opts.unhidden === true })) {
     const s = summaryOfRun(r, hidden);
     if (s === null || s.about === "" || byDate.has(s.about)) continue;
     byDate.set(s.about, s);
