@@ -303,6 +303,7 @@ export class Machine implements Place {
   constructor(of: Person, name: string) {
     this.of = of;
     this.name = name;
+    // `of.world.root` is all it needs of them (`sync-end-to-end-kid.ts`).
     this.home = join(of.world.root, "computers", name);
     this.dir = join(this.home, ".counterparts", "store");
     this.config = join(this.home, ".counterparts", "claude-code.json");
@@ -393,15 +394,22 @@ export class Machine implements Place {
 
   /** The same, in a process of its own that dies (SIGKILL) at the nth request to `path`, before it is sent or after it was answered. */
   async workerKilled(path: string, when: "before" | "after", nth = 1): Promise<void> {
+    await this.killed({ path, when, nth });
+  }
+  /** A nightly run in a process of its own that dies in the middle of its dream, once the two are one. */
+  async nightKilled(ids: readonly string[], text: string): Promise<void> {
+    await this.killed({ night: { ids, text } });
+  }
+  private async killed(how: Said): Promise<void> {
     const kid = fileURLToPath(new URL("./sync-end-to-end-kid.ts", import.meta.url));
     const p = spawn(process.execPath, [...(process.versions["bun"] === undefined ? ["--import", NODE_HOOKS] : []), kid], {
-      env: { PATH: process.env["PATH"], HOME: this.home, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off", KID: JSON.stringify({ now: time.now(), settings: this.settings, config: this.config, scope: this.work, path, when, nth }) },
+      env: { PATH: process.env["PATH"], HOME: this.home, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off", KID: JSON.stringify({ now: time.now(), root: this.of.world.root, name: this.name, work: this.work, ...how }) },
       stdio: ["ignore", "ignore", "pipe"],
     });
     let err = "";
     p.stderr.on("data", (d: Buffer) => (err += d.toString("utf8")));
     const signal = await new Promise((done) => p.once("exit", (_c, s) => done(s)));
-    assert.equal(signal, "SIGKILL", `it was to die at ${path}: ${err}`);
+    assert.equal(signal, "SIGKILL", `it was to die at ${JSON.stringify(how)}: ${err}`);
   }
 
   /** The nightly run, its model a made-up seat. */
@@ -516,6 +524,35 @@ export async function pictured(p: Place): Promise<Record<string, unknown>> {
     }
     return out;
   });
+}
+
+/** What is in recall, the same in every one of these places: words, tags, feelings, dates, people, marks. Leaves out what CONTRACT section 4 leaves to each store: what its own librarian archived, my page and `Me`, and the starters. */
+export async function alike(...places: Place[]): Promise<void> {
+  const seen = [];
+  for (const p of places) {
+    const all = Object.entries(await pictured(p)) as [string, Said][];
+    seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told").sort(([a], [b]) => (a < b ? -1 : 1))) });
+  }
+  const first = seen[0]!;
+  for (const s of seen.slice(1)) {
+    assert.deepEqual(Object.keys(s.has), Object.keys(first.has), `${s.name} and ${first.name} have other memories: ${difference(first.has, s.has)}`);
+    assert.deepEqual(s.has, first.has, `${s.name} isn't as ${first.name}`);
+  }
+}
+const difference = (a: Said, b: Said): string => JSON.stringify([a, b].map((x, i) => Object.entries(x).filter(([id]) => !(id in (i === 0 ? b : a))).map(([id, m]) => `${id}: ${String((m as Said)["body"]).slice(0, 80)}`)));
+
+/** A night that makes one memory of two, journals it, and reflects. */
+export function dreamOf(ids: readonly string[], text: string, title: string, then?: () => void | Promise<void>): Acts {
+  return {
+    dream: async (call) => {
+      const d = (await call("dream", { phase: "begin" }))["dream"];
+      if (typeof d !== "string") return;
+      const made = await call("dream", { phase: "propose", dream: d, changes: [{ action: "merge", ids, text }] });
+      assert.equal((made["made"] as Said[] | undefined)?.length, 1, JSON.stringify(made).slice(0, 800));
+      await then?.();
+      await call("dream", { phase: "journal", dream: d, title, text: `I dreamed of ${title}.` });
+    },
+  };
 }
 
 /** Turns that bring everyone level: each hears the others, and each says with its next request how far it has read. */
