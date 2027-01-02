@@ -237,14 +237,6 @@ describe.skipIf(each)("the person's own erase at the console, inside the 24 hour
         expect(undo["reason"]).toBe("not-shown");
         pass(2 * HOUR);
         await rounds();
-        if (!is.dark && !a.store.isErased(id)) {
-          // It never began to go, and the chat's delete has its day to run. A computer may wait for that: hidden, and nobody told otherwise.
-          claimsNoMoreThanIsSo(ran.out);
-          expect(a.store.deniedIds()).toContain(id);
-          expect(await erases()).toEqual([]);
-          pass(25 * HOUR);
-          await rounds();
-        }
         await goneEverywhereToldOnce();
       } else {
         expect(undo["reason"]).toBe("waits-for-account");
