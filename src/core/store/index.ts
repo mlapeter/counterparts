@@ -5309,8 +5309,16 @@ export class Store {
   pageTextsWithout(id: string, texts: readonly string[]): (string | null)[] {
     const its = this.ops.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ? AND body != ''", id);
     if (its === undefined) return texts.map(() => null);
-    const quotes = quotedOnPage(this, this.ops, its, [id]);
+    const quotes = quotedOnPage(this, this.ops, its, [...new Set([id, ...this.deniedIds()])]);
     return texts.map((text) => pageTextWithout(text, quotes));
+  }
+
+  /** Of each text: does it say a deleted memory whose words are still here? Asked afresh, for what decides a write. READ-ONLY. */
+  saysHidden(texts: readonly string[]): boolean[] {
+    const is = texts.map(() => false);
+    if (texts.length === 0) return is;
+    for (const id of this.deniedIds()) for (const [i, left] of this.pageTextsWithout(id, texts).entries()) if (left !== null) is[i] = true;
+    return is;
   }
 
   read(id: string): StoredMemory {

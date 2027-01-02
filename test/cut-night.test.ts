@@ -35,6 +35,13 @@ describe("a night that quotes a deleted memory", () => {
     expect(left("Ottilie sold her ring. She told only me and nobody else.", "Ottilie sold her ring.\n\nI walked to the pier. She told only me and nobody else. The boats were out.")).toBe("I walked to the pier. The boats were out.");
   });
 
+  test("loses two entries that say it only together, among others without a full stop", () => {
+    const memory = "Zebulon sold his old saddle, and with that money he paid the vet in Missoula.";
+    expect(left(memory, "- the boats came in late\n- the kettle sang all evening\n- Zebulon sold saddle\n- paid vet Missoula\n- the mill wheel turned slowly\n- a lamp hummed over the yard")).toBe(
+      "- the boats came in late\n- the kettle sang all evening\n- the mill wheel turned slowly\n- a lamp hummed over the yard",
+    );
+  });
+
   test("loses a list's entry with its mark, and a heading that names only what went", () => {
     expect(left("Jory drinks before noon every single day.", "## Jory's drinking\n\n- Jory drinks before noon every single day.\n\n## Swifts\n\n- The swifts came back.\n- The oven was cold.")).toBe("## Swifts\n\n- The swifts came back.\n- The oven was cold.");
   });

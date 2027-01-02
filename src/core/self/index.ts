@@ -3046,14 +3046,18 @@ export class Self {
     let setDown: SetDownRecord | undefined;
     if (PAGE_HELD_DOORS.includes(opts.by) && stands !== null && existing !== null) {
       try {
-        // Of what is hidden nothing is set down: that would be a new memory of the words.
+        // Of what says a deleted memory nothing is set down: that would be a new memory of the words, which no erase finds.
+        // Not what the writer wasn't shown, nor what it says of a line that does stay. Counted now, not as at the delete.
         const seen = new Set(pageClaims(before?.body ?? "").map(claimKey));
-        const hidden = pageClaims(stands.body).map(claimKey).filter((k) => !seen.has(k));
+        const stood = pageClaims(stands.body);
+        const says = this.store.saysHidden(stood);
+        const hidden = stood.filter((s, i) => says[i] === true || !seen.has(claimKey(s))).map(claimKey);
+        const told = this.store.saysHidden((opts.setDown ?? []).map((n) => JSON.stringify(n)));
         setDown = recordSetDowns(this.store, {
           before: { body: stands.body, version: stands.version, trace: prevTrace },
           after: stored,
           version,
-          named: opts.setDown ?? [],
+          named: (opts.setDown ?? []).filter((_, i) => told[i] !== true),
           by: opts.by,
           session,
           date: this.calendarToday(),

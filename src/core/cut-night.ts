@@ -113,7 +113,8 @@ export function cutNight(text: string, says: (text: string) => boolean, memory: 
     return which.length > 0;
   };
   for (let n = 1; n <= WINDOW; n += 1) {
-    // Most are quoted by a sentence alone: once those are gone, asking of every two to nine is for nothing.
+    // Most are quoted by a sentence alone: once those are gone, asking of every two to nine is for nothing. What
+    // neighbours say, the whole of the rest says too: `likeness.ts` finds no less in a text for having more around it.
     if (n > 1 && !says(flat(all.filter((x) => !gone.has(x)).map((x) => x.s).join(" ")))) break;
     for (let i = 0; i + n <= all.length; i += 1) {
       const some = all.slice(i, i + n);

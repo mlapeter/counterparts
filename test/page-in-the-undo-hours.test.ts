@@ -186,3 +186,51 @@ test("everyday words, a short title, and a sentence after it that says he", asyn
   expect(w.body()).toBe(page.replace(`${SAID} `, ""));
   w.c.close();
 });
+
+/** Every row a page write can make: memories' words, and the log's. */
+const kept = (w: World): string => JSON.stringify([w.c.store.list({ type: "memory" }).map((x) => w.c.store.row(x)?.body), w.c.store.eventLog({ limit: 500 })]).toLowerCase();
+
+test("a hidden sentence the reflection writes its core without is not set down as a memory of its own", async () => {
+  const w = open();
+  const id = w.put(SAID);
+  w.c.revisePage(`## Core\n\n${SAID} I keep the harbour book. I like the rain.\n\n## Lately\n\nA quiet week.`, { reason: "first", by: "owner" });
+  await w.remove(id);
+  const out = w.night("## Core\n\nI sit by the quay and count gulls.", { by: "reflection", session: "r" });
+  expect(out.written).toBe(true);
+  // What it saw and wrote without is set down as ever.
+  expect(kept(w)).toContain("i like the rain");
+  expect(w.c.store.list({ type: "memory" }).map((x) => w.c.store.row(x)?.body).filter((b) => b?.includes(WORD))).toEqual([SAID]);
+  await erased(w, [id]);
+});
+
+test("a line set down by name, its why or its skill, that says the deleted memory makes no memory of it", async () => {
+  const w = open();
+  const id = w.put(SAID);
+  w.c.revisePage("## Core\n\nI keep the harbour book.\n\n## Lately\n\nThe tide was low on Monday. The fair was loud on Tuesday. The mill was shut on Friday.", { reason: "first", by: "owner" });
+  await w.remove(id);
+  const setDown = [
+    { line: "The tide was low on Monday.", why: `I only kept it as ${SAID}` },
+    { line: "The fair was loud on Tuesday.", why: "a practice", skill: `Remember: ${SAID}` },
+    { line: SAID, why: "gone by" },
+    { line: "The mill was shut on Friday.", why: "it is over" },
+  ];
+  expect(w.night("## Lately\n\nA quiet week.", { setDown }).written).toBe(true);
+  expect(w.c.store.list({ type: "memory" }).map((x) => w.c.store.row(x)?.body).filter((b) => b?.includes(WORD))).toEqual([SAID]);
+  expect(kept(w)).toContain("it is over");
+  await erased(w, [id]);
+});
+
+test("others who said an everyday phrase were put away since: what a night then writes without it is not set down", async () => {
+  const w = open();
+  const common = "We will see how it goes with the quaggarine mill on Sunday.";
+  const ids = ["the roof", "the boat", "the fair", "the mill"].map((x) => w.put(`${common} That was about ${x}.`));
+  w.c.revisePage(`## Core\n\nI keep the book.\n\n## Lately\n\n${common} The tide was low.`, { reason: "first", by: "owner" });
+  await w.remove(ids[0] as string);
+  expect(w.body()).toContain(WORD);
+  for (const x of ids.slice(1)) w.c.store.archive(x, "put away");
+  w.night("## Lately\n\nA quiet week.");
+  expect(w.c.store.list({ type: "memory" }).map((x) => w.c.store.row(x)?.body).filter((b) => b?.startsWith("Set down") && b.includes(WORD))).toEqual([]);
+  // The rest of what it wrote without is.
+  expect(kept(w)).toContain("the tide was low. set down".replace(" set", "\\n\\nset"));
+  w.c.close();
+});

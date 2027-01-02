@@ -136,6 +136,10 @@ async function world(deleted: boolean, host?: string): Promise<World> {
   c.store.revise(closed, { meta: { unresolved: false, threadClosedBy: { reflection, why } }, reason: "thread-closed" });
   c.revisePage("# Who I am\n\nI keep the harbour book, and I like the early boats best.", { reason: why, by: "owner" });
   c.dreams.recordNightRun({ run: "nrn_x", date: "2026-12-01", kind: "night", session: "night", startedAt: clock - 900_000, timeoutMs: 1_000_000, state: "done", code: 0, endedAt: clock, dream, reflection, reason: null, detail: null });
+  // Its short version quotes it too, and so does a page held as too long, which waits in the log.
+  const book = "# Who I am\n\nI keep the harbour book, and I like the early boats best.";
+  c.revisePage(`${book} ${SAID}`, { reason: "again", by: "owner", short: `I keep the harbour book. ${SAID}` });
+  expect(c.self.revisePage(`${book} ${SAID} ${Array.from({ length: 400 }, (_, i) => `Boat ${String(i)} came in.`).join(" ")}`, { by: "writer", reason: "the day", session: "held" }).reason).toBe("past-room");
   // The next start is composed here, before the delete.
   c.sessionEnd({ date: "2026-12-01" });
   if (deleted) expect(holdForRemoval(c.store, id).ok).toBe(true);
