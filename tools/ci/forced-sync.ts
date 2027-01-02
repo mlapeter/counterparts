@@ -61,10 +61,11 @@ export function ranIn(junit: string): Ran[] {
 export function wrongIn(ran: readonly Ran[], files: readonly string[], expected: typeof EXPECTED = EXPECTED): string[] {
   const named = (r: Ran): boolean => expected.some(([file, name]) => file === r.file && name === r.name);
   const out = ran.filter((r) => r.failed && !named(r)).map((r) => `fails with sync on: ${r.file} > ${r.name}`);
-  for (const [file, name] of expected.filter(([f]) => files.includes(f))) {
+  for (const [file, name, why] of expected.filter(([f]) => files.includes(f))) {
     const its = ran.filter((r) => r.file === file && r.name === name);
     if (its.length === 0) out.push(`named as expected, and isn't there: ${file} > ${name}`);
-    else if (!its.some((r) => r.failed)) out.push(`named as expected, and passes now: ${file} > ${name}`);
+    // A child process is given its night if this one happens to open the store in between (`test/force-sync.ts`): either way is right.
+    else if (why !== NO_ACCOUNT && !its.some((r) => r.failed)) out.push(`named as expected, and passes now: ${file} > ${name}`);
   }
   const seen = new Set(ran.map((r) => r.file));
   return [...out, ...files.filter((f) => !seen.has(f)).map((f) => `ran no test: ${f}`)];
