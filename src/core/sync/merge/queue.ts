@@ -34,7 +34,7 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
 }
 
 /** Why a row stays that holds for as long as what it came from does. The reader's other reasons may pass, or are asked each time. */
-const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-not-known", "quotes-what-stays", "named-by-what-stays"]);
+const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-not-known", "quotes-what-stays", "named-by-what-stays", "named-after-the-home-folder"]);
 
 /**
  * SYNC IS TURNED ON, AND WHAT STAYS HERE IS WRITTEN DOWN IN THE SAME STEP
@@ -148,7 +148,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
 }
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
-export const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
+const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
 
 /** A draft of the reader's as the entry it becomes. */
 export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {

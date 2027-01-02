@@ -1292,3 +1292,29 @@ describe("back after nights alone", () => {
     }
   });
 });
+
+describe("sync turned off and on again in the middle of a night", () => {
+  for (const ends of ["finished", "never finished"] as const) {
+    test(`nobody hears half of it (${ends})`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const ids = await lived(a, b);
+      const d = await given(a);
+      await merge(a, d, ids);
+      a.store.syncStep((t) => t.turnOff());
+      await b.remember({ text: "The awning sticks when it rains." });
+      await rounds(b);
+      turnOn(a.store, (await log.identity()).log);
+      await rounds(a, b);
+      expect(merged(b)).toEqual([]);
+      expect(out(b, ids.one)).toBe(false);
+      if (ends === "finished") await journal(a, d);
+      else pass(CLAIM_MS + 24 * 60 * MINUTE);
+      for (let i = 0; i < 3; i += 1) {
+        await rounds(a, b);
+        pass(11 * MINUTE);
+      }
+      expect(merged(b)).toHaveLength(ends === "finished" ? 1 : 0);
+      same(a, b);
+    });
+  }
+});
