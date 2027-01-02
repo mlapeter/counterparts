@@ -107,6 +107,8 @@ const FILE_MARGIN = 510;
 // 2027-01-01: core's server side is bundled now (test/plugin-core-js.test.ts): 148 files, from 430.
 // Its margin is 220: a new module adds a chunk at most, often none, while a change that brought back one file per
 // module would fail here.
+// 2027-01-02: files that only said a module's exports again, and that nothing imported, are left out of these two as well:
+// the directory has 430 files, from 451, and core 129, from 152. Both margins stay.
 const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 220, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
