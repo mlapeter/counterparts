@@ -3929,6 +3929,9 @@ behind. A second chat within the day had none of the first one's facts; the thir
   the rule takes a memory with its newer versions (`recall/standing.ts#withNewer`): what any live one asks holds for the
   older words. A dream's fold asks what its parts ask, one part not what another does. Not the other way round: an update
   that says nothing of the older one's request is shown without it, since it may be lifting it.
+- **A newer version this reader isn't told of (2027-01-02):** in a folder that's off, the line says `AWAY_LINE`, that one asks
+  for care, never its words; being deleted, nothing, until an undo. `standing.ts#versionsOver` decides it for the wake
+  (`readingWith`, set by `lifecycle.ts`), a save and recall.
 - **"settles when …"** is dropped beside the neutral line, which it would undo.
 - **Recall's lists** remember what each memory asks until it or a newer version is written (`recall/standing.ts#requestsOf`),
   and ask only for the page shown: twice an item, every call, took "still open" from 0.1 s to 3-4 on 300 memories of 58 KB
