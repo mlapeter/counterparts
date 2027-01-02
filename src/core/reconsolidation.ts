@@ -1568,7 +1568,7 @@ export function detectSlot(store: Store, input: { id: string; exclude?: readonly
     const row = store.row(input.id);
     if (row === undefined || row.type !== "memory" || row.archived === 1 || row.superseded_by !== null || rowTombstoned(row)) return null;
     if (row.source !== "authored" || slotExempt(row) || row.created_at === null) return null;
-    // 2027-01-01: in Japanese, Chinese or Korean a near vector says nothing (mother and father read as one), so nothing is marked on it.
+    // 2027-01-01: in Japanese, Chinese, Thai or Korean a near vector says nothing (mother and father read as one), so nothing is marked on it.
     if (meaningBlind(row.body)) return null;
     const vec = store.vectorOf(input.id);
     if (vec === null) return null;

@@ -222,6 +222,15 @@ export function countWholeWord(haystack: string, term: string): number {
 }
 
 /**
+ * What the floor drops: all but letters, digits, spaces, "/" and "-", and the
+ * marks that are part of a letter in a script `floorMeasure` cuts into words
+ * (Thai vowels and tones; a kana's voicing, typed apart). Every other mark goes,
+ * as it always did: an accent typed apart, and the unseen one in an emoji (❤️),
+ * which would count as a word.
+ */
+const NOT_KEPT = /(?!(?=\p{M})[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3099\u309A])[^\p{L}\p{N}\s/-]/gu;
+
+/**
  * The floor's normalization: case-folded, punctuation and markdown scaffolding
  * removed, whitespace collapsed. The stub list is matched against THIS, exactly
  * — never as a substring (§3), so "keeps a TODO list in vim" survives.
@@ -230,8 +239,7 @@ export function normalizeForFloor(text: string): string {
   return text
     .toLowerCase()
     .replace(/[`*_~>#\[\]()]/g, " ")
-    // A mark (\p{M}) is part of its letter: Thai and Hindi write vowels with them.
-    .replace(/[^\p{L}\p{M}\p{N}\s/-]/gu, " ")
+    .replace(NOT_KEPT, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -283,10 +291,10 @@ function floorWords(normalized: string): string[] {
  * still falls short. A text in a spaced alphabet measures as it always did.
  */
 export function floorMeasure(normalized: string): { chars: number; words: number } {
-  const words = normalized.length === 0 ? [] : floorWords(normalized);
-  if (!DENSE.test(normalized)) return { chars: normalized.length, words: words.length };
+  if (!DENSE.test(normalized)) return { chars: normalized.length, words: normalized.length === 0 ? 0 : normalized.split(" ").length };
+  // Composed first: a Mac can hand over a syllable or a voiced kana in pieces.
+  const words = floorWords(normalized.normalize("NFC"));
   let chars = 0;
   for (const c of words.join(" ")) chars += /\p{Script=Han}/u.test(c) ? 3 : /\p{Script=Hangul}/u.test(c) ? 2 : /[\p{Script=Hiragana}\p{Script=Katakana}ー]/u.test(c) ? 1.5 : c.length;
   return { chars: Math.floor(chars), words: words.length };
 }
-
