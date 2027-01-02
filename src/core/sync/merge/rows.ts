@@ -645,9 +645,10 @@ class Reader {
     // A settle took it out, and goes: that takes it out there too, and back in if it is ever undone. Told apart from it, it couldn't.
     if (reason === CORRECTED_REASON && this.settledOver().has(row.id)) return;
     const at = this.archivedAt(row);
-    // The next in the chain that goes, in recall or taken out of it by somebody: the ones between may be the librarian's.
+    // The next in the chain that goes. One the librarian took out goes only where everything does (`outOfRecall`), and says itself
+    // what it gave way to: skipped there, this would name another than the entry somebody made of it, and read as two answers.
     let by = row.superseded_by;
-    const between = (x: Ref): boolean => !this.going.has(x) || ((r) => r !== undefined && this.byLibrarian(r))(this.store.row(x));
+    const between = (x: Ref): boolean => !this.going.has(x);
     for (const seen = new Set([row.id]); by !== null && between(by); ) {
       if (seen.has(by)) by = null;
       else {
