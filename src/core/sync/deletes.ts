@@ -48,7 +48,7 @@ import type { Undone } from "./delete-state.js";
 import type { SyncTables } from "./tables.js";
 import type { Action, ActionDraft, AnyAction, Instant, MemoryAsWritten, Payloads, Ref } from "./types.js";
 import { SETTLES_WHEN_META_KEY } from "../types.js";
-import { alsoSaidIn, rowsSaying } from "../store/night-quotes.js";
+import { alsoSaidIn, rowsSaying, rowsToAsk } from "../store/night-quotes.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 
@@ -435,9 +435,10 @@ function namedByHolds(store: Store, tables: SyncTables, id: Ref): void {
 export function noteSaidAlso(store: Store, ids: readonly Ref[]): void {
   const rows = new Set((store.syncRead((t) => ids.flatMap((id) => [DELETE_KEY.NAMED, DELETE_KEY.ROWS].flatMap((k) => t.get(`${k}${id}`)?.split(" ") ?? [])).map((x) => t.here(rowNamed(x)))) ?? []));
   if (rows.size === 0) return;
+  const saying = rowsToAsk(store, { among: rows });
   for (const id of alsoSaidIn(store, rows, new Set(ids))) {
     store.syncStep((t) => {
-      const said = namesSaid(store, t, rowsSaying(store, id, likeThese(store, [id]), { among: rows }).filter((x) => rows.has(rowNamed(x))));
+      const said = namesSaid(store, t, saying(id, likeThese(store, [id])));
       const key = `${DELETE_KEY.ALSO}${id}`;
       if (said.length > 0) t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), ...said])].join(" "));
     });

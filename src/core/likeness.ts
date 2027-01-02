@@ -47,7 +47,7 @@ const sentencesAgain = (text: string): readonly ReadonlySet<string>[] => (apart(
 const stemmed = (words: Iterable<string>): Set<string> => new Set([...words].flatMap((w) => [...contentWords(w)]));
 /** Everybody's words, and their stems. */
 const PLAIN: ReadonlySet<string> = new Set([...EVERYDAY, ...STOPWORDS]);
-const PLAIN_STEMS: ReadonlySet<string> = stemmed(PLAIN);
+export const PLAIN_STEMS: ReadonlySet<string> = stemmed(PLAIN);
 
 /** The stems among these that many of this store's memories have. None where it can't tell. */
 function everybodys(store: Pick<Store, "list" | "docFrequency">, words: ReadonlySet<string>): Set<string> {
