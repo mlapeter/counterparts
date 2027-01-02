@@ -29,6 +29,7 @@ import { HANDLERS } from "./handlers/index.js";
 import { aboutOfRow } from "./handlers/about.js";
 import { folderOf } from "./handlers/birth.js";
 import { CARRIED, NO_FOLDER, asCarried, dropWrites } from "./handlers/handoffs.js";
+import { askWhichIsRight } from "./handlers/two-kept.js";
 import { ownCame } from "./handlers/words.js";
 import { idsIn, isActionKind, payloadFault, readEnvelope, reasonCutFor } from "./kinds.js";
 import { nightCame } from "./night-door.js";
@@ -127,6 +128,7 @@ export function applyIncoming(store: Store, page: LogPage, opts: ApplyOptions = 
     const run = new Run(store, tables, opts);
     for (const e of page.entries) run.take(e.action, e.seq, e.receivedAt, `unread_${page.log}_${String(e.seq)}`);
     run.look();
+    askWhichIsRight(store, tables);
     tables.moveCursor(page.through);
     return { ok: true, cursor: tables.cursor(), counts: run.counts, landed: run.landed, more: run.spent() };
   }, { applying: true }));
@@ -144,6 +146,7 @@ export function retryAside(store: Store, opts: ApplyOptions & { readonly again?:
     const run = new Run(store, tables, opts);
     for (const row of tables.aside()) if (row.retry === 1 && row.reason !== OVERFLOW && (opts.again === true || row.build !== runningBuild())) run.again(row);
     run.look();
+    askWhichIsRight(store, tables);
     return run.landed;
   }, { applying: true }));
 }

@@ -124,15 +124,17 @@ test("the other was updated first, so its own says other words: still the same s
   expect(waits(b)).toBe(0);
 });
 
-test("corrected on both: both wordings stand on both", async () => {
+test("corrected on both: both wordings stand on both, and which is right is one question", async () => {
   await rounds(a, b);
   await correct(a, "Odile");
   await correct(b, "Bram");
   await rounds(a, b, a);
   expect(live(a)).toEqual(live(b));
   expect(live(a).filter((t) => /Odile|Bram/.test(t)).length).toBe(2);
-  // As for any memory corrected on two computers: each correction is an answer of its own, and no question is left.
-  for (const c of [a, b]) expect(c.store.contradictions().map((p) => p.state)).toEqual(["settled", "settled"]);
+  // As for any memory corrected on two computers (`handlers/two-kept.ts`).
+  const asked = [a, b].map((c) => c.store.contradictions({ state: "unsettled" }).map((p) => [p.id, ...[p.a, p.b].map((x) => c.store.row(x)?.body).sort()]));
+  expect(asked[0]?.map(([, ...both]) => both)).toEqual([[said("Bram"), said("Odile")].sort()]);
+  expect(asked[1]).toEqual(asked[0]);
   expect([which(a, TAKE), which(b, TAKE)].map((x, i) => [a, b][i]?.store.row(x)?.archived)).toEqual([1, 1]);
   expect([waits(a), waits(b)]).toEqual([0, 0]);
 });
