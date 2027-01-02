@@ -227,6 +227,8 @@ describe("every kind of entry, with somebody's words in each place for some", ()
           const left = await w.log.read(id, 0);
           const now = left.ok ? (left.entries[0]?.action as AnyAction).payload : null;
           if (kind.startsWith("supersede") && (payload as { old: Ref }).old === Y) assert.deepEqual(now, { ...payload, reason: NO_LONGER_KEPT });
+          // And an answer about the two still stands, without its reason (2027-01-02).
+          else if (kind.startsWith("settle")) assert.deepEqual(now, { ...payload, why: null });
           else assert.equal(now, null);
         }));
   test("those that can hold somebody's words and are named here as having none are the ones that name no memory", () => {
