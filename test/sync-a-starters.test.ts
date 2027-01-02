@@ -11,6 +11,7 @@ import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { syncRound } from "../src/adapters/sync/round.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { readRows } from "../src/core/sync/merge/rows.js";
+import { nameOf } from "../src/core/sync/starters.js";
 import { envelope } from "../src/core/sync/record.js";
 import { TOLD_SET_KEY, TOLD_SET_VERSION, plantTold, reviseTold, toldSet } from "../src/core/told.js";
 import { plantTold as plantV2, toldSet as toldSetV2 } from "./fixtures/told-v2.js";
@@ -402,22 +403,29 @@ test("deleted and erased on A, and B had put it in its person's words before it 
 });
 
 for (const [one, other] of [["local", "local"], ["demo", "demo"], ["demo", "hosted"], ["hosted", "local"]] as const) {
-  test(`given only another title in a ${one} store: it has it in a ${other} one too, and a tag on the others changes no word there`, async () => {
-    const [p, q] = [await computer(root, "p", log, clock), await computer(root, "q", log, clock)];
-    for (const [c, surface] of [[p, one], [q, other]] as const) {
-      c.store.fenceWith(() => false);
-      plantTold(c.store, surface);
+  test(`each given only another title in a ${one} store: the ${other} one's own has it too, or it comes as one more where there is none, and a tag on the others changes no word`, async () => {
+    let missing = 0;
+    for (const { title } of toldSet(one)) {
+      const its = new FakeLog(() => clock);
+      const [p, q] = [await computer(root, `p-${title}`.replaceAll(/\W/g, "-"), its, clock), await computer(root, `q-${title}`.replaceAll(/\W/g, "-"), its, clock)];
+      for (const [c, surface] of [[p, one], [q, other]] as const) {
+        c.store.fenceWith(() => false);
+        plantTold(c.store, surface);
+      }
+      const was = notes(q);
+      const there = q.store.toldIds().some((id) => nameOf([q.store.row(id)?.title ?? null]) === nameOf([title]));
+      const first = which(p, title);
+      p.did(() => p.store.revise(first, { title: "What Odile calls it", reason: "correction" }));
+      for (const id of p.store.toldIds()) if (id !== first) p.did(() => p.store.tagMemory(id, ["kiln"], "session"));
+      for (let n = 0; n < 2; n += 1) for (const c of [p, q]) expect((await syncRound(c.store, () => its)).stopped).toBeNull();
+      const now = notes(q);
+      expect([title, now.filter((t) => t.startsWith("What Odile calls it|")).length, now.length]).toEqual([title, 1, was.length + (there ? 0 : 1)]);
+      expect([title, now.filter((t) => was.includes(t)).length]).toEqual([title, was.length - (there ? 1 : 0)]);
+      expect([title, waits(p), waits(q)]).toEqual([title, 0, 0]);
+      missing += there ? 0 : 1;
+      for (const c of [p, q]) c.server.counterpart.close();
     }
-    const [first, ...rest] = p.store.toldIds() as [string, ...string[]];
-    const was = notes(q);
-    p.did(() => p.store.revise(first, { title: "What Odile calls it", reason: "correction" }));
-    for (const id of rest) p.did(() => p.store.tagMemory(id, ["kiln"], "session"));
-    for (let n = 0; n < 2; n += 1) for (const c of [p, q]) expect((await syncRound(c.store, () => log)).stopped).toBeNull();
-    const now = notes(q);
-    expect(now.filter((t) => t.startsWith("What Odile calls it|")).length).toBe(1);
-    expect(now.length).toBe(was.length);
-    expect(now.filter((t) => was.includes(t)).length).toBe(was.length - 1);
-    expect([waits(p), waits(q)]).toEqual([0, 0]);
-    for (const c of [p, q]) c.server.counterpart.close();
-  });
+    // Hosted has none of the four that only the demo has.
+    expect(missing).toBe(one === "demo" && other === "hosted" ? 4 : 0);
+  }, 30_000);
 }
