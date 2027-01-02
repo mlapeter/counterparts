@@ -16,7 +16,7 @@ import { Store } from "../src/core/store/index.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { ROUND, clearSync, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
-import { syncNotes, syncState } from "../src/adapters/sync/state.js";
+import { syncLine, syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { AccountLog } from "../src/core/sync/log.js";
@@ -81,11 +81,15 @@ test("with folder settings that can't be read nothing of a folder is sent, it sa
   expect(notes(a)).toContain("1 memory waits on this computer: this memory has no settings beside it");
   writeFileSync(join(root, "scopes.json"), "{");
   expect(notes(a)).toContain("1 memory waits on this computer: the folder settings");
+  // The round got to its end, and the first line doesn't read as if everything went.
+  const line = (): string => syncLine(syncState(a.store), a.store);
+  expect(line()).toMatch(/last up to date .+, but for 1 memory that waits here\.$/);
   a.store.fenceWith(() => false);
   await round(a);
   await round(b);
   expect(b.store.row(id)).toBeDefined();
   expect(notes(a)).not.toContain("waits on this computer");
+  expect(line()).not.toContain("waits");
 });
 
 test("a folder turned off while what it holds waits to be sent: that stays; what may have gone already is followed, until the account is a new one", async () => {
