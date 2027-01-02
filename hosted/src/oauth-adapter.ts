@@ -31,6 +31,7 @@ import { dirname } from "node:path";
 
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS oidc (
@@ -86,7 +87,7 @@ export class OidcStore {
 
   constructor(path: string, now: () => number = () => Date.now()) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    this.db = openDb(path, { wal: true });
+    this.db = openDb(path, { wal: true, walPages: STREAMED_WAL_PAGES });
     // A revoked grant's rows (account id, client id, token payloads) must not
     // stay in a free cell of this file: Litestream's every later snapshot copies
     // the whole page. node:sqlite's default is OFF (bun's is FAST).

@@ -47,6 +47,7 @@ import { HOOKS_KEYS_SCHEMA, HooksKeys } from "./hooks-keys.js";
 import type { LinkFacts } from "./link-counts.js";
 import { ResidentRegistry } from "./resident-registry.js";
 import { DayCounts, SpendLedger } from "./spend.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 export const LINK_MS = 15 * 60 * 1000;
 /** Wrong tries a login code takes before it is dead (the link still works): 5 of 10^6 values per email asked for. */
@@ -167,6 +168,13 @@ CREATE TABLE IF NOT EXISTS side_files (
 -- many accounts hosted takes in all; absent ⇒ 0, closed) and, EC1,
 -- 'emails_per_hour' (the sign-in asks counted an hour while spots are open;
 -- absent ⇒ DEFAULT_EMAILS_PER_HOUR).
+-- The tiny writes each store's database is still owed after a use, so the backup lets go of what the use erased
+-- (backup.ts, LET_GO_STEPS). A build from before this table never reads it.
+CREATE TABLE IF NOT EXISTS backup_let_go (
+  store_id TEXT PRIMARY KEY,
+  owed     INTEGER NOT NULL,
+  next_at  INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -501,7 +509,7 @@ export class Accounts {
 
   constructor(opts: AccountsOptions) {
     mkdirSync(dirname(opts.path), { recursive: true, mode: 0o700 });
-    this.db = openDb(opts.path, { wal: true });
+    this.db = openDb(opts.path, { wal: true, walPages: STREAMED_WAL_PAGES });
     // A deleted person's address must not stay in a free cell of this file:
     // Litestream's every later snapshot copies the whole page. node:sqlite's
     // default is OFF (bun's is FAST).
@@ -863,6 +871,33 @@ export class Accounts {
   /** When this store was first opened (ms), or null: the keyless-store mint compares it with the volume's keys (R5). */
   openedAt(storeId: string): number | null {
     return this.db.get<{ opened_at: number | null }>("SELECT opened_at FROM stores WHERE id = ?", storeId)?.opened_at ?? null;
+  }
+
+  // ── the backup letting go of what was erased (`backup.ts#LET_GO_STEPS`) ──
+
+  /** Something in this store may have been erased: `steps` writes owed, the first `after` ms on. One already set for sooner stays. Writes here only when that changes something. */
+  oweLetGo(storeId: string, steps: number, after: number): void {
+    const row = this.db.get<{ owed: number }>("SELECT owed FROM backup_let_go WHERE store_id = ?", storeId);
+    if (row?.owed === steps) return;
+    this.db.run("INSERT INTO backup_let_go (store_id, owed, next_at) VALUES (?, ?, ?) ON CONFLICT (store_id) DO UPDATE SET owed = excluded.owed, next_at = CASE WHEN owed > 0 THEN next_at ELSE excluded.next_at END", storeId, steps, this.now() + after);
+  }
+
+  /** The unlocked live stores with a write due. (A store set to be deleted waits: its erase takes the whole backup.) */
+  letGoDue(): string[] {
+    return this.db
+      .all<{ id: string }>("SELECT l.store_id AS id FROM backup_let_go l JOIN stores s ON s.id = l.store_id WHERE l.owed > 0 AND l.next_at <= ? AND s.state = 'active' ORDER BY l.next_at", this.now())
+      .map((r) => r.id);
+  }
+
+  /** One of its writes was made: one fewer owed, the next `every` ms on. */
+  letGoMade(storeId: string, every: number): void {
+    this.db.run("UPDATE backup_let_go SET owed = owed - 1, next_at = ? WHERE store_id = ? AND owed > 0", this.now() + every, storeId);
+  }
+
+  /** How many writes a store is still owed, and when the next is due (ms); null: nothing was ever owed. */
+  letGoOwed(storeId: string): { owed: number; nextAt: number } | null {
+    const row = this.db.get<{ owed: number; next_at: number }>("SELECT owed, next_at FROM backup_let_go WHERE store_id = ?", storeId);
+    return row === undefined ? null : { owed: row.owed, nextAt: row.next_at };
   }
 
   // ── a chat's deletes, erased after their hold (HD1) ──────────────────────
@@ -1748,6 +1783,7 @@ export class Accounts {
       this.db.run("DELETE FROM reviewer_codes WHERE person_id = ?", personId);
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
       this.hooksKeys.eraseOf(personId);
+      this.db.run("DELETE FROM backup_let_go WHERE store_id IN (SELECT id FROM stores WHERE person_id = ?)", personId);
       this.db.run("UPDATE stores SET state = 'deleted' WHERE person_id = ?", personId);
       this.db.run("UPDATE people SET state = 'deleted', deleted_at = ?, delete_after = NULL, display_name = NULL, time_zone = NULL, last_wake_on = NULL, last_seen_on = NULL, signup_source = NULL, signup_referrer = NULL, signup_landing = NULL, onboard_mail = NULL WHERE id = ?", at, personId);
     });

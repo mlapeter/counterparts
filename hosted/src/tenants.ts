@@ -46,7 +46,7 @@ import { serialQueue } from "../../src/adapters/remote/http.js";
 import type { McpTarget, Serial } from "../../src/adapters/remote/http.js";
 import { scopesPath } from "../../src/adapters/scopes.js";
 import { UPDATE_CHECK_ENV } from "../../src/adapters/update-check.js";
-import { CONFIG_ENV, DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, WATCHDOG_ENV, WORKER_RUNNER_PATH } from "../../src/adapters/spawn.js";
+import { CONFIG_ENV, DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, STORE_WAL_PAGES_ENV, WATCHDOG_ENV, WORKER_RUNNER_PATH } from "../../src/adapters/spawn.js";
 import type { SpawnPlan, Spawner } from "../../src/adapters/spawn.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { TUNABLES as SPAWN_TUNABLES } from "../../src/adapters/config.js";
@@ -60,6 +60,7 @@ import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { plantTold } from "../../src/core/told.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
 import { RefreshQueue } from "./refresh.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 /** 128 bits as lowercase hex: the only shape a store id may have. */
 export const STORE_ID = /^[0-9a-f]{32}$/;
@@ -343,6 +344,11 @@ export class Tenants {
   isOpen(storeId: string): boolean {
     const h = this.open.get(storeId);
     return h !== undefined && h.closing === null;
+  }
+
+  /** The stores open now. */
+  openIds(): string[] {
+    return [...this.open.keys()];
   }
 
   /**
@@ -701,6 +707,7 @@ export class Tenants {
       // Nothing in the store is changed. The dashboard and the readable download open their own read-only
       // copy without this; neither reads a switch. Undo, when hosted has cards: drop this line and the one in `config`.
       personCards: "off",
+      walPages: STREAMED_WAL_PAGES,
       // Its wakes are the published bundle, which a write must not leave behind (`refresh.ts`).
       ...(budget === undefined ? { keepsWakeFresh: true } : {}),
       // An experiment (2026-12-22, docs/CHECK-AFTER.md): its briefing names the next dated plans. Undo: drop this line.
@@ -759,11 +766,16 @@ export class Tenants {
    * server does (2026-11-16: a page revised the day before had read "more
    * than 14 days" old in every bundle the worker published). The offset is
    * read when the plan is handed over; the pool may start it later.
+   *
+   * And always the store's `walPages`, so its worker folds the `-wal` no sooner than this server does (`wal.ts`).
    */
   private workerSpawner(): Spawner {
     const clock = this.opts.storeClock;
-    if (clock === undefined) return this.spawner;
-    return (plan) => this.spawner({ ...plan, env: { ...plan.env, [STORE_CLOCK_OFFSET_ENV]: String(Math.round(clock() - Date.now())) } });
+    return (plan) =>
+      this.spawner({
+        ...plan,
+        env: { ...plan.env, [STORE_WAL_PAGES_ENV]: String(STREAMED_WAL_PAGES), ...(clock === undefined ? {} : { [STORE_CLOCK_OFFSET_ENV]: String(Math.round(clock() - Date.now())) }) },
+      });
   }
 
   /** Over the cap: close the least recently used idle handles. A soft cap — in-use handles are never closed. */
@@ -884,7 +896,7 @@ export const WORKER_ENV_ALLOW = ["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR"] as co
  * `COUNTERPARTS_OBSERVER` or `COUNTERPARTS_NIGHT_CHILD` would change what the
  * worker does, and a future secret named that way would leak.
  */
-export const WORKER_COUNTERPARTS_ALLOW = [DATA_DIR_ENV, WATCHDOG_ENV, SESSION_ENV, SCOPE_ENV, CONFIG_ENV, STATIC_WEIGHTS_ENV, STORE_CLOCK_OFFSET_ENV] as const;
+export const WORKER_COUNTERPARTS_ALLOW = [DATA_DIR_ENV, WATCHDOG_ENV, SESSION_ENV, SCOPE_ENV, CONFIG_ENV, STATIC_WEIGHTS_ENV, STORE_CLOCK_OFFSET_ENV, STORE_WAL_PAGES_ENV] as const;
 
 /** The plan's environment, cut down to what a worker needs and nothing of the server's. */
 export function workerEnv(plan: SpawnPlan): Record<string, string> {

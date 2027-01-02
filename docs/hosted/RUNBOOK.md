@@ -859,7 +859,7 @@ For a product that names `tenantDatabases` (the journal's `app/app.sqlite`). If 
 own file stays, the product makes it again, empty. The sidecar streams the empty file, and Litestream 0.5.17
 snapshots a database that is behind its replica, so the bucket's latest state becomes the empty file. A plain
 `restore`, even `--force`, brings back the empty one. **Only a restore to a time before the loss works, and only
-within the 12 h snapshot retention.** Do it the same day. There is no command for it yet. By hand, on the server
+a few hours back: 5 at worst, 12 at best** (`backup.ts#SNAPSHOT_HOURS`). Do it at once. There is no command for it yet. By hand, on the server
 (`railway ssh`), with `<id>` the store id:
 
 ```sh
@@ -880,6 +880,48 @@ rm -rf "$T/litestream-meta-host/app/app.sqlite"
 
 The products' own check comes before all of this: a product should ask `app.storeWaiting(storeId)` before it makes
 its file, and never make one for a store that is waiting.
+
+### How far back a backup reaches
+
+Since 2027-01-01 a snapshot is taken every 6 hours and kept 11 (`backup.ts#SNAPSHOT_HOURS` says why). So a mistake in a
+database that is still there (rows lost, a file made empty) can be undone by hand only when it is noticed **within 5
+hours; after 12 it can't be**, from these backups. (Less than 5 if Litestream was down at a snapshot's hour: by as long
+as that snapshot came late.) A lost volume is another matter: that restores the latest state,
+whenever. What else exists:
+
+- the copy a store's format change makes before it runs, on the volume, kept 14 days (only after such a release);
+- Railway's own short-term snapshots of the whole volume, on its schedule (restoring one puts everybody back);
+- an export a person made, which is theirs.
+
+**The deploy that brings this setting:** its first start removes every snapshot older than 11 hours at once. Started
+between 06:00 and 11:00 UTC, or 18:00 and 23:00, there is still one 6 hours old or more. Started just after noon or
+midnight UTC, the way back is short at first, and is 5 hours or more again after the next snapshot.
+
+### The timed run on a test bucket
+
+What only a real bucket can show: how long a snapshot takes to land (R2 dates it from then, so that is taken from the hour
+between 11 and 12), and so when erased words are really out. `drill.sh --let-go` runs the image's own server and Litestream
+in one container, on the server's own configuration, with a snapshot interval of two minutes in place of 6 hours:
+
+```sh
+hosted/drill/drill.sh --let-go --local --tick 30       # first: a local S3, about three minutes
+hosted/drill/drill.sh --let-go --sha <commit>          # the drill bucket on R2, about 15 minutes
+```
+
+It refuses a bucket that isn't empty, and deletes only what it made. What it does, with invented people:
+
+1. Two memories are deleted in chat and two accounts deleted, one of each late in an interval and one early in the next,
+   and nobody comes back. Every object is read with its store's key until none holds the words; then every moment that
+   can still be restored is, a quarter of an hour (live) apart, and searched. **Expected: 18 hours live at most, and the
+   bucket's delay; nothing brought back.**
+2. How long after its hour each snapshot is dated. Live that has to stay far under an hour, with every store's snapshot
+   taken one after another.
+3. A restore to 5 hours ago, right after each snapshot and right before the next. Each has to work.
+4. Litestream stopped, saves until the store's write-ahead file begins again, Litestream started: a restore has to equal
+   the store, row for row.
+
+The result is in `RESULTS-let-go.md` (`RESULTS-local-let-go.md`) in the drill's folder, its times in hours as they'd be live.
+Run the whole drill (below) on the same commit too when snapshots, or what happens before Litestream starts, changed.
 
 ### By hand (a local copy, or the drill), with the server stopped
 
@@ -962,8 +1004,8 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
      ```
 
   4. Check that people are in it: `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups`.
-     **Nobody?** The bucket's newest copy is empty too. Keep holding and tell the coordinator the same day: only a
-     restore to a time before the loss helps, within the 12 h snapshot retention ("point in time, by hand", steps 1
+     **Nobody?** The bucket's newest copy is empty too. Keep holding and tell the coordinator at once: only a
+     restore to a time before the loss helps, and it reaches back 5 to 12 hours ("point in time, by hand", steps 1
      and 2, with `/data/control/accounts.sqlite` as the database).
   5. Clear the start command and deploy. Once people can sign in, and within a day: `rm -r /data/saved-accounts`.
 
@@ -1143,6 +1185,7 @@ hosted/drill/drill.sh --rehearse     # optional first: steps 0-3 with BACKUPS=of
 hosted/drill/drill.sh                # the drill on R2, production's deployed image; after a failure, --from <step>
 hosted/drill/drill.sh --local        # the drill on a local S3 (SeaweedFS, SSE-C over TLS), this checkout's HEAD
 hosted/drill/drill.sh --sha <commit> # the drill on R2, the image built from that commit (a change before it deploys)
+hosted/drill/drill.sh --let-go       # not the drill: "The timed run on a test bucket", above
 hosted/drill/drill.sh --migration --old-sha <hosted-live's commit>   # local too: that image (from before WB1) under HOSTED_KEKS, then Mike's migration steps on this checkout's; without --old-sha the old commit is this branch's merge-base with origin/master, which since WB1 merged has WB1 and stops step 0
 ```
 
@@ -1430,8 +1473,7 @@ on ask, its memory still the main record.
      asked. Either way, the conversation is hidden at once.
    - `unforget-conversation <id>` undoes it within the day.
    - After the day, the app's timer deletes its rows (with `secure_delete`). It then leaves R2 as any deleted row
-     does: snapshots every 12 h, kept 12 h (`backup.ts#SNAPSHOT_HOURS`), the same bound as the account page's "within
-     24 hours".
+     does: out within 18 hours (`backup.ts#SNAPSHOT_HOURS`), inside the account page's "within 24 hours".
    - In all: hidden at once, erased after a day, out of the backups within a day after that. Railway's own disk
      snapshots rotate on their own schedule.
    - A pre-migration copy of the store (taken before a schema change, kept 14 days on the volume) made before the erase
@@ -1509,9 +1551,9 @@ does it:
 
 ## Watch for in the first week
 
-- **Retention lag** (INTERFACE-GAPS §2). Snapshots run every 12 h and are kept for 12 h. A day after the first
-  deploy, R2's `control/accounts.sqlite/` should hold no snapshot older than about 24 h. If it does, the "account
-  email purged from backups within 24 hours" promise needs a different number.
+- **Retention lag** (INTERFACE-GAPS §2). Snapshots run every 6 h (00, 06, 12 and 18 UTC) and are kept for 11 h. R2's
+  `control/accounts.sqlite/` should never hold a snapshot (its `ltx/0009/` folder) older than about 12 h. If it does, the
+  "account email purged from backups within 24 hours" promise needs a different number.
 - **The final sync on SIGTERM.** Litestream 0.5.17's source has a shutdown sync (`shutdown-sync-timeout`). At each
   redeploy, the old container's log should end with Litestream's shutdown lines, `msg="signal received, litestream
   shutting down"` and then `msg="litestream shut down"`, before `[hosted] sidecar.exit`. A `level=ERROR` or

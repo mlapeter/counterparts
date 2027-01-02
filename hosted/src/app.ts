@@ -52,7 +52,7 @@ import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
 import { Store } from "../../src/core/store/index.js";
 import { vacuumInto } from "../../src/core/store/pre-migration.js";
 import { zipDirectory } from "./zip.js";
-import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
+import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LET_GO_EVERY_MS, LET_GO_STEPS, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
 import { LinkCounts } from "./link-counts.js";
 import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
@@ -87,6 +87,8 @@ export interface AppBackupOptions {
   readonly bucket: string;
   readonly endpoint: string;
   readonly sidecar?: Sidecar | null;
+  /** How long until a database left out of a start of the sidecar is tried again (`backup.ts#LEFT_OUT_RETRY_MS`; tests shorten it). */
+  readonly leftOutRetryMs?: number;
   /**
    * A product's own per-tenant SQLite databases to back up beside each store,
    * relative to the tenant's dir (the living journal: `["app/app.sqlite"]`).
@@ -163,7 +165,7 @@ export interface AppOptions {
    * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
    * sign-in was recognised, its name and whose results it gets.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "backup.waits" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /**
    * Our own and test addresses (globs, `funnel.ts#patternsFrom`), left out of the daily totals of sign-in links
    * (`link-counts.ts`). Absent: the built-in ones.
@@ -381,6 +383,8 @@ export interface App {
   finishDueHolds(): Promise<number>;
   /** The looks now due at files beside stores that may still hold erased words (`side-file.ts`): its own timer while serving, and tests. Returns how many are clear now. */
   clearSideFiles(): Promise<number>;
+  /** The tiny writes now due that make the backups let go of what was erased (`backup.ts#LET_GO_STEPS`): the timer while serving, and tests. Returns how many stores got one. */
+  letGo(): Promise<number>;
   /** AR1: account events, and deleted accounts' tombstones, past `RETENTION_MS` erased (the timer once a day, and tests). */
   pruneRetention(): Promise<RetentionReport>;
   /** End every reviewer account whose codes have all expired, its connections too (DIR1 review): start-up, the timer while serving, and tests. Returns whom. */
@@ -488,6 +492,15 @@ export function createApp(opts: AppOptions): App {
               /* a log, not a gate */
             }
           },
+          // A database left out of a start of Litestream until nothing holds it (`Backups.lookBeforeStart`): logged by tag.
+          onLeftOut: (storeId) => {
+            try {
+              opts.onEvent?.("backup.waits", storeId === CONTROL_KEY_ID ? "control" : storeTag(storeId));
+            } catch {
+              /* a log, not a gate */
+            }
+          },
+          ...(opts.backup.leftOutRetryMs === undefined ? {} : { leftOutRetryMs: opts.backup.leftOutRetryMs }),
           // A server database whose folder resolves outside the data root (a symlink): audited with its path, logged.
           onServerDatabase: (rel, what) => {
             accounts.audit(null, null, `backup.server.${what}`, rel);
@@ -721,6 +734,11 @@ export function createApp(opts: AppOptions): App {
   let hooksForget: (storeId: string) => void = () => undefined;
   // RES1a: how a resident's store opens (`residents.ts#residentStoreHooks`), the same for `main.ts import`.
   const resident = residentStoreHooks(accounts);
+  // A store in use may have something erased, by a call or by its worker: its backup is owed the writes that let go of it
+  // (`backup.ts#LET_GO_STEPS`). Told at its open, its close, and each tick in between. A store never backed up is owed none.
+  const oweLetGo = (storeId: string): void => {
+    if (backups !== null && keys?.wrapped(storeId) != null) accounts.oweLetGo(storeId, LET_GO_STEPS, LET_GO_EVERY_MS);
+  };
   const tenants = new Tenants({
     root: join(opts.dataRoot, "tenants"),
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
@@ -762,6 +780,7 @@ export function createApp(opts: AppOptions): App {
     // PLG1: a store's handle closed; the hooks door drops what it held for it (built below, so told late).
     onEvent: (name, storeId) => {
       if (name === "tenant.close") hooksForget(storeId);
+      oweLetGo(storeId);
     },
     // A store whose account is set to be deleted is kept and never opened (R6).
     locked: (storeId) => accounts.storeLocked(storeId),
@@ -1092,6 +1111,62 @@ export function createApp(opts: AppOptions): App {
     }
     return erased;
   };
+  /**
+   * THE BACKUPS LET GO OF WHAT WAS ERASED (`backup.ts#LET_GO_STEPS`): each store with a write due gets it. Made first,
+   * counted after: a crash between makes one twice, never loses one. One that can't be made now (locked, not streamed)
+   * stays due. Returns how many stores got theirs.
+   */
+  let lettingGo = false;
+  let controlLetGoAt: number | null = null;
+  const letGo = async (): Promise<number> => {
+    if (backups === null || lettingGo) return 0;
+    lettingGo = true;
+    let made = 0;
+    try {
+      for (const id of tenants.openIds()) oweLetGo(id);
+      const now = (opts.now ?? Date.now)();
+      if (controlLetGoAt === null || now - controlLetGoAt >= LET_GO_EVERY_MS) {
+        try {
+          backups.letGoControl();
+          controlLetGoAt = now;
+        } catch {
+          /* the next tick */
+        }
+      }
+      for (const id of accounts.letGoDue()) {
+        // The list may be long after a deploy: the server answers between two.
+        await new Promise<void>((r) => setImmediate(r));
+        if (closing) break;
+        try {
+          if (!backups.letGo(id)) continue;
+          accounts.letGoMade(id, LET_GO_EVERY_MS);
+          made += 1;
+        } catch {
+          /* the next tick */
+        }
+      }
+    } finally {
+      lettingGo = false;
+    }
+    return made;
+  };
+  /**
+   * At a start: a store owed nothing that we know of may still have had something erased, by a build from before this (or
+   * one rolled back to), or by a command run while the server was stopped. Its first write is due now when it has no
+   * row; otherwise when its database changed after its last write here (Litestream's own checkpoint follows that by a
+   * minute or so, hence the quarter hour).
+   */
+  const oweLetGoSince = (): void => {
+    if (backups === null) return;
+    for (const id of accounts.liveStoreIds()) {
+      const changed = backups.changedAt(id);
+      if (changed === null || !accounts.wasOpened(id)) continue;
+      const had = accounts.letGoOwed(id);
+      if (had === null) accounts.oweLetGo(id, LET_GO_STEPS, 0);
+      else if (changed > had.nextAt - LET_GO_EVERY_MS + 15 * 60_000) oweLetGo(id);
+    }
+  };
+  let closing = false;
   let retryTimer: ReturnType<typeof setInterval> | null = null;
   let uploadsTimer: ReturnType<typeof setInterval> | null = null;
   let started = false;
@@ -1524,6 +1599,7 @@ export function createApp(opts: AppOptions): App {
           }
         }
         await backups.release();
+        oweLetGoSince();
       }
       // The sidecar runs from here: the upload watch's grace starts now. Its first look (the baseline) isn't
       // awaited: a slow R2 must not add to the boot, and the grace clock doesn't need the baseline.
@@ -1566,6 +1642,7 @@ export function createApp(opts: AppOptions): App {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
           void finishDueHolds();
+          void letGo().catch(() => undefined);
           // A new store whose backup set-up failed isn't backed up until this finishes it (`Backups.finishSetups`).
           void backups?.finishSetups().then(({ finished, failed }) => {
             for (const [ids, name] of [[finished, "backup.ensure.finished"], [failed, "backup.ensure.failed"]] as const)
@@ -1627,6 +1704,7 @@ export function createApp(opts: AppOptions): App {
     finishPendingDeletes,
     finishDueHolds,
     clearSideFiles: () => sideFiles.run(),
+    letGo,
     pruneRetention,
     endExpiredReviewers,
     checkAlerts: () => alerts?.check() ?? Promise.resolve(),
@@ -1636,6 +1714,7 @@ export function createApp(opts: AppOptions): App {
     residentChat,
     async close(): Promise<void> {
       started = false;
+      closing = true;
       uploads?.stop();
       if (retryTimer !== null) clearInterval(retryTimer);
       retryTimer = null;

@@ -20,7 +20,7 @@ Status on 2026-10-26, late:
   - CONTRIBUTING's CI list (#643).
 - **Folded in after that:**
   - dreaming `auto` for new stores (#644, merged up);
-  - Mike's "account email purged from backups within 24 hours", with snapshots at 12 h / 12 h, and email-under-DEK as a
+  - Mike's "account email purged from backups within 24 hours", with snapshots at 12 h / 12 h (6 h / 11 h since 2027-01-01), and email-under-DEK as a
     gate before any non-family user (#648).
 - **Left:** if master moves again, merge it up the stack in order (hosted tests on every branch under bun and Node 24,
   plus the full root suite on #639). Nothing else is open in this pass.
@@ -670,7 +670,7 @@ Journal findings item 15: the journal keeps each person's words in `<tenant>/app
   makes it empty and it is listed and streamed to the same replica path. Litestream 0.5.17 snapshots a database
   that is behind its replica (db.go ~1589 / ~1767), so the replica's LATEST state becomes the empty file: a plain
   `restore` (even `--force`) brings back the empty one. Only a point-in-time restore from before the loss, within
-  the 12 h retention, recovers it: `docs/hosted/RUNBOOK.md`, "A product's database lost while its store stayed".
+  the few hours a restore reaches back, recovers it: `docs/hosted/RUNBOOK.md`, "A product's database lost while its store stayed".
   There is no command for it yet; by hand.
 - The restore counts in `app.start()`, its `store.restored` audit (`1`, `host`, `0`) and the CLI are per store; a
   store where only a host file came back is not opened and is counted apart ("with only a product database back").
@@ -1671,9 +1671,8 @@ before EM1 deploys.
     brings back are deleted again.
   - A reload records its new session and doesn't recount the day.
   - A user's line carries its own send time.
-- **Still to measure (H5):** how long a deleted row really takes to leave R2. The 24-hour bound is Litestream's
-  config (12 h snapshots, 12 h retention) plus its enforcement lag, which its docs don't state. A drill on a test
-  bucket should time it once, as LS1 timed L0 retention.
+- **Still to measure (H5):** how long a deleted row really takes to leave R2. Timed on file replicas: within 18
+  hours (the 2027-01-01 note at the end). R2's own lag is the RUNBOOK's "timed run on a test bucket".
 
 ## The code's box on the sign-in page (2026-12-22)
 
@@ -1805,3 +1804,40 @@ any, 29 s and 11 ms. A store with nothing of an older round is seen to be clear 
 
 Bun on a Mac uses Apple's SQLite, which cuts the `-wal` where it begins again and leaves nothing to write over; under Bun on
 Linux only the tests run it. Not shown: Litestream on Linux, power loss, a real R2 bucket, a store over 100 MB.
+
+## Backups that let go, and that never fall quietly behind (2027-01-01)
+
+Two faults in what Litestream 0.5.17 does with our settings, both reproduced with the real program through the server's own
+code (`LITESTREAM_REAL=<program>`, `test/fixtures/litestream-real.ts`: file replicas, nothing leaves the computer).
+
+**Erased words could stay for good in the backup of an account that went quiet.**
+
+- Litestream removes its small files only below a snapshot that it has itself removed, and it removes one only when there is
+  a newer one. A database that doesn't change gets no new snapshot. So the last thing that happens in an account, an erase,
+  could leave the files from just before it in place for as long as nobody came back.
+- Shown with `scripts/backup-let-go.ts` (the server, its own configuration, every time divided by one number).
+- The fix is a write that changes nothing, in each of the next snapshot intervals (`backup.ts#LET_GO_STEPS`). It is the
+  header's `user_version` set to what it is: no row, no table, no schema change for another connection to read again.
+- Owed by use, not by kind of erase. A store that is opened, closed or open at a tick owes three. The night's cuts run in a
+  worker that can't reach the control database, and a list of erase paths would miss the next one added. The price is three
+  small snapshots after each quiet spell, and about two a day for a store in daily use, which would mostly have had them.
+- A start also owes them to any store with no row (erased before this build), and to one whose file changed after its last
+  write (erased by a command, or by a build rolled back to).
+- The write goes through its own connection and never opens the store, so no day is lived, no night falls due, and no
+  last-seen moves (a test compares every row).
+
+**A restart of Litestream could leave a backup quietly behind.**
+
+- After a restart it reads on from where it stopped in the `-wal`. If SQLite folded that file and began it again meanwhile,
+  and the last piece it had read is still there past the new end, it goes on from the new beginning and misses what came
+  between. The restored database had old rows, or failed its integrity check.
+- `Backups.lookBeforeStart` runs right before every launch, whoever asks for it (a reload, a try after a crash): a folder
+  listing and two small reads per database. One whose `-wal` began again is folded and emptied, and Litestream takes a full
+  copy. An ordinary restart costs no full copy.
+- One that is held then (a reader, a worker's write) is left out of that start, logged as `backup.waits`, and tried every 15
+  seconds. A backup that stopped for a moment and said so is better than one that went wrong without a word.
+- Hosted connections fold the `-wal` at 4,000 pages (`wal.ts#STREAMED_WAL_PAGES`), after Litestream does at 1,000. That makes
+  a new beginning between the look and Litestream's first read very unlikely. It isn't 0 (never): with backups off, a dead
+  Litestream or a paused store, nothing else would fold the file, and it counts toward the person's quota. The local product
+  keeps SQLite's own number.
+- Not closed: that short gap itself, for a store that writes more than about 12 MB in it.
