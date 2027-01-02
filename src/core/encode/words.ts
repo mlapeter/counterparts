@@ -230,13 +230,63 @@ export function normalizeForFloor(text: string): string {
   return text
     .toLowerCase()
     .replace(/[`*_~>#\[\]()]/g, " ")
-    .replace(/[^\p{L}\p{N}\s/-]/gu, " ")
+    // A mark (\p{M}) is part of its letter: Thai and Hindi write vowels with them.
+    .replace(/[^\p{L}\p{M}\p{N}\s/-]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-/** Word count over the normalized form. */
-export function countWords(text: string): number {
-  const n = normalizeForFloor(text);
-  return n.length === 0 ? 0 : n.split(" ").length;
+/** Scripts written with no space between words. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/** Those, and Hangul: the scripts `floorMeasure` measures otherwise than by letters and spaces. */
+const DENSE = new RegExp(`${UNSPACED.source}|\\p{Script=Hangul}`, "u");
+
+/**
+ * Is `text` written in a script the meaning table can't tell words apart in
+ * (a fifth of its letters or more, so an English text with a Japanese name in
+ * it is not)? The table lacks many of these characters and reads each as one
+ * unknown: "my mother lives in Kyoto" and "my father lives in Kyoto" come out
+ * identical in Japanese.
+ */
+export function meaningBlind(text: string): boolean {
+  let letters = 0;
+  let dense = 0;
+  for (const c of text.match(/\p{L}/gu) ?? []) {
+    letters += 1;
+    if (DENSE.test(c)) dense += 1;
+  }
+  return dense > 0 && dense * 5 >= letters;
 }
+
+let segmenter: Intl.Segmenter | undefined;
+
+/** The normalized form's words: at its spaces, and inside a run of a script written without them, by the runtime's own dictionary. */
+function floorWords(normalized: string): string[] {
+  return normalized
+    .split(" ")
+    .flatMap((run) => {
+      if (!UNSPACED.test(run)) return [run];
+      segmenter ??= new Intl.Segmenter("en", { granularity: "word" });
+      return [...segmenter.segment(run)].filter((s) => s.isWordLike === true).map((s) => s.segment);
+    })
+    .filter((w) => w.length > 0);
+}
+
+/**
+ * A normalized text as the floor measures it, both its minimums having been
+ * set on English (2027-01-01: "母は京都に住んでいる。" was two words short and
+ * nine characters short). Words: `floorWords`. Characters: a space is counted
+ * between words where the script writes none, and a character that says more
+ * than one letter does counts as more: 3 for Han, 2 for a Hangul syllable, 1.5
+ * for kana. So the same sentence measures about the same in each, and a stub
+ * still falls short. A text in a spaced alphabet measures as it always did.
+ */
+export function floorMeasure(normalized: string): { chars: number; words: number } {
+  const words = normalized.length === 0 ? [] : floorWords(normalized);
+  if (!DENSE.test(normalized)) return { chars: normalized.length, words: words.length };
+  let chars = 0;
+  for (const c of words.join(" ")) chars += /\p{Script=Han}/u.test(c) ? 3 : /\p{Script=Hangul}/u.test(c) ? 2 : /[\p{Script=Hiragana}\p{Script=Katakana}ー]/u.test(c) ? 1.5 : c.length;
+  return { chars: Math.floor(chars), words: words.length };
+}
+
