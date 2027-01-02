@@ -9,9 +9,10 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { overdueDeletionFindings } from "../src/adapters/claude-code/doctor.js";
 import { STEPS_AFTER_BLANKING, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { CLAIM_LEASE_MS, chasedUnsaid, holdForRemoval, nextHoldAt } from "../src/core/removal-hold.js";
+import { CLAIM_LEASE_MS, chasedUnsaid, holdForRemoval, nextHoldAt, overdueHolds } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
 import { REMOVAL_HOLD_MS, Store, indexOwedSince, indexTerms } from "../src/core/store/index.js";
 
@@ -163,6 +164,7 @@ describe("one left by a build from before this", () => {
     const m = made();
     const s = asBefore(m);
     s["ops"].run("UPDATE removal_record SET at = at - 7776000000");
+    expect(overdueHolds(s, Date.now())).toMatchObject([{ id: m.id, blanked: true }]);
     expect(sweepHeldRemovals(s, { now: Date.now() })).toMatchObject({ failed: [], nextAt: expect.any(Number) });
     clean(s, m);
     expect(s.removalRecord(m.id).at(-1)).toMatchObject({ actor: "owner", reason: "asked" });
@@ -193,6 +195,41 @@ describe("a step that can't be done, and nobody killed", () => {
     expect([out.unchased.includes("cache"), out.waits, last(s, m.id)]).toEqual([true, true, "chased"]);
     sweepHeldRemovals(s, { now: Date.now() + 2 * CLAIM_LEASE_MS });
     clean(s, m);
+    s.close();
+  }, 60_000);
+
+  test("one that never can be is tried further and further apart, and doctor says so until it is done", () => {
+    const m = made();
+    const s = store();
+    const real = s.reindexSince;
+    s.reindexSince = () => {
+      throw new Error("database disk image is malformed");
+    };
+    ownerRemoval(s, { targetId: m.id, actor: "owner", reason: "asked", requestedAt: Date.now() });
+    let now = Date.now();
+    // It may be one running now.
+    expect(overdueHolds(s, now)).toEqual([]);
+    const waited: number[] = [];
+    const told: unknown[] = [];
+    for (let i = 0; i < 4; i++) {
+      now = chasedUnsaid(s)[0]!.nextAt;
+      const next = sweepHeldRemovals(s, { now, onEvent: (name, data) => void (name === "cli.removal.left" && told.push(data)) }).nextAt!;
+      waited.push(Math.round((chasedUnsaid(s)[0]!.nextAt - now) / CLAIM_LEASE_MS));
+      expect(next).toBeLessThanOrEqual(nextHoldAt(s)!);
+      expect(overdueHolds(s, now)).toMatchObject([{ id: m.id, unfinished: true, blanked: true }]);
+      const [said] = overdueDeletionFindings(s, now);
+      expect(said!.detail).toContain("1 deletion not finished");
+      expect(said!.detail).not.toContain("still not erased");
+      expect(said!.fix).toContain("finishes it by itself");
+      expect(said!.fix).not.toContain("counterparts remove");
+    }
+    expect(waited).toEqual([2, 4, 8, 16]);
+    expect(told[0]).toEqual({ target: m.id, steps: "index" });
+    expect(last(s, m.id)).toBe("erasing");
+    s.reindexSince = real;
+    sweepHeldRemovals(s, { now: chasedUnsaid(s)[0]!.nextAt });
+    clean(s, m);
+    expect(overdueDeletionFindings(s, now).filter((f) => f.detail.includes("not finished"))).toEqual([]);
     s.close();
   }, 60_000);
 

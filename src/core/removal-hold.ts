@@ -422,11 +422,14 @@ export const REMOVAL_OVERDUE_MS = 48 * 60 * 60 * 1000;
  * where it is still seen (review of 474db3cf, R1-a). A claim younger than the
  * lease is an erase running now, and is not.
  *
- * And erases cut short or failing (`unfinishedErases`), which are on no hold:
- * once a sweep has taken one up, or its time to be taken up is here.
+ * And erases cut short or failing (`unfinishedErases`, and `blanked` the ones
+ * that got past the row: `chasedUnsaid`), which are on no hold: once a sweep has
+ * taken one up, or its time to be taken up is here.
  */
-export function overdueHolds(store: Store, now: number): { id: string; at: number; claims: number; unfinished?: true }[] {
-  const cut = unfinishedErases(store).filter((u) => u.tries > 0 || now - u.last >= CLAIM_LEASE_MS);
+export function overdueHolds(store: Store, now: number): { id: string; at: number; claims: number; unfinished?: true; blanked?: true }[] {
+  const due = (u: UnfinishedErase): boolean => u.tries > 0 || now - u.last >= CLAIM_LEASE_MS;
+  const cut = unfinishedErases(store).filter(due);
+  const behind = chasedUnsaid(store).filter(due);
   const late = ownHolds(store)
     .filter(
       (h) =>
@@ -434,7 +437,7 @@ export function overdueHolds(store: Store, now: number): { id: string; at: numbe
         (h.claims > 0 && h.claimedAt !== null && now - h.claimedAt >= CLAIM_LEASE_MS),
     )
     .map((h) => ({ id: h.id, at: h.at, claims: h.claims }));
-  return [...late, ...cut.map((u) => ({ id: u.id, at: u.at, claims: u.tries + 1, unfinished: true as const }))];
+  return [...late, ...cut.map((u) => ({ id: u.id, at: u.at, claims: u.tries + 1, unfinished: true as const })), ...behind.map((u) => ({ id: u.id, at: u.at, claims: u.tries + 1, unfinished: true as const, blanked: true as const }))];
 }
 
 /** Recall's handle for the holds waiting (HD1): each by title, with when it goes, to undo one. */
