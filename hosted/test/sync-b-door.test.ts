@@ -481,6 +481,12 @@ describe("the switch", () => {
           assert.deepEqual([got.status, got.headers.get(SYNC_VERSION_HEADER)], [404, null]);
         }
         assert.ok("refused" in (await signInComputer(r, { browser: ai.browser })));
+        // The account page's own two addresses for it are like any that isn't there.
+        const csrf = csrfOf(await (await ai.browser.go("/account")).text());
+        const none = await ai.browser.form("/account/no-such-page", { csrf });
+        const pages = [await ai.browser.go("/account/waiting"), await ai.browser.form("/account/waiting", { csrf, shown: "x" }), await ai.browser.form("/account/computer-name", { csrf, id: "x", name: "y" })];
+        const body = await none.text();
+        for (const got of pages) assert.deepEqual([got.status, await got.text()], [404, body]);
         const rows = await inStore(r, ANN, syncRows);
         assert.equal(Object.keys(rows).length, SYNC_TABLES.length);
         assert.deepEqual(Object.values(rows).flat(), []);

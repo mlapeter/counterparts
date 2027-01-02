@@ -648,13 +648,17 @@ export function createApp(opts: AppOptions): App {
         const names = all.length === 0 ? null : await onLog(personId, (log) => log.names());
         return all.map((c) => ({ ...c, client: names?.get(c.id) ?? c.client, ...(opts.sync === true && names?.has(c.id) !== true ? { joined: false as const } : {}) }));
       },
-      renameComputer: async (personId: string, id: string, name: string): Promise<boolean> => (await onLog(personId, (log) => log.rename(id, name))) === true,
-      waiting: (personId: string): Promise<Waiting | null> => onLog(personId, (log) => log.waiting()),
-      clearWaiting: async (personId: string, shown: string): Promise<number | null> => {
-        const n = await onLog(personId, (log) => log.clearWaiting(shown));
-        if (n !== null && n > 0) accounts.audit(personId, accounts.person(personId)?.storeId ?? null, "sync.waiting.cleared", `${String(n)} cleared`);
-        return n;
-      },
+      ...(opts.sync !== true
+        ? {}
+        : {
+          renameComputer: async (personId: string, id: string, name: string): Promise<boolean> => (await onLog(personId, (log) => log.rename(id, name))) === true,
+          waiting: (personId: string): Promise<Waiting | null> => onLog(personId, (log) => log.waiting()),
+          clearWaiting: async (personId: string, shown: string): Promise<number | null> => {
+            const n = await onLog(personId, (log) => log.clearWaiting(shown));
+            if (n !== null && n > 0) accounts.audit(personId, accounts.person(personId)?.storeId ?? null, "sync.waiting.cleared", `${String(n)} cleared`);
+            return n;
+          },
+          }),
       disconnect: async (personId: string, id: string): Promise<void> => {
         const computer = (await oauth?.connections.computers(personId))?.some((c) => c.id === id) ?? false;
         await oauth?.connections.disconnect(personId, id);
