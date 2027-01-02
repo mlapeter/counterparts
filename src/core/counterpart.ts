@@ -1153,7 +1153,7 @@ export class Counterpart {
    * delivered as found, so its damage stays readable; while another folder is
    * off (`fenced`, 2027-01-02) it is assembled afresh all the same, since it
    * may hold that folder's lines, and the stored one is left as it is: the
-   * dashboard and `status` go on reading it as damaged.
+   * dashboard goes on reading it as damaged.
    */
   private assembleWake(delivery: WakeDelivery, here?: WakeHere, relaxed = false, fenced = false): BriefingResult | null {
     // RELAXED (WS1): for a published bundle older than a hold or a removal,

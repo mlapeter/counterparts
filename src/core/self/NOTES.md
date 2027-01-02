@@ -4065,7 +4065,7 @@ given; with one, a shaped store composes for its reader.
   the road a stale bundle takes. No record of that room (an older build's bundle): in the bundle's own size, without its
   "Who I am" rotation and hints. Even that failing: the page in its frame (`leastWake`).
 - **A damaged bundle** goes out as found so that its damage shows; with a folder off it may hold that folder's lines, so
-  it is assembled afresh too. The stored one stays as it is, and the dashboard and `status` still say it is damaged.
+  it is assembled afresh too. The stored one stays as it is, and the dashboard still says it is damaged.
 - **No date given** (only code that calls an adapter itself): the assembly reads today, so that start has its reader's
   Yesterday line, where the published one without a date has none.
 - With no other folder off it goes out as before, so only these people pay for an assembly.

@@ -277,7 +277,7 @@ describe("SessionStart delivering the published bundle: another folder's chapter
     expect(wake.text).not.toContain(`${OFF}, done.`);
     expect(nearby(wake.text)).toContain(`${OWN}, done.`);
     expect(readSentinel(block(wake.text)).intact).toBe(true);
-    // As the dashboard and `status` read it.
+    // As the dashboard reads it.
     expect(c.self.wake().reason).toBe("sentinel-mismatch");
     const found = asStored(c, BUDGET);
     expect(found).not.toContain(`${OFF}, done.`);
