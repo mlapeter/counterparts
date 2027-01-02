@@ -887,7 +887,7 @@ export async function alike(...places: Place[]): Promise<void> {
     seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told" && !JSON.stringify(m).toLowerCase().includes(STAYS) && !/"role":"(?:handoff|page)"/.test(JSON.stringify(m["meta"]))).map(([id, m]): [string, Said] => [id, { ...linked(m), tags: (m["tags"] as string[]).filter((t) => !t.endsWith(":card")) }]).sort(([a], [b]) => (a < b ? -1 : 1))) });
   }
   // The same words said on two computers are one memory with two ids, and each place may know one of them only, or have the
-  // conversation it was said in THERE as where it comes from: each is true. Nothing else of such a one may differ.
+  // conversation it was said in THERE as where it comes from: each is true. Nothing else of such a one may differ. (What a feeling came from is listed in the order of the ids THERE: put in order again.)
   const called = new Map<string, string>();
   const top = (x: string): string => (called.has(x) ? top(called.get(x)!) : x);
   for (const p of places)
@@ -898,7 +898,7 @@ export async function alike(...places: Place[]): Promise<void> {
       }
   const twins = new Set([...called.keys()].flatMap((x) => [x, top(x)]));
   for (const s of seen) {
-    const one = JSON.parse(JSON.stringify(s.has).replace(/mem_[0-9a-f]{12}/g, top)) as Record<string, Said>;
+    const one = JSON.parse(JSON.stringify(s.has).replace(/mem_[0-9a-f]{12}/g, top), (key, v: unknown) => (key === "from" && Array.isArray(v) ? [...new Set(v as string[])].sort() : v)) as Record<string, Said>;
     const cut = (o: unknown): unknown => (typeof o === "object" && o !== null ? { ...o, ref: undefined, session: undefined } : o);
     s.has = Object.fromEntries(Object.entries(one).map(([id, m]): [string, Said] => [id, twins.has(id) ? { ...m, origin: cut(m["origin"]), meta: { ...(m["meta"] as Said | undefined), origin: cut((m["meta"] as Said | undefined)?.["origin"]) } } : m]).sort(([a], [b]) => (a < b ? -1 : 1)));
   }
