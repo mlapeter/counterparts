@@ -226,10 +226,19 @@ export function* askedOfNights(
   return answers;
 }
 
-/** The deleted memories whose words are still in the store: in the hours an undo has, or with an erase not finished. */
+/**
+ * The deleted memories whose words are still in the store: in the hours an undo has, or with an erase not finished. IN THE
+ * ORDER A SWEEP ERASES THEM (`cli/removal.ts#sweepSteps`: erases begun, then holds by when they were placed), as each finds
+ * a night the way the one before left it, and two whose sentences stand side by side can leave it differently.
+ */
 export function hiddenRows(db: Db, denied: (id: string) => boolean): { id: string; title: string | null; body: string }[] {
   return db
-    .all<{ id: string; title: string | null; body: string }>("SELECT id, title, body FROM memories WHERE body != '' AND id IN (SELECT memory_id FROM removal_record)")
+    .all<{ id: string; title: string | null; body: string }>(`SELECT m.id, m.title, m.body FROM memories m
+         JOIN (SELECT memory_id, MIN(CASE WHEN stage = 'dark' THEN seq END) AS dark, MAX(CASE WHEN stage = 'held' THEN seq END) AS held
+                 FROM removal_record GROUP BY memory_id) r ON r.memory_id = m.id
+         LEFT JOIN removal_record h ON h.seq = r.held
+        WHERE m.body != '' ORDER BY r.dark IS NULL, r.dark, h.at, m.id`,
+    )
     .filter((r) => denied(r.id));
 }
 

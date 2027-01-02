@@ -26,6 +26,7 @@ import { writeUpCheck } from "../src/core/write-up-check.js";
 import { heldView } from "../src/core/reconsolidation.js";
 import { requestsOf } from "../src/core/recall/standing.js";
 import type { Store } from "../src/core/store/index.js";
+import { hiddenRows } from "../src/core/store/night-words.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 
@@ -166,6 +167,29 @@ describe("in the hours a delete can be undone", () => {
       expect(all(c.store.asShown())).toBe(seen);
       expect(raw()).not.toContain(MARK);
     });
+  }
+
+  // Side by side, each cut takes the one that points back, so which goes first can change what is left.
+  for (const first of [0, 1]) {
+    for (const sweeps of [1, 2]) {
+      test(`two deleted hours apart, the ${first === 0 ? "earlier" : "later"} saved one first, erased in ${String(sweeps)} sweep${sweeps === 1 ? "" : "s"}: stored as it was seen`, () => {
+        const said = ["Marigold painted the blue kettle and told nobody.", "The vet found the garden gate before the storm came."];
+        const ids = said.map(put);
+        for (const [i, text] of [`He wept. ${said.join(" ")} He wept.`, `He wept. ${[...said].reverse().join(" ")} He wept.`].entries()) {
+          c.store["ops"].run("INSERT INTO dreams (id, day, state, started_at, title, journal, shown) VALUES (?, 1, 'dreamt', 0, 'A frame', ?, '[]')", `drm_${String(i)}`, text);
+        }
+        holdForRemoval(c.store, ids[first]!);
+        now += 3 * 3_600_000;
+        holdForRemoval(c.store, ids[1 - first]!);
+        const seen = c.store.asShown().dreams();
+        now += sweeps === 1 ? 30 * 3_600_000 : 22 * 3_600_000;
+        sweepHeldRemovals(c.store, { now });
+        expect(c.store.asShown().dreams()).toEqual(seen);
+        if (sweeps === 2) sweepHeldRemovals(c.store, { now: (now += 4 * 3_600_000) });
+        expect(hiddenRows(c.store["ops"], () => true)).toEqual([]);
+        expect(c.store.dreams()).toEqual(seen);
+      });
+    }
   }
 
   test("a second finish keeps the stored words for the undo, and every writer reads them", async () => {

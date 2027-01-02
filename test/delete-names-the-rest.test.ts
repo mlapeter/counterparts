@@ -469,3 +469,42 @@ test("the title an update carried along, through the real doors: named in chat a
   expect(((await call("remember", { remove: { id: carried } }))["remove"] as Record<string, unknown>)["ok"]).toBe(true);
   expect(s.counterpart.store.isHeld(carried)).toBe(true);
 });
+
+// WHAT AN ERASE LEAVES ON PURPOSE (2027-01-02): the words beside a feeling, and what would settle an open item.
+test("the words beside a feeling, and what would settle an item, are named with where they stand; a feeling about something else isn't", async () => {
+  const call = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const r = await s.call("remember", args);
+    expect(r.isError === true ? r.structuredContent : false).toBe(false);
+    return r.structuredContent;
+  };
+  const felt = await save("We sat in the yard until dark.");
+  const calm = await save("The train was late again.");
+  const words = "Ottoline fires the kiln on Fridays";
+  await s.call("recall", { ids: [felt, calm] });
+  await call({ feelingsNow: [{ id: felt, core: "calm", emotion: "relieved", strength: 0.9, carried_by: `${words}, and I was glad of it.` }, { id: calm, core: "calm", emotion: "relieved", strength: 0.5, carried_by: "Nobody minded." }] });
+  const open = String((await call({ text: "Ask the potter about the new blue glaze.", unresolved: true, settlesWhen: `${words} and the glaze is in` }))["id"]);
+  const id = await save(`${words}, and nobody else may.`);
+
+  s.counterpart.close();
+  const plan = await cli(["remove", id]);
+  s = server();
+  const said = String((await remove(id))["note"]);
+  for (const answer of [plan, said]) {
+    expect(answer).toContain(`(${felt}, in the words beside a feeling)`);
+    expect(answer).toContain(`(${open}, in what would settle it)`);
+    expect(answer).not.toContain(calm);
+  }
+});
+
+test("a feeling an update copied from the deleted memory isn't named for it: its words go with the erase", () => {
+  const store = s.counterpart.store;
+  const P = { salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } };
+  const id = store.put({ type: "memory", kind: "fact", body: LINES[0]!, ...P });
+  const copy = store.put({ type: "memory", kind: "fact", body: "A note on something else.", ...P });
+  const feel = (at: string, memory: string): void =>
+    store["ops"].run("INSERT INTO feelings (id, memory_id, whose, core, emotion, strength, carried_by, created_at, updated_at) VALUES (?, ?, 'me', 'calm', 'relieved', 0.5, ?, 1, 1)", at, memory, LINES[0]!);
+  feel("f1", copy);
+  expect(stillSaid(store, id, []).named.map((x) => [x.id, x.how])).toEqual([[copy, "feels"]]);
+  feel("f2", id);
+  expect(stillSaid(store, id, []).named).toEqual([]);
+});

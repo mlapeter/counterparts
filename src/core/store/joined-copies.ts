@@ -13,6 +13,7 @@
  *
  * Reads only. `store/` sits below `sleep/`, so the two names are spelled here; a test pins them equal.
  */
+import { SETTLES_WHEN_META_KEY } from "../types.js";
 import { sentencesOf } from "../time.js";
 import { indexTerms } from "./cache.js";
 import { quotesOf } from "./night-words.js";
@@ -128,9 +129,10 @@ export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean
  * written by a dream from it. `earlier`: one that this one
  * updated, which stays as an earlier version. `corrected`: one it corrected, kept out of recall. `replaced`: a row
  * whose place it took, kept the same way. `says`: nothing links them, and it says it in its own words or title, as
- * a belief taken up from a dream can, or a memory that took an earlier one's title along (2027-01-02).
+ * a belief taken up from a dream can, or a memory that took an earlier one's title along (2027-01-02); `feels`, `settles`: the same, in the words
+ * beside a feeling on it, or in what would settle it.
  */
-export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" | "corrected" | "replaced" | "says" };
+export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" | "corrected" | "replaced" | "says" | "feels" | "settles" };
 
 /** The sources of a pair in which one says the same as the other, and corrects nothing (`recall/standing.ts#SAME_SAID_SOURCES`; a test pins them equal). */
 export const SAME_SAID: ReadonlySet<string> = new Set(["fold", "dream-merge", "retell"]);
@@ -170,20 +172,21 @@ export function writtenFrom(store: Store, ids: readonly string[]): string[] {
 const READ_AT_MOST = 100;
 
 /**
- * Memories that may say what this one said, to be asked. By the word index: two words of it that few others have. And
- * by its title as it stands, which an update can carry along; in any writing but plain letters, which the index doesn't
- * have, by its first sentences too.
+ * What may say what this one said, to be asked. By the word index: two words of it that few others have. And by its title
+ * as it stands, which an update can carry along; in any writing but plain letters, which the index doesn't have, by its
+ * first sentences too. `ids`: the memories whose title or words do. `may`: the same of any other text, which no index has.
  */
-function maySay(store: Store, memory: { readonly title: string | null; readonly body: string }): string[] {
+function maySay(store: Store, memory: { readonly title: string | null; readonly body: string }): { readonly ids: readonly string[]; readonly may: (text: string) => boolean } {
   const text = `${memory.title ?? ""}\n${memory.body}`;
   const terms = [...new Set(indexTerms(text))];
   const many = Math.max(20, store["cache"].get<{ n: number }>("SELECT COUNT(*) AS n FROM doc_lens")!.n * 0.05);
   const df = store.docFrequency(terms);
   const few = terms.filter((t) => (df.get(t) ?? 0) <= many).sort((a, b) => (df.get(a) ?? 0) - (df.get(b) ?? 0)).slice(0, 60);
+  const least = Math.min(2, few.length);
   const found = few.length === 0 ? [] : store["cache"].all<{ id: string }>(
     `SELECT memory_id AS id FROM doc_tokens WHERE token IN (${few.map(() => "?").join(", ")}) GROUP BY memory_id HAVING COUNT(*) >= ? ORDER BY COUNT(*) DESC, memory_id LIMIT ?`,
     ...few,
-    Math.min(2, few.length),
+    least,
     READ_AT_MOST,
   );
   const plain = !/[^\p{ASCII}\p{P}\p{S}\s]/u.test(text);
@@ -193,27 +196,52 @@ function maySay(store: Store, memory: { readonly title: string | null; readonly 
     ...said,
     READ_AT_MOST,
   );
-  return [...new Set([...found, ...like].map((r) => r.id))];
+  const words = new Set(few);
+  return {
+    ids: [...new Set([...found, ...like].map((r) => r.id))],
+    may: (other) => (least > 0 && new Set(indexTerms(other).filter((t) => words.has(t))).size >= least) || said.some((t) => other.includes(t)),
+  };
 }
 
 /**
- * The beliefs and memories held now that say what this memory said, title or words, told as a night's sentence is
- * (`night-words.ts`): nothing links them to it. Left to those who look after them: a night's own entry (it is shown
- * without those sentences already), a chapter and a handoff (`self/mentions.ts`), a person card's fact.
+ * The beliefs and memories held now that say what this memory said, told as a night's sentence is (`night-words.ts`):
+ * nothing links them to it. `says`: in its title or words. `feels`: in the words beside a feeling or a trait on it.
+ * `settles`: in what would settle it. An erase leaves those two on purpose, so the person is told.
+ * Left to those who look after them: a night's own entry (it is shown without those sentences already), a chapter and a
+ * handoff (`self/mentions.ts`), a person card's fact.
  */
-function sayingIt(store: Store, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): string[] {
-  const may = maySay(store, memory);
-  const held = store["ops"].all<{ id: string; title: string | null; body: string }>(
+function sayingIt(store: Store, memory: { readonly id: string; readonly title: string | null; readonly body: string }, gone: readonly string[]): OtherWords[] {
+  const { ids, may } = maySay(store, memory);
+  const db = store["ops"];
+  const held = db.all<{ id: string; title: string | null; body: string }>(
     `SELECT id, title, body FROM memories
       WHERE archived = 0 AND superseded_by IS NULL AND body != ''
         AND ((type = 'schema' AND meta LIKE '%"role":"belief"%')
-          OR (type = 'memory' AND id IN (${may.map(() => "?").join(", ")}) AND COALESCE(source, '') NOT IN ('episode', 'told')
+          OR (type = 'memory' AND id IN (${ids.map(() => "?").join(", ")}) AND COALESCE(source, '') NOT IN ('episode', 'told')
             AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL) AND ${NOT_CARD_FACT}))
       ORDER BY id`,
-    ...may,
+    ...ids,
   );
-  const quotes = quotesOf(store, store["ops"], memory, gone);
-  return held.filter((m) => quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id);
+  const quotes = quotesOf(store, db, memory, gone);
+  // Not the words an update copied from this one's own feeling: they go with it (`owner-op-seam.ts#blankCopiedFeelingWords`).
+  const beside = (["feelings", "traits"] as const).flatMap((t) => {
+    if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", t) === undefined) return [];
+    return db.all<{ id: string; text: string }>(
+      `SELECT DISTINCT f.memory_id AS id, f.carried_by AS text FROM ${t} f JOIN memories m ON m.id = f.memory_id
+        WHERE f.carried_by != ''
+          AND NOT (f.carried_by IN (SELECT carried_by FROM ${t} WHERE memory_id = ?) AND m.rowid > (SELECT rowid FROM memories WHERE id = ?))
+        ORDER BY f.memory_id`,
+      memory.id,
+      memory.id,
+    );
+  });
+  const settles = db.all<{ id: string; text: string | null }>(
+    `SELECT id, json_extract(meta, '$.${SETTLES_WHEN_META_KEY}') AS text FROM memories
+      WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND meta LIKE '%"${SETTLES_WHEN_META_KEY}"%' AND json_valid(meta) ORDER BY id`,
+  );
+  const say = (rows: readonly { readonly id: string; readonly text: string | null }[], how: OtherWords["how"]): OtherWords[] =>
+    rows.filter((r) => typeof r.text === "string" && may(r.text) && quotes(r.text)).map((r) => ({ id: r.id, how }));
+  return [...held.filter((m) => quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => ({ id: m.id, how: "says" as const })), ...say(beside, "feels"), ...say(settles, "settles")];
 }
 
 /** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. */
@@ -245,7 +273,7 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
     }
   }
   for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
-  for (const x of sayingIt(store, root, [id, ...taken])) add(x, "says");
+  for (const x of sayingIt(store, root, [id, ...taken])) add(x.id, x.how);
   return [...out].map(([x, how]) => ({ id: x, how }));
 }
 
