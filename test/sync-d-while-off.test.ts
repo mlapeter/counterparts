@@ -168,6 +168,22 @@ describe("whose a memory is, said differently on both while sync was off", () =>
       });
 });
 
+test("noted with sync off and still to send, while another computer deletes that memory and takes it back: it goes all the same", async () => {
+  const [laptop, , third] = all as [Computer, Computer, Computer];
+  laptop.store.syncStep((t) => t.turnOff());
+  laptop.store.tagMemory(ids[0]!, ["plough"], "said");
+  turnOn(laptop.store, (await log.identity()).log);
+  await third.server.call("recall", { ids: [ids[0]!] });
+  for (const undo of [false, true]) {
+    third.now = now += HOUR;
+    await third.server.call("remember", { remove: { id: ids[0]!, ...(undo ? { undo } : {}) } });
+    await rounds([third], 1);
+  }
+  expect(third.store.holdState(ids[0]!)).toBeNull();
+  await rounds(all, 4);
+  for (const c of all) expect([c.name, c.store.tagsOf(ids[0]!).map((t) => t.tag)]).toEqual([c.name, ["plough"]]);
+});
+
 test("all of it at once, killed at each write of the laptop's first round in turn", async () => {
   const acts = Object.keys(DONE).filter((a) => a !== "taken out of recall" && a !== "a corrected wording");
   let cuts = 0;

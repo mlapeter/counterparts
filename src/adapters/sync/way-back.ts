@@ -61,13 +61,11 @@ export function endWayBack(store: Store, now = store.now()): "none" | "removed" 
 }
 function removed(store: Store, w: WayBack): boolean {
   try {
-    const name = basename(w.where);
-    if (!SNAPSHOT_NAME_RE.test(name)) return false;
     const there = lstatSync(w.where, { throwIfNoEntry: false });
-    if (there !== undefined) {
-      if (!there.isDirectory()) return false;
-      rmSync(join(assertRotatableDir(store.dir, dirname(w.where)), name), { recursive: true, force: true });
-    }
+    if (there === undefined) return true;
+    const name = basename(w.where);
+    if (!SNAPSHOT_NAME_RE.test(name) || !there.isDirectory()) return false;
+    rmSync(join(assertRotatableDir(store.dir, dirname(w.where)), name), { recursive: true, force: true });
     return true;
   } catch {
     return false;
