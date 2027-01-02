@@ -33,6 +33,7 @@
 import { HANDOFF_ROLE } from "../handoff/index.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REVISE_REASON, NO_MENTIONS, recordMentions } from "../self/mentions.js";
 import { claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
+import { NOT_CARD_FACT } from "../store/card-fact.js";
 import { hashText } from "../store/prose.js";
 import { earlierHandoffOf } from "../store/index.js";
 import { likenessTo } from "../likeness.js";
@@ -81,13 +82,13 @@ function textsOf(store: Store, ids: readonly Ref[]): { readonly said: readonly s
 
 /**
  * What other live memories say that has a phrase: the list the erase asks too (`owner-op-seam.ts#saidByOthers`, which
- * only the erase may import). Not a reflection's entry, which may be the very quotation that is to go.
+ * only the erase may import). Not what a night wrote from it: a reflection's entry, or a card's fact.
  */
 function saidByOthers(store: Store, ids: readonly Ref[], like: string): readonly string[] {
   const rows = store.syncRead((t) => t.db.all<{ title: string | null; body: string }>(
     `SELECT title, body FROM memories
       WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND (body LIKE ? OR title LIKE ?) AND id NOT IN (${ids.map(() => "?").join(", ")})
-        AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL)
+        AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL) AND ${NOT_CARD_FACT}
       LIMIT 50`, like, like, ...ids,
   ));
   return (rows ?? []).map((r) => `${r.title ?? ""}\n${r.body}`);

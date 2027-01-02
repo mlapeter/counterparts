@@ -18,7 +18,7 @@
  * found: a retelling, and in writing without spaces most light changes.
  */
 import { STOPWORDS } from "./recall/reference.js";
-import { contentWords } from "./self/set-down.js";
+import { contentWords } from "./self/content-words.js";
 import { sentencesOf } from "./time.js";
 import type { Store } from "./store/index.js";
 
@@ -40,16 +40,9 @@ const EVERYDAY: readonly string[] = (
 const wordsOf = (text: string): string[] =>
   text.toLowerCase().replace(/[’‘]/g, "'").split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/'s$|^'+|'+$/g, "")).filter((w) => w.length > 0);
 const stemmed = (words: Iterable<string>): Set<string> => new Set([...words].flatMap((w) => [...contentWords(w)]));
-/**
- * Everybody's words, and their stems. Made when first asked for, never as this file loads: what it imports leads back
- * to the store, which the erase that asks is part of, and whichever file loads first would find the other half-made.
- */
-let plainWords: { readonly words: ReadonlySet<string>; readonly stems: ReadonlySet<string> } | null = null;
-const plain = (): { readonly words: ReadonlySet<string>; readonly stems: ReadonlySet<string> } =>
-  (plainWords ??= {
-    words: new Set([...EVERYDAY, ...STOPWORDS]),
-    stems: stemmed([...EVERYDAY, ...STOPWORDS]),
-  });
+/** Everybody's words, and their stems. */
+const PLAIN: ReadonlySet<string> = new Set([...EVERYDAY, ...STOPWORDS]);
+const PLAIN_STEMS: ReadonlySet<string> = stemmed(PLAIN);
 
 /** The stems among these that many of this store's memories have. None where it can't tell. */
 function everybodys(store: Pick<Store, "list" | "docFrequency">, words: ReadonlySet<string>): Set<string> {
@@ -103,9 +96,9 @@ function* runsOf(list: readonly string[], n: number): Generator<readonly string[
 export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[], opts: LikenessOptions = {}): (text: string | null | undefined) => boolean {
   const all = texts.map(wordsOf).filter((w) => w.length > 0);
   const title = opts.title ?? "";
-  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !plain().words.has(w))));
+  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
   // Two letters are a word in Korean, and a whole number tells at any length.
-  const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !plain().words.has(w) && ![...contentWords(w)].some((s) => plain().stems.has(s));
+  const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !PLAIN.has(w) && ![...contentWords(w)].some((s) => PLAIN_STEMS.has(s));
   const asked = new Map<string, boolean>();
   const others = (phrase: readonly string[], unspaced: boolean): boolean => {
     const key = phrase.join(" ");
@@ -173,7 +166,7 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
     const has = contentWords(sentence);
     return sentences.some((of) => {
       const shared = [...of].filter((w) => has.has(w));
-      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !plain().stems.has(w) && !common.has(w)).length >= TELLING;
+      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !PLAIN_STEMS.has(w) && !common.has(w)).length >= TELLING;
     });
   };
   return (text) => text !== null && text !== undefined && text !== "" && (quoted(text) || sentencesOf(text).some(near));

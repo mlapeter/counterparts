@@ -40,11 +40,13 @@ import { soundsConfided } from "../confided.js";
 import { scanSecrets } from "../encode/secrets.js";
 import { isReaderHostRow } from "../store/index.js";
 import type { Store } from "../store/index.js";
-import { stemTerm } from "../store/stem.js";
 import { monthDay } from "../time.js";
+import { contentRun, contentWords } from "./content-words.js";
 import { CLAIM_PREFIX_MIN_CHARS, claimKey, findPageRow, pageClaims, pageSections, type StoredTrace } from "./page.js";
 import type { SelfPageAuthor } from "./page.js";
 import { PAGE_STORY_LIMITS as STORY, SET_DOWN_LIMITS as L } from "./tunables.js";
+
+export { contentWords };
 
 /** The tag every set-down memory carries, and recall's handle for them. */
 export const SET_DOWN_TAG = "set down";
@@ -149,36 +151,6 @@ export function pageSentences(body: string): PageSentence[] {
   if (!s.headed) return pageClaims(body).map((text) => ({ text, section: "" }));
   const out: PageSentence[] = pageClaims(s.preamble).map((text) => ({ text, section: "" }));
   for (const sec of s.sections) for (const text of pageClaims(sec.body)) out.push({ text, section: sec.heading });
-  return out;
-}
-
-/**
- * Function words: not a stop list for search (the store has none on purpose),
- * only what tells "the same point" from "the same grammar" in this one diff.
- */
-const FUNCTION_WORDS = new Set(
-  (
-    "the and but for nor yet not with from into onto than then that this these those there here what when where which who whom whose why how " +
-    "are was were been being have has had having does did doing done will would can could should shall may might must " +
-    "its it's i'm i've i'd i'll you your yours our ours his her hers him she they them their theirs mine myself " +
-    "also just very more most much many some any all each every other such only own same too about over under again once " +
-    "because while until though although whether both either neither"
-  ).split(" "),
-);
-
-/** A sentence's content words, folded and stemmed, function words aside. Pure. */
-export function contentWords(text: string): Set<string> {
-  return new Set(contentRun(text));
-}
-
-/** The same, in order, repeats kept. Pure. */
-function contentRun(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.toLowerCase().replace(/[’‘]/g, "'").matchAll(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu)) {
-    const w = m[0].replace(/'s$/, "").replace(/^-+|-+$/g, "");
-    if (w.length < L.WORD_MIN || FUNCTION_WORDS.has(w)) continue;
-    out.push(stemTerm(w));
-  }
   return out;
 }
 
