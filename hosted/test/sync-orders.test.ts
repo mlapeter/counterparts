@@ -9,6 +9,11 @@
  *   SYNC_ORDERS_FROM=qA.dA        only those that begin so
  *   SYNC_ORDERS_ONE=own:qA.dA.A   this one, told
  *   SYNC_ORDERS_OUT=<file>        each red one as a line of JSON, as it is found, and the counts
+ *
+ * What has run, on which commit and how far, one line for each: `sync-orders-ran.jsonl` (`how`: the settings above; each
+ * line has its own length only, the shorter ones ran before it). To go on: the next carrier or length that isn't there.
+ * `tB.dB.-B.day` is a known limit (`src/core/sync/CONTRACT.md` 13): the same sentence on two computers, and one erased its
+ * own before it synced.
  */
 import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
