@@ -17,7 +17,7 @@ import type { Stamp } from "./land.js";
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
 export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
-  const out = byAnyName(ctx, () => meetStarter(ctx) ?? meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
+  const out = meetStarter(ctx) ?? byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
   return out;
 };

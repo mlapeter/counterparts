@@ -12,8 +12,9 @@ import { syncRound } from "../src/adapters/sync/round.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { readRows } from "../src/core/sync/merge/rows.js";
 import { envelope } from "../src/core/sync/record.js";
-import { TOLD_SET_KEY, TOLD_SET_VERSION, reviseTold, toldSet } from "../src/core/told.js";
+import { TOLD_SET_KEY, TOLD_SET_VERSION, plantTold, reviseTold, toldSet } from "../src/core/told.js";
 import { plantTold as plantV2, toldSet as toldSetV2 } from "./fixtures/told-v2.js";
+import type { AnyAction } from "../src/core/sync/types.js";
 import { computer } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -176,9 +177,16 @@ test("a tag and a use of one reach the other's own; each goes once, whatever is 
   const x = which(a, TAKE);
   a.did(() => a.store.tagMemory(x, ["kiln"], "session"));
   a.did(() => a.store.tagMemory(x, ["garden"], "session"));
+  const day = b.store.row(which(b, TAKE))?.last_used_day ?? 0;
+  for (const c of [a, b]) c.store.advanceClock(c.store.today());
+  clock += DAY;
+  a.now = clock;
+  a.store.reinforce(x, a.store.livedDay() + 1, "referenced", { session: "x" });
   await rounds(a, b);
+  expect(b.store.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_uses WHERE memory_id = ?", which(b, TAKE)))?.n).toBe(1);
+  expect(b.store.row(which(b, TAKE))?.last_used_day).toBeGreaterThanOrEqual(day);
   expect(b.store.tagsOf(which(b, TAKE)).map((t) => t.tag).sort()).toEqual(["garden", "kiln"]);
-  expect(await entries()).toBe(was + 3);
+  expect(await entries()).toBe(was + 4);
   expect(notes(b)).toEqual(notes(a));
   expect([waits(a), waits(b)]).toEqual([0, 0]);
 });
@@ -243,4 +251,74 @@ test("an update that only changed whose words they are is nobody's change: none 
   reviseTold(a.store, "hosted");
   const { drafts } = readRows(a.store, { computer: "cmp_a", heldBack: () => null });
   expect(drafts.filter((d) => JSON.stringify(d).includes("Told: "))).toEqual([]);
+});
+
+for (const [one, other] of [["local", "local"], ["local", "hosted"], ["hosted", "local"]] as const) {
+  test(`each of them, let go of in a ${one} store: gone in a ${other} one, whatever it is called there, and nothing waits or is refused`, async () => {
+    const stores: Computer[] = [];
+    for (const [name, surface] of [["p", one], ["q", other]] as const) {
+      const c = await computer(root, name, log, clock);
+      c.store.fenceWith(() => false);
+      (name === "p" ? plantV2 : plantTold)(c.store, surface);
+      stores.push(c);
+    }
+    const [p, q] = stores as [Computer, Computer];
+    const all = p.store.toldIds();
+    expect(all.length).toBe(toldSet(one).length);
+    for (const [i, id] of all.entries()) {
+      p.did(() => p.store.archive(id, "let-go"));
+      for (let n = 0; n < 2; n += 1) for (const c of [p, q]) expect((await syncRound(c.store, () => log)).stopped).toBeNull();
+      expect(live(q).length).toBe(all.length - i - 1);
+    }
+    expect([waits(p), waits(q)]).toEqual([0, 0]);
+    expect(p.store.syncRead((t) => t.db.all("SELECT reason FROM sync_queue WHERE state = 'refused'"))).toEqual([]);
+    for (const c of stores) c.server.counterpart.close();
+  });
+}
+
+test("the entry that says which starter it is goes again under another id, or to one updated since: still nobody's change", async () => {
+  update(b);
+  const id = which(a, changed.title);
+  a.did(() => a.store.tagMemory(id, ["kiln"], "session"));
+  a.store.syncStep((t) => {
+    for (const r of t.unsent(100)) {
+      const e = JSON.parse(r.action) as AnyAction;
+      if (e.kind === "save") t.db.run("UPDATE sync_queue SET action_id = ?, action = ? WHERE action_id = ?", "act_0123456789abcdef0123456789abcdef", JSON.stringify({ ...e, id: "act_0123456789abcdef0123456789abcdef" }), r.action_id);
+    }
+  });
+  await rounds(a, b);
+  expect(notes(b)).toEqual(words(toldSet("local")));
+  expect(b.store.tagsOf(which(b, changed.title)).map((t) => t.tag)).toEqual(["kiln"]);
+});
+
+test("one in A's words on both, deleted on B: gone on A as well", async () => {
+  const [x, y] = [which(a, TAKE), which(b, TAKE)];
+  a.did(() => a.store.revise(x, { body: "Told, not lived: the zanzikiln is Odile's.", reason: "correction" }));
+  await rounds(a, b);
+  expect(live(b)).toEqual(live(a));
+  await remove(b, y);
+  await rounds(b, a);
+  expect(a.store.holdState(x)).not.toBeNull();
+  clock += 2 * DAY;
+  for (const c of [a, b]) c.now = clock;
+  for (const c of [b, a, b, a]) expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store, { now: clock }) })).stopped).toBeNull();
+  expect([a.store.isErased(x), b.store.isErased(y)]).toEqual([true, true]);
+  expect(live(b)).toEqual(live(a));
+  await rounds(a, b);
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
+});
+
+test("one written over in place and erased: no print of its words is left", async () => {
+  const id = which(a, TAKE);
+  a.did(() => a.store.revise(id, { body: "Told, not lived: the zanzikiln is Odile's.", reason: "correction" }));
+  const print = a.store.row(id)?.content_hash as string;
+  await rounds(a, b);
+  await remove(a, id);
+  await rounds(a, b);
+  clock += 2 * DAY;
+  for (const c of [a, b]) c.now = clock;
+  for (const c of [a, b, a, b]) expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store, { now: clock }) })).stopped).toBeNull();
+  expect(a.store.isErased(id)).toBe(true);
+  for (const c of [a, b]) expect(JSON.stringify(c.store.syncRead((t) => t.db.all("SELECT key, value FROM sync_state")))).not.toContain(print);
+  expect([live(a), live(b)].flat().filter((t) => t.includes("zanzikiln"))).toEqual([]);
 });

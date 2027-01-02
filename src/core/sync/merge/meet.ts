@@ -30,7 +30,7 @@ import { FROM_COMPUTER_META } from "../defaults.js";
 import { PROJECT_META, addMarks, bear, metaHere } from "../handlers/birth.js";
 import { landFields, later, setStamps, stampsOf } from "../handlers/land.js";
 import { mergeActionId } from "../record.js";
-import { INTRODUCES, NOT_HERE, isReworded, nameOf, ownStarter, reworded } from "../starters.js";
+import { NOT_HERE, isReworded, nameOf, ownStarter, reworded } from "../starters.js";
 import { envelope } from "./queue.js";
 import { bagOf, isLaterPart, textsOf } from "./rows.js";
 import type { ApplyContext, Outcome } from "../apply.js";
@@ -101,27 +101,26 @@ export function meetStarter(ctx: ApplyContext<"save">): Outcome | null {
   if (m.source !== TOLD_SOURCE) return null;
   const earlier = payload.earlier ?? [];
   const name = nameOf([m.title, ...earlier.map((v) => v.title)]);
-  const asPlanted = action.id.startsWith(INTRODUCES) || (earlier.length > 0 && !reworded(m.body, earlier));
-  const known = store.row(ctx.here(m.id)) !== undefined;
-  if (known) return action.id.startsWith(INTRODUCES) ? { is: "already" } : null;
-  const own = name === null ? undefined : ownStarter(store, tables, name);
+  const asPlanted = !reworded(m.body, earlier);
+  const known = store.row(ctx.here(m.id));
+  const called = (payload.names ?? []).map(ctx.here).find((n) => store.row(n) !== undefined);
+  const own = known?.id ?? called ?? (name === null ? undefined : ownStarter(store, tables, name));
   const row = own === undefined ? undefined : store.row(own);
-  const mine = own !== undefined && row !== undefined && isReworded(store, own);
-  if (own === undefined || (asPlanted && mine && row?.body !== m.body)) {
-    if (!asPlanted) {
-      tables.set(`${NOT_HERE}${m.id}`, null);
-      return null;
-    }
-    tables.set(`${NOT_HERE}${m.id}`, "1");
-    return { is: "already" };
+  const held = own !== undefined && store.holdState(own) !== null;
+  const mine = own !== undefined && row !== undefined && !held && isReworded(store, own);
+  // None of that name here, or one in our person's own words, which theirs says nothing of.
+  if (own === undefined || (known === undefined && called === undefined && asPlanted && mine)) {
+    tables.set(`${NOT_HERE}${m.id}`, asPlanted ? "1" : null);
+    return asPlanted ? { is: "already" } : null;
   }
   tables.set(`${NOT_HERE}${m.id}`, null);
-  tables.join(m.id, own, "same-starter", store.now());
+  if (known === undefined) tables.join(m.id, own, "same-starter", store.now());
   // Gone here, or on its 24 hours: so is the other.
-  if (row === undefined || store.holdState(own) !== null) return { is: "already" };
-  if (action.id.startsWith(INTRODUCES)) return { is: "already" };
-  // Its rows were read whole: what was put on it comes, and our build's words stay.
-  if (asPlanted) return meet({ ...ctx, payload: { ...payload, earlier: [], memory: { ...m, title: row.title, body: row.body } } });
+  if (row === undefined) return { is: "already" };
+  if (held) return payload.strength === undefined ? { is: "already" } : null;
+  // What was put on it comes, and our build's words stay.
+  if (asPlanted) return sameOne(ctx, own, { ...m, title: row.title, body: row.body }, { earlier: [], strength: payload.strength });
+  if (known !== undefined) return null;
   // Nobody changed ours, so theirs takes its place, however late an update wrote ours anew.
   if (!mine) {
     setStamps(store, tables, own, { ...stampsOf(store, tables, own), title: [0, ""], body: [0, ""] });

@@ -15,16 +15,13 @@
 import { TOLD_CLAIM, TOLD_KIND, TOLD_SOURCE, isSetRevision, toldSet } from "../told.js";
 import { asWritten } from "./as-written.js";
 import { needsOf, wordsOf } from "./kinds.js";
-import { newActionId } from "./record.js";
 import { STATE } from "./tables.js";
 import type { Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
-import type { ActionDraft, MemoryAsWritten, Ref } from "./types.js";
+import type { ActionDraft, MemoryAsWritten, Ref, VersionAsWritten } from "./types.js";
 
 export const NOT_HERE = "starter.nothere.";
 const MINE = "starter.mine.";
-/** In the id of an entry that only says which starter an id is. */
-export const INTRODUCES = "act_starter_";
 
 /** One name for a starter on every surface: local's and hosted's sets pair row by row (`reviseTold`). */
 const NAMES: ReadonlyMap<string, string> = (() => {
@@ -43,6 +40,8 @@ function historyOf(store: Store, id: Ref): readonly Worded[] {
 }
 export const isReworded = (store: Store, id: Ref): boolean => reworded(store.row(id)?.body ?? "", historyOf(store, id));
 
+const OF_A_DELETE: ReadonlySet<string> = new Set(["hold", "release", "erase", "delete.found"]);
+
 /** What goes before `draft`: each starter it names that the log hasn't been told of, or whose words are others since. */
 export function introduce(store: Store, tables: SyncTables, draft: ActionDraft): { readonly draft: ActionDraft; readonly sent: () => void }[] {
   // A delete needs no memory to be there, and is about one.
@@ -53,14 +52,17 @@ export function introduce(store: Store, tables: SyncTables, draft: ActionDraft):
     if (row === undefined || row.source !== TOLD_SOURCE) return [];
     const name = nameOf([row.title, ...historyOf(store, id).map((v) => v.title)]);
     if (name === null) return [];
-    // On its 24 hours already, its words are out of reach: which starter it is does.
-    const said = isReworded(store, id) ? asWritten(store, id) : null;
-    const now = JSON.stringify([id, tables.get(STATE.LOG) ?? "", said === null ? "" : row.content_hash]);
+    // Of one that is being deleted nobody's words are told: which starter it is does.
+    const said = !OF_A_DELETE.has(draft.kind) && isReworded(store, id) ? asWritten(store, id) : null;
+    // And which of the others' is this one, where that is known: in other words of a person's, its name alone doesn't say so.
+    const names = tables.otherNames(id);
+    // How often it was changed, never a print of its words: this row outlives an erase.
+    const now = JSON.stringify([id, tables.get(STATE.LOG) ?? "", said === null ? 0 : historyOf(store, id).filter((v) => !isSetRevision(v.reason)).length, names]);
     if (tables.get(`${MINE}${name}`) === now) return [];
     const at = row.created_at ?? store.now();
     const first: ActionDraft = said === null
-      ? { kind: "save", at, id: newActionId().replace("act_", INTRODUCES), payload: { memory: asPlantedAnywhere(id, name, row.learned_on) } }
-      : { kind: "save", at, payload: { memory: { ...said, title: said.title ?? name } } };
+      ? { kind: "save", at, words: [id], payload: { memory: asPlantedAnywhere(id, name, row.learned_on), names } }
+      : { kind: "save", at, words: [id], payload: { names, memory: { ...said, title: said.title ?? name }, earlier: [before(said, name, at, row.updated_at ?? store.now())] } };
     return [{ draft: first, sent: () => tables.set(`${MINE}${name}`, now) }];
   });
 }
@@ -73,6 +75,12 @@ function asPlantedAnywhere(id: Ref, name: string, learnedOn: string): MemoryAsWr
     source: TOLD_SOURCE, about: null, aboutBy: null, salience: { novelty: null, relevance: TOLD_CLAIM, emotional: 0, predictive: TOLD_CLAIM, claimed: TOLD_CLAIM },
     subjectKind: null, birthRoute: null, confidence: null, origin: { session: null, ref: null, spanHash: null }, project: null, meta: {}, tags: [], feelings: [], traits: [], subjects: [],
   };
+}
+
+/** The words it was planted with, so that whoever hears of it knows somebody changed them. */
+function before(m: MemoryAsWritten, name: string, at: number, until: number): VersionAsWritten {
+  const p = asPlantedAnywhere(m.id, name, m.learnedOn);
+  return { reason: "as-planted", title: p.title, body: p.body, meta: {}, learnedOn: p.learnedOn, happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null, model: null, writtenAt: at, archivedAt: until };
 }
 
 /** Said of one that isn't here and can't come. */
