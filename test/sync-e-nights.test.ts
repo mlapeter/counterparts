@@ -1098,7 +1098,9 @@ describe("back after nights alone", () => {
     for (const c of cs) expect(fades(c)).toEqual([c.name, 0.5, 0.5]);
     // Said the same way everywhere: what says the same thing again is no correction (`joined-copies.ts#SAME_SAID`).
     for (const c of cs) expect([c.name, c.store.contradictionBetween(its, ids.one)?.source]).toEqual([c.name, "dream-merge"]);
-    await removes(b, its);
+    await b.server.call("recall", { ids: [its] });
+    expect(sc(await b.server.call("remember", { remove: { id: its } }))["remove"]).toMatchObject({ ok: true });
+    await rounds(b, ...cs);
     await days(2, ...cs);
     for (const c of cs) expect([c.store.isErased(its), fades(c)]).toEqual([true, [c.name, 1, 1]]);
   });
