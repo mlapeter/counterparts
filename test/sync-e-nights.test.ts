@@ -252,6 +252,32 @@ describe("a claimer that stops", () => {
     same(a, b);
   });
 
+  test("what hangs on a night that is still held waits with it, and stands by itself once that dream is taken back", async () => {
+    const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+    const ids = await lived(a, b, c);
+    const mine = await given(a);
+    await merge(a, mine, ids);
+    await journal(a, mine);
+    const call = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await a.server.call("reflect", args));
+    const r = await call({ phase: "begin", dream: mine });
+    await call({ phase: "finish", reflection: r["reflection"], entry: "The tide table and the kiln, both about waiting.", cites: [ids.tide], share: null });
+    const reflection = String(r["reflection"]);
+    expect(a.store.reflection(reflection)?.dream_id).toBe(mine);
+    // Its claim runs out, and so does that of the next, which has dreamed and not told it yet. There is something this one
+    // hasn't read: it isn't given the night again in this round.
+    pass(CLAIM_MS + MINUTE);
+    const d = await given(b);
+    await journal(b, d);
+    pass(CLAIM_MS + MINUTE);
+    await c.remember({ text: "The harbour bell rings twice when the fog comes in." });
+    await rounds(c, a);
+    expect((await logged()).map((x) => x.kind).filter((k) => k === "night" || k === "reflection")).toEqual([]);
+    await rounds(b, a, b, c, a);
+    expect([a.store.dream(mine)?.state, b.store.dream(mine)]).toEqual(["undone", undefined]);
+    for (const x of [a, b, c]) expect([x.name, x.store.reflection(reflection)?.entry, x.store.syncRead((t) => [t.waiting().length, t.allUnsent().length])]).toEqual([x.name, "The tide table and the kiln, both about waiting.", [0, 0]]);
+    same(a, b, c);
+  });
+
   test("stops while its night is going out: nobody dreams that night again, and the rest comes when it is back", async () => {
     const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
     const ids = await lived(a, b, c);
