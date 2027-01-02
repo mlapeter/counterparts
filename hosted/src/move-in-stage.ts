@@ -273,6 +273,13 @@ export const META_KEPT_HERE: readonly string[] = ["schemaVersion", DREAMING_SETT
 export const META_PREFIXES_LEFT: readonly string[] = [PERSON_CARD_PREFIX, CARDS_NIGHT_PREFIX];
 
 /**
+ * The oldest store format a file may have. 16 added only sync's own tables, which never travel, so a 15's rows go into
+ * this build's tables as they are: brought up to date by being copied. Everyone's computer is on 15 for a while after
+ * this service is on 16. A later format that rewrites rows has to raise this.
+ */
+export const OLDEST_TAKEN = 15;
+
+/**
  * Tables whose rows never travel: per-session recall state, and sync's own (format 16). Those say which computer a
  * store is, what it has sent and how far it has read: an account that took them over would pass for that computer.
  */
@@ -488,7 +495,7 @@ async function stage(scratch: string, upload: string, cap: number, opts: StageOp
     const stamp = Number.parseInt(meta.get("schemaVersion") ?? "", 10);
     if (!Number.isFinite(stamp)) return no(422, "notMemory");
     if (stamp > SCHEMA_VERSION) return no(422, "newer");
-    if (stamp < SCHEMA_VERSION) return no(422, "older");
+    if (stamp < OLDEST_TAKEN) return no(422, "older");
     const writer = meta.get(MOVE_UP_VERSION_KEY) ?? null;
     const ours = serverPackageVersion();
     if (writer !== null && ours !== null && newerVersion(writer, ours)) return no(422, "newer");

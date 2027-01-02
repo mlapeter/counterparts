@@ -5,10 +5,11 @@
  * Hermetic: fresh folders per test, no network.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openDb } from "../src/core/store/db.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
 import { draftsOf, isLaterPart, readRows } from "../src/core/sync/merge/rows.js";
@@ -152,9 +153,9 @@ describe("two memories that lived apart", () => {
     await firstMerge(laptop, phone);
     const was = [laptop, phone].map(picture);
     const head = (await log.identity()).head;
-    // The one memory that was in both has a second title in its history now, so each side says it once more.
-    expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([1, 1]);
-    expect((await log.identity()).head).toBe(head + 2);
+    // The one memory that was in both has a second title in its history now, and my card another name: each side says them once more.
+    expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([2, 2]);
+    expect((await log.identity()).head).toBe(head + 4);
     expect([laptop, phone].map(picture)).toEqual(was);
     expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([0, 0]);
     expect([laptop, phone].map(picture)).toEqual(was);
@@ -390,6 +391,115 @@ describe("a whole life", () => {
     // A file the person makes of everything still has them.
     expect(JSON.stringify(readRows(store, { computer: "cmp_invented" }).drafts)).toContain("a topic");
   });
+
+  test("an earlier wording that quoted a memory erased since isn't read out again: of a memory, a handoff or my page", async () => {
+    const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
+    const { holdForRemoval } = await import("../src/core/removal-hold.js");
+    const KEY = "The spare greenhouse key is under the blue watering can by the door.";
+    const c = await lived("a");
+    const { store } = c;
+    store.syncStep((t) => {
+      t.turnOn();
+      t.setAddress("/work/a", "github.com/someone/a", c.now);
+    });
+    const gone = await save(c, { text: KEY });
+    const other = await save(c, { text: `Odile waters the seedlings. ${KEY}` });
+    c.now += 1_000;
+    store.revise(other, { body: "Odile waters the seedlings at seven.", reason: "said better" });
+    const page = async (body: string): Promise<void> => {
+      c.now += 1_000;
+      await c.server.call("self_page", {});
+      expect((await c.server.call("self_page", { body, reason: "kept up" })).structuredContent["stored"]).toBe(true);
+    };
+    await page(`I look after the garden notes. ${KEY}`);
+    await page("I look after the garden notes, gladly.");
+    await c.server.call("wake", {});
+    await c.server.call("session_end", { handoff: `Next: pot the tomatoes. ${KEY}` });
+    c.now += HOUR;
+    await c.server.call("session_end", { handoff: "Next: pot the tomatoes." });
+    const read = (): ReturnType<typeof readRows> => readRows(store, { computer: "cmp_invented", heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
+    const before = read().drafts;
+    for (const kind of ["save", "page.write", "handoff.write"]) expect([kind, before.filter((d) => d.kind === kind && JSON.stringify(d).includes("blue watering can")).length > 0]).toEqual([kind, true]);
+
+    expect(holdForRemoval(store, gone).ok).toBe(true);
+    c.now += 25 * HOUR;
+    sweepHeldRemovals(store, { now: c.now });
+    expect(store.isErased(gone)).toBe(true);
+    const { drafts, left } = read();
+    expect(JSON.stringify(drafts)).not.toContain("blue watering can");
+    expect(left.filter((l) => l.why === "quoted-an-erased-memory").map((l) => l.id)).toContain(other);
+    const again = drafts.find((d) => d.kind === "save" && d.payload.memory.id === other);
+    expect(again?.kind === "save" ? [again.payload.memory.body, again.payload.memory.origin.spanHash] : null).toEqual(["Odile waters the seedlings at seven.", null]);
+    expect(drafts.flatMap((d) => (d.kind === "page.write" ? [[d.payload.body, d.payload.saw]] : []))).toEqual([["I look after the garden notes, gladly.", ""]]);
+    expect(drafts.flatMap((d) => (d.kind === "handoff.write" ? [[d.payload.memory.body, d.payload.rewrite]] : []))).toEqual([["Next: pot the tomatoes.", null]]);
+  });
+
+  test("put together with the word index left for the end: stopped before that, the next ordinary open finds both sides'", async () => {
+    const { computerOf, mergeStores } = await import("../src/core/sync/merge/stores.js");
+    const { DATABASE_FILE, Store, vacuumInto } = await import("../src/core/store/index.js");
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    await save(a, { title: "Kiln flue", text: "The glaze kiln needs a new flue before the winter." });
+    await save(b, { title: "Choir", text: "Choir practice moved to Thursdays at the library." });
+    for (const c of [a, b]) {
+      mkdirSync(join(root, `${c.name}2`));
+      vacuumInto(join(c.dir, DATABASE_FILE), join(root, `${c.name}2`, DATABASE_FILE));
+    }
+    const later = (n: string): Computer["store"] => Store.open({ dir: join(root, n), indexLater: true });
+    const [from, into] = [later("a2"), later("b2")];
+    expect(mergeStores(from, into, { computer: computerOf(from), backup: () => true }).ok).toBe(true);
+    from.close();
+    into.close();
+    const cache = openDb(join(root, "b2", "cache", "cache.sqlite"));
+    expect(cache.get<{ n: number }>("SELECT COUNT(*) AS n FROM doc_lens")?.n).toBe(0);
+    cache.close();
+    const c = await computer(root, "b2", log, NOON + 2 * HOUR, { keep: true });
+    open.push(c);
+    const found = async (question: string): Promise<string> => JSON.stringify((await c.server.call("recall", { question })).structuredContent);
+    expect(await found("glaze kiln flue")).toContain("needs a new flue");
+    expect(await found("choir practice library")).toContain("moved to Thursdays");
+  });
+
+  for (const when of ["a minute apart", "at one instant"])
+    test(`two computers that began as copies of one store, each correcting it since, ${when}: no wording is lost`, async () => {
+      const { computerOf, mergeStores } = await import("../src/core/sync/merge/stores.js");
+      const { DATABASE_FILE, vacuumInto } = await import("../src/core/store/index.js");
+      const end = async (c: Computer, handoff: string): Promise<void> => {
+        const r = (await c.server.call("session_end", { handoff })).structuredContent;
+        expect((r["handoff"] as { written: boolean }).written).toBe(true);
+      };
+      const a = await lived("a");
+      const id = await save(a, { title: "Ferry bell", text: "The ferry bell was cast in spring." });
+      await end(a, "Next: oil the winch on the slip before the season.");
+      // The same folder on the other computer.
+      mkdirSync(join(root, "other", "a"), { recursive: true });
+      expect(vacuumInto(join(a.dir, DATABASE_FILE), join(root, "other", "a", DATABASE_FILE)).ok).toBe(true);
+      const b = await computer(join(root, "other"), "a", log, a.now, { keep: true });
+      open.push(b);
+      const online = await lived("online", a.now);
+      // The store as it was, first: then what each made of it.
+      const bring = (from: Computer): void => {
+        const r = mergeStores(from.store, online.store, { computer: computerOf(from.store), backup: () => true });
+        expect(r.ok && r.aside).toEqual([]);
+      };
+      expect(computerOf(a.store)).toBe(computerOf(b.store));
+      bring(a);
+      a.now += 60_000;
+      b.now = a.now + (when === "at one instant" ? 0 : 60_000);
+      a.store.revise(id, { body: "The ferry bell was cast in autumn.", reason: "said better" });
+      b.store.revise(id, { body: "The ferry bell was cast in winter.", reason: "said better" });
+      const next = b.now + 1_000;
+      for (const [c, text] of [[a, "Next: sell the winch on the slip before the season."], [b, "Next: paint the winch on the slip before the season."]] as const) {
+        c.now = next;
+        await end(c, text);
+      }
+      for (const c of [a, b, a, b]) {
+        online.now = c.now + 1_000;
+        bring(c);
+      }
+      const words = [...everyWording(online)];
+      for (const w of ["spring", "autumn", "winter"]) expect([w, words.some((x) => x.includes(`cast in ${w}`))]).toEqual([w, true]);
+      for (const w of ["sell", "paint"]) expect([w, words.some((x) => x.includes(`${w} the winch`))]).toEqual([w, true]);
+    });
 
   test("arrives whole on a side that lived its own", async () => {
     const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];

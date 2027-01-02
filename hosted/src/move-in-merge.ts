@@ -93,10 +93,11 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     }
     const zone = opts.timeZone === undefined ? {} : { timeZone: opts.timeZone };
     const snapshotsDir = join(scratch, "snapshots");
-    into = Store.open({ dir, snapshotsDir, ...zone });
+    // Indexed once, at the end.
+    into = Store.open({ dir, snapshotsDir, indexLater: true, ...zone });
     // Folder settings are a computer's: what an online memory holds has travelled already.
     into.fenceWith(NO_FOLDER_SETTINGS);
-    from = Store.open({ dir: fromDir, snapshotsDir, ...zone });
+    from = Store.open({ dir: fromDir, snapshotsDir, indexLater: true, ...zone });
     // A store from before sync's tables can't be merged into: the older rule stands.
     if (into.syncRead(() => true) === null || from.syncRead(() => true) === null) return no(409, "notEmpty", "merge:format");
     // A computer still in step with it would send the whole of its memory again, and undo the undoing.
@@ -112,7 +113,7 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     into.close();
     // Its word index and vectors, built here, not on the server's loop.
     const embedder = opts.embed ? openEmbedder(withEmbedderDefault({})) : null;
-    into = Store.open({ dir, snapshotsDir, ...zone, ...(embedder === null ? {} : { embed: embedder.embed }) });
+    into = Store.open({ dir, snapshotsDir, indexLater: true, ...zone, ...(embedder === null ? {} : { embed: embedder.embed }) });
     into.rebuildCache();
     into.close();
     into = null;
