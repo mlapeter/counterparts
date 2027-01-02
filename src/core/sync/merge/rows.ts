@@ -663,9 +663,9 @@ class Reader {
     return true;
   }
 
-  /** On a delete, or erased: not here any more, and not kept from anybody. */
+  /** Erased: what was settled over the other still is. One on a delete isn't: all that hangs on it is owed until it is back or erased (`delete-state.ts#leftOut`). */
   private isGone(id: Ref): boolean {
-    return this.denied.has(id) || this.store.isErased(id);
+    return this.store.isErased(id);
   }
   private named(n: Name): First {
     return this.store.syncRead((t) => firstOf(t, n)) ?? n;
@@ -755,7 +755,7 @@ class Reader {
     for (const c of store.contradictions({ limit: NO_LIMIT }).reverse()) {
       if (this.timeUp()) yield;
       const withdrawn = c.state === "withdrawn";
-      // One on a delete or erased takes nothing with it: what was settled over the other still is, and what was taken back still was.
+      // One that is erased takes nothing with it: what was settled over the other still is, and what was taken back still was.
       const [a, b] = [this.going.has(c.a), this.going.has(c.b)];
       const both = a && b;
       if (!both && !((a || b) && this.isGone(a ? c.b : c.a))) {

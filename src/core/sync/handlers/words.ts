@@ -4,7 +4,7 @@ import { mergeDayArchive } from "../defaults.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
-import { causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleBack, sameName, settleBack } from "../named.js";
+import { causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
 import { landFields } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
 import { TWO_SOURCE, actorOf, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
@@ -172,7 +172,7 @@ function settled(store: Store, tables: SyncTables, a: Ref, b: Ref, came: Answer 
   // In a move-in the one that came and gave way has nobody else to tell of it.
   const lost = out.beaten ?? (came !== null && out.stands !== null && !sameSettle(out.stands, came) && !(out.stands.how === came.how && out.stands.holds === came.holds) ? came : null);
   // Theirs after all, before they were told otherwise.
-  if (pair !== null && out.stands !== null && saidHere(tables, out.stands)) tables.db.run("DELETE FROM sync_clashes WHERE what = ? AND stands = ? AND told_at IS NULL", TWO_SETTLES, pair);
+  if (out.stands !== null && saidHere(tables, out.stands)) tables.db.run("DELETE FROM sync_clashes WHERE what = ? AND told_at IS NULL AND stands IN (SELECT id FROM contradictions WHERE (a = ? AND b = ?) OR (a = ? AND b = ?))", TWO_SETTLES, a, b, b, a);
   const told = lost !== null && saidHere(tables, lost) ? { what: TWO_SETTLES, stands: pair, other: lost.holds } : null;
   return { is: out.changed || moved ? "applied" : "already", ...(told === null ? {} : { clash: told }) };
 }
@@ -198,9 +198,7 @@ export const settleUndo: Handler<"settle.undo"> = ({ store, tables, action, payl
   if (p.of === undefined) return { is: "already", clash: { what: UNDO_UNNAMED, stands: p.pair } };
   const of = p.of;
   const had = saidOf(tables, a, b).find((s) => sameName(s, of));
-  noteSettleBack(tables, a, b, of);
-  // Where the other memory stays on its computer, its settle went as an archive under the same name.
-  for (const m of [a, b]) noteCauseBack(tables, m, { ...of, by: null });
+  noteSettleUndone(tables, a, b, of);
   // A row read again says so to everybody, also to who never had it.
   if (had === undefined) return { is: "already", ...(isRow(action) ? {} : { clash: { what: UNDO_UNKNOWN, stands: p.pair } }) };
   if (had.stands) {

@@ -54,7 +54,7 @@ const list = <T>(t: SyncTables, key: string): T[] => JSON.parse(t.get(key) ?? "[
 
 /** Was this settle of these two taken back? */
 export const settleBack = (t: SyncTables, x: Ref, y: Ref, n: Name): boolean => list<Name>(t, pairKey(x, y)).some((b) => sameName(b, n));
-export function noteSettleBack(t: SyncTables, x: Ref, y: Ref, n: Name): void {
+function noteSettleBack(t: SyncTables, x: Ref, y: Ref, n: Name): void {
   const had = list<Name>(t, pairKey(x, y));
   if (!had.some((b) => b.at === n.at && b.computer === n.computer)) t.set(pairKey(x, y), JSON.stringify([...had, { at: n.at, computer: n.computer }]));
 }
@@ -69,10 +69,17 @@ export function noteCause(t: SyncTables, old: Ref, c: Cause): void {
   const had = list<Cause>(t, outKey(old));
   if (!had.some((x) => sameCause(x, c))) t.set(outKey(old), JSON.stringify([...had, { at: c.at, computer: c.computer, by: c.by, why: c.why }]));
 }
-export const causeBack = (t: SyncTables, old: Ref, c: Name & { readonly by: Ref | null }): boolean => list<Cause>(t, backKey(old)).some((b) => sameCause(b, c));
-export function noteCauseBack(t: SyncTables, old: Ref, c: Name & { readonly by: Ref | null }): void {
-  const had = list<Name & { by: Ref | null }>(t, backKey(old));
-  if (!had.some((x) => x.at === c.at && x.computer === c.computer && x.by === c.by)) t.set(backKey(old), JSON.stringify([...had, { at: c.at, computer: c.computer, by: c.by }]));
+/** Taken back. `why`: only one that went for that reason, for a settle's own name on both its memories. */
+type Back = Name & { readonly by: Ref | null; readonly why?: string };
+export const causeBack = (t: SyncTables, old: Ref, c: Back): boolean => list<Back>(t, backKey(old)).some((b) => sameCause(b, c) && (b.why === undefined || b.why === c.why));
+export function noteCauseBack(t: SyncTables, old: Ref, c: Back): void {
+  const had = list<Back>(t, backKey(old));
+  if (!had.some((x) => x.at === c.at && x.computer === c.computer && x.by === c.by && x.why === c.why)) t.set(backKey(old), JSON.stringify([...had, { at: c.at, computer: c.computer, by: c.by, ...(c.why === undefined ? {} : { why: c.why }) }]));
+}
+/** A settle is taken back. Where its other memory stayed on its computer, it came as an archive under the same name (`merge/rows.ts`). */
+export function noteSettleUndone(t: SyncTables, x: Ref, y: Ref, n: Name): void {
+  noteSettleBack(t, x, y, n);
+  for (const m of [x, y]) noteCauseBack(t, m, { ...n, by: null, why: CORRECTED });
 }
 
 // ── when ────────────────────────────────────────────────────────────────────
@@ -104,10 +111,7 @@ export function noteOwn(t: SyncTables, a: AnyAction): void {
   if (a.kind === "supersede") noteCause(t, id("old"), { ...nameOf(a), by, why: p["reason"] as string });
   if (a.kind === "archive") noteCause(t, id("id"), { ...nameOf(a), by: null, why: p["reason"] as string });
   if (a.kind === "supersede.undo" && of !== undefined) noteCauseBack(t, id("old"), { ...of, by });
-  if (a.kind === "settle.undo" && of !== undefined) {
-    noteSettleBack(t, id("a"), id("b"), of);
-    for (const m of [id("a"), id("b")]) noteCauseBack(t, m, { ...of, by: null });
-  }
+  if (a.kind === "settle.undo" && of !== undefined) noteSettleUndone(t, id("a"), id("b"), of);
   if (a.kind === "settle" && p["first"] === undefined) {
     t.db.run("UPDATE contradiction_settles SET detail = json_set(detail, '$.first', json(?)) WHERE pair_id = ? AND action = 'settle' AND at = ? AND json_extract(detail, '$.first') IS NULL", JSON.stringify(nameOf(a)), id("pair"), a.at);
   }
