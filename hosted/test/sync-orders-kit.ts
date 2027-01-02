@@ -59,10 +59,12 @@ const MARKED = "Ines carries the spare oars down to the slipway herself.";
  * `rich`    as `own`, with a feeling about it whose words say M and a tag that is it
  * `late`    what was felt about M itself, later, by somebody who may not have heard (by the tool)
  * `away`    why a reflection's own memory, in clean words, was put away (NO DOOR): the words stand, the reason goes
+ * `all`     settle, mark, page, night and late at once, for the longer orders: what one of them makes an erase do may hide
+ *           another's fault, so the shorter ones are run of each alone
  *
  * The marked memory and one of the pair were saved on both computers before they met, so that they have two ids.
  */
-export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late", "away"] as const;
+export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late", "away", "all"] as const;
 export type Carrier = (typeof CARRIERS)[number];
 /** Made of store calls: no tool, command or night that is known makes or rewords these so. Every other order is made of doors alone. */
 export const NO_DOOR: ReadonlySet<Carrier> = new Set(["own", "rich", "away"]);
@@ -352,13 +354,18 @@ export class Orders {
   }
   /** False: this can't be done there now (one reflection a day, say), so there is no such order. */
   async quote(n: Name): Promise<boolean> {
+    if (this.carrier !== "all") return await this.quoteAs(n, this.carrier);
+    for (const c of ["settle", "mark", "page", "night", "late"] as const) await this.quoteAs(n, c);
+    return true;
+  }
+  private async quoteAs(n: Name, as: Carrier): Promise<boolean> {
     const p = this.at(n);
     const id = this.seen(n)!;
     time.pass(1_000);
     await p.server.call("recall", { ids: [id] });
     const before = new Set(p.store.list());
     const tells = `What stays with me this week: ${M_WHOLE}`;
-    switch (this.carrier) {
+    switch (as) {
       case "late":
         await this.feel(n);
         break;
@@ -366,12 +373,12 @@ export class Orders {
       case "rich": {
         // NO DOOR: a reflection's own memory, written as `Reflections.finish` writes it, and told as it is.
         const made = (p.store as unknown as { withAction(w: () => string, d: (x: string) => unknown): string }).withAction(
-          () => p.store.put({ type: "memory", kind: "fact", title: "Reflected: the week", body: tells, meta: { reflection: `rfl_${n.toLowerCase()}week`, cites: [] }, ...(this.carrier === "rich" ? { tags: [WORD, "boats"] } : {}), source: "reflection", learnedOn: "2035-04-02" }),
+          () => p.store.put({ type: "memory", kind: "fact", title: "Reflected: the week", body: tells, meta: { reflection: `rfl_${n.toLowerCase()}week`, cites: [] }, ...(as === "rich" ? { tags: [WORD, "boats"] } : {}), source: "reflection", learnedOn: "2035-04-02" }),
           (x) => [{ kind: "save", payload: { memory: asWritten(p.store, x)! } }],
         );
         this.q = made;
         // NO DOOR: nobody feels a reflection by the tool, and an older version's rows have it.
-        if (this.carrier === "rich") (p.store as unknown as { withAction(w: () => unknown): unknown }).withAction(() => p.store.addFeelings(made, [{ whose: "self", core: "happy", emotion: "glad", strength: 0.6, carriedBy: M_SAYS }]));
+        if (as === "rich") (p.store as unknown as { withAction(w: () => unknown): unknown }).withAction(() => p.store.addFeelings(made, [{ whose: "self", core: "happy", emotion: "glad", strength: 0.6, carriedBy: M_SAYS }]));
         break;
       }
       case "away": {
@@ -383,7 +390,7 @@ export class Orders {
       }
       case "night":
       case "cited":
-        if (!(await this.reflect(p, tells, this.carrier === "cited" ? [id] : []))) return false;
+        if (!(await this.reflect(p, tells, as === "cited" ? [id] : []))) return false;
         break;
       case "settle": {
         const [holds, over] = this.ids(p).pair;
@@ -418,17 +425,22 @@ export class Orders {
     const s = this.at(n).store;
     if (this.q === null || this.carrier === "late" || this.carrier === "away") return false;
     if (this.carrier === "settle") return s.contradictionBetween(...this.ids(this.at(n)).pair)?.state === "settled";
-    if (this.carrier === "page" || this.carrier === "mark") return true;
+    if (["page", "mark", "all"].includes(this.carrier)) return true;
     const here = s.syncRead((t) => t.here(this.q!)) ?? this.q;
     const row = s.row(here);
     return row !== undefined && row.archived === 0 && s.holdState(here) === null && !s.isErased(here);
   }
   async reword(n: Name): Promise<boolean> {
+    if (this.carrier !== "all") return await this.rewordAs(n, this.carrier);
+    for (const c of ["settle", "mark", "page"] as const) if (c !== "settle" || this.at(n).store.contradictionBetween(...this.ids(this.at(n)).pair)?.state === "settled") await this.rewordAs(n, c);
+    return true;
+  }
+  private async rewordAs(n: Name, as: Carrier): Promise<boolean> {
     const p = this.at(n);
     time.pass(1_000);
     const s = p.store;
     const here = s.syncRead((t) => t.here(this.q!)) ?? this.q!;
-    switch (this.carrier) {
+    switch (as) {
       case "own":
       case "rich":
         // NO DOOR: in place, so that the old words are an earlier version of it.

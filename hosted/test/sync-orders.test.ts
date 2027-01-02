@@ -5,6 +5,7 @@
  *   SYNC_ORDERS=own:5,night:4     every order of up to so many steps after the first save, for these carriers
  *   SYNC_ORDERS_PART=1/2          a half of them (by what the second and third steps are)
  *   SYNC_ORDERS_ONLINE=1          with the steps done at the online memory (qO, rO, dO, uO)
+ *   SYNC_ORDERS_STEPS=qA,dA,A     with these steps alone, for longer ones
  *   SYNC_ORDERS_FROM=qA.dA        only those that begin so
  *   SYNC_ORDERS_ONE=own:qA.dA.A   this one, told
  *   SYNC_ORDERS_OUT=<file>        each red one as a line of JSON, as it is found, and the counts
@@ -42,7 +43,7 @@ async function ran(carrier: Carrier, order: readonly Step[], look: boolean, tell
       if (!(await take(w, s))) return { found: null, next: [] };
       say(s);
     }
-    const next = STEPS.filter((s) => mayFollow(order, s, online, carrier === "update" || carrier === "feeling") && possible(w, s));
+    const next = STEPS.filter((s) => (only === undefined || only.includes(s)) && mayFollow(order, s, online, carrier === "update" || carrier === "feeling") && possible(w, s));
     spent.steps += performance.now() - t0;
     const t1 = performance.now();
     const found = look ? await w.finish() : [];
@@ -58,6 +59,7 @@ async function ran(carrier: Carrier, order: readonly Step[], look: boolean, tell
 /** Where the time goes, ms. */
 const spent = { open: 0, steps: 0, finish: 0 };
 const out = (x: unknown): void => void (process.env["SYNC_ORDERS_OUT"] !== undefined && appendFileSync(process.env["SYNC_ORDERS_OUT"], `${JSON.stringify(x)}\n`));
+const only = process.env["SYNC_ORDERS_STEPS"]?.split(",");
 const online = process.env["SYNC_ORDERS_ONLINE"] === "1";
 
 /** Red on 0a8141203 or e12c58c43, each the shortest of its cause. */
