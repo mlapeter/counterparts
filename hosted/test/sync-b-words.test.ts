@@ -558,6 +558,70 @@ describe("and nobody misses anything", () => {
     }));
 });
 
+describe("who spoke last", () => {
+  const KEY = "schemas.tags.notSame.boat|ship";
+  const heard = (s: Store): unknown => [s.getMeta(KEY) ?? null, s.tagMerges().find((m) => m.alias === "skiff")?.tag ?? null];
+  const say = (s: Store, value: string, tag: string): void => {
+    s.withAction(() => s.updateMeta(KEY, () => value));
+    s.withAction(() => s.recordTagMerge("skiff", tag, "owner"));
+  };
+
+  for (const [which, unread] of [["had read the other", false], ["hadn't read the other yet, after a turn that failed", true]] as const)
+    test(`a setting and a merged tag said online after a computer's own stand everywhere: the online memory ${which}`, () =>
+      world(async (w) => {
+        const [a, b] = [await w.join("desk"), await w.join("cabin")];
+        await a.m.remember({ text: "The skiff by the slip leaks a little.", tags: ["skiff", "boats", "ships"] });
+        await caughtUp(a, b);
+        const fault = "CREATE TRIGGER broken BEFORE INSERT ON sync_applied BEGIN SELECT RAISE(ABORT, 'no'); END";
+        if (unread) await w.online((s) => void s.syncStep((t) => t.db.run(fault)));
+        say(a.m.store, "said on the desk", "boats");
+        await a.round();
+        await w.online((s) => {
+          assert.equal(s.getMeta(KEY) ?? null, unread ? null : "said on the desk");
+          if (unread) s.syncStep((t) => t.db.run("DROP TRIGGER broken"));
+          say(s, "said online", "ships");
+        });
+        await caughtUp(a, b);
+        const last = (await w.entries()).filter((e) => e.kind === "setting" || e.kind === "tag.merge").map((e) => (e.payload as { value?: string; tag?: string }).value ?? (e.payload as { tag?: string }).tag);
+        assert.deepEqual(last, ["said on the desk", "boats", "said online", "ships"]);
+        for (const c of [a, b]) assert.deepEqual(heard(c.m.store), ["said online", "ships"]);
+        assert.deepEqual(await w.online(heard), ["said online", "ships"]);
+      }));
+
+  test("cut off between noting it and marking it sent, neither is there nor the entry, and the next turn does all of it once", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      await a.m.remember({ text: "The skiff by the slip leaks a little.", tags: ["skiff", "boats", "ships"] });
+      await caughtUp(a);
+      const before = (await w.entries()).length;
+      await w.online((s) => {
+        s.syncStep((t) => t.db.run("CREATE TRIGGER broken BEFORE UPDATE ON sync_queue WHEN NEW.state = 'sent' BEGIN SELECT RAISE(ABORT, 'no'); END"));
+        say(s, "said online", "ships");
+      });
+      const traces = (s: Store): unknown => s.syncRead((t) => [t.db.all("SELECT key FROM sync_state WHERE key LIKE 'last.%'").length, t.unsent().length]);
+      await w.later(0);
+      assert.deepEqual([await w.online(traces), (await w.entries()).length], [[0, 2], before]);
+      await w.online((s) => s.syncStep((t) => t.db.run("DROP TRIGGER broken")));
+      await caughtUp(a);
+      assert.deepEqual([await w.online(traces), (await w.entries()).length], [[2, 0], before + 2]);
+      assert.deepEqual([await w.online(heard), heard(a.m.store)], [["said online", "ships"], ["said online", "ships"]]);
+    }));
+
+  test("what a computer said earlier, and sent after the online memory's own, stands everywhere: the account's order decides", () =>
+    world(async (w) => {
+      const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      await a.m.remember({ text: "The skiff by the slip leaks a little.", tags: ["skiff", "boats", "ships"] });
+      await caughtUp(a, b);
+      say(a.m.store, "said on the desk", "boats");
+      await w.online((s) => say(s, "said online", "ships"));
+      await b.round();
+      assert.deepEqual(heard(b.m.store), ["said online", "ships"]);
+      await caughtUp(a, b);
+      for (const c of [a, b]) assert.deepEqual(heard(c.m.store), ["said on the desk", "boats"]);
+      assert.deepEqual(await w.online(heard), ["said on the desk", "boats"]);
+    }));
+});
+
 describe("the person clears what waits", () => {
   test("asked twice and told what it does; only what was on the page goes, out of the log and the file too, and it is not taken again", () =>
     world(async (w) => {

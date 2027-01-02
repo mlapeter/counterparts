@@ -1321,7 +1321,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **The operator can empty every log at once** (`main.ts sync-empty`), for after the switch is turned off.
     - **The online memory is a copy like any other.** At the end of every turn in a store's queue, what was done there
       enters the log and what computers sent is applied; neither can fail the call it follows, and what couldn't be
-      applied is kept with its reason. A delete that came from a computer is put on the erase timer. Its night is asked
+      applied is kept with its reason. Of two words on one setting, merged tag or project, the later in the log stands here too, also when the
+      earlier is read after this memory's own went in (`noteSent`). A delete that came from a computer is put on the erase timer. Its night is asked
       for, sent and ended in the same turn (`src/core/sync/nights.ts`).
     - **Before the first computer's memories arrive**, an online memory that has been used is copied
       (`move-in-merge.ts#copyBefore`), to go back to for a day; if that can't be made, the log doesn't start. The way

@@ -29,10 +29,12 @@ import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
 import { queueingRows } from "../../src/core/sync/merge/queue.js";
 import { endCarried } from "../../src/core/sync/handlers/handoffs.js";
+import { noteSent } from "../../src/core/sync/handlers/order.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { paths } from "../../src/core/store/paths.js";
 import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
+import type { AnyAction } from "../../src/core/sync/types.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
 import { clearFile } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
@@ -116,9 +118,15 @@ async function sendSome(store: Store): Promise<boolean> {
   store.syncStep((t) => {
     for (const row of rows) {
       // It reached the account when it was done here, not when this turn came round: an undo made in time stays in time.
-      const got = log.take(t, parsed(row.action), row.queued_at);
-      if (got.state === "refused") t.markRefused(row.action_id, got.reason, store.now());
-      else t.markSent(row.action_id, row.rev, got.seq, store.now());
+      const action = parsed(row.action);
+      const got = log.take(t, action, row.queued_at);
+      if (got.state === "refused") {
+        t.markRefused(row.action_id, got.reason, store.now());
+        continue;
+      }
+      // An entry from before it may still be unread here, after a turn that failed: it must not stand over this one.
+      if (action !== null) noteSent(t, action as AnyAction, got.seq);
+      t.markSent(row.action_id, row.rev, got.seq, store.now());
     }
   });
   return true;
