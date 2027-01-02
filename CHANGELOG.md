@@ -8,7 +8,7 @@ A folder you turned off now stays off however its path is written. On Windows, o
 
 Deletes are more thorough, and much faster in a large memory. One that was interrupted is picked up again and finished, and it is recorded as complete only after that. The first delete after this update takes longer, once: 20 to 50 seconds in our test memories of about 20,000, in the background. What you save in that time is kept, but may take until the next background run to show up in search.
 
-The rest is smaller and listed below. Lines that start with "Hosted" or "Online" are about the version for claude.ai and ChatGPT.
+The rest is smaller and listed below. Lines that say claude.ai, "Hosted" or "Online" are about the online version, not the one on your computer.
 
 **To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`. If you connected Codex, run `counterparts connect --host codex` once.
 
