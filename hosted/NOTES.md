@@ -1758,6 +1758,8 @@ on the disk until the file grows over it. `side-file.ts` decides when, `clear-fi
   same reason: the next save, or the ten-minute tick, comes too late for the second.
 - **Emptying comes before overwriting**, in every look. On a `-wal` that is all folded and hasn't begun again, the large
   write would begin the round itself, and spoil a copy Litestream is making at that moment.
+- **Reading comes before emptying.** A Litestream that has just started on a folded file keeps nobody from emptying it, and then
+  takes a whole new copy of the store. So a file with nothing old in it is only read (15 ms for 60 MB), and left alone.
 - **Never use Litestream's own stop and start for this** (its control socket). Stop, truncate, start looks like the clean
   answer and gave a backup that wouldn't open, or lacked rows, with nothing in its log: it goes on from where it thinks it was.
 - **Never open and close the store's file or its `-shm` beside SQLite.** POSIX drops all of a process's locks on a file when
@@ -1801,6 +1803,24 @@ any, 29 s and 11 ms. A store with nothing of an older round is seen to be clear 
   with every row. The next try finishes.
 - **Under load**, two writing processes, readers on old snapshots, Litestream 0.5.17, 50 s: 42 overwrites among 1,873 commits. No
   save failed, no reader's snapshot moved, and the restore was the same as the live store, at 21 points in between too.
+
+**The whole way of an erase** (2027-01-02), with what #1231 and #1239 do, on a laptop with the real Litestream 0.5.17 and
+file replicas. Counted from the erase, which comes 24 hours after the delete:
+
+| | ten people's erases, live times |
+|---|---|
+| out of the store's own file | 19 to 54 s |
+| out of the `-wal` | 18 to 83 s |
+| the record says `complete` | 52 to 106 s |
+| out of Litestream's own folder | 287 to 383 s |
+
+- **Out of the backups**, with six hours sped up to 30 to 60 s, 46 erases, the server or Litestream restarted 137 times among them: after
+  5.3 to 14.8 h (18 is what the settings allow). Each of the 46 ended at `complete`, and each restore had the store's rows.
+- **A start with 68 stores:** ready after 0.05 to 0.5 s, all streaming after 4.0 to 4.7 s, every file clear after 29 s, or 116 s with 34
+  erases due. No store was left out, and 68 of 68 restores had the same rows.
+- **Known limit: one step of an erase grows with the store.** Alone on a laptop the longest was 26 ms at 10 memories, 68 ms at 1,000, 0.54 s
+  at 8,000, and the server's thread does nothing else meanwhile. About half is the `VACUUM`, a third the look for words left in the
+  index. It waited five seconds before this.
 
 Bun on a Mac uses Apple's SQLite, which cuts the `-wal` where it begins again and leaves nothing to write over; under Bun on
 Linux only the tests run it. Not shown: Litestream on Linux, power loss, a real R2 bucket, a store over 100 MB.
