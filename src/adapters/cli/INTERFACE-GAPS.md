@@ -447,12 +447,7 @@ the install → connect → wake → recall → night path:
   plugin stand-down's path test), `core/counterpart-projects.ts` (the folder-is-the-store refusal) and
   `core/dream/project-ask.ts` test `${dir}/` prefixes, which a `C:\…` path never has. The plugin route is not the
   Windows front door; the projects refusal fails open.
-- **Drive-letter case.** `realpathSync` keeps `c:` vs `C:`, so one folder typed two ways can be two scopes.
+- **One folder typed two ways.** `c:\work` and `C:\Work` have one setting now (2027-01-01, `canonicalScopePath`), and
+  so have `~/work` and `~/Work` on a Mac under Node. They can still be two projects: a memory and a handoff are filed
+  under the path the session gave. Owed: one name for both, and for what was already filed under two.
 - **`~` shortening** in display text only knows `/`; Windows shows full paths.
-
-## 14. A project goes by the spelling of its folder (2027-01-01)
-
-A folder's setting now holds however its path is written (`adapters/scopes.ts#canonicalScopePath`). Which project a
-memory or a handoff is filed under doesn't: it goes by the path the session gave, so `c:\work` and `C:\Work` on Windows,
-and `~/work` and `~/Work` on a Mac under Node, can keep their handoffs apart. Owed: one name for both, and for what was
-already filed under two.
