@@ -28,7 +28,7 @@ import { isSelfPageRow as isPageRow } from "./sleep/types.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying, otherWordsOf } from "./store/joined-copies.js";
 import { draftsOf } from "./sync/merge/rows.js";
-import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, LIKE_MAYBE, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, LIKE_MAYBE, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, leftOut, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
 import type { ActionDraft } from "./sync/types.js";
 import type { Store } from "./store/index.js";
@@ -428,6 +428,7 @@ export function releaseTogether(store: Store, id: string, opts: { actor?: string
       for (const at of keep) addAsk(store, f, at, HOLD_WHY, actor);
       letGo(f, new Set(standing.filter((at) => !keep.has(at))));
     }
+    if (!onAccount(store)) leftOut(store, [id, ...copies, ...store.cardFactsCiting(id, true)].filter((x) => store.holdState(x) === null));
     if (went === "stands") return { ok: false, reason: "not-held", id };
     return { ok: true, reason: "released", id, copies: copies.filter((x) => store.row(x) !== undefined), title: doc === null ? id : heldTitle(doc) };
   });

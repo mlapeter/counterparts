@@ -29,13 +29,14 @@
  */
 import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
 import { newActionId } from "./record.js";
+import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim" } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left." } as const;
 
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
 export const HOLD_WHY = "asked in chat";
@@ -153,6 +154,26 @@ export function letTravel(store: Store, ids: readonly Ref[]): void {
     }
     if (t.get(STATE.ROWS_OWED) === undefined) t.set(STATE.ROWS_OWED, "new");
   });
+}
+
+/**
+ * THE ROWS ARE READ, AND LEAVE OUT WHAT IS ON A DELETE: what was done to it while nothing was recorded (sync was off) is
+ * in no entry, here or anywhere. Noted, so that an undo, whoever asks for it, has the rows read again (`leftOut`).
+ */
+export function noteLeftOut(store: Store): void {
+  const held = store.holds().filter((h) => likeOf(store, h.id) === null);
+  if (held.length > 0) store.syncStep((t) => held.forEach((h) => t.set(`${DELETE_KEY.LEFT}${h.id}`, "1")));
+}
+
+/** These are back: if the rows were read without them, they are owed again. On the account itself, which has no rounds, the caller sends them. */
+export function leftOut(store: Store, ids: readonly Ref[]): Ref[] {
+  if (!isOn(store)) return [];
+  const of = ids.filter((id) => store.syncRead((t) => t.get(`${DELETE_KEY.LEFT}${id}`)) !== undefined);
+  if (of.length > 0) store.syncStep((t) => {
+    for (const id of of) t.set(`${DELETE_KEY.LEFT}${id}`, null);
+    if (!onAccount(store) && t.get(STATE.ROWS_OWED) === undefined) t.set(STATE.ROWS_OWED, "new");
+  });
+  return of;
 }
 
 /** One delete of a memory on the record. The earliest that stands stays last: a second delete buys no second day. */
@@ -366,11 +387,20 @@ export function releaseDrafts(store: Store, id: Ref, asks: readonly Instant[], a
   return namesOf(store, id).flatMap((name) => asks.map((heldAt) => ({ kind: "release" as const, id: newActionId(), ...(at === undefined ? {} : { at }), payload: { id: name, heldAt } })));
 }
 
+/**
+ * WORDS LEFT A ROW THAT SYNC KEEPS, and are still in the files: whoever folds those reads this before it begins, and
+ * clears it only if it stands as it was. Another erase may come in while they are folded, and its words are in none of
+ * what was folded by then, so each says something new.
+ */
+export const owesFiles = (t: SyncTables): void => t.set(DELETE_KEY.RECLAIM, newActionId());
+
 /** Take the words of these out of what is kept here to send or set aside. An `erase` does the same on the account. Inside a write. */
 export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): void {
   for (const r of ids) {
     blankWords(t.db, r, at);
-    for (const k of [DELETE_KEY.SINCE, DELETE_KEY.UNDID]) t.set(`${k}${r}`, null);
+    for (const k of [DELETE_KEY.SINCE, DELETE_KEY.UNDID, DELETE_KEY.LEFT]) t.set(`${k}${r}`, null);
+    // Who was last with one of its tags: the tag is in the key.
+    for (const k of keysUnder(t, tagsOf(r))) t.set(`${tagsOf(r)}${k.ref}`, null);
     t.set(`${DELETE_KEY.CUT}${r}`, null);
   }
 }

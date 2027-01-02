@@ -22,7 +22,7 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, likeOf, momentFor, namesOf, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
+import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
 import { cutUnsent, emptyPages, emptyQuoted, writtenUnsent } from "./quoted.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
@@ -159,6 +159,11 @@ export function takeRelease(store: Store, tables: SyncTables, p: Payloads["relea
   if (was === "busy") return LATER;
   const told = toldHere(store, going.filter((u) => u.asks.length > 0 && !asksOf(store, u.id).standing.includes(p.heldAt))).filter((x) => x.id !== p.id);
   tell(store, tables, told.map((x) => ({ kind: "release" as const, payload: x })));
+  // The account has no rounds that would read its rows again: what was done to these and said to nobody goes now.
+  if (onAccount(store)) {
+    const left = new Set(leftOut(store, going.map((u) => u.id).filter((x) => store.holdState(x) === null && !store.isErased(x))));
+    tell(store, tables, wordsAgain(store, going.filter((u) => left.has(u.id) && u.asks.length > 0)));
+  }
   neverSay(tables, going, store.now());
   return { is: was === "known" ? "already" : "applied" };
 }
@@ -256,11 +261,14 @@ function nothingLeaves(store: Store, tables: SyncTables, id: Ref): void {
   tell(store, tables, emptyQuoted(store, tables, all, all.flatMap((x) => namesOf(store, x))).again);
 }
 
-/** A memory that isn't here, erased: its id is barred, so its words can't come later. */
+/**
+ * A memory that isn't here, erased: its id is barred, so its words can't come later. `complete` is said of the id alone:
+ * there is no row, and nothing of it to chase. What sync kept of it is owed to the files by a note of its own.
+ */
 function barId(store: Store, tables: SyncTables, id: Ref, reason: string): void {
   store.appendRemovalRecord({ memoryId: id, stage: "dark", actor: "self", reason });
   store.appendRemovalRecord({ memoryId: id, stage: "complete", actor: "self", reason });
-  tables.set(DELETE_KEY.RECLAIM, "1");
+  owesFiles(tables);
 }
 
 /** The sweep's half for a delete whose memory never got here: nothing to remove, and the same said of it. */

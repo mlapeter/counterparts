@@ -1585,8 +1585,8 @@ export function* sweepSteps(
   const unsaid = chasedUnsaid(store).filter((u) => old(u.at) && !erased.some((e) => e.id === u.id));
   const since = owedSince(store);
   // Or for words another computer's erase took out of what sync keeps here.
-  const fromSync = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) === "1";
-  if (fromSync || erased.length > 0 || unsaid.length > 0 || (since !== null && old(since))) {
+  const fromSync = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) ?? undefined;
+  if (fromSync !== undefined || erased.length > 0 || unsaid.length > 0 || (since !== null && old(since))) {
     try {
       // An erase killed before it reached the index, or one the index refused: all of it again, now.
       if (store.getMeta(ERASING_META_KEY) !== undefined) store.reindexSince(store.noteRows());
@@ -1599,7 +1599,8 @@ export function* sweepSteps(
     foldIndex(store.dir, [], left);
     if (left.length === 0) {
       settleMeta(store, RECLAIM_OWED_META_KEY);
-      if (fromSync) store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, null));
+      // Only if it is the same: an erase that came while the files were folded owes them another fold (`delete-state.ts#owesFiles`).
+      if (fromSync !== undefined) store.syncStep((t) => t.get(DELETE_KEY.RECLAIM) === fromSync && t.set(DELETE_KEY.RECLAIM, null));
       for (const u of unsaid) {
         try {
           store.appendRemovalRecord(
