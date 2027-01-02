@@ -734,7 +734,10 @@ export async function pictured(p: Place): Promise<Record<string, unknown>> {
     const out: Record<string, unknown> = {};
     for (const [id, m] of Object.entries(all)) {
       if (held(id) || s.isErased(id)) continue;
-      out[name(id)] = { ...m, id: name(id), by: typeof m["by"] === "string" ? name(m["by"]) : null, subjects: ((m["subjects"] as string[] | undefined) ?? []).map(name).sort() };
+      // The print of the words it was first made from goes where a delete was heard of (`quoted.ts`): nobody is shown it.
+      const meta = m["meta"] as { readonly origin?: object } | undefined;
+      const origin = { ...meta?.origin, spanHash: undefined };
+      out[name(id)] = { ...m, ...(meta?.origin === undefined ? {} : { meta: { ...meta, origin } }), ...(m["origin"] === undefined ? {} : { origin: { ...(m["origin"] as object), spanHash: undefined } }), id: name(id), by: typeof m["by"] === "string" ? name(m["by"]) : null, subjects: ((m["subjects"] as string[] | undefined) ?? []).map(name).sort() };
     }
     return out;
   });

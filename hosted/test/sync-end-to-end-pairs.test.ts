@@ -24,6 +24,7 @@ const THINGS = ["kettle", "ladder", "violin"];
 const WHERE = ["in the attic", "behind the stove", "under the stairs", "at the boathouse", "with the neighbours", "in the blue trunk", "on the veranda"];
 
 const TAKE_BACKS = Number(process.env["SYNC_E2E_TAKE_BACKS"] ?? "1000");
+const K7 = (process.env["SYNC_E2E_KNOWN"] ?? "").includes("K-7");
 /** `SYNC_E2E_STEPS=3,17,41`: these steps of the seed alone. */
 const only = process.env["SYNC_E2E_STEPS"] === undefined ? undefined : new Set(process.env["SYNC_E2E_STEPS"].split(",").map(Number));
 
@@ -127,6 +128,8 @@ for (let seed = from; seed <= to; seed += 1) {
         } else if (what < 0.72) {
           const id = one(await here(p, thing, "deleted"));
           if (id === undefined) continue;
+          // K-7 (sync-end-to-end-known.test.ts): with sync off, an undo of a delete the others know of.
+          if (p === m && off.has(m) && !K7 && /deleted|erased/.test((await standing(ann.online, id)).is)) continue;
           const out = await undo(p, id);
           done.push(`${String(i)}. ${p.name}: takes the delete of ${short.get(id)!} back${out?.["ok"] === true ? "" : ` -> ${String(out?.["reason"])}`}`);
         } else if (what < 0.77) {
