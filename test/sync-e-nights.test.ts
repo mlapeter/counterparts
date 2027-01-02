@@ -22,6 +22,7 @@ import { NIGHT_RUN_KEY } from "../src/core/dream/index.js";
 import type { NightRun } from "../src/core/dream/index.js";
 import { openCloseSweep } from "../src/core/open-close.js";
 import { setCardsWriting } from "../src/core/person-card.js";
+import { runDedup } from "../src/core/sleep/dedup.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { goAlone, mayDream, nightMine } from "../src/core/sync/night-door.js";
 import { deleteNews, likeWords } from "../src/core/sync/deletes.js";
@@ -280,6 +281,38 @@ describe("a claimer that stops", () => {
     expect(nightMine(a.store)).toBeNull();
     expect(a.store.syncRead((t) => t.db.all("SELECT 1 FROM sync_queue WHERE state = 'refused'")) ?? []).toEqual([]);
     same(a, b, c);
+  });
+
+  test("stops while its night is going out, and never comes back: the next night is another's, and it is shown all of it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const mine = await given(a);
+    await merge(a, mine, ids);
+    await journal(a, mine);
+    let n = 0;
+    const cut: AccountLog = {
+      ...through(log),
+      append: (...x) => {
+        if (++n > 1) throw new SyncStopped("offline");
+        return log.append(...x);
+      },
+    };
+    expect((await syncRound(a.store, () => cut, { batch: 1 })).stopped).toBe("offline");
+    await rounds(b);
+    // What had gone stands there beside the two it was made from: neither is put away for it.
+    expect([out(b, ids.one), out(b, ids.two)]).toEqual([false, false]);
+    pass(24 * 60 * MINUTE);
+    b.store.advanceClock("2026-12-02");
+    const d = await given(b);
+    for (const id of Object.values(ids)) expect(b.store.dream(d)?.shown).toContain(id);
+    expect(await merge(b, d, ids)).not.toMatchObject({ reason: expect.anything() });
+    await journal(b, d);
+    await rounds(b);
+    expect([out(b, ids.one), out(b, ids.two)]).toEqual([true, true]);
+    // The same sentence twice, then: the one that had come, and its own night's. Its tidying joins them, as any two alike.
+    expect(merged(b)).toHaveLength(2);
+    b.did(() => runDedup({ store: b.store, day: b.store.livedDay(), budget: 100, apply: true, event: () => {}, step: () => {} } as unknown as Parameters<typeof runDedup>[0]));
+    expect(merged(b)).toHaveLength(1);
   });
 
   for (const [how, again] of [

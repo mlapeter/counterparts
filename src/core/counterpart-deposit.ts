@@ -8,6 +8,7 @@ import { lineOf } from "./fit/index.js";
 import { cueModeOf, recurrenceOf, dateWasPatch, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import type { ReminderEnd } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
+import { ONLY_HERE } from "./sync/made-from.js";
 import { contentHashOf, errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
@@ -729,11 +730,16 @@ function readerIdentityTarget(cp: Counterpart, p: Proposal): { over: string; abo
  * The proposals whose memory the person deleted (1c): every denied id (held,
  * or erased: the tombstone keeps `origin_ref`) to the proposal that minted
  * it. Never throws: unreadable reads as empty, so the words stay a repeat.
+ *
+ * So does one that only this computer has, its delete taken back here after the
+ * others had erased it (`sync/made-from.ts#ONLY_HERE`): said again, it is a new
+ * memory, and that one reaches them.
  */
 function deletedProposals(cp: Counterpart): ReadonlySet<string> {
   const out = new Set<string>();
   try {
-    for (const id of cp.store.deniedIds()) {
+    const onlyHere = cp.store.syncRead((t) => t.keptFor(ONLY_HERE)) ?? [];
+    for (const id of [...cp.store.deniedIds(), ...onlyHere]) {
       const ref = cp.store.row(id)?.origin_ref ?? null;
       if (ref !== null) out.add(ref);
     }

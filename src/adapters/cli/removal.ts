@@ -75,9 +75,9 @@ import { indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/sto
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
-import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
-import { emptyQuoted, landWaiting, likeThese, sendAfter } from "../../core/sync/quoted.js";
+import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter } from "../../core/sync/quoted.js";
 import type {
   EraseMark,
   ProseDoc,
@@ -1174,8 +1174,9 @@ export function ownerRemoval(
           const its = syncIsOn(store) ? likeThese(store, [e.id]) : null;
           record("dark");
           const held = store.removalSeq();
+          const was = syncIsOn(store) ? rowsSay(store) : null;
           chaseRemoved(store, e.id, request.actor);
-          return { held, did: outOfSync(store, [e.id], its, "cleaned") };
+          return { held, did: outOfSync(store, [e.id], its, "cleaned", was) };
         },
         (x) => [...eraseDrafts(store, e.id, over, e.of), ...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],
       );
@@ -1196,8 +1197,9 @@ export function ownerRemoval(
     const { report, did } = store.withAction(
       () => {
         const held = store.removalSeq();
+        const was = syncIsOn(store) ? rowsSay(store) : null;
         const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed));
-        return { held, report, did: outOfSync(store, targets.map((t) => t.targetId), says, "cleaned") };
+        return { held, report, did: outOfSync(store, targets.map((t) => t.targetId), says, "cleaned", was) };
       },
       (x) => [...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],
     );
@@ -1657,9 +1659,6 @@ export function finishBeside(store: Store, opts: { onEvent?: RemovalOptions["onE
   return [...still];
 }
 
-/** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
-export const SYNC_BESIDE = "beside ";
-
 function waitingBeside(store: Store): ReturnType<typeof besideWaiting> {
   try {
     return besideWaiting(store);
@@ -1972,14 +1971,14 @@ export { HELD_ERASE_WHY };
  * What sync keeps of these goes: the entries that carry them, under every id other computers know them by, and the ones
  * that only quote them. `before` the rows are clean, so that nothing more of it is sent from here, and once they are.
  */
-function outOfSync(store: Store, ids: readonly string[], says: ((text: string) => boolean) | null, when: "before" | "cleaned"): ReturnType<typeof emptyQuoted> | null {
+function outOfSync(store: Store, ids: readonly string[], says: ((text: string) => boolean) | null, when: "before" | "cleaned", was: ReturnType<typeof rowsSay> | null = null): ReturnType<typeof emptyQuoted> | null {
   if (!syncIsOn(store) || says === null) return null;
   return store.syncStep((t) => {
     const names = ids.flatMap((id) => namesOf(store, id));
     forgetWords(t, names, store.now());
     // The account sends nothing: its log is looked through once, when it can be told what stays.
     if (when === "before" && onAccount(store)) return null;
-    const out = emptyQuoted(store, t, ids, names, { says, before: when === "before" });
+    const out = emptyQuoted(store, t, ids, names, { says, before: when === "before", ...(was === null ? {} : { changed: changedSince(store, was) }) });
     if (ids[0] !== undefined) sendAfter(t, ids[0], out.after);
     return out;
   });

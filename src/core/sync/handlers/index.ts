@@ -26,7 +26,7 @@ export const HANDLERS: Handlers = {
   // A delete asked for on another computer, hidden here at once; its undo, in time; its erase; and what another found that still says it (E).
   hold: ({ store, tables, payload, receivedAt, action }) => takeHold(store, tables, payload, receivedAt, action.id),
   release: ({ store, tables, payload }) => takeRelease(store, tables, payload),
-  erase: ({ store, tables, payload, action }) => takeErase(store, tables, payload, action.at, action.id),
+  erase: ({ store, tables, payload, seq, action }) => takeErase(store, tables, payload, action.at, action.id, seq),
   "delete.found": ({ store, tables, payload, action }) => takeFound(store, tables, payload, action.id),
   "handoff.write": handoffWrite,
   "handoff.retire": handoffRetire,

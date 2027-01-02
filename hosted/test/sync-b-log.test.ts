@@ -18,7 +18,7 @@ import type { AccountLog, LogPage, NightClaim, Receipt } from "../../src/core/sy
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
 import { rebuild } from "../src/clear-file.js";
-import { settle } from "../src/sync-copy.js";
+import { emptyLog, settle } from "../src/sync-copy.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
 import { RECLAIM_KEY, StoreLog } from "../src/sync-log.js";
 import { tempRoot } from "./helpers.js";
@@ -300,6 +300,24 @@ describe("the log in a person's store", () => {
       store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, "1"));
       await settle(store);
       assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), undefined);
+    }));
+
+  test("where a delete's side rewrote the file itself and waits for the one beside it alone, it isn't rewritten again", () =>
+    onStore(async ({ store }) => {
+      const file = paths.operational(store.dir);
+      const waits = `beside ${JSON.stringify({ [file]: "00" })}`;
+      store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, waits));
+      // Every rebuild counts one up.
+      const made = (): number => store.syncRead((t) => t.db.get<{ schema_version: number }>("PRAGMA schema_version")?.schema_version) ?? -1;
+      const before = made();
+      await settle(store, () => assert.fail("its sweep said so already"));
+      assert.equal(made(), before);
+      assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), waits, "the sweep ends it");
+      assert.equal(await emptyLog(store, () => undefined), "backups read it");
+      // And one that asks for it since is heard.
+      store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, "1"));
+      await settle(store);
+      assert.notEqual(made(), before);
     }));
 
   test("erased words that couldn't be cleared yet are not forgotten: the store asks for a turn of its own", () =>

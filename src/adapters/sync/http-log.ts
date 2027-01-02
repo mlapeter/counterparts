@@ -30,7 +30,7 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
  * `no-account` (this store doesn't know which account it belongs to). The server
  * says `other-account` too, and it means the same.
  */
-export type StopCode = SyncErrorCode | "offline" | "no-sync" | "signed-out" | "moved" | "busy" | "unreadable" | "no-account";
+export type StopCode = SyncErrorCode | "offline" | "no-sync" | "signed-out" | "moved" | "blocked" | "busy" | "unreadable" | "no-account";
 
 export class SyncStopped extends Error {
   readonly code: StopCode;

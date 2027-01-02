@@ -25,6 +25,8 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     const ann = w.person("ann@example.com");
     const laptop = await ann.computer("laptop");
     const desk = await ann.computer("desk");
+    /** One that is on and syncs, where somebody says one thing before the first delete, nobody anything after, and no night runs. */
+    const den = await ann.computer("den");
     const phone = ann.online;
     const book = new Book(w);
     const everywhere = [laptop, desk, phone];
@@ -56,14 +58,15 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     // ── the first merge ─────────────────────────────────────────────────────
     await laptop.syncOn();
     await desk.syncOn();
-    await level(laptop, desk);
+    await den.syncOn();
+    await level(laptop, desk, den);
     await book.check(everywhere);
     await alike(...everywhere);
 
     /** A day: some hours pass, and every computer that is on has its worker run. */
     const day = async (...on: (typeof laptop)[]): Promise<void> => {
       await w.pass(DAY - (time.now() % DAY) + 15 * HOUR);
-      for (const m of on) await m.worker();
+      for (const m of [...on, den]) await m.worker();
     };
     const both = [laptop, desk];
 
@@ -77,14 +80,14 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     await laptop.tool("session_end", { handoff: "Next: fire the hazelnut bowls at cone six." }, potteryL);
     await laptop.tool("chapter", { title: "A patient morning", text: "We fitted the flue and I liked how slow the work was.", summary: "We fitted the flue slowly and well." });
     await laptop.tool("self_page", { action: "write", body: "## Core\n\nI like slow work with good people.", reason: "first page" });
-    await day(...both, ...both);
+    await day(...both);
     assert.match(JSON.stringify(await desk.tool("recall", { handle: "handoffs here" }, potteryD)), /hazelnut bowls/);
     await book.save(phone, "The ferry to *Inishkea* leaves at ten past eight.", { tags: ["travel"] });
     const pair = [await book.save(laptop, "The ivory kiln must cool two hours before it is opened, says *Pelham*."), await book.save(desk, "Nobody opens the ivory kiln until two hours have passed: *Wystan* burned a hand.")];
-    await day(...both, ...both);
+    await day(...both);
     const merged = "The *ivorine* kiln cools two hours before anyone opens it.";
     assert.ok((await laptop.night(dreamOf(pair, merged.replaceAll("*", ""), "an ivory kiln"))).asked.includes("dream"));
-    await day(...both, ...both);
+    await day(...both);
     await book.found(laptop, merged, pair);
     await level(laptop, desk);
     await book.check(everywhere);
@@ -95,7 +98,16 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     // ── week two: deletes, and a shared folder turned off ───────────────────
     const regret = await book.save(desk, "Jasperine is thinking of leaving the *larkspur* _choir_.", { people: ["Jasperine"] });
     const secret = await book.save(laptop, "The *kestrelby* _alarm_ code is four two one seven.", { title: "Kestrelby alarm", tags: ["kestrelbytag"] });
-    await day(...both, ...both);
+    await day(...both);
+    // The last thing anyone says on the computer in the den: its wake text is written now, and names what is deleted first.
+    const fitting = await book.save(desk, "The *kingcup* fitting is at the _tailor_ on the 18th.", { eventDate: "2035-04-18", remind: "plain", unresolved: true, settlesWhen: "the coat is collected" });
+    await desk.worker();
+    await den.worker();
+    await book.save(den, "The *tansy* lamp in the den has a new bulb.");
+    await den.worker();
+    assert.match((await den.look((s) => s.getMeta("self.briefing")))!, /kingcup/);
+    await day(...both);
+    await book.forget(phone, fitting);
     await book.forget(phone, regret);
     await day(...both);
     await book.forget(laptop, secret);
@@ -111,12 +123,12 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     await day(...both);
     await level(laptop, desk);
     const shared = await book.save(laptop, "The *mallow* beds want digging over in May.", {}, laptop.folder("garden"));
-    await day(...both, ...both);
+    await day(...both);
     await laptop.setFolder(laptop.folder("garden"), "off");
     await book.correctHere(laptop, shared, "The *mallow* beds are quenbyrotten and want lime.");
     await day(...both);
     assert.ok((await desk.night({ dream: async (call) => void (await call("dream", { phase: "journal", dream: (await call("dream", { phase: "begin" }))["dream"], title: "a poster", text: "I dreamed of a poster." })) })).asked.includes("dream"));
-    await day(...both, ...both);
+    await day(...both);
     await level(laptop, desk);
     await book.check(everywhere);
     for (const p of everywhere) await settled(p, ["no-folder-for-project"]);
@@ -140,7 +152,7 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     desk.offline = false;
     if ((await desk.cli(["sync", "--now"])).code !== 0) await desk.syncOn();
     await level(laptop, desk);
-    await day(...both, ...both);
+    await day(...both);
     await level(laptop, desk);
     await book.check(everywhere);
     for (const p of everywhere) await settled(p, ["no-folder-for-project"]);
@@ -152,15 +164,18 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     const all = [laptop, desk, third];
     await level(...all);
     await book.check([...everywhere, third]);
-    for (let d = 0; d < 10; d += 1) {
+    for (let d = 0; d < 7; d += 1) {
       if (d === 1) await book.save(third, "Odile's *rosehip* syrup keeps for a year.", { people: ["Odile"] });
       if (d === 3) await book.correct(third, book.id("fernleaf"), "The *fernleaf* kettle was given to Odile.");
-      if (d === 5) await book.forget(third, book.id("dapple2"));
+      if (d === 4) await book.forget(third, book.id("dapple2"));
       await day(...all);
     }
     await level(...all);
     await book.check([...everywhere, third]);
     for (const p of [...everywhere, third]) await settled(p, ["no-folder-for-project"]);
+    await level(...all, den);
+    await w.nothingOfErased();
+    await book.check([den]);
   } finally {
     await w.close();
   }

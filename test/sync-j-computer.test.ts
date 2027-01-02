@@ -113,7 +113,7 @@ describe("which folder this is", () => {
     const here = hereNow(signedIn());
     expect(here.ino).toMatch(/^[1-9]\d*$/);
     if (process.platform !== "linux") expect(here.made).not.toBeNull();
-    expect(readFileSync(signInPath(join(root, "store")), "utf8")).toContain("refresh-1");
+    expect(readFileSync(signInPath(join(root, "store")), "utf8")).not.toContain("refresh-1");
   });
 });
 

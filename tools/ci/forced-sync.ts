@@ -25,9 +25,11 @@ const ONE_THREAD = "its two processes are one thread, so the second can't wait f
 const NO_ACCOUNT = "it starts the real nightly run, or the memory server, as its own process, which has no account to give it the night; with one, test/sync-e-nights.test.ts";
 const FINISH = "the finish is one write with sync on, so one cut short takes its births back, and the retry may make them";
 
+const NO_WORD = "with sync on and no account to ask, a delete waits up to 14 days for an undo made elsewhere, so a sweep at 24 hours erases nothing; the ends of that wait are in test/sync-e-deletes.test.ts";
+const TWO_ALIKE = "the first one is still there (as above), and in a store of only two memories with the same words a search ranks those words at nothing; whether the test finds it depends on the files run before it";
+const WAKE_GOES = "with sync on the saved wake is composed again as the erase is made, so there is no old one left to read past; what every reader then gets is in hosted/test/sync-e-quoted.test.ts";
+
 const NAMES_ALL = "with sync on a night is asked to name every memory it draws on, as that decides what may leave this computer; with sync off the words are the golden's";
-const ALONE = "with sync on and no account, a delete others may have heard of is kept for up to 14 days and not 24 hours (src/core/sync/CONTRACT.md section 13), so the test's sweep has nothing to erase yet; test/sync-e-deletes.test.ts";
-const WAKE_GONE = "it wants the old saved wake still there after an erase, to show that readers look past it; with sync on the erase replaces that wake in the same write";
 
 /** file, the test's own name, why. */
 export const EXPECTED: readonly (readonly [file: string, test: string, why: string])[] = [
@@ -35,10 +37,6 @@ export const EXPECTED: readonly (readonly [file: string, test: string, why: stri
   ["test/doctor.test.ts", "day 0: a store that has never held a boundary has no amber", SYNC_OFF],
   ["test/doctor.test.ts", "day 1: the first boundary is today's and the night run has not finished, so Sweep, Sleep, Backfill and Snapshots say so in green", SYNC_OFF],
   ["test/handoff-written-again.test.ts", "two processes on one session's handoff: the words the second replaces are the first's, and both are kept", ONE_THREAD],
-  ["test/resave-after-delete.test.ts", "after the hold's erase: the sweep erases it, then the same words are stored", ALONE],
-  ["test/resave-after-delete.test.ts", "the re-save survives: held, re-saved, a night, then the hold's erase — the new one stands and recall finds it", ALONE],
-  ["test/erase-clears-hash.test.ts", "claude.ai: delete_memory, then the sweep, with the server still open; a second memory in the same words keeps its own row", ALONE],
-  ["test/ws1-held-wake.test.ts", "after an owner removal: every reader gets a fresh assembly with the deny-list — the other memory, never this one", WAKE_GONE],
   ["test/night-child-error-text.test.ts", "end to end through bin/nightly.ts, the stand-in first on PATH: the row says signed out", NO_ACCOUNT],
   ["test/reflect-beliefs.test.ts", "the births budget is on the row at each birth: a finish cut short after its births cannot birth past it on retry", FINISH],
   ["test/night-holes.test.ts", "`claude -p`, then the Agent SDK, pass and spend nothing; a person's prompt starts the one night", NO_ACCOUNT],
@@ -51,6 +49,10 @@ export const EXPECTED: readonly (readonly [file: string, test: string, why: stri
   ["test/log.test.ts", "the nightly run: start, the run's recorded state, and an end naming it", NO_ACCOUNT],
   ["test/self-core-from-beliefs.test.ts", "the reflection's bundle, its ask, its finish and the page written match the pre-lane-F golden byte for byte", NAMES_ALL],
   ["test/night-asks-golden.test.ts", "the night's composed asks match the golden written before the seat existed", NAMES_ALL],
+  ["test/resave-after-delete.test.ts", "after the hold's erase: the sweep erases it, then the same words are stored", NO_WORD],
+  ["test/resave-after-delete.test.ts", "the re-save survives: held, re-saved, a night, then the hold's erase — the new one stands and recall finds it", TWO_ALIKE],
+  ["test/erase-clears-hash.test.ts", "claude.ai: delete_memory, then the sweep, with the server still open; a second memory in the same words keeps its own row", NO_WORD],
+  ["test/ws1-held-wake.test.ts", "after an owner removal: every reader gets a fresh assembly with the deny-list — the other memory, never this one", WAKE_GOES],
   ["test/which-app-wrote.test.ts", "a night and a page written from an app name it, over real stdio; nothing else a call does leaves a row", NO_ACCOUNT],
 ];
 
@@ -123,7 +125,7 @@ export function wrongIn(ran: readonly Ran[], files: readonly string[], expected:
     const its = ran.filter((r) => r.file === file && r.name === name);
     if (its.length === 0) out.push(`named as expected, and isn't there: ${file} > ${name}`);
     // A child process is given its night if this one happens to open the store in between (`test/force-sync.ts`): either way is right.
-    else if (why !== NO_ACCOUNT && !its.some((r) => r.failed)) out.push(`named as expected, and passes now: ${file} > ${name}`);
+    else if (why !== NO_ACCOUNT && why !== TWO_ALIKE && !its.some((r) => r.failed)) out.push(`named as expected, and passes now: ${file} > ${name}`);
   }
   const seen = new Set(ran.map((r) => r.file));
   return [...out, ...files.filter((f) => !seen.has(f)).map((f) => `ran no test: ${f}`)];

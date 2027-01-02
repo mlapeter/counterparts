@@ -39,6 +39,7 @@ async function home(label: string, run: (h: Home) => Promise<void>): Promise<voi
     await laptop.syncOn();
     await desk.syncOn();
     await run({ w, ann, laptop, desk, online: ann.online, everywhere: [laptop, desk, ann.online] });
+    await w.nothingOfErased();
   } finally {
     await w.close();
   }

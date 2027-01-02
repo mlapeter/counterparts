@@ -33,11 +33,10 @@ import { noteSent } from "../../src/core/sync/handlers/order.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { paths } from "../../src/core/store/paths.js";
 import { STATE } from "../../src/core/sync/tables.js";
+import type { SyncTables } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
-import type { SyncTables } from "../../src/core/sync/tables.js";
-import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
-import { SYNC_BESIDE } from "../../src/adapters/cli/removal.js";
+import { DELETE_KEY, SYNC_BESIDE } from "../../src/core/sync/delete-state.js";
 import { walRound } from "../../src/core/store/write-ahead.js";
 import { newActionId } from "../../src/core/sync/record.js";
 import { rebuild } from "./clear-file.js";
@@ -239,7 +238,7 @@ export async function emptyLog(store: Store, beside: () => void): Promise<"done"
   await log.emptyOld(breathe, { all: true });
   let read = false;
   if ((await reclaim(store, () => ((read = true), beside()))) !== null) return "in use";
-  if (read) return "backups read it";
+  if (read || onlyBeside(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)))) return "backups read it";
   return log.withWords() === 0 ? "done" : "unread";
 }
 
@@ -280,6 +279,8 @@ function holdsAny(database: string, ids: readonly string[]): boolean {
 
 /** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
 const RECLAIM_KEYS = [RECLAIM_KEY, DELETE_KEY.RECLAIM] as const;
+/** What waits for the `-wal` alone (`SYNC_BESIDE`) has nothing to rebuild: `finishBeside` ends it. */
+const onlyBeside = (v: string | null | undefined): boolean => v?.startsWith(SYNC_BESIDE) === true;
 /** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
 const RECLAIM_REST = 50;
@@ -294,8 +295,7 @@ const RECLAIM_REST = 50;
  * Otherwise when to try again.
  */
 async function reclaim(store: Store, beside: () => void): Promise<number | null> {
-  // What waits for the `-wal` alone has nothing to rebuild: `finishBeside` ends it.
-  const owed = (t: SyncTables, k: string): string | undefined => ((v) => (v?.startsWith(SYNC_BESIDE) === true ? undefined : v))(t.get(k));
+  const owed = (t: SyncTables, k: string): string | undefined => ((v) => (onlyBeside(v) ? undefined : v))(t.get(k));
   const was = store.syncRead((t) => RECLAIM_KEYS.map((k) => owed(t, k))) ?? [];
   if (was.every((x) => x === undefined)) return null;
   const began = store.now();
