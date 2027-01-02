@@ -185,6 +185,10 @@ function undoReached(store: Store, tables: SyncTables, id: Ref, asks: ReadonlySe
     return "known";
   }
   if (state.claims > 0) return "busy";
+  // An undo of a delete that hasn't come yet, while another stands: kept, so that the one it was for is undone when it comes.
+  const known = asksOf(store, id);
+  const ahead = [...asks].filter((at) => !known.undone.has(at) && !known.standing.includes(at));
+  if (ahead.length > 0) dropAsks(store, id, ahead);
   const going = undoneBy(store, id).map((u) => u.id);
   const out = releaseTogether(store, id, { undoing: asks });
   showAround(store, going.filter((x) => store.holdState(x) === null));
