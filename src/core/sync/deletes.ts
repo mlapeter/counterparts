@@ -22,7 +22,7 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, undoTaken } from "./delete-state.js";
+import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
@@ -158,12 +158,13 @@ function lookHere(store: Store, tables: SyncTables, id: Ref, called: Ref, chapte
 
 function alsoSaid(store: Store, id: Ref, chapters: readonly Ref[]): Payloads["delete.found"]["also"][number][] {
   const taken = undoneBy(store, id).map((u) => u.id).filter((x) => x !== id);
-  return [...otherWordsOf(store, id, taken).map((o) => ({ id: o.id, how: HOW[o.how] })), ...chapters.map((c) => ({ id: c, how: "journal" as const }))];
+  return [...otherWordsOf(store, id, taken).map((o) => ({ id: o.id, how: store.syncRead((t) => t.whyHere(o.id)) === ONLY_HERE ? ("only-there" as const) : HOW[o.how] })), ...chapters.map((c) => ({ id: c, how: "journal" as const }))];
 }
 
 /** The undo of a delete, taken by the account. What this computer told the others went with it, it tells them is back. */
 export function takeRelease(store: Store, tables: SyncTables, p: Payloads["release"]): Outcome {
   const id = tables.here(p.id);
+  noteUndoTaken(tables, p.id, p.heldAt, store.now());
   const going = undoneBy(store, id).map((u) => ({ id: u.id, asks: u.asks.filter((at) => at === p.heldAt) }));
   const was = undoReached(store, tables, id, new Set([p.heldAt]));
   if (was === "busy") return LATER;
@@ -213,12 +214,12 @@ function undoReached(store: Store, tables: SyncTables, id: Ref, asks: ReadonlySe
 }
 
 /** An erase the account took. The words sync keeps of it go now; the memory's own go in this computer's own removal, which the sweep runs next. */
-export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"], at: Instant, action: string): Outcome {
+export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"], at: Instant, action: string, seq: number | null): Outcome {
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   // Undone in time, and erased by a computer that hadn't heard.
   if (p.heldAt !== null && asksOf(store, askedAs(store, id)).undone.has(p.heldAt)) {
-    onlyHere(store, tables, id, p.heldAt, action);
+    onlyHere(store, tables, id, p.heldAt, action, seq);
     return DONE;
   }
   const row = store.row(id);
@@ -252,10 +253,11 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
  * by itself, and neither does what hangs on it: the others were told it is gone. The person hears so once, with the way
  * to have it everywhere.
  */
-function onlyHere(store: Store, tables: SyncTables, id: Ref, heldAt: Instant, action: string): void {
-  if (onAccount(store) || store.row(id) === undefined || store.holdState(id) !== null || undoTaken(tables, namesOf(store, id), heldAt)) return;
+function onlyHere(store: Store, tables: SyncTables, id: Ref, heldAt: Instant, action: string, seq: number | null): void {
+  if (onAccount(store) || store.row(id) === undefined || store.holdState(id) !== null || undoTaken(tables, id, heldAt)) return;
   if (tables.whyHere(id) === ONLY_HERE) return;
   tables.keepHere(id, ONLY_HERE, store.now());
+  tables.set(`${DELETE_KEY.ALONE}${id}`, `${tables.log() ?? ""} ${String(seq ?? 0)}`);
   tables.takeBack(id, store.now());
   // What went with it, a copy or a fact, is told with it.
   if (tables.get(`${DELETE_KEY.UNDID}${id}`) !== undefined) tables.clash({ action, what: NEWS.ONLY, stands: id, at: store.now() });
@@ -331,7 +333,7 @@ export function takeFound(store: Store, tables: SyncTables, p: Payloads["delete.
   // What this computer found itself was in the delete's own answer.
   const said = new Set<Ref>(JSON.parse(tables.get(`${DELETE_KEY.SAID}${id}`) ?? "[]") as Ref[]);
   const denied = new Set(store.deniedIds());
-  const fresh = p.also.map((a) => ({ id: tables.here(a.id), how: a.how })).filter((a) => !said.has(a.id) && !denied.has(a.id));
+  const fresh = p.also.map((a) => ({ id: tables.here(a.id), how: a.how })).filter((a) => !said.has(a.id) && (a.how === "only-there" || !denied.has(a.id)));
   for (const a of fresh) tables.clash({ action, what: `${NEWS.FOUND}${a.how}:${a.id}`, stands: id, other: a.id, at: store.now() });
   return { is: fresh.length === 0 ? "already" : "applied" };
 }
@@ -521,6 +523,10 @@ export function deleteNews(store: Store): DeleteNews {
   const found = new Map<Ref, Ref[]>();
   for (const r of rows) {
     const id = r.stands ?? "";
+    if (r.what.startsWith(`${NEWS.FOUND}only-there:`)) {
+      lines.push(`Another computer still says what the deleted ${id} did: ${r.other ?? ""}. It was brought back there while sync was off, and is only there, so it can only be deleted there.`);
+      continue;
+    }
     if (r.what.startsWith(NEWS.FOUND)) {
       if (r.other !== null && !denied.has(r.other)) found.set(id, [...new Set([...(found.get(id) ?? []), r.other])]);
       continue;
@@ -544,7 +550,7 @@ export function deleteNews(store: Store): DeleteNews {
       continue;
     }
     // Deleted again since, or by another delete.
-    if (r.what === NEWS.ONLY && denied.has(id)) continue;
+    if (r.what === NEWS.ONLY && (denied.has(id) || store.syncRead((t) => t.whyHere(id)) !== ONLY_HERE)) continue;
     ids.push(id);
     if (r.what === NEWS.ONLY) lines.push(`${id} was brought back here while sync was off, and your other computers had erased it by then: it's only on this computer. To have it on the others too, say it again: that makes a new memory, and a new one reaches them.`);
     else if (r.what === NEWS.UNDONE) lines.push(`The undo of ${id} reached the account in time: it's a memory again, on every computer.`);

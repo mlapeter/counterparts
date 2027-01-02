@@ -5,6 +5,7 @@
  * before reading, and one that waited. Both are asked for here. Builder D.
  */
 import { settleDetail } from "../../reconsolidation.js";
+import { noteUndoTaken } from "../delete-state.js";
 import { readJson } from "../tables.js";
 import { normalizeTag } from "../../store/wave2.js";
 import type { ApplyContext } from "../apply.js";
@@ -20,6 +21,8 @@ const ABOUT: Readonly<Record<string, string>> = { "mark.about": "id", "mark.core
 export function noteSent(tables: SyncTables, a: AnyAction, seq: number): void {
   if (a.kind === "supersede.undo") noteUndone(tables, a as Action<"supersede.undo">, seq);
   if (a.kind === "settle.undo") noteUnsettled(tables, a as Action<"settle.undo">, seq);
+  const undo = a.kind === "release" ? (a as Action<"release">).payload : null;
+  if (undo !== null) noteUndoTaken(tables, undo.id, undo.heldAt, a.at);
   // Its words go once it is sent, and with them what sort of undo it was.
   if (a.kind === "settle.undo" && (a as Action<"settle.undo">).payload?.withdrawn === true) tables.set(withdrewKey(a.id), "1");
   const marks = a.kind === "mark.tags" ? (a as Action<"mark.tags">).payload : null;
