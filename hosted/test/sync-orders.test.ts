@@ -60,6 +60,15 @@ const spent = { open: 0, steps: 0, finish: 0 };
 const out = (x: unknown): void => void (process.env["SYNC_ORDERS_OUT"] !== undefined && appendFileSync(process.env["SYNC_ORDERS_OUT"], `${JSON.stringify(x)}\n`));
 const online = process.env["SYNC_ORDERS_ONLINE"] === "1";
 
+/** Red on 0a8141203 or e12c58c43, each the shortest of its cause. */
+const ONCE_RED = ["own:qA.dA", "own:qA.rA.dA", "own:qA.dA.A.-A.day.A", "mark:qA.dA", "settle:qA.dA", "page:qA.dA", "away:qA.A.B.dA", "rich:qA.rA.dA"];
+if (process.env["SYNC_ORDERS"] === undefined && process.env["SYNC_ORDERS_ONE"] === undefined)
+  for (const which of ONCE_RED)
+    test(`${which}: nothing of it anywhere`, { timeout: 60_000 }, async () => {
+      const [carrier, steps] = which.split(":") as [Carrier, string];
+      assert.deepEqual((await ran(carrier, steps.split(".") as Step[], true)).found, []);
+    });
+
 const one = process.env["SYNC_ORDERS_ONE"];
 if (one !== undefined) {
   for (const which of one.split(",")) test(which, { timeout: 120_000 }, async () => {
