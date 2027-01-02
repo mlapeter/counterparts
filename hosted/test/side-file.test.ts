@@ -15,7 +15,7 @@ import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { Accounts } from "../src/accounts.js";
 import { BOUNDS, overwrite, roundOf } from "../src/clear-file.js";
 import type { Bounds } from "../src/clear-file.js";
-import { LOOK_APART_MS, REST_MS, SAY_AFTER_MS, SideFiles } from "../src/side-file.js";
+import { LOOK_APART_MS, RESTS_MS, SAY_AFTER_MS, SideFiles } from "../src/side-file.js";
 import { tenantDir } from "../src/tenants.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
 import { tempRoot, tool } from "./helpers.js";
@@ -203,7 +203,7 @@ describe("erased words in the write-ahead file", () => {
       assert.equal(holds(`${file}-wal`), false);
     }));
 
-  whole("what can't be done is said and then left for six hours; words still there after a day are said once a day", () =>
+  whole("what can't be done is said and tried again after a minute, later after longer; words still there after a day are said once a day", () =>
     bench(async ({ file, backup, id, clock, faults, side }) => {
       const s = side({ ...BOUNDS, bytes: 8_192 });
       s.owe(id);
@@ -213,19 +213,23 @@ describe("erased words in the write-ahead file", () => {
       await look();
       assert.deepEqual(faults, ["more than is done at once"]);
       assert.ok(holds(`${file}-wal`));
-      for (let i = 0; i < 20; i += 1) await look(10 * MINUTE);
-      assert.equal(faults.length, 1);
-      await look(REST_MS);
-      await look();
-      assert.equal(faults.length, 2, "tried again");
+      for (const [i, rest] of [...RESTS_MS, RESTS_MS.at(-1)!].entries()) {
+        await look(rest - 1);
+        await look(0);
+        assert.equal(faults.length, i + 1, "not before its rest is over");
+        await look(1);
+        await look();
+        assert.equal(faults.length, i + 2, "tried again");
+      }
+      assert.ok(holds(`${file}-wal`));
       await look(SAY_AFTER_MS);
       assert.equal(faults.at(-1), "a day after an erase");
       await look();
-      await look(REST_MS);
+      await look(RESTS_MS.at(-1));
       assert.equal(faults.filter((f) => f === "a day after an erase").length, 1);
       // With room for it, the next try does it.
       const able = side();
-      for (let i = 0; i < 2; i += 1) ((clock.at += REST_MS), await able.run());
+      for (let i = 0; i < 2; i += 1) ((clock.at += RESTS_MS.at(-1)!), await able.run());
       assert.equal(holds(`${file}-wal`), false);
     }));
 

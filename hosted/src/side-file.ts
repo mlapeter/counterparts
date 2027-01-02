@@ -22,8 +22,8 @@ const LOOK_LATER_MS = 3 * 1000;
 /** So many looks in a row, about a quarter of an hour; then a pause, and again as many. */
 const LOOKS = 40;
 const PAUSE_MS = 10 * 60 * 1000;
-/** After an overwrite that couldn't be done: too much at once, or a fault such as a full disk. */
-export const REST_MS = 6 * 60 * 60 * 1000;
+/** After a try that couldn't be done, longer each time: a busy machine is over in minutes, a full disk or a file too large isn't. */
+export const RESTS_MS = [1, 5, 15, 60, 6 * 60].map((minutes) => minutes * 60 * 1000);
 /** Words that are still there this long after their erase are said to the operator, once a day. */
 export const SAY_AFTER_MS = 24 * 60 * 60 * 1000;
 
@@ -54,6 +54,8 @@ export class SideFiles {
   /** What the last look found, by store. In memory: after a restart it takes one look more. */
   private readonly seen = new Map<string, Seen>();
   private readonly looks = new Map<string, number>();
+  /** Tries in a row that couldn't be done. */
+  private readonly faults = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<number> | null = null;
   private serving = false;
@@ -131,6 +133,7 @@ export class SideFiles {
     if (clear === true) {
       this.seen.delete(storeId);
       this.looks.delete(storeId);
+      this.faults.delete(storeId);
       // Not if another erase was noted meanwhile.
       this.o.accounts.sideFileClear(storeId, was);
       try {
@@ -143,7 +146,9 @@ export class SideFiles {
     if (fault !== null) {
       // Said, and then not tried for a while: nobody is kept waiting for nothing at every look.
       this.seen.delete(storeId);
-      this.o.accounts.sideFileLater(storeId, this.o.now() + REST_MS);
+      const before = this.faults.get(storeId) ?? 0;
+      this.faults.set(storeId, before + 1);
+      this.o.accounts.sideFileLater(storeId, this.o.now() + RESTS_MS[Math.min(before, RESTS_MS.length - 1)]!);
       this.o.onError(storeId, fault);
       return false;
     }

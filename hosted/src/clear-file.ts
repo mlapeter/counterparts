@@ -18,7 +18,7 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync, statSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
@@ -36,8 +36,11 @@ export const BOUNDS: Bounds = { ms: 2_000, bytes: 1024 * 1024 * 1024 };
 
 /** Up to this size it is done here: about a tenth of a second. */
 const HERE_BYTES = 8 * 1024 * 1024;
-/** Killed then, from its start, which frees the lock inside those 5 s: a disk that stands still doesn't look at a clock. */
-const OVERWRITE_TIMEOUT_MS = 4_000;
+/** Killed then, which frees the lock inside those 5 s: a disk that stands still doesn't look at a clock. Counted from when its
+ *  process says it has begun: on a busy machine the start alone can take longer, with no lock held. */
+const WORK_TIMEOUT_MS = 4_000;
+const START_TIMEOUT_MS = 10_000;
+const BEGUN = "begun\n";
 
 type Ask = { readonly do: "empty" } | { readonly do: "overwrite"; readonly round: string; readonly bounds: Bounds };
 
@@ -50,7 +53,7 @@ const emptied = (db: ReturnType<typeof openDb>): boolean => {
 
 /** Empty the `-wal`, if nobody reads it now: then nothing has to be written over. */
 export async function emptyBeside(database: string): Promise<boolean> {
-  return size(`${database}-wal`) <= HERE_BYTES ? emptyHere(database) : ((await inChild(database, { do: "empty" }, OVERWRITE_TIMEOUT_MS)) as boolean);
+  return size(`${database}-wal`) <= HERE_BYTES ? emptyHere(database) : ((await inChild(database, { do: "empty" })) as boolean);
 }
 
 function emptyHere(database: string): boolean {
@@ -64,7 +67,7 @@ function emptyHere(database: string): boolean {
 
 /** Write over what the `-wal` has after the last frame of this round, in a process of its own. `busy` too when the round is another by now. */
 export async function overwrite(database: string, round: string, bounds: Bounds = BOUNDS): Promise<Overwritten> {
-  return (await inChild(database, { do: "overwrite", round, bounds }, OVERWRITE_TIMEOUT_MS)) as Overwritten;
+  return (await inChild(database, { do: "overwrite", round, bounds })) as Overwritten;
 }
 
 /**
@@ -185,20 +188,26 @@ export const roundOf = (database: string): string | null => withWal(database, (w
 // ── a process of its own ────────────────────────────────────────────────────
 
 /** Throws when it fails, without what it said: a path is in it. */
-async function inChild(database: string, ask: Ask, timeout: number): Promise<unknown> {
+async function inChild(database: string, ask: Ask): Promise<unknown> {
   const out = await new Promise<string>((done, failed) => {
     const env: Record<string, string> = { HOME: tmpdir(), COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" };
     for (const key of ["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR"]) if (process.env[key] !== undefined) env[key] = process.env[key];
-    const child = spawn(process.execPath, [...scriptArgs(fileURLToPath(import.meta.url)), database, JSON.stringify(ask)], { env, stdio: ["ignore", "pipe", "ignore"], timeout, killSignal: "SIGKILL" });
+    const child = spawn(process.execPath, [...scriptArgs(fileURLToPath(import.meta.url)), database, JSON.stringify(ask)], { env, stdio: ["ignore", "pipe", "ignore"] });
+    const kill = (): void => void child.kill("SIGKILL");
+    let clock = setTimeout(kill, START_TIMEOUT_MS);
     let said = "";
-    child.stdout.on("data", (d: Buffer) => (said += d.toString("utf8")));
-    child.on("error", () => failed(new Error("clearing a store's file: its process didn't start")));
-    child.on("close", (code) => (code === 0 ? done(said) : failed(new Error(`clearing a store's file: its process ended with ${String(code)}`))));
+    child.stdout.on("data", (d: Buffer) => {
+      if (said === "") (clearTimeout(clock), (clock = setTimeout(kill, WORK_TIMEOUT_MS)));
+      said += d.toString("utf8");
+    });
+    child.on("error", () => (clearTimeout(clock), failed(new Error("clearing a store's file: its process didn't start"))));
+    child.on("close", (code) => (clearTimeout(clock), code === 0 ? done(said.slice(BEGUN.length)) : failed(new Error(`clearing a store's file: its process ended with ${String(code)}`))));
   });
   return JSON.parse(out);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  writeSync(1, BEGUN);
   const database = process.argv[2]!;
   const ask = JSON.parse(process.argv[3]!) as Ask;
   process.stdout.write(JSON.stringify(ask.do === "overwrite" ? overwriteHere(database, ask) : emptyHere(database)));
