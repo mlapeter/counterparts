@@ -1342,13 +1342,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       AI's sign-in has no such second time.
     - **A computer has one sign-in.** When it registers with a new one, the one it had ends, whoever holds it. That goes by
       the computer's id: a memory folder that was copied or put back from a backup signs in under a new id, and the old
-      sign-in stays on the account page until the person disconnects it or it runs out.
+      sign-in stays on the account page until the person disconnects it or it runs out. And any computer signed in to the
+      account can end another's sign-in by registering under its id; that one then asks its person to sign in again.
     - **What a thief could do with a copy of that one spent token.** They can't sign in with it once the computer has
       made a single call with the new one, normally within a second; but whoever brings a spent token then ends that
       computer's sign-in, and the person has to sign in again. If the answer really was lost, whoever brings the old token first, in those
       seven days, is signed in as that computer: able to read the whole memory that is synced, and to add, change and delete in it, until the sign-in ends.
       It ends the moment the real computer wakes and asks, within that token's own 30 days; later than that the server no
-      longer knows the token, and it ends when the person signs in on that computer again. The person sees it there: sync
+      longer knows the token, and it ends when the person signs in on that computer again under the same id; otherwise the
+      person disconnects it on the account page (a folder that was copied, restored or moved to another disk, or that lost
+      its key, gets a new id). The person sees it there: sync
       has stopped and asks them to sign in again. Until then the account page shows that computer as used at a time when it was off, and disconnecting it
       there ends it. If the real computer comes first, the thief gets nothing, and asking ends the sign-in, which the
       person sees in the same way. On the computer the token is kept encrypted, with its key in another place

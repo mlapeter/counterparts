@@ -204,6 +204,7 @@ import { MADE_OF_KEPT, ONLY_HERE, madeFromAll } from "../sync/made-from.js";
 import { handedTo } from "../sync/handed.js";
 import { tidyHanded } from "../sync/note-handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
+import { aboutHere } from "../sync/handlers/about.js";
 import { recorderOver } from "../sync/record.js";
 import { settlePage } from "../sync/page-copy-again.js";
 import { introduce } from "../sync/starters.js";
@@ -3456,7 +3457,8 @@ export class Store {
 
   /**
    * The old memory's mark for one that was there already: a marking like any
-   * other, by whoever made the old one, so that it is told (`core/sync/`). Made
+   * other, by whoever made the old one and of the moment they did, so that it
+   * is told and is no later word than that one (`core/sync/`). Made
    * only where the replacement is: on another computer the old memory's mark
    * may be another by then, and each would keep its own. A store that never
    * synced copies it, as it always did.
@@ -3470,7 +3472,7 @@ export class Store {
     if (mark === null || to.about !== null) return;
     const synced = (this.syncRead((t) => t.computer()) ?? null) !== null;
     if (!synced || to.type !== "memory" || rowTombstoned(to) || by === null || !(ABOUT_SETTERS as readonly string[]).includes(by) || (by !== "owner" && isReaderHostRow(to))) carryAboutMark(this.ops, fromId, toId);
-    else this.setAbout(toId, mark, { by });
+    else this.setAbout(toId, mark, { by, at: this.syncRead((t) => aboutHere(t, from).heads.at(-1)?.at) ?? undefined });
   }
 
   /**
@@ -3648,7 +3650,7 @@ export class Store {
   setAbout(
     id: string,
     mark: AboutMark,
-    opts: { by: AboutSetter; day?: number; why?: string | null; dreamId?: string | null },
+    opts: { by: AboutSetter; day?: number; why?: string | null; dreamId?: string | null; /** Said earlier, of another memory (`carryMark`). */ at?: number | undefined },
   ): { changed: boolean; before: AboutMark | null } {
     if (!(ABOUT_MARKS as readonly string[]).includes(mark)) throw new StoreError("ABOUT_UNKNOWN", { id, mark });
     const out = this.mutate("setAbout", () => {
@@ -3668,7 +3670,7 @@ export class Store {
          VALUES (?, 'about', ?, ?, NULL, ?, ?, ?)`,
         id,
         opts.day ?? this.livedDay(),
-        this.nowFn(),
+        opts.at ?? this.nowFn(),
         // What it was before rides in the reason (owner ruling D2 on #256):
         // doctor counts re-labels, and moves into me/us/owner, off this row.
         `${mark} (was ${before ?? "unmarked"})${why.length > 0 ? `: ${why.slice(0, 300)}` : ""}`,
