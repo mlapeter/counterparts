@@ -14,3 +14,11 @@ goes by those moments already. It needs the check both when an answer comes and 
 Its weak spot: only the last core mark is kept, so a memory marked, unmarked and marked again can be judged wrongly.
 
 Halving whether or not the memory is core is no fix: it drops the exception above.
+
+## 2. Looking for "which is right" on every page
+
+Today: `handlers/two-kept.ts#askWhichIsRight` runs after each page taken in, over every memory that was corrected on two
+computers apart, those already answered too. Measured in review (2027-01-02): 7 to 11 ms with 20 of them, about 150 ms
+with 100.
+
+A possible fix: look only at those a page touched, and at all of them once as a round ends.

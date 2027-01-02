@@ -115,9 +115,9 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 
 **A night's merge made while sync was off** is a known limit. The others get the merged memory and not that it was made of two: the two stay in recall there beside it, until their own nights see it. A person who asks there finds the same thing said twice, in two wordings. Nothing is lost.
 
-**A night's merge that is deleted on the computer that dreamed it, where sync goes off and on before the erase**, is a known limit: what it was made of is back in recall everywhere, and stays half as strong on a computer that joins later, and now and then on the others. No words are lost.
+**A night's merge that is deleted on the computer that dreamed it, where sync goes off and on before the erase**, is a known limit: what it was made of is back in recall everywhere, and now and then stays half as strong on one computer. No words are lost.
 
-**The same words saved on two computers, and one of the two corrected before its computer heard of the other**: a known limit for now. There the old wording stays in recall beside the correction; on the others the two were one, and it is put away. To tell this from words said again after a correction, the save has to say whether its computer had the other one already; a clock must not decide it.
+**The same words saved on two computers, and one of the two corrected before its computer heard of the other**: a known limit for now. The old wording can stay in recall beside the correction. Where the other save reached the account first, only on the computer that corrected it. Where the correcting computer was heard first, there, online and on every computer that joins later: only the one that saved it too has it put away. To tell this from words said again after a correction, the save has to say whether its computer had the other one already; a clock must not decide it.
 
 **An answer given just before one of the two is deleted** is a known limit: where the delete is made on the same computer before the answer was sent, it may hold only there. A memory it brought back ("both are true" over a correction) stays put away on the others, readable by its id. No words are lost.
 
