@@ -426,6 +426,53 @@ for (const cite of [true, false])
       await days();
       await alike(...all, ann.online);
     });
+// The same with two that no list of the night has, so that only the words say it. Her reflection can be said anew (a memory that replaces it);
+// no door writes its own text over: `Store#revise` is called for pages, summaries, handoffs and chapters, never for a reflection's words.
+for (const anew of [false, true])
+  for (const who of ["a new computer joins", "the desk, off since, comes back"] as const)
+    holds("E-5", `a reflection tells two memories said while it was written${anew ? ", and is said anew with the second in it" : ""}; days later the first is deleted, ${who} within the day, and then the second is deleted: no words of either in the reflection`, async (h) => {
+      const { w, ann, laptop, desk } = h;
+      await save(laptop, ATTIC);
+      await level(laptop, desk);
+      assert.ok(await nightQuoting(laptop, [], { said: [BARREL, PRESS] }));
+      const found = (said: string): Promise<string | undefined> => laptop.look((s) => s.list({ type: "memory" }).find((id) => s.readProse(id).body === said));
+      const ids = [(await found(BARREL))!, (await found(PRESS))!];
+      const lists = await laptop.look((s) => JSON.stringify([s.dreams({ limit: 9 }).map((d) => d.shown), s.reflections({ limit: 9 }).map((x) => [x.shown, x.cites])]));
+      for (const id of ids) assert.ok(!lists.includes(id), "no list has it");
+      const entry = (await laptop.look((s) => s.list({ type: "memory" }).find((id) => /^What stays with me/.test(s.readProse(id).body))))!;
+      await daysLater(h);
+      const again = anew ? await correct(laptop, entry, `I see it otherwise now. ${PRESS} That one I keep.`, "changed") : null;
+      await daysLater(h);
+      if (who.startsWith("the desk")) await desk.syncOff();
+      await forget(laptop, ids[0]!);
+      await laptop.worker();
+      await w.pass(5 * HOUR);
+      const late = who.startsWith("the desk") ? desk : await ann.computer("mini");
+      await late.syncOn();
+      await level(laptop, late);
+      const all = [...new Set([laptop, desk, late])];
+      for (const id of [null, ids[1]!]) {
+        if (id !== null) await forget(laptop, id);
+        for (let d = 0; d < 3; d += 1) {
+          await level(...all);
+          await w.pass(30 * HOUR);
+          for (const m of all) await m.worker();
+        }
+      }
+      await is([...all, ann.online], ids[0]!, "erased");
+      await is([...all, ann.online], ids[1]!, "erased");
+      // Said anew it is a memory of its own, in her own words: it stays as she said it, on every computer.
+      if (again !== null) {
+        await is([...all, ann.online], again, "live");
+        await forget(laptop, again);
+        for (let d = 0; d < 2; d += 1) {
+          await w.pass(30 * HOUR);
+          for (const m of all) await m.worker();
+        }
+      }
+      await alike(...all, ann.online);
+      await w.nothingOfErased();
+    });
 for (const how of ["before the laptop heard that the old one is erased", "with sync off, where the delete of the old one was taken back"] as const)
   known("E-5", `a new wording said ${how}: the old title and tags don't come back to the others with it`, async (h) => {
     const { w, laptop, desk, online } = h;

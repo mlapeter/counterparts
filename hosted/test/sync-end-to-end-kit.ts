@@ -907,11 +907,11 @@ export function dreamOf(ids: readonly string[], text: string, title: string, the
 
 /**
  * A dream and a reflection in a session of theirs, both telling memories word for word, as one that remembers does: in the
- * journal, the entry and the share, and in a gist made from them if `gist`. `cite`: they are named as what it rests on, where
+ * journal, the entry and the share, and with a gist made from them, in other words, if `gist` (a memory of its own that quotes stays, and a person is told of it as she deletes). `said`: words she says only while the reflection is being written, and it alone tells them: no list of the night has them. `cite`: they are named as what it rests on, where
  * the night was shown them. Whether there was one: a person has one a day, and the first asking waits for the account.
  */
-export async function nightQuoting(m: Machine, ids: readonly string[], o: { readonly cite?: boolean; readonly gist?: boolean } = {}): Promise<boolean> {
-  const quoted = (await Promise.all(ids.map(async (id) => (await standing(m, id)).text))).filter((t) => t !== null).join(" ");
+export async function nightQuoting(m: Machine, ids: readonly string[], o: { readonly cite?: boolean; readonly gist?: boolean; readonly said?: readonly string[] } = {}): Promise<boolean> {
+  const quoted = o.said?.join(" ") ?? (await Promise.all(ids.map(async (id) => (await standing(m, id)).text))).filter((t) => t !== null).join(" ");
   const begin = (call: Call): Promise<Said> => call("dream", { phase: "begin" });
   if (typeof (await m.session(begin))["dream"] !== "string") await m.worker();
   return await m.session(async (call) => {
@@ -919,10 +919,11 @@ export async function nightQuoting(m: Machine, ids: readonly string[], o: { read
     if (typeof dream !== "string") return false;
     const shown = await m.look((s) => JSON.parse(s.dreams({ limit: 1 })[0]?.shown ?? "[]") as string[]);
     const sources = ids.filter((id) => shown.includes(id));
-    if (o.gist === true && sources.length > 0) await call("dream", { phase: "propose", dream, changes: [{ action: "gist", text: `They look after their things: ${quoted}`, sources }] });
-    await call("dream", { phase: "journal", dream, title: "A long house", text: `I walked through a long house. ${quoted} Then it was light.` });
+    if (o.gist === true && sources.length > 0) await call("dream", { phase: "propose", dream, changes: [{ action: "gist", text: `They look after their things, as ${dream} has it.`, sources }] });
+    await call("dream", { phase: "journal", dream, title: "A long house", text: o.said === undefined ? `I walked through a long house. ${quoted} Then it was light.` : "I walked through a long house." });
     const reflection = (await call("reflect", { phase: "begin", dream }))["reflection"];
     if (typeof reflection !== "string") return false;
+    for (const text of o.said ?? []) await call("remember", { text });
     const cites = o.cite === true ? sources : [];
     const done = await call("reflect", { phase: "finish", reflection, entry: `What stays with me: ${quoted} I keep coming back to it.`, cites, share: { text: `I dreamed of a long house. ${quoted}`, cites } });
     assert.equal(done["error"], undefined, JSON.stringify(done).slice(0, 600));
