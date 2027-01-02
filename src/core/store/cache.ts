@@ -417,7 +417,7 @@ export function avgDocLen(db: Db): number {
   return avg;
 }
 
-function forgetAvgDocLen(db: Db): void {
+export function forgetAvgDocLen(db: Db): void {
   avgLenMemo.delete(db);
 }
 

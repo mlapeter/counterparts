@@ -24,6 +24,7 @@ import { mergeDayArchive } from "./defaults.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
 import type { MemoryStatus, SaidBy } from "../store/marks.js";
+import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { hashText } from "../store/prose.js";
 import { EARLIER_OF_META } from "../store/operational.js";
 import type { SubjectKind } from "../store/operational.js";
@@ -207,7 +208,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       return [{ kind: "mark.tags", payload: { id: note.id, added, removed: note.off ? note.tags : [] } }];
     }
     case "tag-merged":
-      return [{ kind: "tag.merge", payload: { alias: note.alias, tag: note.tag, via: note.via, undone: note.undone } }];
+      return keptTags(store, [note.alias, note.tag]) ? [] : [{ kind: "tag.merge", payload: { alias: note.alias, tag: note.tag, via: note.via, undone: note.undone } }];
     case "kind-set": {
       const row = store.row(note.id);
       return row === undefined ? [] : [{ kind: "card.revise", payload: { id: note.id, saw: row.content_hash, subjectKind: note.kind, model: null, reason: "subject-kind" } }];
@@ -227,8 +228,18 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     case "used":
       return [note.draft];
     case "setting":
+      // Two tags judged not the same are named in the key.
+      if (note.key.startsWith(NOT_SAME_PREFIX) && keptTags(store, note.key.slice(NOT_SAME_PREFIX.length).split("|"))) return [];
       return [{ kind: "setting", payload: { key: note.key, value: note.value } }];
   }
+}
+
+/** Is one of these tags on memories that stay on this computer, and on none that travels? Then to say anything of it says a word from them (`merge/rows.ts#onlyKeptTags`). */
+function keptTags(store: Store, tags: readonly string[]): boolean {
+  return tags.some((tag) => {
+    const by = store.memoriesTagged(tag, { archived: true });
+    return by.length > 0 && by.every((id) => store.heldBack(id) !== null);
+  });
 }
 
 /** A memory, a card or a chapter that was born in this door, as it stands at its end. */

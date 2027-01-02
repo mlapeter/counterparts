@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { Counterpart } from "../src/core/counterpart.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { SYNC_TABLES } from "../src/core/sync/tables.js";
+import { openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { someDays, Ticking } from "./sync-a-session.js";
 import { stripV16 } from "./store-fixture.js";
@@ -120,9 +121,11 @@ test("a process killed halfway through a save leaves neither the memory nor its 
   const dir = join(root, "killed");
   const child = join(root, "child.ts");
   const here = join(import.meta.dir, "..");
+  const table = () => openStaticEmbedder({ env: {} }).embed;
   await Bun.write(child, `
     import { openServer } from ${JSON.stringify(join(here, "src/adapters/mcp/index.ts"))};
-    const s = openServer({ dir: ${JSON.stringify(dir)}, session: "sess_one", scope: "/work/one", timeZone: "UTC" });
+    import { openStaticEmbedder } from ${JSON.stringify(join(here, "src/adapters/claude-code/embed-client.ts"))};
+    const s = openServer({ dir: ${JSON.stringify(dir)}, session: "sess_one", scope: "/work/one", timeZone: "UTC", embed: openStaticEmbedder({ env: {} }).embed });
     const store = s.counterpart.store;
     store.syncStep((t) => { t.turnOn(); });
     await s.call("remember", { text: "The boat is moored at the north pier." });
@@ -142,13 +145,22 @@ test("a process killed halfway through a save leaves neither the memory nor its 
   const ran = Bun.spawnSync([process.execPath, child], { cwd: here, env: { ...process.env, HOME: root } });
   expect(ran.stdout.toString()).not.toContain("lived");
   expect(ran.signalCode).toBe("SIGKILL");
-  const again = openServer({ dir, session: "sess_two", scope: "/work/one", timeZone: "UTC" });
+  const again = openServer({ dir, session: "sess_two", scope: "/work/one", timeZone: "UTC", embed: table() });
   const cp = again.counterpart;
   try {
     expect(cp.store.list({ type: "memory" }).map((id) => cp.store.readProse(id).body)).toEqual(["The boat is moored at the north pier."]);
     expect((cp.store.syncRead((t) => t.unsent(100)) ?? []).map((q) => q.kind)).toEqual(["save"]);
     const found = (await again.call("recall", { question: "the glaze kiln flue" })).structuredContent;
     expect(JSON.stringify(found["items"] ?? [])).not.toContain("glaze");
+    // Saved again, it is as new as it would have been: nothing the killed one left in the index is taken for a memory.
+    const id = String((await again.call("remember", { text: "The glaze kiln needs a new flue.", people: ["Ottoline"] })).structuredContent["id"]);
+    const fresh = openServer({ dir: join(root, "fresh"), session: "sess_two", scope: "/work/one", timeZone: "UTC", embed: table() });
+    await fresh.call("remember", { text: "The boat is moored at the north pier." });
+    const same = String((await fresh.call("remember", { text: "The glaze kiln needs a new flue.", people: ["Ottoline"] })).structuredContent["id"]);
+    expect(cp.store.physicsOf(id).salience).toEqual(fresh.counterpart.store.physicsOf(same).salience);
+    fresh.counterpart.close();
+    const indexed = cp.store["cache"].all<{ id: string }>("SELECT memory_id AS id FROM doc_lens UNION SELECT memory_id FROM embeddings").map((r) => r.id);
+    expect(indexed.filter((x) => !cp.store.has(x))).toEqual([]);
   } finally {
     cp.close();
   }
