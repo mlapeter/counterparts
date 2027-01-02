@@ -79,9 +79,9 @@ export function asWritten(store: Store, id: Ref): MemoryAsWritten | null {
 /**
  * A CARD'S OTHER NAMES, without one that only a memory staying on this computer
  * says (a folder that keeps them): the card travels for what travels, and says
- * nothing else. The card here keeps them all.
+ * nothing else. The card here keeps them all. Its earlier wordings go through here too (`merge/rows.ts`).
  */
-function withoutKeptNames<T extends { readonly body: string; readonly meta: Readonly<Record<string, unknown>> }>(store: Store, id: Ref, doc: T): T {
+export function withoutKeptNames<T extends { readonly body: string; readonly meta: Readonly<Record<string, unknown>> }>(store: Store, id: Ref, doc: T): T {
   const all = doc.meta["role"] === "entity" && Array.isArray(doc.meta["aliases"]) ? (doc.meta["aliases"] as unknown[]) : [];
   if (all.length === 0) return doc;
   const kept: string[] = [];

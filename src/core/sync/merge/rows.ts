@@ -29,7 +29,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
-import { asWritten, strengthAsWritten } from "../as-written.js";
+import { asWritten, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { asksOf, cutFrom } from "../delete-state.js";
 import { mergeActionId } from "../record.js";
@@ -93,6 +93,18 @@ const FROM_UNKNOWN = "made-from-not-known";
 function madeFrom(row: MemoryRow | undefined): Ref[] {
   const bag = bagOf(row?.meta ?? "{}");
   return ["mergedFrom", "sources", "cites", "revisedFrom", "groundedIn"].flatMap((k) => (Array.isArray(bag[k]) ? textsOf(bag[k]) : typeof bag[k] === "string" ? [bag[k] as string] : []));
+}
+
+/** Was this made, at any remove, from a memory that `isKept` says stays here? It then has that memory's words, in whatever words. */
+export function madeOfKept(store: Pick<Store, "row">, row: MemoryRow, isKept: (id: Ref) => boolean): boolean {
+  const seen = new Set<Ref>([row.id]);
+  for (const at of seen) {
+    for (const x of madeFrom(at === row.id ? row : store.row(at))) {
+      if (isKept(x)) return true;
+      seen.add(x);
+    }
+  }
+  return false;
 }
 
 /**
@@ -383,7 +395,8 @@ class Reader {
       const what = `${now}${i === 0 ? "" : `_p${String(i + 1)}`}`;
       const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(names.length > 0 ? { names } : {}), ...(archived === null ? {} : { archived }) };
       if (role === "entity") {
-        const meta = bagOf(row.meta);
+        // As it is written out, not as it stands here: a name only a memory kept here says is off it (`withoutKeptNames`).
+        const meta = memory.meta;
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
         this.put(`card_${what}`, bornAt(row), { kind: "card.save", payload });
       } else {
@@ -446,14 +459,7 @@ class Reader {
    * memory's. Written down (`keep`), so that what is done to it later doesn't send it either.
    */
   private madeOfKept(row: MemoryRow): boolean {
-    const seen = new Set<Ref>([row.id]);
-    for (const at of seen) {
-      for (const x of madeFrom(at === row.id ? row : this.store.row(at))) {
-        if (this.isKept(x)) return true;
-        seen.add(x);
-      }
-    }
-    return false;
+    return madeOfKept(this.store, row, (x) => this.isKept(x));
   }
   private keepWhatWasMade(id: Ref): void {
     // It went before, or came from another computer: what becomes of it has to follow, so it goes on as it was.
@@ -553,7 +559,7 @@ class Reader {
         this.stays(id, "names-a-deleted-memory");
         continue;
       }
-      const written = versionAsWritten(v);
+      const written = withoutKeptNames(this.store, id, versionAsWritten(v));
       const n = size(written) + 1;
       if (n > room) {
         this.stays(id, "version-too-big");

@@ -199,7 +199,7 @@ describe("two ids, one memory", () => {
       await w.wordsGo();
       const late = await w.join("late");
       // Done to the archived one where it is still live, before the late one reads and after.
-      desk.m.did(() => desk.m.store.setAbout(x, "work", { by: "session" }));
+      desk.m.did(() => desk.m.store.setAbout(x, "work", { by: "writer" }));
       await all(desk, late);
       assert.deepEqual([late.m.store.row(x)?.archived, late.m.store.row(x)?.archived_reason], [1, "dream-merge"]);
       assert.equal(late.m.store.row(x)?.about, "work");

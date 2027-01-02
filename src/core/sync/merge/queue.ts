@@ -66,7 +66,12 @@ export function switchOn(store: Store): readonly LeftBehind[] {
     }
     // While a folder's say can't be read, so can't that of what was made from it: asked again together.
     const unread = t.heldUnread().length > 0;
-    for (const [id, why] of made) if (!t.travelled(id)) t.keepHere(id, unread ? FOLDERS_UNREAD : why, at);
+    for (const [id, why] of made) {
+      if (t.travelled(id)) continue;
+      t.keepHere(id, unread ? FOLDERS_UNREAD : why, at);
+      // Left waiting from when sync was on before.
+      if (!unread) t.takeBack(id, at);
+    }
   });
   return left;
 }
@@ -85,7 +90,12 @@ const STEP_ROWS = 200;
 export function* queueingRows(store: Store, opts: { readonly again?: boolean; readonly outOfRecall?: boolean } = {}): Generator<void, QueuedRows> {
   const computer = store.syncRead((t) => (t.on() ? t.computer() : null)) ?? null;
   if (computer === null) return { queued: 0, left: [] };
-  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep: (id, why) => store.syncStep((t) => t.keepHere(id, why, store.now())) });
+  // What only waits has not travelled (`tables.ts#travelled`), so its entries are taken back with it.
+  const keep = (id: Ref, why: string): void => store.syncStep((t) => {
+    t.keepHere(id, why, store.now());
+    t.takeBack(id, store.now());
+  });
+  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
   yield;
   const at = store.now();
   const refused: LeftBehind[] = [];
