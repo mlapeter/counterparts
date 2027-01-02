@@ -1535,8 +1535,8 @@ const BESIDE_STILL = "the memory's rows are gone, but its words may remain in th
 /**
  * THE ERASES THAT WAIT ONLY FOR THE WRITE-AHEAD FILE, looked at: `complete` for each whose words have left it. It reads
  * the `-wal` and nothing else, so it costs next to nothing and may be asked at any time; every sweep asks it, and so
- * may whoever has just emptied that file, or written over what lay behind its newest round (`overwritten`, by the
- * database's path). Returns the databases still waited for, by path. Never throws.
+ * may whoever has just emptied that file, or written over ALL that lay behind its newest round (`overwritten`, by the
+ * database's path: only for a file where that was done to the end, or words could be taken for gone). Returns the databases still waited for, by path. Never throws.
  */
 export function finishBeside(store: Store, opts: { onEvent?: RemovalOptions["onEvent"]; overwritten?: readonly string[] } = {}): string[] {
   const still = new Set<string>();
@@ -1770,7 +1770,11 @@ export function* sweepSteps(
       }
       yield;
     }
-    for (const file of AFTER.filter((step) => step.files === true)) {
+    // One that failed before and can't be finished now either has had its files rewritten: not again on every try, since
+    // next to a backup that sends the whole store each time.
+    const stuck = (u: (typeof over)[number]): boolean => u.tries > 0 && left.some((l) => l.id === undefined || l.id === u.id);
+    const fold = erased.length > 0 || over.some((u) => !stuck(u)) || (over.length === 0 && left.length === 0);
+    for (const file of AFTER.filter((step) => step.files === true && fold)) {
       follow({ ...pass, mark: NOTHING_READ }, (step) => step === file);
       if (file !== AFTER.at(-1)) yield;
     }

@@ -1035,7 +1035,8 @@ export function createApp(opts: AppOptions): App {
             }
             const swept = step.value;
             // `swept.beside`: the databases whose `-wal` still has an erased memory's words, by path. Whatever empties or
-            // overwrites that file is called here, and then `finishBeside` (`cli/removal.ts`) says `complete`.
+            // overwrites that file is called here, and then `finishBeside` (`cli/removal.ts`) says `complete`; its
+            // `overwritten` is for a file that was written over to the end, and no other.
             // Until then the sweep looks again by itself (`nextAt`), and an erase it keeps waiting for is told after a day.
             // A HOLD WHOSE ERASE KEEPS FAILING IS SEEN (ROADMAP 11:55): once
             // it is 48 h past its erase time, or claimed by an erase that

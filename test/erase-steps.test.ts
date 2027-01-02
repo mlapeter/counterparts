@@ -238,9 +238,10 @@ describe("a step that can't be done, and nobody killed", () => {
     expect(overdueHolds(s, now)).toEqual([]);
     const waited: number[] = [];
     const told: unknown[] = [];
+    let folds = 0;
     for (let i = 0; i < 4; i++) {
       now = chasedUnsaid(s)[0]!.nextAt;
-      const next = sweepHeldRemovals(s, { now, onEvent: (name, data) => void (name === "cli.removal.left" && told.push(data)) }).nextAt!;
+      const next = sweepHeldRemovals(s, { now, onStep: (n) => void (n === "store file" && folds++), onEvent: (name, data) => void (name === "cli.removal.left" && told.push(data)) }).nextAt!;
       waited.push(Math.round((chasedUnsaid(s)[0]!.nextAt - now) / CLAIM_LEASE_MS));
       expect(next).toBeLessThanOrEqual(nextHoldAt(s)!);
       expect(overdueHolds(s, now)).toMatchObject([{ id: m.id, unfinished: true, blanked: true }]);
@@ -251,6 +252,8 @@ describe("a step that can't be done, and nobody killed", () => {
       expect(said!.fix).not.toContain("counterparts remove");
     }
     expect(waited).toEqual([2, 4, 8, 16]);
+    // The files were rewritten by the erase and by the first try, and not by each one after.
+    expect(folds).toBe(1);
     expect(told[0]).toEqual({ target: m.id, steps: "index" });
     expect(last(s, m.id)).toBe("erasing");
     s.reindexSince = real;
