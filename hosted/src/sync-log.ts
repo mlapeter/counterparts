@@ -36,6 +36,7 @@ import type { Store } from "../../src/core/store/index.js";
 import type { Row } from "../../src/core/store/db.js";
 import { presence } from "../../src/core/sync/apply.js";
 import { ACTION_KINDS, deleteIn, reachedBy, readEnvelope, reasonCutFor, withoutReason, wroteIn } from "../../src/core/sync/kinds.js";
+import { mendBeforeJoining } from "../../src/core/sync/merge/queue.js";
 import { newActionId } from "../../src/core/sync/record.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
@@ -150,6 +151,7 @@ export class StoreLog implements AccountLog {
       if (t.computer() === c.computer) return null;
       const started = t.get(STATE.LOG_IDENTITY) === undefined;
       if (started) {
+        mendBeforeJoining(this.store);
         t.turnOn();
         this.newIdentity(t, "first");
       }
