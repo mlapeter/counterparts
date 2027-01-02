@@ -66,8 +66,8 @@ export interface ApplyContext<K extends ActionKind> {
 export type Outcome =
   /** `already`: this store held the effect under other ids, or it changes nothing. Both are finished. */
   | { readonly is: "applied" | "already"; /** Kept with it in `sync_applied`, in place of `is`. */ readonly why?: string; readonly clash?: { readonly what: string; readonly stands?: Ref | null; readonly other?: Ref | null } }
-  /** For a reason the envelope's `needs` couldn't say. Tried again each time something lands. */
-  | { readonly is: "waiting"; readonly reason: string }
+  /** For a reason the envelope's `needs` couldn't say. Tried again each time something lands. `on`: kept as needing these, so that it lands in the log's order with what else waits for them, and is finished with when they are erased. */
+  | { readonly is: "waiting"; readonly reason: string; readonly on?: readonly Ref[] }
   /** `retry`: a newer build may manage it. */
   | { readonly is: "aside"; readonly reason: string; readonly retry: boolean };
 
@@ -299,7 +299,8 @@ class Run {
       return out;
     }
     if (out.is === "waiting" || out.is === "aside") {
-      this.keep(a.id, a, out, seq, receivedAt);
+      const on = out.is === "waiting" ? (out.on ?? []) : [];
+      this.keep(a.id, on.length === 0 ? a : { ...a, needs: [...new Set([...on, ...a.needs])] }, out, seq, receivedAt);
       return out.is;
     }
     this.tables.markApplied(a.id, seq, this.store.now(), out.why ?? out.is);

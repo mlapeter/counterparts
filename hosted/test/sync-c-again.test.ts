@@ -144,6 +144,27 @@ describe("two ids, one memory", () => {
   const said = (c: Mine, type: "memory" | "schema" = "memory"): string[] => c.m.store.list({ type, archived: false }).map((id) => c.m.store.row(id)!.body);
   const BELL = "The ferry bell was cast in the old foundry.";
 
+  test("one replaced by another that the librarian then put away: a late computer hears one answer, and its being taken back", () =>
+    world(async (w) => {
+      const desk = await w.join("desk");
+      const ids: string[] = [];
+      for (const text of [BELL, "Wednesday is when the baker bakes rye bread.", "The lantern over the gate takes two batteries."]) ids.push(String((await desk.m.remember({ text }))["id"]));
+      const [x, y, z] = ids as [string, string, string];
+      await all(desk);
+      desk.m.did(() => desk.m.store.supersedeInto(x, y, "supersede"));
+      await all(desk);
+      await w.online((s) => void s.supersedeInto(y, z, "dream-merge"));
+      await w.wordsGo();
+      const late = await w.join("late");
+      await all(late);
+      const clashes = (c: Mine): string[] => c.m.store.syncRead((t) => t.clashes())!.map((k) => k.what);
+      assert.deepEqual([clashes(late), late.m.store.row(x)!.superseded_by, late.m.store.row(y)!.archived], [[], y, 1]);
+      desk.m.did(() => void desk.m.store.restoreSuperseded(x, "supersede"));
+      await all(desk, late);
+      for (const s of [desk.m.store, late.m.store]) assert.equal(s.row(x)!.archived, 0);
+      assert.equal(await w.online((s) => s.row(x)!.archived), 0);
+    }));
+
   test("a computer that joins after the words went gets what is done under either, a delete too", () =>
     world(async (w) => {
       const [desk, attic] = [await w.join("desk"), await w.join("attic")];
