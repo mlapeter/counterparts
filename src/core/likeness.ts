@@ -110,6 +110,10 @@ const UNSPACED = [
 ] as const;
 const lettersOf = (text: string): string[] => [...text.normalize("NFKC").toLowerCase()].filter((c) => /[\p{L}\p{M}\p{N}]/u.test(c));
 
+/** Is a title long enough to say something, and not only to call it something? "The harbour book" isn't. */
+export const titleSays = (title: string): boolean =>
+  wordsOf(title).length >= RUN || UNSPACED.some((u) => lettersOf(title).filter((c) => u.script.test(c)).length >= u.run);
+
 /** Each run of `n` in `list`. */
 function* runsOf(list: readonly string[], n: number): Generator<readonly string[]> {
   for (let i = 0; i + n <= list.length; i += 1) yield list.slice(i, i + n);

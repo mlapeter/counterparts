@@ -512,6 +512,34 @@ test("the words beside a feeling, and what would settle an item, are named with 
 });
 
 // ONE YES FOR ALL OF THEM (2027-01-02), so none that has nothing to do with it.
+test("a title of six words or more counts as one of its sentences, until three others have it", () => {
+  const store = s.counterpart.store;
+  const P = { salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } };
+  const title = "Zebulon sold the quagga saddle to the vet";
+  const id = store.put({ type: "memory", kind: "fact", body: "He told me at the gate, and laughed.", title, ...P });
+  const memory = store.put({ type: "memory", kind: "fact", body: `The stable is empty. ${title}.`, ...P });
+  const belief = store.put({ type: "schema", kind: "self", body: `${title}.`, meta: { role: "belief" }, ...P });
+  expect(stillSaid(store, id, []).named.map((x) => x.id).sort()).toEqual([memory, belief].sort());
+  for (const x of ["Snow fell.", "The bell rang."]) store.put({ type: "memory", kind: "fact", body: `${x} ${title}.`, ...P });
+  expect(stillSaid(store, id, [])).toMatchObject({ named: [], shared: title });
+});
+
+test("a long text that many others hold: what else says it is found with few searches of the store", () => {
+  const store = s.counterpart.store;
+  const P = { salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } };
+  const pasted = Array.from({ length: 240 }, (_, i) => `word${String(i)}x${i % 12 === 11 ? "." : ""}`).join(" ");
+  for (let i = 0; i < 15; i++) store.put({ type: "memory", kind: "fact", body: `Stall ${String(i)} was swept. ${pasted}`, ...P });
+  const id = store.put({ type: "memory", kind: "fact", body: pasted, ...P });
+  const db = store["ops"];
+  const all = db.all.bind(db);
+  let searches = 0;
+  Object.assign(db, { all: (sql: string, ...a: never[]) => ((searches += sql.includes("body LIKE ? OR title LIKE ?") ? 1 : 0), all(sql, ...a)) });
+  const still = stillSaid(store, id, []);
+  expect(still.named).toEqual([]);
+  expect(still.shared).toMatch(/^word\d+x word/);
+  expect(searches).toBeLessThanOrEqual(2);
+});
+
 test("a phrase everybody uses names no memory about something else, in chat and at the console", async () => {
   const phrase = "We will see how it goes.";
   const others = [

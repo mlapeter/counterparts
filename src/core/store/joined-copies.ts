@@ -15,6 +15,7 @@
  */
 import { SETTLES_WHEN_META_KEY } from "../types.js";
 import { sentencesOf } from "../time.js";
+import { titleSays } from "../likeness.js";
 import { indexTerms } from "./cache.js";
 import { quotedByReason } from "./night-words.js";
 import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
@@ -176,8 +177,8 @@ const READ_AT_MOST = 100;
  * writing but plain letters, which the index doesn't have, by its first sentences as they stand. `ids`: the memories
  * whose title or words do. `may`: the same of any other text, which no index has.
  */
-function maySay(store: Store, body: string): { readonly ids: readonly string[]; readonly may: (text: string) => boolean } {
-  const terms = [...new Set(indexTerms(body))];
+function maySay(store: Store, text: string): { readonly ids: readonly string[]; readonly may: (text: string) => boolean } {
+  const terms = [...new Set(indexTerms(text))];
   const many = Math.max(20, store["cache"].get<{ n: number }>("SELECT COUNT(*) AS n FROM doc_lens")!.n * 0.05);
   const df = store.docFrequency(terms);
   const few = terms.filter((t) => (df.get(t) ?? 0) <= many).sort((a, b) => (df.get(a) ?? 0) - (df.get(b) ?? 0)).slice(0, 60);
@@ -188,8 +189,8 @@ function maySay(store: Store, body: string): { readonly ids: readonly string[]; 
     least,
     READ_AT_MOST,
   );
-  const plain = !/[^\p{ASCII}\p{P}\p{S}\s]/u.test(body);
-  const said = plain ? [] : sentencesOf(body).slice(0, 8).map((t) => t.trim().replace(/[\p{P}\s]+$/u, "")).filter((t) => t.length >= 4);
+  const plain = !/[^\p{ASCII}\p{P}\p{S}\s]/u.test(text);
+  const said = plain ? [] : sentencesOf(text).slice(0, 8).map((t) => t.trim().replace(/[\p{P}\s]+$/u, "")).filter((t) => t.length >= 4);
   const like = said.length === 0 ? [] : store["ops"].all<{ id: string }>(
     `SELECT id FROM memories WHERE type = 'memory' AND archived = 0 AND (${said.map(() => "instr(COALESCE(title, '') || char(10) || body, ?) > 0").join(" OR ")}) LIMIT ?`,
     ...said,
@@ -204,7 +205,8 @@ function maySay(store: Store, body: string): { readonly ids: readonly string[]; 
 
 /**
  * The newer versions of it, held now, that carried its title along (`counterpart-deposit.ts#carryTitle`). Only these are
- * named for a title: two memories called "Shopping list" have nothing to do with each other.
+ * named for a short title: two memories called "Shopping list" have nothing to do with each other. A title of six words
+ * or more is a sentence of it, wherever it stands (`titleSays`).
  */
 function carryingItsTitle(store: Store, memory: { readonly id: string; readonly title: string | null }): string[] {
   const title = memory.title?.trim() ?? "";
@@ -233,7 +235,8 @@ function carryingItsTitle(store: Store, memory: { readonly id: string; readonly 
  * handoff (`self/mentions.ts`), a person card's fact.
  */
 function sayingIt(store: Store, memory: { readonly id: string; readonly title: string | null; readonly body: string }, gone: readonly string[], letGo?: (phrase: string) => void): OtherWords[] {
-  const { ids, may } = maySay(store, memory.body);
+  const title = memory.title !== null && titleSays(memory.title) ? memory.title : null;
+  const { ids, may } = maySay(store, title === null ? memory.body : `${title}\n${memory.body}`);
   const db = store["ops"];
   const held = db.all<{ id: string; title: string | null; body: string }>(
     `SELECT id, title, body FROM memories
@@ -244,7 +247,7 @@ function sayingIt(store: Store, memory: { readonly id: string; readonly title: s
       ORDER BY id`,
     ...ids,
   );
-  const quotes = quotedByReason(store, db, { title: null, body: memory.body }, gone);
+  const quotes = quotedByReason(store, db, { title, body: memory.body }, gone);
   const carried = new Set(carryingItsTitle(store, memory));
   // Not the words an update copied from this one's own feeling: they go with it (`owner-op-seam.ts#blankCopiedFeelingWords`).
   const beside = (["feelings", "traits"] as const).flatMap((t) => {
