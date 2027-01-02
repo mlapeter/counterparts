@@ -99,7 +99,7 @@ Look with `recall` or `self_page`, correct with `updates`, and delete one memory
 - [local] `counterparts remove <id>` shows what would go; with `--confirm` it asks them to type the id back, then deletes that memory for good. It needs a terminal, and it is the person's to run. `--confirm` also finishes a memory deleted in chat, at once.
 - [local] `counterparts delete conversation-text`, `counterparts delete backups` or `counterparts delete activity-log` deletes one kind of data and nothing else (since 0.3.21).
 - [local] `counterparts settle` lists memories that disagree and how each pair was settled; `counterparts core` lists what became part of who I am, and `counterparts core --demote <id>` sends one back.
-- Delete one memory, on a memory shown in this conversation, after saying which one. It's hidden at once and erased after 24 hours, and recall's handle `deleted` lists what's waiting.
+- Delete one memory, on a memory shown in this conversation, after saying which one. It's hidden at once and erased after 24 hours, and recall's handle `deleted` lists what's waiting. [local] With sync on, a computer that can't reach the account keeps it hidden and erases it once it has been online after the 24 hours, or after 14 days if it can't get online.
 - [local] `remember` with `remove` and the memory's id deletes it; `remove` with `undo: true` brings it back before then.
 - [hosted] The `delete_memory` tool with the memory's id deletes it; `undo: true` brings it back before then.
 
