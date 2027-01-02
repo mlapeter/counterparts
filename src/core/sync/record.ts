@@ -42,8 +42,8 @@ export function mergeActionId(computer: ComputerId, what: string): ActionId {
   return `mrg_${computer}_${what}`;
 }
 
-/** The recorder over one store's tables. Inside a write only. */
-export function recorderOver(tables: SyncTables, now: () => Instant): SyncRecorder {
+/** The recorder over one store's tables. Inside a write only. `stays`: does this keep to this computer; the store asks its folder too. */
+export function recorderOver(tables: SyncTables, now: () => Instant, stays: (r: Ref) => boolean = (r) => tables.staysHere(r)): SyncRecorder {
   return {
     record(draft) {
       const computer = tables.computer();
@@ -53,7 +53,7 @@ export function recorderOver(tables: SyncTables, now: () => Instant): SyncRecord
       const payload = draft.payload as Payloads[typeof kind];
       const needs: readonly Ref[] = draft.needs ?? needsOf(kind, payload);
       const words: readonly Ref[] = draft.words ?? wordsOf(kind, payload);
-      if ([...needs, ...words].some((r) => tables.staysHere(r))) return null;
+      if ([...needs, ...words].some(stays)) return null;
       const at = now();
       const action: AnyAction = {
         id: draft.id ?? newActionId(),
