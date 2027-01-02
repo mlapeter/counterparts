@@ -3805,7 +3805,8 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   night. Headings stay. A journal cut to no sentence is blanked and archived.
 - **Found by its quoted title too** (`mentionMatcher`): a sentence holding the memory's title as
   a phrase (three words and 15 characters at least) mentions it, in a store of any size. The young
-  store's note says "cite it or quote its title".
+  store's note says "cite it or quote it" ("its title" until word-for-word
+  quotes were looked for too, 2027-01-02).
 - **Recall's "earlier:" lines** skip every version up to the last cut. A cut's version holds the
   words it took. This was DEL1's gap too, for a summary read after its cut.
 - **Fix round (review of #1003).**
