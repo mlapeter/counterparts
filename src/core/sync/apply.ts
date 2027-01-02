@@ -32,6 +32,7 @@ import { ownCame } from "./handlers/words.js";
 import { idsIn, isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { mergeActionId } from "./record.js";
+import { withDaysKept } from "./merge/rows.js";
 import { ROW, STATE, readJson } from "./tables.js";
 import { asksOf, onAccount } from "./delete-state.js";
 import { saysAllOf } from "./merge/says-all.js";
@@ -366,10 +367,11 @@ class Run {
    * feeling noted here before was taken for theirs, by its time, and never
    * went (2027-01-01).
    */
+  private dated: Store | null = null;
   private saidAll(a: AnyAction): boolean {
     if (!a.id.startsWith("mrg_") || (a.kind !== "save" && a.kind !== "card.save" && a.kind !== "handoff.write")) return false;
     const p = a.payload as Payloads["save"];
-    return saysAllOf(this.store, this.tables, p.memory, p.names ?? [], p.strength, aboutOfRow(p.memory, p.marks, a.at));
+    return saysAllOf((this.dated ??= withDaysKept(this.store)), this.tables, p.memory, p.names ?? [], p.strength, aboutOfRow(p.memory, p.marks, a.at));
   }
 
   /**
