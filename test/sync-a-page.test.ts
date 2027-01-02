@@ -12,10 +12,12 @@ import { join } from "node:path";
 
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
+import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { foldersFenced, foldersFencedSince } from "../src/adapters/scopes.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { claimKey, pageClaims, storedTraceOf } from "../src/core/self/page.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
+import { finishDeletes } from "../src/core/sync/deletes.js";
 import { weave, withoutHeld } from "../src/core/sync/page-cut.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { pagesApart, pagesToJoin } from "../src/core/sync/page.js";
@@ -258,6 +260,34 @@ describe("the folder settings change", () => {
     expect(body(b)).toBe(`${SHED} Odile came by.`);
     expect(body(a)).toContain(KILN);
   });
+});
+
+test("a memory deleted for good, which earlier pages said: nothing of it is left to send, and the pages go on meeting", async () => {
+  const SAID = "Odile keeps the spare greenhouse key under the blue watering can.";
+  const [id, open] = [await save(a, KILN), await saveOpen(a, SAID)];
+  await page(a, `${SHED} ${KILN} ${SAID}`, [{ text: KILN, cites: [id] }, { text: SAID, cites: [open] }]);
+  await quiet();
+  expect(body(b)).toBe(`${SHED} ${SAID}`);
+  await page(a, `${SHED} ${KILN}`, [{ text: KILN, cites: [id] }]);
+  await quiet();
+  await a.server.call("recall", { ids: [open] });
+  expect((await a.server.call("remember", { remove: { id: open } })).structuredContent["remove"]).toBeDefined();
+  for (let i = 0; i < 3; i += 1) {
+    await rounds(a, b);
+    pass(13 * HOUR);
+    for (const c of [a, b]) await runOnce({ config: { dataDir: c.dir, injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => c.now } as Parameters<typeof runOnce>[0]);
+    await rounds(a, b);
+    for (const c of [a, b]) await finishDeletes(c.store, log);
+  }
+  await quiet();
+  for (const c of [a, b]) expect(c.store.isErased(open)).toBe(true);
+  // The log's own copies are the online memory's to search (`quoted.ts`); what this computer keeps of them is gone.
+  expect(await sent()).not.toMatch(/zanzibar/i);
+  for (const c of [a, b]) expect(JSON.stringify(c.store.syncRead((t) => t.db.all("SELECT action FROM sync_queue")))).not.toContain("blue watering can");
+  await page(b, `${SHED} Odile came by.`);
+  await quiet();
+  expect(pageClaims(body(a)).sort()).toEqual([SHED, KILN, "Odile came by."].sort());
+  expect(pagesApart(a.store)).toEqual([]);
 });
 
 describe("a page of thirty sentences, one of them cited", () => {
