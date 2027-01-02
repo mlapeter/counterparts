@@ -1063,15 +1063,16 @@ class Reader {
    * others have it whole, and who joins next would take the empty one for what an erase left, and the words no more.
    */
   private emptiedForNothing(): ReadonlySet<Ref> {
-    return (this.forNothing ??= new Set(
-      (this.store.syncRead((t) => keysUnder(t, DELETE_KEY.NAMED)) ?? [])
-        .filter(({ ref }) => {
-          const ends = this.store.isErased(ref) ? endsOf(this.store, ref) : [];
-          const back = new Set(JSON.parse(this.store.syncRead((t) => t.get(`${DELETE_KEY.BACK}${ref}`)) ?? "[]") as Instant[]);
-          return ends !== null && ends.every((at) => back.has(at));
-        })
-        .flatMap(({ value }) => value.split(" ").map(rowNamed)),
-    ));
+    if (this.forNothing !== null) return this.forNothing;
+    const [undone, stands] = [new Set<Ref>(), new Set<Ref>()];
+    for (const { ref, value } of this.store.syncRead((t) => keysUnder(t, DELETE_KEY.NAMED)) ?? []) {
+      const ends = this.store.isErased(ref) ? endsOf(this.store, ref) : [];
+      const back = new Set(JSON.parse(this.store.syncRead((t) => t.get(`${DELETE_KEY.BACK}${ref}`)) ?? "[]") as Instant[]);
+      for (const x of value.split(" ")) (ends !== null && ends.every((at) => back.has(at)) ? undone : stands).add(rowNamed(x));
+    }
+    // One that says another memory too, whose erase stands, is empty for that one.
+    for (const x of stands) undone.delete(x);
+    return (this.forNothing = undone);
   }
   private forNothing: ReadonlySet<Ref> | null = null;
   private nightToldWhole(id: Ref, now: string | null): boolean {
