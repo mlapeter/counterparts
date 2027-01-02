@@ -320,7 +320,7 @@ class Round {
           startOver(t, page.log);
           t.set(ROUND.ROWS_OWED, "again");
         });
-        this.rows();
+        await this.rows();
         continue;
       }
       const r = applyIncoming(this.store, page);
