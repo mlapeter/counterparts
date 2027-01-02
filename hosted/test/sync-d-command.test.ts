@@ -176,7 +176,9 @@ test("no in the browser, and a server with no sync, change nothing", async () =>
 
 test("off: signed out, the memory whole, and what was done meanwhile goes when it is on again", async () => {
   const before = readSignIn(dirOf("mini"))!;
-  assert.match((await cli("mini", ["sync", "--off"])).text, words("Sync is off, and this computer is signed out. The memory here is whole."));
+  const off = (await cli("mini", ["sync", "--off"])).text;
+  assert.match(off, words("Sync is off, and this computer is signed out. The memory here is whole."));
+  assert.ok(!off.includes("still lists"), off);
   assert.equal(readSignIn(dirOf("mini")), null);
   const again = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: before.refresh, client_id: before.client, resource: `${r.origin}/sync` }) });
   assert.equal(again.status, 400);
@@ -528,6 +530,7 @@ test("off with no network, and an undo that waited for the account: the memory i
   const off = await cli("mini", ["sync", "--off"], { fetch: () => Promise.reject(new Error("no network")) });
   assert.equal(off.code, 0);
   assert.match(off.text, words("is back here"));
+  assert.match(off.text, words("your account page still lists this computer"));
   const store = Store.open({ dir: dirOf("mini"), observer: true });
   assert.equal(store.holdState(id), null);
   store.close();

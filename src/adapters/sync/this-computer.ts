@@ -12,14 +12,16 @@
  *
  * NOT CAUGHT: a disk copied block by block, the image of a virtual machine or a
  * container, and somebody who copies both the folder and the user's own files
- * and puts the same inode behind them on purpose.
+ * and puts the same inode behind them on purpose. On one computer, for one
+ * user: two disks that keep no time of making, the store each one's top folder,
+ * in the same place one after the other. And `at` is believed wherever it points.
  *
  * A key left behind (a store deleted by hand, or set aside) opens nothing.
  * Never printed, logged, backed up or exported. Nothing falls back to the folder
  * alone: where the place can't be used, sync isn't turned on, or pauses.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 
@@ -37,10 +39,13 @@ export function placeOf(env: Env = process.env, platform: string = process.platf
   const place = join(base, "counterparts");
   // A test that names no home of its own would write beside the person's sign-ins. bun says `HOME` where node says whose
   // computer it is, so this asks for a temporary folder and not for another home.
-  if ((explicitDirRequired(env) || env["NODE_TEST_CONTEXT"] !== undefined) && !["/tmp", "/private/tmp", "/var/folders", "/private/var/folders", tmpdir(), realpathSync(tmpdir())].some((t) => place.startsWith(`${t}${sep}`)))
+  if ((explicitDirRequired(env) || inATest(env)) && !["/tmp", "/private/tmp", "/var/folders", "/private/var/folders", tmpdir(), realpathSync(tmpdir())].some((t) => place.startsWith(`${t}${sep}`)))
     throw new Error("refused: this is a test, or COUNTERPARTS_REQUIRE_EXPLICIT_DIR is set, and the sign-in's key would go into a home that isn't a temporary one. Name a temporary HOME (and LOCALAPPDATA or XDG_STATE_HOME).");
   return place;
 }
+
+/** node says so; under `bun test` the program is the test file, whatever folder it was started in. */
+const inATest = (env: Env): boolean => env["NODE_TEST_CONTEXT"] !== undefined || /\.test\.[cm]?[jt]s$/.test(process.argv[1] ?? "");
 
 /** The same in a person's words, for a line that is written before anybody knows what is wrong. */
 export const PLACE_IN_WORDS = process.platform === "win32" ? "%LOCALAPPDATA%\\counterparts" : process.platform === "darwin" ? "~/Library/Application Support/counterparts" : "~/.local/state/counterparts";
@@ -69,7 +74,7 @@ export function readLocked(said: unknown): Locked | null {
 const fileOf = (l: Pick<Locked, "key" | "at">): string => join(l.at, `sign-in-${l.key}.json`);
 
 /** Null: there is none. Throws when it is there, or may be, and can't be read. */
-function keyOf(l: Locked): KeyFile | null {
+function keyOf(l: Pick<Locked, "key" | "at">): KeyFile | null {
   let text: string;
   try {
     text = readFileSync(fileOf(l), "utf8");
@@ -90,7 +95,7 @@ export function unlock(storeDir: string, l: Locked): Opened {
   try {
     const k = keyOf(l);
     if (k === null || !sameFolder(k.folder, folderNow(storeDir))) return { is: "moved", said: null };
-    const d = createDecipheriv("aes-256-gcm", Buffer.from(k.key, "base64"), Buffer.from(l.iv, "base64"));
+    const d = createDecipheriv("aes-256-gcm", Buffer.from(k.key, "base64"), Buffer.from(l.iv, "base64"), { authTagLength: 16 });
     d.setAuthTag(Buffer.from(l.tag, "base64"));
     return { is: "in", said: JSON.parse(Buffer.concat([d.update(Buffer.from(l.text, "base64")), d.final()]).toString("utf8")) };
   } catch (err) {
@@ -122,6 +127,34 @@ export function dropKey(storeDir: string, l: Locked): void {
     if (k !== null && sameFolder(k.folder, folderNow(storeDir))) rmSync(fileOf(l), { force: true });
   } catch {
     // It opens nothing any more: what it was for is gone from the folder.
+  }
+}
+
+const DAY_MS = 86_400_000;
+
+/** Every whole key in this user's place, and the folder it is for. */
+export function keysKept(): { readonly key: string; readonly folder: Folder; readonly file: string; readonly at: number }[] {
+  const at = placeOf();
+  const names = existsSync(at) ? readdirSync(at) : [];
+  return names.flatMap((name) => {
+    const key = /^sign-in-([0-9a-f]{32})\.json$/.exec(name)?.[1];
+    try {
+      const k = key === undefined ? null : keyOf({ key, at });
+      return key === undefined || k === null ? [] : [{ key, folder: k.folder, file: join(at, name), at: statSync(join(at, name)).mtimeMs }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** What a program killed in the middle of a write left, a day ago or more: our own names alone. */
+export function sweepHalves(folders: readonly string[], now: number): void {
+  for (const at of folders) {
+    for (const name of existsSync(at) ? readdirSync(at) : []) {
+      if (!/^(?:sign-in(?:-[0-9a-f]{32})?\.json|unanswered\.json|computer|try-[0-9a-f]{16})\.\d+\.tmp$|^try-[0-9a-f]{16}$/.test(name)) continue;
+      const file = join(at, name);
+      if (now - statSync(file).mtimeMs > DAY_MS) rmSync(file, { force: true });
+    }
   }
 }
 

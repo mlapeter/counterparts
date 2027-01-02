@@ -4,13 +4,15 @@
  * test's own, and so is the other computer's.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { noteHere } from "../src/adapters/sync/here.js";
-import { forgetSignIn, keptIn, readSignIn, signInOf, signInPath, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
+import { syncKeyFindings } from "../src/adapters/claude-code/doctor-sync.js";
+import { folderNow, noteHere, sameFolder } from "../src/adapters/sync/here.js";
+import { forgetSignIn, keptIn, readSignIn, signInOf, signInPath, strayKeys, sweepLeftovers, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
 import type { SignIn } from "../src/adapters/sync/sign-in-file.js";
+import { signOutOf } from "../src/adapters/sync/sign-in.js";
 import { cantKeep, placeOf } from "../src/adapters/sync/this-computer.js";
 import { Store } from "../src/core/store/index.js";
 
@@ -44,6 +46,15 @@ function within<T>(dir: string, f: (s: Store) => T): T {
     store.close();
   }
 }
+/** What Linux and Windows say of a folder is only seen in their runs. */
+test("a folder's own time is known, or its path stands in for it", () => {
+  // One just made says nothing yet: its last change is the same moment.
+  Bun.sleepSync(20);
+  mkdirSync(join(root, "later"));
+  const f = folderNow(root);
+  if (process.env["CI"] !== undefined) console.log(`this disk (${process.platform}): a folder ${f.made === null ? "has no time of making" : "says when it was made"}, its number ${f.ino === "0" ? "missing" : "known"}`);
+  expect(sameFolder(f, folderNow(root))).toBe(true);
+});
 const is = (dir: string): string => within(dir, (s) => signInOf(s).is);
 function signedIn(): string {
   const dir = join(root, "store");
@@ -109,4 +120,69 @@ test("a key that says nothing, or another sign-in's text under it: signed out", 
     writeFileSync(signInPath(dir), JSON.stringify({ ...locked, ...change }));
     expect(["moved", "none"]).toContain(is(dir));
   }
+});
+
+test("a check value that was cut short is refused, as is one changed byte", () => {
+  const dir = signedIn();
+  const locked = JSON.parse(readFileSync(signInPath(dir), "utf8")) as { tag: string };
+  const tag = Buffer.from(locked.tag, "base64");
+  const turned = Buffer.from(tag);
+  turned[0] = (turned[0] ?? 0) ^ 1;
+  for (const t of [tag.subarray(0, 4), tag.subarray(0, 12), turned]) {
+    writeFileSync(signInPath(dir), JSON.stringify({ ...locked, tag: t.toString("base64") }));
+    expect(is(dir)).toBe("moved");
+  }
+  writeFileSync(signInPath(dir), JSON.stringify(locked));
+  expect(is(dir)).toBe("in");
+});
+
+test("what a kill left goes at the next turning on: ours alone, a day old, and never a key that may still be used", () => {
+  const dir = signedIn();
+  const at = placeOf();
+  const own = readdirSync(at).find((n) => n.startsWith("sign-in-"))!;
+  const key = JSON.parse(readFileSync(join(at, own), "utf8")) as { key: string; folder: object };
+  const put = (name: string, text: string, old = true): string => {
+    writeFileSync(name, text);
+    if (old) utimesSync(name, 1, 1);
+    return name;
+  };
+  const name = (c: string): string => join(at, `sign-in-${c.repeat(32)}.json`);
+  utimesSync(join(at, own), 1, 1);
+  const goes = [
+    put(`${name("a")}.41.tmp`, "half"), put(join(at, "computer.41.tmp"), "half"), put(join(at, `try-${"a".repeat(16)}`), "x"),
+    put(`${signInPath(dir)}.41.tmp`, "half"),
+    // The folder is there, and goes by another.
+    put(name("b"), JSON.stringify(key)),
+  ];
+  const stays = [
+    join(at, own), put(name("c"), JSON.stringify(key), false), put(`${name("d")}.42.tmp`, "half", false), put(join(at, "notes.41.tmp"), "the person's"),
+    // Its memory was moved, or is on a disk that isn't in.
+    put(name("e"), JSON.stringify({ ...key, folder: { ...key.folder, path: join(root, "elsewhere") } })),
+  ];
+  expect(strayKeys()).toHaveLength(3);
+  sweepLeftovers(dir);
+  expect(goes.filter((f) => existsSync(f))).toEqual([]);
+  expect(stays.filter((f) => !existsSync(f))).toEqual([]);
+  expect(is(dir)).toBe("in");
+  const said = syncKeyFindings();
+  expect(said.map((f) => f.key)).toEqual(["sync.keys"]);
+  expect(JSON.stringify(said)).toContain("2 keys in");
+  expect(JSON.stringify(said)).not.toContain("elsewhere");
+  for (const c of ["c", "e"]) expect(JSON.stringify(said)).not.toContain(c.repeat(32));
+});
+
+test("signing out where the key can't be read says that the computer is still listed there", async () => {
+  if (process.platform === "win32") return;
+  const dir = signedIn();
+  chmodSync(placeOf(), 0o000);
+  const asked: string[] = [];
+  const out = await signOutOf(dir, (url) => (asked.push(String(url)), Promise.resolve(new Response(""))));
+  chmodSync(placeOf(), 0o700);
+  expect([out, asked]).toEqual(["left", []]);
+  expect(existsSync(signInPath(dir))).toBe(false);
+});
+
+test("under `bun test` the real home is refused even with nothing else set", () => {
+  expect(() => placeOf({ HOME: "/home/ann" }, "linux")).toThrow("refused");
+  expect(() => placeOf({ HOME: "/home/ann", XDG_STATE_HOME: join(root, "state") }, "linux")).not.toThrow();
 });
