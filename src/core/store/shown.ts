@@ -25,7 +25,6 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
     return row !== undefined && nights.memory(row) !== row;
   };
   const shown: Partial<ReadOnlyStore> = {
-    saysHidden: (text) => nights.says(text),
     row: (id) => {
       const row = store.row(id);
       return row === undefined ? undefined : reasons.memory(nights.memory(row));

@@ -310,8 +310,6 @@ export const PAGE_REFUSAL_DETAIL: Record<string, string> = {
     "That page contains the wake's own structural markers (`<!-- counterparts:wake`). Those lines are the bundle's bookkeeping, and a page carrying them reads to the next session as the end of its memory. Write the page in ordinary prose; headings are fine.",
   "version-moved":
     "Somebody else wrote the page after the version you read — another session, the owner, or the nightly writer. Nothing was written, and nothing of theirs was lost. `currentVersion` and `currentBody` here are what is actually there: fold your change into that and send it back with the new `ifVersion`.",
-  "says-a-deleted-memory":
-    "All of it says a memory that was deleted, so nothing was written and the page stands. If the delete is undone, it is written then.",
   "no-page":
     "You named a version and there is no page here at all — nobody wrote over you. Omit `ifVersion` to write the first page, or pass -1, which is the version a read of an empty store reports.",
   "page-appeared":
