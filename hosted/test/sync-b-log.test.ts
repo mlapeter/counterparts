@@ -295,11 +295,12 @@ describe("the log in a person's store", () => {
       assert.equal((await pageOf(log)).entries.length, 4);
     }));
 
-  test("a delete's own side asks for the file to be cleared too, and is heard", () =>
+  test("what an erase took out of rows is left to the pass that writes both files anew, and the operator's command doesn't say done", () =>
     onStore(async ({ store }) => {
       store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, "1"));
       await settle(store);
-      assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), undefined);
+      assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), "1");
+      assert.equal(await emptyLog(store, () => undefined), "files owed");
     }));
 
   test("where a delete's side rewrote the file itself and waits for the one beside it alone, it isn't rewritten again", () =>
@@ -314,8 +315,8 @@ describe("the log in a person's store", () => {
       assert.equal(made(), before);
       assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), waits, "the sweep ends it");
       assert.equal(await emptyLog(store, () => undefined), "backups read it");
-      // And one that asks for it since is heard.
-      store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, "1"));
+      // And the log's own words taken out since are heard.
+      store.syncStep((t) => t.set(RECLAIM_KEY, "1"));
       await settle(store);
       assert.notEqual(made(), before);
     }));

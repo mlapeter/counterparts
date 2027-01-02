@@ -22,7 +22,7 @@
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { nextHoldAt } from "../../src/core/removal-hold.js";
+import { nextHoldAt, owingToSync } from "../../src/core/removal-hold.js";
 import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
@@ -36,7 +36,7 @@ import { STATE } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
-import { DELETE_KEY, SYNC_BESIDE } from "../../src/core/sync/delete-state.js";
+import { DELETE_KEY, keysUnder } from "../../src/core/sync/delete-state.js";
 import { newActionId } from "../../src/core/sync/record.js";
 import { rebuild } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
@@ -181,6 +181,8 @@ export async function settle(store: Store, beside: () => void = () => undefined)
   await go(() => exchange(store, log));
   await go(() => dropCopyOfErased(store));
   await go(() => due.push(nextHoldAt(store)));
+  // An erase of what never came here: what hangs on it is chased by the sweep (`cli/removal.ts#chaseAbsent`), and no hold says when.
+  await go(() => due.push((store.syncRead((t) => keysUnder(t, DELETE_KEY.HANGS).length) ?? 0) > 0 ? store.now() : null));
   await go(() => {
     if (store.syncRead((t) => t.db.get("SELECT 1 FROM sync_aside WHERE state = 'carried' LIMIT 1")) === undefined) return;
     const { ended, next } = endCarried(store);
@@ -230,14 +232,18 @@ export function hasLog(database: string): boolean {
  * THE OPERATOR'S: every word out of the log now (`main.ts sync-empty`). `in use`: it is done, but another process had the
  * store, so the file's freed pages still hold them; once more clears those. `unread`: entries the online memory was sent
  * and hasn't read yet are still whole, since nothing else here has what they say. `backups read it`: the store's file is
- * clear, and the write-ahead file beside it isn't yet: `beside` was told.
+ * clear, and the write-ahead file beside it isn't yet: `beside` was told. `files owed`: an erase's words are out of the
+ * rows, and the server has still to write both files anew (`rewrite.ts`).
  */
-export async function emptyLog(store: Store, beside: () => void): Promise<"done" | "in use" | "backups read it" | "unread"> {
+export async function emptyLog(store: Store, beside: () => void): Promise<"done" | "in use" | "files owed" | "backups read it" | "unread"> {
   const log = new StoreLog(store);
   await log.emptyOld(breathe, { all: true });
   let read = false;
   if ((await reclaim(store, () => ((read = true), beside()))) !== null) return "in use";
-  if (read || onlyBeside(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)))) return "backups read it";
+  const erases = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM));
+  if (owingToSync(erases) !== null) return "files owed";
+  // What is left of those is a write-ahead file (`SYNC_BESIDE`).
+  if (read || erases !== undefined) return "backups read it";
   return log.withWords() === 0 ? "done" : "unread";
 }
 
@@ -276,27 +282,25 @@ function holdsAny(database: string, ids: readonly string[]): boolean {
   }
 }
 
-/** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
-const RECLAIM_KEYS = [RECLAIM_KEY, DELETE_KEY.RECLAIM] as const;
-/** What waits for the `-wal` alone (`SYNC_BESIDE`) has nothing to rebuild: `finishBeside` ends it. */
-const onlyBeside = (v: string | null | undefined): boolean => v?.startsWith(SYNC_BESIDE) === true;
 /** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
 const RECLAIM_REST = 50;
 
 /**
- * WORDS TAKEN OUT OF THE LOG LEAVE THE STORE'S FILE, not only the rows (store CONTRACT G17; an erase's sweep does the same
- * for its own). While backups read along they are still in the `-wal` then: `beside` is told, for `side-file.ts` to
- * clear it. `hosted/CONTRACT.md` 52 and 53 say when they are gone from each place.
+ * WORDS TAKEN OUT OF THE LOG LEAVE THE STORE'S FILE, not only the rows (store CONTRACT G17). While backups read along they
+ * are still in the `-wal` then: `beside` is told, for `side-file.ts` to clear it. `hosted/CONTRACT.md` 52 and 53 say when
+ * they are gone from each place.
+ *
+ * ONLY THE LOG'S OWN: they never were in the word index. What an erase took out of rows (`DELETE_KEY.RECLAIM`) may be there
+ * too, and its `complete` waits for both files, which `rewrite.ts` writes anew; `app.ts` wakes that.
  *
  * The rebuild rewrites the whole file, and the backup sends all of it, so one
  * store's come spaced by what the last one took. Null: nothing left to do here.
  * Otherwise when to try again.
  */
 async function reclaim(store: Store, beside: () => void): Promise<number | null> {
-  const owed = (t: SyncTables, k: string): string | undefined => ((v) => (onlyBeside(v) ? undefined : v))(t.get(k));
-  const was = store.syncRead((t) => RECLAIM_KEYS.map((k) => owed(t, k))) ?? [];
-  if (was.every((x) => x === undefined)) return null;
+  const was = store.syncRead((t) => t.get(RECLAIM_KEY));
+  if (was === undefined) return null;
   const began = store.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
@@ -305,15 +309,12 @@ async function reclaim(store: Store, beside: () => void): Promise<number | null>
   const got = await rebuild(paths.operational(store.dir));
   // The store's own worker was writing: a busy moment, not a fault.
   if (got.is === "busy") return began + RECLAIM_RETRY_MS;
-  // Before the keys go: cut short between the two, it is rebuilt once more, and no words are forgotten.
-  const round = got.round;
-  if (round !== null) beside();
-  // An erase's own isn't over yet: nothing may call it complete while the words are beside the store (`cli/removal.ts`).
-  const then = (k: string): string | null => (k === DELETE_KEY.RECLAIM && round !== null ? `${SYNC_BESIDE}${JSON.stringify({ store: round })}` : null);
+  // Before the key goes: cut short between the two, it is rebuilt once more, and no words are forgotten.
+  if (got.round !== null) beside();
   // One that says something else now is of words taken out since.
   const more = store.syncStep((t) => {
-    RECLAIM_KEYS.forEach((k, i) => was[i] !== undefined && t.get(k) === was[i] && t.set(k, then(k)));
-    return RECLAIM_KEYS.some((k) => owed(t, k) !== undefined);
+    if (t.get(RECLAIM_KEY) === was) t.set(RECLAIM_KEY, null);
+    return t.get(RECLAIM_KEY) !== undefined;
   });
   const next = store.now() + RECLAIM_REST * Math.ceil(performance.now() - from);
   reclaimAfter.set(store, next);

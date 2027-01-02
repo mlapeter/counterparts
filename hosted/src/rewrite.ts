@@ -46,7 +46,7 @@ export interface RewritesOptions {
   readonly onError: (storeId: string, err: unknown) => void;
   /** The database's own file is new, and the old words are in its `-wal` still. */
   readonly onBeside: (storeId: string) => void;
-  /** Both are new, for all that these cover; `rounds`: the one each was written in, where its `-wal` could not be emptied. False: more is owed since. */
+  /** Both are new, for all that these cover; `rounds`: the one each was written in, where its `-wal` could not be emptied. True: nothing is owed, and the note is gone (`Accounts#rewriteClear`). False: more is owed since. */
   readonly onDone: (storeId: string, marks: readonly FilesMark[], rounds: Readonly<Record<"store" | "index", string | null>>) => Promise<boolean>;
   /** For tests: a start that is slow. */
   readonly startHelper?: () => Promise<Helper>;
@@ -72,6 +72,11 @@ export class Rewrites {
   /** An erase of this store's waits for its files. */
   owe(storeId: string): void {
     this.o.accounts.rewriteOwed(storeId);
+    this.arm();
+  }
+
+  /** Another process may have noted one. */
+  wake(): void {
     this.arm();
   }
 
@@ -176,8 +181,7 @@ export class Rewrites {
     if (row === null || row.storeMark === null || row.indexMark === null) return;
     const [store, index] = [JSON.parse(row.storeMark) as Done, JSON.parse(row.indexMark) as Done];
     try {
-      if (await this.o.onDone(storeId, [store.mark, index.mark], { store: store.round, index: index.round })) this.o.accounts.rewriteClear(storeId);
-      else this.o.accounts.rewriteOwed(storeId);
+      if (!(await this.o.onDone(storeId, [store.mark, index.mark], { store: store.round, index: index.round }))) this.o.accounts.rewriteOwed(storeId);
     } catch (err) {
       this.o.accounts.rewriteLater(storeId, this.o.now() + RESTS_MS[0]!);
       this.o.onError(storeId, err);

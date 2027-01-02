@@ -815,6 +815,41 @@ describe("switched off after use", () => {
     }
   });
 
+  test("an erase of a memory that never came here is called complete once both files are new, the word index's too; the operator's command says so until then", async () => {
+    const { root, remove } = tempRoot("sync-b-both");
+    let ahead = 0;
+    const r = await rig(root, { sync: true, now: () => Date.now() + ahead, storeClock: () => Date.now() + ahead });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      await c.append(save("mem_bell", "The ferry bell was cast in spring."));
+      const id = r.app.accounts.liveStoreIds()[0]!;
+      const stages = (): Promise<string[]> => r.app.tenants.withTenant(id, { ours: true }, (t, server) => t.serial(async () => server.counterpart.store.removalRecord("mem_never").map((x) => x.stage)));
+      const at = Date.now() - 2 * DAY;
+      await c.append(hold("mem_never", at), action("erase", { id: "mem_never", heldAt: at }));
+      await r.app.finishDueHolds();
+      assert.notEqual(r.app.accounts.rewrite(id), null, "the pass has it");
+      assert.deepEqual([(await stages()).includes("dark"), (await stages()).includes("complete")], [true, false]);
+      const out = await syncEmptyCommand(join(root, "data"), { now: () => Date.now() + ahead, aLook: () => Promise.resolve() });
+      assert.equal(out.ok, false);
+      assert.match(out.text, /^something was erased there just before/m);
+
+      assert.equal(await r.app.rewriteFiles(), 1, "the store's own");
+      // Its person's computer asks again: that ends nothing.
+      await c.ask("read", { after: 0 });
+      assert.equal((await stages()).includes("complete"), false, "the index isn't new yet");
+      for (let i = 0; i < 6 && r.app.accounts.rewrite(id) !== null; i += 1) {
+        ahead += 61_000;
+        await r.app.rewriteFiles();
+      }
+      assert.equal(r.app.accounts.rewrite(id), null);
+      assert.equal((await stages()).at(-1), "complete");
+      assert.equal((await syncEmptyCommand(join(root, "data"), { now: () => Date.now() + ahead, aLook: () => Promise.resolve() })).ok, true);
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
+
   test("the operator's command waits for the write-ahead file too, when backups read along", async () => {
     const { root, remove } = tempRoot("sync-b-beside");
     const r = await rig(root, { sync: true });

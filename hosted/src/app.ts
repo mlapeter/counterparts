@@ -897,8 +897,15 @@ export function createApp(opts: AppOptions): App {
       ? {
           sync: true,
           afterTurn: async (server, storeId) => {
-            const due = await settle(server.counterpart.store, () => sideFiles.owe(storeId));
-            if (due !== null) accounts.noteRemovalDue(storeId, due);
+            const { store } = server.counterpart;
+            try {
+              const due = await settle(store, () => sideFiles.owe(storeId));
+              if (due !== null) accounts.noteRemovalDue(storeId, due);
+            } finally {
+              // Words an erase took out of what sync keeps, or of a row it changed: both files are written anew for them by the
+              // pass that does so for any erase. Once begun it isn't begun again here, or the index would never get its turn.
+              if (owingToSync(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM))) !== null && accounts.rewrite(storeId) === null) rewrites.owe(storeId);
+            }
           },
           // Whatever it would have been due for is not known now, and its words wait for a time limit: a turn of its own soon.
           onAfterTurnFailed: (storeId, err) => {
@@ -1202,6 +1209,8 @@ export function createApp(opts: AppOptions): App {
           if (filesWaiting(store).length > 0 || filesOwed(store) !== null || owingToSync(store.syncRead((s) => s.get(DELETE_KEY.RECLAIM))) !== null) return false;
           // The time of the next sweep, which had counted on this.
           if (indexOwedSince(store) === null) accounts.setRemovalDue(id, eraseWaitsAt(store));
+          // In this turn: what comes in right after it may owe the files again (`afterTurn`).
+          accounts.rewriteClear(id);
           return true;
         }),
       ),
@@ -1840,6 +1849,8 @@ export function createApp(opts: AppOptions): App {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
           void finishDueHolds();
+          // One that `main.ts sync-empty` noted, a process of its own.
+          rewrites.wake();
           sweepBeforeMerges();
           void letGo().catch(() => undefined);
           // A new store whose backup set-up failed isn't backed up until this finishes it (`Backups.finishSetups`).
