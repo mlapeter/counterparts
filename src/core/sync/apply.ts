@@ -26,7 +26,8 @@
 import { settledOverDeleted } from "./deletes.js";
 import { HANDLERS } from "./handlers/index.js";
 import { aboutOfRow } from "./handlers/about.js";
-import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
+import { folderOf } from "./handlers/birth.js";
+import { CARRIED, NO_FOLDER, asCarried, dropWrites } from "./handlers/handoffs.js";
 import { ownCame } from "./handlers/words.js";
 import { idsIn, isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
@@ -290,6 +291,8 @@ class Run {
     for (const row of this.tables.waiting()) {
       if (this.spent()) return;
       const a = readJson(row.action);
+      // No look spent on one whose project still has no folder here.
+      if (row.reason === NO_FOLDER && (a === null || folderOf(this.tables, String((a.payload as { project?: unknown } | null)?.project)) === null)) continue;
       // Landed meanwhile, after one before it.
       if (a !== null && this.tables.kept(row.action_id) !== undefined && this.ready(a) && this.again(row)) this.settle(a);
     }
@@ -299,8 +302,9 @@ class Run {
     return this.landed.length >= MAX_LANDED || this.looks >= MAX_LOOKS;
   }
 
+  /** Handoffs of projects that aren't here have no part in the limit: they end by themselves (`handlers/handoffs.ts#endCarried`), and would keep everything else out. */
   private count(): number {
-    return this.tables.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_aside WHERE state = 'waiting'")?.n ?? 0;
+    return this.tables.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_aside WHERE state = 'waiting' AND reason <> ?", NO_FOLDER)?.n ?? 0;
   }
 
   private waitingFor(landed: readonly AnyAction[]): ActionId[] {
@@ -451,7 +455,7 @@ class Run {
       return;
     }
     // Never a delete: one of those that can't be done yet is looked at each time.
-    const over = out.is === "waiting" && !KINDS_PAST_FULL.has(String((action as AnyAction).kind)) && this.tables.kept(id)?.state !== "waiting" && this.count() >= MAX_WAITING;
+    const over = out.is === "waiting" && out.reason !== NO_FOLDER && !KINDS_PAST_FULL.has(String((action as AnyAction).kind)) && this.tables.kept(id)?.state !== "waiting" && this.count() >= MAX_WAITING;
     const as = over ? { is: "aside" as const, reason: OVERFLOW, retry: true } : out;
     this.tables.keep({ id, action, state: as.is, reason: as.reason, retry: as.is === "aside" && as.retry, seq, receivedAt, at: this.store.now(), build: runningBuild() });
     this.counts[out.is] += 1;
