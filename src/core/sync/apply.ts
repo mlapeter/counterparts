@@ -27,6 +27,7 @@ import { HANDLERS } from "./handlers/index.js";
 import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
 import { isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
+import { mergeActionId } from "./record.js";
 import { readJson } from "./tables.js";
 import { ENTRY_FORMAT } from "./types.js";
 import { KINDS_PAST_FULL } from "./wire.js";
@@ -291,6 +292,20 @@ class Run {
     return Array.isArray(a.needs) && a.needs.every((r) => !["absent", "held"].includes(presence(this.store, this.tables, r)));
   }
 
+  /**
+   * A night or a reflection that came is the other computer's to tell. Noted
+   * as the row it is, so that rows read again leave it out (`merge/queue.ts`,
+   * `theirs`). Under nobody's computer id: whoever dreamed it may still send
+   * that row itself. A memory isn't noted so: it may have changed here while
+   * sync was off, and only its row would say so.
+   */
+  private alsoAsRow(a: AnyAction, seq: number | null): void {
+    if (a.computer === this.tables.computer()) return;
+    const p = a.payload as Payloads["reflection"];
+    const row = a.kind === "night" ? `night_${p.id}` : a.kind === "reflection" ? `reflection_${p.id}_${p.shareState}` : null;
+    if (row !== null) this.tables.markApplied(mergeActionId("cmp_arrived", row), seq, this.store.now(), "row");
+  }
+
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {
     const out = this.decide(a, seq, receivedAt);
     if (out === "blank" || out === "moot") {
@@ -304,6 +319,7 @@ class Run {
       return out.is;
     }
     this.tables.markApplied(a.id, seq, this.store.now(), out.why ?? out.is);
+    this.alsoAsRow(a, seq);
     if (out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
     this.counts[out.is] += 1;
     return out.is;

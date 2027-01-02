@@ -417,7 +417,7 @@ class Round {
     let any = false;
     const cards: Ref[] = [];
     // One that is being erased has been cut from what waits already (`core/sync/deletes.ts`).
-    for (const { id } of store.pendingHolds()) if (names.has(id) && store.syncStep((t) => t.takeBack(id, store.now()) > 0)) any = true;
+    for (const { id } of store.pendingHolds()) if (names.has(id) && this.keepsItsWords(id)) any = true;
     for (const id of names) {
       const row = store.row(id);
       if (row !== undefined && isCard(row)) cards.push(id);
@@ -430,6 +430,21 @@ class Round {
       if (store.syncStep((t) => t.staysHere(id) && t.takeBack(id, store.now()) > 0)) any = true;
     }
     return any;
+  }
+
+  /**
+   * What waits and says a word of this deleted memory is taken back. Where an
+   * entry told of nothing else, nothing is owed for it, and the next round
+   * needn't read the whole store again (`GAP_SINCE`).
+   */
+  private keepsItsWords(id: Ref): boolean {
+    return this.store.syncStep((t) => {
+      const gap = t.get(STATE.GAP_SINCE) ?? null;
+      const waits = t.db.all<{ action: string }>("SELECT action FROM sync_queue WHERE state IN ('queued', 'night') AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND instr(action, ?) > 0", JSON.stringify(id));
+      const n = t.takeBack(id, this.store.now());
+      if (waits.every((w) => ((a) => a !== null && a.words.length > 0 && a.words.every((x) => x === id))(readJson(w.action)))) t.set(STATE.GAP_SINCE, gap);
+      return n > 0;
+    });
   }
 
   /** How many of these the log answered for. */
