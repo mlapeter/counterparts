@@ -26,7 +26,7 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
     },
     read: (id) => {
       const was = store.read(id);
-      const row = store.row(id);
+      const row = nights.mayDiffer(id) ? store.row(id) : undefined;
       const now = row === undefined ? row : nights.memory(row);
       if (now === row || now === undefined) return was;
       const { title: _, ...doc } = was.doc;
@@ -72,12 +72,19 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
     },
     unkindedCards: (limit, titles, closed) => unkindedCards(store, limit, titles, closed, (rows) => nights.memories(rows)),
   };
+  // A method is bound once: a search asks for the same few tens of thousands of times.
+  const bound = new Map<PropertyKey, { readonly of: unknown; readonly call: unknown }>();
   return new Proxy(store, {
     get(target, name) {
       if (Object.hasOwn(shown, name)) return shown[name as keyof typeof shown];
       if (writes.has(name)) throw new StoreError("OBSERVER_REFUSED", { site: String(name) });
       const value: unknown = Reflect.get(target, name, target);
-      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      if (typeof value !== "function") return value;
+      const had = bound.get(name);
+      if (had?.of === value) return had.call;
+      const call: unknown = (value as (...args: unknown[]) => unknown).bind(target);
+      bound.set(name, { of: value, call });
+      return call;
     },
   });
 }

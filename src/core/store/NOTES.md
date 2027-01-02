@@ -2894,7 +2894,7 @@ undo has, both were still read whole: recall "last night", a chat's start, the d
   asks" (`standing.ts#requestsOf`) is kept by the removal record's place as well.
 - **Not covered in those hours**: a copy of the whole database, which holds the deleted memory too, and the word index: a
   search for the deleted words can still find the night, which then shows without them.
-- **Cost**, 30,000 memories and 400 dreams and reflections, a fresh process each, 0, 1 and 10 deletes waiting: a facts
-  search (3 to 5 s on a busy machine) is the same within the noise, a chat's start takes about 30 ms more (330 to 360),
-  and recall "last dream" goes from about 10 to about 60 ms. Each night is worked out once per process and kept until the removal record changes. Reading
-  all 800 texts at once is the dear case, 0.5 to 5 s with 1 to 33 waiting; nothing in a chat does that.
+- **Cost**, 30,000 memories and 400 dreams and reflections, a fresh process each. With nothing deleted, as before. With
+  one or ten deletes waiting, the first facts search works out every night once: about half a second to a second on top of
+  2 to 3; the next ones are as before, until the removal record grows. A chat's start takes up to 80 ms more (420 to
+  500), and recall "last dream" goes from about 10 to about 50 ms, or 130 with ten waiting.

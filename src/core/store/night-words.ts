@@ -256,6 +256,11 @@ export class SeenNights {
     return { ...r, shown, cites, share_cites, entry, share, share_state: share_state as ReflectionRow["share_state"], detail };
   }
 
+  /** Whether `memory` could change this one: asked before its whole row is read, since a search reads every memory. */
+  mayDiffer(id: string): boolean {
+    return this.without().length > 0 && this.db.get<{ source: string | null }>("SELECT source FROM memories WHERE id = ?", id)?.source === "reflection";
+  }
+
   /** A reflection entry's memory ("Reflected: ..."), which holds the same words; any other memory as it is. */
   memory<T extends MemoryRow>(m: T): T {
     if (m.source !== "reflection" || m.body === "" || this.without().length === 0) return m;
