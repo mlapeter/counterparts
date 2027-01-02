@@ -9,6 +9,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
+import { openServer } from "../src/adapters/mcp/index.js";
 import { settleDeletes } from "../src/core/sync/deletes.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { STATE } from "../src/core/sync/tables.js";
@@ -100,6 +102,47 @@ describe("remember", () => {
     expect(queue(a).map((x) => x.kind)).toContain("settle.undo");
     await same();
     expect(b.store.row(old)!.archived).toBe(0);
+  });
+
+  test("an update that sends no feelings keeps the old ones, on both", async () => {
+    const old = idOf(await remember(a, "The regatta is on the tenth of June.", { title: "Regatta", feelings: [{ whose: "self", core: "happy", emotion: "eager", strength: 0.7, carried_by: "the first one since the repair" }] }));
+    const r = await remember(a, "The regatta is on the twelfth of June.", { title: "Regatta", updates: old, how: "changed" });
+    expect(r.out["feelings"]).toMatchObject({ stored: 1, carried: { from: old } });
+    expect(r.kinds).toContain("mark.feelings");
+    await same();
+    expect(b.store.feelingsFor(idOf(r)).map((f) => f.carried_by)).toEqual(["the first one since the repair"]);
+  });
+
+  test("one that says an older one again is noticed as it is saved, and the settle is told of in the same save", async () => {
+    // Closeness needs the real table, and the folders' computers here have none.
+    const server = openServer({ dir: join(root, "table"), env: {}, scope: "/work/a", session: "sess_t", embed: openStaticEmbedder({ env: {} }).embed, storeNow: () => (a.now += 1_000), timeZone: "UTC" });
+    const { store } = server.counterpart;
+    try {
+      store.fenceWith(() => false);
+      store.syncStep((t) => t.turnOn());
+      const ask = async (text: string) => (await server.call("remember", { text })).structuredContent;
+      const old = (await ask("Their sister Ana lives in Lisbon and teaches piano to children at the conservatory."))["id"];
+      const again = await ask("Their sister Ana lives in Lisbon and teaches piano to kids at the conservatory.");
+      expect(again["retold"]).toMatchObject({ over: old });
+      const sent = (store.syncRead((t) => t.unsent(100)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
+      expect(sent.map((x) => x.kind)).toEqual(["save", "save", "settle"]);
+    } finally {
+      server.counterpart.close();
+    }
+  });
+
+  test("a card the night makes from a name said often is on both, and what is written on it later lands", async () => {
+    const said = ["Dinner at the harbour with Ottoline, who wants to try the new ferry.", "I asked Ottoline about the night shifts; Ottoline likes them.", "Booked the ferry for two, and Ottoline picked the window seats.", "Talked with Ottoline about the spare kiln shelves."];
+    for (const [i, text] of said.entries()) {
+      live(a, i);
+      await remember(a, text);
+    }
+    const { born } = a.server.counterpart.schemas.birthsFromNames(a.store.livedDay());
+    expect(born).toHaveLength(1);
+    a.now += 1_000;
+    a.store.door(() => a.store.revise(born[0]!, { body: "Ottoline: works nights, likes ferries." }));
+    await same();
+    expect(b.store.readProse(born[0]!).body).toBe("Ottoline: works nights, likes ferries.");
   });
 
   test("a person named in it has a card on both", async () => {

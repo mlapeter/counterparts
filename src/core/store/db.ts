@@ -33,7 +33,15 @@ export interface Db {
   all<T = Row>(sql: string, ...params: SqlParam[]): T[];
   /** BEGIN/COMMIT at depth 0, SAVEPOINT/RELEASE when nested. Throws ⇒ rolls back. */
   transaction<T>(fn: () => T): T;
+  /** A write transaction whose end is the caller's to say, for one that ends with another file's. `transaction` inside it nests. Null when one is open. */
+  hold(): Hold | null;
   close(): void;
+}
+
+/** Ends once: `keep` commits, `drop` takes it all back. A `keep` that throws has taken it back. */
+export interface Hold {
+  keep(): void;
+  drop(): void;
 }
 
 interface RawStatement {
@@ -550,6 +558,36 @@ export function openDb(path: string, opts: OpenDbOptions = {}): Db {
       } finally {
         depth -= 1;
       }
+    },
+    hold(): Hold | null {
+      if (depth !== 0) return null;
+      exec("BEGIN IMMEDIATE");
+      depth += 1;
+      let open = true;
+      const drop = (): void => {
+        if (!open) return;
+        open = false;
+        depth -= 1;
+        try {
+          exec("ROLLBACK");
+        } catch {
+          // As in `transaction`: nothing is left open either way.
+        }
+      };
+      return {
+        keep: () => {
+          if (!open) return;
+          try {
+            exec("COMMIT");
+          } catch (err) {
+            drop();
+            throw err;
+          }
+          open = false;
+          depth -= 1;
+        },
+        drop,
+      };
     },
     // A REAL close: every statement finalized first, so the driver closes the
     // connection now. A second call does nothing (node:sqlite throws on a double

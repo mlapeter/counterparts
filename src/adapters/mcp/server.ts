@@ -6214,11 +6214,12 @@ export class McpServer {
           ...(under === undefined ? {} : { beneath: under }),
         };
       });
-      const added = store.addFeelings(deposit.memoryId, inputs, {
+      const onto = deposit.memoryId;
+      const added = store.door(() => store.addFeelings(onto, inputs, {
         provenance: rows.map((f) => ({ source: f.source, recordedLater: f.recorded_later, createdAt: f.created_at, recordedDay: f.recorded_day ?? null })),
         // The writer's model, when every one carried had the same (the store records one per call).
         ...(rows.every((f) => f.model === rows[0]!.model) && typeof rows[0]!.model === "string" ? { model: rows[0]!.model } : {}),
-      });
+      }));
       const n = added.ids.length;
       return {
         feelings: {

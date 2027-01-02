@@ -9,15 +9,19 @@
 /** Keys that hold a folder, wherever they sit in a bag. The project travels in their place, as its git address. */
 const FOLDER_KEYS = new Set(["scope", "folder", "cwd", "dir", "path"]);
 
-/** `writtenDay`, `revisedDay`, `craftBornDay`, `usedDay`, `statedOnDay`, `livedDay`: every lived-day key the code writes ends so and holds a number. */
-const isLivedDay = (key: string, value: unknown): boolean => /(?:Day|_day)$/.test(key) && typeof value === "number";
+/** `writtenDay`, `revisedDay`, `craftBornDay`, `usedDay`, `statedOnDay`, `livedDay`: every lived-day key the code writes ends so, or is `day` itself (a night's close, `open-close.ts`), and holds a number. */
+const isLivedDay = (key: string, value: unknown): boolean => /(?:Day|_day|^day)$/.test(key) && typeof value === "number";
 
 /** A value that is a path from a drive's or a home's root, whole. Words that merely mention one are words. */
 const isPath = (value: unknown): boolean => typeof value === "string" && !/\s/.test(value) && (/^(?:\/|~\/)[^/]/.test(value) || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\"));
 
 const stays = (key: string, value: unknown): boolean => FOLDER_KEYS.has(key) || isLivedDay(key, value) || isPath(value);
 
+/** `threadReopenedBy: "night:37"`: whose close it was, and a lived day that means another date elsewhere. The colon stays: `open-close.ts#reopenedFromNight` reads it, so no other computer's night closes the thread again. */
+const NIGHT_OF = /^night:\d+$/;
+
 function strip(value: unknown): unknown {
+  if (typeof value === "string" && NIGHT_OF.test(value)) return "night:";
   if (Array.isArray(value)) return value.filter((v) => !isPath(v)).map(strip);
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => (stays(k, v) ? [] : [[k, strip(v)]])));
