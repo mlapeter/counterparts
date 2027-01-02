@@ -286,11 +286,23 @@ export function isSelfPageRow(store: ReadOnlyStore, id: string): boolean {
  *     a page to quietly render as empty.
  */
 export function readSelfPage(store: Store): SelfPage | null {
+  return pageAs(store, (id) => store.asShown().readProse(id));
+}
+
+/**
+ * The page as it is stored, with the sentences that say a memory deleted less than 24 hours ago, which an undo brings back
+ * (`store/page-words.ts`). For the code that writes and measures it; nobody is shown it.
+ */
+export function readStoredPage(store: Store): SelfPage | null {
+  return pageAs(store, (id) => store.readProse(id));
+}
+
+function pageAs(store: Store, read: (id: string) => ProseDoc): SelfPage | null {
   const id = findPageRow(store);
   if (id === null) return null;
   let doc: ProseDoc;
   try {
-    doc = store.readProse(id);
+    doc = read(id);
   } catch {
     return null;
   }

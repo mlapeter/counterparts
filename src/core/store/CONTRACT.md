@@ -324,6 +324,7 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    What hangs on a reflection's entry goes the same way: with a whole entry, every tag and every feeling's and nudge's
    words; with a cut one, those that say it. The feeling stays (`night-words.ts#besideWithout`).
    A reason somebody wrote on another row goes whole when it quotes the memory, and what was decided stands (`reasons.ts`).
+   The self page and every version of it lose the sentences that say it, and only those (`page-words.ts`); the versions stay.
    From the hold on, `asShown()` gives both that way to whatever shows them; the store's own reads give what is stored.
    Copies taken BEFORE a removal still hold the memory, and the report says so rather than
    implying the machine is clean (G19's `VACUUM INTO` is why no copy taken AFTER one does).

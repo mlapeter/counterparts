@@ -14,7 +14,7 @@ import type { FolderOn } from "../../core/dream/slices.js";
 import { isInteractive, confirm, isPromptAborted, ask } from "./ui.js";
 import { EXIT, openCounterpart, openStoreAt, describeDirRefusal } from "./commands-shared.js";
 import { BRIEFING_KEY, markWakeBehind } from "../../core/self/index.js";
-import { mentionCount, mentionPlacesWords, mentionWords, recordMentions } from "../../core/self/mentions.js";
+import { mentionCount, mentionPlacesWords, mentionWords, quotedInWords, recordMentions } from "../../core/self/mentions.js";
 import { dreamingSetting } from "../../core/dream/index.js";
 import type { Io } from "./commands-shared.js";
 
@@ -280,7 +280,9 @@ function removeOne(
     // its words: places and sentence keys only, so the wake leaves those
     // sentences out from now on and the night rewrites them.
     try {
-      for (const p of [replan, ...replan.copies]) if (recordMentions(store, p.targetId, p.mentions, now()) !== null) markWakeBehind(store, "removal");
+      // What says it in its own words too (`quoted`): the erase takes it from the page now, and a page written back from
+      // an older reading is hidden and cut by this.
+      for (const p of [replan, ...replan.copies]) if (recordMentions(store, p.targetId, { ...p.mentions, page: [...p.mentions.page, ...(p.mentions.quoted ?? [])] }, now()) !== null) markWakeBehind(store, "removal");
     } catch {
       /* the record is the night's help, never the removal's condition */
     }
@@ -315,6 +317,7 @@ function removeOne(
     // Only when it is mentioned somewhere: the block a script reads stays byte for byte for a memory nothing mentions.
     const elsewhere = mentionCount(replan.mentions) === 0 ? null : mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\``, nightRuns: dreamsRun(store) });
     if (elsewhere !== null) io.out(`  ${elsewhere}`);
+    else if (replan.mentions.quotedIn !== undefined) io.out(`  ${quotedInWords(replan.mentions) ?? ""}`);
     return "removed";
   } catch (err) {
     io.err(`removal failed: ${describeDirRefusal(err)}`);
@@ -377,6 +380,8 @@ function printRemovalPlan(io: Io, plan: RemovalPlan, still: StillSaid | null): v
   // only when it is mentioned somewhere, so the block a script reads is
   // byte for byte what it was for a memory nothing else mentions.
   const places = mentionPlacesWords(plan.mentions);
+  const quotedIn = quotedInWords(plan.mentions);
+  if (quotedIn !== null) io.out(`  ${quotedIn}`);
   if (places !== null) io.out(`  also mentioned in (rewritten without it tonight, or at once with --now): ${places}`);
   io.out(`  other memories whose text overlaps (ids only): ${plan.contamination.length}`);
   for (const id of plan.contamination) io.out(`    ${id}`);

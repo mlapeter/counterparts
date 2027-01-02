@@ -117,7 +117,7 @@ describe("in chat", () => {
     expect(note).toBe(
       `Deleted: "${MERGED}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. ` +
         `${STAYS}"${LINES[0]!}" (${ids[0]!}); "${LINES[1]!}" (${ids[1]!}); "${LINES[2]!}" (${ids[2]!}). About the deleted one: ` +
-        "I only looked for places that cite it or quote its title; text that mentions it in other words isn't found yet. " +
+        "I only looked for places that cite it or quote it; text that mentions it in other words isn't found yet. " +
         "Lines shown earlier in this conversation that named it are from before the delete. " +
         "Ask the person whether the other memories should go too. On a yes, delete each by its id.",
     );

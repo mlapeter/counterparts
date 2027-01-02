@@ -149,6 +149,8 @@ import {
   serializeMeta,
 } from "./prose.js";
 import type { ProseDoc, ProseType } from "./prose.js";
+import { quotedOnPage } from "./night-words.js";
+import { PAGE_ROWS, pageTextWithout } from "./page-words.js";
 import {
   DEFAULT_LENGTH_NORM,
   NEIGHBOURS_KEPT,
@@ -781,6 +783,7 @@ export const WRITE_METHODS = [
   // S2 (2026-12-20): a "same as" link, in v13's pre-provisioned `derivations` table (no DDL).
   "linkSame",
   "clearOldReflectionWords",
+  "inOneWrite",
 ] as const;
 
 export type WriteMethod = (typeof WRITE_METHODS)[number];
@@ -1581,6 +1584,44 @@ export class Store {
     // transaction, so a write it refuses has staged nothing.
     this.writeGuard?.(site);
   }
+
+  /**
+   * READ AND WRITE WITH NOBODY IN BETWEEN: `fn` inside one write transaction, which another process's erase waits for.
+   * For a write that puts back what it has just read (my page, 2027-01-02).
+   *
+   * THE INDEX COMES AFTER THE COMMIT, as an undo's does (`reindexUndone`). Inside, each save of a set-down could wait for a
+   * busy index while nobody else could save, and an index made anew meanwhile couldn't see the rows. Inside they only go
+   * on the index's list, with the write itself: ended in between, the worker indexes them.
+   */
+  inOneWrite<T>(fn: () => T): T {
+    if (this.toIndex !== null) return this.mutate("inOneWrite", fn);
+    const ids = (this.toIndex = new Set<string>());
+    let out: T;
+    try {
+      out = this.mutate("inOneWrite", () => {
+        const made = fn();
+        for (const id of ids) this.pendIndex(id);
+        return made;
+      });
+    } finally {
+      this.toIndex = null;
+    }
+    let busy = false;
+    for (const id of ids) {
+      try {
+        // One wait for a busy index, not one for each.
+        if (!busy) busy = this.hardlyWaiting(() => this.reindexThese([id])).failed > 0;
+      } catch {
+        busy = true;
+      }
+      if (busy) this.indexAgainSoon(id);
+      else for (const w of this.writtenMeanwhile) w.add(id);
+    }
+    return out;
+  }
+
+  /** What a write inside `inOneWrite` saved, to be indexed once that is committed. */
+  private toIndex: Set<string> | null = null;
 
   /** The one slot `guardWrites` fills. */
   private writeGuard: ((site: string) => void) | null = null;
@@ -4549,10 +4590,8 @@ export class Store {
       const cutoffDay = this.livedDay() - this.retentionDays;
       // The self page's row keeps every version (owner, 2026-12-15): the row
       // with `type = 'schema'`, `kind = 'self'`, `meta.role = 'page'`
-      // (`self/page.ts#SELF_PAGE_ROLE`, spelled here because store/ imports
-      // nothing from self/). One indexed lookup of at most a handful of rows.
-      const pageRows = `SELECT id FROM memories WHERE type = 'schema' AND kind = 'self'
-         AND json_valid(meta) AND json_extract(meta, '$.role') = 'page'`;
+      // (`page-words.ts#PAGE_ROWS`). One indexed lookup of at most a handful of rows.
+      const pageRows = PAGE_ROWS;
       const doomed = this.ops.get<{ n: number }>(
         `SELECT COUNT(*) AS n FROM versions WHERE version_day < ? AND memory_id NOT IN (${pageRows})`,
         cutoffDay,
@@ -5301,6 +5340,32 @@ export class Store {
     return (this.shownAs ??= shownStore(this, this.ops, (id) => this.isDenied(id), new Set(WRITE_METHODS)));
   }
   private shownAs: ReadOnlyStore | null = null;
+
+  /**
+   * My page's texts without what says this one memory, each null when nothing does (`page-words.ts`). Asked afresh, and
+   * only while its words are here: held, or not deleted at all. READ-ONLY.
+   */
+  pageTextsWithout(id: string, texts: readonly string[]): (string | null)[] {
+    const its = this.ops.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ? AND body != ''", id);
+    if (its === undefined) return texts.map(() => null);
+    const quotes = quotedOnPage(this, this.ops, its, [...new Set([id, ...this.deniedIds()])]);
+    return texts.map((text) => pageTextWithout(text, quotes));
+  }
+
+  /** Of each text: does it say this one memory, deleted or not? For texts too long to cut only to know. READ-ONLY. */
+  textsSaying(id: string, texts: readonly string[]): boolean[] {
+    const its = this.ops.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ? AND body != ''", id);
+    if (its === undefined) return texts.map(() => false);
+    return texts.map(quotedOnPage(this, this.ops, its, [...new Set([id, ...this.deniedIds()])]));
+  }
+
+  /** Of each text: does it say a deleted memory whose words are still here? Asked afresh, for what decides a write. READ-ONLY. */
+  saysHidden(texts: readonly string[]): boolean[] {
+    const is = texts.map(() => false);
+    if (texts.length === 0) return is;
+    for (const id of this.deniedIds()) for (const [i, left] of this.pageTextsWithout(id, texts).entries()) if (left !== null) is[i] = true;
+    return is;
+  }
 
   read(id: string): StoredMemory {
     return memoryReads.read(this, id);
@@ -7480,6 +7545,11 @@ export class Store {
    * other failure still throws, as before.
    */
   private indexOne(doc: ProseDoc, sameWords = false): void {
+    if (this.toIndex !== null) {
+      // One whose words stayed is in the index as it is.
+      if (!sameWords) this.toIndex.add(doc.id);
+      return;
+    }
     try {
       this.hardlyWaiting(() => this.indexOneNow(doc, sameWords));
       // One whose words stayed kept its vector, whatever that was made of.
@@ -7586,6 +7656,7 @@ export class Store {
    * worker brings box 3 in line with what the row IS by then (`reindexPending`).
    */
   private deindexOne(id: string): void {
+    if (this.toIndex !== null) return void this.toIndex.add(id);
     try {
       this.hardlyWaiting(() => deindexDoc(this.cache, id));
     } catch (err) {
