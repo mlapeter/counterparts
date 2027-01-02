@@ -83,3 +83,13 @@ words are a new memory.
 Saying them once more is a new memory already where they came by sync (`came-saying.ts#cameSaying`). Where they were said
 first the ledger refuses them until #1254 is joined; then `counterpart-deposit.ts#freedOfNewer` and `cameSaying` are one
 rule in two places, and its answer that names both (`replacedOf`) has to look at synced memories too.
+
+## 7. Every save reads all that came by sync
+
+Today: `came-saying.ts#cameSaying` compares what is said with every memory another computer sent, without case and spacing, as
+the ledger does. Comparing alone took 53 ms for 17,000 invented memories (2027-01-02), and it grows with the memory.
+
+A possible fix: a hash of the words so compared, kept beside the memory in sync's own tables and written as it lands.
+
+To settle first: it is made from somebody's words, so it has to go with their erase and with a wording that is taken out, and
+follow every rewording. Each of those needs its test on a real erase.
