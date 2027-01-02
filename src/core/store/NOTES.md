@@ -2757,7 +2757,8 @@ erase, goes with the old one. An older build erasing in this store after `done` 
 
 **A belief a dream proposed** (the same day) was the other place. Its `dream_changes` row keeps a statement and who it is
 about, and no memory in `ref`, so an erase passed it by; the reflection that was shown it has a copy. Both are emptied when
-the erased row is one of its `sources`, or the belief it became (`candidatesDecided`), or when the statement quotes it. No
-other dream change holds words. Earlier erases' leftovers go in the same one-time clean-up, known by `removal_tombstone`;
+the erased row is one of its `sources`, or the belief it became (`candidatesDecided`), or when the statement quotes it. The
+erased id leaves `sources` too. Until then the next reflection was still offered it, and could adopt it. No other dream
+change holds words. Earlier erases' leftovers go in the same one-time clean-up, known by `removal_tombstone`;
 one that only quoted an erased memory can't be told any more. The belief itself is a memory of its own and stays until it
 is erased. It all happens in the chase's own write, so `chased` and `complete` are only said after it.

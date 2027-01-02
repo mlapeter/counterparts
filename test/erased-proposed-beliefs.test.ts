@@ -70,6 +70,7 @@ describe("a belief a dream proposed", () => {
       const detail = c.store.reflection(n.reflection)!.detail;
       expect(detail).not.toContain(MARK);
       expect(detail).not.toContain("Zebulon");
+      if (which !== "belief") expect(c.store.dreamChanges(n.dream)[0]!.detail + detail).not.toContain(n[which]);
       expect((JSON.parse(detail) as Record<string, unknown>)["candidatesDecided"]).toEqual(was["candidatesDecided"]);
     });
   }
@@ -90,12 +91,19 @@ describe("a belief a dream proposed", () => {
     expect(proposed(n.dream)[2]).toEqual(["", ""]);
   });
 
-  test("is not offered again to a later reflection of the same dream", () => {
-    const n = night();
-    c.store.recordDreamChange(n.dream, { action: "belief-candidate", detail: { subject: "me", statement: `${MARK} again`, sources: [n.source] } });
-    erase(n.source);
-    const again = c.reflections.begin({ session: "s2", dream: n.dream });
-    expect(JSON.stringify(again)).not.toContain(MARK);
+  test("is not offered to the reflection that comes after the erase", () => {
+    const offered = (gone: boolean, date: string): boolean => {
+      c.store.advanceClock(date);
+      const sources = [put("Zebulon skipped supper again."), put("Zebulon stayed late at the yard.")];
+      const begun = c.dreams.begin({ session: "s" });
+      if (!begun.ok) throw new Error(begun.reason);
+      const dream = begun.bundle.dream;
+      c.dreams.propose({ dream, session: "s", changes: [{ action: "belief-candidate", subject: "Zebulon", text: `${MARK} hours hide him.`, sources }] });
+      c.dreams.journal({ dream, session: "s", title: "A yard", text: "Lamps over a yard." });
+      if (gone) erase(sources[0]!);
+      return JSON.stringify(c.reflections.begin({ session: "s", dream })).includes(MARK);
+    };
+    expect([offered(false, "2026-12-02"), offered(true, "2026-12-03")]).toEqual([true, false]);
   });
 });
 

@@ -58,7 +58,8 @@ const WRITTEN_SINCE: ReadonlySet<string> = new Set(["line"]);
  * names no memory in `ref`, so an erase used to pass it by. The reflection that
  * was shown it keeps a copy. Both lose their words, whatever was decided about
  * it, when `gone` says so of a memory it rests on or of the belief it became,
- * or `quoted` of what it says. The rows, the ids and the decision stay.
+ * or `quoted` of what it says. The erased id leaves its `sources`; the rows, the
+ * other ids and the decision stay.
  * Inside the caller's transaction. Returns how many rows it emptied.
  */
 export function clearCandidates(db: Db, gone: (id: string) => boolean, quoted: (text: string) => boolean = () => false): number {
@@ -78,22 +79,26 @@ export function clearCandidates(db: Db, gone: (id: string) => boolean, quoted: (
   for (const r of reflections) for (const [candidate, belief] of listed(r.detail["candidatesDecided"]).map(listed)) if (typeof belief === "string" && gone(belief)) became.add(candidate);
   const goes = (candidate: unknown, d: Record<string, unknown>): boolean =>
     became.has(candidate) || listed(d["sources"]).some((x) => typeof x === "string" && gone(x)) || (typeof d["statement"] === "string" && quoted(d["statement"]));
+  const emptied = (d: Record<string, unknown>): Record<string, unknown> => {
+    const without = parsed(saidInDetail(JSON.stringify(d))?.without ?? JSON.stringify(d));
+    return Array.isArray(without["sources"]) ? { ...without, sources: without["sources"].filter((x) => typeof x !== "string" || !gone(x)) } : without;
+  };
 
   let n = 0;
   for (const c of db.all<{ dream_id: string; seq: number; detail: string }>("SELECT dream_id, seq, detail FROM dream_changes WHERE action = 'belief-candidate'")) {
     const id = `${c.dream_id}#${String(c.seq)}`;
-    if (!goes(id, parsed(c.detail))) continue;
+    const d = parsed(c.detail);
+    if (!goes(id, d)) continue;
     became.add(id);
-    const said = saidInDetail(c.detail);
-    if (said === null) continue;
-    db.run("UPDATE dream_changes SET detail = ? WHERE dream_id = ? AND seq = ?", said.without, c.dream_id, c.seq);
+    const now = JSON.stringify(emptied(d));
+    if (now === JSON.stringify(d)) continue;
+    db.run("UPDATE dream_changes SET detail = ? WHERE dream_id = ? AND seq = ?", now, c.dream_id, c.seq);
     n += 1;
   }
   for (const r of reflections) {
     const kept = listed(r.detail["beliefCandidates"]).map((pair) => {
       const [candidate, d] = listed(pair) as [unknown, Record<string, unknown> | undefined];
-      const said = d !== null && typeof d === "object" && goes(candidate, d) ? saidInDetail(JSON.stringify(d)) : null;
-      return said === null ? pair : [candidate, JSON.parse(said.without) as unknown];
+      return d !== null && typeof d === "object" && goes(candidate, d) ? [candidate, emptied(d)] : pair;
     });
     const now = JSON.stringify({ ...r.detail, beliefCandidates: kept });
     if (kept.length === 0 || now === JSON.stringify(r.detail)) continue;
