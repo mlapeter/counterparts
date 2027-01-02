@@ -5,11 +5,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { run } from "../../src/adapters/cli/index.js";
+import { SYNC_PATHS } from "../../src/core/sync/wire.js";
 import { DAY, HOUR, World, alike, correct, filesSaying, forget, level, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
 import type { Machine, Place } from "./sync-end-to-end-kit.js";
 
@@ -44,7 +45,8 @@ async function type(m: Machine, command: string): Promise<string> {
   const args = given.stdout.split("\n").slice(0, -1);
   const out: string[] = [];
   const io = { out: (l: string) => void out.push(l), err: (l: string) => void out.push(l), prompt: async () => "yes", tty: { stdin: true, stdout: true } };
-  const code = await run(args, { io, env: {}, home: m.home, processes: () => ({ looked: true, processes: [] }) });
+  // Its own folders and network, as the kit has them for its commands.
+  const code = await m["here"](() => run(args, { io, env: {}, home: m.home, processes: () => ({ looked: true, processes: [] }), sync: { fetch: m.fetch } }));
   assert.equal(code, 0, out.join("\n"));
   return out.join("\n");
 }
@@ -145,19 +147,58 @@ for (const [what, how] of ways)
     }
   });
 
-test("what hasn't reached the account is named before the yes, deletes first: gone back all the same, such a delete is to be made again", { timeout: 60_000 }, async () => {
+test("what hasn't reached the account is sent before the question: an undo and a delete made since the last round stand", { timeout: 60_000 }, async () => {
   const w = await World.open("going-back");
   try {
     const ann = w.person("ann@example.com");
     const laptop = await ann.computer("old laptop");
     const desk = await ann.computer("desk");
-    const [lamp, gate, chair] = [await save(laptop, LAMP), await save(laptop, GATE), await save(laptop, CHAIR)];
+    const [lamp, gate] = [await save(laptop, LAMP), await save(laptop, GATE)];
     await laptop.syncOn();
     await desk.syncOn();
     await level(laptop, desk);
     const command = await wayBackOf(laptop);
+    await forget(laptop, lamp);
+    await level(laptop, desk);
+    await undo(laptop, lamp);
+    await forget(laptop, gate);
+    const said = await goBack(laptop, command);
+    assert.match(said, /^Sending what your online account hasn't heard of yet/mu);
+    assert.doesNotMatch(said, /your online account:|never will/u);
+    await w.pass(2 * DAY);
+    await level(desk);
+    await desk.worker();
+    await level(desk);
+    await is([desk, ann.online], lamp, "live");
+    await is([desk, ann.online], gate, "erased");
+  } finally {
+    await w.close();
+  }
+});
+
+test("what can't be sent is named before the yes, deletes and undone deletes first", { timeout: 60_000 }, async () => {
+  const w = await World.open("going-back");
+  try {
+    const ann = w.person("ann@example.com");
+    const laptop = await ann.computer("old laptop");
+    const desk = await ann.computer("desk");
+    const brought = "The dunlin mirror hangs by the stairs.";
+    const [lamp, gate, chair, mirror] = [await save(laptop, LAMP), await save(laptop, GATE), await save(laptop, CHAIR), await save(laptop, brought)];
+    await laptop.syncOn();
+    await desk.syncOn();
+    await level(laptop, desk);
+    const command = await wayBackOf(laptop);
+    await forget(laptop, mirror);
+    await level(laptop, desk);
     laptop.offline = true;
-    for (const id of [lamp, gate, chair]) await forget(laptop, id);
+    await undo(laptop, mirror);
+    for (const id of [lamp, gate]) await forget(laptop, id);
+    // Deleted, undone and deleted again: one delete. Deleted and undone: none.
+    await w.pass(HOUR);
+    await undo(laptop, gate);
+    await w.pass(HOUR);
+    await forget(laptop, gate);
+    await forget(laptop, chair);
     await undo(laptop, chair);
     await save(laptop, "The smew lantern was lit on Friday.");
     for (let day = 0; day < 2; day += 1) {
@@ -166,12 +207,60 @@ test("what hasn't reached the account is named before the yes, deletes first: go
     }
     await is([laptop], lamp, "erased");
     const said = await goBack(laptop, command);
-    assert.match(said, /^2 deletes and 1 other change made here haven't reached your online account, and won't if you go on\. To send them first, stop here and run `counterparts sync --now`\.$/mu);
-    assert.match(said, /^If your account can't be reached, that won't help: .*delete it again\.$/mu);
+    assert.match(said, /^2 deletes, 1 undone delete and 1 other change made here haven't reached your online account: they couldn't be sent just now, and never will be if you go on\.$/mu);
+    assert.match(said, /^What you deleted and couldn't be sent is still online and on your other computers, and you would have to delete it again\.$/mu);
+    assert.match(said, /^What you brought back with an undo that couldn't be sent is deleted there all the same, 24 hours after you deleted it\.$/mu);
     laptop.offline = false;
     await laptop.syncOn();
     await level(laptop, desk);
     await is([laptop, desk, ann.online], lamp, "live");
+    await is([laptop, desk, ann.online], mirror, "erased");
+  } finally {
+    await w.close();
+  }
+});
+
+test("gone back before the first round got through: nothing can be counted, and that is said", { timeout: 60_000 }, async () => {
+  const w = await World.open("going-back");
+  try {
+    const laptop = await w.person("ann@example.com").computer("old laptop");
+    await save(laptop, LAMP);
+    laptop.wire = (path, go) => (path.endsWith(SYNC_PATHS.append) || path.endsWith(SYNC_PATHS.read) ? Promise.reject(new TypeError("no network")) : go());
+    const on = await laptop.cli(["sync", "--on", "--server", w.r.origin]);
+    assert.match(on.text, /Sync is on/u);
+    const said = await goBack(laptop, await wayBackOf(laptop));
+    assert.match(said, /^(?:Not everything done here has reached your online account: it couldn't all be sent just now|1 change made here hasn't reached your online account)/mu);
+  } finally {
+    await w.close();
+  }
+});
+
+test("another memory's file isn't called an older copy of this one; an older copy turned on in another account says whose it was", { timeout: 60_000 }, async () => {
+  const w = await World.open("going-back");
+  try {
+    const laptop = await w.person("ann@example.com").computer("old laptop");
+    const other = await w.person("bea@example.com").computer("desk");
+    await save(laptop, LAMP);
+    await save(other, GATE);
+    await laptop.syncOn();
+    await level(laptop);
+    const command = await wayBackOf(laptop);
+    const out = join(w.root, "a copy");
+    assert.equal((await other.cli(["backup", "--out", out])).code, 0);
+    const file = readdirSync(out, { recursive: true }).map(String).find((f) => f.endsWith(".sqlite"))!;
+    await type(laptop, command);
+    const cleo = w.person("cleo@example.com");
+    await cleo.online.wake();
+    const theirs = await laptop.cli(["sync", "--on", "--server", w.r.origin], { as: cleo, mine: "no" });
+    assert.match(theirs.text, /This is an older copy of a memory that was in another account\. Going on puts what it holds into this one\./u);
+
+    // In the account again, and then a file from elsewhere.
+    await laptop.syncOn();
+    await level(laptop);
+    await type(laptop, `counterparts import "${join(out, file)}"`);
+    const on = await laptop.cli(["sync", "--on", "--server", w.r.origin], { mine: "no" });
+    assert.match(on.text, /You signed in as/u);
+    assert.doesNotMatch(on.text, /older copy/u);
   } finally {
     await w.close();
   }
@@ -192,3 +281,46 @@ test("a memory that never synced: import asks as it always did, and turning sync
     await w.close();
   }
 });
+
+for (const [what, moves, undone] of [["where it moved to", true, false], ["in a folder of its own that stays", false, false], ["also when the going back is undone", true, true]] as const)
+  test(`the copy gone back to still goes on the day that was named, ${what}`, { timeout: 60_000 }, async () => {
+    const w = await World.open("going-back");
+    try {
+      const laptop = await w.person("ann@example.com").computer("old laptop");
+      // The usual place, beside the store, is moved with it.
+      if (moves) {
+        const { snapshots: _, ...usual } = laptop.settings;
+        Object.defineProperty(laptop, "settings", { get: () => usual });
+        writeFileSync(laptop.config, JSON.stringify(usual));
+      }
+      const lamp = await save(laptop, LAMP);
+      await laptop.syncOn();
+      await level(laptop);
+      const command = await wayBackOf(laptop);
+      const before = dirname(fileIn(command));
+      const until = /before sync, until (.+?), when/u.exec((await laptop.cli(["sync"])).text)![1]!;
+      await forget(laptop, lamp);
+      for (let day = 0; day < 3; day += 1) {
+        await w.pass(DAY);
+        await laptop.worker();
+      }
+      const said = await goBack(laptop, command);
+      const at = /The file you imported is (now|still) at (.+?)\. It isn't encrypted: it is removed on (.+?), as before/u.exec(said);
+      assert.ok(at !== null, said);
+      assert.deepEqual([at[1], at[3]], [moves ? "now" : "still", until]);
+      const after = dirname(at[2]!);
+      assert.deepEqual([existsSync(after), existsSync(before)], [true, !moves]);
+      assert.doesNotMatch((await laptop.cli(["sync"])).text, /counterparts import/u, "gone back to already");
+      if (undone) await type(laptop, "counterparts start-fresh --undo --yes --nothing-is-open");
+      const where = undone ? before : after;
+      for (let day = 3; day < 13; day += 1) await w.pass(DAY);
+      await laptop.worker();
+      assert.ok(existsSync(where), "its day hasn't come");
+      await w.pass(DAY);
+      await laptop.worker();
+      assert.equal(existsSync(where), false);
+      assert.ok(existsSync(dirname(where)), "the folder, and what else is in it, stays");
+    } finally {
+      await w.close();
+    }
+  });

@@ -89,10 +89,14 @@ import { isInteractive, typed } from "./ui.js";
 import { passphraseFor } from "./passphrase.js";
 import { realProcessLister } from "./wire.js";
 import { ROUND, clearSync } from "../sync/round.js";
-import { WENT_BACK, leaves, leavesWords, noteWentBack } from "../sync/went-back.js";
+import { syncCommand } from "./commands-sync.js";
+import { WENT_BACK, leaves, leavesWords, noteWentBack, unsent } from "../sync/went-back.js";
 import { inTheirWords } from "../sync/state.js";
 import type { Leaves } from "../sync/went-back.js";
-import { EXIT, customConfigPath, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
+import { WAY_BACK, carryWayBacks, wayBacks } from "../sync/way-back.js";
+import type { WayBack } from "../sync/way-back.js";
+import { readableDate } from "../../core/time.js";
+import { EXIT, customConfigPath, hostConfigFor, newerMemoryLine, q, snapshotsDirBeside } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 import { DASHBOARD_DEFAULT_PORT } from "./commands-dashboard.js";
 import { STORE_PREVIOUS_PARKED_KEY } from "./commands-start-fresh.js";
@@ -306,12 +310,12 @@ function checkDecrypted(plain: Buffer, shown: string, env: Record<string, string
 }
 
 /** What the account of the memory in use hasn't heard from it. One that can't be read says nothing, and is set aside whole. */
-function leftBehind(storeDir: string): Leaves | null {
+function leftBehind(storeDir: string): { readonly leaves: Leaves | null; readonly copies: readonly WayBack[] } | null {
   try {
     if (!everInAnAccount(storeDir)) return null;
     const store = Store.open({ dir: storeDir, observer: true });
     try {
-      return leaves(store);
+      return { leaves: leaves(store), copies: wayBacks(store) };
     } finally {
       store.close();
     }
@@ -328,12 +332,7 @@ function everInAnAccount(storeDir: string): boolean {
   if (log !== undefined && log.size > 0) return true;
   return readImmutable(file, (ask) =>
     ask("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_state'").length > 0
-    && ask(`SELECT 1 FROM sync_state WHERE key IN ('${ROUND.ACCOUNT}', '${WENT_BACK}')`).length > 0);
-}
-
-/** `"…"`, for a path printed to be pasted. */
-export function q(path: string): string {
-  return `"${path.replace(/(["\\$`])/g, "\\$1")}"`;
+    && ask(`SELECT 1 FROM sync_state WHERE key IN ('${ROUND.ACCOUNT}', '${WENT_BACK}', '${WAY_BACK}')`).length > 0);
 }
 
 /** The port a dashboard's command line names, else the default (and that it was a guess). */
@@ -575,8 +574,19 @@ export async function importCommand(
   // ── the yes ──────────────────────────────────────────────────────────────
   const settingAside = plan.parks.some((s) => s.label === "store");
   // Only of a memory that is in an account, or was.
-  const left = settingAside ? leftBehind(storeDir) : null;
-  for (const line of left === null ? [] : leavesWords(left)) io.out(inTheirWords(line, installRoute(env)));
+  let left = settingAside ? leftBehind(storeDir) : null;
+  // What its account hasn't heard of goes there first, as `sync --now` sends it. It changes nothing that this is about.
+  if (left !== null && left.leaves !== null && unsent(left.leaves) && (parsed.flags["yes"] === true || isInteractive(io, env))) {
+    io.out("Sending what your online account hasn't heard of yet …");
+    const quiet: Io = { out: () => undefined, err: () => undefined };
+    try {
+      await syncCommand(storeDir, quiet, { command: "sync", positional: [], flags: { now: true } }, false, false, env, opts.sync, configPresent ? { path: configPath, snapshots: snapshotsConfigured, named: false } : undefined);
+    } catch {
+      // What didn't get through is said below.
+    }
+    left = leftBehind(storeDir) ?? left;
+  }
+  for (const line of left === null || left.leaves === null ? [] : leavesWords(left.leaves)) io.out(inTheirWords(line, installRoute(env)));
   if (parsed.flags["yes"] !== true) {
     if (!isInteractive(io, env)) {
       io.err("refused: this isn't an interactive console and nothing was confirmed. Pass --yes. Nothing has changed.");
@@ -594,8 +604,17 @@ export async function importCommand(
 
   const asideStore = plan.parks.find((s) => s.label === "store")?.to ?? null;
   const asideSnaps = plan.parks.find((s) => s.label === "snapshots")?.to ?? null;
+  // One of the backups that go aside, and where it is then.
+  const afterwards = (path: string): string => {
+    if (left === null || asideSnaps === null || plan.snapshotsDir === null) return path;
+    const inside = relative(realpathDeep(plan.snapshotsDir), realpathDeep(path));
+    return inside.startsWith("..") || isAbsolute(inside) ? path : join(asideSnaps, inside);
+  };
 
   // ── stage the copy and open it THERE ─────────────────────────────────────
+  // Known for an older copy of this memory: the one from before sync, or one of its backups.
+  const backups = plan.snapshotsDir ?? plan.snapshotsElsewhere;
+  const ownCopy = left !== null && (left.copies.some((w) => realpathDeep(w.where) === realpathDeep(dirname(source.path))) || (backups !== null && dirname(realpathDeep(dirname(source.path))) === realpathDeep(backups)));
   const parent = dirname(storeDir);
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   let staged = join(parent, `${basename(storeDir)}.new-${String(process.pid)}`);
@@ -636,7 +655,8 @@ export async function importCommand(
       // all. Two computers under one id would each take the other's changes for its own. This one starts with sync off.
       wasSynced = store.syncStep((t) => {
         const was = clearSync(t);
-        noteWentBack(t, left);
+        noteWentBack(t, ownCopy ? left?.leaves ?? null : null);
+        carryWayBacks(t, left?.copies ?? [], afterwards);
         return was;
       });
       store.setMeta(STORE_IMPORTED_KEY, plan.date);
@@ -765,13 +785,12 @@ export async function importCommand(
   if (copyBeside !== null) {
     io.out(`The copy taken before the upgrade is at ${copyBeside}, kept apart from the backups in ${String(finalSnapshots)} (they belong to the memory set aside), so rollback won't offer it.`);
   }
-  // One of the backups that went aside is where they are now.
-  const inSnaps = asideSnaps === null || final.snapshotsDir === null ? ".." : relative(realpathDeep(final.snapshotsDir), realpathDeep(source.path));
-  const fileNow = left === null || asideSnaps === null || inSnaps.startsWith("..") || isAbsolute(inSnaps) ? source.path : join(asideSnaps, inSnaps);
+  const fileNow = afterwards(source.path);
+  const goes = left?.copies.find((w) => realpathDeep(afterwards(w.where)) === realpathDeep(dirname(fileNow)))?.until;
   io.out(
     decrypted !== null
       ? `The encrypted file you imported is still at ${fileNow}, as it was; nothing decrypted was left on disk.`
-      : `The file you imported is ${fileNow === source.path ? "still" : "now"} at ${fileNow}. It isn't encrypted: delete it once you're happy.`,
+      : `The file you imported is ${fileNow === source.path ? "still" : "now"} at ${fileNow}. It isn't encrypted: ${goes === undefined ? "delete it once you're happy" : `it is removed on ${readableDate(goes)}, as before, or when Counterparts next runs after that day`}.`,
   );
   if (wasSynced) io.out("It was syncing where it came from. Here sync is off: `counterparts sync --on` turns it on for this computer.");
   io.out("");

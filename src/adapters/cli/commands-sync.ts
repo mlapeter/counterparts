@@ -33,11 +33,10 @@ import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigi
 import { WAY_BACK, noteWayBack, wayBacks } from "../sync/way-back.js";
 import { LEAVE, NO_SYNC_HERE, STILL_LISTED, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { cantKeep } from "../sync/this-computer.js";
-import { wentBackDone, wentBackWords } from "../sync/went-back.js";
-import { q } from "./commands-import.js";
+import { wentBack, wentBackDone } from "../sync/went-back.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { sweepHeldRemovals } from "./removal.js";
-import { EXIT, hostConfigFor, openCounterpart, resolveDir, snapshotsDirBeside } from "./commands-shared.js";
+import { EXIT, hostConfigFor, openCounterpart, q, resolveDir, snapshotsDirBeside } from "./commands-shared.js";
 import { snapshot, snapshotName } from "./snapshot.js";
 import type { Store } from "../../core/store/index.js";
 import type { FetchLike } from "../sync/http-log.js";
@@ -165,8 +164,8 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
 }
 
 /** The copy from before sync, its day, how to go back to it and what that costs. Said when sync is turned on, and by `sync` until it goes. */
-const howBack = (w: WayBack, on: boolean, { which, route }: Telling): readonly string[] => [
-  `You can go back to how this memory was before sync, until ${readableDate(w.until)}, when that copy is removed. ${on ? "Run `counterparts sync --now` first, so that everything done here has reached your account. Then close" : "Close"} every other app that uses this memory and run, in a terminal${route === "plugin" ? " (it needs `npm install -g counterparts`)" : ""}:`,
+const howBack = (w: WayBack, { which, route }: Telling): readonly string[] => [
+  `You can go back to how this memory was before sync, until ${readableDate(w.until)}, when that copy is removed. Close every other app that uses this memory and run, in a terminal${route === "plugin" ? " (it needs `npm install -g counterparts`)" : ""}:`,
   `  counterparts import ${q(join(w.where, DATABASE_FILE))}${which}`,
   "On this computer that loses what was saved since, and brings back what was deleted since. Sync is off then. If you turn it on again, everything comes back as it is in your account, and what was deleted there is deleted here too.",
 ];
@@ -176,7 +175,7 @@ function tell(store: Store, io: Telling, syncs = true): void {
   io.out(syncLine(s, store));
   for (const line of syncNotes(s, store, syncs, "npm")) io.out(`  ${line}`);
   // On its day it is as good as gone.
-  for (const w of wayBacks(store)) if (existsSync(w.where) && localDate(store.now(), store.zone()) < w.until) for (const line of howBack(w, s.on, io)) io.out(`  ${line}`);
+  for (const w of wayBacks(store)) if (w.aside !== true && existsSync(w.where) && localDate(store.now(), store.zone()) < w.until) for (const line of howBack(w, io)) io.out(`  ${line}`);
 }
 
 async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundReport> {
@@ -266,9 +265,9 @@ const NOT_MINE = "Not turned on. This computer is signed out again, and nothing 
 
 /** One that was in that account before has most of it there, and so has the one an older copy took the place of. */
 function joining(store: Store, account: Account): string {
-  const back = wentBackWords(store, account.id);
-  const again = back !== null || store.syncRead(tieOf)?.is === "tied";
-  return `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. ${back === null ? "" : `${back} `}What was saved in folders you turned off or set to read only stays here. ${again ? "Nothing new has been sent yet." : "Nothing has been sent yet."}`;
+  const back = wentBack(store, account.id);
+  const again = back?.same === true || store.syncRead(tieOf)?.is === "tied";
+  return `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. ${back === null ? "" : `${back.words} `}What was saved in folders you turned off or set to read only stays here. ${again ? "Nothing new has been sent yet." : "Nothing has been sent yet."}`;
 }
 const ask = (store: Store, u: Unanswered): readonly [string, string] => [
   joining(store, u.account),

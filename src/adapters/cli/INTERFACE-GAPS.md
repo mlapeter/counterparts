@@ -458,12 +458,15 @@ For two weeks `sync` prints the `counterparts import "<the copy>"` that puts bac
 command of its own would be better: no path to copy, and one place that does it in order.
 
 - It finds the copy itself (`wayBacks`), and says so where there is none, or its day has passed.
-- With sync on, it runs a round first. If that doesn't get through, it says what hasn't reached the account, deletes
-  apart (`went-back.ts#leavesWords`), before it asks.
-- Then the import that exists, its question and its look for what else is open included.
+- Then the import that exists, which sends what is unsent first, its question and its look for what else is open included.
 
-Estimate: 60 to 100 lines and their tests. It still needs a terminal, and every other app that uses the memory closed, so
+Estimate: 40 to 80 lines and their tests. It still needs a terminal, and every other app that uses the memory closed, so
 a plugin-only install is no better off than with the printed command.
 
 Left as it is until then: with sync off nothing is counted, so what is unsent is said in general words; and a copy put
 back by hand isn't noticed, so turning sync on again doesn't say that it was an older one.
+
+**`start-fresh` and the day that copy goes.** `import` carries the date into the memory that takes over, with where the
+copy is by then, so it still goes on its day. `start-fresh` moves the same folders, doesn't open the memory it sets aside,
+and carries nothing: the copy then stays with that memory until somebody deletes it. Owed: read the note from the file
+alone, and hand it to `carryWayBacks` where the new store's beginning is recorded. About 20 lines and a test.

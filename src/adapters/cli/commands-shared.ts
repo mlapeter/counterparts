@@ -161,6 +161,11 @@ export interface Parsed {
   flags: Record<string, string | boolean | undefined>;
 }
 
+/** `"…"`, for a path printed to be pasted. */
+export function q(path: string): string {
+  return `"${path.replace(/(["\\$`])/g, "\\$1")}"`;
+}
+
 /**
  * THE ONE DOOR IN FRONT OF A BULK WRITE: the store is named by the `--dir`
  * FLAG, typed on this command line, or the command refuses.
