@@ -71,12 +71,13 @@ import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
 import type { Mentions } from "../../core/self/mentions.js";
 import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
-import { indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
+import { drain, indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, nextHoldAt, noteBeside, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
 import type {
   EraseMark,
+  Steps,
   ProseDoc,
   OwnerRemovalOutcome,
   OwnerRemovalRequest,
@@ -964,6 +965,11 @@ export function ownerRemoval(
   request: OwnerRemovalRequest,
   opts: RemovalOptions = {},
 ): OwnerRemovalOutcome {
+  return drain(removalSteps(store, request, opts));
+}
+
+/** The same in pieces, for the sweep. Others save in between: what is decided on is asked again in the write that acts on it. */
+function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: RemovalOptions): Steps<OwnerRemovalOutcome> {
   const emit = opts.onEvent ?? ((): void => {});
   const notes: RemovalNote[] = [];
   const append = (stage: RemovalNote["stage"], addendum?: string, memoryId: string = request.targetId): void => {
@@ -1042,7 +1048,9 @@ export function ownerRemoval(
   for (const e of earlier) doomedText += `${store.row(e.id)?.title ?? ""}\n${store.row(e.id)?.body ?? ""}\n`;
 
   // What every row says now: the erase changes some of them, and the index follows (`Store#reindexSince`).
-  const before = store.noteRows(doomedText);
+  yield;
+  const before = yield* store.noteRowsSteps();
+  yield;
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
   //    THE COPIES ARE ASKED FOR AGAIN IN THE SAME WRITE: in a large memory it is a while since the plan, and one
@@ -1173,6 +1181,7 @@ export function ownerRemoval(
     unchased.push("operational rows");
   }
   const unfinished = targets.map((t) => t.targetId).filter((id) => wordsLeft(store, id));
+  yield;
 
   // EVERYTHING THAT FOLLOWS THE BLANKING (`AFTER`). In a sweep the files wait for its end, once for all it erased.
   const ids = [...targets.map((t) => t.targetId), ...earlierGone.map((e) => e.id)];
@@ -1189,8 +1198,8 @@ export function ownerRemoval(
     ...(opts.wait === undefined ? {} : { wait: opts.wait }),
     ...(opts.onStep === undefined ? {} : { onStep: opts.onStep }),
   };
-  follow(pass, (step) => step.files !== true);
-  if (opts.later === undefined) follow(pass, (step) => step.files === true);
+  yield* follow(pass, (step) => step.files !== true);
+  if (opts.later === undefined) yield* follow(pass, (step) => step.files === true);
 
   // THE DURABLE RECORD MUST NOT CLAIM MORE THAN THE CONSOLE (third review's
   // open question; 2027-01-01). `complete` is said once every step has been
@@ -1270,7 +1279,7 @@ interface Step {
   readonly files?: true;
   /** What it says by throwing. */
   readonly failed: string;
-  run(a: After, leave: (line: string, id?: string, round?: string) => void): void;
+  run(a: After, leave: (line: string, id?: string, round?: string) => void): void | Steps<void>;
 }
 
 /**
@@ -1333,8 +1342,8 @@ const AFTER: readonly Step[] = [
     // The bytes go with the VACUUM of the last step.
     name: "index",
     failed: "cache",
-    run: (a) => {
-      a.store.reindexSince(a.mark);
+    run: function* (a) {
+      yield* a.store.reindexSteps(a.mark);
       a.chased.push("cache");
     },
   },
@@ -1346,9 +1355,9 @@ const AFTER: readonly Step[] = [
     // which is what says no memory holds them; with that undone, so is this.
     name: "cue words",
     failed: "operational.cue_edges (words no memory holds now may still be wired to other memories)",
-    run: (a) => {
+    run: function* (a) {
       if (a.left.some((l) => l.step === "index") || a.terms.length === 0) return;
-      const n = a.store.sweepCueEdges({ staleOnOrBefore: -1, terms: a.terms }, () => false);
+      const n = yield* a.store.sweepCueEdgesSteps({ staleOnOrBefore: -1, terms: a.terms }, () => false);
       if (n > 0) a.chased.push(`operational.cue_edges(${n} more: words no memory holds now)`);
     },
   },
@@ -1399,13 +1408,17 @@ const AFTER: readonly Step[] = [
 export const STEPS_AFTER_BLANKING: readonly string[] = AFTER.map((s) => s.name);
 
 /** Do these steps. Never throws: what one could not do is in `left`, and the next goes on. */
-function follow(a: After, which: (step: Step) => boolean): void {
+function* follow(a: After, which: (step: Step) => boolean): Steps<void> {
+  let first = true;
   for (const step of AFTER) {
     if (!which(step)) continue;
+    if (!first) yield;
+    first = false;
     a.onStep?.(step.name);
     const leave = (line: string, id?: string, round?: string): void => void a.left.push({ step: step.name, line, ...(id === undefined ? {} : { id }), ...(round === undefined ? {} : { round }) });
     try {
-      step.run(a, leave);
+      const pieces = step.run(a, leave);
+      if (pieces !== undefined) yield* pieces;
     } catch {
       leave(step.failed);
     }
@@ -1682,11 +1695,7 @@ export function sweepHeldRemovals(
   store: Store,
   opts: Pick<RemovalOptions, "onEvent" | "onStep" | "wait"> & { now?: number } = {},
 ): HoldSweepReport {
-  const steps = sweepSteps(store, opts);
-  for (;;) {
-    const step = steps.next();
-    if (step.done === true) return step.value;
-  }
+  return drain(sweepSteps(store, opts));
 }
 
 /**
@@ -1702,7 +1711,7 @@ export function sweepHeldRemovals(
 export function* sweepSteps(
   store: Store,
   opts: Pick<RemovalOptions, "onEvent" | "onStep" | "wait"> & { now?: number } = {},
-): Generator<void, HoldSweepReport> {
+): Steps<HoldSweepReport> {
   const now = opts.now ?? store.now();
   const due = dueHolds(store, now);
   opts.onEvent?.("cli.removal.sweep.listed", { due: due.length });
@@ -1721,7 +1730,7 @@ export function* sweepSteps(
     try {
       if (!claimUnfinished(store, u.id, now)) continue;
       taken += 1;
-      const outcome = ownerRemoval(
+      const outcome = yield* removalSteps(
         store,
         { targetId: u.id, actor: u.actor, reason: u.reason, requestedAt: now },
         { ...told, claimed: true, finish: true, later },
@@ -1749,7 +1758,7 @@ export function* sweepSteps(
     }
     const later: Later[] = [];
     try {
-      const outcome = ownerRemoval(
+      const outcome = yield* removalSteps(
         store,
         { targetId: hold.id, actor: "self", reason: HELD_ERASE_WHY, requestedAt: now },
         { ...told, claimed: true, later },
@@ -1782,7 +1791,7 @@ export function* sweepSteps(
     const pass = { store, ids: [...again], terms: "all" as const, chased: [], left, ...(opts.wait === undefined ? {} : { wait: opts.wait }), ...(opts.onStep === undefined ? {} : { onStep: opts.onStep }) };
     if (again.size > 0 || owed) {
       try {
-        follow({ ...pass, mark: store.noteRows() }, (step) => step.files !== true);
+        yield* follow({ ...pass, mark: yield* store.noteRowsSteps() }, (step) => step.files !== true);
       } catch {
         left.push({ step: "index", line: "cache" });
       }
@@ -1793,7 +1802,7 @@ export function* sweepSteps(
     const stuck = (u: (typeof over)[number]): boolean => u.tries > 0 && left.some((l) => l.id === undefined || l.id === u.id);
     const fold = erased.length > 0 || over.some((u) => !stuck(u)) || (over.length === 0 && left.length === 0);
     for (const file of AFTER.filter((step) => step.files === true && fold)) {
-      follow({ ...pass, mark: NOTHING_READ }, (step) => step === file);
+      yield* follow({ ...pass, mark: NOTHING_READ }, (step) => step === file);
       if (file !== AFTER.at(-1)) yield;
     }
   }
@@ -1838,7 +1847,7 @@ export function* sweepSteps(
 }
 
 /** For the files: no row is compared. */
-const NOTHING_READ: EraseMark = { whole: false, rows: new Map(), words: [] };
+const NOTHING_READ: EraseMark = { whole: false, rows: new Map(), owed: "" };
 
 const soonest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.min(a, b));
 

@@ -188,6 +188,9 @@ import {
   termIndexReady,
   TERMS_CURSOR_META_KEY,
   TERMS_META_KEY,
+  EMBEDDER_HELD_META_KEY,
+  EMBEDDER_META_KEY,
+  EMBEDDER_REBUILD_META_KEY,
 } from "./cache.js";
 import { STEMMER_VERSION } from "./stem.js";
 import { summarizeDay } from "../event-rollup.js";
@@ -569,12 +572,39 @@ export function indexOwedSince(store: Pick<Store, "getMeta">): number | null {
   return v === undefined ? null : Number.parseInt(v, 10) || 0;
 }
 
+/** Work in pieces: whoever runs it may let others go first at each `yield`. */
+export type Steps<T> = Generator<void, T>;
+/** All of it, now. */
+export function drain<T>(steps: Steps<T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
+/** About how long one piece of an erase's work on the index takes, in ms. On a server everybody waits that long. */
+const PIECE_MS = 25;
+/** Says when a piece has lasted long enough, and begins the next. */
+function pieces(): () => boolean {
+  let from = performance.now();
+  return () => {
+    const now = performance.now();
+    if (now - from < PIECE_MS) return false;
+    from = now;
+    return true;
+  };
+}
+
 /** `Store#noteRows`. */
 export interface EraseMark {
   readonly whole: boolean;
   readonly rows: ReadonlyMap<string, string>;
-  /** The index's words for what is being erased: its own entry may be missing. */
-  readonly words: readonly string[];
+  /** What the note said then (`ERASING_META_KEY`). */
+  readonly owed: string;
+}
+interface Reindexed {
+  readonly rebuilt: boolean;
+  readonly removed: number;
+  readonly reindexed: number;
 }
 /** At most this many wait; beyond it the oldest fall to the vector backfill (and a rebuild for their words). */
 const INDEX_PENDING_MAX = 1000;
@@ -4598,6 +4628,7 @@ export class Store {
         if (row === undefined || row.archived === 1 || row.superseded_by !== null || this.isDenied(id)) return;
         indexDoc(this.cache, id, indexTextOf(row.title, row.body));
       });
+      for (const w of this.writtenMeanwhile) w.add(id);
     } catch (err) {
       // The undo stands. An erase making the whole index again outlasts the wait, and has left this one out: the worker's.
       this.deferIndex(id, errorCode(err));
@@ -4612,16 +4643,22 @@ export class Store {
    * memory it replaced comes back), so it is the rows that are asked, not a list
    * somebody keeps. One cut short leaves its note, and the next rebuilds the lot.
    *
-   * ONE WRITE, the note and the reading: another erase's rows are blanked before it, and then its note is here to be
-   * found, or after it, and then the comparison finds the rows.
+   * THE NOTE FIRST, THEN THE READING, which takes a while and goes in pieces. Another erase that blanks a row before its
+   * hash is read here has changed the note by then, and the whole index is made again, as after one cut short.
    */
-  noteRows(erasing = ""): EraseMark {
-    const words = indexTerms(erasing);
-    return this.mutate("noteRows", () => {
-      const whole = this.getMeta(ERASING_META_KEY) !== undefined;
-      this.setMeta(ERASING_META_KEY, this.owedNow());
-      return { whole, rows: this.rowsAsIndexed(), words };
+  *noteRowsSteps(): Steps<EraseMark> {
+    const owed = this.owedNow();
+    const whole = this.mutate("noteRows", () => {
+      const had = this.getMeta(ERASING_META_KEY) !== undefined;
+      this.setMeta(ERASING_META_KEY, owed);
+      return had;
     });
+    const rows = whole ? new Map<string, string>() : yield* this.rowsAsIndexed();
+    return { whole: whole || this.getMeta(ERASING_META_KEY) !== owed, rows, owed };
+  }
+
+  noteRows(): EraseMark {
+    return drain(this.noteRowsSteps());
   }
 
   private owedNow(): string {
@@ -4649,138 +4686,195 @@ export class Store {
    * (the console's `chaseWriteAheadLog`), which write the file anew from live
    * rows alone. This sees to it that no live row holds the words.
    *
-   * The whole index is rebuilt as before when an earlier erase never got here,
-   * or the index isn't one this build wrote throughout.
+   * EVERY LIVE ROW IS COMPARED WITH ITS ENTRY, word for word, so whatever the index is behind on is put right, an
+   * interrupted save too. Every memory is indexed again when an earlier erase never got here, or the index isn't one
+   * this build wrote throughout.
+   *
+   * IN PIECES, and others save in between. Nothing found in an earlier piece is trusted for a write: each batch is a
+   * transaction that asks again who is deleted and reads its rows then. An entry somebody wrote since this began is
+   * theirs, and right. One cut short leaves its note, and the next does all of it again.
    */
-  reindexSince(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+  *reindexSteps(mark: EraseMark): Steps<Reindexed> {
     this.assertWritable("reindexSince");
     // Before any row is read: what it says now is what this pays (`ERASING_META_KEY`).
     const owed = this.getMeta(ERASING_META_KEY);
-    const terms = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", TERMS_META_KEY)?.value;
-    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache)) return this.reindexAll(owed);
+    if (cacheAhead(this.cache) !== null) return this.reindexAll(owed);
+    const written = new Set<string>();
+    this.writtenMeanwhile.add(written);
     try {
-      return this.reindexChanged(mark, owed);
+      const terms = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", TERMS_META_KEY)?.value;
+      const all = mark.whole || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache);
+      const vectors = all ? embeddingCount(this.cache) : 0;
+      const hold = all ? heldEmbedder(this.cache) : null;
+      const ids = all ? yield* this.everyId() : yield* this.behind(mark);
+      const { removed, reindexed } = yield* this.reindexEach(ids, written, all);
+      this.indexPaid(owed);
+      this.vectorsDropped(vectors, hold);
+      this.emit("cache.erased", undefined, { removed, reindexed });
+      return { rebuilt: all, removed, reindexed };
     } catch (err) {
       // Busy is for a later try (the note stands). Anything else is an index that can't be read: made again.
       if (isLocked(err)) throw err;
       return this.reindexAll(owed);
+    } finally {
+      this.writtenMeanwhile.delete(written);
     }
   }
 
+  reindexSince(mark: EraseMark): Reindexed {
+    return drain(this.reindexSteps(mark));
+  }
+
+  /** For each `reindexSteps` under way, the ids this store has indexed since it began. */
+  private readonly writtenMeanwhile = new Set<Set<string>>();
+
   /** In one transaction: one cut short leaves the index as it was, and its note. */
-  private reindexAll(owed: string | undefined): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+  private reindexAll(owed: string | undefined): Reindexed {
     const report = this.cache.transaction(() => this.rebuildCache());
     this.indexPaid(owed);
     return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
   }
 
-  private reindexChanged(mark: EraseMark, owed: string | undefined): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
-    const now = this.rowsAsIndexed();
-    const denied = new Set(this.deniedIds());
-    const changed = new Set<string>(this.pendingIndexIds());
-    for (const [id, was] of mark.rows) if (now.get(id) !== was) changed.add(id);
-    for (const id of now.keys()) if (!mark.rows.has(id)) changed.add(id);
-    for (const id of this.leftInIndex(denied, changed, mark.words)) changed.add(id);
-    let reindexed = 0;
+  /** Each of these as its row is by then: out of the index, and in again if it is live. */
+  private *reindexEach(ids: readonly string[], written: ReadonlySet<string>, all: boolean): Steps<{ removed: number; reindexed: number }> {
     let removed = 0;
-    this.cache.transaction(() => {
-      // ASKED AGAIN, HERE: the comparison took long, and a memory undone meanwhile has its words back in the index. Whoever
-      // writes to it next waits until this is done, so nothing read from here on is old. The rows below are read here too.
-      const still = new Set(this.deniedIds());
-      removed = still.size;
-      for (const id of still) forgetDoc(this.cache, id);
-      // Derived notes name memories by id; their writers make them again (`cacheNote`).
-      this.cache.run("DELETE FROM cache_meta WHERE key LIKE 'note:%'");
-      for (const id of changed) {
-        if (still.has(id)) continue;
-        forgetDoc(this.cache, id);
-        const row = this.row(id);
-        if (row === undefined || row.archived === 1 || row.superseded_by !== null) continue;
-        const text = indexTextOf(row.title, row.body);
-        const vec = this.embed && !noVector(row.type, parseMeta(row.meta, id)["role"]) ? this.embed(text) : null;
-        indexDoc(this.cache, id, text, vec ?? undefined);
-        reindexed += 1;
-      }
-    });
-    this.indexPaid(owed);
-    this.emit("cache.erased", undefined, { removed, reindexed });
-    return { rebuilt: false, removed, reindexed };
+    let reindexed = 0;
+    for (let at = 0; ; ) {
+      const over = pieces();
+      let next = at;
+      this.cache.transaction(() => {
+        // ASKED AGAIN, HERE: a memory undone meanwhile has its words back in the index. Whoever writes to it next waits
+        // until this is done, so nothing read from here on is old.
+        const denied = new Set(this.deniedIds());
+        while (next < ids.length && !over()) {
+          const id = ids[next++]!;
+          if (denied.has(id)) {
+            forgetDoc(this.cache, id);
+            removed += 1;
+            continue;
+          }
+          if (written.has(id)) continue;
+          forgetDoc(this.cache, id);
+          const row = this.row(id);
+          if (row === undefined || row.archived === 1 || row.superseded_by !== null) continue;
+          const text = indexTextOf(row.title, row.body);
+          const vec = this.embed && !noVector(row.type, parseMeta(row.meta, id)["role"]) ? this.embed(text) : null;
+          indexDoc(this.cache, id, text, vec ?? undefined);
+          reindexed += 1;
+        }
+        if (next < ids.length) return;
+        // Derived notes name memories by id; their writers make them again (`cacheNote`).
+        this.cache.run("DELETE FROM cache_meta WHERE key LIKE 'note:%'");
+        if (!all) return;
+        markVectorsFollowWords(this.cache);
+        // No vectors, no tag and no hold on them, as after a rebuild that drops them: the next one written tags anew.
+        if (embeddingCount(this.cache) === 0) for (const key of [EMBEDDER_META_KEY, EMBEDDER_REBUILD_META_KEY, EMBEDDER_HELD_META_KEY]) this.cache.run("DELETE FROM cache_meta WHERE key = ?", key);
+        this.cache.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", TERMS_META_KEY, STEMMER_VERSION);
+        this.cache.run("DELETE FROM cache_meta WHERE key = ?", TERMS_CURSOR_META_KEY);
+      });
+      at = next;
+      if (at >= ids.length) return { removed, reindexed };
+      yield;
+    }
+  }
+
+  /** Every memory, and every id the index has something of. */
+  private *everyId(): Steps<string[]> {
+    const ids = new Set(this.ops.all<{ id: string }>("SELECT id FROM memories").map((r) => r.id));
+    yield;
+    for (const id of yield* this.idsInIndex()) ids.add(id);
+    return [...ids];
+  }
+
+  private *idsInIndex(): Steps<Set<string>> {
+    const ids = new Set<string>();
+    for (const table of ["doc_lens", "embeddings", "ranking"]) {
+      for (const r of this.cache.all<{ id: string }>(`SELECT memory_id AS id FROM ${table}`)) ids.add(r.id);
+      yield;
+    }
+    // From one memory's words to the next one's: there are sixty rows and more to each.
+    const over = pieces();
+    for (let after = ""; ; ) {
+      const next = this.cache.get<{ id: string }>("SELECT memory_id AS id FROM doc_tokens WHERE memory_id > ? ORDER BY memory_id LIMIT 1", after);
+      if (next === undefined) return ids;
+      ids.add((after = next.id));
+      if (over()) yield;
+    }
   }
 
   /**
-   * WHAT THE INDEX HOLDS THAT THE ROWS DON'T SAY, as a rebuild would have found
-   * it: entries with no live row, and live rows whose entry is out of date (a
-   * process killed between its commit and its index write leaves one). Every
-   * live row's length is checked; and wherever the index has a word of what this
-   * erase touches, that the row still says it.
+   * What the index is behind on: every id that is deleted, every row that isn't what it was when the erase began (its
+   * vector too: a language the word index doesn't read shows in nothing else), every entry with no live row, and every
+   * live row whose entry doesn't have its words, and only them.
    */
-  private leftInIndex(denied: ReadonlySet<string>, changed: ReadonlySet<string>, said: readonly string[]): Set<string> {
-    const left = new Set<string>();
-    // Nobody's words are held but the erase's: the rows are read twice, a few hundred at a time.
+  private *behind(mark: EraseMark): Steps<string[]> {
+    const behind = new Set<string>([...this.deniedIds(), ...this.pendingIndexIds()]);
+    for (const [id, is] of yield* this.rowsAsIndexed()) if (mark.rows.get(id) !== is) behind.add(id);
     const live = new Set<string>();
-    const lens = new Map(this.cache.all<{ id: string; len: number }>("SELECT memory_id AS id, len FROM doc_lens").map((r) => [r.id, r.len]));
-    this.eachLiveRow((id, terms) => {
-      live.add(id);
-      if ((lens.get(id) ?? 0) !== terms.length) left.add(id);
-    });
-    for (const r of this.cache.all<{ id: string }>(
-      "SELECT memory_id AS id FROM doc_lens UNION SELECT memory_id FROM doc_tokens UNION SELECT memory_id FROM embeddings UNION SELECT memory_id FROM ranking",
-    )) {
-      if (!live.has(r.id)) left.add(r.id);
-    }
-    const words = new Set<string>(said);
-    for (const id of [...denied, ...changed, ...left]) {
-      for (const r of this.cache.all<{ token: string }>("SELECT token FROM doc_tokens WHERE memory_id = ?", id)) words.add(r.token);
-    }
-    const indexed = new Map<string, string[]>();
-    for (const word of words) {
-      for (const r of this.cache.all<{ id: string }>("SELECT memory_id AS id FROM doc_tokens WHERE token = ?", word)) {
-        const has = indexed.get(r.id);
-        if (has === undefined) indexed.set(r.id, [word]);
-        else has.push(word);
+    const over = pieces();
+    for (let after = ""; ; ) {
+      const rows = this.ops.all<{ id: string; title: string | null; body: string }>(
+        "SELECT id, title, body FROM memories WHERE id > ? AND archived = 0 AND superseded_by IS NULL ORDER BY id LIMIT 40",
+        after,
+      );
+      const last = rows.at(-1)?.id;
+      if (last === undefined) break;
+      const has = new Map<string, Map<string, number>>();
+      for (const t of this.cache.all<{ id: string; token: string; tf: number }>("SELECT memory_id AS id, token, tf FROM doc_tokens WHERE memory_id > ? AND memory_id <= ?", after, last)) {
+        const words = has.get(t.id);
+        if (words === undefined) has.set(t.id, new Map([[t.token, t.tf]]));
+        else words.set(t.token, t.tf);
       }
+      const lens = new Map(this.cache.all<{ id: string; len: number }>("SELECT memory_id AS id, len FROM doc_lens WHERE memory_id > ? AND memory_id <= ?", after, last).map((l) => [l.id, l.len]));
+      for (const row of rows) {
+        live.add(row.id);
+        const terms = indexTerms(indexTextOf(row.title, row.body));
+        const left = has.get(row.id) ?? new Map<string, number>();
+        for (const term of terms) left.set(term, (left.get(term) ?? 0) - 1);
+        if ((lens.get(row.id) ?? 0) !== terms.length || [...left.values()].some((n) => n !== 0)) behind.add(row.id);
+      }
+      after = last;
+      if (over()) yield;
     }
-    this.eachLiveRow((id, terms) => {
-      const has = indexed.get(id);
-      if (has === undefined || left.has(id)) return;
-      const says = new Set(terms);
-      if (has.some((word) => !says.has(word))) left.add(id);
-    });
-    return left;
+    for (const id of yield* this.idsInIndex()) if (!live.has(id)) behind.add(id);
+    return [...behind];
   }
 
   /** The words of the memories the index leaves out and nobody erased: put away, replaced, or on a hold. */
-  private saidOutOfIndex(): Set<string> {
+  private *saidOutOfIndex(): Steps<Set<string>> {
     const erased = new Set(this.deniedIds().filter((id) => this.holdState(id) === null));
-    const held = new Set(this.holds().map((h) => h.id));
     const said = new Set<string>();
-    for (const { id } of this.ops.all<{ id: string }>("SELECT id FROM memories WHERE body <> ''")) {
-      if (erased.has(id)) continue;
-      const row = this.row(id);
-      if (row === undefined || (row.archived === 0 && row.superseded_by === null && !held.has(id))) continue;
-      for (const term of indexTerms(indexTextOf(row.title, row.body))) said.add(term);
-    }
-    return said;
-  }
-
-  private eachLiveRow(each: (id: string, terms: string[]) => void): void {
+    const add = (row: { id: string; title: string | null; body: string } | undefined): void => {
+      if (row !== undefined && !erased.has(row.id)) for (const term of indexTerms(indexTextOf(row.title, row.body))) said.add(term);
+    };
+    for (const h of this.holds()) add(this.row(h.id));
+    const over = pieces();
     for (let after = ""; ; ) {
       const rows = this.ops.all<{ id: string; title: string | null; body: string }>(
-        "SELECT id, title, body FROM memories WHERE id > ? AND archived = 0 AND superseded_by IS NULL ORDER BY id LIMIT 400",
+        "SELECT id, title, body FROM memories WHERE id > ? AND (archived = 1 OR superseded_by IS NOT NULL) AND body <> '' ORDER BY id LIMIT 40",
         after,
       );
-      for (const row of rows) each(row.id, indexTerms(indexTextOf(row.title, row.body)));
-      if (rows.length < 400) return;
+      if (rows.length === 0) return said;
+      rows.forEach(add);
       after = rows.at(-1)!.id;
+      if (over()) yield;
     }
   }
 
-  private rowsAsIndexed(): Map<string, string> {
-    return new Map(
-      this.ops
-        .all<{ id: string; was: string }>("SELECT id, content_hash || '|' || archived || '|' || COALESCE(superseded_by, '') || '|' || length(body) || '|' || COALESCE(title, '') AS was FROM memories")
-        .map((r) => [r.id, r.was]),
-    );
+  /** What each row says, by its hash and what decides whether it is in the index. */
+  private *rowsAsIndexed(): Steps<Map<string, string>> {
+    const was = new Map<string, string>();
+    const over = pieces();
+    for (let after = ""; ; ) {
+      const rows = this.ops.all<{ id: string; was: string }>(
+        "SELECT id, content_hash || '|' || archived || '|' || COALESCE(superseded_by, '') || '|' || length(body) || '|' || COALESCE(title, '') AS was FROM memories WHERE id > ? ORDER BY id LIMIT 500",
+        after,
+      );
+      if (rows.length === 0) return was;
+      for (const r of rows) was.set(r.id, r.was);
+      after = rows.at(-1)!.id;
+      if (over()) yield;
+    }
   }
 
   /**
@@ -4904,18 +4998,18 @@ export class Store {
       droppedVectors,
       declaredKinds: declared.map((d) => d.what).join(",") || "none",
     });
-    if (droppingVectors > 0 || endingHold !== null) {
-      try {
-        this.appendEvent({
-          name: EMBEDDER_RECONCILED_EVENT,
-          day: this.livedDay(),
-          payload: { kind: "dropped", by: "rebuildCache", dropped: droppingVectors, releasedHold: endingHold },
-        });
-      } catch {
-        // A lost lock costs the row, never the rebuild.
-      }
-    }
+    this.vectorsDropped(droppingVectors, endingHold);
     return report;
+  }
+
+  /** The durable row of a rebuild that dropped vectors, or ended the hold on them. */
+  private vectorsDropped(dropped: number, releasedHold: string | null): void {
+    if (dropped === 0 && releasedHold === null) return;
+    try {
+      this.appendEvent({ name: EMBEDDER_RECONCILED_EVENT, day: this.livedDay(), payload: { kind: "dropped", by: "rebuildCache", dropped, releasedHold } });
+    } catch {
+      // A lost lock costs the row, never the rebuild.
+    }
   }
 
   /**
@@ -5927,12 +6021,21 @@ export class Store {
    * words nobody has any more.
    */
   sweepCueEdges(opts: { staleOnOrBefore: number; terms?: readonly string[] | "all" }, dead: (row: wave2.CueEdgeRow) => boolean): number {
+    return drain(this.sweepCueEdgesSteps(opts, dead));
+  }
+
+  *sweepCueEdgesSteps(opts: { staleOnOrBefore: number; terms?: readonly string[] | "all" }, dead: (row: wave2.CueEdgeRow) => boolean): Steps<number> {
     const asked = [...new Set(opts.terms === "all" ? wave2.cueTokens(this) : (opts.terms ?? []))].filter((t) => t.length > 0);
-    const held = asked.length === 0 ? new Map<string, number>() : docFrequency(this.cache, asked);
-    let unheld = asked.filter((t) => !((held.get(t) ?? 0) > 0));
+    let unheld: string[] = [];
+    for (let at = 0; at < asked.length; at += 200) {
+      const some = asked.slice(at, at + 200);
+      const held = docFrequency(this.cache, some);
+      unheld.push(...some.filter((t) => !((held.get(t) ?? 0) > 0)));
+      yield;
+    }
     // "all" asks about words that were never the erased one's: a put-away or held memory isn't in the index, and says its own.
     if (opts.terms === "all" && unheld.length > 0) {
-      const said = this.saidOutOfIndex();
+      const said = yield* this.saidOutOfIndex();
       unheld = unheld.filter((t) => !said.has(t));
     }
     return this.mutate("sweepCueEdges", () =>
@@ -7317,6 +7420,8 @@ export class Store {
   private indexOne(doc: ProseDoc, sameWords = false): void {
     try {
       this.indexOneNow(doc, sameWords);
+      // One whose words stayed kept its vector, whatever that was made of.
+      if (!sameWords) for (const w of this.writtenMeanwhile) w.add(doc.id);
     } catch (err) {
       if (!isLocked(err)) throw err;
       this.deferIndex(doc.id, errorCode(err));
