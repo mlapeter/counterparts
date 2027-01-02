@@ -76,7 +76,7 @@ export function tagsBundle(store: Store, fenced?: ReadonlySet<string>): TagsBund
   const cards = store.asShown().unkindedCards(SCHEMAS.TAGS_KINDS_PER_NIGHT, undefined, closed);
   // A tag only closed rows carry is that folder's word: in neither list.
   const shut = closed !== undefined && closed.size > 0;
-  const openWords = shut ? new Set(tallyTags(store).flatMap((t) => (t.memories.some((id) => !closed.has(id)) ? t.words : []))) : null;
+  const openWords = shut ? new Set(tallyTags(store.asShown()).flatMap((t) => (t.memories.some((id) => !closed.has(id)) ? t.words : []))) : null;
   return {
     on: true,
     memories: untagged.memories.map((m) => {
@@ -84,7 +84,7 @@ export function tagsBundle(store: Store, fenced?: ReadonlySet<string>): TagsBund
       return { id: m.id, title: m.title, excerpt: body.length > TAGS_EXCERPT_CHARS ? `${body.slice(0, TAGS_EXCERPT_CHARS)}…` : body, chars: body.length };
     }),
     untagged: untagged.total,
-    vocabulary: (openWords === null ? store.tagCounts({ limit: TAGS_VOCABULARY }) : store.tagCounts().filter((t) => openWords.has(t.tag)).slice(0, TAGS_VOCABULARY)).map((t) => t.tag),
+    vocabulary: (openWords === null ? store.asShown().tagCounts({ limit: TAGS_VOCABULARY }) : store.asShown().tagCounts().filter((t) => openWords.has(t.tag)).slice(0, TAGS_VOCABULARY)).map((t) => t.tag),
     pairs: lookAlikePairs(store, SCHEMAS.TAGS_MERGE_ASKS_PER_NIGHT, closed),
     cards: cards.cards,
     unkinded: cards.total,

@@ -12,6 +12,7 @@ import type { Db } from "./db.js";
 import type { ReadOnlyStore, Store } from "./index.js";
 import { SeenNights } from "./night-words.js";
 import { SeenReasons } from "./reasons.js";
+import { normalizeTag } from "./wave2.js";
 import { REDACTED_REFLECTION } from "./reflection-words.js";
 
 /** Not reads, though no write method either: they belong to who holds the store. */
@@ -23,6 +24,18 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
   const withoutWordings = (id: string): boolean => {
     const row = store.row(id);
     return row !== undefined && nights.memory(row) !== row;
+  };
+  const stands = (id: string): boolean => {
+    const row = store.row(id);
+    return row !== undefined && row.archived === 0 && row.superseded_by === null;
+  };
+  /** A list of tags with a count, in the store's own order, without so many of each. */
+  const fewer = <K extends string, T extends { readonly tag: string } & Record<K, number>>(all: T[], count: K, less: ReadonlyMap<string, number>, limit?: number): T[] => {
+    const left = all
+      .map((t) => ({ ...t, [count]: t[count] - (less.get(t.tag) ?? 0) }))
+      .filter((t) => t[count] > 0)
+      .sort((a, b) => b[count] - a[count] || Buffer.compare(Buffer.from(a.tag), Buffer.from(b.tag)));
+    return limit === undefined || limit < 0 ? left : left.slice(0, limit);
   };
   const shown: Partial<ReadOnlyStore> = {
     row: (id) => {
@@ -77,6 +90,50 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
         .map((r) => nights.reflection(r))
         .filter((r) => r.share_state === state)
         .slice(0, limit),
+    feelingsFor: (id) => nights.beside(store.feelingsFor(id)),
+    feelingsSince: (at) => nights.beside(store.feelingsSince(at)),
+    feelingsLive: () => nights.beside(store.feelingsLive()),
+    feelingsOn: (ids) => new Map([...store.feelingsOn(ids)].map(([id, rows]) => [id, nights.beside(rows)])),
+    traitsFor: (id) => nights.beside(store.traitsFor(id)),
+    traitsOn: (ids) => new Map([...store.traitsOn(ids)].map(([id, rows]) => [id, nights.beside(rows)])),
+    traitsAll: (opts) => nights.beside(store.traitsAll(opts)),
+    tagsOf: (id) => {
+      const gone = nights.tagsGone({ id }).get(id);
+      return gone === undefined ? store.tagsOf(id) : store.tagsOf(id).filter((t) => !gone.has(t.tag));
+    },
+    memoriesTagged: (tag, opts) => {
+      const gone = nights.tagsGone({ tag: normalizeTag(tag) });
+      if (gone.size === 0) return store.memoriesTagged(tag, opts);
+      const ids = store.memoriesTagged(tag, { ...opts, limit: Infinity }).filter((id) => !gone.has(id));
+      return opts?.limit === undefined ? ids : ids.slice(0, opts.limit);
+    },
+    tagUses: () => {
+      const gone = nights.tagsGone();
+      return gone.size === 0 ? store.tagUses() : store.tagUses().filter((t) => gone.get(t.memoryId)?.has(t.tag) !== true);
+    },
+    tagCounts: (opts) => {
+      const gone = nights.tagsGone();
+      if (gone.size === 0) return store.tagCounts(opts);
+      const less = new Map<string, number>();
+      for (const [id, tags] of gone) {
+        if (stands(id)) for (const t of tags) less.set(t, (less.get(t) ?? 0) + 1);
+      }
+      return fewer(store.tagCounts(), "memories", less, opts?.limit);
+    },
+    tagNeighbours: (tags, opts) => {
+      const want = new Set(tags.map(normalizeTag));
+      const gone = nights.tagsGone({ on: [...want] });
+      if (gone.size === 0) return store.tagNeighbours(tags, opts);
+      const less = new Map<string, number>();
+      for (const [id, off] of gone) {
+        const on = stands(id) ? store.tagsOf(id).map((t) => t.tag) : [];
+        if (!on.some((t) => want.has(t))) continue;
+        // Out of every pair when none of the words asked about stays on it; else only its own gone tags are.
+        const apart = !on.some((t) => want.has(t) && !off.has(t));
+        for (const t of on) if (!want.has(t) && (apart || off.has(t))) less.set(t, (less.get(t) ?? 0) + 1);
+      }
+      return fewer(store.tagNeighbours(tags), "together", less, opts?.limit);
+    },
     recallRows: () => nights.memories(store.recallRows()),
     memoryTexts: () => nights.memories(store.memoryTexts()),
     memoryTextsForCards: () => nights.memories(store.memoryTextsForCards()),
