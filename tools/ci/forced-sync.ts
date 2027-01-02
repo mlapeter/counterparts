@@ -26,6 +26,8 @@ const NO_ACCOUNT = "it starts the real nightly run, or the memory server, as its
 const FINISH = "the finish is one write with sync on, so one cut short takes its births back, and the retry may make them";
 
 const NAMES_ALL = "with sync on a night is asked to name every memory it draws on, as that decides what may leave this computer; with sync off the words are the golden's";
+const ALONE = "with sync on and no account, a delete others may have heard of is kept for up to 14 days and not 24 hours (src/core/sync/CONTRACT.md section 13), so the test's sweep has nothing to erase yet; test/sync-e-deletes.test.ts";
+const WAKE_GONE = "it wants the old saved wake still there after an erase, to show that readers look past it; with sync on the erase replaces that wake in the same write";
 
 /** file, the test's own name, why. */
 export const EXPECTED: readonly (readonly [file: string, test: string, why: string])[] = [
@@ -33,7 +35,10 @@ export const EXPECTED: readonly (readonly [file: string, test: string, why: stri
   ["test/doctor.test.ts", "day 0: a store that has never held a boundary has no amber", SYNC_OFF],
   ["test/doctor.test.ts", "day 1: the first boundary is today's and the night run has not finished, so Sweep, Sleep, Backfill and Snapshots say so in green", SYNC_OFF],
   ["test/handoff-written-again.test.ts", "two processes on one session's handoff: the words the second replaces are the first's, and both are kept", ONE_THREAD],
-  ["test/hold-local.test.ts", "R1, the review's probe: two due holds, the second undone while the first is being erased — the second survives whole", ONE_THREAD],
+  ["test/resave-after-delete.test.ts", "after the hold's erase: the sweep erases it, then the same words are stored", ALONE],
+  ["test/resave-after-delete.test.ts", "the re-save survives: held, re-saved, a night, then the hold's erase — the new one stands and recall finds it", ALONE],
+  ["test/erase-clears-hash.test.ts", "claude.ai: delete_memory, then the sweep, with the server still open; a second memory in the same words keeps its own row", ALONE],
+  ["test/ws1-held-wake.test.ts", "after an owner removal: every reader gets a fresh assembly with the deny-list — the other memory, never this one", WAKE_GONE],
   ["test/night-child-error-text.test.ts", "end to end through bin/nightly.ts, the stand-in first on PATH: the row says signed out", NO_ACCOUNT],
   ["test/reflect-beliefs.test.ts", "the births budget is on the row at each birth: a finish cut short after its births cannot birth past it on retry", FINISH],
   ["test/night-holes.test.ts", "`claude -p`, then the Agent SDK, pass and spend nothing; a person's prompt starts the one night", NO_ACCOUNT],
