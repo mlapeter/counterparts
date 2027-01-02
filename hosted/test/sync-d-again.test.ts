@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { syncRound } from "../../src/adapters/sync/round.js";
 import { supersede, undo } from "../../src/core/reconsolidation.js";
+import { holdForRemoval, releaseHold } from "../../src/core/removal-hold.js";
+import { keepCore, retireCore } from "../../src/core/sleep/index.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AccountLog } from "../../src/core/sync/log.js";
 import { computer as machine } from "../../test/sync-d-fixture.js";
@@ -130,6 +132,7 @@ describe("rows sent again, from before something was taken back here", () => {
       },
       async (w) => {
         assert.deepEqual(await w.everywhere(inRecall(a, b)), thrice([true, true]));
+        assert.deepEqual(await w.everywhere((s) => s.row(a)?.fade), thrice(1));
         const state = await w.everywhere((s) => s.contradictionBetween(a, b)?.state);
         assert.ok(!state.includes("settled"), state.join());
       },
@@ -270,6 +273,32 @@ describe("rows sent again, from before something was taken back here", () => {
         assert.deepEqual(await w.everywhere((s) => (s.row(here) ?? s.row(there))?.event_date), thrice(null));
       },
       (s) => void (there = save(s)),
+    );
+  });
+
+  test("a delete undone, the memory back with its words everywhere", async () => {
+    let a = "";
+    await again(
+      async (d) => {
+        a = await d.say({ text: NINE });
+        await d.round();
+        assert.equal(holdForRemoval(d.store, a).ok, true);
+      },
+      (d) => void releaseHold(d.store, a),
+      async (w) => assert.deepEqual(await w.everywhere((s) => [s.holdState(a), s.row(a)?.body]), thrice([null, NINE])),
+    );
+  });
+
+  test("a memory the owner kept in the core, and let go", async () => {
+    let a = "";
+    await again(
+      async (d) => {
+        a = await d.say({ text: NINE });
+        d.store.updatePhysics(a, { promotedIdentity: true });
+        d.m.did(() => assert.equal(keepCore(d.store, { id: a, why: "my ferry", actor: "owner" }).ok, true));
+      },
+      (d) => void d.m.did(() => assert.equal(retireCore(d.store, { id: a, reason: "no longer", actor: "owner" }).ok, true)),
+      async (w) => assert.deepEqual(await w.everywhere((s) => s.row(a)?.promoted_identity), thrice(0)),
     );
   });
 });

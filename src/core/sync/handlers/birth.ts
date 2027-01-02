@@ -57,7 +57,7 @@ const MAY_BE_EMPTY = ["happenedOn", "eventDate", "occurredOn", "saidBy", "status
 /**
  * Without what was taken off it since: a tag this computer took off later in
  * the log, a feeling of a night that is undone here, a date that was cleared
- * here after it was last set there. Rows sent again (`../merge/rows.ts`) tell
+ * here after it was last set there, a place in the core it was let go from. Rows sent again (`../merge/rows.ts`) tell
  * them as they were.
  */
 export function asItStands<K extends "save" | "card.save">(ctx: ApplyContext<K>): ApplyContext<K> {
@@ -66,9 +66,11 @@ export function asItStands<K extends "save" | "card.save">(ctx: ApplyContext<K>)
   const mine = memory.tags.length === 0 ? null : ownTagsAfter(ctx.tables, id, ctx.seq ?? 0);
   const tags = mine === null ? memory.tags : memory.tags.filter((t) => mine(t.tag) !== "off");
   const feelings = notOfAnUndoneNight(ctx.store, id, memory.feelings);
+  // Let go from the core here: what it had gathered elsewhere doesn't put it back. A keep since is an entry of its own.
+  const strength = ctx.payload.strength?.promotedIdentity === true && ctx.store.row(id)?.promoted_identity === 0 && ctx.store.coreDemoted(id) ? { strength: { ...ctx.payload.strength, promotedIdentity: false } } : {};
   const cleared = id === memory.id ? {} : clearedSince(ctx, id);
-  if (tags.length === memory.tags.length && feelings.length === memory.feelings.length && Object.keys(cleared).length === 0) return ctx;
-  return { ...ctx, payload: { ...ctx.payload, memory: { ...memory, tags, feelings, ...cleared } } };
+  if (tags.length === memory.tags.length && feelings.length === memory.feelings.length && Object.keys(cleared).length === 0 && strength.strength === undefined) return ctx;
+  return { ...ctx, payload: { ...ctx.payload, ...strength, memory: { ...memory, tags, feelings, ...cleared } } };
 }
 
 /** Under its own id each field's later change stands (`land.ts`). Under another, what is empty here is filled in, so what was emptied here is told apart. */
