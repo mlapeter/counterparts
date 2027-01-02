@@ -4,14 +4,17 @@
  * yes. The real command, worker and server; invented people and text.
  */
 import assert from "node:assert/strict";
-import { cpSync, existsSync, renameSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, renameSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { accountOf } from "../../src/adapters/sync/account.js";
+import { same } from "../../src/adapters/sync/here.js";
+import type { Here } from "../../src/adapters/sync/here.js";
 import { ROUND } from "../../src/adapters/sync/round.js";
 import { readSignIn, readUnanswered, signInOf, unansweredPath, writeUnanswered } from "../../src/adapters/sync/sign-in-file.js";
-import { ANN, BOB, cli, dirOf, holds, on, otherOf, peek, r, remember, start, stop, worker } from "./sync-d-rig.js";
+import { ANN, BOB, accountGone, cli, dirOf, holds, on, otherOf, peek, r, remember, start, stop, worker } from "./sync-d-rig.js";
 
 before(() => start("sync-d-copied"));
 after(stop);
@@ -40,13 +43,13 @@ test("a store copied whole to somebody else's computer: nothing goes or comes, i
   await worker("bobs", undefined, c.fetch);
   const now = await cli("bobs", ["sync", "--now"], { fetch: c.fetch });
   assert.deepEqual(c.asked, []);
-  assert.match(now.text, /this memory was copied or moved, so it isn't signed in here\. Run `counterparts sync --on` to sign in again/);
+  assert.match(now.text, /this memory was copied, moved or put back from a backup, so it isn't signed in here\. Run `counterparts sync --on` to sign in again/);
   await cli("desk", ["sync", "--now"]);
   await otherOf(ANN, "anns-other");
   assert.deepEqual([holds("anns-other", his), holds("anns-other", hers), holds("bobs", hers)], [false, true, false]);
 
   const bob = await on("bobs", { as: BOB });
-  assert.match(bob.text, /synced with another account before/);
+  assert.match(bob.text, /first used with another account.*Sign in with the account this memory was first used with \(a…@example\.com\)/s);
   // Turned off there, the first computer stays signed in: the sign-in was never the copy's to end.
   const off = counting();
   await cli("bobs", ["sync", "--off"], { fetch: off.fetch });
@@ -86,20 +89,37 @@ test("a folder moved on the same disk stays signed in", async () => {
   assert.equal((await cli("new-place", ["sync", "--now"])).code, 0);
 });
 
-test("a disk that gives the folder a new inode each time asks twice, and never again", async () => {
-  await synced("share");
-  const remount = (): void => peek("share", (s) => s.syncStep((t) => t.set("round.folder", JSON.stringify({ ...(JSON.parse(t.get("round.folder")!) as object), ino: "12345", made: 1 }))));
-  for (const _ of [1, 2]) {
-    remount();
-    assert.equal(signedIn("share"), "moved");
-    assert.equal((await on("share")).code, 0);
-    assert.equal(signedIn("share"), "in");
+test("however often a path was another folder, a copy that lies at it later is signed out", async () => {
+  await synced("home");
+  const kept = (n: number): string => dirOf(`kept-${String(n)}`);
+  for (const n of [1, 2, 3]) {
+    cpSync(dirOf("home"), kept(n), { recursive: true });
+    renameSync(dirOf("home"), `${kept(n)}-was`);
+    renameSync(kept(n), dirOf("home"));
+    assert.equal(signedIn("home"), "moved");
+    assert.equal((await on("home")).code, 0);
+    assert.equal(signedIn("home"), "in");
   }
-  remount();
-  assert.equal(signedIn("share"), "in");
-  // Another folder is still another one.
-  cpSync(dirOf("share"), dirOf("share-copy"), { recursive: true });
-  assert.equal(signedIn("share-copy"), "moved");
+  cpSync(dirOf("home"), kept(4), { recursive: true });
+  renameSync(dirOf("home"), dirOf("the-first"));
+  renameSync(kept(4), dirOf("home"));
+  assert.equal(signedIn("the-first"), "in");
+  const his = await remember("home", "/work/bobs");
+  const c = counting();
+  await worker("home", undefined, c.fetch);
+  await cli("home", ["sync", "--now"], { fetch: c.fetch });
+  assert.deepEqual([signedIn("home"), c.asked], ["moved", []]);
+  await otherOf(ANN, "anns-other");
+  await cli("anns-other", ["sync", "--now"]);
+  assert.equal(holds("anns-other", his), false);
+});
+
+test("a disk that gives no inodes: the path and the time it was made, both", () => {
+  const was: Here = { ino: "0", made: 1_000_000, path: "/data" };
+  const seen = (now: Partial<Here>, then: Partial<Here> = {}): boolean => same({ ...was, ...then }, { ...was, ...now });
+  assert.deepEqual([seen({}), seen({ made: 9_000_000 }), seen({ path: "/other" }), seen({ made: null }), seen({ made: null }, { made: null }), seen({ ino: "7" })], [true, false, false, false, false, false]);
+  const real = { ino: "7" };
+  assert.deepEqual([seen({ ...real, path: "/other" }, real), seen({ ...real, made: null }, real), seen({ ...real, made: 9_000_000 }, real), seen({ ino: "8" }, real)], [true, true, false, false]);
 });
 
 for (const [what, note] of [["gone", null], ["not to be read", "{broken"], ["of nobody", '{"id":"","email":"x"}']] as const)
@@ -114,7 +134,7 @@ for (const [what, note] of [["gone", null], ["not to be read", "{broken"], ["of 
         const said = await cli(name, ["sync", "--on", "--server", r.origin], { as, fetch: c.fetch });
         assert.notEqual(said.code, 0);
         assert.match(said.text, state === "on" ? /no note of which account it syncs with, so nothing was sent or read/ : /which account with is gone or can't be read.*Nothing was sent or changed/);
-        assert.match(said.text, /counterparts backup.*counterparts import/);
+        assert.match(said.text, /counterparts backup --out <folder>.*close every other app.*counterparts import/);
         assert.deepEqual(c.asked.filter((p) => p !== "/sync/identity" && !p.startsWith("/oauth")), []);
       }
     }
@@ -122,6 +142,29 @@ for (const [what, note] of [["gone", null], ["not to be read", "{broken"], ["of 
     await otherOf(BOB, "bobs-other");
     assert.equal(holds("bobs-other", id), false);
   });
+
+test("an account deleted and made again with the same address: it says so, and what it says to do works", async () => {
+  const cat = "cat@example.com";
+  const before = await synced("again", cat);
+  await accountGone(cat);
+  await cli("again", ["sync", "--now"]);
+  const since = await remember("again", "/work/again", "The cat door was painted green.");
+  const no = await on("again", { as: cat });
+  assert.notEqual(no.code, 0);
+  assert.match(no.text, /an older account that had the same address, cat@example\.com.*counterparts backup --out <folder>.*counterparts import <file>/s);
+  assert.doesNotMatch(no.text, /sign out|first used with/i);
+
+  const out = dirOf("again-copy");
+  assert.equal((await cli("again", ["backup", "--out", out])).code, 0);
+  const file = readdirSync(out, { recursive: true }).map(String).find((f) => f.endsWith(".sqlite"))!;
+  const came = await cli("again", ["import", join(out, file), "--yes", "--nothing-is-open"]);
+  assert.equal(came.code, 0, came.text);
+  const yes = await on("again", { as: cat });
+  assert.equal(yes.code, 0, yes.text);
+  await otherOf(cat, "cats-other");
+  await cli("cats-other", ["sync", "--now"]);
+  assert.deepEqual([before, since].map((id) => [holds("again", id), holds("cats-other", id)]), [[true, true], [true, true]]);
+});
 
 test("a store that never synced says so, and is turned on", async () => {
   await synced("never");

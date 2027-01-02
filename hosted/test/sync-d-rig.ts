@@ -48,6 +48,12 @@ export async function press(url: string, email: string): Promise<void> {
   throw new Error(`the browser stopped at ${res.url}`);
 }
 
+/** Their account deleted for good, as at the end of its two weeks; the next sign-in with the address makes another. */
+export async function accountGone(email: string): Promise<void> {
+  await r.app.deleteAccount(r.app.accounts.personByIdentity("email", email)!);
+  browsers.delete(email);
+}
+
 export const dirOf = (name: string): string => join(root, name);
 interface How { readonly as?: string; readonly fetch?: FetchLike; readonly mine?: () => Promise<string> }
 export async function cli(name: string, args: string[], how: How = {}): Promise<{ code: number; text: string }> {
