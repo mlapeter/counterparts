@@ -34,7 +34,7 @@ import { isHome } from "../../counterpart-projects.js";
 import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
-import { aboutGiven } from "../handlers/about.js";
+import { withAbout } from "../handlers/about.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason } from "../delete-state.js";
@@ -471,7 +471,7 @@ class Reader {
     const now = `${this.keyOf(row, written, names)}${archived === null ? "" : `.a${archived.at.toString(36)}`}`;
     const role = this.roleOf(row);
     if (role === HANDOFF_ROLE) return this.handoff(row, memory, now);
-    const changed = this.store.syncRead((t) => changedAsWritten(this.store, t, row.id));
+    const changed = this.store.syncRead((t) => withAbout(t, row, changedAsWritten(this.store, t, row.id)));
     const parts = this.inParts(row.id, { memory, strength, changed });
     if (parts === null) {
       this.stays(row.id, "too-big");
@@ -486,8 +486,7 @@ class Reader {
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
         this.put(`card_${what}`, bornAt(row), { kind: "card.save", payload });
       } else {
-        const given = memory.about === null ? null : (this.store.syncRead((t) => aboutGiven(t, row.id)) ?? null);
-        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...(given === null ? {} : { aboutAt: given }), ...carried } });
+        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...carried } });
       }
     });
     this.going.add(row.id);

@@ -180,9 +180,12 @@ export class HttpLog implements AccountLog {
       if (!over) throw new SyncStopped("offline");
       return this.inItsPlace(this.o.kept.forget(had), had, "token");
     }
+    // By the server's clock where it says: a request may have hung on the way, and come after one asked for later.
+    const date = Date.parse(res.headers.get("date") ?? "");
+    const given = Number.isNaN(date) ? asked : date;
     const next = signInFrom(had.origin, had.client, said, had.refresh);
     if (next === null) throw new SyncStopped("unreadable");
-    return this.inItsPlace(this.o.kept.write({ ...next, asked }, had), had, "signed-out");
+    return this.inItsPlace(this.o.kept.write({ ...next, given }, had), had, "signed-out");
   }
 
   /** What is kept once a renewal was answered. Another window may have renewed the same one, and its is as good; a sign-in of a later turning on has its own round. */

@@ -95,7 +95,7 @@ export function bornThere<K extends "save" | "card.save">(ctx: ApplyContext<K>):
   // Its sender knew already that the account had it before the moment it says.
   if (changed !== undefined && changed.born < ctx.action.at) noteBorn(ctx.tables, id, ctx.action.at, changed.born);
 }
-const bornOf = (tables: SyncTables, row: { readonly id: Ref; readonly created_at: number | null }): Instant => Math.min(row.created_at ?? 0, Number(tables.get(bornKey(row.id)) ?? Infinity));
+export const bornOf = (tables: SyncTables, row: { readonly id: Ref; readonly created_at: number | null }): Instant => Math.min(row.created_at ?? 0, Number(tables.get(bornKey(row.id)) ?? Infinity));
 
 /** When each field that ever changed here last did. One that isn't named is as it was born. */
 export const stampsOf = (store: Store, tables: SyncTables, id: Ref): Stamps => history(store, tables, id).f;
@@ -151,7 +151,7 @@ export function changedAsWritten(store: Store, tables: SyncTables, id: Ref): Cha
 /** The same, read: nothing counts from later than the account had it. */
 export function stampsThere(changed: ChangedThere, by: ComputerId, came: Instant | null): Stamps {
   const at = (t: Instant): Instant => (t === ALWAYS ? t : Math.min(t, came ?? Infinity));
-  return Object.fromEntries(changed.fields.map((x): [string, Stamp] => {
+  return Object.fromEntries(changed.fields.filter((x) => x.field !== ABOUT).map((x): [string, Stamp] => {
     const is = at(x.at);
     return [x.field, is === x.at && x.said === undefined ? [is, x.computer ?? by] : [is, x.computer ?? by, x.said ?? x.at]];
   }));
@@ -171,6 +171,9 @@ export function ownSent(store: Store, tables: SyncTables, id: Ref, changed: Chan
   }
   if (moved) setStamps(store, tables, id, f);
 }
+
+/** Whose it is, among the fields a row says the moment of. It is no field of the words, and is kept apart (`about.ts`). */
+export const ABOUT = "$about";
 
 /** A field that no later change takes (`reminders.ts`). */
 export const ALWAYS: Instant = Number.MAX_SAFE_INTEGER;

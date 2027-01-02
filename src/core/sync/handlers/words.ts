@@ -3,7 +3,7 @@ import { undo, withdrawSlot } from "../../reconsolidation.js";
 import { mergeDayArchive } from "../defaults.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
-import { noteAboutGiven } from "./about.js";
+import { aboutThere, ownAboutCame } from "./about.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { STANDS_AGAIN, TWO_REPLACEMENTS, TWO_SETTLES, UNDO_UNKNOWN, UNDO_UNNAMED } from "../stand-news.js";
 import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
@@ -22,12 +22,7 @@ import type { Answer } from "./stands.js";
 export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
   bornThere(ctx);
-  const born = (): Outcome => {
-    const made = bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed });
-    if (made.is === "applied" && ctx.payload.aboutAt !== undefined) noteAboutGiven(ctx.tables, ctx.here(ctx.payload.memory.id), ctx.payload.aboutAt);
-    return made;
-  };
-  const out = byAnyName(ctx, () => meet(ctx) ?? born());
+  const out = byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed }));
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
   return out;
 };
@@ -249,11 +244,13 @@ export function ownCame(store: Store, tables: SyncTables, a: AnyAction, received
     const id = tables.here(p.memory.id);
     noteBorn(tables, id, p.changed?.born ?? a.at, receivedAt);
     if (p.changed !== undefined) ownSent(store, tables, id, p.changed, receivedAt);
+    ownAboutCame(tables, id, aboutThere(p.changed, null), receivedAt);
   }
   if ((a.kind === "revise" || a.kind === "card.revise") && a.payload !== null) {
     const p = a.payload as { readonly id: Ref; readonly after?: Instant };
     ownLanded(store, tables, tables.here(p.id), a.at, p.after, receivedAt);
   }
+  if (a.kind === "mark.about" && a.payload !== null) ownAboutCame(tables, tables.here((a.payload as { readonly id: Ref }).id), a.at, receivedAt);
   if (a.kind === "mark.core" && a.payload !== null) {
     noteCame(tables, nameOf(a), receivedAt);
     coreStands(store, tables, tables.here((a.payload as { readonly id: Ref }).id));

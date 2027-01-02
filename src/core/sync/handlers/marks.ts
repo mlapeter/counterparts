@@ -2,7 +2,7 @@
 import { landTags } from "../tag-words.js";
 import { settingTravels } from "../defaults.js";
 import { momentOf, nameOf, noteCame, noteCoreWord } from "../named.js";
-import { noteAboutGiven } from "./about.js";
+import { aboutSaid, noLater, noteAboutGiven } from "./about.js";
 import { addFeelings, addTags, addTraits } from "./birth.js";
 import { stillFelt } from "./night-undone.js";
 import { coreStands } from "./stands.js";
@@ -15,9 +15,10 @@ export const markAbout: Handler<"mark.about"> = (ctx) => {
   const id = ctx.here(p.id);
   if (spokenOver(ctx, id, (a) => needing(id)(a) || needing(p.id)(a))) return { is: "already" };
   const row = store.row(id);
-  if (row?.about === p.about && row.about_by === p.by) return { is: "already" };
+  const at = noLater(ctx.action.at, ctx.receivedAt);
+  if (row?.about === p.about && row.about_by === p.by) return aboutSaid(store, ctx.tables, id, at), { is: "already" };
   store.setAbout(id, p.about, { by: p.by, why: p.why });
-  noteAboutGiven(ctx.tables, id, ctx.action.at);
+  noteAboutGiven(ctx.tables, id, at);
   return { is: "applied" };
 };
 

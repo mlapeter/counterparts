@@ -190,7 +190,7 @@ test("under `bun test` the real home is refused even with nothing else set", () 
 
 describe("two programs renew one sign-in", () => {
   const WIRE = { "x-counterparts-sync": "1" };
-  const given = (n: string): Response => new Response(JSON.stringify({ access_token: `access-${n}`, refresh_token: `refresh-${n}`, expires_in: 900, token_type: "Bearer" }), { status: 200 });
+  const given = (n: string, date?: string): Response => new Response(JSON.stringify({ access_token: `access-${n}`, refresh_token: `refresh-${n}`, expires_in: 900, token_type: "Bearer" }), { status: 200, headers: date === undefined ? {} : { Date: date } });
   const RAN_OUT = { ...ANNS(), until: 0 };
   /** What a program asks with once its renewal was answered with `answer`; then it is stopped. */
   async function renews(s: Store, answer: () => Promise<Response>): Promise<string | undefined> {
@@ -226,6 +226,24 @@ describe("two programs renew one sign-in", () => {
     }
   });
 
+  test("a request that hung on its way, and was heard after one asked for later: the server's clock says whose lives", async () => {
+    const dir = signedIn();
+    const s = Store.open({ dir });
+    try {
+      for (const first of ["a", "b"]) {
+        writeSignIn(dir, RAN_OUT);
+        const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+        const a = renews(s, async () => (await wait(first === "a" ? 40 : 120), given("a", "Fri, 01 Jan 2027 10:00:36 GMT")));
+        await wait(10);
+        const b = renews(s, async () => (await wait(first === "a" ? 110 : 30), given("b", "Fri, 01 Jan 2027 10:00:01 GMT")));
+        await Promise.all([a, b]);
+        expect([first, readSignIn(dir)?.access]).toEqual([first, "access-a"]);
+      }
+    } finally {
+      s.close();
+    }
+  });
+
   test("told to try again, it waits for the other program's and goes on with that; with none, it is offline and nothing is lost", async () => {
     const dir = signedIn();
     const s = Store.open({ dir });
@@ -233,7 +251,7 @@ describe("two programs renew one sign-in", () => {
     try {
       writeSignIn(dir, RAN_OUT);
       const used = await renews(s, () => {
-        setTimeout(() => keptIn(s).write({ ...ANNS("other"), asked: Date.now() }, RAN_OUT), 300);
+        setTimeout(() => keptIn(s).write({ ...ANNS("other"), given: Date.now() }, RAN_OUT), 300);
         return Promise.resolve(busy());
       });
       expect(used).toBe("other");
