@@ -115,17 +115,19 @@ export function cardToSend(store: Store, id: Ref, doc: { readonly body: string; 
   if (said.kept.length === 0) return as;
   const standing = store.readProse(id).meta;
   const own = new Set([doc.meta["name"], standing["name"]].flatMap((n) => (typeof n === "string" ? [n.toLowerCase()] : [])));
+  // "Ott" isn't said by "Ottoline", the card's own name.
+  const unnamed = (text: string): string => [...own].reduce((t, n) => (n === "" ? t : t.replaceAll(n, " ")), text.toLowerCase());
+  const kept = said.kept.map(unnamed);
   // The line may be older than the list.
   const lines = [...doc.body.matchAll(ALSO)].flatMap((m) => (m[2] as string).split(", "));
-  const out = new Set([...listed, ...strings(standing["aliases"]), ...lines].filter((n) => n !== "" && !own.has(n.toLowerCase()) && said.kept.some((t) => t.includes(n.toLowerCase())) && !said.going.some((t) => saysName(t, n))));
+  const out = new Set([...listed, ...strings(standing["aliases"]), ...lines].filter((n) => n !== "" && !own.has(n.toLowerCase()) && kept.some((t) => t.includes(n.toLowerCase())) && !said.going.some((t) => saysName(t, n))));
   if (out.size === 0) return as;
   const body = doc.body.replace(ALSO, (_, lead: string, names: string) => {
     // The line a card is born with (`schemas/`, `stubBody`). A name may have a comma in it.
     const left = (names === listed.join(", ") ? listed : names.split(", ")).filter((n) => !out.has(n));
     return left.length === 0 ? "" : `${lead}Also called: ${left.join(", ")}`;
   });
-  let text = body.toLowerCase();
-  for (const n of own) if (n !== "") text = text.replaceAll(n, " ");
+  const text = unnamed(body);
   return { aliases: listed.filter((n) => !out.has(n)), body: [...out].some((n) => saysName(text, n)) ? null : body };
 }
 
