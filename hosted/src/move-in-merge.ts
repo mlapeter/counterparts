@@ -239,7 +239,8 @@ function bringOn(scratch: string, online: Store, kept: NonNullable<MergeFileOpti
     before.fenceWith(NO_FOLDER_SETTINGS);
     const was = readNoted(kept.noted);
     const r = unmerge(online, before, { computer: computerOf(online), backup: () => true, mergedAt: kept.mergedAt, ...(was === null ? {} : { was }) });
-    if (!r.ok || r.aside.some((a) => a.kind === "hold" || a.kind === "erase")) throw new Error("kept:delete");
+    // Something of the online side has no place in it: the first copy stands, and an undo starts from that (`keepOn`).
+    if (!r.ok || r.aside.length > 0) return;
   } finally {
     before.close();
   }

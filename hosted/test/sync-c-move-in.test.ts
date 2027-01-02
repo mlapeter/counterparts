@@ -53,10 +53,12 @@ afterEach(async () => {
 /** A memory kept on a computer. */
 class Laptop {
   readonly dir = join(tmp.root, "laptop", "store");
-  readonly server: McpServer = openServer({ dir: this.dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+  readonly server: McpServer;
   private n = 0;
   readonly files: string[] = [];
-  constructor() {
+  /** `off`: how far its clock is from right, in ms. */
+  constructor(off = 0) {
+    this.server = openServer({ dir: this.dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null, ...(off === 0 ? {} : { storeNow: () => Date.now() + off }) });
     closers.push(() => this.server.counterpart.close());
   }
   async remember(args: Record<string, unknown>): Promise<string> {
@@ -149,8 +151,8 @@ async function* bytes(b: Buffer): AsyncGenerator<Buffer> {
 }
 
 const KEY = "The spare key is with the neighbour at number nine.";
-async function twoLives(sync = true): Promise<{ laptop: Laptop; online: Online; kiln: string; choir: string }> {
-  const laptop = new Laptop();
+async function twoLives(sync = true, off = 0): Promise<{ laptop: Laptop; online: Online; kiln: string; choir: string }> {
+  const laptop = new Laptop(off);
   const online = await Online.open(sync);
   const kiln = await laptop.remember({ title: "The kiln flue", text: "The glaze kiln needs a new flue; the landlord said yes in writing." });
   await laptop.remember({ title: "Spare key", text: KEY });
@@ -868,6 +870,102 @@ describe("the way back", () => {
     assert.ok(!(await online.recall("green touring bicycle canal")).includes(bicycle));
     assert.ok(!(await online.recall("spare key neighbour")).includes("blue tin"));
     assert.ok(!(await online.recall("bins Monday night")).includes("go out on Monday"), "deleted on the computer: still deleted");
+  });
+
+  const feltOnline = async (online: Online, id: string): Promise<void> => {
+    await online.recall("glaze kiln flue landlord");
+    const r = await online.call("remember", { feelingsNow: [{ id, emotion: "relieved", core: "joy", strength: 0.7, carried_by: "the landlord's yes", whose: "owner" }] });
+    assert.equal((r["feelingsNow"] as { recorded: number }).recorded, 1, JSON.stringify(r));
+  };
+  const inside = async <T>(online: Online, f: (s: Store) => T): Promise<T> => {
+    await online.r.app.tenants.close(online.storeId);
+    const s = Store.open({ dir: join(online.tenant, "store") });
+    try {
+      return f(s);
+    } finally {
+      s.close();
+    }
+  };
+
+  for (const both of [false, true]) {
+    test(`a feeling said online between two move-ins stays, though the computer changed that memory later; ${both ? "the online memory had it before them" : "the first brought it"}`, async () => {
+      const { laptop, online, kiln } = await twoLives();
+      if (both) {
+        // There before the copy that an undo goes back to is made.
+        assert.equal((await online.bring(await laptop.exported())).status, 200);
+        await online.r.app.tenants.close(online.storeId);
+        sweepBefore(join(tmp.root, "data"), Date.now() + BEFORE_MERGE_MS + 1);
+        await laptop.remember({ title: "Shelf", text: "The shelf in the hall needs two screws." });
+      }
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      await feltOnline(online, kiln);
+      const store = laptop.server.counterpart.store;
+      await laptop.server.call("recall", { session: "s1", handle: kiln });
+      const proud = (await laptop.server.call("remember", { session: "s1", feelingsNow: [{ id: kiln, emotion: "proud", core: "joy", strength: 0.6, carried_by: "fitted it", whose: "owner" }] })).structuredContent;
+      assert.equal((proud["feelingsNow"] as { recorded: number }).recorded, 1, JSON.stringify(proud));
+      store.revise(kiln, { body: "The glaze kiln has its new flue.", reason: "corrected" });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      const felt = (s: Store): string[] => s.feelingsFor(kiln).map((f) => f.emotion).sort();
+      assert.deepEqual(await inside(online, felt), ["proud", "relieved"]);
+      assert.ok((await online.door().undo(online.personId)).ok);
+      assert.deepEqual(await inside(online, felt), ["relieved"], "what was said online, and nothing the computer said");
+      const now = await online.rows();
+      assert.ok(now.said.includes("The glaze kiln needs a new flue; the landlord said yes in writing."));
+      assert.equal(now.said.includes("The glaze kiln has its new flue."), false);
+    });
+  }
+
+  for (const min of [10, -10]) {
+    test(`the computer's clock ${Math.abs(min)} minutes ${min > 0 ? "ahead" : "behind"}: after an undo what it brought is gone, its delete stands, and what was said online is there`, async () => {
+      const { laptop, online, kiln, choir } = await twoLives(true, min * 60_000);
+      const ODILE = "Odile is moving to the coast in the spring.";
+      const odile = await laptop.remember({ title: "Odile", text: ODILE });
+      const same = await online.remember({ title: "Odile and the coast", text: ODILE });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      const lighthouse = await online.remember({ title: "Lighthouse", text: "The lighthouse keeper on the north point is called Ada." });
+      await laptop.remove(odile);
+      await laptop.remember({ title: "New bicycle", text: "Bought a green touring bicycle from the shop by the canal." });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      assert.ok((await online.door().undo(online.personId)).ok);
+      const see = await inside(online, (s) => ({ kiln: s.row(kiln) === undefined, choir: s.row(choir)?.archived, lighthouse: s.row(lighthouse)?.archived, deleted: s.holdState(same) !== null || s.isErased(same) }));
+      assert.deepEqual(see, { kiln: true, choir: 0, lighthouse: 0, deleted: true });
+      assert.equal((await online.rows()).said.includes("Bought a green touring bicycle from the shop by the canal."), false);
+      assert.equal((await online.recall("Odile coast spring")).includes("moving to the coast"), false);
+    });
+  }
+
+  test("handoffs: after a second move-in and an undo, the online one stands and neither of the computer's is there", async () => {
+    const { laptop, online } = await twoLives();
+    const next = (what: string): string => `Next on the kiln, ${what}: sweep the shelf under the window and check the burner hose before anybody lights it again on Saturday.`;
+    const write = (c: { handoffs: { write: (h: { scope: string; body: string; session: string }) => { written: boolean } } }, session: string, body: string): void => assert.equal(c.handoffs.write({ scope: "/work/kiln", body, session }).written, true);
+    laptop.server.counterpart.store.put({ type: "memory", kind: "fact", title: "Cones", body: "The cones are in the red tin.", source: "authored", origin: { scope: "/work/kiln" } });
+    write(laptop.server.counterpart, "s1", next("first at the computer"));
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    await online.r.app.tenants.close(online.storeId);
+    const there = openServer({ dir: join(online.tenant, "store"), host: "claude-code", env: {}, scopesFile: join(tmp.root, "there.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+    write(there.counterpart, "o1", next("said online"));
+    there.counterpart.close();
+    write(laptop.server.counterpart, "s2", next("second at the computer"));
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.ok((await online.rows()).said.includes(next("second at the computer")));
+    assert.ok((await online.door().undo(online.personId)).ok);
+    const said = (await online.rows()).said.filter((w) => w.startsWith("Next on the kiln"));
+    assert.deepEqual(said, [next("said online")]);
+  });
+
+  test("something erased since is out of the note the way back goes by, too", async () => {
+    const { laptop, online, kiln } = await twoLives();
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const noted = (): string => readFileSync(beforeOf(online.tenant, Date.now())!.noted!, "utf8");
+    assert.ok(noted().includes(kiln));
+    assert.equal(noted().includes("landlord"), false, "no words in it");
+    await inside(online, (s) => {
+      holdForRemoval(s, kiln);
+      sweepHeldRemovals(s, { now: Date.now() + 25 * 3_600_000 });
+      assert.equal(s.isErased(kiln), true);
+    });
+    assert.equal(sweepBefore(online.r.app.tenants.root, Date.now()), 0, "the copy from before never had it, and stays");
+    assert.equal(Object.keys((JSON.parse(noted()) as { rows: Record<string, unknown> }).rows).includes(kiln), false);
   });
 
   test("something erased at once since then isn't kept in the copy: the copy goes at the next look", async () => {

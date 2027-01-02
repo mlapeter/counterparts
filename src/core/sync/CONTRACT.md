@@ -83,6 +83,8 @@ None of these tables goes along in a move-in. `SHIPPED_STORE_FORMAT` stays 15 un
 
 In `defaults.ts`, each open to change. A handoff with no git address, and a memory saved in a fenced folder, stay on their computer. A fact true of one computer travels, with that computer's id on it. A night is undone on the computer that ran it. Three kinds of named setting travel: the first meeting being done, its answers, and "these two tags are not the same". On merge day an archive by a person or a session travels (so does a summary that told only of a deleted memory), a delete goes as a delete, and the librarian's stay.
 
+**Going back after a merge** (`unmerge`, `merge/since.ts`) asks no clock. Right after a merge the ids of what the store holds, and keyed prints of each thing on a memory, are written beside the copy from before; what it holds later and the note doesn't was said here since, and is carried into the copy. Before a second merge, what was said online since the first goes into the kept copy and the note is made again, so an undo only ever tells what was said since the last one. A delete that stands now stands after, whoever made it. Only a copy with no note (made when a computer first synced) goes by the moments on the entries.
+
 **A folder's own memories** (`waiting.ts`; working default, 2027-01-01). Whether a folder keeps its memories here is asked when a change is recorded and again when it would go.
 
 - **Its setting can't be read:** everything with words about its memories waits in the queue, and so does a whole night that touched one. It goes, or leaves the queue, once the setting reads.
