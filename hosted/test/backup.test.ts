@@ -286,7 +286,7 @@ describe("Backups", () => {
     assert.match(yml, new RegExp(`counterparts.sqlite"\n {4}meta-path: ".*/tenants/${id}/litestream-meta"\n`));
     assert.equal((yml.match(/meta-path:/g) ?? []).length, 1); // the control databases aren't a store: Litestream's default stays
     assert.match(yml, /control\/accounts\.sqlite/);
-    // The "purged within 24 h" bound: snapshots every 12 h, kept 12 h (backup.ts#config).
+    // The "purged within 24 h" bound (backup.ts#SNAPSHOT_HOURS).
     assert.match(yml, /^snapshot:\n {2}interval: 6h\n {2}retention: 11h$/m);
     // Litestream's own lines reach the container's log (0.5.17 logs to stdout, which the sidecar doesn't keep).
     assert.match(yml, /^logging:\n {2}stderr: true$/m);

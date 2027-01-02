@@ -74,13 +74,16 @@ export const CONTROL_REKEY_PENDING =
  *
  * Litestream 0.5.17 removes the files from before an erase when it removes the first snapshot taken AFTER it. It looks only
  * when it takes snapshots, and removes one older than the keeping time once there is a newer one. So: at most 6 hours to
- * the first snapshot, and it goes at the second one after that, 12 hours later: 18 hours, and a chat's delete 42.
+ * the first snapshot, and it goes at the second one after that, 12 hours later: 18 hours, and a chat's delete 42. ONE
+ * SNAPSHOT MORE THAN AN HOUR LATE (Litestream down at its hour) makes that 24 and 48: it is under 11 hours old at the second
+ * one after it, and waits for the third.
  *
  * NOT 12, WHICH LOOKS ROUNDER: the keeping time has to sit under two whole intervals. A snapshot is a little over or a little
  * under 12 hours old at that moment, whichever ran later that time, and at 12 the same file goes then or a whole interval
  * later, by chance. (At 12 and 12 that made the 24 hours up to 36: one was timed at 26.) And over one interval, so that the
- * snapshot before the newest is still there: a restore reaches back 5 to 12 hours, less only by as much as a snapshot came
- * late (Litestream down at its hour).
+ * snapshot before the newest is still there: a restore reaches back 5 to 12 hours, less by as much as a snapshot came late,
+ * for a database in steady use. ONE NOBODY CHANGED FOR 11 HOURS has a single old snapshot, which goes as soon as a change
+ * brings a new one: its way back can be gone at the next snapshot, or at the next start of Litestream.
  */
 export const SNAPSHOT_HOURS = 6;
 export const SNAPSHOT_KEPT_HOURS = 11;

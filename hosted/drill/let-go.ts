@@ -305,14 +305,13 @@ async function run(): Promise<void> {
     assert.equal(done.status, 200, "the account's delete is taken");
     a.e.erasedAt = Date.now();
   };
-  void (async () => {
-    for (const m of memories) {
+  for (const m of memories)
+    void (async () => {
       const due = (): number | null => openedDue(m.p.storeId);
-      while (due() === null) await sleep(100);
-      while (due() !== null) await sleep(100);
+      while (due() === null) await sleep(50);
+      while (due() !== null) await sleep(50);
       m.e.erasedAt = Date.now();
-    }
-  })();
+    })();
   // How far back a restore reaches, right after and right before each snapshot from here on: 5 hours, always.
   const reach: { phase: number; ok: boolean }[] = [];
   const reaching = (async () => {

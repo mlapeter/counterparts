@@ -582,10 +582,12 @@ crypto-shred below), not every tiny scrap. Forgetting ONE memory is unchanged: t
   - **The settings.** A snapshot every 6 h, kept 11 h (`backup.ts#SNAPSHOT_HOURS`, `SNAPSHOT_KEPT_HOURS`, where the
     reasons are; 12 h and 12 h until 2027-01-01).
   - **The bound: 18 hours**, plus the time an upload takes. The files from before an erase go when the first snapshot
-    after it does: at most 6 h to that one, and 12 h until it is removed. The old settings could take 36 h (one was timed
+    after it does: at most 6 h to that one, and 12 h until it is removed. One snapshot over an hour late (Litestream down
+    at its hour) makes it 24. The old settings could take 36 h (one was timed
     at 26), because whether a 12-hour-old snapshot counted as past 12 h was chance.
   - **The cost.** Up to four small snapshots a day for a database that changed, and a shorter way back: a restore reaches 5
-    to 12 hours back.
+    to 12 hours back in a database in steady use. In one nobody changed for 11 hours it can be gone at the next snapshot or
+    the next start of Litestream (RUNBOOK, "How far back a backup reaches").
   - The audit rows (person id, action codes, invite id, no address) stay with the tombstones, for 365 days (below).
 - **Account events and tombstones: 365 days, then erased** (Mike, 2026-11-10; AR1, `accounts.ts#RETENTION_DAYS`,
   `app.ts#pruneRetention`, run once a day by the finish timer; the reasoning is in hosted/CONTRACT.md §31c).

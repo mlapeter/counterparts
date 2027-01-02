@@ -120,7 +120,10 @@
     `restore <id>` needs a live store, so our tooling never brings back a deleted store. Two narrow windows remain:
     - control writes Litestream hadn't synced when the volume was lost: an account deleted in the last seconds comes
       back `active`, with its email, and no memory (its key and prefix are gone, and no new key is made);
-    - the snapshot history (5 to 12 h back), reachable only with a manual `-timestamp`.
+    - the snapshot history (up to 12 h back), reachable only with a manual `-timestamp`.
+    - **Later:** a store that was quiet for 11 hours loses its last full copy the moment a change brings a new one, so a
+      mistake in it can be undone for minutes to hours only (RUNBOOK, "How far back a backup reaches"). Could it keep that
+      copy a while longer when nothing was erased in it?
 
 14. **No global or cost-weighted budget** (the #653 review, L4). The limits are per account and count calls, not
     their cost: a few accounts each inside their own limits, all running heavy calls, still slow everyone (one
