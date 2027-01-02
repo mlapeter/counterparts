@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { run } from "../../src/adapters/cli/index.js";
 import { syncRound } from "../../src/adapters/sync/round.js";
 import { endCarried } from "../../src/core/sync/handlers/handoffs.js";
 import type { Store } from "../../src/core/store/index.js";
@@ -109,6 +110,22 @@ test("the online memory carries the live one only, a later computer gets that an
     for (let i = 0; i < 2; i += 1) for (const c of [late, a]) await c.round();
     assert.deepEqual(a.says(), []);
     assert.ok(!(await online(asideOf)).includes("glaze"));
+  }));
+
+test("erased while it is carried: its words are gone online, and a later computer never gets it", () =>
+  world(async ({ online, join: joins }) => {
+    const a = await joins("laptop");
+    const id = a.m.did(() => a.m.server.counterpart.handoffs.write({ scope: "/at/laptop", body: "The flue is half done.", session: "s1" })).id!;
+    await a.round();
+    assert.ok((await online(asideOf)).includes("flue"));
+    const out: string[] = [];
+    const code = await run(["remove", id, "--confirm", "--dir", a.m.store.dir], { io: { out: (l) => out.push(l), err: (l) => out.push(l), prompt: async () => id }, env: {}, home: a.m.store.dir });
+    assert.equal(code, 0, out.join("\n"));
+    for (let i = 0; i < 2; i += 1) await a.round();
+    assert.ok(!(await online(asideOf)).includes("flue"));
+    const late = await joins("mini");
+    await late.round();
+    assert.deepEqual(late.says(), []);
   }));
 
 test("carried for 30 days and no longer, though nothing else happens", () =>

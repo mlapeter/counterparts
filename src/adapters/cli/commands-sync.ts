@@ -287,6 +287,11 @@ async function answer(store: Store, io: Io, said: readonly string[], yes: boolea
     io.err("refused: that isn't the code printed with the question. Nothing was changed.");
     return EXIT.refused;
   }
+  // Another server is agreed to in a terminal, where nothing waits: a file that names one was not written here.
+  if (u.signIn.origin !== SYNC_SERVER) {
+    io.err("refused: the sign-in that waits is not for Counterparts Online. Nothing was sent or changed. `counterparts sync --on` starts one.");
+    return EXIT.refused;
+  }
   forgetUnanswered(store.dir);
   if (yes) return await goOn(store, io, u.signIn, u.account, fetch, config);
   await signOut(u.signIn, fetch);

@@ -312,6 +312,10 @@ test("the worker ends a sign-in nobody answered in time, with sync off, and leav
   const config = { dataDir: dir, snapshots: { daily: false } };
   await runOnce({ config, embedder: null, sync: { fetch: w.fetch } });
   assert.deepEqual([readUnanswered(dir), w.asked], [u, []]);
+  // A yes sends nothing to a server this file names: another than ours is agreed to in a terminal.
+  const planted = await cli("shared", ["sync", "--yes", "4821"], { fetch: () => assert.fail("nothing may be sent") });
+  assert.match(planted.text, words("is not for Counterparts Online"));
+  assert.equal(existsSync(signInPath(dir)), false);
   writeUnanswered(dir, { ...u, until: Date.now() - 1 });
   await runOnce({ config, embedder: null, sync: { fetch: w.fetch } });
   assert.deepEqual([readUnanswered(dir), w.asked], [null, ["/oauth/revoke"]]);
