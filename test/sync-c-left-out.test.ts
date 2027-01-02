@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { supersede } from "../src/core/reconsolidation.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import { wordless } from "../src/core/sync/merge/still-owed.js";
@@ -275,3 +276,40 @@ test("why one gave way to another, in somebody's words, goes with the other's er
   expect(JSON.stringify(await log.read((await log.identity()).log, 0, 1_000))).not.toContain("after the flood");
   expect(picture(b)).toEqual(picture(a));
 });
+
+for (const long of [false, true])
+  test(`a memory that says what a deleted one said, read off the rows and not sent yet when the erase empties it${long ? ", in several parts" : ""}: it goes all the same, though the rows are read anew first`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const said = "The borrowed lantern from the attic was sold in the spring.";
+    const x = await save(a, said);
+    await rounds(a, b);
+    a.store.syncStep((t) => t.turnOff());
+    const text = `${said} Tomas wrote the price on the back of the receipt.`;
+    const m = await save(a, text);
+    if (long) for (let i = 0; i < 24; i += 1) a.store.revise(m, { body: `${i === 23 ? text : "Tomas wrote the price down."} Count ${String(i)}: ${"the shelf holds jars of nails and screws; ".repeat(2_000)}`, reason: "corrected" });
+    turnOn(a.store, (await log.identity()).log);
+    const offline = new Proxy(log, { get: (l, k) => (k === "append" ? () => Promise.reject(new Error("offline")) : typeof l[k as keyof FakeLog] === "function" ? (l[k as keyof FakeLog] as () => unknown).bind(l) : l[k as keyof FakeLog]) });
+    const waits = (): { id: string; said: boolean }[] =>
+      (a.store.syncRead((t) => t.db.all<{ id: string; action: string }>("SELECT action_id AS id, action FROM sync_queue WHERE state = 'queued' AND kind = 'save'")) ?? []).filter((q) => q.id.includes(m)).map((q) => ({ id: q.id, said: (JSON.parse(q.action) as { payload: unknown }).payload !== null }));
+    expect((await syncRound(a.store, () => offline, {})).stopped).toBe("here");
+    expect(waits().length > 1).toBe(long);
+    a.did(() => holdForRemoval(a.store, x));
+    for (let i = 0; i < 2; i += 1) {
+      pass(20 * HOUR);
+      sweepHeldRemovals(a.store);
+    }
+    expect([a.store.isErased(x), a.store.isErased(m)]).toEqual([true, false]);
+    // Emptied, and waiting again under a name of its own.
+    expect(waits().some((w) => !w.said)).toBe(true);
+    expect(waits().some((w) => w.said)).toBe(true);
+    // Something came meanwhile, so the rows that wait are read anew.
+    await save(b, "The desk lamp needs a new bulb.");
+    a.store.syncStep((t) => t.set(ROUND.ROWS_AT, "0"));
+    await rounds(b, a, b);
+    const late = await add("attic");
+    await rounds(late);
+    const own = a.store.row(m)!.body;
+    expect(own).toContain("Tomas wrote the price");
+    // Every part of its history came. Its first wording said the deleted one's sentence, and isn't sent.
+    for (const c of [b, late]) expect([c.name, c.store.row(m)?.body === own, c.store.row(m)?.archived, c.store.versions(m).length]).toEqual([c.name, true, 0, long ? 23 : 0]);
+  });
