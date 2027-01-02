@@ -1739,3 +1739,40 @@ two meta reads a call (0.02 ms).
   what is due today and overdue, which must all be read; left until a store looks like that.
 - **Not for a store with a wake budget** (the demo, a resident): those have the shaped wake, which names later items itself.
 - **A month ("in April") is named too**, by its month, though it never enters the horizon.
+
+## Backups that let go, and that never fall quietly behind (2027-01-01)
+
+Two faults in what Litestream 0.5.17 does with our settings, both reproduced with the real program through the server's own
+code (`LITESTREAM_REAL=<program>`, `test/fixtures/litestream-real.ts`: file replicas, nothing leaves the computer).
+
+**Erased words could stay for good in the backup of an account that went quiet.**
+
+- Litestream removes its small files only below a snapshot that it has itself removed, and it removes one only when there is
+  a newer one. A database that doesn't change gets no new snapshot. So the last thing that happens in an account, an erase,
+  could leave the files from just before it in place for as long as nobody came back.
+- Shown with `scripts/backup-let-go.ts` (the server, its own configuration, every time divided by one number).
+- The fix is a write that changes nothing, in each of the next snapshot intervals (`backup.ts#LET_GO_STEPS`). It is the
+  header's `user_version` set to what it is: no row, no table, no schema change for another connection to read again.
+- Owed by use, not by kind of erase. A store that is opened, closed or open at a tick owes three. The night's cuts run in a
+  worker that can't reach the control database, and a list of erase paths would miss the next one added. The price is three
+  small snapshots after each quiet spell, and about two a day for a store in daily use, which would mostly have had them.
+- A start also owes them to any store with no row (erased before this build), and to one whose file changed after its last
+  write (erased by a command, or by a build rolled back to).
+- The write goes through its own connection and never opens the store, so no day is lived, no night falls due, and no
+  last-seen moves (a test compares every row).
+
+**A restart of Litestream could leave a backup quietly behind.**
+
+- After a restart it reads on from where it stopped in the `-wal`. If SQLite folded that file and began it again meanwhile,
+  and the last piece it had read is still there past the new end, it goes on from the new beginning and misses what came
+  between. The restored database had old rows, or failed its integrity check.
+- `Backups.lookBeforeStart` runs right before every launch, whoever asks for it (a reload, a try after a crash): a folder
+  listing and two small reads per database. One whose `-wal` began again is folded and emptied, and Litestream takes a full
+  copy. An ordinary restart costs no full copy.
+- One that is held then (a reader, a worker's write) is left out of that start, logged as `backup.waits`, and tried every 15
+  seconds. A backup that stopped for a moment and said so is better than one that went wrong without a word.
+- Hosted connections fold the `-wal` at 4,000 pages (`wal.ts#STREAMED_WAL_PAGES`), after Litestream does at 1,000. That makes
+  a new beginning between the look and Litestream's first read very unlikely. It isn't 0 (never): with backups off, a dead
+  Litestream or a paused store, nothing else would fold the file, and it counts toward the person's quota. The local product
+  keeps SQLite's own number.
+- Not closed: that short gap itself, for a store that writes more than about 12 MB in it.

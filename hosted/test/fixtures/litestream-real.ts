@@ -41,9 +41,10 @@ export function localConfig(yml: string, o: { replicas: string; faster: number; 
     } else if (section === "snapshot" && /^ {2}(interval|retention): /.test(line)) out.push(line.replace(/: (.*)$/, (_, d: string) => `: ${scaled(d, o.faster)}`));
     else if (section === "dbs" && line === "    replica:") {
       if (o.faster !== 1) out.push(`    monitor-interval: ${scaled("1s", o.faster, 50)}`, `    checkpoint-interval: ${scaled("1m", o.faster)}`);
-      out.push(line, "      type: file");
+      out.push(line);
+      if (o.replicas !== "") out.push("      type: file");
       if (o.faster !== 1) out.push(`      sync-interval: ${scaled("1s", o.faster, 50)}`);
-      inReplica = true;
+      inReplica = o.replicas !== "";
     } else if (inReplica) {
       const path = /^ {6}path: (.*)$/.exec(line);
       if (path !== null) out.push(`      path: ${JSON.stringify(join(o.replicas, JSON.parse(path[1]!) as string))}`);
@@ -53,7 +54,10 @@ export function localConfig(yml: string, o: { replicas: string; faster: number; 
   return out.join("\n");
 }
 
-/** The program to name as `LITESTREAM_BIN` (or `LitestreamSidecar`'s `binary`): `replicate` and `restore` both. Its log: `<dir>/litestream.log`. */
+/**
+ * The program to name as `LITESTREAM_BIN` (or `LitestreamSidecar`'s `binary`): `replicate` and `restore` both. Its log: `<dir>/litestream.log`.
+ * `replicas` "" keeps the server's own (a test bucket: RUNBOOK, "The timed run on a test bucket"), only faster.
+ */
 export function realLitestream(o: { dir: string; replicas: string; real: string; faster?: number; snapshot?: string }): string {
   const bin = join(o.dir, "litestream");
   const self = new URL(import.meta.url).pathname;

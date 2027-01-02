@@ -168,6 +168,8 @@ async function main(): Promise<void> {
     const email = WHAT === "emails" ? `${mark}@example.com` : `person${String(i)}@example.com`;
     const p: Person = { mark, email, browser: new Browser(r.origin), storeId: "", erasedAt: null, lastSeen: 0, files: [], memory: "" };
     people.push(p);
+    // An hour between batches: 20 sign-in links an address an hour is the server's limit.
+    if (i > 0 && i % 15 === 0) await sleep(1.1 * HOUR);
     if (WHAT === "stores" || i % 2 === 0) await signUp(p);
   }
   let seen: Seen = { marks: {}, erased: {} };

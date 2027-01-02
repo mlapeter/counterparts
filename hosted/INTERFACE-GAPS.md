@@ -96,6 +96,10 @@
        waits of 1 to 32 s: 3 trials, 18 exits.
      - Every trial gave back every answered memory, person and invite. The one row that differed was the
        `accounts.sqlite` heartbeat, a time the restored server writes itself.
+     - **Not the whole story (2027-01-01).** One case these trials didn't make does lose rows: the `-wal` folded and begun
+       again while Litestream is away, with the last piece it had read still in place past the new end. 0.5.17 then reads
+       on from the new beginning. Reproduced through the server, and closed by a look before every start (`wal.ts`, NOTES
+       "Backups that let go, and that never fall quietly behind").
      - Not tried: R2 itself, the full 60 s wait, a fold of `oauth.sqlite`, and a volume lost BEFORE Litestream is back
        and has uploaded. What was written while it was down is then on the volume only, and is lost with it.
 8. **Alerts** (DESIGN §7.1: lag, volume full, 5xx rate, sidecar restarts), and the Fly fallback. Railway's built-in
