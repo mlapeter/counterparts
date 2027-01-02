@@ -257,8 +257,8 @@ export class World {
       const gone = await p.look((s) => [...this.removed].filter(([id]) => ((is) => is === "erased" || (is === "never here" && places === undefined))(stands(s, id).is)));
       if (gone.length === 0) continue;
       const ids = new Set(gone.flatMap(([id]) => [id, ...(same.get(id) ?? [])]));
-      // Where the other of two such ids stands by itself still, its words are its own.
-      const standing = new Set(await p.look((s) => [...ids].filter((id) => stands(s, id).text !== null)));
+      // Where the other of two such ids stands by itself still, or is on its own delete and not through with it, its words are there by right.
+      const standing = new Set(await p.look((s) => [...ids].filter((id) => !s.isErased(id) && (s.row(id)?.body ?? "") !== "")));
       const others = new Set(this.told.filter((x) => x.id === null || !ids.has(x.id) || standing.has(x.id)).flatMap((x) => inRows(x.words)));
       for (const t of this.titles) for (const row of inRows(t)) others.add(row);
       const words = [...new Set(gone.flatMap(([, said]) => inRows(said)))].filter((r) => !others.has(r));
@@ -884,6 +884,22 @@ export async function alike(...places: Place[]): Promise<void> {
     const all = Object.entries(await pictured(p)) as [string, Said][];
     seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told" && !JSON.stringify(m).toLowerCase().includes(STAYS) && !/"role":"(?:handoff|page)"/.test(JSON.stringify(m["meta"]))).map(([id, m]): [string, Said] => [id, { ...linked(m), tags: (m["tags"] as string[]).filter((t) => !t.endsWith(":card")) }]).sort(([a], [b]) => (a < b ? -1 : 1))) });
   }
+  // The same words said on two computers are one memory with two ids, and each place may know one of them only, or have the
+  // conversation it was said in THERE as where it comes from: each is true. Nothing else of such a one may differ.
+  const called = new Map<string, string>();
+  const top = (x: string): string => (called.has(x) ? top(called.get(x)!) : x);
+  for (const p of places)
+    for (const [id, names] of await p.look((s) => s.list().flatMap((id) => ((n) => (n.length === 0 ? [] : [[id, n] as const]))(s.syncRead((t) => t.otherNames(id)) ?? []))))
+      for (const n of names) {
+        const [a, b] = [top(id), top(n)].sort() as [string, string];
+        if (a !== b) called.set(b, a);
+      }
+  const twins = new Set([...called.keys()].flatMap((x) => [x, top(x)]));
+  for (const s of seen) {
+    const one = JSON.parse(JSON.stringify(s.has).replace(/mem_[0-9a-f]{12}/g, top)) as Record<string, Said>;
+    const cut = (o: unknown): unknown => (typeof o === "object" && o !== null ? { ...o, ref: undefined, session: undefined } : o);
+    s.has = Object.fromEntries(Object.entries(one).map(([id, m]): [string, Said] => [id, twins.has(id) ? { ...m, origin: cut(m["origin"]), meta: { ...(m["meta"] as Said | undefined), origin: cut((m["meta"] as Said | undefined)?.["origin"]) } } : m]).sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
   const printed = await Promise.all(places.map(async (p) => ({ name: p.name, has: await prints(p) })));
   for (const { name, has } of printed)
     for (const [id, o] of has)
@@ -961,11 +977,15 @@ export async function level(...ms: Machine[]): Promise<void> {
   }
 }
 
+const whatWaits = (p: Place): Promise<string> => p.look((s) => JSON.stringify(s.syncRead((t) => t.db.all<{ action: string; state: string; reason: string }>("SELECT action, state, reason FROM sync_aside WHERE state <> 'done'").map((x) => {
+  const a = JSON.parse(x.action) as { kind: string; needs: string[]; payload: unknown };
+  return `${x.state} ${x.reason}: ${a.kind}${a.payload === null ? " (emptied)" : ""} needs ${a.needs.map((n) => `${n} ${n.startsWith("drm_") ? (s.dreams({ limit: 1e6 }).some((d) => d.id === n) ? "here" : "not here") : stands(s, n).is}`).join(", ")}`;
+}))));
 /** Nothing queued, set aside, waiting or refused on this computer; `but` names the reasons that are right. What waits for a folder that is off may be there (`heldForOffFolders`). */
 export async function settled(p: Place, but: readonly string[] = []): Promise<void> {
   const s = await p.look((store) => syncState(store));
   const left = Object.fromEntries(Object.entries({ ...s.refused, ...s.waiting, ...s.aside }).filter(([k]) => !but.includes(k)));
-  assert.deepEqual({ left, toSend: p.name === "online" || s.heldForOffFolders > 0 ? 0 : s.toSend, held: s.heldForFolders, trouble: s.trouble }, { left: {}, toSend: 0, held: 0, trouble: null }, p.name);
+  assert.deepEqual({ left, toSend: p.name === "online" || s.heldForOffFolders > 0 ? 0 : s.toSend, held: s.heldForFolders, trouble: s.trouble }, { left: {}, toSend: 0, held: 0, trouble: null }, `${p.name} ${Object.keys(left).length === 0 ? "" : await whatWaits(p)}`);
 }
 
 // ── what should be so ───────────────────────────────────────────────────────
