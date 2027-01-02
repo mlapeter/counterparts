@@ -12,13 +12,13 @@
  * that the account refuses all of it if another computer has taken the night,
  * and it is taken back with the rest (`nights.ts#lose`).
  *
- * A dream nobody finished is taken back once it is given up, as a claimed one
- * is, where sync had any of it to hold back. Otherwise it was given up before
- * sync was on, and what it did stands, as it does in a store without sync.
+ * WHICH dream is written down by its id while sync is on (`night-door.ts#noteOpen`), and no clock is asked: a computer
+ * may have no round for a week after sync is on again. One nobody finished is taken back once it is given up, as a
+ * claimed one is. One given up before sync was on isn't written down: what it did stands, as in a store without sync.
  */
 import { DREAM_TUNABLES, nightRunLost, nightRunOf } from "../dream/index.js";
 import { needsOf, wordsOf } from "./kinds.js";
-import { NIGHT, nightMine } from "./night-door.js";
+import { NIGHT, nightMine, noteOpen, openDreams } from "./night-door.js";
 import { STATE, readJson } from "./tables.js";
 import type { ActionDraft, CalendarDate, Instant, MemoryAsWritten, Payloads, Ref } from "./types.js";
 import type { Store } from "../store/index.js";
@@ -36,15 +36,18 @@ interface Did {
   readonly feelings: ReadonlySet<Ref>;
 }
 
-const DAY_MS = 24 * 60 * 60_000;
-
 /** Is anybody here dreaming it? The headless run until it is given up for lost, or a dream that did something lately. */
 export function dreaming(store: Store, dream: Ref | null, since: Instant): boolean {
   const now = store.now();
   const run = nightRunOf(store);
   if (run !== null && run.state === "started" && !nightRunLost(run, now)) return true;
+  return lately(store, dream, since);
+}
+
+/** Has it done something within the time after which a dream is given up? */
+function lately(store: Store, dream: Ref | null, since: Instant): boolean {
   const last = Math.max(since, ...(dream === null ? [] : [store.dream(dream)?.started_at ?? 0, ...store.dreamChanges(dream).map((c) => c.at)]));
-  return now - last <= DREAM_TUNABLES.ABANDONED_AFTER_MS;
+  return store.now() - last <= DREAM_TUNABLES.ABANDONED_AFTER_MS;
 }
 
 function bag(json: string | null): Readonly<Record<string, unknown>> {
@@ -55,16 +58,25 @@ function bag(json: string | null): Readonly<Record<string, unknown>> {
   }
 }
 
-/** Dreams begun here without a claim, and never written down. */
+/** Dreams open here without a claim, and whether anybody is still at it. */
 function unclaimed(store: Store): { readonly dream: Ref; readonly goesAs: null; readonly going: boolean }[] {
   const mine = nightMine(store)?.dream ?? null;
-  const begun = store.dreams({ limit: 10 }).filter((d) => d.state === "begun" && d.id !== mine && store.now() - d.started_at < DAY_MS);
-  return begun.map((d) => ({ dream: d.id, goesAs: null, going: dreaming(store, d.id, d.started_at) }));
+  return openDreams(store).filter((id) => id !== mine).map((id) => ({ dream: id, goesAs: null, going: dreaming(store, id, store.dream(id)?.started_at ?? 0) }));
+}
+
+/**
+ * Sync is being turned on: a dream going on at this moment is open from here on. Not an older one nobody finished, also
+ * when a nightly run is going that hasn't begun its own yet.
+ */
+export function noteDreaming(store: Store): void {
+  const run = nightRunOf(store);
+  const from = run !== null && run.state === "started" && !nightRunLost(run, store.now()) ? run.startedAt : Number.POSITIVE_INFINITY;
+  for (const d of store.dreams({ limit: 10 })) if (d.state === "begun" && (d.started_at >= from || lately(store, d.id, d.started_at))) noteOpen(store, d.id);
 }
 
 function unfinished(store: Store): Did[] {
   const mine = nightMine(store);
-  const open = unclaimed(store).filter((d) => d.going);
+  const open = unclaimed(store);
   const all = [...(mine === null || mine.dream === null ? [] : [{ dream: mine.dream, goesAs: mine.stage === "sent" ? mine.date : null }]), ...open];
   return all.map(({ dream, goesAs }) => didOf(store, dream, goesAs));
 }
@@ -129,24 +141,22 @@ const toldOf = (store: Store, kind: string, id: Ref): boolean =>
 /**
  * SYNC WAS TURNED OFF IN THE MIDDLE OF A DREAM AND IS ON AGAIN: its claim was let go, and what it had done so far is in
  * the queue as ordinary changes (`tables.ts#turnOff`). Out of it again, before anything is sent; the rows tell of it later.
- * Answers the dreams that were given up meanwhile, of which something was held back: to be taken back (`nights.ts`).
+ * Answers the dreams that were given up meanwhile: to be taken back (`nights.ts`).
  */
 export function nothingHalfDreamed(store: Store): readonly Ref[] {
   const nights = unclaimed(store);
   if (nights.length === 0) return [];
-  const all = nights.map((n) => ({ ...n, did: didOf(store, n.dream, null), held: store.syncRead((t) => t.get(NIGHT.OWES)) !== undefined }));
+  const all = nights.map((n) => didOf(store, n.dream, null));
   store.syncStep((t) => {
     const of = t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_queue WHERE state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase')").filter((r) => {
       const a = readJson(r.action) as ActionDraft | null;
-      const its = a === null ? [] : all.filter((n) => left(store, n.did, a) !== a);
-      for (const n of its) n.held = true;
-      return its.length > 0;
+      return a !== null && all.some((did) => left(store, did, a) !== a);
     });
     if (of.length === 0) return;
     t.takeOut(of.map((r) => ({ action_id: r.action_id, night: null })), store.now());
     if (t.get(NIGHT.OWES) === undefined) t.set(NIGHT.OWES, "new");
   });
-  return all.filter((n) => n.held && !n.going).map((n) => n.dream);
+  return nights.filter((n) => !n.going).map((n) => n.dream);
 }
 
 /** The night it waited for is over: the rows are owed again. First in a round (`nights.ts#nightsBefore`), before they are read. */

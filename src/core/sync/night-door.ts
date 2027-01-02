@@ -39,6 +39,8 @@ export const NIGHT = {
   READ: "night.read.",
   /** `new` or `again`: rows were read while a night was going on here, and are to be read again once it is over (`night-unfinished.ts`). */
   OWES: "night.owes",
+  /** Dreams that did something here while sync was on, by id: until each is over, nobody hears of it (`night-unfinished.ts`). */
+  OPEN: "night.open",
   /** + a dream's id: the computer that dreamed it, when that isn't this one. */
   BY: "night.by.",
 } as const;
@@ -174,10 +176,25 @@ export function askNight(store: Store, date: CalendarDate): void {
   });
 }
 
+/** The dreams written down as open here that nobody has finished or taken back. */
+export const openDreams = (store: Store): Ref[] => (kept<Ref[]>(store, NIGHT.OPEN) ?? []).filter((id) => store.dream(id)?.state === "begun");
+
+/**
+ * THIS DREAM IS OPEN, written down by its id: when it begins with sync on, at its next step when sync came on in the
+ * middle of it, and when sync is turned on beside it (`merge/queue.ts#switchOn`). Turning sync off leaves it written. A
+ * dream given up before sync was ever on never is.
+ */
+export function noteOpen(store: Store, dream: Ref): void {
+  if (store.observer || store.syncRead((t) => t.on()) !== true) return;
+  const open = openDreams(store);
+  if (!open.includes(dream)) store.syncStep((t) => t.set(NIGHT.OPEN, JSON.stringify([...open, dream])));
+}
+
 /** The night's dream is this one. */
 export function nightIs(store: Store, dream: Ref): void {
   const mine = nightMine(store);
   if (mine !== null && mine.dream !== dream) store.syncStep((t) => keepMine(t, { ...mine, dream }));
+  noteOpen(store, dream);
 }
 
 type Describe<T> = (out: T, noted: () => readonly ActionDraft[]) => readonly ActionDraft[];
@@ -185,6 +202,7 @@ type Describe<T> = (out: T, noted: () => readonly ActionDraft[]) => readonly Act
 /** One step of a dream: what it does, and what the others are told of it, in one write. */
 export function dreamStep<T>(store: Store, dream: Ref, write: () => T, describe?: Describe<T>): T {
   const door = (): T => (store.withAction as (w: () => T, d?: Describe<T>) => T).call(store, write, describe);
+  noteOpen(store, dream);
   const mine = nightMine(store);
   // Dreamed by a computer long alone (`goAlone`), its changes are ordinary ones as they are made.
   const unclaimed = mine === null && store.syncRead((t) => t.on() && t.get(NIGHT.ALONE) !== store.dream(dream)?.date) === true;

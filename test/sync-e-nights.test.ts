@@ -18,6 +18,7 @@ import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundReport } from "../src/adapters/sync/round.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct } from "../src/core/counterpart.js";
+import { NIGHT_RUN_KEY } from "../src/core/dream/index.js";
 import type { NightRun } from "../src/core/dream/index.js";
 import { openCloseSweep } from "../src/core/open-close.js";
 import { setCardsWriting } from "../src/core/person-card.js";
@@ -328,6 +329,57 @@ describe("a claimer that stops", () => {
     expect([a.store.dream(d)?.state, b.store.dream(d)]).toEqual(["undone", undefined]);
     expect(JSON.stringify(await logged())).not.toContain(ONE);
     same(a, b);
+  });
+
+  const DAY = 24 * 60 * MINUTE;
+  for (const [asleep, ms] of [["a day", DAY + MINUTE], ["a week", 7 * DAY]] as const) test(`sync is turned off and on in the middle of a dream, and no round comes for ${asleep}: nobody hears half of it, and it is taken back`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    // The program ends right after sync was turned off: nothing else is written down.
+    a.store.syncStep((t) => t.turnOff());
+    pass(MINUTE);
+    turnOn(a.store, (await log.identity()).log);
+    pass(ms);
+    await rounds(a, b, a, b);
+    expect(JSON.stringify(await logged())).not.toContain(ONE);
+    expect([a.store.dream(d)?.state, b.store.dream(d), merged(a), merged(b)]).toEqual(["undone", undefined, [], []]);
+    same(a, b);
+  });
+
+  test("off for a week in the middle of a dream, on again, and no round for a day more", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    a.store.syncStep((t) => t.turnOff());
+    pass(7 * DAY);
+    turnOn(a.store, (await log.identity()).log);
+    pass(2 * DAY);
+    await rounds(a, b, a, b);
+    expect(JSON.stringify(await logged())).not.toContain(ONE);
+    expect([a.store.dream(d)?.state, merged(a), merged(b)]).toEqual(["undone", [], []]);
+    same(a, b);
+  });
+
+  for (const run of [false, true]) test(`a dream nobody finished before sync was ever on stays as it is, and what it did is told${run ? ", also with a nightly run going as sync is turned on" : ""}`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const { log: id } = await log.identity();
+    a.store.syncStep((t) => t.turnOff());
+    const save = async (text: string): Promise<Ref> => String((await a.remember({ text }))["id"]);
+    const ids = { one: await save(TWICE[0]), two: await save(TWICE[1]) };
+    const d = String((await begin(a))["dream"]);
+    await merge(a, d, ids);
+    expect([a.store.dream(d)?.state, merged(a).length]).toEqual(["begun", 1]);
+    pass(3 * DAY);
+    if (run) a.store.setMeta(NIGHT_RUN_KEY, JSON.stringify({ run: "nrn_invented", date: TODAY, state: "started", kind: "night", session: "s-night", startedAt: clock, endedAt: null, reason: null }));
+    turnOn(a.store, id);
+    await rounds(a, b);
+    pass(DAY);
+    await rounds(a, b, a, b);
+    expect([a.store.dream(d)?.state, merged(a).length]).toEqual(["begun", 1]);
+    expect(merged(b)).toEqual(merged(a));
   });
 
   for (const moved of [false, true]) test(`what the person changed while sync was off stays when that dream is taken back${moved ? ", what it had merged included" : ""}`, async () => {
