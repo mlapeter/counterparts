@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
+import { runDedup } from "../src/core/sleep/dedup.js";
 import { sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
@@ -1160,6 +1161,31 @@ describe("a computer that had sync off while the others went on", () => {
     expect(again).not.toBe(id);
     await rounds(b, a, c);
     for (const x of [a, c]) expect(x.store.list({ type: "memory" }).map((m) => x.store.row(m)?.body)).toContain(WORDS);
+  });
+
+  test("the same where it was written on that computer: said again in the same words it is no repeat, and stays with the others when this one joins its two", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(b, WORDS);
+    await rounds(b, a);
+    await remove(b, id);
+    await rounds(b, a);
+    off(b);
+    pass(2 * DAY);
+    await rounds(a);
+    expect(await remove(b, id, true)).toMatchObject({ reason: "released" });
+    await on(b);
+    await rounds(b, a);
+    const said = sc(await b.server.call("remember", { text: WORDS }));
+    expect(said).toMatchObject({ stored: true });
+    const again = String(said["id"]);
+    expect(again).not.toBe(id);
+    // Said a third time it is a repeat like any other.
+    expect(sc(await b.server.call("remember", { text: WORDS }))["reason"]).toBe("duplicate-content");
+    await rounds(b, a);
+    b.did(() => runDedup({ store: b.store, day: b.store.livedDay(), budget: 100, apply: true, event: () => {}, step: () => {} } as unknown as Parameters<typeof runDedup>[0]));
+    expect([id, again].map((x) => b.store.row(x)?.archived).sort()).toEqual([0, 1]);
+    await rounds(b, a);
+    expect([a.store.row(again)?.body, a.store.row(again)?.archived, a.store.isErased(id)]).toEqual([WORDS, 0, true]);
   });
 
   test("taken back here with sync off, inside the 24 hours: what the others will do is said, and turned on in time it is back everywhere", async () => {
