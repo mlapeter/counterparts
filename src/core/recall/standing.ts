@@ -466,8 +466,11 @@ const NEWER_MAX = 20;
  * "Please don't mention this to Mark.", stays live and was still listed by its
  * own title. So are the parts of a dream's fold, whose summary may have dropped
  * the request. A `corrected` one is archived and never listed. Never throws.
+ *
+ * `closed`: a newer one this reader isn't to be told of (its folder is off, or it is being deleted) is stepped over, and what is newer still is read. Not
+ * asked of a fold's parts: the fold shows their words, so what they ask stands with them.
  */
-export function newerThan(store: HeadStore, id: string): MemoryRow[] {
+export function newerThan(store: HeadStore, id: string, closed: (id: string) => boolean = () => false): MemoryRow[] {
   const out: MemoryRow[] = [];
   const parts: (string | null)[] = [];
   try {
@@ -486,7 +489,7 @@ export function newerThan(store: HeadStore, id: string): MemoryRow[] {
         seen.add(t);
         next.push(t);
         const r = liveRow(store, t) ? store.row(t) : undefined;
-        if (r !== undefined) out.push(r);
+        if (r !== undefined && !closed(t)) out.push(r);
       }
     }
     for (const t of parts) {
@@ -514,11 +517,12 @@ const REQUESTS = new WeakMap<object, Map<string, { readonly of: string; readonly
  * worked out once, and again only when one of them was written since. Recall's
  * lists read dozens a call, and one of 58 KB takes some 15 ms to search. `shown`: a row's words as a reader is shown them
  * (`self/mentions.ts#shownBody`; given, as importing it here would cycle), less the sentences about a memory just deleted.
+ * `closed`: `newerThan`'s. The memory's own request is always said.
  */
-export function requestsOf(store: HeadStore & Pick<Store, "removalSeq">, id: string, shown: (id: string, body: string) => string = (_id, body) => body): readonly string[] {
+export function requestsOf(store: HeadStore & Pick<Store, "removalSeq">, id: string, shown: (id: string, body: string) => string = (_id, body) => body, closed?: (id: string) => boolean): readonly string[] {
   const stored = store.row(id);
   if (stored === undefined) return [];
-  const [row, ...newer] = [stored, ...newerThan(store, id)].map((r) => ({ ...r, body: shown(r.id, r.body) })) as [MemoryRow, ...MemoryRow[]];
+  const [row, ...newer] = [stored, ...newerThan(store, id, closed)].map((r) => ({ ...r, body: shown(r.id, r.body) })) as [MemoryRow, ...MemoryRow[]];
   const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}:${String(r.body.length)}`).join(" ") + ` ${String(store.removalSeq())}`; // a shown night changes with a delete (`store/shown.ts`)
   let kept = REQUESTS.get(store);
   if (kept === undefined) REQUESTS.set(store, (kept = new Map()));

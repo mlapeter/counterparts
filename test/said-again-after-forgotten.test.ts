@@ -523,6 +523,28 @@ describe("old words said again after a newer memory took their place", () => {
     }
   });
 
+  test("a version between, from a folder that is off since, says nothing through the old one; what the old one asks itself stays", async () => {
+    const AWAY = "/work/elsewhere";
+    const scopesFile = join(root, "scopes.json");
+    const s = server({ scopesFile });
+    const away = server({ session: B, scope: AWAY, scopesFile });
+    for (const [i, own] of ["", " Please don't tell Ines."].entries()) {
+      writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "on", { at: today() }));
+      const text = `${i === 0 ? NOTE : "The mill's second ladder is kept behind the flour bins."}${own}`;
+      const old = String((await say(s, { text, title: `Where it is, ${String(i)}` }))["id"]);
+      clock += 60_000;
+      const middle = String((await say(away, { text: `${text.replace(own, "")} Moved once since. Please don't tell Bram.${own}`, title: `Moved ${String(i)}`, updates: old, how: "changed" }))["id"]);
+      clock += 60_000;
+      expect(await say(s, { text: `${text.replace(own, "")} Moved twice since.`, title: `Moved again ${String(i)}`, updates: middle, how: "changed" })).toMatchObject({ stored: true });
+      const condition = async (): Promise<unknown> => ((await say(s, { text }))["replaced"] as Out)["condition"];
+      expect(String(await condition())).toContain("Please don't tell Bram.");
+      writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "off", { at: today() }));
+      expect(await condition()).toBe(own === "" ? undefined : own.trim());
+      // In its own folder the one between still speaks.
+      expect(String(((await say(away, { text }))["replaced"] as Out | undefined)?.["condition"] ?? "Please don't tell Bram.")).toContain("Please don't tell Bram.");
+    }
+  });
+
   /** NOTE and a neighbour put together by a night, through the dream tool. */
   async function dreamt(s: McpServer, source: string): Promise<{ old: string; made: string }> {
     const old = String((await say(s, { text: NOTE, salience: 0.7 }))["id"]);

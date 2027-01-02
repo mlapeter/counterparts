@@ -4274,11 +4274,11 @@ export class McpServer {
     return listedAs(this.asksOf(id), title);
   }
 
-  /** What it and its newer versions ask of who may be told, without what a reader isn't shown of them. */
+  /** What it and its newer versions ask of who may be told, without what a reader isn't shown of them, nor a newer one that is being deleted or whose folder is off. */
   private asksOf(id: string): readonly string[] {
     const store = this.counterpart.store.asShown();
     const pending = pendingKeys(store);
-    return requestsOf(store, id, (x, body) => shownBody(store, x, body, pending));
+    return requestsOf(store, id, (x, body) => shownBody(store, x, body, pending), (x) => store.deniedIds().includes(x) || this.folderShut(x));
   }
 
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED, modeDefaulted = false): ToolResult {

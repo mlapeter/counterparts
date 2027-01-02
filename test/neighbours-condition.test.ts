@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { releaseHold } from "../src/core/removal-hold.js";
 import { CONDITION_LINE } from "../src/core/said-line.js";
 
 const DAY = 86_400_000;
@@ -70,6 +72,50 @@ test("asked only later, in what updates it: the earlier one says it too", async 
   expect(listed.length).toBeGreaterThan(0);
   for (const n of listed) expect(n.condition).toBe(ASK);
 });
+
+test("the newer one is being deleted: what it asks is not said, at a save or in a list, and is said again after an undo", async () => {
+  const id = await save(`${NEWS} ${MORE}`, { title: "Priya and the mill", unresolved: true });
+  now += DAY;
+  const later = await save(`${NEWS} ${MORE} She rang again about it. ${ASK}`, { unresolved: true });
+  await call("remember", { settle: { holds: later, over: id, how: "open", why: "can't tell" } });
+  now += DAY;
+  let n = 0;
+  const said = async (): Promise<(string | undefined)[]> => {
+    n += 1;
+    const listed = ((await call("recall", { handle: "still open" }))["items"] as Near[]).find((x) => x.id === id)!;
+    return [near(await call("remember", { text: `${LATER} And Ana told me ${String(n)}.` }), id)?.condition, listed.condition];
+  };
+  expect(await said()).toEqual([ASK, ASK]);
+  await call("recall", { ids: [later] });
+  await call("remember", { remove: { id: later } });
+  expect(await said()).toEqual([undefined, undefined]);
+  expect(releaseHold(c.store, later).ok).toBe(true);
+  expect((await said())[1]).toBe(ASK);
+});
+
+for (const own of ["", "Please don't tell Ines."]) {
+  test(`a newer one from a folder that's off says nothing through the older one, at a save or in a list${own === "" ? "" : "; the older one's own request is still said"}`, async () => {
+    const scopesFile = join(dir, "scopes.json");
+    const AWAY = "/work/elsewhere";
+    const turn = (mode: "on" | "off"): void => writeScopes(scopesFile, setScope(setScope(null, dir, "on", { at: "2026-12-01" }), AWAY, mode, { at: "2026-12-01" }));
+    turn("on");
+    s = new McpServer({ counterpart: c, session: "s", scope: dir, registryDir: dir, scopesFile, env: {} });
+    const away = new McpServer({ counterpart: c, session: "t", scope: AWAY, registryDir: dir, scopesFile, env: {} });
+    const id = await save(`${NEWS} ${MORE} ${own}`.trim(), { title: "Priya and the mill", unresolved: true });
+    now += DAY;
+    const later = (await away.call("remember", { text: `${NEWS} ${MORE} She rang again about it. ${ASK}`, unresolved: true })).structuredContent;
+    expect(later["stored"]).toBe(true);
+    await call("remember", { settle: { holds: later["id"], over: id, how: "open", why: "can't tell" } });
+    now += DAY;
+    const listed = async (): Promise<string | undefined> => ((await call("recall", { handle: "still open" }))["items"] as Near[]).find((x) => x.id === id)!.condition;
+    const beside = async (word: string): Promise<string | undefined> => near(await call("remember", { text: `${NEWS} ${MORE} She told ${word} as well.` }), id).condition;
+    const both = own === "" ? ASK : `${own} ${ASK}`;
+    expect([await listed(), await beside("Ana")]).toEqual([both, both]);
+    turn("off");
+    const want = own === "" ? undefined : own;
+    expect([await listed(), await beside("Bo")]).toEqual([want, want]);
+  });
+}
 
 test("too long a condition is said as recall says it, and the words stay", async () => {
   const long = `Please don't tell Sam${Array.from({ length: 60 }, (_, i) => `, nor the baker of stall ${String(i)}`).join("")}.`;
