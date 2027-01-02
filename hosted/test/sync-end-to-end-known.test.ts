@@ -257,6 +257,57 @@ known("K-5", "a feeling about a memory that was replaced, and the old one delete
   await alike(...h.everywhere);
 });
 
+const NOT_SIGNED_IN = /isn't signed in (?:here|on this computer)/;
+known("D-T1", "the memory's folder put back from a backup again and again, at the same path: each time it isn't signed in until the person says so", async ({ w, laptop, desk, online }) => {
+  for (let n = 1; n <= 4; n += 1) {
+    const id = await save(laptop, `The plover lamp was bought in year ${String(n)} of the lease.`);
+    await level(laptop, desk);
+    const disk = laptop.backUp(`n${String(n)}`);
+    const since = await save(laptop, `The dotterel mirror cracked in year ${String(n)}, after the backup.`);
+    await level(laptop, desk);
+    await w.pass(HOUR);
+    laptop.putBack(disk);
+    await laptop.worker();
+    assert.match((await laptop.cli(["sync"])).text, NOT_SIGNED_IN, `restore ${String(n)}`);
+    await laptop.syncOn();
+    await level(laptop, desk);
+    await is([laptop, desk, online], id, "live");
+    await is([laptop, desk, online], since, "live");
+  }
+  await alike(laptop, desk, online);
+});
+known("D-T1", "her whole home folder on a new computer, the old one still in use: the new one signs in by itself, and both go on", async ({ w, ann, laptop, desk, online }) => {
+  await save(laptop, "The plover lamp was bought in the spring.");
+  await level(laptop, desk);
+  const next = await ann.computer("next");
+  laptop.cloneTo(next);
+  await save(laptop, "The dotterel mirror cracked on the old computer.");
+  await save(next, "The whimbrel clock stopped on the new computer.");
+  await w.pass(HOUR);
+  for (const m of [next, laptop, desk, next]) await m.worker();
+  assert.match((await next.cli(["sync"])).text, NOT_SIGNED_IN);
+  assert.doesNotMatch((await laptop.cli(["sync"])).text, NOT_SIGNED_IN);
+  for (const p of [laptop, desk, online]) assert.doesNotMatch(JSON.stringify(await p.look((s) => s.list({ type: "memory" }).map((id) => s.readProse(id).body))), /whimbrel/);
+  await next.syncOn();
+  await level(laptop, next, desk);
+  await alike(laptop, next, desk, online);
+  for (const p of [laptop, next, desk, online]) assert.equal((await p.look((s) => s.list({ type: "memory", archived: false }).filter((id) => /plover|dotterel|whimbrel/.test(s.readProse(id).body)))).length, 3, p.name);
+});
+
+known("K-6", "sync off on both, a feeling noted on one, and the other turned on first: the feeling reaches the other and the online memory", async ({ w, laptop, desk, online, everywhere }) => {
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await laptop.syncOff();
+  await desk.syncOff();
+  await feel(laptop, id, "glad", "what the quince brought back");
+  await w.pass(HOUR);
+  await desk.syncOn();
+  await laptop.syncOn();
+  await level(laptop, desk);
+  assert.deepEqual(await Promise.all(everywhere.map(async (p) => `${p.name} ${String(await p.look((s) => s.feelingsFor(id).length))}`)), everywhere.map((p) => `${p.name} 1`));
+  await alike(laptop, desk, online);
+});
+
 known("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
   laptop.offline = desk.offline = true;
   await save(laptop, "Marisol teaches the early swimming class.", { people: ["Marisol"] });
