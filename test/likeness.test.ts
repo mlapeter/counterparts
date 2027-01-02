@@ -136,6 +136,39 @@ describe("does a text say nearly what a deleted memory said", () => {
     expect(likenessTo(small, [a.d])(`${b.d} ${b.q} ${a.n} ${a.o}`)).toBe(false);
   });
 
+  test("a long text that many others hold takes a search or two of the store, not one for each run of it", () => {
+    const words = Array.from({ length: 240 }, (_, i) => `word${String(i)}x${String((i * 7) % 31)}`);
+    const pasted = words.map((w, i) => (i % 12 === 11 ? `${w}.` : w)).join(" ");
+    for (const same of [true, false]) {
+      let searches = 0;
+      // As the store answers: only those the pattern finds.
+      const all = Array.from({ length: 6 }, (_, i) => (same ? pasted : `Stall ${String(i)} was swept. ${pasted}`));
+      const elsewhere = (like: string): string[] => ((searches += 1), all.filter((t) => t.toLowerCase().includes(like.slice(1, like.indexOf("%", 1)))));
+      const says = likenessTo(small, [pasted], { elsewhere, anyLength: true });
+      for (const t of all) expect(says(t)).toBe(false);
+      // Then many short texts, each with another piece of it: nothing more to search for.
+      for (let i = 0; i + 8 <= words.length; i += 4) expect(says(`Because ${words.slice(i, i + 8).join(" ")}, she said.`)).toBe(false);
+      expect(searches).toBeLessThanOrEqual(2);
+    }
+    // And with only two others that hold it, it is the memory's own.
+    expect(likenessTo(small, [pasted], { elsewhere: () => [pasted, pasted], anyLength: true })(pasted)).toBe(true);
+  });
+
+  test("pieces that three others have, each piece another three: an end to the searches, and what is left counts as the memory's own", () => {
+    const pieces = Array.from({ length: 60 }, (_, i) => ["lamp", "gate", "road", "barn", "well", "field", "stove"].map((w) => `${w}${String(i)}`).join(" "));
+    let searches = 0;
+    const elsewhere = (like: string): string[] => {
+      searches += 1;
+      const n = /lamp\d+|gate\d+/.exec(like)?.[0];
+      return pieces.filter((p) => n !== undefined && p.split(" ").includes(n)).flatMap((p) => [`One. ${p}.`, `Two. ${p}.`, `Three. ${p}.`]);
+    };
+    const says = likenessTo(small, [pieces.join(". ")], { elsewhere, anyLength: true });
+    const found = pieces.map((p) => says(`Because ${p}.`));
+    expect(found.slice(0, 5)).toEqual(Array(5).fill(false));
+    expect(found.at(-1)).toBe(true);
+    expect(searches).toBeLessThanOrEqual(20);
+  });
+
   test("nothing is like nothing", () => {
     for (const t of ["", null, undefined]) expect(likenessTo(small, ["", TUNED[0]!.d])(t)).toBe(false);
     expect(likenessTo(small, [""])("It was a good day.")).toBe(false);

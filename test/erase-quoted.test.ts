@@ -122,7 +122,10 @@ test("an erase in pieces reads the store for a phrase before its write, one read
   const everyday = dreamt("At the end of the day I had to carry the whole crate alone.");
   const unlike = dreamt("The lake froze and somebody skated to the far side with a lantern.");
   for (const what of ["soup", "silence", "the radio"]) put(`At the end of the day I like ${what}. At the end of the day I had it again.`);
-  const id = put("Ottilie sold her wedding ring to pay the vet and told only me. At the end of the day I like to say nothing.");
+  // A second phrase three others have, and those read for the first don't.
+  const wished = dreamt("It would be nice if somebody could mend the swing.");
+  for (const what of ["sweep", "sing", "stay"]) put(`It would be nice if somebody could ${what}.`);
+  const id = put("Ottilie sold her wedding ring to pay the vet and told only me. At the end of the day I like to say nothing. It would be nice if somebody could call her.");
   const n = readings();
   const steps = sweep(id);
   for (let before = 0; !chased(id); before = n.all) {
@@ -134,6 +137,7 @@ test("an erase in pieces reads the store for a phrase before its write, one read
   while (steps.next().done !== true);
   expect(quoted()).toBe(`Rain on glass.\n\n${CUT_MARK}`);
   expect(everyday()).toContain("the whole crate");
+  expect(wished()).toContain("the swing");
   expect(unlike()).toContain("lantern");
 });
 
