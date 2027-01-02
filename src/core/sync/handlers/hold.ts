@@ -2,4 +2,4 @@
 import { takeHold } from "../deletes.js";
 import type { Handler } from "../apply.js";
 
-export const hold: Handler<"hold"> = ({ store, tables, payload }) => takeHold(store, tables, payload);
+export const hold: Handler<"hold"> = ({ store, tables, payload, receivedAt }) => takeHold(store, tables, payload, receivedAt);
