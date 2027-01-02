@@ -605,6 +605,7 @@ export class McpServer {
 
   constructor(opts: McpServerOptions) {
     this.counterpart = opts.counterpart;
+    this.counterpart.self.nightAlone = ((opts.env ?? process.env)[NIGHT_RUN_ENV] ?? "").trim().length > 0;
     this.launchedSession =
       opts.session !== undefined && opts.session.length > 0 ? opts.session : null;
     const scope = resolveScope(opts.scope, opts.counterpart.store.dir);
@@ -5763,8 +5764,10 @@ export class McpServer {
    */
   private setDownTool(): ToolResult {
     const store = this.counterpart.store;
-    const rows = readSetDowns(store, SET_DOWN_LIMITS.LISTED);
-    const page = this.counterpart.self.page()?.body ?? null;
+    const closed = this.nightClosed();
+    const rows = readSetDowns(store, SET_DOWN_LIMITS.LISTED).filter((r) => !closed.has(r.id));
+    const night = this.nightReading();
+    const page = (night ? this.counterpart.self.nightPage() : this.counterpart.self.page())?.body ?? null;
     const prepared = page === null ? null : preparePage(page);
     this.markSeen(rows.map((r) => r.id));
     this.emit("mcp.recall.set_down", undefined, { total: rows.length });

@@ -702,6 +702,28 @@ export function backfillJournalCopies(
 }
 
 /**
+ * THE CHAPTERS A DELETE CHANGED, and their files with them (2027-01-01). A delete takes its memory's sentences, or its
+ * title, out of a chapter by a `revise`, which writes the row and not the file: the file went on saying them. Whoever
+ * cuts calls `syncJournalCopy` at once; this is for a cut from before that, and for one whose process died, or whose file
+ * would not be written, in between. Which chapters they are is in the store: the cut kept an earlier version with one of
+ * `reasons`, for as long as versions are kept. One whose file says what its row says is read and left alone.
+ * Returns those that were not as they should be.
+ */
+export function syncCutCopies(store: Store, reasons: readonly string[]): JournalCopyResult[] {
+  const denied = new Set(store.deniedIds());
+  return store["ops"]
+    .all<{ id: string }>(
+      `SELECT id FROM memories WHERE type = 'episode'
+          AND id IN (SELECT memory_id FROM versions WHERE reason IN (${reasons.map(() => "?").join(",")})) ORDER BY id`,
+      ...reasons,
+    )
+    // A deleted chapter's file is the erase's to take, and an undo's to find.
+    .filter((r) => !denied.has(r.id))
+    .map((r) => syncJournalCopy(store, r.id))
+    .filter((r) => r.outcome !== "unchanged" && r.outcome !== "absent");
+}
+
+/**
  * The durable row for one copy — `journal.copy.written` or `.failed`.
  *
  * Content-by-reference (§5 G10): the episode id, the store-relative file, a

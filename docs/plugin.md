@@ -365,8 +365,9 @@ release commit adds the sidebar's entry, [RELEASING.md](RELEASING.md)):
   repository's page) and the full flavor keep the separate files;
   `test/plugin-core-web.test.ts` starts core's dashboard from a written bundle and fetches
   every file the page loads.
-  **Its server side is bundled too, from 2027-01-01** (sync had taken core to 497 files; 154
-  after). It had stayed TypeScript, file for file, because the code takes a tree of `.js`
+  **Its server side is bundled too, from 2027-01-01** (the directory's check timed out on
+  core's 430 files and 14 MB, most of it commented TypeScript; 148 files and 7.2 MB after; with sync's own modules it would have been
+   497, and is 162). It had stayed TypeScript, file for file, because the code takes a tree of `.js`
   modules for the directory flavor, which never reads `~/.claude.json` and makes no update
   check, and npm's doctor looks for that flavor's `runtime.js`. So core is bundled with each
   module's own URL kept at its `.ts` path: the launcher, `runtime.ts` and every flavor check

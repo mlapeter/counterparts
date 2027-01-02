@@ -159,7 +159,7 @@ describe("whose log", () => {
   test("a token taken back while its request was on the way does nothing", () =>
     world(async ({ r }) => {
       const ann = await computer(r, "cmp_ann", { email: ANN });
-      const body = JSON.stringify({ v: 1, computer: "cmp_ann", log: ann.log, batch: [save("mem_late", "too late")] });
+      const body = JSON.stringify({ v: 1, computer: "cmp_ann", account: ann.signedIn.accountId, log: ann.log, batch: [save("mem_late", "too late")] });
       const answered = new Promise<{ status: number; code: unknown }>((done, fail) => {
         const req = request(`${r.origin}${SYNC_PATHS.append}`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), ...bearer(ann.token) } }, (res) => {
           res.resume();
@@ -457,6 +457,65 @@ describe("signing a computer in", () => {
         if (!("refused" in got)) for (const route of EVERY) refused(await call(r.origin, got.access, route, good("cmp_ann", ann.log)[route]), 401, "token");
       }
     }));
+
+  describe("a renewal whose answer was lost", () => {
+    interface Given { readonly status: number; readonly access: string; readonly refresh: string }
+    const renew = async (origin: string, clientId: string, refresh: string, resource = `${origin}/sync`): Promise<Given> => {
+      const res = await fetch(`${origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId, resource }) });
+      const b = (await res.json()) as { access_token?: string; refresh_token?: string };
+      return { status: res.status, access: b.access_token ?? "", refresh: b.refresh_token ?? "" };
+    };
+    const works = async (r: Rig, token: string): Promise<boolean> => (await call(r.origin, token, "register", { computer: "cmp_ann", level: 1 })).status === 200;
+
+    test("the same refresh token once more gives the computer a sign-in that goes on, for the same account", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        const one = await renew(r.origin, me.clientId, me.refresh);
+        const again = await renew(r.origin, me.clientId, me.refresh);
+        assert.deepEqual([one.status, again.status], [200, 200]);
+        assert.ok(await works(r, again.access));
+        assert.equal(await works(r, one.access), false, "what was lost is worth nothing");
+        // Renewed as always from there, and each of those may lose its answer too.
+        const next = await renew(r.origin, me.clientId, again.refresh);
+        const late = await renew(r.origin, me.clientId, again.refresh);
+        assert.deepEqual([next.status, late.status], [200, 200]);
+        assert.ok(await works(r, late.access));
+      }));
+
+    test("not a third time; not once the next one was used; not after ten minutes: then the sign-in ends, as somebody else may have it", () =>
+      world(async ({ r }) => {
+        const ends = async (how: string, ask: (me: SignedIn) => Promise<Given>, of: (me: SignedIn) => string = (me) => me.refresh): Promise<void> => {
+          const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+          const live = await ask(me);
+          assert.ok(await works(r, live.access), how);
+          assert.equal((await renew(r.origin, me.clientId, of(me))).status, 400, how);
+          assert.equal(await works(r, live.access), false, how);
+          assert.equal((await renew(r.origin, me.clientId, live.refresh)).status, 400, how);
+        };
+        await ends("a third time", async (me) => (await renew(r.origin, me.clientId, me.refresh), renew(r.origin, me.clientId, me.refresh)));
+        await ends("the next one used", async (me) => renew(r.origin, me.clientId, (await renew(r.origin, me.clientId, me.refresh)).refresh));
+        await ends("too late", async (me) => {
+          const live = await renew(r.origin, me.clientId, me.refresh);
+          r.app.oauth.store.db.run("UPDATE oidc SET consumed_at = consumed_at - 601 WHERE model = 'RefreshToken'");
+          return live;
+        });
+        // The one that was thought lost is used after all.
+        let lost = "";
+        await ends("two hold it", async (me) => ((lost = (await renew(r.origin, me.clientId, me.refresh)).refresh), renew(r.origin, me.clientId, me.refresh)), () => lost);
+      }));
+
+    test("another app can't use it so, and an AI's sign-in has no second time", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        const other = (await signInComputer(r, { email: "ben@example.com" })) as SignedIn;
+        const one = await renew(r.origin, me.clientId, me.refresh);
+        assert.equal((await renew(r.origin, other.clientId, me.refresh)).status, 400);
+        assert.ok(await works(r, one.access), "nor end it");
+        const ai = await connect(r, { email: "cat@example.com" });
+        assert.equal((await renew(r.origin, ai.clientId, ai.refresh, `${r.origin}/mcp`)).status, 200);
+        assert.equal((await renew(r.origin, ai.clientId, ai.refresh, `${r.origin}/mcp`)).status, 400);
+      }));
+  });
 
   test("a refreshed sign-in goes on working, and stays a computer's", () =>
     world(async ({ r }) => {

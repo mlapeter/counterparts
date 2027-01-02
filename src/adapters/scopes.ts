@@ -648,6 +648,16 @@ export function foldersFenced(file: string): (scope: string) => boolean | null {
   };
 }
 
+/** Since when the setting `foldersFenced` goes by has stood, as its entry says; null when the folder isn't fenced or that can't be told. */
+export function foldersFencedSince(file: string): (scope: string) => number | null {
+  return (scope) => {
+    const read = readScopes(file);
+    const { mode, entry } = lookupScope(read.error === null ? read.registry : null, scope);
+    const at = mode === "observer" || mode === "off" ? Date.parse(entry?.since ?? "") : Number.NaN;
+    return Number.isFinite(at) ? at : null;
+  };
+}
+
 /** For a store that has no folder settings at all, as hosted's: nothing in it stays for its folder. */
 export const NO_FOLDER_SETTINGS = (): boolean => false;
 
@@ -658,8 +668,8 @@ export function fenceBeside(store: Parameters<typeof fenceStore>[0], dir: string
 }
 
 /** The line every opener of a store that may write owes it (`test/sync-a-fence.test.ts` looks for it). `configPath`: the host's own; the settings sit beside it. With none to name, memories wait. */
-export function fenceStore(store: { fenceWith(fenced: (folder: string) => boolean | null): void }, configPath: string | undefined): void {
-  if (configPath !== undefined && configPath.length > 0) store.fenceWith(foldersFenced(scopesPath(configPath)));
+export function fenceStore(store: { fenceWith(fenced: (folder: string) => boolean | null, since?: (folder: string) => number | null): void }, configPath: string | undefined): void {
+  if (configPath !== undefined && configPath.length > 0) store.fenceWith(foldersFenced(scopesPath(configPath)), foldersFencedSince(scopesPath(configPath)));
 }
 
 /**

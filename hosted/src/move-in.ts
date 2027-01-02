@@ -68,7 +68,7 @@ import { DATABASE_FILE } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Backups } from "./backup.js";
 import { QUOTA_CONTACT } from "./limits.js";
-import { asCopied, beforeOf, dropBefore, dropCopyOfErased, dropTry, keepFirst, sweepBefore } from "./move-in-merge.js";
+import { asCopied, beforeOf, dropBefore, dropCopyOfErased, dropTry, keepFirst, keepOn, sweepBefore } from "./move-in-merge.js";
 import type { BeforeMerge, MergeAnswer } from "./move-in-merge.js";
 import { livedMemories } from "./move-in-stage.js";
 import type { StageAnswer, StageRefusal } from "./move-in-stage.js";
@@ -270,9 +270,9 @@ async function runMergeChild(
   cap: number,
   embed: boolean,
   timeoutMs: number,
-  what: { readonly base: string; readonly other: string; readonly timeZone?: string; readonly mergedAt?: number; /** The online one is in use. */ readonly open?: boolean },
+  what: { readonly base: string; readonly other: string; readonly timeZone?: string; readonly mergedAt?: number; /** The copy to go back to, if there is one. */ readonly kept?: BeforeMerge | null; /** The online one is in use. */ readonly open?: boolean },
 ): Promise<MergeAnswer> {
-  const a = await runChild(scratch, ["-", String(cap), embed ? "1" : "0", what.mergedAt === undefined ? "merge" : "undo", what.base, what.other, what.timeZone ?? "-", String(what.mergedAt ?? 0), ...(what.open === true ? ["open"] : [])], timeoutMs);
+  const a = await runChild(scratch, ["-", String(cap), embed ? "1" : "0", what.mergedAt === undefined ? "merge" : "undo", what.base, what.other, what.timeZone ?? "-", String(what.mergedAt ?? 0), what.open === true ? "open" : "shut", ...(what.kept == null ? [] : [what.kept.db, what.kept.noted ?? "-", String(what.kept.mergedAt)])], timeoutMs);
   if (typeof a === "string") return { ok: false, status: 500, key: "failed", where: `merge:${a}` };
   const counts = ["memories", "lived", "bytes", "added", "joined", "aside", "stayed", "alsoEarlier", "links", "clashes", "firstHold"] as const;
   if (a["ok"] === true && counts.every((k) => isCount(a[k]))) return { ok: true, ...(Object.fromEntries(counts.map((k) => [k, a[k]])) as Record<(typeof counts)[number], number>) };
@@ -643,7 +643,7 @@ export class MoveIn {
     const db = join(tenantDir(this.opts.tenants.root, storeId), "store", DATABASE_FILE);
     const two = before === null ? { base: db, other: (what.staged as Staged).db } : { base: before.db, other: db, mergedAt: before.mergedAt };
     const limit = this.opts.mergeTimeoutMs ?? mergeLimitMs(statSync(two.base).size + statSync(two.other).size);
-    return await runMergeChild(what.scratch, this.quotaOf(storeId), this.opts.embed === true, limit, { ...two, ...this.tenantOf(personId), ...(open ? { open } : {}) });
+    return await runMergeChild(what.scratch, this.quotaOf(storeId), this.opts.embed === true, limit, { ...two, kept: before ?? this.before(storeId), ...this.tenantOf(personId), ...(open ? { open } : {}) });
   }
 
   private notTogether(personId: string, storeId: string, put: Extract<MergeAnswer, { ok: false }>): MoveInResult {
@@ -722,9 +722,18 @@ export class MoveIn {
       if (still.storeId !== storeId) return refuse(409, MOVE_IN_WORDS.failed);
       at.stage = "swap";
       // The one it replaces stays a day under another name. If it can't be kept, nothing is swapped.
-      if (merge !== null && what.staged !== null) keepFirst(tenant, db, this.now(), merge.firstHold);
+      const earlier = beforeOf(tenant, this.now()) !== null;
+      if (merge !== null && what.staged !== null) keepFirst(tenant, db, this.now(), merge.firstHold, what.scratch);
       swapIn(tenants.root, storeId, next);
       swapped = true;
+      if (merge !== null && what.staged !== null && earlier) {
+        try {
+          keepOn(tenant, what.scratch, this.now());
+        } catch (err) {
+          // The two are one already, and the first copy stands as it was.
+          this.event("store.import.failed", storeId, `stage=keep-on error=${errorClass(err)}`);
+        }
+      }
       if (what.staged === null) dropBefore(tenant);
       // An erase the file brought with it: its words aren't kept in the copy either.
       else if (merge !== null) dropCopyOfErased(tenant, this.now());

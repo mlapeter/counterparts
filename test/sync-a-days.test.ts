@@ -25,6 +25,9 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+/** Windows has no signals: a process ended that way has the exit code 1, and no name for it. */
+const killedHere = (code: number | null): string | undefined => (process.platform === "win32" && code === 1 ? "SIGKILL" : undefined);
+
 type Rows = Record<string, string[]>;
 function rows(dir: string): Rows {
   const db = new Database(join(dir, "counterparts.sqlite"));
@@ -144,7 +147,7 @@ test("a process killed halfway through a save leaves neither the memory nor its 
   `);
   const ran = Bun.spawnSync([process.execPath, child], { cwd: here, env: { ...process.env, HOME: root } });
   expect(ran.stdout.toString()).not.toContain("lived");
-  expect(ran.signalCode).toBe("SIGKILL");
+  expect(ran.signalCode ?? killedHere(ran.exitCode)).toBe("SIGKILL");
   const again = openServer({ dir, session: "sess_two", scope: "/work/one", timeZone: "UTC", embed: table() });
   const cp = again.counterpart;
   try {
@@ -194,7 +197,7 @@ for (const [what, last] of [
       console.log("lived");
     `);
     const ran = Bun.spawnSync([process.execPath, child], { cwd: here, env: { ...process.env, HOME: root } });
-    expect([ran.stdout.toString(), ran.signalCode]).toEqual(["", "SIGKILL"]);
+    expect([ran.stdout.toString(), ran.signalCode ?? killedHere(ran.exitCode)]).toEqual(["", "SIGKILL"]);
     const again = openServer({ dir, session: "sess_two", scope: "/work/one", timeZone: "UTC" });
     const { store } = again.counterpart;
     try {

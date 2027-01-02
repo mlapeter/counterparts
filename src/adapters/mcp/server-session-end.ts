@@ -979,6 +979,8 @@ export async function chapterTool(server: McpServer, args: Record<string, unknow
       ...(typeof summary === "string" && summary.trim().length > 0 ? { summary } : {}),
       // No Stop ask opens a chapter in a remote chat, so a later day does (2026-12-23): its words are that day's.
       ...(server.host === CLAUDE_AI_HOST ? { newDayOpens: true } : {}),
+      // As it says, counted as a use or not.
+      ...(Array.isArray(args["drewOn"]) ? { drewOn: args["drewOn"].filter((id): id is string => typeof id === "string").map((id) => id.trim()) } : {}),
     });
   } catch (err) {
     // A journal that throws must not look like a journal that refused.
