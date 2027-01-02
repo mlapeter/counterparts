@@ -3469,7 +3469,7 @@ export class Reflections {
       const dream = this.shown.dream(dreamId);
       const changes = this.shown.dreamChanges(dreamId).filter((c) => c.undone === 0);
       const gists = changes.filter((c) => c.action === "gist" && c.ref !== null).map((c) => c.ref as string).filter(take(P.dreamed));
-      const nominations = this.store
+      const nominations = this.shown
         .coreEvents({ action: "nominated" })
         .filter((e) => e.dream_id === dreamId && take(P.dreamed)(e.memory_id))
         .map((e) => ({ id: e.memory_id, why: e.reason }));

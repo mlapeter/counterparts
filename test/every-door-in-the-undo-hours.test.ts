@@ -458,6 +458,9 @@ describe("every door, in the hours a delete can be undone", () => {
   test("and they do say it when nothing is deleted, so the test above can fail", () => {
     const saying = Object.entries(whole).filter(([, r]) => says(r.text)).map(([k]) => k);
     if (process.env["DOORS_SHOW"] === "1") console.log(saying.join("\n"));
+    // The reasons by their own words, which the memory hasn't: a pair's page and the lists. (What a night is asked: `erase-reasons.test.ts`.)
+    const reasons = Object.entries(whole).filter(([, r]) => r.text.includes("asked at the market")).map(([k]) => k);
+    for (const door of ["page /api/memory?id=", "page /api/mind", "terminal settle", "terminal core", "terminal self-page"]) expect([door, reasons.some((k) => k.startsWith(door))]).toEqual([door, true]);
     expect(saying.length).toBeGreaterThan(100);
     // The ones that said it in the undo hours when this was written (2027-01-02).
     for (const door of ["terminal doctor", "terminal remove harbour kettle", "hook user-prompt-submit, open: good morning", "Claude Code's nightly tags", "terminal settle", "terminal core", "terminal self-page --versions", "page /api/activity"]) expect(saying).toContain(door);

@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { readNights } from "../src/core/store/owner-op-seam.js";
 import { TAKEN_OUT, reasonsOnRows } from "../src/core/store/reasons.js";
@@ -106,6 +107,53 @@ test("the erase takes every reason that quotes it, whole, and what was decided s
   expect(files.filter((f) => readFileSync(join(w.dir, f)).toString("latin1").toLowerCase().includes(WORD))).toEqual([]);
 });
 
+test("written at the doors themselves, by a session, a reflection and the page: nothing of it is anywhere after the erase", async () => {
+  const w = open();
+  const { c, call, put } = w;
+  for (let d = 2; d < 20; d++) c.store.advanceClock(`2026-12-${String(d).padStart(2, "0")}`);
+  const day = c.store.livedDay();
+  const thread = c.store.put({ type: "memory", kind: "fact", body: "Ask who keeps the mill.", meta: { unresolved: true }, physics: { birthDay: day, lastUsedDay: day } });
+  for (let d = 1; d < 25; d++) c.store.advanceClock(`2027-01-${String(d).padStart(2, "0")}`);
+  const id = put(SAID, "A sale in the square");
+  const ids = ["ten", "nine", "six"].map((h) => put(`The mill closes at ${h} on Fridays.`)) as [string, string, string];
+  const core = ["I like the boats.", "I like the gulls.", "I like the tide."].map((body) => put(body)) as [string, string, string];
+  for (const x of core) c.store.updatePhysics(x, { promotedIdentity: true });
+  await call("recall", { ids: [id, ...ids, ...core, thread] });
+  const ok = async (args: Out): Promise<void> => {
+    const out = await call("remember", args);
+    expect([JSON.stringify(out).slice(0, 300), JSON.stringify(out).includes('"ok":false') || out["error"] !== undefined]).toEqual([expect.any(String), false]);
+  };
+  await ok({ settle: { holds: ids[0], over: ids[1], how: "corrected", why: WHY } });
+  await ok({ settle: { holds: ids[0], over: ids[2], how: "changed", why: WHY } });
+  await ok({ remark: { id: ids[0], about: "us", why: WHY } });
+  await ok({ core: { id: core[0], decision: "keep", why: WHY } });
+  await ok({ core: { id: core[1], decision: "retire", why: WHY } });
+  for (const body of ["I keep the harbour book.", "I keep the harbour book, still."]) await call("self_page", { body: `# Who I am\n\n${body}`, reason: WHY });
+  const begun = c.reflections.begin({ session: "night" });
+  if (!begun.ok) throw new Error(begun.reason);
+  const done = c.reflections.finish({
+    reflection: begun.bundle.reflection,
+    session: "night",
+    entry: "The boats were early today.",
+    closeNow: [{ id: thread, why: WHY }],
+    about: [{ id: core[2], about: "us", why: WHY }],
+    core: [{ id: core[2], decision: "retire", why: WHY }],
+  });
+  if (!done.ok) throw new Error(done.reason);
+  // A page sent back as too long waits in the log for the night, with its reason.
+  const long = Array.from({ length: 400 }, (_, i) => `Boat ${String(i)} came in.`).join(" ");
+  expect(c.self.revisePage(`# Who I am\n\n${long} ${SAID}`, { by: "writer", reason: WHY, session: "night" }).reason).toBe("past-room");
+  const held = (): number => c.store["ops"].all("SELECT 1 FROM events WHERE name = 'self.page.refused' AND instr(payload, 'Boat 7 came') > 0").length;
+  expect([held(), c.self.heldPageWaiting()]).toEqual([1, true]);
+  expect(saying(c)).toEqual(["contradiction_settles.why", "core_events.reason", "events.payload", "memories.body", "memories.meta", "reflections.detail", "reflections.share", "versions.meta", "versions.reason"]);
+  expect(await remove(w, id)).toBe(true);
+  w.later(25 * HOUR);
+  expect(sweepHeldRemovals(c.store, { now: w.now() })?.erased.map((e) => e.id)).toEqual([id]);
+  expect(saying(c)).toEqual([]);
+  expect([held(), c.self.heldPageWaiting()]).toEqual([0, false]);
+  c.close();
+});
+
 test("until the erase nothing stored changes: the reason is hidden, and an undo has it back word for word", async () => {
   const w = open();
   const n = await reasonsEverywhere(w, WHY);
@@ -129,11 +177,33 @@ test("until the erase nothing stored changes: the reason is hidden, and an undo 
   w.c.close();
 });
 
-test("a phrase that three other memories have costs nobody a reason; nor does a reason that only shares a few words", async () => {
+test("what the night is asked, in those hours: a nomination's reason is not handed to the reflection", async () => {
+  const w = open();
+  const { c, call, put } = w;
+  const id = put(SAID, "A sale in the square");
+  const ten = c.store.put({ type: "memory", kind: "fact", body: "The mill closes at ten on Fridays.", salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
+  recordSession(w.dir, { sessionId: "chat", scope: w.dir, phase: "start", at: w.now() });
+  const begun = await call("dream", { phase: "begin" });
+  const dream = String(begun["dream"]);
+  expect([dream, begun["detail"] ?? null]).toEqual([expect.stringMatching(/^drm_/), null]);
+  await call("dream", { phase: "journal", dream, title: "A mill", text: "The wheel turned all night." });
+  c.store.appendCoreEvent({ memoryId: ten, action: "nominated", day: 1, reason: WHY, actor: "dream", dreamId: dream });
+  const asked = async (): Promise<string> => JSON.stringify(await call("reflect", { phase: "begin", dream }));
+  await call("recall", { ids: [id] });
+  expect(await asked()).toContain("asked at the market");
+  expect(await remove(w, id)).toBe(true);
+  const now = await asked();
+  expect(now).toContain("The wheel turned");
+  expect(now).toContain(TAKEN_OUT);
+  expect(now.toLowerCase()).not.toContain(WORD);
+  c.close();
+});
+
+test.each([3, 0])("a phrase that three other memories have costs nobody a reason (%i have it); nor does a reason that only shares a few words", async (others) => {
   const w = open();
   const said = "We always have tea at four on the porch.";
   const id = w.put(`${said} Zebulon brought the ${WORD} cups.`);
-  for (const day of ["Monday", "Tuesday", "Sunday"]) w.put(`On ${day} we always have tea at four on the back porch or the lawn.`);
+  for (const day of ["Monday", "Tuesday", "Sunday"].slice(0, others)) w.put(`On ${day} we always have tea at four on the back porch or the lawn.`);
   const whys = ["She says we always have tea at four, so five is wrong.", "The cups are his, she told me at the door."];
   const pairs = whys.map((why, i) => {
     const [holds, over] = [w.put(`The gate is shut at ${String(6 + i)}.`), w.put(`The gate is shut at ${String(8 + i)}.`)];
@@ -144,10 +214,11 @@ test("a phrase that three other memories have costs nobody a reason; nor does a 
   await w.call("recall", { ids: [id] });
   expect(await remove(w, id)).toBe(true);
   const shown = (): (string | null)[] => pairs.map((pairId) => w.c.store.asShown().contradictionSettles({ pairId })[0]?.why ?? null);
-  expect(shown()).toEqual(whys);
+  const left = others === 3 ? whys : [TAKEN_OUT, whys[1]!];
+  expect(shown()).toEqual(left);
   w.later(25 * HOUR);
   expect(sweepHeldRemovals(w.c.store, { now: w.now() })?.erased.map((e) => e.id)).toEqual([id]);
-  expect(shown()).toEqual(whys);
+  expect(shown()).toEqual(left);
   expect(quoting.ok && w.c.store.contradictionSettles({ pairId: quoting.pair })[0]?.why).toBe(TAKEN_OUT);
   w.c.close();
 });
