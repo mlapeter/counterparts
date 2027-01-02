@@ -13,10 +13,11 @@ import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { openServer } from "../src/adapters/mcp/index.js";
-import { syncRound } from "../src/adapters/sync/round.js";
+import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { deleteNews } from "../src/core/sync/deletes.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
-import { wordsAgain } from "../src/core/removal-hold.js";
+import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
+import { ROUND_DONE } from "../src/core/sync/delete-state.js";
 import type { LogEntry } from "../src/core/sync/log.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer } from "./sync-d-fixture.js";
@@ -374,6 +375,269 @@ describe("an undo", () => {
     expect(await remove(a, id, true)).toMatchObject({ reason: "waits-for-account" });
     await rounds(a, b);
     for (const c of [a, b]) expect(await found(c, id)).toBe(true);
+  });
+});
+
+describe("each delete has a name of its own", () => {
+  const back = async (cs: readonly Computer[], id: Ref): Promise<readonly boolean[]> => {
+    const out: boolean[] = [];
+    for (const c of cs) out.push(await found(c, id));
+    return out;
+  };
+  const gone = (cs: readonly Computer[], id: Ref): readonly boolean[] => cs.map((c) => c.store.isErased(id));
+  /** Asked again of one that is hidden already, as a chat does that was shown its id by the first delete's answer. */
+  const again = async (c: Computer, id: Ref): Promise<Record<string, unknown>> => {
+    await c.server.call("recall", { handle: "deleted" });
+    return sc(await c.server.call("remember", { remove: { id } }))["remove"] as Record<string, unknown>;
+  };
+
+  test("deleted again after an undo made elsewhere that hasn't come here: the undo ends the first delete only, and the second has 24 hours of its own", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(10 * HOUR);
+    await remove(b, id, true);
+    await round(b);
+    pass(10 * HOUR);
+    // The laptop hasn't heard of the undo, and the person says it again there.
+    expect(await again(a, id)).toMatchObject({ ok: true, reason: "already-held" });
+    await rounds(a, b);
+    expect(await back([a, b], id)).toEqual([false, false]);
+    // Past the first one's day, and inside the second's.
+    pass(23 * HOUR);
+    await rounds(a, b);
+    expect(gone([a, b], id)).toEqual([false, false]);
+    pass(2 * HOUR);
+    await rounds(a, b);
+    expect(gone([a, b], id)).toEqual([true, true]);
+    for (const c of [a, b]) expect(holding(c.dir, MARK)).toEqual([]);
+    expect(await inLog(MARK)).toBe(false);
+  });
+
+  test("the second ask's own answer says when it goes: with the first, and if the first is undone, 24 hours from now", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    const first = a.store.holdState(id)!.at;
+    await rounds(a, b);
+    pass(20 * HOUR);
+    const out = holdForRemoval(a.store, id);
+    expect(out).toMatchObject({ ok: true, reason: "already-held", heldAt: first });
+    const until = out.ok ? (out.again?.erasableAt ?? 0) : 0;
+    expect(until - (clock + DAY)).toBeGreaterThanOrEqual(0);
+    expect(until - (clock + DAY)).toBeLessThan(1_000);
+    // Undone nowhere, it goes 24 hours after the first time.
+    await rounds(a, b);
+    pass(5 * HOUR);
+    await rounds(a, b);
+    expect(gone([a, b], id)).toEqual([true, true]);
+  });
+
+  test("an undo after a delete on each says it took back both, and everything comes back, for a computer that joins later too", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(HOUR);
+    await again(b, id);
+    await rounds(b, a);
+    pass(HOUR);
+    const out = releaseHold(a.store, id);
+    expect(out).toMatchObject({ ok: false, reason: "waits-for-account" });
+    expect((out as { undid?: { elsewhere: boolean }[] }).undid?.map((u) => u.elsewhere).sort()).toEqual([false, true]);
+    await rounds(a, b);
+    expect(await back([a, b], id)).toEqual([true, true]);
+    const late = await add("attic");
+    await rounds(late, a, b);
+    expect(await back([a, b, late], id)).toEqual([true, true, true]);
+    pass(3 * DAY);
+    await rounds(a, b, late);
+    expect(await back([a, b, late], id)).toEqual([true, true, true]);
+  });
+
+  test("deleted and undone three times over: each time the words land again, and a last delete still takes them everywhere", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    for (let i = 0; i < 3; i += 1) {
+      await remove(a, id);
+      await rounds(a, b);
+      pass(3 * HOUR);
+      await remove(i % 2 === 0 ? a : b, id, true);
+      await rounds(a, b);
+      expect(await back([a, b], id)).toEqual([true, true]);
+      pass(3 * HOUR);
+    }
+    const late = await add("attic");
+    await rounds(late);
+    expect(await back([late], id)).toEqual([true]);
+    await remove(a, id);
+    await rounds(a, b, late);
+    pass(DAY + HOUR);
+    await rounds(a, b, late);
+    expect(gone([a, b, late], id)).toEqual([true, true, true]);
+    expect(await inLog(MARK)).toBe(false);
+  });
+
+  test("undone a second time, when the log has let go of its words: they are sent again, and a computer that had erased it by itself has it back", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(b, WORDS);
+    await rounds(a, b);
+    await remove(b, id);
+    await rounds(b, a);
+    await remove(b, id, true);
+    await rounds(b, a);
+    await remove(b, id);
+    await rounds(b, a);
+    const said = (await entries()).filter((e) => JSON.stringify(e).includes(MARK)).map((e) => (e.action as AnyAction).id);
+    expect((await log.blank((await log.identity()).log, [], said)).ok).toBe(true);
+    expect(await inLog(MARK)).toBe(false);
+    // The laptop is away from here on, for longer than it keeps what was deleted.
+    pass(HOUR);
+    await remove(b, id, true);
+    await rounds(b);
+    pass(16 * DAY);
+    await worker(a);
+    expect(a.store.isErased(id)).toBe(true);
+    await rounds(a, b);
+    expect(await back([a, b], id)).toEqual([true, true]);
+  });
+
+  test("two deletes asked at the same moment on two computers are two, and an undo of one leaves the other", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    for (const c of [a, b]) {
+      await c.server.call("recall", { ids: [id] });
+      c.now = clock;
+      await c.server.call("remember", { remove: { id } });
+    }
+    const [x, y] = [a.store.holdState(id)!.at, b.store.holdState(id)!.at];
+    expect(x).not.toBe(y);
+    for (const at of [x, y]) expect([at >= clock, at < clock + 1_000]).toEqual([true, true]);
+    await remove(a, id, true);
+    await rounds(a, b);
+    expect(await back([a, b], id)).toEqual([false, false]);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    expect(gone([a, b], id)).toEqual([true, true]);
+  });
+
+  test("a clock set back a day: the later delete has the earlier moment, and the undo of the first still doesn't take it back", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(HOUR);
+    await remove(b, id, true);
+    await round(b);
+    a.now = clock - DAY;
+    expect(await again(a, id)).toMatchObject({ ok: true, reason: "already-held" });
+    const held = a.store.removalRecord(id).filter((r) => r.stage === "held").map((r) => r.at);
+    expect(Math.min(...held)).toBeLessThan(clock - 20 * HOUR);
+    a.now = clock;
+    await rounds(a, b);
+    expect(await back([a, b], id)).toEqual([false, false]);
+    expect(gone([a, b], id)).toEqual([false, false]);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    expect(gone([a, b], id)).toEqual([true, true]);
+  });
+
+  test("a computer that can't reach the account keeps it hidden, not for ever: erased 14 days after its 24 hours, and at once when asked outright", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const [id, other] = [await save(a, WORDS), await save(a, OTHER)];
+    await rounds(a, b);
+    await remove(a, id);
+    await a.send();
+    pass(14 * DAY);
+    await worker(a);
+    expect([a.store.isErased(id), await found(a, id)]).toEqual([false, false]);
+    pass(DAY + HOUR);
+    await worker(a);
+    expect(a.store.isErased(id)).toBe(true);
+    expect(holding(a.dir, MARK)).toEqual([]);
+    await remove(a, other);
+    await a.send();
+    await confirm(a, other);
+    expect(a.store.isErased(other)).toBe(true);
+    await rounds(a, b);
+    expect([...gone([a, b], id), ...gone([a, b], other)]).toEqual([true, true, true, true]);
+  });
+
+  test("erased outright at the console and killed before it began: the next turn finishes it, offline too, and everywhere for good", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(HOUR);
+    // What the console leaves when it dies right after the id was typed.
+    expect(claimHold(a.store, id, clock, { actor: "owner", console: true })).toBe(true);
+    expect(await remove(a, id, true)).toMatchObject({ ok: false });
+    // An undo asked for on the other computer, in time for the chat's delete, doesn't bring it back either.
+    await remove(b, id, true);
+    pass(2 * HOUR);
+    await worker(a);
+    expect(a.store.isErased(id)).toBe(true);
+    expect(holding(a.dir, MARK)).toEqual([]);
+    await rounds(b, a, b);
+    expect(gone([a, b], id)).toEqual([true, true]);
+    expect(await inLog(MARK)).toBe(false);
+  });
+
+  test("back after the 24 hours with no undo anywhere: erased in that very round", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    await a.send();
+    pass(3 * DAY);
+    await worker(a);
+    expect(a.store.isErased(id)).toBe(false);
+    await round(a);
+    expect(a.store.isErased(id)).toBe(true);
+    expect(holding(a.dir, MARK)).toEqual([]);
+  });
+
+  for (const how of ["another deletes, and a third undoes", "only the one with sync off", "another deletes and undoes", "another deletes and undoes, heard by the third first"]) for (const first of [true, false]) {
+    test(`deleted with sync off, and undone once it is on (${how}; it is ${first ? "first" : "last"} to sync): back everywhere, and nowhere erased later`, async () => {
+      const [a, b, c] = [await add("laptop"), await add("desk"), await add("phone")];
+      const id = await save(a, WORDS);
+      await rounds(a, b, c);
+      pass(3 * DAY);
+      await rounds(a, b, c);
+      if (how.startsWith("another")) {
+        await remove(c, id);
+        await round(c);
+        await round(b);
+        pass(60_000);
+        if (how.includes("and undoes")) await remove(c, id, true);
+        if (how.endsWith("first")) for (const x of [c, b]) await round(x);
+      }
+      a.store.syncStep((t) => t.turnOff());
+      await remove(a, id);
+      turnOn(a.store, (await log.identity()).log);
+      pass(60_000);
+      if (how.includes("third undoes")) await remove(b, id, true);
+      pass(60_000);
+      await remove(a, id, true);
+      const all = first ? [a, b, c] : [b, c, a];
+      await rounds(...all, ...all);
+      pass(25 * HOUR);
+      await rounds(...all, ...all);
+      expect(gone(all, id)).toEqual([false, false, false]);
+      expect(await back(all, id)).toEqual([true, true, true]);
+    });
+  }
+
+  test("the key the last round is noted under is the round's own", () => {
+    expect(ROUND_DONE).toBe(ROUND.DONE_AT);
   });
 });
 

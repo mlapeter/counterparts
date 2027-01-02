@@ -28,7 +28,7 @@ import { isSelfPageRow as isPageRow } from "./sleep/types.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying, otherWordsOf } from "./store/joined-copies.js";
 import { draftsOf } from "./sync/merge/rows.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
 import type { ActionDraft } from "./sync/types.js";
 import type { Store } from "./store/index.js";
@@ -467,14 +467,19 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
     if (held === null || (opts.console !== true && likeOf(store, id) !== null)) return false;
     const h = { ...held, at: countsFrom(store, held), now: erasedElsewhere(store, held) };
     if (h.now) return true;
-    if (opts.console !== true && mayBeUndone(store, held, now)) return false;
+    if (opts.console !== true && !askedNow(store, held) && mayBeUndone(store, held, now)) return false;
     if (opts.console === true) return h.claims === 0 || h.claimedAt === null || now - h.claimedAt >= CLAIM_LEASE_MS;
     return holdNextAt(h) <= now;
   };
   return store.appendRemovalRecord(
-    { memoryId: id, stage: "erasing", actor: opts.actor ?? "self", reason: HOLD_WHY },
+    { memoryId: id, stage: "erasing", actor: opts.actor ?? "self", reason: opts.console === true || askedNow(store, store.holdState(id)) ? ASKED_NOW : HOLD_WHY },
     { unless: () => !claimable(), at: now },
   ) > 0;
+}
+
+/** Was it asked for now, and cut short? By then no undo is taken, so no account is waited for: it goes at the next sweep. */
+export function askedNow(store: Store, h: { id: string; claims: number } | null): boolean {
+  return h !== null && h.claims > 0 && store.removalRecord(h.id).filter((r) => r.stage === "erasing").at(-1)?.reason === ASKED_NOW;
 }
 
 /** Was it erased on another computer, and not tried here yet? Then nothing is left to wait for. */
@@ -620,7 +625,7 @@ export function dueHolds(store: Store, now: number): { id: string; at: number; c
   return ownHolds(store)
     .filter((h) => {
       const gone = erasedElsewhere(store, h);
-      return holdNextAt({ ...h, at: h.from, now: gone }) <= now && (gone || (!undoWaits(store, h.id) && !mayBeUndone(store, h, now)));
+      return holdNextAt({ ...h, at: h.from, now: gone }) <= now && (gone || askedNow(store, h) || (!undoWaits(store, h.id) && !mayBeUndone(store, h, now)));
     })
     .map((h) => ({ id: h.id, at: h.at, claims: h.claims }));
 }

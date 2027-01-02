@@ -53,6 +53,8 @@ export const LIKE = "hidden here: says nearly what was deleted with ";
 export const ELSEWHERE = " (on another computer)";
 /** The claim on a memory another computer erased: no undo, and the sweep takes it at once. */
 export const ERASED_ELSEWHERE = "erased on another computer";
+/** The claim, and the erase, of a memory on its 24 hours that the person asked to have gone now (the console). Whoever finishes it waits for nothing. */
+export const ASKED_NOW = "erased for good at the console";
 /** The reason the sweep's erase records: fixed words, none of the memory's (§16 G9). Only an erase that says this can meet an undo that was in time. */
 export const HELD_ERASE_WHY = "asked in chat; erased when its 24-hour hold ran out";
 
