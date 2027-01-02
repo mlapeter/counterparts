@@ -22,7 +22,7 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, likeOf, namesOf, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
+import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, likeOf, momentFor, namesOf, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
 import { cutUnsent, emptyPages, emptyQuoted, writtenUnsent } from "./quoted.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
@@ -97,6 +97,8 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], 
   if (store.isErased(id)) return DONE;
   const asks = asksOf(store, id);
   if (asks.undone.has(p.heldAt) || asks.standing.includes(p.heldAt)) return DONE;
+  // Hidden here only for a likeness, and now deleted: that delete's own 24 hours are what counts.
+  if (likeOf(store, id) !== null) dropAsks(store, id, asks.standing);
   const now = store.holdState(id);
   if (now !== null && now.claims > 0) return LATER;
   const row = store.row(id);
@@ -120,7 +122,7 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], 
   if (beside || row === undefined) addAsk(store, id, p.heldAt, `${why}${ELSEWHERE}`);
   else {
     placeHold(store, id, { at: p.heldAt, actor: "self", why, elsewhere: true });
-    holdMade(store, tables, id, p.heldAt, action);
+    holdMade(store, tables, id, p.id, p.heldAt, action);
   }
   heard();
   if (row === undefined) return { is: "applied" };
@@ -212,7 +214,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   if (hold === null) {
     const from = store.removalSeq();
     placeHold(store, id, { at: p.heldAt ?? at, actor: "self", why: HOLD_WHY, elsewhere: true });
-    holdMade(store, tables, id, p.heldAt ?? at, action);
+    holdMade(store, tables, id, p.id, p.heldAt ?? at, action);
     tell(store, tables, holdDraftsSince(store, from, p.id));
     lookHere(store, tables, id, p.id, hideAround(store, id));
   }
@@ -223,15 +225,18 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
 }
 
 /** What a night here made of it goes on the same hold, as an exact copy does; what is only like it is hidden, and asked about. */
-function holdMade(store: Store, tables: SyncTables, id: Ref, at: Instant, action: string): void {
+function holdMade(store: Store, tables: SyncTables, id: Ref, called: Ref, at: Instant, action: string): void {
   if (onAccount(store)) return;
   const { made, like } = writtenUnsent(store, tables, [id, ...heldCopies(store, id)]);
   for (const x of made) addAsk(store, x, at, `${WITH}${id}${ELSEWHERE}`);
+  const sent: Ref[] = [];
   for (const x of like) {
-    addAsk(store, x, at, `${LIKE}${id}`);
-    stayHidden(tables, x, store.now());
+    addAsk(store, x, momentFor(store, x, store.now()), `${LIKE}${id}`);
+    if (stayHidden(tables, x, store.now())) sent.push(x);
     tables.clash({ action, what: `${NEWS.LIKE}${x}`, stands: id, other: x, at: store.now() });
   }
+  // One of those the others may have: nothing hides it there, so the person who deleted hears of it there.
+  if (sent.length > 0) tell(store, tables, [{ kind: "delete.found", payload: { id: called, also: sent.map((x) => ({ id: x, how: "gist" as const })) } }]);
 }
 
 /**
@@ -398,6 +403,19 @@ export function undoWaitsWords(title: string | null, until: string): string {
   return `Not back yet. ${it} was deleted on all your computers, so the undo counts once it reaches your account. I've asked for it: it goes as soon as this computer is online. If that is before ${until}, the memory comes back everywhere; after that it may already be erased. I'll tell you which it was.`;
 }
 
+/** Of a delete the others have heard of, on a computer that can't reach the account (`delete-state.ts#mayBeUndone`). */
+export const ERASED_ONCE_ONLINE = "It's erased once this computer has been online after the 24 hours, or after 14 days if it can't get online.";
+
+/** Of a memory deleted once more: the first delete's day counts, unless that one is undone somewhere. */
+export const AGAIN_WORDS = "It was deleted already, and goes 24 hours after that first time. If that delete is undone on another computer, this one still stands, and it goes 24 hours from now.";
+
+/** What an undo took back, when it was more than the one delete made here. `day`: a moment as a date. */
+export function undidWords(undid: readonly { readonly at: Instant; readonly elsewhere: boolean }[] | undefined, day: (at: Instant) => string): string | null {
+  if (undid === undefined || undid.length === 0) return null;
+  const each = undid.map((u) => `one from ${u.elsewhere ? "another" : "this"} computer on ${day(u.at)}`);
+  return undid.length === 1 ? `That is the delete ${each[0]!.slice("one ".length)}.` : `That is ${String(undid.length)} deletes of it: ${each.join(", ")}.`;
+}
+
 export interface DeleteNews {
   readonly lines: readonly string[];
   /** The ids the lines name. */
@@ -412,7 +430,8 @@ const plural = (n: number, one: string, many: string): string => (n === 1 ? one 
 export function likeWords(store: Store, id: Ref, deleted: Ref): string {
   const row = store.row(id);
   const day = row?.learned_on ?? null;
-  return `${id}, which a night on this computer wrote${day === null ? "" : ` on ${day}`}, says nearly what the deleted ${deleted} did, so it's hidden too. It isn't erased, and it hasn't left this computer. Ask whether to keep it (undo its delete) or let it go (delete it). Until then it stays hidden here.`;
+  const left = store.syncRead((t) => t.whyHere(id)) === LIKE_MAYBE ? "it may have reached your other computers before the delete came here, where it isn't hidden" : "it hasn't left this computer";
+  return `${id}, which a night on this computer wrote${day === null ? "" : ` on ${day}`}, says nearly what the deleted ${deleted} did, so it's hidden too. It isn't erased, and ${left}. Ask whether to keep it or let it go. Until then it stays hidden here.`;
 }
 
 /** WHAT A DELETE OR AN UNDO CAME TO since it was answered, for the person who asked. Ids and counts: no title and no word of what was deleted. */

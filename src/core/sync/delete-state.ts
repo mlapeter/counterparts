@@ -60,6 +60,8 @@ export const HELD_ERASE_WHY = "asked in chat; erased when its 24-hour hold ran o
 
 /** `sync_local.why` of one that stays for that. */
 export const LIKE_HERE = "like-a-deleted-memory";
+/** The same, of one that was tried and never answered: the log may have it. */
+export const LIKE_MAYBE = "like-a-deleted-memory-maybe-sent";
 
 /** A hold's reason as this computer's own would read. */
 export const plainReason = (why: string): string => (why.endsWith(ELSEWHERE) ? why.slice(0, -ELSEWHERE.length) : why);
@@ -126,24 +128,22 @@ export function likeOf(store: Store, id: Ref): Ref | null {
 /** What is hidden here for saying nearly what this one did. */
 export const likesOf = (store: Store, id: Ref): Ref[] => store.holds().map((h) => h.id).filter((x) => x !== id && likeOf(store, x) === id);
 
-/**
- * It stays on this computer, hidden: nothing that says it leaves any more. One that was tried and never answered may be
- * in the log all the same; whoever has it then is told of it as of any other (`deletes.ts#lookHere`).
- */
-export function stayHidden(t: SyncTables, id: Ref, at: Instant): void {
-  t.keepHere(id, LIKE_HERE, at);
+/** It stays on this computer, hidden: nothing that says it leaves any more. True: it was tried, and may be in the log. */
+export function stayHidden(t: SyncTables, id: Ref, at: Instant): boolean {
   t.takeBack(id, at);
   const tried = t.db.all<{ action_id: ActionId }>("SELECT q.action_id FROM sync_queue q JOIN sync_refs r ON r.place = 'queue' AND r.action_id = q.action_id WHERE r.ref = ? AND r.how = 'words' AND q.state IN ('queued', 'night')", id);
+  t.keepHere(id, tried.length > 0 ? LIKE_MAYBE : LIKE_HERE, at);
   for (const q of tried) t.markRefused(q.action_id, LIKE_HERE, at);
   if (tried.length > 0) blankWords(t.db, id, at);
+  return tried.length > 0;
 }
 
 /** One that only its likeness kept on this computer may travel, with what was made from it: its rows are owed. */
 export function letTravel(store: Store, ids: readonly Ref[]): void {
   if (!isOn(store)) return;
   store.syncStep((t) => {
-    const kept = t.db.all<{ id: string; why: string }>("SELECT memory_id AS id, why FROM sync_local WHERE why IN (?, ?)", LIKE_HERE, MADE_OF_KEPT);
-    const own = ids.filter((id) => kept.some((k) => k.id === id && k.why === LIKE_HERE));
+    const kept = t.db.all<{ id: string; why: string }>("SELECT memory_id AS id, why FROM sync_local WHERE why IN (?, ?, ?)", LIKE_HERE, LIKE_MAYBE, MADE_OF_KEPT);
+    const own = ids.filter((id) => kept.some((k) => k.id === id && k.why !== MADE_OF_KEPT));
     if (own.length === 0) return;
     for (const id of own) t.unkeep(id);
     // Asked afresh of each: it may have been made from something else that stays, too.
@@ -178,11 +178,12 @@ const digitsOf = (computer: string): number => [...computer].reduce((n, c) => (n
 
 /**
  * THE MOMENT THAT NAMES A NEW DELETE: now, to the second and up to one later, ending in this computer's digits. Never
- * one this memory had before: a clock set back could give it twice. With sync off: now.
+ * one this store knows already, of this memory or another: a clock set back could give it twice, and two memories deleted
+ * in one second would share a name. With sync off: now.
  */
 export function momentFor(store: Store, id: Ref, now: Instant): Instant {
-  const taken = new Set(store.removalRecord(id).filter((r) => r.stage === "held").map((r) => r.at));
   const computer = isOn(store) ? store.syncRead((t) => t.computer()) : null;
+  const taken = new Set((computer == null ? store.removalRecord(id) : store.removalRecord()).filter((r) => r.stage === "held").map((r) => r.at));
   const step = computer == null ? 1 : 1000;
   let at = computer == null ? now : now + ((digitsOf(computer) - (now % 1000) + 1000) % 1000);
   while (taken.has(at)) at += step;

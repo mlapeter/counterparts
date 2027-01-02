@@ -1050,7 +1050,7 @@ describe("back after nights alone", () => {
   }
 
   /** The laptop, back from nights alone: a memory deleted elsewhere meanwhile, and there a merge of two others that says this. */
-  async function hidden(says: string, deleted: string = TWICE[0]): Promise<{ a: Computer; b: Computer; ids: { one: Ref; two: Ref; tide: Ref; glaze: Ref }; id: Ref }> {
+  async function hidden(says: string, deleted: string = TWICE[0], between: (c: Computer) => Promise<void> = async () => {}): Promise<{ a: Computer; b: Computer; ids: { one: Ref; two: Ref; tide: Ref; glaze: Ref }; id: Ref }> {
     const [a, b] = [await add("laptop"), await add("desk")];
     const ids = await lived(a, b);
     if (deleted !== TWICE[0]) ids.one = String((await a.remember({ text: deleted }))["id"]);
@@ -1065,6 +1065,7 @@ describe("back after nights alone", () => {
     });
     const id = a.store.list({ type: "memory" }).find((x) => a.store.row(x)?.body === says) as Ref;
     expect(id).toBeString();
+    await between(a);
     await removes(b, ids.one);
     await rounds(b, a);
     return { a, b, ids, id };
@@ -1145,6 +1146,9 @@ describe("back after nights alone", () => {
     const said = JSON.stringify(await a.server.call("recall", { question: "oars" }));
     expect(said).toContain(likeWords(a.store, id, ids.one));
     expect(JSON.stringify(await a.server.call("recall", { question: "oars" }))).not.toContain(id);
+    const list = sc(await a.server.call("recall", { handle: "deleted" }));
+    expect(list).toMatchObject({ hiddenNotDeleted: [{ id, like: ids.one }] });
+    expect(String(list["hiddenNote"])).toContain("hasn't left this computer. Ask");
     const out = sc(await a.server.call("remember", { remove: { id, undo: true } }));
     expect(JSON.stringify(out)).toContain(id);
     expect(says(a, NEAR)).toBe(1);
@@ -1153,6 +1157,26 @@ describe("back after nights alone", () => {
     // Kept is kept: the deleted one goes, and this one stays.
     await days(2, b, a, b);
     for (const c of [a, b]) expect([c.name, c.store.isErased(ids.one), says(c, NEAR), likeList(c.store)]).toEqual([c.name, true, 1, []]);
+  });
+
+  test("hidden because alike, and it was being sent when the delete came: it says so, the others hear of it where it was deleted, and let go there it goes everywhere", async () => {
+    // It reaches the log, and the answer is lost.
+    const lost = (): AccountLog => ({ ...through(log), append: async (...x) => { await log.append(...x); throw new SyncStopped("offline"); } });
+    const { a, b, ids, id } = await hidden(NEAR, TWICE[0], async (c) => void (await round(c, lost)));
+    expect([a.store.isHeld(id), says(b, NEAR)]).toEqual([true, 1]);
+    const line = deleteNews(a.store).lines.find((l) => l.includes(id))!;
+    expect(line).toContain("may have reached your other computers");
+    expect(line).not.toContain("hasn't left this computer");
+    expect(likeList(a.store)).toMatchObject([{ id, like: ids.one, maybeSent: true }]);
+    await rounds(b, a, b);
+    expect(deleteNews(b.store).lines.join("\n")).toContain(id);
+    await b.server.call("recall", { question: "oars" });
+    await b.server.call("remember", { remove: { id } });
+    await rounds(b, a);
+    expect([says(a, NEAR), says(b, NEAR), likeList(a.store)]).toEqual([0, 0, []]);
+    await days(2, b, a, b);
+    expect([a.store.isErased(id), b.store.isErased(id)]).toEqual([true, true]);
+    expect(JSON.stringify(await logged())).not.toContain("I thought of that all day");
   });
 
   test("hidden because alike, and let go: a delete like any other, with its own 24 hours and its own undo", async () => {

@@ -28,7 +28,7 @@ import { isSelfPageRow as isPageRow } from "./sleep/types.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying, otherWordsOf } from "./store/joined-copies.js";
 import { draftsOf } from "./sync/merge/rows.js";
-import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, LIKE_MAYBE, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
 import type { ActionDraft } from "./sync/types.js";
 import type { Store } from "./store/index.js";
@@ -415,8 +415,10 @@ export function releaseTogether(store: Store, id: string, opts: { actor?: string
     // The copies its delete took come back with it. One deleted on its own before stays deleted.
     for (const x of copies) letGo(x, named);
     // And what was only hidden for being like it. `id` itself, hidden so, is kept by this undo.
-    const like = likes.filter((x) => letGo(x, named) === "released");
-    letTravel(store, [id, ...like]);
+    if (went === "released") {
+      for (const x of likes) dropAsks(store, x, asksOf(store, x).standing, actor);
+      letTravel(store, [id, ...likes]);
+    }
     // Its card facts come back with it, unless another memory they came from is still held.
     if (named === undefined) for (const x of factsBack(store, [id, ...copies])) letGo(x, undefined);
     else for (const f of factsOf(store, [id, ...copies])) {
@@ -603,6 +605,8 @@ export interface LikeItem {
   /** The deleted memory it says nearly the same as. */
   readonly like: string;
   readonly hiddenAt: number;
+  /** It was being sent when the delete came: another computer may have it, and show it. */
+  readonly maybeSent: boolean;
 }
 
 /** What is hidden on this computer for saying nearly what a deleted memory did, until the person keeps it or lets it go. */
@@ -610,7 +614,7 @@ export function likeList(store: Store): LikeItem[] {
   return store.pendingHolds().flatMap((h): LikeItem[] => {
     const like = likeOf(store, h.id);
     const doc = like === null ? null : store.heldProse(h.id);
-    return like === null || doc === null ? [] : [{ id: h.id, title: heldTitle(doc), like, hiddenAt: h.at }];
+    return like === null || doc === null ? [] : [{ id: h.id, title: heldTitle(doc), like, hiddenAt: h.at, maybeSent: store.syncRead((t) => t.whyHere(h.id)) === LIKE_MAYBE }];
   });
 }
 
@@ -629,6 +633,9 @@ export function dueHolds(store: Store, now: number): { id: string; at: number; c
     })
     .map((h) => ({ id: h.id, at: h.at, claims: h.claims }));
 }
+
+/** The deletes this computer doesn't finish by its own clock: others have heard of them, and it may not have heard of an undo. */
+export const deletesThatWait = (store: Store): string[] => (syncIsOn(store) ? ownHolds(store).filter((h) => h.claims === 0 && mayBeUndone(store, { id: h.id, at: h.at }, store.now())).map((h) => h.id) : []);
 
 /**
  * HOW LATE AN ERASE MAY RUN BEFORE IT IS SAID OUT LOUD (ROADMAP 11:55): a hold
