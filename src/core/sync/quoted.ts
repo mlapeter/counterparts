@@ -35,8 +35,10 @@ import { MENTION_CUT_BODY, MENTION_CUT_REVISE_REASON, NO_MENTIONS, recordMention
 import { claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
 import { hashText } from "../store/prose.js";
 import { earlierHandoffOf } from "../store/index.js";
-import { DELETE_KEY, cut, keysUnder } from "./delete-state.js";
+import { likenessTo } from "../likeness.js";
+import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
+import { madeFrom } from "./made-from.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
 import { pagesApart, unprintPages } from "./page.js";
@@ -45,6 +47,7 @@ import { STATE, blanked, readJson } from "./tables.js";
 import type { AccountLog } from "./log.js";
 import type { SyncTables } from "./tables.js";
 import type { AnyAction, ActionDraft, ActionId, MemoryAsWritten, Ref } from "./types.js";
+import type { MemoryRow } from "../store/operational.js";
 import type { Store } from "../store/index.js";
 
 /** As long a run as the erase of a night's journal goes by (`owner-op-seam.ts#quotes`). */
@@ -87,17 +90,23 @@ function* runsIn(text: string, lengths: { has(key: string): boolean } | null): G
   }
 }
 
+/** What these memories said, each text by itself. */
+function textsOf(store: Store, ids: readonly Ref[]): string[] {
+  return ids.flatMap((id) => {
+    const doc = store.heldProse(id) ?? store.row(id);
+    const row = store.row(id);
+    // A handoff's title is its folder's, and every other handoff there has it.
+    const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
+    return [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)].filter((x): x is string => typeof x === "string" && x !== "");
+  });
+}
+
 /** Every run of words these memories said, by its length: their titles, their earlier wordings, the words about their feelings. */
 function runsOf(store: Store, ids: readonly Ref[]): Map<string, Set<string>> {
   const runs = new Map<string, Set<string>>();
   for (const id of ids) {
-    const doc = store.heldProse(id) ?? store.row(id);
-    // A handoff's title is its folder's, and every other handoff there has it.
-    const row = store.row(id);
-    const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
-    const texts = [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)];
-    for (const t of texts) {
-      for (const [n, run] of runsIn(t ?? "", null)) {
+    for (const t of textsOf(store, [id])) {
+      for (const [n, run] of runsIn(t, null)) {
         const into = runs.get(n) ?? new Set();
         into.add(run);
         runs.set(n, into);
@@ -107,44 +116,82 @@ function runsOf(store: Store, ids: readonly Ref[]): Map<string, Set<string>> {
   return runs;
 }
 
-/** Does a text say any of these memories' words? Asked while they are still here. */
-export function sayingOf(store: Store, ids: readonly Ref[]): (text: string | null | undefined) => boolean {
-  const runs = runsOf(store, ids);
-  return (text) => [...runsIn(text ?? "", runs)].some(([n, run]) => runs.get(n)?.has(run) === true);
+/**
+ * Does a text say nearly what these did (`likeness.ts`)? Asked while they are still here. Writing without spaces goes by
+ * its letters, a run as long as six words.
+ */
+export function likeThese(store: Store, ids: readonly Ref[]): (text: string | null | undefined) => boolean {
+  const near = likenessTo(store, textsOf(store, ids));
+  const runs = new Map([...runsOf(store, ids)].filter(([n]) => !n.startsWith("w")));
+  return (text) => near(text) || [...runsIn(text ?? "", runs)].some(([n, run]) => runs.get(n)?.has(run) === true);
 }
 
 /** Entries the account hasn't said it has: as far as is known here, nobody has heard of what they say. */
 const UNSENT = "state IN ('queued', 'night') AND blanked_at IS NULL";
 
-/**
- * WHAT A NIGHT HERE MADE OF THESE, AND NOBODY HAS HEARD OF: a computer that was alone for some nights dreamed and thought
- * about a memory that was deleted meanwhile. A merge, a gist or a reflection that says it would bring it back everywhere,
- * under a name nobody deleted. So it goes with the delete, and comes back with its undo; what it was made from besides
- * stands as it was. One the others have already is named to the person instead (`deletes.ts#lookHere`), and so is one
- * from before this computer joined: a first merge's entries have ids of their own (`merge/rows.ts`).
- */
-export function madeUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): Ref[] {
-  const says = sayingOf(store, ids);
-  const saves = t.db.all<{ id: Ref | null }>(`SELECT json_extract(action, '$.payload.memory.id') AS id FROM sync_queue WHERE kind = 'save' AND action_id NOT LIKE 'mrg\\_%' ESCAPE '\\' AND ${UNSENT} AND json_valid(action)`);
-  return [...new Set(saves.flatMap((s) => (s.id === null || ids.includes(s.id) ? [] : [s.id])))].filter((id) => {
-    const row = store.row(id);
-    if (row === undefined || row.type !== "memory" || row.body === "" || store.holdState(id) !== null) return false;
-    const meta = bagOf(row.meta);
-    return (typeof meta["dream"] === "string" || typeof meta["reflection"] === "string") && [row.title, row.body].some(says);
-  });
+/** All a memory was made from, through what those were made from: of a reflection what it cites, not all it was shown. */
+function madeOf(store: Store, row: MemoryRow): Ref[] {
+  const seen = new Set<Ref>([row.id]);
+  for (const at of seen) {
+    const from = at === row.id ? row : store.row(at);
+    const r = bagOf(from?.meta ?? "{}")["reflection"];
+    const its = typeof r === "string" ? store.reflection(r) : undefined;
+    const cites = its === undefined ? [] : [its.cites, its.share_cites].flatMap((json) => JSON.parse(json) as Ref[]);
+    for (const x of [...madeFrom({ reflection: () => undefined }, from), ...cites]) seen.add(x);
+  }
+  seen.delete(row.id);
+  return [...seen];
 }
+
+/**
+ * WHAT A NIGHT HERE WROTE THAT NOBODY HAS HEARD OF: a computer that was alone for some nights dreamed and thought about a
+ * memory that was deleted meanwhile, and would bring it back everywhere under a name nobody deleted.
+ *
+ *   `made`   made from one of these (a merge, a gist, a reflection that cites it, or anything made from those): it goes
+ *            with the delete, and comes back with its undo. By the link alone, whatever it says; and a reflection that was
+ *            shown it only when it says nearly the same. Any other that was shown it is left to the erase, which redacts
+ *            it as it does without sync.
+ *   `like`   no link, and it says nearly the same: hidden, and the person is asked (`delete-state.ts#LIKE`).
+ *
+ * What only shares a phrase is left alone. One the others have already is named to the person instead
+ * (`deletes.ts#lookHere`), and so is one from before this computer last got a round to its end, or joined: rows read
+ * again put it in the queue, not a night.
+ */
+export function writtenUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): { readonly made: readonly Ref[]; readonly like: readonly Ref[] } {
+  const heard = Number(t.get(ROUND_DONE) ?? Number.NaN);
+  const saves = t.db.all<{ id: Ref | null; row: number }>(`SELECT json_extract(action, '$.payload.memory.id') AS id, action_id LIKE 'mrg\\_%' ESCAPE '\\' AS row FROM sync_queue WHERE kind = 'save' AND ${UNSENT} AND json_valid(action)`);
+  const of = [...new Set(saves.flatMap((s) => {
+    const row = s.id === null || ids.includes(s.id) ? undefined : store.row(s.id);
+    if (row === undefined || row.type !== "memory" || row.body === "" || (s.row === 1 && !((row.created_at ?? 0) > heard))) return [];
+    const meta = bagOf(row.meta);
+    return typeof meta["dream"] === "string" || typeof meta["reflection"] === "string" ? [row] : [];
+  }))];
+  if (of.length === 0) return { made: [], like: [] };
+  const says = likeThese(store, ids);
+  const shownIt = (row: MemoryRow): boolean => {
+    const r = bagOf(row.meta)["reflection"];
+    return (JSON.parse((typeof r === "string" ? store.reflection(r)?.shown : null) ?? "[]") as Ref[]).some((x) => ids.includes(x)) && [row.title, row.body].some(says);
+  };
+  const linked = new Set(of.filter((row) => madeOf(store, row).some((x) => ids.includes(x)) || shownIt(row)).map((r) => r.id));
+  const like = of.filter((row) => !linked.has(row.id) && store.holdState(row.id) === null && [row.title, row.body].some(says)).map((r) => r.id);
+  return { made: [...linked].filter((id) => { const h = store.holdState(id); return h === null || h.claims === 0; }), like: [...new Set(like)] };
+}
+
+/** My own account of a day: a chapter, its summary, a handoff. */
+const isMyAccount = (row: MemoryRow | undefined): boolean => row !== undefined && (row.type === "episode" || row.source === "episode" || bagOf(row.meta)["role"] === HANDOFF_ROLE);
 
 /**
  * MY OWN ACCOUNTS OF A DAY (a chapter, its summary, a handoff) that nobody has heard of and that say these: the sentences
  * are cut now, not the next night, so they never leave. `emptyQuoted`, next, sends them as they then stand.
  */
 export function cutUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): void {
-  const says = sayingOf(store, ids);
+  const near = likeThese(store, ids);
+  const says = (sentence: string): boolean => ids.some((id) => sentence.includes(id)) || near(sentence);
   const rows = t.db.all<{ id: Ref | null }>(`SELECT DISTINCT COALESCE(json_extract(action, '$.payload.memory.id'), json_extract(action, '$.payload.id')) AS id FROM sync_queue WHERE ${UNSENT} AND json_valid(action)`);
   for (const { id } of rows) {
     const row = id === null ? undefined : store.row(id);
     if (row === undefined || row.body === "" || ids.includes(row.id) || store.holdState(row.id) !== null) continue;
-    if (row.type !== "episode" && row.source !== "episode" && bagOf(row.meta)["role"] !== HANDOFF_ROLE) continue;
+    if (!isMyAccount(row)) continue;
     const left = cutSentences(row.body, says);
     if (left.cut > 0) store.revise(row.id, { body: left.body.trim().length === 0 ? MENTION_CUT_BODY : left.body, reason: MENTION_CUT_REVISE_REASON, touch: false });
   }
@@ -154,7 +201,6 @@ export function cutUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): voi
 const DELETES: ReadonlySet<string> = new Set(["hold", "release", "erase", "delete.found"]);
 /** A memory and what was written about it in passing, sent again without that: only the last of its kind for one memory counts. */
 const ONLY_A_REASON: ReadonlySet<string> = new Set(["settle", "settle.undo", "supersede", "supersede.undo", "archive", "mark.about", "mark.core", "handoff.retire"]);
-const TAKEN_OUT = "(taken out with a deleted memory)";
 
 const isRow = (x: unknown): x is Ref => typeof x === "string" && /^(?:mem|epi|sch)_/.test(x);
 
@@ -234,6 +280,13 @@ class Sieve {
   noteEarlier(t: SyncTables, ids: readonly Ref[]): void {
     for (const v of t.db.all<{ memory_id: string; seq: number; title: string | null; body: string; reason: string; meta: string }>("SELECT memory_id, seq, title, body, reason, meta FROM versions")) {
       if (!ids.includes(v.memory_id) && this.said([v.title, v.body, v.reason, v.meta]).size > 0) cut(t, v.memory_id, v.seq);
+    }
+    // And as they stand: my page, a chapter or a handoff is written without them later, and this wording is an earlier one then.
+    const page = findPageRow(this.store);
+    for (const id of new Set([...(page === null ? [] : [page]), ...this.store.list().filter((x) => isMyAccount(this.store.row(x)))])) {
+      const row = this.store.row(id);
+      const at = row?.updated_at ?? row?.created_at ?? null;
+      if (row !== undefined && at !== null && !ids.includes(id) && this.said([row.title, row.body, bagOf(row.meta)["reason"]]).size > 0) cut(t, id, `@${at}`);
     }
     for (const e of this.store.earlierHandoffs()) {
       const row = this.store.row(e.id);

@@ -26,6 +26,7 @@ import { Associate } from "../associate/index.js";
 import { DREAM_TUNABLES, Dreams, nightRunLost, nightRunOf } from "../dream/index.js";
 import { markWakeBehind } from "../self/behind.js";
 import { applyIncoming } from "./apply.js";
+import { noteRound } from "./delete-state.js";
 import { MAX_BATCH } from "./wire.js";
 import { HELD, NIGHT, forgetHeld, heardFrom, keepMine, nightMine } from "./night-door.js";
 import { dreaming, nothingHalfDreamed, rowsAfterNight } from "./night-unfinished.js";
@@ -47,9 +48,10 @@ const HEARD_MS = 60 * 60_000;
 /** Asks for a night in one round, when something comes in each time. */
 const ASKS = 3;
 
-/** First in a round. Nothing, and no call, when no night is this computer's. */
+/** First in a round, whose beginning it notes (`delete-state.ts#mayBeUndone`). No call when no night is this computer's. */
 export async function nightsBefore(store: Store, log: AccountLog): Promise<void> {
   if (!store.observer) {
+    noteRound(store);
     const half = nothingHalfDreamed(store);
     if (half.length > 0) store.syncStep(() => half.forEach((d) => takeBack(store, d)), { applying: true });
     rowsAfterNight(store);

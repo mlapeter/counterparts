@@ -35,7 +35,7 @@ import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
-import { UNNAMED, WITH, asksOf, cutFrom, plainReason } from "../delete-state.js";
+import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
@@ -355,6 +355,8 @@ class Reader {
     // Every delete that stands, not the last alone, and with which memory it went: one it went with comes after that one.
     const holds: { id: Ref; at: Instant; main: Ref | null; unnamed: boolean }[] = [];
     for (const h of this.store.holds()) {
+      // Hidden here only for its likeness to a deleted one: nobody else's.
+      if (likeOf(this.store, h.id) !== null) continue;
       const why = new Map(this.store.removalRecord(h.id).filter((r) => r.stage === "held").map((r) => [r.at, plainReason(r.reason ?? "")]));
       const { standing } = asksOf(this.store, h.id);
       for (const at of standing.length === 0 ? [h.at] : standing) {
@@ -784,6 +786,8 @@ class Reader {
       }
       const body = keys.size === 0 ? v.body : cutSentences(v.body, (s) => keys.has(claimKey(s))).body;
       const meta = bagOf(v.meta);
+      // It was written because of a memory erased since, and says so.
+      if (cut?.at.has(at) === true) meta["reason"] = TAKEN_OUT;
       if (body.trim() === "" || this.tellsOfHeld(body)) {
         this.stays(id, "names-a-deleted-memory");
         continue;

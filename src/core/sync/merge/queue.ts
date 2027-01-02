@@ -6,6 +6,7 @@
  */
 import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
+import { noteLeftOut } from "../delete-state.js";
 import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
 import { FOLDERS_UNREAD, STATE } from "../tables.js";
@@ -98,6 +99,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     t.keepHere(id, why, store.now());
     t.takeBack(id, store.now());
   });
+  noteLeftOut(store);
   const { drafts: rows, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
   const drafts = withoutUnfinishedNight(store, rows, opts);
   yield;

@@ -12,6 +12,9 @@ import { installRoute } from "../plugin.js";
 import type { InstallRoute } from "../plugin.js";
 import { INSTALL_SYNCS } from "./account.js";
 import { OVERFLOW } from "../../core/sync/apply.js";
+import { LIKE_HERE } from "../../core/sync/delete-state.js";
+import { ERASED_ONCE_ONLINE } from "../../core/sync/deletes.js";
+import { deletesThatWait } from "../../core/removal-hold.js";
 import { STATE } from "../../core/sync/tables.js";
 import { ROUND, troubleOf } from "./round.js";
 import { readSignIn } from "./sign-in-file.js";
@@ -41,6 +44,8 @@ export interface SyncState {
   readonly aside: Readonly<Record<string, number>>;
   /** Times two computers changed one thing. What came of a delete is told where it was asked for (`core/sync/deletes.ts`). */
   readonly clashes: number;
+  /** Deleted, hidden here, and not erased before this computer has heard the account: an undo may be on its way. */
+  readonly deletesWaiting: number;
 }
 
 export function syncState(store: Store): SyncState {
@@ -60,7 +65,7 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), deletesWaiting: deletesThatWait(store).length, heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
 }
 
 /**
@@ -135,14 +140,17 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
     const one = s.heldForOffFolders === 1;
     out.push(`${n(s.heldForOffFolders, "memory", "memories")} that your account already has ${one ? "was" : "were"} changed here, in a folder that is off or read only now. What is new about ${one ? "it" : "them"} stays on this computer, and goes if the folder is turned on again. What was shared before stays shared.`);
   }
+  if (s.deletesWaiting > 0 && s.trouble !== null) out.push(`${n(s.deletesWaiting, "deleted memory is", "deleted memories are")} hidden here and not erased yet. ${s.deletesWaiting === 1 ? ERASED_ONCE_ONLINE : ERASED_ONCE_ONLINE.replace("It's", "They're")}`);
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
-  // Told elsewhere, or put right by itself: an undo that came too late, what was erased meanwhile, a night another computer took over.
-  const kept = sum(s.refused) - big - ["too-late", "erased", "night-taken"].reduce((k, r) => k + (s.refused[r] ?? 0), 0);
+  // Told elsewhere, or put right by itself: an undo that came too late, what was erased meanwhile, a night another
+  // computer took over, a delete taken back before it left, what is hidden for saying nearly what a deleted memory did.
+  const kept = sum(s.refused) - big - ["too-late", "erased", "night-taken", "undone", LIKE_HERE].reduce((k, r) => k + (s.refused[r] ?? 0), 0);
   if (kept > 0) out.push(`${n(kept, "change", "changes")} couldn't be sent, and only this computer has ${kept === 1 ? "it" : "them"}.`);
   const folder = s.waiting["no-folder-for-project"] ?? 0;
   if (folder > 0) out.push(`${n(folder, "handoff waits", "handoffs wait")} for a project you haven't opened on this computer.`);
-  const wait = sum(s.waiting) - folder + (s.aside[OVERFLOW] ?? 0);
+  // What comes for a memory on its 24 hours waits for no news: it lands with an undo, and goes with the erase.
+  const wait = sum(s.waiting) - folder - (s.waiting["on-a-delete"] ?? 0) + (s.aside[OVERFLOW] ?? 0);
   if (wait > 0) out.push(`${n(wait, "change", "changes")} from your other computers ${wait === 1 ? "waits" : "wait"} for something that hasn't arrived yet.`);
   const newer = (s.aside["newer-format"] ?? 0) + (s.aside["unknown-kind"] ?? 0);
   if (newer > 0) out.push(`${n(newer, "change was", "changes were")} made by a newer Counterparts. ${newer === 1 ? "It is" : "They are"} kept, and will be read once this computer is updated.`);
@@ -151,6 +159,9 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   if (s.clashes > 0) out.push(`${n(s.clashes, "time", "times")} two computers changed the same thing. One version is in use; the other is kept.`);
   return out.map((l) => (l === NO_SYNC_HERE ? l : inTheirWords(l, route)));
 }
+
+/** Did the last round not reach the account? */
+export const syncStopped = (store: Store): boolean => store.syncRead((t) => t.on() && troubleOf(t) !== null) === true;
 
 /** Does a person have something to do? */
 export function syncNeedsYou(s: SyncState): boolean {

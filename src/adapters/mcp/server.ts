@@ -325,10 +325,10 @@ import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import type { StillSaid } from "../../core/other-words.js";
 import { remindersGoing, stillSaid } from "../../core/other-words.js";
-import { signInLost } from "../sync/state.js";
-import { deleteNews, undoWaitsWords } from "../../core/sync/deletes.js";
+import { signInLost, syncStopped } from "../sync/state.js";
+import { AGAIN_WORDS, ERASED_ONCE_ONLINE, deleteNews, undidWords, undoWaitsWords } from "../../core/sync/deletes.js";
 import { noteFolder } from "../sync/folders.js";
-import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
+import { DELETED_HANDLE, deletesThatWait, heldList, heldWakeLine, holdForRemoval, likeList, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, noteAskedOffOpened, preparePage, readSetDowns } from "../../core/self/set-down.js";
@@ -2859,7 +2859,7 @@ export class McpServer {
           // Not done yet, so the notice that it is deleted stays; `deleteNews` says later which way it went.
           const zone = store.zone();
           const until = `${localClock(out.until, zone)} on ${localDate(out.until, zone)}`;
-          return { ok: false, reason: out.reason, id, detail: undoWaitsWords(quiet ? null : (store.row(id)?.title ?? null), until) };
+          return { ok: false, reason: out.reason, id, detail: [undoWaitsWords(quiet ? null : (store.row(id)?.title ?? null), until), undidWords(out.undid, (at) => localDate(at, zone))].filter((x) => x !== null).join(" ") };
         }
         if (!out.ok) {
           const detail: Record<string, string> = {
@@ -2879,8 +2879,9 @@ export class McpServer {
         const titles = [id, ...out.copies].reduce((n, x) => n + this.counterpart.restoreTitlesOf(x), 0);
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
         markWakeBehind(store, "removal");
+        const undid = undidWords(out.undid, (at) => localDate(at, store.zone()));
         const back = titles === 0 ? "" : " Its title is back on what was named after it.";
-        return { ok: true, reason: out.reason, id, ...(quiet ? {} : { title: out.title }), note: `Back: ${quiet ? "it" : `"${out.title}"`} is a memory again, as it was.${back}${said === null ? "" : ` ${said}`}` };
+        return { ok: true, reason: out.reason, id, ...(quiet ? {} : { title: out.title }), note: `Back: ${quiet ? "it" : `"${out.title}"`} is a memory again, as it was.${undid === null ? "" : ` ${undid}`}${back}${said === null ? "" : ` ${said}`}` };
       }
       // HOSTED'S NIGHTS RUN IN THE PERSON'S CHAT (HN1), so the env marks
       // above never see them: while this store has a dream begun and not yet
@@ -2975,7 +2976,8 @@ export class McpServer {
         ...(quiet ? {} : { title: out.title, written: localDate(out.createdAt, zone) }),
         erasedAfter: new Date(out.erasableAt).toISOString(),
         note: [
-          deletedNote(quiet ? null : out.title, this.removalOpts.erasedBy ?? "local", still.said !== null),
+          deletedNote(quiet ? null : out.title, this.removalOpts.erasedBy ?? "local", still.said !== null, syncStopped(store) && deletesThatWait(store).includes(id) ? ERASED_ONCE_ONLINE : null),
+          out.again === undefined ? null : AGAIN_WORDS,
           // What stays comes first; the lines after it are about the one deleted again.
           still.said === null ? null : `${still.said} About the deleted one:`,
           copiesNote(out.copies.length, quiet ? [] : remindersGoing(store, id, out.copies)),
@@ -5741,6 +5743,9 @@ export class McpServer {
     const unnamed = items.filter((i) => i.title === null).map((i) => i.id);
     this.markSeen(items.filter((i) => i.title !== null).map((i) => i.id));
     if (unnamed.length > 0) this.giveIds([], unnamed);
+    const like = likeList(store);
+    this.markSeen(like.map((l) => l.id));
+    const ask = this.host === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:";
     this.emit("mcp.recall.deleted", undefined, { total: items.length });
     return this.result({
       path: "handle",
@@ -5748,10 +5753,16 @@ export class McpServer {
       handle: DELETED_HANDLE,
       total: items.length,
       items: items.map((i) => ({ id: i.id, ...(i.title === null ? {} : { title: i.title }), deleted: localDate(i.heldAt, zone), erasedAfter: new Date(i.erasableAt).toISOString() })),
+      ...(like.length === 0
+        ? {}
+        : {
+            hiddenNotDeleted: like.map((l) => ({ id: l.id, title: l.title, like: l.like, hidden: localDate(l.hiddenAt, zone), ...(l.maybeSent ? { mayBeElsewhere: true } : {}) })),
+            hiddenNote: `Hidden, not deleted: each says nearly what a deleted memory said, so this computer hides it too. It isn't erased, and hasn't left this computer${like.some((l) => l.maybeSent) ? " unless it says mayBeElsewhere" : ""}. Ask which to keep: ${ask} {id, undo: true} keeps it; {id} lets it go, 24 hours after that.`,
+          }),
       note:
         items.length === 0
           ? "Nothing deleted in chat is waiting to be erased."
-          : `Each is hidden, and erased once its time passes. ${this.host === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} brings one back before then.${unnamed.length === 0 ? "" : " One with no title here wasn't named when it was deleted: give its dates, and don't open or describe it."}`,
+          : `Each is hidden, and erased once its time passes. ${ask} {id, undo: true} brings one back before then.${unnamed.length === 0 ? "" : " One with no title here wasn't named when it was deleted: give its dates, and don't open or describe it."}`,
     }, false);
   }
 

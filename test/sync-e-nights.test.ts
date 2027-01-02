@@ -24,6 +24,8 @@ import { openCloseSweep } from "../src/core/open-close.js";
 import { setCardsWriting } from "../src/core/person-card.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { goAlone, mayDream, nightMine } from "../src/core/sync/night-door.js";
+import { deleteNews, likeWords } from "../src/core/sync/deletes.js";
+import { likeList } from "../src/core/removal-hold.js";
 import { pagesApart } from "../src/core/sync/page.js";
 import { CLAIM_MS } from "../src/core/sync/nights.js";
 import type { AccountLog } from "../src/core/sync/log.js";
@@ -380,6 +382,37 @@ describe("a claimer that stops", () => {
     await rounds(a, b, a, b);
     expect([a.store.dream(d)?.state, merged(a).length]).toEqual(["begun", 1]);
     expect(merged(b)).toEqual(merged(a));
+  });
+
+  for (const moved of [false, true]) test(`what the person changed while sync was off stays when that dream is taken back${moved ? ", what it had merged included" : ""}`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    await dream(a, { phase: "propose", dream: d, changes: [{ action: "feeling-now", id: ids.tide, core: "calm", emotion: "settled", strength: 0.4 }, { action: "contradiction", a: ids.tide, b: ids.glaze }] });
+    const [its] = merged(a) as [Ref];
+    await rounds(a);
+    a.store.syncStep((t) => t.turnOff());
+    pass(MINUTE);
+    const chat = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await a.server.call("remember", args));
+    await a.server.call("recall", { ids: [its, ...Object.values(ids)] });
+    await chat({ text: "The tide table hangs by the front door now.", updates: ids.tide });
+    await chat({ feelingsNow: [{ id: ids.two, core: "uneasy", emotion: "wary", strength: 0.6 }] });
+    await chat({ text: "The new lining was fired on Sunday." });
+    if (moved) await chat({ text: "The kiln cools for three hours now, since the new lining.", updates: its });
+    pass(3 * 60 * MINUTE);
+    turnOn(a.store, (await log.identity()).log);
+    await rounds(a, b, a, b);
+    expect(a.store.dream(d)?.state).toBe("undone");
+    for (const c of [a, b]) {
+      const says = c.store.list({ type: "memory" }).filter((id) => c.store.row(id)?.archived === 0).map((id) => c.store.row(id)?.body);
+      // What a merge became in the person's hands stays with what it was made from; otherwise it is gone, and those stand by themselves.
+      expect([c.name, [...says].sort()]).toEqual([c.name, [...TWICE, "The tide table hangs by the back door.", "The blue glaze is kept under the stairs.", "The tide table hangs by the front door now.", "The new lining was fired on Sunday.", ...(moved ? [ONE, "The kiln cools for three hours now, since the new lining."] : [])].sort()]);
+      expect(c.store.feelingsFor(ids.two).map((f) => f.emotion)).toEqual(["wary"]);
+      expect(c.store.feelingsFor(ids.tide)).toEqual([]);
+      expect([out(c, ids.one), out(c, ids.tide), c.store.physicsOf(ids.tide)?.fade, c.store.physicsOf(ids.one)?.fade]).toEqual([moved, true, 0.5, moved ? 0.5 : 1]);
+    }
+    same(a, b);
   });
 
   test("rows read again after another computer has taken the night: what was dreamed here is taken back, and never told", async () => {
@@ -935,8 +968,8 @@ describe("back after nights alone", () => {
     const done = await call("dream", { phase: "propose", dream: d, changes: [{ action: "merge", ids: [ids.one, ids.two], text: SOLO }] });
     if (done["refused"] !== undefined) throw new Error(JSON.stringify(done));
   };
-  /** A night that says a memory again in every place a night writes. */
-  const repeats = (ids: { one: Ref; two: Ref }): Acts => ({
+  /** A night that says a memory again in every place a night writes. Its reflection rests on that one, or on another and only says it. */
+  const repeats = (ids: { one: Ref; two: Ref; tide: Ref }, cites: "it" | "another"): Acts => ({
     dream: async (call) => {
       const d = (await call("dream", { phase: "begin" }))["dream"];
       await solo(call, d, ids);
@@ -944,8 +977,7 @@ describe("back after nights alone", () => {
     },
     reflection: async (call) => {
       const r = await call("reflect", { phase: "begin" });
-      const seen = [...new Set(JSON.stringify(r).match(/\bm\d+\b/g) ?? [])].slice(0, 1);
-      const done = await call("reflect", { phase: "finish", reflection: r["reflection"], entry: `The kiln ${MARK} anyone opens it: I thought of that all day.`, cites: seen, share: null });
+      const done = await call("reflect", { phase: "finish", reflection: r["reflection"], entry: `The kiln ${MARK} anyone opens it: I thought of that all day.`, cites: [cites === "it" ? ids.one : ids.tide], share: null });
       if (done["reason"] !== undefined) throw new Error(JSON.stringify(done));
     },
     writer: async (call) => {
@@ -955,16 +987,16 @@ describe("back after nights alone", () => {
     },
   });
 
-  for (const how of ["erased elsewhere meanwhile", "deleted elsewhere meanwhile", "erased elsewhere after a round that could send nothing"] as const) {
+  for (const cites of ["it", "another"] as const) for (const how of ["erased elsewhere meanwhile", "deleted elsewhere meanwhile", "erased elsewhere after a round that could send nothing"] as const) {
     const [erased, tried] = [how !== "deleted elsewhere meanwhile", how.endsWith("nothing")];
-    test(`a memory ${how} doesn't come back through what was dreamed, thought or written from it`, async () => {
+    test(`a memory ${how} doesn't come back through what was dreamed, thought or written from it${cites === "another" ? ", nor through a reflection that was shown it and rests on another" : ""}`, async () => {
       const [a, b] = [await add("laptop"), await add("desk")];
       const ids = await lived(a, b);
       await b.server.call("self_page", {});
       await b.server.call("self_page", { body: "I keep the garden notes.", reason: "begun" });
       await rounds(b, a);
       if (erased && !tried) await removes(b, ids.one);
-      await alone(a, repeats(ids));
+      await alone(a, repeats(ids, cites));
       expect(a.store.reflections({ limit: 5 })).toHaveLength(1);
       expect(a.server.counterpart.self.page()?.body).toBe(SAYS);
       if (tried) {
@@ -1008,13 +1040,216 @@ describe("back after nights alone", () => {
       // Here the page it once was, and the reason given for it, stay in the page's own history, as with sync off; there
       // too, where it was my page for a day.
       expect({ a: saying(a), b: saying(b) }).toEqual({ a: ["events", "versions"], b: erased ? [] : ["events", "versions"] });
+      expect(likeList(a.store)).toEqual([]);
       for (const c of [a, b]) expect(c.server.counterpart.self.page()?.body).toBe("I keep the garden notes.");
       // What was merged with it is still there in its own words.
       for (const c of [a, b]) expect(c.store.readProse(ids.two)?.body).toBe(TWICE[1]);
-      const live = (c: Computer): string[] => c.store.list({ type: "memory", archived: false }).filter((id) => !c.store.isErased(id)).map((id) => String(c.store.readProse(id)?.body)).sort();
+      const live = (c: Computer): string[] => c.store.list({ type: "memory", archived: false }).filter((id) => !c.store.isErased(id) && !c.store.isHeld(id)).map((id) => String(c.store.readProse(id)?.body)).sort();
       expect(live(a)).toEqual(live(b));
     });
   }
+
+  /** The laptop, back from nights alone: a memory deleted elsewhere meanwhile, and there a merge of two others that says this. */
+  async function hidden(says: string, deleted: string = TWICE[0], between: (c: Computer) => Promise<void> = async () => {}): Promise<{ a: Computer; b: Computer; ids: { one: Ref; two: Ref; tide: Ref; glaze: Ref }; id: Ref }> {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    if (deleted !== TWICE[0]) ids.one = String((await a.remember({ text: deleted }))["id"]);
+    await rounds(a, b);
+    await alone(a, {
+      dream: async (call) => {
+        const d = (await call("dream", { phase: "begin" }))["dream"];
+        const done = await call("dream", { phase: "propose", dream: d, changes: [{ action: "merge", ids: [ids.tide, ids.glaze], text: says }] });
+        if (done["refused"] !== undefined) throw new Error(JSON.stringify(done));
+        await call("dream", { phase: "journal", dream: d, title: "The jetty", text: "I walked along the jetty at low water." });
+      },
+    });
+    const id = a.store.list({ type: "memory" }).find((x) => a.store.row(x)?.body === says) as Ref;
+    expect(id).toBeString();
+    await between(a);
+    await removes(b, ids.one);
+    await rounds(b, a);
+    return { a, b, ids, id };
+  }
+  const NEAR = "The kiln must cool two hours before anyone opens it: I thought of that all day.";
+  const says = (c: Computer, text: string): number => c.store.list({ type: "memory", archived: false }).filter((x) => !c.store.isErased(x) && !c.store.isHeld(x) && c.store.row(x)?.body === text).length;
+  /** Two days go by, with the nightly run on each computer. */
+  async function days(n: number, ...cs: Computer[]): Promise<void> {
+    for (let i = 0; i < n; i += 1) {
+      pass(24 * 60 * MINUTE + MINUTE);
+      for (const c of cs) {
+        await worker(c);
+        await rounds(c);
+      }
+    }
+  }
+
+  for (const late of [false, true]) test(`a night's merge, deleted and erased: what it was made from is as strong as before on every computer${late ? ", one that joined since too" : ""}`, async () => {
+    const cs = [await add("laptop"), await add("desk")];
+    const [a, b] = cs as [Computer, Computer];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    await journal(a, d);
+    const [its] = merged(a) as [Ref];
+    await rounds(a, b);
+    if (late) cs.push(await add("attic"));
+    await rounds(...cs);
+    const fades = (c: Computer): unknown[] => [c.name, ...[ids.one, ids.two].map((id) => c.store.physicsOf(id)?.fade)];
+    for (const c of cs) expect(fades(c)).toEqual([c.name, 0.5, 0.5]);
+    // Said the same way everywhere: what says the same thing again is no correction (`joined-copies.ts#SAME_SAID`).
+    for (const c of cs) expect([c.name, c.store.contradictionBetween(its, ids.one)?.source]).toEqual([c.name, "dream-merge"]);
+    await removes(b, its);
+    await days(2, ...cs);
+    for (const c of cs) expect([c.store.isErased(its), fades(c)]).toEqual([true, [c.name, 1, 1]]);
+  });
+
+  test("what a night made of it while sync was off goes with the delete, and comes back with the undo", async () => {
+    for (const undone of [false, true]) {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const ids = await lived(a, b);
+      a.store.syncStep((t) => t.turnOff());
+      pass(4 * 60 * MINUTE);
+      const d = (await begin(a))["dream"];
+      await solo((tool, args) => a.server.call(tool, args).then(sc), d, ids);
+      await journal(a, String(d), "I walked along the jetty at low water.");
+      pass(4 * 60 * MINUTE);
+      turnOn(a.store, (await log.identity()).log);
+      expect(await round(a, cannotSend)).toBe("offline");
+      const made = a.store.list({ type: "memory" }).find((x) => a.store.row(x)?.body === SOLO) as Ref;
+      expect(a.store.syncRead((t) => t.db.all<{ id: string }>("SELECT action_id AS id FROM sync_queue WHERE instr(action, ?) > 0", JSON.stringify(made)))?.every((x) => x.id.startsWith("mrg_"))).toBe(true);
+      await removes(b, ids.one);
+      await rounds(b, a);
+      expect([a.store.isHeld(made), a.store.isErased(made)]).toEqual([true, false]);
+      if (undone) await b.server.call("remember", { remove: { id: ids.one, undo: true } });
+      await rounds(b, a, b, a, b);
+      await days(2, b, a, b);
+      for (const c of [a, b]) expect([c.name, says(c, SOLO), c.store.isErased(ids.one)]).toEqual([c.name, undone ? 1 : 0, !undone]);
+      expect(JSON.stringify(await logged()).includes("By the old rule")).toBe(undone);
+      for (const c of open.splice(0)) c.server.counterpart.close();
+      root = mkdtempSync(join(tmpdir(), "counterparts-sync-nights-"));
+      log = new FakeLog(() => clock);
+    }
+  });
+
+  test("my page, and the reason it was written for, don't say an erased memory to an account begun anew: not before the night cuts it, and not after", async () => {
+    const a = await add("laptop");
+    const ids = await lived(a);
+    await a.server.call("self_page", {});
+    await a.server.call("self_page", { body: "I keep the garden notes.", reason: "begun" });
+    const at = sc(await a.server.call("self_page", {}));
+    expect(sc(await a.server.call("self_page", { body: SAYS, reason: `the kiln ${MARK} anyone opens it`, ifVersion: at["version"] }))["stored"]).toBe(true);
+    await rounds(a);
+    await removes(a, ids.one);
+    await days(2, a);
+    expect(a.store.isErased(ids.one)).toBe(true);
+    const anew = async (): Promise<string> => {
+      log = new FakeLog(() => clock);
+      a.store.syncStep((t) => t.turnOff());
+      turnOn(a.store, (await log.identity()).log);
+      await rounds(a);
+      return JSON.stringify(await logged());
+    };
+    const before = await anew();
+    expect([before.includes("I keep the garden notes."), before.includes(MARK)]).toEqual([true, false]);
+    nextDay();
+    await a.remember({ text: "The heron came back to the jetty." });
+    await nightly(a, quiet);
+    await worker(a);
+    expect(a.server.counterpart.self.page()?.body).toBe("I keep the garden notes.");
+    const after = await anew();
+    expect([after.includes("I keep the garden notes."), after.includes(MARK)]).toEqual([true, false]);
+  });
+
+  test("hidden because alike: said once with its id, kept on the person's word, and then it is everywhere", async () => {
+    const { a, b, ids, id } = await hidden(NEAR);
+    expect(says(a, NEAR)).toBe(0);
+    const said = JSON.stringify(await a.server.call("recall", { question: "oars" }));
+    expect(said).toContain(likeWords(a.store, id, ids.one));
+    expect(JSON.stringify(await a.server.call("recall", { question: "oars" }))).not.toContain(id);
+    const list = sc(await a.server.call("recall", { handle: "deleted" }));
+    expect(list).toMatchObject({ hiddenNotDeleted: [{ id, like: ids.one }] });
+    expect(String(list["hiddenNote"])).toContain("hasn't left this computer. Ask");
+    const out = sc(await a.server.call("remember", { remove: { id, undo: true } }));
+    expect(JSON.stringify(out)).toContain(id);
+    expect(says(a, NEAR)).toBe(1);
+    await rounds(a, b);
+    expect(says(b, NEAR)).toBe(1);
+    // Kept is kept: the deleted one goes, and this one stays.
+    await days(2, b, a, b);
+    for (const c of [a, b]) expect([c.name, c.store.isErased(ids.one), says(c, NEAR), likeList(c.store)]).toEqual([c.name, true, 1, []]);
+  });
+
+  test("hidden because alike, and it was being sent when the delete came: it says so, the others hear of it where it was deleted, and let go there it goes everywhere", async () => {
+    // It reaches the log, and the answer is lost.
+    const lost = (): AccountLog => ({ ...through(log), append: async (...x) => { await log.append(...x); throw new SyncStopped("offline"); } });
+    const { a, b, ids, id } = await hidden(NEAR, TWICE[0], async (c) => void (await round(c, lost)));
+    expect([a.store.isHeld(id), says(b, NEAR)]).toEqual([true, 1]);
+    const line = deleteNews(a.store).lines.find((l) => l.includes(id))!;
+    expect(line).toContain("may have reached your other computers");
+    expect(line).not.toContain("hasn't left this computer");
+    expect(likeList(a.store)).toMatchObject([{ id, like: ids.one, maybeSent: true }]);
+    await rounds(b, a, b);
+    expect(deleteNews(b.store).lines.join("\n")).toContain(id);
+    await b.server.call("recall", { question: "oars" });
+    await b.server.call("remember", { remove: { id } });
+    await rounds(b, a);
+    expect([says(a, NEAR), says(b, NEAR), likeList(a.store)]).toEqual([0, 0, []]);
+    await days(2, b, a, b);
+    expect([a.store.isErased(id), b.store.isErased(id)]).toEqual([true, true]);
+    expect(JSON.stringify(await logged())).not.toContain("I thought of that all day");
+  });
+
+  test("hidden because alike, and let go: a delete like any other, with its own 24 hours and its own undo", async () => {
+    for (const undone of [true, false]) {
+      const { a, b, ids, id } = await hidden(NEAR);
+      pass(20 * 60 * MINUTE);
+      await a.server.call("recall", { question: "oars" });
+      await a.server.call("remember", { remove: { id } });
+      expect([likeList(a.store), a.store.isHeld(id)]).toEqual([[], true]);
+      pass(5 * 60 * MINUTE);
+      await worker(b);
+      await rounds(b, a);
+      await worker(a);
+      expect([a.store.isErased(ids.one), a.store.isErased(id)]).toEqual([true, false]);
+      if (undone) await a.server.call("remember", { remove: { id, undo: true } });
+      await rounds(a, b);
+      await days(2, a, b);
+      expect([a.store.isErased(id), says(a, NEAR), says(b, NEAR)]).toEqual(undone ? [false, 1, 1] : [true, 0, 0]);
+      expect(JSON.stringify(await logged()).includes("I thought of that all day")).toBe(undone);
+      for (const c of open.splice(0)) c.server.counterpart.close();
+      root = mkdtempSync(join(tmpdir(), "counterparts-sync-nights-"));
+      log = new FakeLog(() => clock);
+    }
+  });
+
+  test("hidden because alike, and nothing is said of it: three weeks on it is still here, still hidden, and has gone nowhere", async () => {
+    const { a, b, ids, id } = await hidden(NEAR);
+    await days(21, b, a);
+    expect([a.store.isErased(ids.one), a.store.isErased(id), a.store.isHeld(id), a.store.heldProse(id)?.body]).toEqual([true, false, true, NEAR]);
+    expect([says(a, NEAR), b.store.row(id), likeList(a.store).map((l) => l.id)]).toEqual([0, undefined, [id]]);
+    // Nor when the rows are read again for a log begun anew.
+    log = new FakeLog(() => clock);
+    for (const c of [a, b]) c.store.syncStep((t) => t.turnOff());
+    for (const c of [a, b]) turnOn(c.store, (await log.identity()).log);
+    await rounds(a, b, a, b);
+    expect(JSON.stringify(await logged())).not.toContain("I thought of that all day");
+    expect([b.store.row(id), JSON.stringify(await logged()).includes(id)]).toEqual([undefined, false]);
+  });
+
+  test("the deleted one's undo brings back what was hidden for being like it, and it travels", async () => {
+    const { a, b, ids, id } = await hidden(NEAR);
+    await b.server.call("remember", { remove: { id: ids.one, undo: true } });
+    await rounds(b, a, b, a, b);
+    for (const c of [a, b]) expect([c.name, c.store.isHeld(ids.one), c.store.isHeld(id), says(c, NEAR)]).toEqual([c.name, false, false, 1]);
+  });
+
+  test("what only shares an everyday phrase with a deleted memory is left alone, and travels", async () => {
+    const other = "At the end of the day the ferry crew eats soup on the jetty.";
+    const { a, b, ids } = await hidden(other, "At the end of the day the harbour office closes its shutters.");
+    expect([says(a, other), likeList(a.store)]).toEqual([1, []]);
+    await days(2, b, a, b);
+    for (const c of [a, b]) expect([c.name, c.store.isErased(ids.one), says(c, other)]).toEqual([c.name, true, 1]);
+  });
 
   test("the account is back before a night alone has begun: whoever claims it has it, and nobody dreams it twice", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
