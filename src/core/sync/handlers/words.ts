@@ -1,6 +1,7 @@
 /** WHAT IS SAID AND CORRECTED: saves, corrections, replacements, archives, two that say one thing, a journal's additions, and what was settled. */
 import { undo, withdrawSlot } from "../../reconsolidation.js";
 import { mergeDayArchive } from "../defaults.js";
+import { SAME_SAID } from "../../store/joined-copies.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
 import { aboutOfRow, landAbout } from "./about.js";
@@ -120,16 +121,16 @@ export const journalAppend: Handler<"journal.append"> = ({ store, action, payloa
 /** Two memories that disagree, found on another computer (`flag`). One pair of memories is one question. Builder D. */
 export const flag: Handler<"flag"> = ({ store, tables, action, payload, seq, here, gone }) => {
   const [a, b] = [here(payload.a), here(payload.b)];
+  // No question: it says what sort of settle comes next, and a pair without one would ask what nobody asked. Also where one of the two is erased by now.
+  if (MADE_BY_A_SETTLE.has(payload.source)) {
+    tables.set(sourceKey(payload.pair), payload.source);
+    return { is: "already" };
+  }
   if (gone.length > 0 || a === b) return { is: "already" };
   // Withdrawn already, there or here.
   if (isWithdrawn(tables, payload.pair) || store.contradiction(payload.pair)?.state === "withdrawn" || ownUnsettled(tables, seq, (x) => needing(a, b)(x) || needing(payload.a, payload.b)(x)).question) return { is: "already", why: TAKEN_BACK };
   // Each computer finds these itself (`stands.ts#twoSuccessors`).
   if (payload.source === TWO_SOURCE) return { is: "already" };
-  // No question: it says what sort of settle comes next, and a pair without one would ask what nobody asked.
-  if (MADE_BY_A_SETTLE.has(payload.source)) {
-    tables.set(sourceKey(payload.pair), payload.source);
-    return { is: "already" };
-  }
   const out = store.flagContradiction({ id: payload.pair, x: a, y: b, source: payload.source, day: store.livedDay() });
   if (out.id !== payload.pair) tables.join(payload.pair, out.id, "same-pair", store.now());
   // When it was asked, not when it came. A pair that a settle made here is a question too, now.
@@ -148,20 +149,23 @@ const sourceKey = (pair: Ref): string => `stand.source.${pair}`;
  * given later. The one it beats is kept, and the person is told where theirs
  * was given, with the way to put it back. Builders C and D.
  */
-export const settle: Handler<"settle"> = ({ store, tables, action, receivedAt, payload: p, here }) => {
+export const settle: Handler<"settle"> = ({ store, tables, action, receivedAt, payload: p, here, gone }) => {
   const [a, b] = [here(p.a), here(p.b)];
   if (a === b) return { is: "already" };
   const answer: Answer = { ...nameOf(action), how: p.how, holds: p.holds === null ? null : here(p.holds), over: p.over === null ? null : here(p.over), actor: p.actor, why: p.why };
   noteCame(tables, answer, receivedAt);
   noteCame(tables, answer, p.first?.came);
   if (settleBack(tables, a, b, answer)) return { is: "already", why: TAKEN_BACK };
+  // The same said again corrected nothing, and the erase of either undid it where it was known (`describe.ts`, "settled").
+  const source = tables.get(sourceKey(p.pair)) ?? "settle";
+  if (gone.length > 0 && SAME_SAID.has(source)) return { is: "already" };
   const before = saidOf(tables, a, b);
   const waits = waitsForHeld(store, answer.over, before.find((s) => s.stands)?.over);
   if (waits !== null) return waits;
   const had = before.find((s) => sameSettle(s, answer));
   if (had !== undefined && !had.counts) return { is: "already", why: TAKEN_BACK };
   if (had === undefined) {
-    const pair = pairFor(store, tables, p.pair, a, b, tables.get(sourceKey(p.pair)) ?? "settle", answer.at);
+    const pair = pairFor(store, tables, p.pair, a, b, source, answer.at);
     if (pair !== p.pair) tables.join(p.pair, pair, "same-pair", store.now());
     keepAnswer(tables, pair, answer, store.livedDay());
   }
