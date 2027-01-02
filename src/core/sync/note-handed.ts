@@ -4,6 +4,7 @@ import { BY_NIGHT, BY_SESSION, NO_SESSION, addHanded, handedAt, handedTo } from 
 import { madeFromAll } from "./made-from.js";
 import { COMMON, tokens } from "./tokens.js";
 import type { Store } from "../store/index.js";
+import type { SyncTables } from "./tables.js";
 import type { Ref } from "./types.js";
 
 const RUN = 6;
@@ -198,5 +199,25 @@ export function noteHanded(store: Store, who: Who, said: unknown, night: boolean
     if (all.length > 0) addHanded(store, `${BY_NIGHT}${store.today()}`, all);
   } catch {
     /* nothing is refused for want of this */
+  }
+}
+
+/** When old notes were last looked at. */
+const TIDIED = "tidied.handed";
+const DAY_MS = 24 * 3_600_000;
+const OLD_MS = 30 * DAY_MS;
+/**
+ * ONCE A DAY, IN A ROUND: a note a month old goes once its memory is gone, or may travel. One of a memory that stays is
+ * kept however old, since what a night wrote with it before it is asked for whenever that night is told of again.
+ */
+export function tidyHanded(store: Store, t: SyncTables): void {
+  const now = store.now();
+  if (now - Number(t.get(TIDIED) ?? 0) < DAY_MS) return;
+  t.set(TIDIED, String(now));
+  const stays = new Map<Ref, boolean>();
+  for (const { key } of t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key > 'handed.' AND key < 'handed/' AND CAST(value AS INTEGER) < ?", now - OLD_MS)) {
+    const id = key.slice(key.lastIndexOf(" ") + 1);
+    if (!stays.has(id)) stays.set(id, store.row(id) !== undefined && !store.isErased(id) && mayStay(store, id));
+    if (stays.get(id) !== true) t.set(key, null);
   }
 }

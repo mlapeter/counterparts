@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { NO_SESSION, handedTo } from "../src/core/sync/handed.js";
+import { NO_SESSION, handedAtNight, handedTo } from "../src/core/sync/handed.js";
 import { noteHanded } from "../src/core/sync/note-handed.js";
 import { McpServer, openServer } from "../src/adapters/mcp/index.js";
 import { installedBuild, recordSession, stampSessionOpened } from "../src/adapters/sessions.js";
@@ -354,6 +354,44 @@ for (const [how, found, again] of [["its process says which", true, false], ["no
     await rounds();
     expect(await said()).toEqual([]);
   });
+
+test("a note of what was handed goes a month on once its memory may travel or is gone; of one that stays it is kept", async () => {
+  const id = await keep(KEPT);
+  const other = await keep("The zanzibar shed has a new lock.");
+  await opens(id);
+  await opens(other);
+  a.store.syncStep((t) => t.set("handed.by.sess_gone mem_0123456789ab", String(clock)));
+  const noted = (): string[] => a.store.syncRead((t) => t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE 'handed.%' ORDER BY key"))!.map((r) => String(r.key.split(" ")[1]));
+  expect(new Set(noted())).toEqual(new Set([id, other, "mem_0123456789ab"]));
+  pass(29 * DAY);
+  await rounds();
+  expect(new Set(noted()).size).toBe(3);
+  a.store.syncStep((t) => t.unkeep(other));
+  a.store.fenceWith(() => false);
+  pass(3 * DAY);
+  await rounds();
+  expect([...new Set(noted())]).toEqual([id]);
+});
+
+test("two processes note what they hand to one night at once: every id is there", async () => {
+  const ids = await Promise.all(Array.from({ length: 60 }, (_, i) => keep(`The zanzibar crate ${String(i)} stands in row ${String(i * 7)}.`)));
+  const two = Counterpart.open({ dir: a.dir, now: () => clock, timeZone: "UTC" });
+  two.store.fenceWith((f) => (f === "/work/kept" ? off : false));
+  // Each reads what is there before the other writes.
+  const read = a.store.syncRead.bind(a.store);
+  let n = 0;
+  a.store.syncRead = ((from: never) => {
+    const was = read(from);
+    if (n < 30 && Array.isArray(was)) noteHanded(two.store, { session: "sess_a" }, { ids: [ids[30 + n++]] }, true);
+    return was;
+  }) as never;
+  for (const id of ids.slice(0, 30)) noteHanded(a.store, { session: "sess_a" }, { ids: [id] }, true);
+  a.store.syncRead = read;
+  two.close();
+  expect(n).toBe(30);
+  expect(new Set(handedTo(a.store, "sess_a"))).toEqual(new Set(ids));
+  expect(new Set(handedAtNight(a.store, [a.store.today()]))).toEqual(new Set(ids));
+});
 
 test("a server that was told its session takes nothing that was noted under no name", async () => {
   const { id, ids } = await older();

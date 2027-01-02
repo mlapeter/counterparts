@@ -655,3 +655,48 @@ for (const broken of ["{", '{"of":7}', "null"])
       expect(body(b)).toContain(ADDS);
       expect(body(b)).not.toMatch(SECRET);
     });
+
+// ── what was read is what counts, and by whom ──
+
+const OVEN = "It takes the zanzibar kiln two hours to cool.";
+for (const [how, edit, left] of [
+  ["leaves it out", (t: string) => t.replace(` ${KILN}`, ""), []],
+  ["says it better", (t: string) => t.replace(KILN, OVEN), [OVEN]],
+  ["leaves it", (t: string) => t, [KILN]],
+] as const)
+  test(`a night was shown the sentence, its folder is turned off, and it ${how}: so it is, once`, async () => {
+    await unsent();
+    await nightly(between(() => folder("off"), { text: (t) => `${edit(t)} ${ADDS}` }), "offline");
+    expect(pageClaims(body(a)).filter((s) => SECRET.test(s))).toEqual([...left]);
+    expect(body(a)).toContain(ADDS);
+    await rounds();
+    await rounds();
+    expect(await sent()).not.toMatch(SECRET);
+  });
+
+test("the memory server starts again between a session's reading and its writing, in that session's own night: what it wasn't shown stays", async () => {
+  await kept();
+  const server = (): McpServer => {
+    const s = openServer({ dir: a.dir, session: "s_own", scope: "/work/open", storeNow: () => clock, now: () => clock, timeZone: "UTC", scopesFile: join(root, "scopes.json") });
+    fenceStore(s.counterpart.store, config);
+    return s;
+  };
+  let s = server();
+  try {
+    await s.call("dream", { phase: "begin" });
+    await rounds();
+    const d = (await s.call("dream", { phase: "begin" })).structuredContent;
+    expect(d["ok"] === false ? d : d["dream"]).toMatch(/^drm_/);
+    const at = (await s.call("self_page", {})).structuredContent;
+    expect(at["body"]).not.toMatch(SECRET);
+    s.counterpart.close();
+    s = server();
+    expect((await s.call("self_page", { body: `${String(at["body"])} ${ADDS}`, reason: "in passing", ifVersion: at["version"] })).structuredContent["stored"]).toBe(true);
+  } finally {
+    s.counterpart.close();
+  }
+  expect(count(body(a), KILN)).toBe(1);
+  expect(body(a)).toContain(ADDS);
+  await rounds();
+  expect(await sent()).not.toMatch(SECRET);
+});

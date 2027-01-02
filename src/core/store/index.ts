@@ -200,6 +200,7 @@ import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
 import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
 import { handedTo } from "../sync/handed.js";
+import { tidyHanded } from "../sync/note-handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
 import { settlePage } from "../sync/page-copy-again.js";
@@ -2068,6 +2069,7 @@ export class Store {
   private noteWaiting(): void {
     this.syncStep((t) => {
       settlePage(this, t);
+      tidyHanded(this, t);
       cutQueued(this, t);
     });
     const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));

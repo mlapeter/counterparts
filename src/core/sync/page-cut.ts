@@ -146,15 +146,16 @@ export function unprintNight(t: SyncTables, stands: string): void {
 
 /**
  * The sentences of my page as it stands that a night writing it now wasn't shown,
- * or can't be told to have been. Throws when that can't be told.
+ * or can't be told to have been. Throws when that can't be told. `saw`: those the
+ * writer read on this very page; they count as shown unless some reading was without them.
  */
-export function keptFromNight(store: Store): readonly string[] {
+export function keptFromNight(store: Store, saw: ReadonlySet<string> = new Set()): readonly string[] {
   const id = findPageRow(store);
   const body = id === null ? undefined : store.row(id)?.body;
   if (body === undefined) return [];
   const before = notShown(store);
   const now = new Set(cutNow(store));
-  return [...new Set(pageClaims(body).map(claimKey))].filter((k) => now.has(k) || before[k] !== undefined);
+  return [...new Set(pageClaims(body).map(claimKey))].filter((k) => before[k] !== undefined || (now.has(k) && !saw.has(k)));
 }
 
 /** What a night that is still going on was shown last. */
