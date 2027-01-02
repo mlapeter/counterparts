@@ -9,11 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { DATE_MOVED_TO_META, dateWasPatch } from "../src/core/prospective/index.js";
-import { supersede, undo } from "../src/core/reconsolidation.js";
+import { proposeSlot, supersede, undo, withdrawSlot } from "../src/core/reconsolidation.js";
+import { applyIncoming } from "../src/core/sync/apply.js";
 import { asWritten, feelingAsWritten, traitAsWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { Prospective } from "../src/core/prospective/index.js";
-import type { ActionDraft, Ref } from "../src/core/sync/types.js";
+import type { Action, ActionDraft, AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -122,6 +123,87 @@ describe("settles", () => {
       expect([s.name, s.store.row(x)!.archived, s.store.row(y)!.archived]).toEqual([s.name, 1, 0]);
       expect(clashes(s)).toEqual(["two-settles"]);
       expect(unlanded(s)).toEqual([]);
+    }
+  });
+
+  describe("a question nobody had settled, withdrawn", () => {
+    const pairOn = (c: Computer, x: Ref, y: Ref): string | undefined => c.store.contradictionBetween(x, y)?.state;
+    /** Two memories both have, and a proposal on `a` that one is the later state of the other. */
+    async function proposed(): Promise<{ a: Computer; b: Computer; x: Ref; y: Ref; pair: string; withdraw: () => void; propose: (c: Computer) => string }> {
+      const [a, b] = [await add("a"), await add("b")];
+      const x = await save(a, "The boat leaves from the east pier on weekdays.");
+      const y = await save(a, "The boat leaves from the west pier on weekdays.");
+      const propose = (c: Computer): string =>
+        c.did(() => {
+          const r = proposeSlot(c.store, { holds: y, candidate: { over: x, cosine: 0.9, rule: "cosine", sameSession: false } });
+          if (!r.ok) throw new Error(r.reason);
+          return r.pair;
+        });
+      const pair = propose(a);
+      return { a, b, x, y, pair, propose, withdraw: () => a.did(() => expect(withdrawSlot(a.store, { pair, actor: "session", why: "two boats" }).ok).toBe(true)) };
+    }
+    const logged = async (): Promise<AnyAction[]> => {
+      const page = await log.read((await log.identity()).log, 0, 1_000);
+      if (!page.ok) throw new Error(page.reason);
+      return page.entries.map((e) => e.action as AnyAction);
+    };
+
+    for (const [name, late] of [
+      ["in order", () => false],
+      ["one of the two memories comes last", (k: AnyAction, x: Ref) => k.kind === "save" && (k as Action<"save">).payload?.memory.id === x],
+      ["the question comes last", (k: AnyAction) => k.kind === "flag"],
+    ] as const) {
+      test(`${name}: gone on both, and said twice it changes nothing`, async () => {
+        const { a, b, x, y, pair, withdraw } = await proposed();
+        withdraw();
+        await a.send();
+        const all = await logged();
+        const gone = all.find((k) => k.kind === "settle.undo")!;
+        expect(gone.payload).toMatchObject({ pair, withdrawn: true });
+        const order = [...all.filter((k) => !late(k, x)), ...all.filter((k) => late(k, x)), { ...gone, id: `act_${"e".repeat(32)}` }];
+        const r = applyIncoming(b.store, { ok: true, log: (await log.identity()).log, after: 0, through: order.length, more: false, head: order.length, entries: order.map((action, i) => ({ seq: i + 1, receivedAt: NOON, action })) });
+        expect(r.ok).toBe(true);
+        expect([pairOn(a, x, y), pairOn(b, x, y)]).toEqual([undefined, undefined]);
+        expect(unlanded(b)).toEqual([]);
+      });
+    }
+
+    test("without the word for it, a question that is open stays open, as before", async () => {
+      const { a, b, x, y, pair } = await proposed();
+      await meet(a, b);
+      tell(a, { kind: "settle.undo", payload: { pair, a: x, b: y, actor: "session", why: null } });
+      await meet(a, b);
+      expect([pairOn(a, x, y), pairOn(b, x, y)]).toEqual(["unsettled", "unsettled"]);
+    });
+
+    for (const first of ["a", "b"] as const) {
+      test(`settled on the other meanwhile: the answer stands on both (${first === "a" ? "the withdrawal" : "the answer"} first in the log)`, async () => {
+        const { a, b, x, y, withdraw } = await proposed();
+        await meet(a, b);
+        withdraw();
+        settle(b, y, x, "changed");
+        await (first === "a" ? meet(a, b) : meet(b, a));
+        await meet(a, b);
+        for (const c of [a, b]) expect([c.name, c.store.contradictionBetween(x, y)]).toMatchObject([c.name, { state: "settled", holds: y, how: "changed" }]);
+        expect([...unlanded(a), ...unlanded(b)]).toEqual([]);
+      });
+
+      test(`proposed on the other too, unheard of: both end the same (${first} first in the log)`, async () => {
+        const { a, b, x, y, propose, withdraw } = await proposed();
+        await a.send();
+        // b has the memories and not the question.
+        const all = (await logged()).filter((k) => k.kind === "save");
+        applyIncoming(b.store, { ok: true, log: (await log.identity()).log, after: 0, through: all.length, more: false, head: all.length, entries: all.map((action, i) => ({ seq: i + 1, receivedAt: NOON, action })) });
+        b.store.syncStep((t) => t.follow(t.log()!, 0));
+        propose(b);
+        withdraw();
+        if (first === "a") await a.send();
+        await b.send();
+        await meet(a, b);
+        // b's question is after the withdrawal, or under it.
+        expect([pairOn(a, x, y), pairOn(b, x, y)]).toEqual(first === "a" ? ["unsettled", "unsettled"] : [undefined, undefined]);
+        expect([...unlanded(a), ...unlanded(b)]).toEqual([]);
+      });
     }
   });
 
