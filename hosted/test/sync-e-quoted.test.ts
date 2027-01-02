@@ -155,6 +155,31 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       assert.deepEqual(holding(c.dir, MARK), []);
     }));
 
+  test("what was felt about it, and newer words for it, from a computer that hadn't heard of the delete: what has them from it loses them, online too (K-5)", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await w.rounds(a, b);
+      reword(b, id, "Odile moved the spare greenhouse key into the hollow oak stump.");
+      const list = await save(b, "The walk on Sunday. Odile moved the spare greenhouse key into the hollow oak stump.");
+      reword(b, list, "The walk on Sunday: boots and a flask.");
+      b.did(() => void b.store.addFeelings(id, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "what the quince brought back" }]));
+      const next = String((await b.remember({ text: "The neighbour has the spare greenhouse key now.", updates: id, how: "changed" }))["id"]);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      assert.equal((await w.inLog("quince")) && (await w.inLog("hollow oak")), true);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      await w.turn();
+      assert.deepEqual([await w.inLog("quince"), await w.inLog("hollow oak")], [false, false]);
+      for (const c of [w.online, a.store, b.store]) {
+        assert.equal(c.isErased(id), true);
+        assert.deepEqual(c.feelingsFor(next).map((f) => [f.emotion, f.carried_by]), [["proud", ""]]);
+        assert.deepEqual(holding(c.dir, "quince"), []);
+      }
+    }));
+
   test("the online memory's saved wake, with its first wording or its last, goes when the delete arrives (K-4)", () =>
     world(async (w) => {
       const [a, b] = [await w.add("laptop"), await w.add("desk")];
