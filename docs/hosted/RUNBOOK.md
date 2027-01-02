@@ -919,6 +919,28 @@ held by something and is left out of the backups until it is let go. `backup.bac
 server and the other stores' backups are as usual, and nothing restarts for it. The outside check goes red if it lasts
 over about three minutes. If it goes on, a restart of the server lets go of what it holds itself.
 
+### Is every backup what its store is?
+
+`hosted/src/backup-check.ts` brings each store's backup back, one at a time, and compares it with the live file row by row (a copy
+a restart of Litestream damaged can pass SQLite's own check). It is run by hand, and **it brings people's memories back into
+a temp folder on the server, if only for seconds**: the owner says yes first. On the server (`railway ssh`), from `/app`:
+
+```sh
+node --import ./src/adapters/node-hooks.mjs hosted/src/backup-check.ts --store <id or tag>   # one store: a test account first
+node --import ./src/adapters/node-hooks.mjs hosted/src/backup-check.ts --all                 # every store; --control: the accounts' databases too
+```
+
+It prints a tag per store with `same`, `differs` or `couldn't be restored`, and the counts; nothing of what is in a store.
+`differs` was asked twice, some seconds apart. Exit 0: all the same. 3 seconds a store, and its restore.
+
+- Beside the live files it reads only, 500 rows at a time (3.4 ms the longest in a store of 82 MB), at the lowest priority.
+- Each store's copy is in its own folder in the container's temp folder (mode 700), removed after each, and when stopped. A kill that
+  can't be caught leaves one: the next run removes it, and a redeploy does too.
+- It doesn't start without room for the largest store twice over.
+- **`differs`, or `couldn't be restored`, for a store:** see first that it isn't one left out (`backups: waits`) and that uploads
+  land (`/readyz`), and run it again for that store. If it stays, the store itself is fine and its backup isn't: every database
+  gets a new full copy when the server starts without `litestream.copied.json` in the data root.
+
 ### The timed run on a test bucket
 
 What only a real bucket can show: how long a snapshot takes to land (R2 dates it from then, so that is taken from the hour

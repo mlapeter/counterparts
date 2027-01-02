@@ -368,6 +368,19 @@ describe("a copy an older build's restart had damaged", () => {
     await sidecar.reload();
     await sleep(4_000);
     assert.notEqual(back(), databaseDigest(file), "damaged");
+    // And what an operator would run to find out (`src/backup-check.ts`; it needs Node's SQLite).
+    const checked = async (binary: string): Promise<string> => {
+      const run = spawn(process.execPath, ["--import", new URL("../../src/adapters/node-hooks.mjs", import.meta.url).pathname, new URL("../src/backup-check.ts", import.meta.url).pathname, "--all", "--control"], {
+        stdio: ["ignore", "pipe", "inherit"],
+        env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: tmp.root, HOSTED_DATA_ROOT: join(tmp.root, "data"), LITESTREAM_BIN: binary },
+      });
+      let text = "";
+      run.stdout.on("data", (d: Buffer) => void (text += d.toString("utf8")));
+      await new Promise((done) => run.once("close", done));
+      return text.replace(/^\d.\d .*?(same|differs|couldn't be restored)$/gm, "$1").replace(/\. Longest.*\n/, "");
+    };
+    const onNode = (process.versions as { bun?: string }).bun === undefined;
+    if (onNode) assert.equal(await checked(join(tmp.root, "litestream")), "same\nsame\ndiffers\n2 same, 1 differs");
 
     await r.close();
     asOlder();
@@ -379,6 +392,7 @@ describe("a copy an older build's restart had damaged", () => {
     await until("an hourly file", () => hourly() > 0, 30_000);
     await sleep(6_000);
     assert.equal(back(), databaseDigest(file), "after the next hourly files");
+    if (onNode) assert.equal(await checked(join(tmp.root, "litestream")), "same\nsame\nsame\n3 same");
     await r.close();
   });
 });

@@ -569,13 +569,24 @@ step_10() { # the Railway restore: hold, recover-keys with P1 (stdin), then REST
   pass "control databases and user 1's store restored, user 2's never-opened store no failure; A recalled; $b; the refresh works"
 }
 
+# Every backup brought back in the container and compared with its live database, row for row (hosted/src/backup-check.ts). Integrity checks and recalls can't see an old row.
+ROWS_SAID=
+same_rows() {
+  ROWS_SAID="rows not compared (this commit has no backup-check)"
+  docker exec "$NAME" test -f hosted/src/backup-check.ts || { note "  $ROWS_SAID"; return 0; }
+  local out
+  out=$(docker exec "$NAME" node --disable-warning=ExperimentalWarning --import ./src/adapters/node-hooks.mjs hosted/src/backup-check.ts --all --control 2>&1) || fail "every backup equal to its database, row for row" "$(redact <<<"$out" | tr '\n' ' ')"
+  ROWS_SAID="every backup brought back equals its database, row for row: $(tail -n 1 <<<"$out")"
+}
+
 step_11() { # replication after a restore
   LOG=$LOGS/10-restore.log; need_running 10
   local t2 t3; t2=$(c r2-settle "tenants/$STORE1/") # after the restore's own writes and the recalls' wakes
   cn remember C
   t3=$(wait_txid "tenants/$STORE1/" "$t2")
   ! lg -q 'sidecar.backoff' || fail "no sidecar.backoff after the restore" "$(lg -c sidecar.backoff) of them"
-  pass "remember C replicated: tenants/${STORE1:0:8}… maxTXID $t3; no sidecar.backoff"
+  same_rows
+  pass "remember C replicated: tenants/${STORE1:0:8}… maxTXID $t3; no sidecar.backoff; $ROWS_SAID"
 }
 
 step_12() { # a second cycle: stop, volume gone, restore, A B C
@@ -703,7 +714,8 @@ step_15() { # after the move-in: M and N recalled, D remembered and replicated
   t=$(wait_txid "tenants/$STORE3/" "$t0")
   movein_errors "$(tail -n +"$from" "$LOG")" "during this step"
   unset DRILL_AS
-  pass "M and N recalled from the moved-in store; D remembered after it and replicated: tenants/${STORE3:0:8}… maxTXID $t; no failure event during this step"
+  same_rows
+  pass "M and N recalled from the moved-in store; D remembered after it and replicated: tenants/${STORE3:0:8}… maxTXID $t; no failure event during this step; $ROWS_SAID"
 }
 
 step_16() { # the volume lost after the move-in: hold + recover-keys, RESTORE_ON_BOOT=1; M, N and D back
@@ -741,7 +753,8 @@ step_16() { # the volume lost after the move-in: hold + recover-keys, RESTORE_ON
   fi
   note "  $out"
   unset DRILL_AS
-  pass "restored from the bucket: user 3's store holds the moved-in memories (M, N) and the one written after the move-in (D)"
+  same_rows
+  pass "restored from the bucket: user 3's store holds the moved-in memories (M, N) and the one written after the move-in (D); $ROWS_SAID"
 }
 
 step_17() { # cleanup
