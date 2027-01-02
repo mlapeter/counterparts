@@ -174,4 +174,13 @@ describe("erasing a memory takes its nudges' words from the memory a dream merge
     erase(m);
     expect([nudges(x), nudges(z)]).toEqual([[WORDS], [OTHER]]);
   });
+
+  test("the same words recorded afresh on another memory stay", async () => {
+    const { x } = await merged();
+    tick += 1;
+    const other = await remember({ text: "Petra planted leeks behind the shed." });
+    s.counterpart.store.addTraits(other, [{ axis: "serious-playful", toward: "playful", strength: 0.4, carriedBy: WORDS }]);
+    erase(x);
+    expect(nudges(other)).toEqual([WORDS]);
+  });
 });
