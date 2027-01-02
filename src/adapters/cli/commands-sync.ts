@@ -28,7 +28,7 @@ import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch, tieOf 
 import { hereNow, isHere, noteHere, readHere, signedInHere } from "../sync/here.js";
 import { HttpLog, SyncStopped } from "../sync/http-log.js";
 import { ROUND, clearSync, syncRound, turnOn } from "../sync/round.js";
-import { endUnanswered, signIn, signOut } from "../sync/sign-in.js";
+import { endUnanswered, isUsed, signIn, signOut } from "../sync/sign-in.js";
 import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, signInOf, sweepLeftovers, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
 import { WAY_BACK, noteWayBack, wayBacks } from "../sync/way-back.js";
 import { LEAVE, NO_SYNC_HERE, STILL_LISTED, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
@@ -146,7 +146,7 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
     tell(store, io, sends);
     if (sends && !syncState(store).on) io.out("  `counterparts sync --on` keeps it the same on all your computers. Its text is then also kept in your online account.");
     const u = readUnanswered(store.dir);
-    if (sends && u !== null && store.now() < u.until) for (const line of ask(u, tied(store))) io.out(`  ${line}`);
+    if (sends && u !== null && store.now() < u.until && !isUsed(store, u)) for (const line of ask(u, tied(store))) io.out(`  ${line}`);
     return EXIT.ok;
   } finally {
     counterpart.close();
@@ -290,7 +290,13 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
 
 /** `--yes <code>` and `--no <code>`: only to the sign-in that waits, and only with the code it was shown with. */
 async function answer(store: Store, io: Io, said: readonly string[], yes: boolean, fetch: FetchLike, config?: Beside): Promise<number> {
+  const asked = readUnanswered(store.dir);
+  const used = asked !== null && isUsed(store, asked);
   await endUnanswered(store, fetch, store.now());
+  if (used) {
+    io.out(`Sync is on already, with ${asked.account.email}, so nothing waits for an answer. Nothing was changed. \`counterparts sync --off\` turns it off.`);
+    return yes ? EXIT.ok : EXIT.refused;
+  }
   const u = readUnanswered(store.dir);
   if (u === null) {
     io.err("refused: no sign-in is waiting for an answer, or it waited too long. Nothing was changed. `counterparts sync --on` starts one.");

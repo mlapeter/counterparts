@@ -16,7 +16,7 @@ import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../core/sync/wire.js";
 import { REQUEST_MS, signInFrom } from "./http-log.js";
 import type { FetchLike } from "./http-log.js";
 import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, signInBlocked, unansweredBlocked, unansweredPath } from "./sign-in-file.js";
-import type { Account, SignIn } from "./sign-in-file.js";
+import type { Account, SignIn, Unanswered } from "./sign-in-file.js";
 import type { Store } from "../../core/store/index.js";
 
 export const SIGN_IN_WAIT_MS = 10 * 60_000;
@@ -84,15 +84,24 @@ function accountIn(said: unknown): Account | null {
   return email === "" ? null : { id, email };
 }
 
-/** A sign-in nobody said yes to in time is over, there and here. */
+/**
+ * Sync was turned on with it, and was stopped before this note went: nothing
+ * waits for an answer, and a no would sign out what sync goes by. Each sign-in
+ * is a client of its own.
+ */
+export const isUsed = (store: Store, u: Unanswered): boolean => readSignIn(store.dir)?.client === u.signIn.client && store.syncRead((t) => t.on()) === true;
+
+/** A sign-in nobody said yes to in time is over, there and here. One that is used is no question any more, whenever that is seen. */
 export async function endUnanswered(store: Store, fetch: FetchLike, now: number, how: { readonly all?: boolean } = {}): Promise<void> {
   const storeDir = store.dir;
   const u = readUnanswered(storeDir);
   // Another folder's, that came with a copy, or not to be read: nothing to end, and nothing to keep.
   if (u === null && existsSync(unansweredPath(storeDir)) && !unansweredBlocked(storeDir)) forgetUnanswered(storeDir);
-  if (u === null || (how.all !== true && now < u.until)) return;
+  if (u === null) return;
+  if (isUsed(store, u)) return forgetUnanswered(storeDir);
+  if (how.all !== true && now < u.until) return;
   forgetUnanswered(storeDir);
-  // Sync was turned on with it, and stopped before this note went. Each sign-in is a client of its own.
+  // Asked again in a step: it may be being turned on just now.
   const used = store.syncStep((t) => {
     if (readSignIn(storeDir)?.client !== u.signIn.client) return false;
     if (t.on()) return true;
