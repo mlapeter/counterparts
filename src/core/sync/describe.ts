@@ -56,7 +56,7 @@ export type Note =
   | { readonly did: "same"; readonly later: Ref; readonly earlier: Ref; readonly via: "relay" | "night" }
   | { readonly did: "flagged"; readonly pair: Ref; readonly source: string }
   | { readonly did: "settled"; readonly pair: Ref; readonly how: string; readonly holds: Ref | null; readonly over: Ref | null; readonly actor: string; readonly why: string | null; readonly archived: boolean }
-  | { readonly did: "unsettled"; readonly pair: Ref; readonly actor: string; readonly why: string | null }
+  | { readonly did: "unsettled"; readonly pair: Ref; readonly actor: string; readonly why: string | null; readonly withdrawn?: boolean }
   | { readonly did: "felt"; readonly id: Ref; readonly feelings: readonly Ref[] }
   | { readonly did: "nudged"; readonly id: Ref; readonly traits: readonly Ref[] }
   | { readonly did: "about"; readonly id: Ref; readonly why: string | null }
@@ -187,7 +187,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     }
     case "unsettled": {
       const p = store.contradiction(note.pair);
-      return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why } }];
+      return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, ...(note.withdrawn === true ? { withdrawn: true } : {}) } }];
     }
     case "felt": {
       const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map(feelingAsWritten);

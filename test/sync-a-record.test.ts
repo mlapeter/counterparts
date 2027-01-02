@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
 import { openServer } from "../src/adapters/mcp/index.js";
+import { proposeSlot } from "../src/core/reconsolidation.js";
 import { settleDeletes } from "../src/core/sync/deletes.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { STATE } from "../src/core/sync/tables.js";
@@ -87,6 +88,20 @@ describe("remember", () => {
     });
     expect(r.kinds).toEqual(["save", "mark.feelings", "mark.about"]);
     await same();
+  });
+
+  test("a proposal nobody had answered, withdrawn, says so; a settle undone says nothing of it", async () => {
+    const withdrawn = (pair: string): unknown => queue(a).map((x) => [x.kind, x.payload as { pair?: string; withdrawn?: boolean }] as const).flatMap(([kind, p]) => (kind === "settle.undo" && p.pair === pair ? [p.withdrawn] : []));
+    const old = idOf(await remember(a, "The mooring costs 40 a month."));
+    const now = idOf(await remember(a, "The mooring is 45 a month."));
+    const p = a.did(() => proposeSlot(a.store, { holds: now, candidate: { over: old, rule: "cosine", cosine: 0.9 } as never }));
+    if (!p.ok) throw new Error(p.reason);
+    expect(a.did(() => a.server.counterpart.undoContradiction({ pair: p.pair, actor: "owner", why: "two different things" }))).toMatchObject({ ok: true, state: "withdrawn" });
+    expect(withdrawn(p.pair)).toEqual([true]);
+    const r = await remember(a, "The mooring is 50 a month.", { updates: now, how: "changed" });
+    const settled = a.store.contradictionBetween(idOf(r), now)!.id;
+    a.did(() => a.server.counterpart.undoContradiction({ pair: settled, actor: "session", why: "no" }));
+    expect(withdrawn(settled)).toEqual([undefined]);
   });
 
   test("a correction of one, and its undo", async () => {

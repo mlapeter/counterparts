@@ -4008,7 +4008,7 @@ export class Store {
       if (input.restore !== null) this.updatePhysics(input.restore.id, { fade: input.restore.fade });
       return { seq };
     });
-    this.note({ did: "unsettled", pair: input.pairId, actor: input.actor, why: input.why });
+    this.note({ did: "unsettled", pair: input.pairId, actor: input.actor, why: input.why, withdrawn: true });
     this.emit("store.contradiction", input.pairId, { action: "withdraw", actor: input.actor });
     return out;
   }
@@ -4041,7 +4041,7 @@ export class Store {
       );
       return this.ops.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
     });
-    if (n > 0) this.note({ did: "unsettled", pair: id, actor: "session", why: null });
+    if (n > 0) this.note({ did: "unsettled", pair: id, actor: "session", why: null, withdrawn: true });
     if (n > 0) this.emit("store.contradiction", id, { action: "withdraw" });
     return n > 0;
   }
