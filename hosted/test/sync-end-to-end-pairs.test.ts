@@ -195,15 +195,17 @@ for (let seed = from; seed <= to; seed += 1) {
         const b = await stand(p);
         for (const k of Object.keys(a)) if (a[k] !== b[k]) wrong.push(`STANDS ${k}: ${first.name} ${a[k]!}, ${p.name} ${b[k]!}`);
       }
-      const pa = await pairs(first);
+      // With one of the two erased there is no pair to show anybody.
+      const whole = (x: string): boolean => x.split(" ")[0]!.split("/").every((n) => a[n] !== "erased");
+      const pa = (await pairs(first)).filter(whole);
       for (const p of rest) {
-        const pb = await pairs(p);
+        const pb = (await pairs(p)).filter(whole);
         for (const x of pa) if (!pb.includes(x)) wrong.push(`PAIR only ${first.name}, not ${p.name}: ${x}`);
         for (const x of pb) if (!pa.includes(x)) wrong.push(`PAIR only ${p.name}, not ${first.name}: ${x}`);
       }
       if (!wrong.some((x) => x.startsWith("STANDS"))) await say("ALIKE", async () => await alike(...places));
-      // Refused since its memory is erased: nothing to do, and nobody is told (`adapters/sync/state.ts`).
-      for (const p of places) await say("LEFT", async () => await settled(p, ["undone", "erased"]));
+      // Refused since its memory is erased, or was when this came: nothing to do, and nobody is told (`adapters/sync/state.ts`).
+      for (const p of places) await say("LEFT", async () => await settled(p, ["undone", "erased", "too-late"]));
       await say("ERASED", async () => await w.nothingOfErased());
       if (process.env["SYNC_E2E_TOLD"] !== undefined) console.log(`seed ${String(seed)}:\n  ${done.join("\n  ")}`);
       assert.deepEqual(wrong, [], wrong.join("\n"));

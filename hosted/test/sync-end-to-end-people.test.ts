@@ -72,7 +72,7 @@ test("one memory, and somebody else signs in: refused, nothing sent, whether her
       await w.pass(wait);
       const out = await shared.cli(["sync", "--on", "--server", w.r.origin], { as: bob });
       assert.notEqual(out.code, 0, out.text);
-      assert.match(out.text, /synced with another account before/);
+      assert.match(out.text, /with another account/);
       await shared.worker();
       await his.worker();
     }

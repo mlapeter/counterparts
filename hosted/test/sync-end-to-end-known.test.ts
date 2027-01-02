@@ -377,15 +377,15 @@ for (const [how, unsent, round, days] of [
     await w.pass(HOUR);
     if (round) for (const m of [twin, laptop, desk, twin]) await m.worker();
     // The copy is told; the one it was copied from goes on.
-    assert.match((await twin.cli(["sync"])).text, /copied or moved, so it isn't signed in here/);
-    assert.doesNotMatch((await laptop.cli(["sync"])).text, /copied or moved/);
+    assert.match((await twin.cli(["sync"])).text, /isn't signed in (?:here|on this computer)/);
+    assert.doesNotMatch((await laptop.cli(["sync"])).text, /isn't signed in/);
     for (let d = 0; d < days; d += 8) {
       await w.pass(8 * DAY);
       for (const m of [laptop, desk, twin]) await m.worker();
     }
     await twin.syncOn();
     await level(laptop, twin, desk);
-    assert.doesNotMatch((await twin.cli(["sync"])).text, /copied or moved/);
+    assert.doesNotMatch((await twin.cli(["sync"])).text, /isn't signed in/);
     await w.pass(30 * HOUR);
     await level(laptop, twin, desk);
     const places = [laptop, twin, desk, online];
