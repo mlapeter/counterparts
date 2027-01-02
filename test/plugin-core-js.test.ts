@@ -1,6 +1,6 @@
 /**
- * CORE'S SERVER SIDE, BUNDLED (2027-01-01, for file room: sync took core to 497
- * of the directory's 512). The `counterparts` plugin our marketplace ships
+ * CORE'S SERVER SIDE, BUNDLED (2027-01-01, for fewer and smaller files: it was
+ * 430, 14 MB). The `counterparts` plugin our marketplace ships
  * carries its TypeScript bundled (tools/plugin-bundle/bundle-js.ts, "CORE,
  * BUNDLED AS THE `.ts` TREE IT WAS"): a few dozen chunks, and a stub at the own
  * path of each script something starts. Two things it must not lose: it is not
@@ -12,12 +12,12 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
 import { CHUNK_DIR, MARK, bundleSync, entryOutput, entryStub, markModuleUrl } from "../tools/plugin-bundle/bundle-js.js";
-import { REPO, bunOnlyProblems, bundlePaths, isBundled, leftOutInUse, planBundle, traceFiles, writeBundle } from "../tools/plugin-bundle/build.js";
+import { MAX_INSPECTED_BYTES, REPO, bunOnlyProblems, bundlePaths, isBundled, leftOutInUse, planBundle, traceFiles, writeBundle } from "../tools/plugin-bundle/build.js";
 
 const core = planBundle(REPO, "core");
 const paths = bundlePaths(core);
@@ -62,6 +62,14 @@ describe("the plan", () => {
     expect(js.length).toBeGreaterThan(30);
     expect(paths).toContain("src/adapters/plugin-run.sh");
     for (const m of ["launch.mjs", "node-hooks.mjs", "claude-code/bin/hook.mjs", "mcp/bin/serve.mjs", "cli/bin/counterparts.mjs"]) expect(core.copied).toContain(`src/adapters/${m}`);
+  });
+
+  test("no file is over 256 KiB but the vendored three.js, and the page's JavaScript is split to keep it so", () => {
+    const over = paths.filter((p) => {
+      const text = core.generated[p];
+      return (text === undefined ? statSync(join(REPO, core.placed[p] ?? p)).size : Buffer.byteLength(text)) > MAX_INSPECTED_BYTES;
+    });
+    expect(over).toEqual(["src/adapters/dashboard/web/shared/vendor/three.module.min.js"]);
   });
 
   test("it does not read as the directory flavor: none of its files, and every module's own URL is its source's", () => {

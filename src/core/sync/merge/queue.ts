@@ -4,18 +4,17 @@
  * everything to send already goes, so a cut between here and the log resumes
  * by sending what is left.
  */
-import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
-import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
 import { FOLDERS_UNREAD, STATE } from "../tables.js";
 import { noteCopy } from "../page-cut.js";
 import { envelope } from "../record.js";
 import { waitsItself } from "../waiting.js";
+import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
 import { addedAt, atOnce, readRows, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionDraft, AnyAction, ComputerId, Instant, Ref } from "../types.js";
+import type { ActionDraft, AnyAction, Instant, Ref } from "../types.js";
 import type { LeftBehind } from "./rows.js";
 
 export { envelope };
@@ -37,7 +36,7 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
 }
 
 /** Why a row stays that holds for as long as what it came from does. The reader's other reasons may pass, or are asked each time. */
-const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-not-known", "quotes-what-stays", "named-by-what-stays"]);
+const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-not-known", "quotes-what-stays", "named-by-what-stays", "named-after-the-home-folder"]);
 
 /**
  * SYNC IS TURNED ON, AND WHAT STAYS HERE IS WRITTEN DOWN IN THE SAME STEP
@@ -53,6 +52,7 @@ export function switchOn(store: Store): readonly LeftBehind[] {
   const { left } = readRows(store, { computer: "cmp_notyet", heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
   store.syncStep((t) => {
     t.turnOn();
+    noteDreaming(store);
     const cards: Ref[] = [];
     for (const id of store.list()) {
       const row = store.row(id);
@@ -100,7 +100,8 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     t.keepHere(id, why, store.now());
     t.takeBack(id, store.now());
   });
-  const { drafts, left, pages } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
+  const { drafts: rows, left, pages } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
+  const drafts = withoutUnfinishedNight(store, rows, opts);
   yield;
   const at = store.now();
   const refused: LeftBehind[] = [];
@@ -150,8 +151,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
 }
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
-export const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
-
+const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
 
 /** One this computer sent before, to send again: its words left the queue once the old log had it. */
 function putBack(tables: SyncTables, a: AnyAction, at: Instant): boolean {

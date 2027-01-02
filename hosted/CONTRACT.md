@@ -1293,6 +1293,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **A computer learns whose account it joined** from the answer to its first code exchange alone: the email, and an
       id that says nothing by itself (`oauth.ts#syncAccountId`). Until it registers, which is after its person's yes
       there, nothing is sent either way and the account page says it isn't syncing yet.
+    - **Nothing lands in an account it isn't meant for, or is read from one.** Every answer after the token check, a refusal too, says whose
+      account the token is for (that same id, `SYNC_ACCOUNT_HEADER`), and each call but `identity` names the account it is
+      meant for: another one is a 403 (`other-account`), no name is a 400, and nothing is read or written. The refusal doesn't say
+      whose account it is. The computer asks before it sends anything (`src/core/sync/CONTRACT.md`), and either end
+      alone is enough (`test/sync-d-account.test.ts`).
     - **The log lives in the person's store file**, so it is locked, backed up, downloaded and erased with it, and
       counts toward its size limit. A full account takes no more entries (507), except a batch of deletes
       alone or of words to take out, and at most 10 MB of those.
@@ -1308,7 +1313,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       until it is done (`clear-file.ts`).
     - **Words stay in the log for a month at most** (`StoreLog#emptyOld`), whether or not anyone erases them. Looked at
       once a day, an entry's words go once the online memory and every connected computer have read them, or at 29 days,
-      read or not. Its place, id and kind stay (sent again with its words, it moves to the end, once), and every delete stays whole. The entries of a memory being deleted, or
+      read or not. One that registered and never read anything is waited for a day only. Its place, id and kind stay (sent again with its words, it moves to the end, once), and every delete stays whole. The entries of a memory being deleted, or
       taken back from a delete, keep theirs for the whole time, since a computer that erased it is rebuilt from them.
       What only an entry says (an archive, a supersession) stays too, without its reason if that was in somebody's words.
       When the last computer is disconnected, signs itself out or loses its sign-in, all of it goes at once. While none is
@@ -1329,6 +1334,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       (`src/core/sync/quoted.ts`, `page.ts`). What a store keeps outside sync is as it was (`src/core/sync/CONTRACT.md`). KNOWN REMAINDER: the id of a setting, a tag merge or a project the online
       memory itself sends is made from its value with a secret key that is in the same file (`merge/rows.ts`). Whoever
       holds that file holds the value too, so it stays.
+    - **One lost answer to a renewal doesn't sign a computer out.** Its last refresh token is taken once more for ten
+      minutes after it was spent, unless the one that followed has been used. What the lost answer held is spent then, so
+      if two hold one sign-in, it ends as soon as the other comes. An AI's sign-in has no such second time.
     - **A computer's name is the one the person saw when they allowed it.** It comes from the sign-in, never from a later
       request, is theirs to change on the account page, and is kept in their own store only: the sign-in's record lets
       it go once the store has it (`OidcStore#forgetClientName`). It goes when the computer leaves.

@@ -96,7 +96,7 @@ import { INSTALL_SYNCS, accountLog, realFetch } from "../../sync/account.js";
 import { noteFolder } from "../../sync/folders.js";
 import type { FetchLike as FetchLikeSync } from "../../sync/http-log.js";
 import { endUnanswered } from "../../sync/sign-in.js";
-import { readSignIn } from "../../sync/sign-in-file.js";
+import { signInOf } from "../../sync/sign-in-file.js";
 import { syncRound } from "../../sync/round.js";
 import { endWayBack } from "../../sync/way-back.js";
 import { sweepHeldRemovals } from "../../cli/removal.js";
@@ -521,10 +521,10 @@ export async function runOnce(input: {
   const syncNow = async (): Promise<void> => {
     const sync = input.sync;
     // A sign-in the person never said yes to, past its time. Nothing else here opens a connection while sync is off.
-    if (sync !== undefined) await endUnanswered(counterpart.store.dir, sync.fetch, input.now?.() ?? counterpart.store.now()).catch(() => undefined);
+    if (sync !== undefined) await endUnanswered(counterpart.store, sync.fetch, input.now?.() ?? counterpart.store.now()).catch(() => undefined);
     if (sync === undefined || counterpart.store.syncRead((t) => t.on()) !== true) return;
     // Nobody signed in here: a person's computer says so by itself (`sync/state.ts`), and the online memory is its own account.
-    if (readSignIn(counterpart.store.dir) === null) return;
+    if (signInOf(counterpart.store).is !== "in") return;
     try {
       if (input.scope !== undefined) noteFolder(counterpart.store, input.scope);
       const r = await syncRound(counterpart.store, () => accountLog(counterpart.store, sync.fetch, input.signal), {

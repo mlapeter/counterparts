@@ -19,8 +19,8 @@
  * deletes is gone everywhere a day later, this copy too. It is in no backup,
  * and an account's delete takes it with the folder.
  */
-import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { NO_FOLDER_SETTINGS } from "../../src/adapters/scopes.js";
@@ -28,15 +28,18 @@ import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { DATABASE_FILE, REMOVAL_HOLD_MS, Store, vacuumInto } from "../../src/core/store/index.js";
 import { openDb } from "../../src/core/store/db.js";
 import { ERASED_ELSEWHERE } from "../../src/core/sync/delete-state.js";
-import { computerOf, mergeStores, unmerge } from "../../src/core/sync/merge/stores.js";
+import { computerOf, mergeStores, noteNow, unmerge } from "../../src/core/sync/merge/stores.js";
 import { livedMemories } from "./move-in-stage.js";
 import { openReadOnly } from "./signups.js";
+import type { Noted } from "../../src/core/sync/merge/since.js";
 import type { MergeStoresReport } from "../../src/core/sync/merge/stores.js";
 
 /** The folder in a tenant's, beside `store/`. */
 export const BEFORE_MERGE = "before-merge";
 export const BEFORE_MERGE_MS = 24 * 60 * 60 * 1000;
 const INFO = "merge.json";
+/** What the online memory held right after the merge, ids and prints (`since.ts`): what it says beyond that was said since. */
+const NOTED = "noted.json";
 
 export type MergeAnswer =
   | {
@@ -71,16 +74,22 @@ export interface MergeFileOptions {
   readonly heapLimitBytes?: number;
   /** Absent: a merge. Else the way back from the one made then. */
   readonly undo?: { readonly mergedAt: number };
+  /** The copy to go back to and its note (null: it has none): the one an undo starts from, or the one an earlier merge left. */
+  readonly kept?: { readonly db: string; readonly noted: string | null; readonly mergedAt: number };
   /** The online store is in use: read it once, into `asCopied`, for `changedSince` to compare with. */
   readonly open?: boolean;
 }
 
 /** In scratch: the online store as the merge read it. */
 export const asCopied = (scratch: string): string => join(scratch, "as-copied.sqlite");
+/** In scratch, after a merge: the note of what there is now, and the copy of an earlier merge with what was said online since carried into it. */
+const notedIn = (scratch: string): string => join(scratch, NOTED);
+const broughtOn = (scratch: string): string => join(scratch, "before.sqlite");
 
 /** What a try left in scratch goes at once: something in it may have been erased since. */
 export function dropTry(scratch: string): void {
-  for (const d of ["merged", "other", "snapshots"]) rmSync(join(scratch, d), { recursive: true, force: true });
+  for (const d of ["merged", "other", "snapshots", "kept"]) rmSync(join(scratch, d), { recursive: true, force: true });
+  for (const f of [notedIn(scratch), broughtOn(scratch)]) rmSync(f, { force: true });
   dropCopy(scratch);
 }
 
@@ -175,12 +184,16 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     if (opts.undo !== undefined && from.syncRead((t) => t.db.get("SELECT 1 FROM sync_computers WHERE left_at IS NULL")) !== undefined) return no(409, "syncing", "merge:syncing");
     const firstHold = Math.min(...into.holds().map((h) => h.at + REMOVAL_HOLD_MS));
     const with_ = { computer: computerOf(from), backup: () => existsSync(base) };
-    const r: MergeStoresReport = opts.undo === undefined ? mergeStores(from, into, with_) : unmerge(from, into, { ...with_, mergedAt: opts.undo.mergedAt });
+    // Before this merge touches it: what was said online since the last one goes into that one's copy, while the two can be told apart.
+    if (opts.undo === undefined && opts.kept !== undefined) bringOn(scratch, into, opts.kept, zone);
+    const was = opts.undo === undefined ? null : readNoted(opts.kept?.noted ?? null);
+    const r: MergeStoresReport = opts.undo === undefined ? mergeStores(from, into, with_) : unmerge(from, into, { ...with_, mergedAt: opts.undo.mergedAt, ...(was === null ? {} : { was }) });
     if (!r.ok) return no(500, "failed", "merge:no-backup");
     // A delete that can't be carried over would bring back what somebody deleted: then none of it is done.
     if (r.aside.some((a) => a.kind === "hold" || a.kind === "erase")) return no(500, "failed", "merge:delete");
     from.close();
     from = null;
+    if (opts.undo === undefined) writeFileSync(notedIn(scratch), JSON.stringify(noteNow(into)), { mode: 0o600 });
     into.close();
     // Its word index and vectors, built here, not on the server's loop.
     const embedder = opts.embed ? openEmbedder(withEmbedderDefault({})) : null;
@@ -209,10 +222,45 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
   }
 }
 
+/**
+ * A SECOND MOVE-IN, WITH THE FIRST ONE'S COPY STILL THERE. What was said online between the two is carried into a copy
+ * of that copy, and after the swap it takes its place with this merge's note (`keepOn`). So an undo only ever has to
+ * tell what was said since the LAST merge, and never whose words were whose between two. `online` is as it was before this merge.
+ */
+function bringOn(scratch: string, online: Store, kept: NonNullable<MergeFileOptions["kept"]>, zone: { timeZone?: string }): void {
+  rmSync(broughtOn(scratch), { force: true });
+  const dir = join(scratch, "kept");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { mode: 0o700 });
+  const db = join(dir, DATABASE_FILE);
+  if (!vacuumInto(kept.db, db).ok) throw new Error("kept:copy");
+  const before = Store.open({ dir, snapshotsDir: join(scratch, "snapshots"), indexLater: true, ...zone });
+  try {
+    before.fenceWith(NO_FOLDER_SETTINGS);
+    const was = readNoted(kept.noted);
+    const r = unmerge(online, before, { computer: computerOf(online), backup: () => true, mergedAt: kept.mergedAt, ...(was === null ? {} : { was }) });
+    // Something of the online side has no place in it: the first copy stands, and an undo starts from that (`keepOn`).
+    if (!r.ok || r.aside.length > 0) return;
+  } finally {
+    before.close();
+  }
+  // A whole file with nothing beside it, and no word of what was erased in its free pages.
+  if (!vacuumInto(db, broughtOn(scratch)).ok) throw new Error("kept:whole");
+  rmSync(dir, { recursive: true, force: true });
+}
+
+function readNoted(path: string | null): Noted | null {
+  if (path === null || !existsSync(path)) return null;
+  const v = JSON.parse(readFileSync(path, "utf8")) as Partial<Noted>;
+  return Array.isArray(v.ids) && typeof v.rows === "object" && v.rows !== null ? (v as Noted) : null;
+}
+
 // ── the copy from before ────────────────────────────────────────────────────
 
 export interface BeforeMerge {
   readonly db: string;
+  /** Beside it: what there was right after the merge (`NOTED`). Null for a copy made when a computer first synced. */
+  readonly noted: string | null;
   readonly mergedAt: number;
   /** When it goes. */
   readonly until: number;
@@ -225,9 +273,10 @@ const folder = (tenant: string): string => join(tenant, BEFORE_MERGE);
  * volume: no copying, and the rename over its first name leaves this one. Its
  * write-ahead file is empty by now. Throws if it can't: then nothing is swapped.
  */
-export function keepBefore(tenant: string, db: string, at: number, firstHold: number): BeforeMerge {
+export function keepBefore(tenant: string, db: string, at: number, firstHold: number, scratch: string | null = null): BeforeMerge {
   const kept = makeBefore(tenant, at, firstHold, (to) => {
     linkSync(db, to);
+    if (scratch !== null) copyFileSync(notedIn(scratch), join(folder(tenant), NOTED));
     return true;
   });
   if (kept === null) throw new Error("the copy from before couldn't be kept");
@@ -247,11 +296,40 @@ function makeBefore(tenant: string, at: number, firstHold: number, make: (to: st
     return null;
   }
   renameSync(part, db);
+  const noted = existsSync(join(dir, NOTED)) ? NOTED : null;
+  writeInfo(dir, { mergedAt: at, until, db: DATABASE_FILE, noted });
+  return { db, noted: noted === null ? null : join(dir, noted), mergedAt: at, until };
+}
+
+interface Info {
+  readonly mergedAt: number;
+  readonly until: number;
+  readonly db: string;
+  readonly noted: string | null;
+}
+function writeInfo(dir: string, info: Info): void {
   const note = join(dir, INFO);
-  writeFileSync(`${note}.part`, JSON.stringify({ mergedAt: at, until }), { mode: 0o600 });
+  writeFileSync(`${note}.part`, JSON.stringify(info), { mode: 0o600 });
   flush(`${note}.part`);
   renameSync(`${note}.part`, note);
-  return { db, mergedAt: at, until };
+}
+
+/**
+ * AFTER A LATER MOVE-IN'S SWAP: the copy with what was said online before it (`bringOn`), and this merge's note, take the
+ * first ones' places together, by the one rename of the file that names them. Stopped before that, the first ones stand,
+ * and an undo keeps what the computer wrote between the two: more than it should, and nothing less. Its time is the first's.
+ */
+export function keepOn(tenant: string, scratch: string, now: number): void {
+  const had = beforeOf(tenant, now);
+  if (had === null || !existsSync(broughtOn(scratch))) return;
+  const dir = folder(tenant);
+  const n = String(Date.now());
+  const [db, noted] = [`counterparts-${n}.sqlite`, `noted-${n}.json`];
+  copyFileSync(broughtOn(scratch), join(dir, db));
+  copyFileSync(notedIn(scratch), join(dir, noted));
+  for (const f of [db, noted]) flush(join(dir, f));
+  writeInfo(dir, { mergedAt: had.mergedAt, until: had.until, db, noted });
+  for (const f of [had.db, had.noted]) if (f !== null) rmSync(f, { force: true });
 }
 
 /** On the disk, not only handed to the system. */
@@ -294,8 +372,8 @@ export function copyBefore(tenant: string, store: Store, at: number): boolean {
  * The copy to go back to. After a second move-in it is still the first one's,
  * while that lasts: "before" means before any of it.
  */
-export function keepFirst(tenant: string, db: string, at: number, firstHold: number): BeforeMerge {
-  return beforeOf(tenant, at) ?? keepBefore(tenant, db, at, firstHold);
+export function keepFirst(tenant: string, db: string, at: number, firstHold: number, scratch: string | null = null): BeforeMerge {
+  return beforeOf(tenant, at) ?? keepBefore(tenant, db, at, firstHold, scratch);
 }
 
 /** The copy, while it may still be used. One past its time, or that says nothing readable, is removed. */
@@ -303,14 +381,19 @@ export function beforeOf(tenant: string, now: number): BeforeMerge | null {
   const dir = folder(tenant);
   if (!existsSync(dir)) return null;
   try {
-    const v = JSON.parse(readFileSync(join(dir, INFO), "utf8")) as { mergedAt?: unknown; until?: unknown };
-    const db = join(dir, DATABASE_FILE);
+    const v = JSON.parse(readFileSync(join(dir, INFO), "utf8")) as Partial<Info>;
+    const db = join(dir, basename(v.db ?? DATABASE_FILE));
+    const noted = typeof v.noted === "string" ? join(dir, basename(v.noted)) : null;
     // Still the store's own file under a second name: the swap it was kept for never came, so there is nothing to undo.
     if (sameFile(db, join(tenant, "store", DATABASE_FILE))) {
       dropBefore(tenant);
       return null;
     }
-    if (typeof v.mergedAt === "number" && typeof v.until === "number" && now < v.until && existsSync(db)) return { db, mergedAt: v.mergedAt, until: v.until };
+    if (typeof v.mergedAt === "number" && typeof v.until === "number" && now < v.until && existsSync(db)) {
+      // What a stop in the middle of `keepOn` left: it has words, and nothing else would look in it.
+      for (const f of readdirSync(dir)) if (![INFO, basename(db), ...(noted === null ? [] : [basename(noted)])].some((n) => f === n || f === `${n}-wal` || f === `${n}-shm`)) rmSync(join(dir, f), { force: true });
+      return { db, noted, mergedAt: v.mergedAt, until: v.until };
+    }
   } catch {
     /* removed below */
   }
@@ -346,9 +429,18 @@ export function dropCopyOfErased(tenant: string, now: number): void {
     if (gone.length === 0) return;
     const kept = new Set(all(before.db, "SELECT id FROM memories WHERE body <> ''", true));
     if (gone.some((id) => kept.has(id))) dropBefore(tenant);
+    else if (before.noted !== null) forget(before.noted, gone);
   } catch {
     /* looked at again at the next sweep */
   }
+}
+/** An erased memory's prints go out of the note: nothing made from its words is kept. */
+function forget(noted: string, gone: readonly string[]): void {
+  const was = readNoted(noted);
+  if (was === null || !gone.some((id) => was.rows[id] !== undefined)) return;
+  const out = new Set(gone);
+  writeFileSync(`${noted}.part`, JSON.stringify({ ids: was.ids, rows: Object.fromEntries(Object.entries(was.rows).filter(([id]) => !out.has(id))) }), { mode: 0o600 });
+  renameSync(`${noted}.part`, noted);
 }
 /** `still`: nobody writes to it. Nor to one with no write-ahead file beside it, which some builds won't open read-only any other way. */
 function all(path: string, sql: string, still: boolean): string[] {
