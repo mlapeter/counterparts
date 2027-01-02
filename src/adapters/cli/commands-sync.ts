@@ -26,6 +26,7 @@ import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch } from 
 import { noteFolders } from "../sync/folders.js";
 import { SyncStopped } from "../sync/http-log.js";
 import { switchOn } from "../../core/sync/merge/queue.js";
+import { madeHereWords } from "../../core/sync/merge/rows.js";
 import { ROUND, syncRound, turnOn } from "../sync/round.js";
 import { endUnanswered, signIn, signOut } from "../sync/sign-in.js";
 import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
@@ -317,7 +318,7 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
   if (copy.is === "made") noteWayBack(store, copy);
   writeSignIn(store.dir, signIn);
   // The id this computer goes by is made with the switch. Put back if the account says no.
-  switchOn(store);
+  const stays = madeHereWords(switchOn(store));
   try {
     const { log } = await register(store, fetch);
     // First, so that no round can send to an account this computer wouldn't remember.
@@ -338,6 +339,7 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
   io.out("Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
   const r = await round(store, io, fetch);
   tell(store, io);
+  if (stays !== null) io.out(`  ${stays}`);
   return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
 }
 
