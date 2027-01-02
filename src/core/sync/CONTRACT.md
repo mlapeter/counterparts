@@ -24,12 +24,17 @@ None. A person has one brain; this is what lets one memory be in two places.
 ## 4. Drops
 
 - Folder paths and lived-day numbers (`travel.ts`).
-- The librarian's own archives: two stores pick different survivors of one pair.
+- The librarian's own archives: two stores pick different survivors of one pair, so each keeps its own live and archives for itself. **One exception**: when the ONLINE memory sends its rows again (its log was emptied), what its librarian archived goes too, marked `archived`, and arrives out of recall. Why: by then the entry that first brought such a memory has lost its words, so a computer that joins later would never get it, and whatever is done to it where it is still live would wait there for good. A store that has the memory already keeps its own copy as it is, live or not, and an archived card never becomes a live one by its name. Brought back online, it comes back there. Not sent even then: deletes from before deletes had a day (`removed-by-owner`), starters, card facts, topics, and what a folder keeps.
+- What a night made from a memory that stays on a computer, at any remove (a merge, a gist, a fold, a reflection with its entry, a belief's new wording): it has that memory's words, in whatever words. One kept source keeps the whole, and so does a dream that doesn't say what it used, where any memory is kept. It is written down (`sync_local`), so nothing done to it later sends it. One that the account may have already goes on as it was. The rule is `merge/rows.ts#madeOfKept`.
+- A card's other name that only a memory staying here says: off the card, its list of names and its earlier wordings.
+- What use has linked (`edges`, `cue_edges`): weights by lived day, which mean another day elsewhere. Each store learns its own. A move-in counts them (`MergeStoresReport.links`) and the page says they weren't brought.
+- Nothing for how a tag or a name looks: `/loop` and `~/dotfiles` are words there, and a path everywhere else.
 - Sent words: once the log has an entry, the queue keeps its number and not its text. After a log reset the rows are read again (the first merge's reader), not the queue.
 
 ## 5. Guarantees
 
 - **G1** The same action applied any number of times changes the store once.
+- **A row read twice says the same.** The id of an entry read from a row is the computer, the row, and everything the entry says of it: its number of changes and the moment of the last, and a keyed print of its words, tags, feelings, nudges, people and other names (`merge/rows.ts#keyOf`). Nothing new: the same id, and nothing is added. Anything new, its number or not: another id, and it goes. Never a plain hash of words or of a path, which could be guessed from an id that outlives an erase.
 - **G2** An action before its target waits, and lands before whatever follows that target in the log.
 - **G3** Delete beats edit: a change to an erased memory is finished with (`moot`), and one to a memory on its 24 hours waits for what becomes of it.
 - **G4** An unknown kind, a newer entry, one that can't be read, one that throws: set aside, the cursor moves on. A fault of the disk or the lock stops the page instead, and nothing of it lands.

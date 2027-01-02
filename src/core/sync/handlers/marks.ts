@@ -3,7 +3,8 @@ import { band } from "../../physics/index.js";
 import { normalizeTag } from "../../store/wave2.js";
 import { settingTravels } from "../defaults.js";
 import { addFeelings, addTags, addTraits } from "./birth.js";
-import { needing, ownAfter, saying, spokenOver } from "./order.js";
+import { stillFelt } from "./night-undone.js";
+import { TAKEN_BACK, needing, ownTagsAfter, saying, spokenOver } from "./order.js";
 import type { Handler } from "../apply.js";
 
 /** What a memory is about, marked on another computer (`mark.about`): the last in the log stands. Builder D. */
@@ -17,23 +18,21 @@ export const markAbout: Handler<"mark.about"> = (ctx) => {
   return { is: "applied" };
 };
 
-/** Tags put on or taken off on another computer (`mark.tags`). Tags join; one this computer put on since is not taken off. Builder D. */
+/** Tags put on or taken off on another computer (`mark.tags`). Tags join; what this computer did with one since stands. Builder D. */
 export const markTags: Handler<"mark.tags"> = ({ store, tables, seq, payload: p, here }) => {
   const id = here(p.id);
-  const mine = new Set(
-    ownAfter(tables, "mark.tags", seq ?? 0)
-      .map((a) => a.payload as { id: string; added: { tag: string }[] } | null)
-      .flatMap((x) => (x !== null && x.id === id ? x.added.map((t) => normalizeTag(t.tag)) : [])),
-  );
-  const off = p.removed.filter((t) => !mine.has(normalizeTag(t)));
-  const n = (off.length > 0 ? store.untagMemory(id, off) : 0) + addTags(store, id, p.added);
+  const mine = ownTagsAfter(tables, id, seq ?? 0);
+  const off = p.removed.filter((t) => mine(t) !== "on");
+  const n = (off.length > 0 ? store.untagMemory(id, off) : 0) + addTags(store, id, p.added.filter((t) => mine(t.tag) !== "off"));
   return { is: n > 0 ? "applied" : "already" };
 };
 
 /** Feelings recorded on another computer after the save (`mark.feelings`). Builder D. */
-export const markFeelings: Handler<"mark.feelings"> = ({ store, payload, here }) => ({
-  is: addFeelings(store, here(payload.id), payload.feelings) > 0 ? "applied" : "already",
-});
+export const markFeelings: Handler<"mark.feelings"> = ({ store, tables, action, payload, here }) => {
+  const feelings = stillFelt(tables, action.computer, payload.feelings);
+  if (feelings.length === 0 && payload.feelings.length > 0) return { is: "already", why: TAKEN_BACK };
+  return { is: addFeelings(store, here(payload.id), feelings) > 0 ? "applied" : "already" };
+};
 
 /** Nudges recorded on another computer after the save (`mark.traits`). Builder D. */
 export const markTraits: Handler<"mark.traits"> = ({ store, payload, here }) => ({

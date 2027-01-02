@@ -139,6 +139,8 @@ export interface PagesOptions {
     /** Until when the last time two memories were put together can be undone, or null. */
     readonly wayBack: (personId: string) => number | null;
     readonly undo: (personId: string) => Promise<MoveInResult>;
+    /** What this person's move-in is doing now, in a fixed sentence, or null. */
+    readonly doing: (personId: string) => string | null;
   };
   /** Delete everything now: the account and memory erased at once (step 5). */
   readonly deleteAccount?: (personId: string) => Promise<void>;
@@ -868,9 +870,10 @@ export const MOVE_IN_EXPIRED_WORDS = "This page has expired, or the request didn
  * UP1: the upload, from the page: the chosen file as the request body (XMLHttpRequest, for its progress), the CSRF
  * token in a header, the answer's sentence shown. Without JavaScript the form stays hidden and a line says why.
  * Where the online memory is in use already, the answer asks (`choose-together`), and a second button sends the file
- * again with that choice. Choosing another file takes the question back.
+ * again with that choice. Choosing another file takes the question back. Once the file is there, the page asks every
+ * two seconds what is being done with it (`/account/import/doing`) and says so, until the upload's own answer.
  */
-export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together")||document.createElement("button");f.hidden=false;if(n)n.hidden=true;function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
+export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together")||document.createElement("button");f.hidden=false;if(n)n.hidden=true;var asking=null,out=false;function stop(){if(asking)clearInterval(asking);asking=null}function ask(){if(out)return;out=true;var mine=asking,q=new XMLHttpRequest();q.open("GET","/account/import/doing");q.timeout=10000;q.onloadend=function(){out=false;if(!asking||asking!==mine)return;try{var d=q.status===200?JSON.parse(q.responseText).words:null;if(d)s.textContent=d}catch(err){}};q.send()}function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.upload.onload=function(){stop();asking=setInterval(ask,2000)};x.onload=function(){stop();var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){var there=asking;stop();s.textContent=there?"The connection dropped after your file had arrived, so this page can't say how it ended. It may still be going on: wait a few minutes, then reload this page.":"The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
 /** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
 export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
@@ -2387,6 +2390,15 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
       }
       const n = (await opts.connections?.clearWaiting?.(personId, form.get("shown") ?? "")) ?? null;
       message(res, n === null ? 503 : 200, n === null ? "Not cleared" : n === 0 ? "Nothing cleared" : "Cleared", n === null ? SYNC_CLEAR_WORDS.failed : SYNC_CLEAR_WORDS.done(n), { href: "/account", text: "Your account" });
+      return true;
+    }
+    if (p === "/account/import/doing" && req.method === "GET") {
+      // What the signed-in person's own move-in is doing now: one of `MOVE_IN_DOING`'s sentences, or null.
+      if (opts.moveIn === undefined) return false;
+      req.resume();
+      const personId = personOf(req);
+      res.writeHead(personId === null ? 401 : 200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(JSON.stringify(personId === null ? {} : { words: opts.moveIn.doing(personId) }));
       return true;
     }
     if (p === "/account/import/undo" && req.method === "POST") {

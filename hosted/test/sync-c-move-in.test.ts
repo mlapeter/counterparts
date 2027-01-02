@@ -27,7 +27,8 @@ import { openDb } from "../../src/core/store/db.js";
 import { importCommand } from "../src/main.js";
 import { MOVE_IN_DOING, MOVE_IN_WORDS, MoveIn, mergeLimitMs } from "../src/move-in.js";
 import type { MoveInResult } from "../src/move-in.js";
-import { BEFORE_MERGE, BEFORE_MERGE_MS, MAY_DIFFER, beforeOf, changedSince, copyBefore, sweepBefore } from "../src/move-in-merge.js";
+import { BEFORE_MERGE, BEFORE_MERGE_MS, MAY_DIFFER, beforeOf, changedSince, copyBefore, keepFirst, sweepBefore } from "../src/move-in-merge.js";
+import { MOVE_IN_SCRIPT } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
@@ -418,6 +419,97 @@ describe("the online memory stays in use while the two are put together", () => 
     assert.ok(!(await online.recall("glaze kiln flue landlord")).includes(kiln));
   });
 
+  test("the account page is told what is being done with the person's own file, and nobody else is", async () => {
+    const { laptop, online } = await twoLives();
+    const file = await laptop.exported();
+    const other = await connect(online.r, { email: "other@example.com", invite: online.r.app.accounts.createInvite().code });
+    const doing = async (b: Browser): Promise<unknown> => {
+      const res = await b.go("/account/import/doing");
+      assert.deepEqual([res.status, res.headers.get("cache-control")], [200, "no-store"]);
+      return ((await res.json()) as { words: unknown }).words;
+    };
+    assert.equal(await doing(online.browser), null);
+    let going = true;
+    const all = online.bring(file).finally(() => (going = false));
+    const said = new Set<unknown>();
+    while (going) {
+      const [mine, theirs] = [await doing(online.browser), await doing(other.browser)];
+      assert.equal(theirs, null);
+      if (mine !== null) said.add(mine);
+    }
+    assert.equal((await all).status, 200);
+    assert.ok(said.has(MOVE_IN_DOING.together), JSON.stringify([...said]));
+    for (const w of said) assert.ok(Object.values(MOVE_IN_DOING).includes(w as never), String(w));
+    assert.equal(await doing(online.browser), null);
+    const out = await fetch(`${online.r.origin}/account/import/doing`);
+    assert.deepEqual([out.status, await out.json()], [401, {}]);
+  });
+
+  test("with move-ins off there is no such address", async () => {
+    const r = await rig(tmp.root, { sync: true });
+    closers.push(() => r.close());
+    const c = await connect(r, { email: "owner@example.com", invite: r.app.accounts.createInvite().code });
+    const [a, b] = [await c.browser.go("/account/import/doing"), await c.browser.go("/account/import/no-such")];
+    assert.deepEqual([a.status, b.status], [404, 404]);
+  });
+
+  test("the page's script asks while the file is being worked on, one question at a time, and stops at the answer", () => {
+    interface El {
+      textContent: string;
+      files: unknown[];
+      on: Record<string, (e: unknown) => void>;
+    }
+    const el = (): El & Record<string, unknown> => {
+      const e: El & Record<string, unknown> = { textContent: "", files: [], on: {}, getAttribute: () => "t", addEventListener: (n: string, f: (x: unknown) => void) => void (e.on[n] = f), querySelector: (q: string) => (q === "button" ? button : input) };
+      return e;
+    };
+    const [form, button, input, said] = [el(), el(), el(), el()];
+    input.files = [{}];
+    const sent: Record<string, unknown>[] = [];
+    class Xhr {
+      upload: Record<string, () => void> = {};
+      open(method: string, path: string): void {
+        Object.assign(this, { method, path });
+      }
+      setRequestHeader(): void {}
+      send(): void {
+        sent.push(this as never);
+      }
+    }
+    let tick: (() => void) | null = null;
+    new Function("document", "XMLHttpRequest", "setInterval", "clearInterval", MOVE_IN_SCRIPT)(
+      { getElementById: (id: string) => ({ "cp-move-in": form, "cp-move-in-said": said })[id] ?? null, createElement: el }, Xhr, (f: () => void) => ((tick = f), 1), () => (tick = null),
+    );
+    const now = (): (() => void) | null => tick;
+    form.on["submit"]!({ preventDefault: () => undefined });
+    const up = sent[0] as { upload: { onload: () => void }; onload: () => void; onerror: () => void; responseText: string };
+    assert.equal(now(), null, "not while it is still being sent");
+    up.upload.onload();
+    now()!();
+    now()!();
+    assert.deepEqual(sent.slice(1).map((x) => x["path"]), ["/account/import/doing"]);
+    const answer = (x: Record<string, unknown>, status: number, body: string): void => {
+      Object.assign(x, { status, responseText: body });
+      (x["onloadend"] as () => void)();
+    };
+    answer(sent[1]!, 200, JSON.stringify({ words: MOVE_IN_DOING.together }));
+    assert.equal(said.textContent, MOVE_IN_DOING.together);
+    now()!();
+    answer(sent[2]!, 503, "not json");
+    assert.equal(said.textContent, MOVE_IN_DOING.together, "a question that fails changes nothing");
+    now()!();
+    up.responseText = JSON.stringify({ ok: true, words: "Done." });
+    up.onload();
+    answer(sent[3]!, 200, JSON.stringify({ words: MOVE_IN_DOING.swapping }));
+    assert.deepEqual([said.textContent, now()], ["Done.", null]);
+    // Cut off after the file arrived, it may be going on: nothing is claimed.
+    form.on["submit"]!({ preventDefault: () => undefined });
+    const again = sent.at(-1) as typeof up;
+    again.upload.onload();
+    again.onerror();
+    assert.ok(!said.textContent.includes("Nothing was changed"), said.textContent);
+  });
+
   test("the time it may take goes by the size of the two", () => {
     assert.equal(mergeLimitMs(1), 6 * 60_000);
     assert.equal(mergeLimitMs(100 * 1024 * 1024), 15 * 60_000);
@@ -680,6 +772,20 @@ describe("what was deleted, and is an earlier version online", () => {
   });
 });
 
+test("what use had linked on the computer isn't brought, and the page says so; with none, it says nothing of it", async () => {
+  const { laptop, online, kiln } = await twoLives();
+  const said = "isn't brought over; that is learned again online";
+  const none = await online.bring(await laptop.exported());
+  assert.ok(!JSON.stringify(none.body).includes(said), JSON.stringify(none.body));
+  const store = laptop.server.counterpart.store;
+  const other = store.list({ type: "memory", archived: false }).find((id) => id !== kiln)!;
+  const db = openDb(join(laptop.dir, DATABASE_FILE));
+  db.run("INSERT INTO edges (src, dst, weight, last_day) VALUES (?, ?, 0.5, 1)", kiln, other);
+  db.close();
+  const some = await online.bring(await laptop.exported());
+  assert.ok(JSON.stringify(some.body).includes(said), JSON.stringify(some.body));
+});
+
 describe("the way back", () => {
   test("a delete taken back after the merge stays taken back", async () => {
     const { laptop, online } = await twoLives();
@@ -728,6 +834,42 @@ describe("the way back", () => {
     assert.ok(!again.ok && again.words === MOVE_IN_WORDS.noWayBack);
   });
 
+  test("after a second move-in, what the computer wrote between the two goes as well; what was said or changed online since stays, and so does a delete", async () => {
+    const { laptop, online, kiln } = await twoLives();
+    const BINS = "The bins go out on Monday night.";
+    const bins = await laptop.remember({ title: "Bins", text: BINS });
+    await online.remember({ title: "Bin day", text: BINS });
+    const was = await online.rows();
+    await online.bring(await laptop.exported());
+    // On the computer, between the two: one of its own, one of its own corrected, one in both corrected, one in both deleted.
+    const bicycle = await laptop.remember({ title: "New bicycle", text: "Bought a green touring bicycle from the shop by the canal." });
+    const tent = await laptop.remember({ title: "Tent", text: "The tent is in the attic behind the trunk." });
+    const store = laptop.server.counterpart.store;
+    store.revise(kiln, { body: "The glaze kiln has its new flue.", reason: "corrected" });
+    const key = store.list({ type: "memory" }).find((id) => store.row(id)!.body === KEY)!;
+    store.revise(key, { body: "The spare key is in the blue tin now.", reason: "corrected" });
+    await laptop.remove(bins);
+    const lighthouse = await online.remember({ title: "Lighthouse", text: "The lighthouse keeper on the north point is called Ada." });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const both = await online.rows();
+    for (const w of ["The glaze kiln has its new flue.", "The spare key is in the blue tin now.", "The tent is in the attic behind the trunk."]) assert.ok(both.said.includes(w), w);
+    // Online, after: one of the computer's corrected there.
+    await online.recall("tent attic trunk");
+    const fixed = await online.call("remember", { title: "Tent", text: "The tent is in the cellar, not the attic.", updates: tent });
+    assert.equal(fixed["stored"], true, JSON.stringify(fixed));
+
+    const r = await online.door().undo(online.personId);
+    assert.ok(r.ok, JSON.stringify(r));
+    const now = await online.rows();
+    for (const w of ["Bought a green touring bicycle from the shop by the canal.", "The glaze kiln has its new flue.", "The spare key is in the blue tin now."]) assert.equal(now.said.includes(w), false, w);
+    for (const w of ["The lighthouse keeper on the north point is called Ada.", "The tent is in the cellar, not the attic.", KEY]) assert.ok(now.said.includes(w), w);
+    assert.deepEqual(was.said.filter((w) => w !== BINS && !now.said.includes(w)), []);
+    assert.ok((await online.recall("lighthouse keeper north point")).includes(lighthouse));
+    assert.ok(!(await online.recall("green touring bicycle canal")).includes(bicycle));
+    assert.ok(!(await online.recall("spare key neighbour")).includes("blue tin"));
+    assert.ok(!(await online.recall("bins Monday night")).includes("go out on Monday"), "deleted on the computer: still deleted");
+  });
+
   test("something erased at once since then isn't kept in the copy: the copy goes at the next look", async () => {
     const { laptop, online, choir } = await twoLives();
     await online.bring(await laptop.exported());
@@ -741,6 +883,37 @@ describe("the way back", () => {
     store.close();
     assert.equal(sweepBefore(root, Date.now()), 1);
     assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+  });
+
+  test("an erase the file brought itself, of something still online: nothing keeps its words, and the page doesn't promise a way back", async () => {
+    const MOVE = "Odile is moving to the coast in the spring.";
+    const { laptop, online } = await twoLives();
+    const id = await laptop.remember({ title: "Odile's move", text: MOVE });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.ok((await online.recall("Odile moving coast spring")).includes(id));
+    // That day over, so the next merge has a copy of its own.
+    assert.equal(sweepBefore(online.r.app.tenants.root, Date.now() + BEFORE_MERGE_MS + 1), 1);
+    await laptop.remove(id);
+    assert.deepEqual(sweepHeldRemovals(laptop.server.counterpart.store, { now: Date.now() + 25 * 3_600_000 }).failed, []);
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(String(res.body["words"]).includes("This can't be undone: something you had deleted for good"), JSON.stringify(res.body));
+    assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+    await online.r.app.tenants.close(online.storeId);
+    // The online memory's own removal, which its worker runs every few minutes.
+    const store = Store.open({ dir: join(online.tenant, "store") });
+    assert.deepEqual(sweepHeldRemovals(store, { now: Date.now() }).failed, []);
+    store.close();
+    assert.equal(readFileSync(online.db).includes("moving to the coast"), false);
+  });
+
+  test("a copy kept for a swap that never came isn't offered: nothing was put together", async () => {
+    const { online } = await twoLives();
+    await online.r.app.tenants.close(online.storeId);
+    keepFirst(online.tenant, online.db, Date.now(), 0);
+    assert.equal(online.door().wayBack(online.personId), null);
+    assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+    assert.ok((await online.recall("choir practice library")).includes("Thursdays"));
   });
 
   test("not while a computer keeps in step with it: that would bring the same things in again", async () => {

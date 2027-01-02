@@ -6,7 +6,8 @@ import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
 import { bear, byAnyName, metaHere, some } from "./birth.js";
 import { REPLACED, landFields, later, setStamps, stampsOf } from "./land.js";
-import { needing, ownAfter } from "./order.js";
+import { noteRaised, raisedByUndone } from "./night-undone.js";
+import { TAKEN_BACK, dropTakenBack, needing, noteUndone, ownAfter, takenBack } from "./order.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { SettleHow } from "../../types.js";
 import type { Handler } from "../apply.js";
@@ -39,7 +40,7 @@ export function pairId(x: Ref, y: Ref): Ref {
   return `ctr_${createHash("sha256").update([x, y].sort().join(" ")).digest("hex").slice(0, 12)}`;
 }
 
-export const supersede: Handler<"supersede"> = ({ store, tables, action, payload, here, gone }) => {
+export const supersede: Handler<"supersede"> = ({ store, tables, action, payload, seq, here, gone }) => {
   const old = here(payload.old);
   const by = here(payload.by);
   // The newer one was erased here: the old one stays as it is, and its own fate is its own action.
@@ -48,6 +49,7 @@ export const supersede: Handler<"supersede"> = ({ store, tables, action, payload
   if (row === undefined) return { is: "waiting", reason: "not-here-yet" };
   const stood = row.superseded_by;
   if (stood === by) return { is: "already" };
+  if (takenBack(tables, action, old, by, seq)) return { is: "already", why: TAKEN_BACK };
 
   const stamps = stampsOf(store, tables, old);
   const mine: Stamp = [action.at, action.computer];
@@ -66,13 +68,19 @@ export const supersede: Handler<"supersede"> = ({ store, tables, action, payload
 };
 
 /** A replacement taken back on another computer (`supersede.undo`): the old memory is live again. Builder D. */
-export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action, payload, here }) => {
+export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action, payload, seq, here }) => {
   const old = here(payload.old);
+  noteUndone(tables, action, seq);
+  dropTakenBack(tables, old, store.now());
+  // Done again here since: that one is behind this in the log, and stands everywhere.
+  const by = payload.by === null ? null : here(payload.by);
+  if (ownAfter(tables, "archive", seq ?? 0).some((a) => needing(old)(a) || needing(payload.old)(a))) return { is: "already" };
+  if (by !== null && ownAfter(tables, "supersede", seq ?? 0).some((a) => needing(old, by)(a) || needing(payload.old, payload.by as Ref)(a))) return { is: "already" };
   const row = store.row(old);
+  if (row === undefined || row.archived_reason === null) return { is: "already" };
+  // Nothing took its place here, or it arrived out of recall, which doesn't say what did: taken back when it went for that reason.
   // Replaced by another since: that one is not what was taken back.
-  if (row === undefined || row.archived_reason === null || row.superseded_by !== (payload.by === null ? null : here(payload.by))) return { is: "already" };
-  // Nothing took its place: only what took it out of recall there is taken back here.
-  if (payload.by === null && row.archived_reason !== payload.reason) return { is: "already" };
+  if (row.superseded_by === null ? row.archived_reason !== payload.reason : payload.by === null || row.superseded_by !== by) return { is: "already" };
   const stamps = stampsOf(store, tables, old);
   if (!store.restoreSuperseded(old, row.archived_reason, { authoredAt: action.at })) return { is: "already" };
   setStamps(store, tables, old, { ...stamps, [REPLACED]: [action.at, action.computer] });
@@ -80,10 +88,11 @@ export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action
 };
 
 /** A memory a person or a session took out of recall on another computer (`archive`). Builder D. */
-export const archive: Handler<"archive"> = ({ store, action, payload, here }) => {
+export const archive: Handler<"archive"> = ({ store, tables, action, payload, seq, here }) => {
   const id = here(payload.id);
   // Out of recall already, whatever took it out: the first reason is its own.
   if (store.row(id)?.archived === 1) return { is: "already" };
+  if (takenBack(tables, action, id, null, seq)) return { is: "already", why: TAKEN_BACK };
   store.archive(id, payload.reason, { authoredAt: action.at });
   return { is: "applied" };
 };
@@ -107,10 +116,12 @@ export const journalAppend: Handler<"journal.append"> = ({ store, action, payloa
 };
 
 /** Two memories that disagree, found on another computer (`flag`). One pair of memories is one question. Builder D. */
-export const flag: Handler<"flag"> = ({ store, tables, payload, here, gone }) => {
+export const flag: Handler<"flag"> = ({ store, tables, action, payload, here, gone }) => {
   const [a, b] = [here(payload.a), here(payload.b)];
   if (gone.length > 0 || a === b) return { is: "already" };
+  if (raisedByUndone(tables, action)) return { is: "already", why: TAKEN_BACK };
   const out = store.flagContradiction({ id: payload.pair, x: a, y: b, source: payload.source, day: store.livedDay() });
+  if (out.created) noteRaised(tables, action, out.id);
   if (out.id !== payload.pair) tables.join(payload.pair, out.id, "same-pair", store.now());
   return { is: out.created ? "applied" : "already" };
 };
@@ -129,6 +140,8 @@ export const settle: Handler<"settle"> = ({ store, tables, seq, payload: p, here
   const over = p.over === null ? null : here(p.over);
   const actor = actorOf(p.actor);
 
+  // Taken back here since, and maybe settled again: that is behind this one in the log, and what it came to stands everywhere.
+  if (ownAfter(tables, "settle.undo", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
   const stood = store.contradictionBetween(a, b);
   let clash: { what: string; stands: string | null; other: string | null } | null = null;
   if (stood?.state === "settled") {
@@ -163,9 +176,12 @@ export function actorOf(said: string): SettleActor {
 }
 
 /** A settle taken back on another computer (`settle.undo`), through the same door an undo here goes by. Builder D. */
-export const settleUndo: Handler<"settle.undo"> = ({ store, payload: p, here, gone }) => {
+export const settleUndo: Handler<"settle.undo"> = ({ store, tables, payload: p, seq, here, gone }) => {
   if (gone.length > 0) return { is: "already" };
-  const pair = store.contradictionBetween(here(p.a), here(p.b));
+  const [a, b] = [here(p.a), here(p.b)];
+  // Settled again here since.
+  if (ownAfter(tables, "settle", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
+  const pair = store.contradictionBetween(a, b);
   if (pair?.state !== "settled") return { is: "already" };
   const out = undo(store, { pair: pair.via ?? pair.id, actor: actorOf(p.actor), why: p.why });
   return out.ok ? { is: "applied" } : { is: "aside", reason: `undo:${out.reason}`, retry: true };
