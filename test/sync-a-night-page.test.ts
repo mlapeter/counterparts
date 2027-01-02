@@ -21,6 +21,7 @@ import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct } from "../src/core/counterpart.js";
 import { claimKey, pageClaims, storedTraceOf } from "../src/core/self/page.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
+import { unprintPages } from "../src/core/sync/page.js";
 import { computer } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -428,4 +429,36 @@ test("night after night of new words around them: none is lost, said twice, or s
     await rounds();
     expect(body(b)).not.toMatch(SECRET);
   }
+});
+
+test("the same night reads again thirteen hours on, its folder on by then: what it wrote from its first reading loses nothing", async () => {
+  await kept(KILN, true);
+  await nightly({
+    writer: async (call) => {
+      await call("dream", { phase: "writer" });
+      const at = await call("self_page", {});
+      expect(at["body"]).not.toMatch(SECRET);
+      pass(13 * HOUR);
+      folder("on");
+      await call("recall", { question: "How long does the kiln cool?" });
+      expect((await call("self_page", {}))["body"]).toContain(KILN);
+      expect((await call("self_page", { body: `${String(at["body"])} ${ADDS}`, reason: "the day" }))["stored"]).toBe(true);
+    },
+  });
+  expect(pageClaims(body(a))).toContain(ADDS);
+  expect(count(body(a), KILN)).toBe(1);
+});
+
+test("taken out at once by the person, in a session that was shown the page without it: gone, and what was written down for a night with it", async () => {
+  await kept();
+  await written(between(() => undefined));
+  const own = a.server.counterpart.self;
+  const key = claimKey(KILN);
+  const noted = (): string => JSON.stringify(a.store.syncRead((t) => [t.get("night.kept"), t.get("night.page")]));
+  expect(own.pageToRead(true)?.body).not.toMatch(SECRET);
+  expect(noted()).toContain(key);
+  expect(own.cutPage(new Set([key]), { by: "session", reason: "asked", deniedIds: [] })?.written).toBe(true);
+  expect(body(a)).not.toMatch(SECRET);
+  a.store.syncStep((t) => unprintPages(a.store, t, new Set()));
+  expect(noted()).not.toContain(key);
 });

@@ -126,6 +126,18 @@ function noteNotShown(store: Store, cut: readonly string[], run: string | null):
   if (changed) store.syncStep((t) => t.set(KEPT, Object.keys(next).length === 0 ? null : JSON.stringify(next)));
 }
 
+/** What is written down for a night goes with the words it is of: only the page as it stands is needed. */
+export function unprintNight(t: SyncTables, stands: string): void {
+  const was = t.get(NIGHT);
+  if (was !== undefined && (readJson(was) as NightPage | null)?.of !== hashText(stands)) t.set(NIGHT, null);
+  const json = t.get(KEPT);
+  const kept = json === undefined ? null : (readJson(json) as Record<string, NotShown> | null);
+  if (kept === null) return;
+  const on = new Set(pageClaims(stands).map(claimKey));
+  const left = Object.entries(kept).filter(([k]) => on.has(k));
+  if (left.length < Object.keys(kept).length) t.set(KEPT, left.length === 0 ? null : JSON.stringify(Object.fromEntries(left)));
+}
+
 /**
  * The sentences of my page as it stands that a night writing it now wasn't shown,
  * or can't be told to have been. Throws when that can't be told.
