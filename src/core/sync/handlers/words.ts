@@ -249,6 +249,8 @@ function standsAgain(store: Store, tables: SyncTables, a: Ref, b: Ref, all: bool
  * what was done here at the keyboard meanwhile (an undo of the answer that had beaten another) is brought to what stands.
  */
 export function ownCame(store: Store, tables: SyncTables, a: AnyAction, receivedAt: Instant): Outcome | null {
+  // Emptied before it was read back: when the account had it is known all the same, and a clock that runs ahead wins nothing by it.
+  if ((a.kind === "save" || a.kind === "card.save") && a.payload === null) for (const x of a.words) noteBorn(tables, tables.here(x), a.at, receivedAt);
   if ((a.kind === "save" || a.kind === "card.save") && a.payload !== null) {
     const p = a.payload as Payloads["save"];
     const id = tables.here(p.memory.id);

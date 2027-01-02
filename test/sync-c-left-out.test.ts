@@ -337,3 +337,34 @@ test("an entry emptied before it was sent goes again under a fresh name, also wh
   await again();
   expect(sent()).toHaveLength(2);
 });
+
+for (const ahead of [0, 10 * 60_000, 2 * HOUR])
+  test(`a first wording that quoted an erased memory, from a clock ${String(ahead / 60_000)} minutes ahead: corrected elsewhere before its computer read it back, and it has the correction too`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const at = (ms: number): void => {
+      pass(ms);
+      a.now = clock + ahead;
+    };
+    at(0);
+    const quote = "The marzipan key lies beneath the third cellar step by the coal door";
+    const z = await save(b, `${quote}.`);
+    await rounds(b, a);
+    const x = await save(a, `The old loom stands in the shed. ${quote}. It was oiled in the spring.`);
+    await a.send();
+    await rounds(b);
+    await remove(b, z);
+    await rounds(b);
+    at(3 * 60_000);
+    b.did(() => b.store.revise(x, { body: "The old loom went to the mill.", reason: "correction" }));
+    await rounds(b);
+    for (let i = 0; i < 2; i += 1) {
+      at(20 * HOUR);
+      await rounds(b);
+    }
+    // As the online memory's search does: what still says the erased one is emptied in the log.
+    const id = (await log.identity()).log;
+    const page = await log.read(id, 0, 1_000);
+    expect(await log.blank(id, [], page.ok ? page.entries.filter((e) => JSON.stringify(e.action).includes("marzipan")).map((e) => e.action.id) : [])).toMatchObject({ blanked: 1 });
+    await rounds(a, b);
+    expect([a, b].map((c) => c.store.row(x)?.body)).toEqual(["The old loom went to the mill.", "The old loom went to the mill."]);
+  });
