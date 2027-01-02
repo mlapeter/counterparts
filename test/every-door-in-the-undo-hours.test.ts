@@ -47,7 +47,7 @@ interface World {
   /** The chat that wrote the night. */
   server: McpServer;
   /** Another memory of the night's, its dream, its reflection, the reflection's entry, the deleted one. */
-  n: { other: string; near: string; dream: string; reflection: string; entry: string; id: string };
+  n: { other: string; near: string; dream: string; reflection: string; entry: string; id: string; kept: string; wrong: string; old: string; away: string; open: string; closed: string };
 }
 
 const roots: string[] = [];
@@ -107,11 +107,28 @@ async function world(deleted: boolean, host?: string): Promise<World> {
   clock += 60_000;
   const id = put(SAID, "A sale in the square");
   const near = put("I like the harbour early, the kettle sang, and it was quiet.", "An early harbour");
+  // REASONS SOMEBODY WROTE ON OTHER ROWS, each quoting it (`store/reasons.ts`).
+  const why = `I asked at the market: ${SAID}`;
+  const [kept, wrong] = [put("The mill closes at ten on Fridays."), put("The mill closes at nine on Fridays.")];
+  expect(c.settleContradiction({ holds: kept, over: wrong, how: "corrected", why, actor: "session", actorId: "night" }).ok).toBe(true);
+  const old = put("The smithy is on the green.");
+  c.store.supersede(old, { type: "memory", kind: "fact", body: "The smithy is by the bridge." }, why);
+  const away = put("The fair is in May.");
+  c.store.archive(away, why);
+  c.store.setAbout(other, "us", { by: "owner", why });
+  c.store.revise(kept, { body: "The mill closes at ten on Fridays and Saturdays.", reason: why });
+  for (const action of ["promoted", "demoted", "nominated", "reconsidering"] as const) c.store.appendCoreEvent({ memoryId: kept, action, day: 3, reason: why, actor: "owner" });
+  const open = put("Ask whether the mill opens on Sundays.");
+  c.store.revise(open, { meta: { unresolved: true }, reason: "thread-opened" });
+  c.store.setMeta("open.mayBeDone", JSON.stringify({ day: 3, items: [{ id: open, why }] }));
+  const closed = put("Ask who keeps the mill.");
+  c.store.revise(closed, { meta: { unresolved: false, threadClosedBy: { reflection, why } }, reason: "thread-closed" });
+  c.revisePage("# Who I am\n\nI keep the harbour book, and I like the early boats best.", { reason: why, by: "owner" });
   c.dreams.recordNightRun({ run: "nrn_x", date: "2026-12-01", kind: "night", session: "night", startedAt: clock - 900_000, timeoutMs: 1_000_000, state: "done", code: 0, endedAt: clock, dream, reflection, reason: null, detail: null });
   // The next start is composed here, before the delete.
   c.sessionEnd({ date: "2026-12-01" });
   if (deleted) expect(holdForRemoval(c.store, id).ok).toBe(true);
-  return { dir, home, c, now, server, tick: (ms) => void (clock += ms), n: { other, near, dream, reflection, entry, id } };
+  return { dir, home, c, now, server, tick: (ms) => void (clock += ms), n: { other, near, dream, reflection, entry, id, kept, wrong, old, away, open, closed } };
 }
 
 // ── what each door is called with ───────────────────────────────────────────
@@ -124,7 +141,7 @@ const TOOL_CALLS: ((w: World, seen: Seen) => [string, Args] | "the next morning"
   () => ["wake", { night: true }],
   () => ["status", {}],
   ...["last dream", "last night", "last exchange", "still open", "handoffs", "handoffs here", "coming up", "elsewhere", "deleted", "set down", "manual"].map((handle) => (): [string, Args] => ["recall", { handle }]),
-  ...(["dream", "reflection", "entry", "near"] as const).map((k) => ({ n }: World): [string, Args] => ["recall", { handle: n[k] }]),
+  ...(["dream", "reflection", "entry", "near", "kept", "wrong", "old", "away", "open", "closed"] as const).map((k) => ({ n }: World): [string, Args] => ["recall", { handle: n[k] }]),
   ...[undefined, "facts", "meaning"].flatMap((mode) =>
     ["what did I reflect on, early at the harbour?", "the kettle and the boats", "what was last night's dream?"].map((question) => (): [string, Args] => ["recall", { question, ...(mode === undefined ? {} : { mode }) }]),
   ),
@@ -243,7 +260,7 @@ const HOOK_CALLS: Record<string, string[]> = {
 const WEB = join(import.meta.dir, "..", "src", "adapters", "dashboard", "web");
 const PATHS = [...new Set(["respond.ts", "server.ts"].flatMap((f) => [...readFileSync(join(WEB, f), "utf8").matchAll(/path === "(\/api\/[a-z/-]+)"/g)].map((m) => String(m[1]))))].sort();
 const PAGE_CALLS: Record<string, (w: World) => string[]> = {
-  "/api/memory": ({ n }) => [n.entry, n.near, n.other, n.dream, n.reflection].map((id) => `?id=${id}`),
+  "/api/memory": ({ n }) => [n.entry, n.near, n.other, n.dream, n.reflection, n.kept, n.wrong, n.old, n.away, n.open, n.closed].map((id) => `?id=${id}`),
   "/api/search": () => ["?q=harbour", "?q=kettle"],
   "/api/memories/list": () => ["", "?limit=200"],
   "/api/subject": () => ["?id=me", "?id=us"],
