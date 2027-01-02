@@ -2788,3 +2788,24 @@ its text, and that test is `core/likeness.ts` now.
 - **What `likeness.ts` imports must not lead back to the store**, which holds the erase that asks it: in a ring of imports
   the file loaded first finds another half-made (Node stopped on it), and the plugin's bundler can't cut a ring, so one of
   its files went over 256 KiB. `contentWords` moved to `self/content-words.ts` for that.
+
+## A night loses the sentences, not itself, and from the delete on (2027-01-02)
+
+An erase emptied every dream journal and reflection that only quoted the memory, and until the erase, in the 24 hours an
+undo has, both were still read whole: recall "last night", a chat's start, the dashboard, the next dream.
+
+- **One decision, asked twice** (`night-words.ts`). `Store#dream`, `#reflection`, `#row`, `#readProse` and the reads of
+  many memories at once give a night as the erase will leave it, from the hold on. Nothing stored changes, so an undo needs
+  no copy. The erase then stores the same words.
+- **What goes** (`cut-night.ts`): the sentences the word test finds, in the fewest neighbouring ones that hold it; any
+  sentence half of whose words of meaning are the memory's; the ones after it that point back ("That ...", "It ...").
+  Where a paragraph isn't plainly English, pointing back can't be told, so the paragraph goes. A title, an own line or a
+  heading goes when it says it too, or names what only the lost sentences named. A share goes whole.
+- **A night that was shown the memory, cited it or changed it goes whole**, as before, and so does one with nothing left.
+- **A sentence elsewhere in the night can still hint at it** in other words. That isn't found.
+- **A writer gives back what it read.** In those hours that is the cut text, so a second finish, or a rewrite of the
+  entry, would have stored the cut for good. What comes back unchanged is put back as stored (`SeenNights#patchOf`, `revise`).
+- **Not covered in those hours**: a copy of the whole database, which holds the deleted memory too, and the word index: a
+  search for the deleted words can still find the night, which then shows without them.
+- **Cost**, 30,000 memories and 400 dreams and reflections: nothing when no delete is waiting. With some, each night is
+  worked out once per process and kept until the removal record changes.
