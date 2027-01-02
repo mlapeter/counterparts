@@ -27,6 +27,7 @@ import { NO_FOLDER_SETTINGS } from "../../src/adapters/scopes.js";
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { DATABASE_FILE, REMOVAL_HOLD_MS, Store, vacuumInto } from "../../src/core/store/index.js";
 import { openDb } from "../../src/core/store/db.js";
+import { ERASED_ELSEWHERE } from "../../src/core/sync/delete-state.js";
 import { computerOf, mergeStores, unmerge } from "../../src/core/sync/merge/stores.js";
 import { livedMemories } from "./move-in-stage.js";
 import { openReadOnly } from "./signups.js";
@@ -52,6 +53,8 @@ export type MergeAnswer =
       readonly stayed: number;
       /** Memories here whose earlier version is something deleted on the computer. */
       readonly alsoEarlier: number;
+      /** Links use had made on the other side, which aren't brought. */
+      readonly links: number;
       readonly clashes: number;
       /** The first delete waiting in the online memory as it was: the copy goes by then. 0: none. */
       readonly firstHold: number;
@@ -192,7 +195,7 @@ export function mergeFile(scratch: string, base: string, other: string, cap: num
     const bytes = statSync(db).size;
     if (opts.undo === undefined && bytes > cap) return no(413, "tooBig", "merge:together");
     const stayed = r.left.filter((l) => STAYS.test(l.why)).length;
-    return { ok: true, memories: r.after, lived: livedMemories(db), bytes, added: Math.max(0, r.after - r.before), joined: r.joined, aside: r.aside.length + r.left.length - stayed, stayed, alsoEarlier: r.alsoEarlier.length, clashes: r.clashes, firstHold: Number.isFinite(firstHold) ? firstHold : 0 };
+    return { ok: true, memories: r.after, lived: livedMemories(db), bytes, added: Math.max(0, r.after - r.before), joined: r.joined, aside: r.aside.length + r.left.length - stayed, stayed, alsoEarlier: r.alsoEarlier.length, links: r.links, clashes: r.clashes, firstHold: Number.isFinite(firstHold) ? firstHold : 0 };
   } catch {
     return no(500, "failed", "merge:threw");
   } finally {
@@ -302,12 +305,23 @@ export function beforeOf(tenant: string, now: number): BeforeMerge | null {
   try {
     const v = JSON.parse(readFileSync(join(dir, INFO), "utf8")) as { mergedAt?: unknown; until?: unknown };
     const db = join(dir, DATABASE_FILE);
+    // Still the store's own file under a second name: the swap it was kept for never came, so there is nothing to undo.
+    if (sameFile(db, join(tenant, "store", DATABASE_FILE))) {
+      dropBefore(tenant);
+      return null;
+    }
     if (typeof v.mergedAt === "number" && typeof v.until === "number" && now < v.until && existsSync(db)) return { db, mergedAt: v.mergedAt, until: v.until };
   } catch {
     /* removed below */
   }
   dropBefore(tenant);
   return null;
+}
+
+function sameFile(a: string, b: string): boolean {
+  if (!existsSync(a) || !existsSync(b)) return false;
+  const [x, y] = [statSync(a, { bigint: true }), statSync(b, { bigint: true })];
+  return x.ino === y.ino && x.dev === y.dev;
 }
 
 export function dropBefore(tenant: string): void {
@@ -318,13 +332,17 @@ export function dropBefore(tenant: string): void {
  * ERASED SINCE THE COPY WAS MADE ("delete now", or a computer's), and its words
  * are still in the copy: the copy goes, and the way back with it. Words asked
  * to be erased aren't kept a day longer for the sake of an undo.
+ *
+ * One erased on a computer counts as soon as it is heard of: this store's own
+ * removal sweep takes its words next, and the copy would only outlast them.
  */
-function dropCopyOfErased(tenant: string, now: number): void {
+export function dropCopyOfErased(tenant: string, now: number): void {
   const before = beforeOf(tenant, now);
   const live = join(tenant, "store", DATABASE_FILE);
   if (before === null || !existsSync(live)) return;
   try {
-    const gone = all(live, "SELECT DISTINCT r.memory_id AS id FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id WHERE r.stage IN ('dark', 'chased', 'complete') AND COALESCE(m.body, '') = ''", false);
+    const gone = all(live, `SELECT DISTINCT r.memory_id AS id FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id WHERE (r.stage IN ('dark', 'chased', 'complete') AND COALESCE(m.body, '') = '')
+      OR (r.stage = 'erasing' AND r.reason = '${ERASED_ELSEWHERE}' AND NOT EXISTS (SELECT 1 FROM removal_record b WHERE b.memory_id = r.memory_id AND b.stage = 'released' AND b.seq > r.seq))`, false);
     if (gone.length === 0) return;
     const kept = new Set(all(before.db, "SELECT id FROM memories WHERE body <> ''", true));
     if (gone.some((id) => kept.has(id))) dropBefore(tenant);
@@ -332,9 +350,9 @@ function dropCopyOfErased(tenant: string, now: number): void {
     /* looked at again at the next sweep */
   }
 }
-/** `still`: nobody writes to it. */
+/** `still`: nobody writes to it. Nor to one with no write-ahead file beside it, which some builds won't open read-only any other way. */
 function all(path: string, sql: string, still: boolean): string[] {
-  const db = openReadOnly(path, still);
+  const db = openReadOnly(path, still || !existsSync(`${path}-wal`));
   try {
     return (db.prepare(sql).all() as { id: string }[]).map((r) => r.id);
   } finally {

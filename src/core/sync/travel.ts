@@ -15,6 +15,10 @@ const isLivedDay = (key: string, value: unknown): boolean => /(?:Day|_day|^day)$
 /** A value that is a path from a drive's or a home's root, whole. Words that merely mention one are words. */
 const isPath = (value: unknown): boolean => typeof value === "string" && !/\s/.test(value) && (/^(?:\/|~\/)[^/]/.test(value) || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\"));
 
+/** What a card or a tag is called: somebody's word, even one that looks like a path (`/loop`, `~/dotfiles`). */
+const NAMES = ["name", "aliases", "tag", "alias"] as const;
+const NAMED: ReadonlySet<string> = new Set(NAMES);
+
 const stays = (key: string, value: unknown): boolean => FOLDER_KEYS.has(key) || isLivedDay(key, value) || isPath(value);
 
 /** `threadReopenedBy: "night:37"`: whose close it was, and a lived day that means another date elsewhere. The colon stays: `open-close.ts#reopenedFromNight` reads it, so no other computer's night closes the thread again. */
@@ -24,7 +28,7 @@ function strip(value: unknown): unknown {
   if (typeof value === "string" && NIGHT_OF.test(value)) return "night:";
   if (Array.isArray(value)) return value.filter((v) => !isPath(v)).map(strip);
   if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => (stays(k, v) ? [] : [[k, strip(v)]])));
+  return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => (NAMED.has(k) ? [[k, v]] : stays(k, v) ? [] : [[k, strip(v)]])));
 }
 
 /** A memory's `meta`, without what stays. A new bag; the one given is untouched. */
@@ -32,8 +36,8 @@ export function travelMeta(meta: Readonly<Record<string, unknown>>): Record<stri
   return strip(meta) as Record<string, unknown>;
 }
 
-/** Fields whose text is somebody's words, where a path is a word like any other. */
-const WORDS = new Set(["body", "title", "added", "journal", "entry", "share", "why", "reason", "carriedBy", "otherWord", "questions", "name", "aliases"]);
+/** Fields whose text is somebody's words, where a path is a word like any other. `removed`: the tags a `mark.tags` took off. */
+const WORDS = new Set(["body", "title", "added", "journal", "entry", "share", "why", "reason", "carriedBy", "otherWord", "questions", ...NAMES, "removed"]);
 
 /** Where the first thing that must not travel sits in a payload (`memory.meta.scope`), or null. Names the place, never the value. */
 export function strayIn(value: unknown, at = ""): string | null {
