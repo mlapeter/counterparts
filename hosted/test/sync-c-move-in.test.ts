@@ -27,7 +27,7 @@ import { openDb } from "../../src/core/store/db.js";
 import { importCommand } from "../src/main.js";
 import { MOVE_IN_DOING, MOVE_IN_WORDS, MoveIn, mergeLimitMs } from "../src/move-in.js";
 import type { MoveInResult } from "../src/move-in.js";
-import { BEFORE_MERGE, BEFORE_MERGE_MS, MAY_DIFFER, beforeOf, changedSince, copyBefore, sweepBefore } from "../src/move-in-merge.js";
+import { BEFORE_MERGE, BEFORE_MERGE_MS, MAY_DIFFER, beforeOf, changedSince, copyBefore, keepFirst, sweepBefore } from "../src/move-in-merge.js";
 import { MOVE_IN_SCRIPT } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { tempRoot, tool } from "./helpers.js";
@@ -833,6 +833,37 @@ describe("the way back", () => {
     store.close();
     assert.equal(sweepBefore(root, Date.now()), 1);
     assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+  });
+
+  test("an erase the file brought itself, of something still online: nothing keeps its words, and the page doesn't promise a way back", async () => {
+    const MOVE = "Odile is moving to the coast in the spring.";
+    const { laptop, online } = await twoLives();
+    const id = await laptop.remember({ title: "Odile's move", text: MOVE });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.ok((await online.recall("Odile moving coast spring")).includes(id));
+    // That day over, so the next merge has a copy of its own.
+    assert.equal(sweepBefore(online.r.app.tenants.root, Date.now() + BEFORE_MERGE_MS + 1), 1);
+    await laptop.remove(id);
+    assert.deepEqual(sweepHeldRemovals(laptop.server.counterpart.store, { now: Date.now() + 25 * 3_600_000 }).failed, []);
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok(String(res.body["words"]).includes("This can't be undone: something you had deleted for good"), JSON.stringify(res.body));
+    assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+    await online.r.app.tenants.close(online.storeId);
+    // The online memory's own removal, which its worker runs every few minutes.
+    const store = Store.open({ dir: join(online.tenant, "store") });
+    assert.deepEqual(sweepHeldRemovals(store, { now: Date.now() }).failed, []);
+    store.close();
+    assert.equal(readFileSync(online.db).includes("moving to the coast"), false);
+  });
+
+  test("a copy kept for a swap that never came isn't offered: nothing was put together", async () => {
+    const { online } = await twoLives();
+    await online.r.app.tenants.close(online.storeId);
+    keepFirst(online.tenant, online.db, Date.now(), 0);
+    assert.equal(online.door().wayBack(online.personId), null);
+    assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+    assert.ok((await online.recall("choir practice library")).includes("Thursdays"));
   });
 
   test("not while a computer keeps in step with it: that would bring the same things in again", async () => {
