@@ -802,7 +802,7 @@ export function knownBeforeNote(deposit: DepositResult, terminal = false): strin
 }
 
 /** Words known before (2027-01-02): said plainly, where the answer was a bare `duplicate-content`. `closed`: a memory whose folder is off is given by its id alone.
- * `marked`: what a memory asks of who may be told (`said-line.ts#conditionOf`), before its title. The old one's holds what the newer asks, so neither is marked where the newer isn't named. */
+ * `marked`: what a memory asks of who may be told (`said-line.ts#conditionOf`), before its title. The newer isn't marked where it isn't named. */
 export function broughtBackEcho(result: DepositResult, closed: (id: string) => boolean, marked: (id: string) => { condition?: string }): Record<string, unknown> {
   const over = result.replaced?.now;
   const deposit = result.replaced !== undefined && over != null && closed(over.id) ? { ...result, replaced: { ...result.replaced, now: { id: over.id, title: "" } } } : result;
@@ -812,7 +812,7 @@ export function broughtBackEcho(result: DepositResult, closed: (id: string) => b
   if (b !== undefined) return { broughtBack: { ...(b.letGoOn === null ? {} : { letGoOn: b.letGoOn }), note } };
   const { id, title, on, now } = deposit.replaced!;
   const named = now !== null && now.title !== "";
-  const [was, is] = named ? [marked(id), marked(now.id)] : [{}, {}];
+  const [was, is] = [marked(id), named ? marked(now.id) : {}];
   const at = now === null ? {} : { now: named ? { id: now.id, ...is, title: now.title } : { id: now.id } };
   return { replaced: { id, ...was, title, ...(on === null ? {} : { on }), ...at, note: `${note}${conditionNote([was, is])}` } };
 }

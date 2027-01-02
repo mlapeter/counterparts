@@ -27,6 +27,9 @@ export const HANDOFF_CONDITION_LINE = "a handoff with a condition: open it first
 /** The most bytes a line takes to carry a request with its words (`self/tunables.ts#WAKE_LINE_BYTES`). */
 export const SAID_LINE_BYTES = 240;
 
+/** Said in place of what a newer version asks when its folder is off: that it asks, and where, never the words (2027-01-02). */
+export const AWAY_LINE = "a newer version, in a folder that's off, asks for care about who is told";
+
 /** How much a section short of room says of each line: all this module gives it, a request as `CONDITION_LINE`, or the names alone. */
 export const SAID_WHOLE = 0;
 export const SAID_SHORT = 1;
@@ -39,6 +42,8 @@ export interface SaidSource {
   readonly title?: string | null;
   readonly body: string;
   readonly newer?: readonly { readonly title?: string | null; readonly body: string }[];
+  /** Newer versions in a folder that is off for this reader: never their words, only that they ask (`AWAY_LINE`). */
+  readonly away?: readonly { readonly title?: string | null; readonly body: string }[];
 }
 
 export interface SaidLine {
@@ -84,9 +89,15 @@ const notIn = (asks: readonly Ask[], text: string): readonly Ask[] => {
   return asks.filter((a) => !small.includes(a.core.toLowerCase()));
 };
 
-/** What only a newer version asks. */
-const newerAsks = (src: SaidSource): readonly Ask[] =>
-  (src.newer ?? []).flatMap((n) => [...asksOf(n.body).asks, ...notIn(asksOf(n.title ?? "").asks, oneLine(n.body))]).filter((a, i, all) => all.findIndex((b) => b.core === a.core) === i && notIn([a], `${oneLine(src.title)} ${oneLine(src.body)}`).length > 0);
+const versionAsks = (n: { readonly title?: string | null; readonly body: string }): readonly Ask[] => [...asksOf(n.body).asks, ...notIn(asksOf(n.title ?? "").asks, oneLine(n.body))];
+
+/** What only a newer version asks; of one that is `away`, that it asks something nothing said here does. */
+const newerAsks = (src: SaidSource): readonly Ask[] => {
+  const own = `${oneLine(src.title)} ${oneLine(src.body)}`;
+  const asks = (src.newer ?? []).flatMap(versionAsks).filter((a, i, all) => all.findIndex((b) => b.core === a.core) === i && notIn([a], own).length > 0);
+  const away = notIn((src.away ?? []).flatMap(versionAsks), [own, ...asks.map((a) => a.words)].join(" "));
+  return away.length === 0 ? asks : [...asks, { words: AWAY_LINE, core: AWAY_LINE }];
+};
 
 /** Every sentence of a memory, its title and its newer versions included, that limits who may be told; the text it is in when no one sentence can be picked out. Empty: it limits nothing. */
 export function sharingAsks(src: SaidSource): readonly string[] {
