@@ -66,7 +66,8 @@ A possible way:
 2. What brings the memory back out of the log (`deletes.ts#bringBack`) also reads what the log says of those rows, and puts
    back only the parts that are still empty.
 3. Only where no other delete wants the row empty. That computer can't ask it any more, since those words are gone too: for
-   every other memory erased there it would first have to wait until the account has told its own erase of that one.
+   every other memory erased there it would first have to wait until the account has told its own erase of that one. What an
+   erase notes now (`delete.named.`, `delete.also.`) says which memories the others may not know; not those they have.
 4. The log keeps words for a month. After longer than that the rows would have to come from the account's own copy.
 
 Not built: no words are lost to the person, and 3 is a new road by which the words of another delete could come back.

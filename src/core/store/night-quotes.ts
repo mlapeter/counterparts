@@ -13,6 +13,9 @@ export const REDACTED_JOURNAL_TITLE = "(redacted)";
 export const REDACTED_JOURNAL =
   "[This dream's journal was redacted: it was shown, changed or quoted a memory the owner removed.]";
 
+/** So many words in a row are a quote. */
+const RUN = 6;
+
 /** Lowercase words, the one normalization the quote check uses on both sides. */
 function wordsOf(text: string): string[] {
   return text
@@ -26,7 +29,7 @@ function wordsOf(text: string): string[] {
  * holds everybody up, and nearly every answer is no: so the journal is only taken apart if every word of some run is in
  * it at all. That changes no answer, since a word of it is a piece of its text.
  */
-export function quotes(body: string, journal: string, window = 6): boolean {
+export function quotes(body: string, journal: string, window = RUN): boolean {
   const b = wordsOf(body);
   const text = journal.toLowerCase();
   const has = new Map<string, boolean>();
@@ -89,6 +92,42 @@ export function rowsSaying(store: Store, id: string, inReasons?: ((text: string)
   return [...new Set([...[...dreams, ...reflections].map((x) => x.id).filter(told), ...entries, ...reasons])];
 }
 const EVERY = 1_000_000;
+
+/**
+ * WHICH MEMORIES THAT THE OTHERS MAY NOT KNOW these rows say besides, hidden or not: asked right before an erase empties
+ * them (`sync/deletes.ts#noteSaidAlso`), for after it nobody here can tell. By the measure of `rowsSaying`, but the rows'
+ * words are taken apart once and each memory held against them: the other way round is seconds in a large memory.
+ */
+export function unknownSaidIn(store: Store, rows: ReadonlySet<string>, but: ReadonlySet<string>): string[] {
+  const texts = [
+    ...store.dreams({ limit: EVERY }).filter((d) => rows.has(d.id)).map((d) => `${d.title ?? ""}\n${d.journal ?? ""}`),
+    ...store.reflections({ limit: EVERY }).filter((r) => rows.has(r.id)).map((r) => `${r.entry ?? ""}\n${r.share ?? ""}\n${saidInDetail(r.detail)?.words ?? ""}`),
+    ...[...rows].flatMap((x) => [...(store.row(x) === undefined ? [] : [store.row(x)!]), ...store.versions(x)]).map((v) => `${v.title ?? ""}\n${v.body}`),
+    ...(store.syncRead((t) => everyReason(t.db)) ?? []).filter((r) => rows.has(r.of)).map((r) => r.why),
+  ];
+  const all = texts.join("\n").toLowerCase();
+  const runs = new Set<string>();
+  const words = new Set<string>();
+  for (const text of texts) {
+    const w = wordsOf(text);
+    for (const x of w) words.add(x);
+    for (let i = 0; i + RUN <= w.length; i += 1) runs.add(w.slice(i, i + RUN).join(" "));
+  }
+  const inThem = (title: string | null, body: string): boolean => {
+    const named = title?.trim().toLowerCase() ?? "";
+    if (named.length >= 8 && all.includes(named)) return true;
+    const w = wordsOf(body);
+    for (let i = 0, had = 0; i < w.length; i += 1) {
+      had = words.has(w[i]!) ? had + 1 : 0;
+      if (had >= RUN && runs.has(w.slice(i + 1 - RUN, i + 1).join(" "))) return true;
+    }
+    return false;
+  };
+  const hidden = (id: string): boolean => store.holdState(id) !== null;
+  return (store.syncRead((t) => t.db.all<{ id: string; title: string | null; body: string }>("SELECT id, title, body FROM memories WHERE body <> ''")) ?? [])
+    .filter((m) => !but.has(m.id) && !rows.has(m.id) && inThem(m.title, m.body) && !store.isErased(m.id) && (hidden(m.id) || !store.othersHave(store.row(m.id)!)))
+    .map((m) => m.id);
+}
 
 /** My page among those rows: every store has its own, under an id nobody else knows. */
 export const MY_PAGE = "pag_mine";
