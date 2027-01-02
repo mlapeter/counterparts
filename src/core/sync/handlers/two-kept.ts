@@ -102,7 +102,7 @@ function ask(store: Store, t: SyncTables, old: Ref, took: readonly Took[]): read
       ids.push(id);
       keep();
       if (store.contradiction(id) === undefined) store.flagContradiction({ id, x: x.by, y: y.by, source: TWO_SOURCE, day: store.livedDay() });
-      t.db.run("UPDATE contradictions SET state = 'unsettled', how = NULL, via = NULL, settled_day = NULL WHERE id = ? AND state = 'withdrawn'", id);
+      t.db.run("UPDATE contradictions SET state = 'unsettled', source = ?, how = NULL, via = NULL, settled_day = NULL WHERE id = ? AND state = 'withdrawn'", TWO_SOURCE, id);
       t.db.run("UPDATE contradictions SET created_at = ? WHERE id = ? AND source = ? AND created_at != ?", at, id, TWO_SOURCE, at);
       questionsOn(store, t, x.by);
       if (store.contradiction(id)?.state === "unsettled") return ids;

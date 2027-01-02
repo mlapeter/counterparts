@@ -191,10 +191,10 @@ const DELETES: ReadonlySet<string> = new Set(["hold", "release", "erase", "delet
 /** A memory and what was written about it in passing, sent again without that: only the last of its kind for one memory counts. */
 const onlyAReason = (kind: string): boolean => wroteIn(kind) === "reason";
 
-/** Which of them only the last counts: what was said of one memory, in one way or taken back. Every settle counts: what stands is worked out from all that were said (`handlers/stands.ts`). */
+/** Which of them only the last counts: what was said of one memory, in one way or taken back. Every settle counts, and every replacing: what stands is worked out from all that were said (`handlers/stands.ts`). */
 function oneOfThem(a: AnyAction): string {
   const p = a.payload as unknown as Readonly<Record<string, unknown>>;
-  return a.kind === "settle" || a.kind === "settle.undo" ? a.id : `${a.kind.replace(/\.undo$/, "")} ${String(p["old"] ?? p["id"] ?? "")}`;
+  return /^(?:settle|supersede)/.test(a.kind) ? a.id : `${a.kind.replace(/\.undo$/, "")} ${String(p["old"] ?? p["id"] ?? "")}`;
 }
 
 const NAMED: ReadonlySet<string> = new Set(["settle", "supersede", "archive"]);

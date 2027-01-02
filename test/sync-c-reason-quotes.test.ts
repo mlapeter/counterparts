@@ -75,6 +75,7 @@ describe("a kind of which somebody wrote only the reason: the same entry waits a
     "mark.about": () => ({ id: w, about: "work", by: "owner", why: QUOTE }),
     "mark.core": () => ({ id: w, action: "demoted", reason: QUOTE, actor: "self" }),
   };
+  test("they are these eight, whatever the table says", () => expect(ACTION_KINDS.filter((k) => KINDS[k].wrote === "reason").map(String).sort()).toEqual(Object.keys(payloads).sort()));
   for (const kind of ACTION_KINDS.filter((k) => KINDS[k].wrote === "reason"))
     test(kind, () => {
       const payload = payloads[kind]?.();
@@ -92,6 +93,12 @@ describe("a kind of which somebody wrote only the reason: the same entry waits a
     for (const how of ["corrected", "changed"]) a.did(() => undefined, () => [{ kind: "settle", payload: { ...payloads["settle"]?.(), how } } as unknown as ActionDraft]);
     erasedHere();
     expect(waiting().flatMap((e) => (e.kind === "settle" && e.payload !== null ? [(e.payload as { how: string }).how] : []))).toEqual(["corrected", "changed"]);
+  });
+
+  test("replaced, taken back, replaced again, each with such a reason: all three wait again, in that order", () => {
+    for (const kind of ["supersede", "supersede.undo", "supersede"]) a.did(() => undefined, () => [{ kind, payload: payloads[kind]?.() } as unknown as ActionDraft]);
+    erasedHere();
+    expect(waiting().filter((e) => e.kind.startsWith("supersede") && e.payload !== null).map((e) => e.kind)).toEqual(["supersede", "supersede.undo", "supersede"]);
   });
 });
 

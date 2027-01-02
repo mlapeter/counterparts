@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { syncRound } from "../src/adapters/sync/round.js";
+import { undo } from "../src/core/reconsolidation.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer } from "./sync-d-fixture.js";
 import type { Ref } from "../src/core/sync/types.js";
@@ -125,6 +126,41 @@ for (const [name, door] of DOORS)
       for (const c of cs) expect([c.name, asked(c).map((q) => q.includes(by[2]!))]).toEqual([c.name, [true]]);
     });
   });
+
+const takeBack = (c: Computer, x: Ref, y: Ref): void => expect(c.did(() => undo(c.store, { pair: String(c.store.contradictionBetween(x, y)?.id), actor: "owner" })).ok).toBe(true);
+for (const end of ["the first correction is taken back", "one of the two is deleted"])
+  for (const who of ["was off all the while", "joins later"])
+    test(`answered, the answer taken back, then ${end}: no question is left, also on a computer that ${who} and heard all but the end at once`, async () => {
+      const off = who === "joins later" ? null : await add("porch");
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const x = await save(a, FIRST);
+      await rounds(a, b, ...(off === null ? [] : [off]));
+      pass(60_000);
+      const one = await writes("corrected")(a, x, SEVEN);
+      pass(60_000);
+      const two = await writes("corrected")(b, x, NINE);
+      await rounds(a, b);
+      pass(60_000);
+      await say(b, one, two, "corrected");
+      await rounds(a, b);
+      pass(60_000);
+      takeBack(a, one, two);
+      await rounds(a, b);
+      const late = off ?? (await add("porch"));
+      await rounds(late);
+      for (const c of [a, b, late]) expect([c.name, between(c, one, two)]).toEqual([c.name, [true]]);
+      pass(60_000);
+      if (end === "one of the two is deleted") {
+        await remove(b, one);
+        await rounds(a, b);
+        for (let i = 0; i < 3; i += 1) {
+          pass(25 * HOUR);
+          await rounds(a, b, late);
+        }
+      } else takeBack(b, one, x);
+      await rounds(a, b, late);
+      for (const c of [a, b, late]) expect([c.name, asked(c)]).toEqual([c.name, []]);
+    });
 
 test("changed on both: no question, as on one computer", async () => {
   for (const door of [writes(), writes("changed"), settles("changed")]) {
