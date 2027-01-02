@@ -236,6 +236,7 @@ import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sle
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
+import { noteJournalCopy, syncJournalCopy } from "./self/journal-file.js";
 import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
@@ -3393,6 +3394,7 @@ export class Counterpart {
           // Not new writing: the journal keeps when it was last written.
           this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, touch: false, ...(r.model === null ? {} : { model: r.model }) });
           if (empty) this.store.archive(row, MENTION_CUT_REASON);
+          this.chapterFile(row);
           out.chapters += 1;
         } catch {
           /* one journal that will not read is left as it was */
@@ -3423,6 +3425,15 @@ export class Counterpart {
     } catch {
       return out;
     }
+  }
+
+  /**
+   * A chapter's own file in `journal/` says what the chapter says now (2027-01-01): until then a cut was in the store
+   * alone, and the file kept the deleted memory's words. Never throws; a file that would not be written is a durable row
+   * (doctor reads it), and the next boundary tries it again (`self/journal-file.ts#syncCutCopies`).
+   */
+  private chapterFile(row: string): void {
+    noteJournalCopy(this.store, syncJournalCopy(this.store, row), { day: this.store.livedDay(), site: "cut" });
   }
 
   /** The handoff this row is an earlier version of (`EARLIER_OF_META`), or null. */
@@ -3483,6 +3494,7 @@ export class Counterpart {
           // The body is untouched, so the row keeps its model (`Store#revise`).
           this.store.revise(rid, { title: null, reason: TITLE_CUT_REASON, touch: false });
           cut.push(rid);
+          if (row.type === "episode") this.chapterFile(rid);
           if (row.type === "episode") out.chapters += 1;
           else out.summaries += 1;
         } catch {
@@ -3519,6 +3531,7 @@ export class Counterpart {
         if (title === null) continue;
         try {
           this.store.revise(rid, { title, reason: TITLE_RESTORE_REASON, touch: false });
+          if (this.store.row(rid)?.type === "episode") this.chapterFile(rid);
           restored += 1;
         } catch {
           /* left untitled */
