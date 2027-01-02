@@ -14,7 +14,7 @@ import { setStamps, stampsOf } from "./land.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionKind, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
+import type { ActionKind, ArchivedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
 
 /** Where an arriving memory keeps its project, as a git address: this computer may have no folder for it. */
 export const PROJECT_META = "projectAddress";
@@ -22,8 +22,8 @@ export const PROJECT_META = "projectAddress";
 export interface Carried {
   readonly earlier?: readonly VersionAsWritten[] | undefined;
   readonly strength?: StrengthCarried | undefined;
-  /** Leave it out of recall from birth, for this reason (a handoff's earlier words). */
-  readonly archived?: string;
+  /** Leave it out of recall from birth (a handoff's earlier words; one the librarian archived where it comes from). */
+  readonly archived?: ArchivedThere | undefined;
 }
 
 export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten, carried: Carried = {}): Outcome {
@@ -44,8 +44,29 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   if (m.confidence !== null) store.setBeliefFields(id, { confidence: m.confidence });
   addMarks(store, tables, id, m);
   if (m.type === "schema") linksWaitingFor(store, tables, id);
-  if (carried.archived !== undefined) store.archive(id, carried.archived, { authoredAt: action.at });
+  if (carried.archived !== undefined) store.archive(id, carried.archived.reason, { authoredAt: carried.archived.at });
   return { is: "applied" };
+}
+
+/**
+ * A memory that goes by other ids too, two computers having each had it: its
+ * row here is found by any of them, and all of them mean it from then on, so
+ * that what was done to it under another id reaches it, a delete first of all.
+ * An id that is a memory of its own here stays one. One of them erased here
+ * never gets this far (`kinds.ts`, `words`).
+ */
+export function byAnyName<K extends "save" | "card.save">(ctx: ApplyContext<K>, take: () => Outcome): Outcome {
+  const { store, tables, here } = ctx;
+  const { memory, names = [] } = ctx.payload;
+  if (names.some((n) => store.holdState(here(n)) !== null)) return { is: "waiting", reason: "on-a-delete" };
+  const known = store.row(here(memory.id)) !== undefined ? undefined : names.map(here).find((n) => store.row(n) !== undefined);
+  if (known !== undefined) tables.join(memory.id, known, "told-same", store.now());
+  const out = take();
+  const id = here(memory.id);
+  if ((out.is === "applied" || out.is === "already") && store.row(id) !== undefined) {
+    for (const n of names) if (here(n) !== id && store.row(here(n)) === undefined) tables.join(n, id, "told-same", store.now());
+  }
+  return out;
 }
 
 export function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten): PutInput {

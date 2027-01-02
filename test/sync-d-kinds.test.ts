@@ -144,6 +144,34 @@ describe("journals, links and replacements taken back", () => {
     expect(clashes(b)).toEqual([]);
   });
 
+  test("one that is out of recall where it comes from arrives that way, is done things to, and comes back; one that is here keeps its own state", async () => {
+    const x = await save(a, "The awning sticks when it rains.");
+    await meet(a, b);
+    const old = "mem_outofrecall01";
+    const gone = { reason: "card-fact-replaced", at: NOON - 9 * HOUR };
+    const memory = { ...asWritten(a.store, x)!, id: old, body: "The gutter hums in a north wind.", title: null };
+    tell(a, { kind: "save", at: NOON, payload: { memory, archived: gone } }, { kind: "save", at: NOON, payload: { memory: asWritten(a.store, x)!, archived: gone } });
+    tell(a, { kind: "supersede.undo", payload: { old: x, by: null, reason: gone.reason } });
+    await meet(a, b);
+    expect(b.store.row(old)).toMatchObject({ archived: 1, archived_reason: gone.reason, superseded_by: null, updated_at: gone.at });
+    expect(b.store.search("gutter hums north wind").map((h) => h.id)).not.toContain(old);
+    expect(b.store.row(x)!.archived).toBe(0);
+    expect(unlanded(b)).toEqual([]);
+    // Taken back for another reason than it went for: not this one. Then for its own.
+    tell(a, { kind: "supersede.undo", payload: { old, by: null, reason: "pruned" } });
+    await meet(a, b);
+    expect(b.store.row(old)!.archived).toBe(1);
+    tell(a, { kind: "supersede.undo", payload: { old, by: null, reason: gone.reason } });
+    await meet(a, b);
+    expect(b.store.row(old)!.archived).toBe(0);
+    expect(b.store.search("gutter hums north wind").map((h) => h.id)).toContain(old);
+    // And the computer that brings one back says so by itself.
+    await b.send();
+    b.did(() => b.store.archive(x, gone.reason));
+    b.did(() => b.store.restoreSuperseded(x, gone.reason));
+    expect((b.store.syncRead((t) => t.unsent(10)) ?? []).map((q) => [q.kind, JSON.parse(q.action).payload])).toEqual([["supersede.undo", { old: x, by: null, reason: gone.reason }]]);
+  });
+
   test("two tellings are linked once, and a replacement taken back is live again", async () => {
     const [x, y] = [await save(a, "The tide turns at four."), await save(a, "At four the tide turns.")];
     const saw = a.store.row(x)!.content_hash;
@@ -188,6 +216,24 @@ describe("handoffs", () => {
     await meet(a, b);
     expect(handoffs(b).readAll("/elsewhere/kiln")).toEqual([]);
     expect(unlanded(b)).toEqual([]);
+  });
+
+  test("one that still waited for a folder when it was retired is finished with, and doesn't come back", async () => {
+    a.store.syncStep((t) => t.setAddress("/work/a", ADDRESS, NOON));
+    const id = handoffs(a).write({ scope: "/work/a", body: "The flue is half done.", session: "s1" }).id!;
+    const write: ActionDraft = { kind: "handoff.write", payload: { memory: sent(a, id), project: ADDRESS, session: "s1", rewrite: null } };
+    tell(a, write);
+    await meet(a, b);
+    expect(unlanded(b)).toHaveLength(1);
+    handoffs(a).clear("/work/a", { session: "s1" });
+    tell(a, { kind: "handoff.retire", payload: { id, project: ADDRESS, reason: "handoff-cleared" } });
+    await meet(a, b);
+    expect(unlanded(b)).toEqual([]);
+    b.store.syncStep((t) => t.setAddress("/elsewhere/kiln", ADDRESS, NOON));
+    // Its row sent again, as it was written.
+    tell(a, { ...write, at: NOON });
+    await meet(a, b);
+    expect(handoffs(b).readAll("/elsewhere/kiln")).toEqual([]);
   });
 
   test("one for a project with no folder here waits for the folder", async () => {

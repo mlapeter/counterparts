@@ -27,9 +27,9 @@ import { syncEmptyCommand } from "../src/main.js";
 import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
-import { formFields, tempRoot } from "./helpers.js";
-import { csrfOf, rig } from "./oauth-rig.js";
-import type { Browser, Rig } from "./oauth-rig.js";
+import { formFields, tempRoot, tool } from "./helpers.js";
+import { Browser, bearer, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
 import { HOUR, action, call, computer, hold, release, save } from "./sync-b-kit.js";
 import type { Computer } from "./sync-b-kit.js";
 
@@ -180,8 +180,8 @@ describe("words leave the log", () => {
 
   test("when the last computer goes, at once: taken off on the account page, or signing itself out", () =>
     world(async (w) => {
-      for (const how of ["page", "itself"] as const) {
-        const a = await w.join(how);
+      for (const how of ["page", "itself", "cut off"] as const) {
+        const a = await w.join(how.replace(" ", "-"));
         const words = `The ferry bell rings twice (${how}).`;
         await told(a, words);
         await a.round();
@@ -190,23 +190,132 @@ describe("words leave the log", () => {
           const html = await (await a.signedIn.browser.go("/account")).text();
           const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
           await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
+        } else if (how === "cut off") {
+          // Its refresh token used twice, which ends the sign-in: somebody else may have it.
+          const refresh = (): Promise<Response> => fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
+          assert.deepEqual([(await refresh()).status, (await refresh()).status], [200, 400]);
         } else {
           const res = await fetch(`${w.r.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: a.signedIn.refresh, token_type_hint: "refresh_token", client_id: a.signedIn.clientId }) });
           assert.equal(res.status, 200);
         }
         assert.equal(await w.inLog(words), false, how);
         // On again: from what the online memory holds.
-        const again = await w.join(`${how}2`);
+        const again = await w.join(`${how.replace(" ", "-")}2`);
         await again.round();
         assert.ok(again.m.store.list({ archived: false }).some((id) => again.says(id) === words));
-        const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+        const row = (await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!)).find((c) => c.active);
         const html = await (await again.signedIn.browser.go("/account")).text();
         await again.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
       }
     }));
 });
 
+describe("with no computer connected", () => {
+  test("what is done online goes into the log without its words, and the next computer gets all of it", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      const ai = await connect(w.r, { browser: a.signedIn.browser });
+      const remember = async (text: string): Promise<void> => {
+        const { session } = (await tool(`${w.r.origin}/mcp`, "wake", {}, bearer(ai.access))) as { session: string };
+        await tool(`${w.r.origin}/mcp`, "remember", { session, text }, bearer(ai.access));
+      };
+      await remember("The buoy by the slip is green.");
+      assert.ok(await w.inLog("buoy by the slip"), "somebody is there to read it");
+      await a.round();
+      const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+      await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(await (await a.signedIn.browser.go("/account")).text()), id: row!.id });
+      const before = (await w.entries()).length;
+      await remember("The anchor chain is new.");
+      const entries = await w.entries();
+      assert.ok(entries.length > before, "its place is kept");
+      assert.equal(JSON.stringify(entries).includes("anchor chain"), false);
+      const late = await w.join("cabin");
+      await late.round();
+      const has = late.m.store.list({ archived: false }).map((id) => late.says(id));
+      for (const words of ["The buoy by the slip is green.", "The anchor chain is new."]) assert.equal(has.filter((x) => x === words).length, 1, words);
+    }));
+});
+
 describe("and nobody misses anything", () => {
+  test("a turn's end that fails is tried again soon without anyone coming, and what can't be applied doesn't keep old words here", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      await w.join("lost");
+      await told(a, "The ferry bell was cast in the old foundry.");
+      await a.round();
+      const id = w.r.app.accounts.liveStoreIds()[0]!;
+      const fault = (sql: string): Promise<void> => w.online((s) => void s.syncStep((t) => t.db.run(sql)));
+      // Emptying them fails, at the timer's own turn.
+      await fault("CREATE TRIGGER broken BEFORE UPDATE OF action ON sync_log BEGIN SELECT RAISE(ABORT, 'no'); END");
+      await w.later(30 * DAY);
+      const due = w.r.app.accounts.removalDueAt(id);
+      assert.ok(due !== null && due > Date.now() && due <= Date.now() + 10 * 60_000, String(due));
+      await fault("DROP TRIGGER broken");
+      // Something new can't be applied here, at every turn. The old words go all the same.
+      await fault("CREATE TRIGGER broken BEFORE INSERT ON sync_applied BEGIN SELECT RAISE(ABORT, 'no'); END");
+      await a.append(save("mem_new", "The new bell is brass."));
+      await w.later(DAY);
+      assert.equal(await w.inLog("old foundry"), false);
+      assert.ok(await w.inLog("bell is brass"), "nobody has read this one");
+      assert.ok(w.r.app.accounts.removalDueAt(id) !== null);
+    }));
+
+  test("a start gives every store that has a log a turn, whatever was due before: a time with the switch off loses nothing", async () => {
+    const { root, remove } = tempRoot("sync-b-start");
+    try {
+      const first = await rig(root, { sync: true });
+      await computer(first, "cmp_ann", { email: ANN });
+      await firstCall(first, await connect(first, { email: "ben@example.com" }));
+      const [ann, ben] = [ANN, "ben@example.com"].map((e) => first.app.accounts.person(first.app.accounts.personByIdentity("email", e)!)!.storeId!) as [string, string];
+      for (const id of [ann, ben]) first.app.accounts.setRemovalDue(id, null);
+      await first.close();
+      for (const sync of [false, true]) {
+        const next = await rig(root, { sync });
+        await next.app.start();
+        assert.deepEqual([ann, ben].map((id) => next.app.accounts.removalDueAt(id) !== null), [sync, false]);
+        await next.close();
+      }
+    } finally {
+      remove();
+    }
+  });
+
+  test("a computer taken off, or signed out, while the switch is off is waited for no more once it is on again", async () => {
+    const { root, remove } = tempRoot("sync-b-off");
+    try {
+      const first = await rig(root, { sync: true });
+      const a = await computer(first, "cmp_a", { email: ANN });
+      const b = await computer(first, "cmp_b", { browser: a.signedIn.browser });
+      const c = await computer(first, "cmp_c", { browser: a.signedIn.browser });
+      await first.close();
+      const off = await rig(root, { sync: false, publicOrigin: first.origin });
+      const person = off.app.accounts.personByIdentity("email", ANN)!;
+      try {
+        const rows = await off.app.oauth.connections.computers(person);
+        assert.equal(rows.length, 3);
+        assert.equal((await fetch(`${off.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: b.signedIn.refresh, token_type_hint: "refresh_token", client_id: b.signedIn.clientId }) })).status, 200);
+        const browser = new Browser(off.origin);
+        await signInByLink(off, browser, ANN, "", "/account");
+        const html = await (await browser.go("/account")).text();
+        const ofA = a.signedIn.clientId;
+        const grant = off.app.oauth.store.grantsOf(person).find((g) => g.clientId === ofA)!.id;
+        assert.equal((await browser.form("/account/disconnect", { csrf: csrfOf(html), id: grant })).status, 303);
+      } finally {
+        await off.close();
+      }
+      const on = await rig(root, { sync: true, publicOrigin: first.origin });
+      try {
+        const left = (await on.app.tenants.withTenant(on.app.accounts.person(person)!.storeId!, {}, async (_t, s) => s.counterpart.store.syncRead((t) => t.db.all<{ id: string; left_at: number | null }>("SELECT id, left_at FROM sync_computers ORDER BY id"))))!;
+        assert.deepEqual(left.map((x) => [x.id, x.left_at !== null]), [["cmp_a", true], ["cmp_b", true], ["cmp_c", false]]);
+        assert.equal((await call(on.origin, c.token, "identity")).status, 200);
+      } finally {
+        await on.close();
+      }
+    } finally {
+      remove();
+    }
+  });
+
   test("a computer back after the limit gets what it missed, and what it did meanwhile survives and reaches the others", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("cabin")];
@@ -274,6 +383,46 @@ describe("and nobody misses anything", () => {
       await (await w.join("newer")).round();
       assert.equal((await w.entries()).length, n);
     }));
+
+  for (const since of ["left as it was", "reworded since"])
+    test(`a memory that once quoted an erased one still reaches a computer that joins late, without the quote: ${since}`, () =>
+      world(async (w) => {
+        // An account with no computer yet: what it holds goes in as rows, each under its row's own id.
+        const first = await connect(w.r, { email: ANN });
+        await firstCall(w.r, first);
+        const [gone, quoting] = await w.online((s) => {
+          const g = s.put({ type: "memory", kind: "fact", body: "The mooring code is on the blue card behind the winch." });
+          const q = s.put({ type: "memory", kind: "fact", body: "Ann said: the mooring code is on the blue card behind the winch. She painted the boat." });
+          s.revise(q, { body: "Ann painted the boat by the slip.", reason: "said better" });
+          return [g, q];
+        });
+        const a = await w.join("desk");
+        await caughtUp(a);
+        assert.equal(a.says(quoting!), "Ann painted the boat by the slip.");
+        assert.ok(await w.inLog("blue card"));
+        const at = Date.now() - 2 * DAY;
+        await a.append(hold(gone!, at), action("erase", { id: gone!, heldAt: at }));
+        await w.r.app.finishDueHolds();
+        await caughtUp(a);
+        assert.equal(await w.inLog("blue card"), false);
+        const now = since === "reworded since" ? "Ann painted the boat by the slip green." : "Ann painted the boat by the slip.";
+        if (since === "reworded since") reword(a, quoting!, now);
+        await caughtUp(a);
+        await w.later(DAY);
+        assert.equal(await w.inLog("painted"), false);
+
+        const late = await w.join("cabin");
+        await caughtUp(late, a);
+        assert.equal(late.says(quoting!), now);
+        assert.equal(late.says(gone!), null);
+        assert.equal(await w.inLog("blue card"), false, "nor does the quote come back");
+        for (const c of [a, late]) assert.equal(c.m.store.list({ archived: false }).filter((id) => c.says(id) === now).length, 1, "and nobody has it twice");
+        // And once more, for the next one.
+        await w.later(DAY);
+        const later = await w.join("attic");
+        await caughtUp(later);
+        assert.equal(later.says(quoting!), now);
+      }));
 
   test("an entry sent again after its words ran out is taken again, unless its memory was erased since, or its own words taken out", () =>
     world(async (w) => {
@@ -462,6 +611,12 @@ describe("the person clears what waits", () => {
       assert.equal(await w.inLog("first lantern"), false);
       assert.equal((await waits()).includes(one.id), false);
       assert.match(await (await browser.form("/account/waiting", fields)).text(), /nothing was cleared/, "the same page twice");
+      // Nor does a log that begins again forget it.
+      const { log } = (await a.ask("reset")).body as { log: string };
+      const [receipt] = ((await a.ask("append", { log, batch: [one] })).body as { receipts: { state: string }[] }).receipts;
+      assert.equal(receipt!.state, "accepted", "so the computer stops sending it");
+      assert.equal(await w.inLog("first lantern"), false);
+      assert.equal((await waits()).includes(one.id), false);
     }));
 
   test("with no computer left it says nothing of one, and there is no page with nothing to clear", () =>

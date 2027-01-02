@@ -250,7 +250,8 @@ up, go into the sessions you run, and into the background `claude -p` dreaming r
 **Sync, off until you turn it on.** Counterparts can keep one memory the same on all your
 computers, through your account at Counterparts Online. It is off when you install it, and
 nothing is sent for it before you turn it on with `/counterparts:sync on` (with the npm
-install, `counterparts sync --on`) and sign in through your browser. Once it is on:
+install, `counterparts sync --on`), sign in through your browser, and say that the account it
+shows is yours. Once it is on:
 
 - **What is sent:** the text of your memories, journal, handoffs, dreams and the page Claude
   keeps about itself, with their titles, tags, feelings and dates, and which are used; your

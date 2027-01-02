@@ -5,7 +5,7 @@
  * Then what only the real one has: its file, its size, its restarts.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
@@ -17,6 +17,7 @@ import { FakeLog } from "../../src/core/sync/fake-log.js";
 import type { AccountLog, LogPage, NightClaim, Receipt } from "../../src/core/sync/log.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
+import { clearFile } from "../src/clear-file.js";
 import { settle } from "../src/sync-copy.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
 import { RECLAIM_KEY, StoreLog } from "../src/sync-log.js";
@@ -104,6 +105,12 @@ for (const [name, bench] of LOGS) {
         assert.deepEqual(p.entries.map((e) => e.seq), [1, 2, 3]);
         assert.ok(!JSON.stringify(p).includes("heron"));
         assert.deepEqual(states(await add(log, save("mem_a", "heron third"))), ["refused:erased"]);
+      }));
+
+    test("blanking a memory the log never had is passed over, and bars nothing; an erase of one is noted", () =>
+      bench(async ({ log }) => {
+        assert.deepEqual(await log.blank(await idOf(log), ["mem_new", "mem_other"]), { ok: true, blanked: 0 });
+        assert.deepEqual(states(await add(log, save("mem_new", "heron"), action("erase", { id: "mem_late", heldAt: NOON }), save("mem_late", "heron"))), ["accepted", "accepted", "refused:erased"]);
       }));
 
     test("one entry can be blanked by its own id, which bars nothing: what quotes an erased memory without naming it", () =>
@@ -314,6 +321,59 @@ describe("the log in a person's store", () => {
       assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), "1");
     }));
 
+  test("words in the write-ahead file, which can't be emptied while backups read from it, aren't forgotten: tried again until they are gone", () =>
+    onStore(async ({ log, clock, store }) => {
+      const file = paths.operational(store.dir);
+      const holds = (f: string): boolean => existsSync(f) && readFileSync(f).includes("heron one");
+      await add(log, save("mem_a", "heron one"));
+      await settle(store);
+      // Litestream, as SQLite sees it: a read that stays open.
+      const reader = openDb(file);
+      reader.exec("BEGIN");
+      reader.get("SELECT COUNT(*) FROM sqlite_master");
+      await log.blank(await idOf(log), ["mem_a"]);
+      const due = await settle(store);
+      assert.ok(holds(`${file}-wal`));
+      assert.equal(due, NOON + HOUR / 6);
+      clock.at = due;
+      const later = (await settle(store))!;
+      assert.equal(later, due + HOUR / 3, "less often, the longer it takes");
+      assert.ok(holds(`${file}-wal`), "it is all still in use");
+      // It folds what it has read, begins at the file's start again, and reads on.
+      reader.exec("COMMIT");
+      reader.get("PRAGMA wal_checkpoint(PASSIVE)");
+      reader.exec("CREATE TABLE IF NOT EXISTS not_ours (x)");
+      reader.exec("BEGIN");
+      reader.get("SELECT COUNT(*) FROM not_ours");
+      const size = statSync(`${file}-wal`).size;
+      // Apple's own SQLite, which Bun uses on a Mac, cuts the file here by itself.
+      assert.ok(holds(`${file}-wal`) || ("Bun" in globalThis && process.platform === "darwin"), "behind the new beginning");
+      clock.at = later;
+      await settle(store);
+      assert.deepEqual([holds(`${file}-wal`), statSync(`${file}-wal`).size], [false, size]);
+      // And the store is as sound as before, for the one that reads along too.
+      for (let i = 0; i < 30; i += 1) await add(log, save(`mem_on${String(i)}`, `The slip is dry. ${"Boat. ".repeat(300)}`));
+      await settle(store);
+      reader.exec("COMMIT");
+      assert.equal(reader.get<{ integrity_check: string }>("PRAGMA integrity_check")!.integrity_check, "ok");
+      reader.close();
+    }));
+
+  test("a large file is rebuilt in a process of its own, so that others get in", () =>
+    onStore(async ({ log, store }) => {
+      const file = paths.operational(store.dir);
+      await add(log, save("mem_a", "heron one"));
+      await settle(store);
+      store.syncStep((t) => t.db.run("INSERT INTO sync_state (key, value) VALUES ('filler', hex(randomblob(6000000)))"));
+      await log.blank(await idOf(log), ["mem_a"]);
+      let ticks = 0;
+      const tick = setInterval(() => (ticks += 1), 1);
+      assert.deepEqual(await clearFile(file, { rebuild: true, round: null }), { is: "clear" });
+      clearInterval(tick);
+      assert.ok(ticks > 3, String(ticks));
+      assert.equal(store.syncRead((t) => t.get("filler"))!.length, 12_000_000);
+    }));
+
   test("what only an entry says stays for good, without its reason where that is in somebody's words; a code stays", () =>
     onStore(async ({ log, clock, store }) => {
       const why = "because the heron told me so";
@@ -350,6 +410,76 @@ describe("the log in a person's store", () => {
       const got = log.readPage(await idOf(log), 0, 10);
       assert.ok(got.ok);
       assert.deepEqual(got.entries.map((e) => (e.action as AnyAction).payload).map((p) => (p === null ? null : (p as { saw: string }).saw)), [null, "", hashText(two)]);
+    }));
+
+  test("a computer whose sign-in ran out is waited for no more, and keeps its name until its person takes it off", () =>
+    onStore(async ({ log }) => {
+      log.register({ computer: "cmp_desk", name: "Desk", level: 1, connection: "con_desk" });
+      log.register({ computer: "cmp_attic", name: "Attic", level: 1, connection: "con_attic" });
+      log.stillSignedIn(["con_desk"], ["con_desk", "con_attic"]);
+      assert.ok(!log.computers().computers.some((c) => c.id === "cmp_attic"));
+      assert.equal(log.names().get("con_attic"), "Attic");
+      assert.ok(log.rename("con_attic", "Loft"));
+      log.stillSignedIn(["con_desk"]);
+      assert.equal(log.names().has("con_attic"), false);
+      assert.equal(log.names().get("con_desk"), "Desk");
+    }));
+
+  test("a thousand pages emptied at once are one look through the pages, not a thousand", () =>
+    onStore(async ({ log }) => {
+      const bodies = Array.from({ length: 4_000 }, (_, i) => `Page ${String(i)}: ${"the slip, the winch and the boat. ".repeat(12)}`);
+      const pages = bodies.map((body, i) => action("page.write", { title: "Me", body, saw: i === 0 ? null : hashText(bodies[i - 1]!), by: "session", reason: "", cleared: false, meta: {}, model: null }));
+      for (let i = 0; i < pages.length; i += 200) await add(log, ...pages.slice(i, i + 200));
+      const from = performance.now();
+      assert.deepEqual(await log.blank(await idOf(log), [], pages.slice(0, 1_000).map((p) => p.id)), { ok: true, blanked: 1_000 });
+      const took = performance.now() - from;
+      assert.ok(took < 1_500, `${took.toFixed(0)} ms`);
+      const page = log.readPage(await idOf(log), 1_000, 2);
+      assert.ok(page.ok);
+      assert.deepEqual(page.entries.map((e) => (e.action as { payload: { saw: string } }).payload.saw), ["", hashText(bodies[1_000]!)]);
+    }));
+
+  test("long texts are applied a few at a time, and others get in between", () =>
+    onStore(async ({ log, store }) => {
+      const long = (i: number): AnyAction => save(`mem_long${String(i)}`, `Shelf ${String(i)}: ${"the slip, the winch and the boat. ".repeat(900)}`);
+      await add(log, ...Array.from({ length: 60 }, (_, i) => long(i)));
+      const here = (): number => store.list({ archived: false }).filter((id) => String(id).startsWith("mem_long")).length;
+      const seen = [0];
+      const done = settle(store).then(() => "done");
+      while ((await Promise.race([done, new Promise((r) => setImmediate(r, "on"))])) !== "done") seen.push(here());
+      assert.equal(here(), 60);
+      assert.ok(seen.some((n) => n > 0 && n <= 10), String(seen));
+    }));
+
+  test("after a reset everything goes into the new log a few at a time, and its words leave the old one so too", () =>
+    onStore(async ({ log, store }) => {
+      for (let i = 0; i < 300; i += 1) store.put({ type: "memory", kind: "fact", body: `Shelf ${String(i)}: ${"the slip, the winch and the boat. ".repeat(500)}` });
+      await settle(store);
+      const meanwhile = async (work: Promise<unknown>, count: () => number): Promise<number[]> => {
+        const seen = [count()];
+        const done = work.then(() => "done");
+        while ((await Promise.race([done, new Promise((r) => setImmediate(r, "on"))])) !== "done") seen.push(count());
+        return seen;
+      };
+      const inLog = (): number => store.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_log")!.n)!;
+      log.empty();
+      const filled = await meanwhile(settle(store), inLog);
+      assert.equal(inLog(), 300);
+      assert.ok(filled.some((n) => n > 0 && n <= 100), String(filled));
+      const emptied = await meanwhile(log.emptyOld(() => new Promise((r) => setImmediate(r)), { all: true }), () => log.withWords());
+      assert.equal(log.withWords(), 0);
+      assert.ok(emptied.some((n) => n > 0 && n < 300), String(emptied));
+    }));
+
+  test("when what many entries waited for comes, they all land in that turn, however many", () =>
+    onStore(async ({ log, store }) => {
+      for (let i = 0; i < 1_200; i += 200) await add(log, ...Array.from({ length: 200 }, () => action("archive", { id: "mem_late", reason: "owner" })));
+      await settle(store);
+      const waiting = (): number => store.syncRead((t) => t.waiting().length)!;
+      assert.equal(waiting(), 1_200);
+      await add(log, save("mem_late", "The boat is on the slip."));
+      await settle(store);
+      assert.equal(waiting(), 0);
     }));
 
   test("the id of the online memory itself can't join as a computer", () =>

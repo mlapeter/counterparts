@@ -22,16 +22,20 @@
  * A computer that comes back late reads the erase first, erases its own copy and
  * searches its queue then, before it sends.
  *
+ * SET ASIDE, it goes whatever it is about: nothing here would ever send it again
+ * or let it go.
+ *
  * NOT FOUND: what the store that searches never had the words of. The online
  * memory has none of a memory that stayed on one computer or that it set aside;
  * and after its erase, none for an entry from a computer that never had the
  * memory, or one already on its way.
  */
 import { HANDOFF_ROLE } from "../handoff/index.js";
-import { NO_MENTIONS, recordMentions } from "../self/mentions.js";
-import { claimKey, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
+import { MENTION_CUT_BODY, MENTION_CUT_REVISE_REASON, NO_MENTIONS, recordMentions } from "../self/mentions.js";
+import { claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
 import { hashText } from "../store/prose.js";
-import { DELETE_KEY, keysUnder } from "./delete-state.js";
+import { earlierHandoffOf } from "../store/index.js";
+import { DELETE_KEY, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
@@ -51,9 +55,41 @@ const NO_PAGE = -1;
 
 const wordsIn = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0);
 
+/**
+ * WRITING WITHOUT SPACES BETWEEN ITS WORDS goes by its letters: a run of so
+ * many, at least half of them that script's, or a whole text that has `short`
+ * of them. Six words are about twelve letters of Chinese or Japanese, and
+ * twice that of Thai and its neighbours.
+ */
+const UNSPACED = [
+  { of: "zh", script: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u, run: 12, short: 5 },
+  { of: "th", script: /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u, run: 24, short: 12 },
+] as const;
+
+/** Each run in `text` that is long enough to tell. `whole`: of a text that was erased, so one shorter than a run counts as a whole. */
+function* runsIn(text: string, lengths: { has(key: string): boolean } | null): Generator<readonly [string, string]> {
+  const w = wordsIn(text);
+  const own = Math.min(w.length, RUN);
+  const sizes = lengths === null ? (own < RUN && (own < SHORT.words || text.trim().length < SHORT.chars) ? [] : [own]) : [3, 4, 5, RUN].filter((n) => lengths.has(`w${String(n)}`));
+  for (const n of sizes) for (let i = 0; i + n <= w.length; i += 1) yield [`w${String(n)}`, w.slice(i, i + n).join(" ")];
+  for (const u of UNSPACED) {
+    if (!u.script.test(text)) continue;
+    const letters = [...text.normalize("NFKC").toLowerCase()].filter((c) => /[\p{L}\p{M}\p{N}]/u.test(c));
+    const its = letters.map((c) => (u.script.test(c) ? 1 : 0));
+    const ns = lengths === null ? (letters.length < u.short ? [] : [Math.min(letters.length, u.run)]) : Array.from({ length: u.run - u.short + 1 }, (_, i) => u.short + i).filter((n) => lengths.has(`${u.of}${String(n)}`));
+    for (const n of ns) {
+      let count = its.slice(0, n).reduce<number>((a, b) => a + b, 0);
+      for (let i = 0; i + n <= letters.length; i += 1) {
+        if (count * 2 >= n && count >= u.short) yield [`${u.of}${String(n)}`, letters.slice(i, i + n).join("")];
+        count += (its[i + n] ?? 0) - (its[i] ?? 0);
+      }
+    }
+  }
+}
+
 /** Every run of words these memories said, by its length: their titles, their earlier wordings, the words about their feelings. */
-function runsOf(store: Store, ids: readonly Ref[]): [number, Set<string>][] {
-  const runs = new Map<number, Set<string>>();
+function runsOf(store: Store, ids: readonly Ref[]): Map<string, Set<string>> {
+  const runs = new Map<string, Set<string>>();
   for (const id of ids) {
     const doc = store.heldProse(id) ?? store.row(id);
     // A handoff's title is its folder's, and every other handoff there has it.
@@ -61,15 +97,57 @@ function runsOf(store: Store, ids: readonly Ref[]): [number, Set<string>][] {
     const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
     const texts = [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by)];
     for (const t of texts) {
-      const w = wordsIn(t ?? "");
-      const n = Math.min(w.length, RUN);
-      if (n < RUN && (n < SHORT.words || (t ?? "").trim().length < SHORT.chars)) continue;
-      const into = runs.get(n) ?? new Set();
-      for (let i = 0; i + n <= w.length; i += 1) into.add(w.slice(i, i + n).join(" "));
-      runs.set(n, into);
+      for (const [n, run] of runsIn(t ?? "", null)) {
+        const into = runs.get(n) ?? new Set();
+        into.add(run);
+        runs.set(n, into);
+      }
     }
   }
-  return [...runs];
+  return runs;
+}
+
+/** Does a text say any of these memories' words? Asked while they are still here. */
+export function sayingOf(store: Store, ids: readonly Ref[]): (text: string | null | undefined) => boolean {
+  const runs = runsOf(store, ids);
+  return (text) => [...runsIn(text ?? "", runs)].some(([n, run]) => runs.get(n)?.has(run) === true);
+}
+
+/** Entries the account hasn't said it has: as far as is known here, nobody has heard of what they say. */
+const UNSENT = "state IN ('queued', 'night') AND blanked_at IS NULL";
+
+/**
+ * WHAT A NIGHT HERE MADE OF THESE, AND NOBODY HAS HEARD OF: a computer that was alone for some nights dreamed and thought
+ * about a memory that was deleted meanwhile. A merge, a gist or a reflection that says it would bring it back everywhere,
+ * under a name nobody deleted. So it goes with the delete, and comes back with its undo; what it was made from besides
+ * stands as it was. One the others have already is named to the person instead (`deletes.ts#lookHere`), and so is one
+ * from before this computer joined: a first merge's entries have ids of their own (`merge/rows.ts`).
+ */
+export function madeUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): Ref[] {
+  const says = sayingOf(store, ids);
+  const saves = t.db.all<{ id: Ref | null }>(`SELECT json_extract(action, '$.payload.memory.id') AS id FROM sync_queue WHERE kind = 'save' AND action_id NOT LIKE 'mrg\\_%' ESCAPE '\\' AND ${UNSENT} AND json_valid(action)`);
+  return [...new Set(saves.flatMap((s) => (s.id === null || ids.includes(s.id) ? [] : [s.id])))].filter((id) => {
+    const row = store.row(id);
+    if (row === undefined || row.type !== "memory" || row.body === "" || store.holdState(id) !== null) return false;
+    const meta = bagOf(row.meta);
+    return (typeof meta["dream"] === "string" || typeof meta["reflection"] === "string") && [row.title, row.body].some(says);
+  });
+}
+
+/**
+ * MY OWN ACCOUNTS OF A DAY (a chapter, its summary, a handoff) that nobody has heard of and that say these: the sentences
+ * are cut now, not the next night, so they never leave. `emptyQuoted`, next, sends them as they then stand.
+ */
+export function cutUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): void {
+  const says = sayingOf(store, ids);
+  const rows = t.db.all<{ id: Ref | null }>(`SELECT DISTINCT COALESCE(json_extract(action, '$.payload.memory.id'), json_extract(action, '$.payload.id')) AS id FROM sync_queue WHERE ${UNSENT} AND json_valid(action)`);
+  for (const { id } of rows) {
+    const row = id === null ? undefined : store.row(id);
+    if (row === undefined || row.body === "" || ids.includes(row.id) || store.holdState(row.id) !== null) continue;
+    if (row.type !== "episode" && row.source !== "episode" && bagOf(row.meta)["role"] !== HANDOFF_ROLE) continue;
+    const left = cutSentences(row.body, says);
+    if (left.cut > 0) store.revise(row.id, { body: left.body.trim().length === 0 ? MENTION_CUT_BODY : left.body, reason: MENTION_CUT_REVISE_REASON, touch: false });
+  }
 }
 
 /** Records of a delete: ids, and nothing that could quote. */
@@ -109,7 +187,7 @@ class Sieve {
   private readonly store: Store;
   private readonly computer: string;
   private readonly names: ReadonlySet<Ref>;
-  private readonly runs: readonly (readonly [number, ReadonlySet<string>])[];
+  private readonly runs: ReadonlyMap<string, ReadonlySet<string>>;
   private readonly now = new Map<Ref, readonly ActionDraft[] | null>();
   private readonly again = new Set<Ref>();
   private readonly reasons: { readonly of: string; readonly id: ActionId; readonly draft: ActionDraft }[] = [];
@@ -128,6 +206,11 @@ class Sieve {
     for (const v of row === null ? [] : store.versions(row)) if (this.said(v.body).size > 0) this.pagePrints.add(hashText(v.body));
   }
 
+  /** How often an entry still to be sent was tried; null for one that was sent. */
+  private triesOf(id: ActionId): number | null {
+    return this.store.syncRead((t) => t.db.get<{ tries: number }>(`SELECT tries FROM sync_queue WHERE action_id = ? AND ${UNSENT}`, id)?.tries ?? null) ?? null;
+  }
+
   /** Is this a memory of which an earlier wording was taken out? */
   readonly touched = (id: unknown): boolean => isRow(id) && this.again.has(this.store.syncRead((t) => t.here(id)) ?? id);
 
@@ -136,19 +219,31 @@ class Sieve {
     const out = new Set<string>();
     const walk = (v: unknown): void => {
       if (typeof v === "string") {
-        if (v.length < SHORT.chars) return;
-        const w = wordsIn(v);
-        for (const [n, runs] of this.runs) {
-          for (let i = 0; i + n <= w.length; i += 1) {
-            const run = w.slice(i, i + n).join(" ");
-            if (runs.has(run)) out.add(run);
-          }
-        }
+        for (const [n, run] of runsIn(v, this.runs)) if (this.runs.get(n)?.has(run) === true) out.add(run);
       } else if (Array.isArray(v)) v.forEach(walk);
       else if (v !== null && typeof v === "object") Object.values(v).forEach(walk);
     };
     walk(value);
     return out;
+  }
+
+  /**
+   * ITS WORDS IN EARLIER WORDINGS HERE, noted by their numbers while it can still be told which: a store that tells of its
+   * rows again (a new computer, a log begun anew) would send them, and nothing would know them by then.
+   */
+  noteEarlier(t: SyncTables, ids: readonly Ref[]): void {
+    for (const v of t.db.all<{ memory_id: string; seq: number; title: string | null; body: string; reason: string; meta: string }>("SELECT memory_id, seq, title, body, reason, meta FROM versions")) {
+      if (!ids.includes(v.memory_id) && this.said([v.title, v.body, v.reason, v.meta]).size > 0) cut(t, v.memory_id, v.seq);
+    }
+    for (const e of this.store.earlierHandoffs()) {
+      const row = this.store.row(e.id);
+      if (row !== undefined && !ids.includes(e.id) && earlierHandoffOf(row) !== null && this.said([row.title, row.body]).size > 0) cut(t, e.id, "whole");
+    }
+  }
+
+  /** Does an entry that isn't a delete's own say it? */
+  quotes(a: AnyAction | null): boolean {
+    return a !== null && typeof a === "object" && a.payload !== null && !DELETES.has(a.kind) && this.said(a.payload).size > 0;
   }
 
   take(a: AnyAction | null): void {
@@ -164,7 +259,9 @@ class Sieve {
     if (found.size === 0) return;
     if (a.kind === "page.write") {
       // The last one stands, and so does the one that is my page here.
-      if (this.pageBody !== null && p["body"] === this.pageBody) this.standing.push(a.id);
+      // One still to be sent goes empty: the cut that follows writes the page again. Tried before, it may be there all the same.
+      const tries = this.pageBody !== null && p["body"] === this.pageBody ? this.triesOf(a.id) : undefined;
+      if (tries === null) this.standing.push(a.id);
       else this.pages.push(a.id);
       if (typeof p["body"] === "string") this.pagePrints.add(hashText(p["body"]));
       return;
@@ -233,8 +330,9 @@ class Sieve {
 
   /** After the last entry: the last page stands, whether or not it has come here. */
   done(): { readonly empty: readonly ActionId[]; readonly standing: readonly ActionId[] } {
-    const last = this.pages.filter((p) => p === this.lastPage);
-    return { empty: [...this.gone, ...this.pages.filter((p) => p !== this.lastPage)], standing: [...this.standing, ...last] };
+    const last = this.pages.filter((p) => p === this.lastPage && this.triesOf(p) === null);
+    const tried = this.pages.filter((p) => (this.triesOf(p) ?? 0) > 0);
+    return { empty: [...this.gone, ...this.pages.filter((p) => !last.includes(p))], standing: [...this.standing, ...last, ...tried] };
   }
 
   /** What to send for the ones to be emptied, under ids of their own: the merge's may be the ones just emptied. */
@@ -256,6 +354,7 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   const places = ["sync_queue", "sync_aside", ...(t.get(STATE.LOG_IDENTITY) === undefined ? [] : (["sync_log"] as const))] as const;
   noteErasedFrom(t, ids, store.today());
   const sieve = new Sieve(store, computer, ids, names);
+  sieve.noteEarlier(t, ids);
   const seen = new Set<ActionId>();
   // The log first: what is still in the queue comes after it.
   for (const table of [...places].reverse()) {
@@ -268,6 +367,7 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   }
   const { empty, standing } = sieve.done();
   const again = sieve.drafts();
+  let aside = 0;
   for (const id of empty) {
     for (const table of places) {
       const row = t.db.get<{ action: string }>(`SELECT action FROM ${table} WHERE action_id = ?`, id);
@@ -275,6 +375,14 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
       const a = readJson(row.action);
       t.db.run(`UPDATE ${table} SET action = ?, blanked_at = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, a === null ? "{}" : JSON.stringify(blanked(a)), store.now(), id);
     }
+  }
+  // WHAT IS SET ASIDE GOES WHATEVER IT IS ABOUT, a memory that isn't here or one that says it in its own right: nothing
+  // here would ever send it again or let it go. Where it was written, the memory itself stands.
+  for (const row of t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_aside WHERE blanked_at IS NULL")) {
+    const a = readJson(row.action);
+    if (!sieve.quotes(a)) continue;
+    t.db.run("UPDATE sync_aside SET action = ?, blanked_at = ? WHERE action_id = ?", a === null ? "{}" : JSON.stringify(blanked(a)), store.now(), row.action_id);
+    aside += 1;
   }
   // ITS PRINTS GO TOO: of an earlier wording of another memory, and of a page that said it.
   const kinds = WITH_PRINT.map((k) => `'${k}'`).join(", ");
@@ -287,12 +395,12 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   }
   unprintPages(store, t, sieve.pagePrints);
   // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
-  if (empty.length > 0 && places.length === 3) t.set("log.reclaim", "1");
+  if (empty.length + aside > 0 && places.length === 3) t.set("log.reclaim", "1");
   const says = sieve.pageSays();
   if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
   for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
-  return { emptied: empty.length, again };
+  return { emptied: empty.length + aside, again };
 }
 
 /** Entries of a page that said it, once my page has been written since. Their numbers were kept, and nothing else. */

@@ -110,7 +110,9 @@ export async function readForm(req: IncomingMessage, max = MAX_FORM_BYTES): Prom
 }
 
 /**
- * CSRF: a token bound to this browser's cookie under a server key.
+ * CSRF: a token bound to this browser's cookie under a server key, and on a page
+ * shown to someone signed in, to them too. So a page opened as Ann does nothing
+ * once the same browser is signed in as Ben: her button would act on his account.
  *
  * THE KEY OUTLIVES A RESTART (H1, 2026-10-29): `app.ts` passes `keys.ts#csrfKey`
  * of the current cookie key (COOKIE_KEYS' first), so a deploy no longer expires
@@ -122,16 +124,21 @@ export class Csrf {
   constructor(key?: Buffer) {
     this.key = key ?? randomBytes(32);
   }
-  token(browser: string): string {
-    return createHmac("sha256", this.key).update(`csrf:${browser}`).digest("base64url");
+  /** `person`: whoever the page is shown to, or null where nobody is signed in (the sign-in pages). */
+  token(browser: string, person: string | null = null): string {
+    return createHmac("sha256", this.key).update(person === null ? `csrf:${browser}` : `csrf-of:${JSON.stringify([person, browser])}`).digest("base64url");
   }
-  check(browser: string | undefined, presented: string | null): boolean {
+  /** `person`: whoever is signed in as the answer arrives. */
+  check(browser: string | undefined, presented: string | null, person: string | null = null): boolean {
     if (browser === undefined || presented === null) return false;
-    const want = Buffer.from(this.token(browser));
+    const want = Buffer.from(this.token(browser, person));
     const got = Buffer.from(presented);
     return want.length === got.length && timingSafeEqual(want, got);
   }
 }
+
+/** A signed-in form that is refused: too old, from elsewhere, or a page of another person's (`Csrf`). */
+export const FORM_REFUSED_WORDS = "This page has expired, or it was opened for a different account than the one signed in now. Nothing was changed.";
 
 /** A POST from a page of ours: the Origin, when the browser sends one, is ours. */
 export function sameOrigin(req: IncomingMessage, publicOrigin: string): boolean {
@@ -447,8 +454,8 @@ export class RateLimit {
   }
 }
 
-/** Controls and direction marks. */
-export const NOT_IN_A_NAME = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
+/** Controls, direction marks, line and paragraph breaks, and the mark that shows nothing. */
+export const NOT_IN_A_NAME = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
 /** A computer's name as a page may show it: no controls, no direction marks, 60 characters at most. */
 export function computerLabel(raw: unknown): string | null {
   const t = typeof raw === "string" ? [...raw.replace(NOT_IN_A_NAME, "").trim()].slice(0, 60).join("") : "";

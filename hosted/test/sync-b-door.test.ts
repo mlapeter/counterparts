@@ -17,13 +17,16 @@ import { SYNC_TABLES } from "../../src/core/sync/tables.js";
 import { MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES, SYNC_PATHS, SYNC_VERSION_HEADER } from "../../src/core/sync/wire.js";
 import type { SyncRoute } from "../../src/core/sync/wire.js";
 import type { AppOptions } from "../src/app.js";
+import { SYNC_NOT_YET_WORDS } from "../src/pages.js";
 import { errorLine } from "../src/server.js";
+import { SYNC_RESETS_PER_DAY } from "../src/sync-door.js";
+import { escapeHtml } from "../src/web.js";
 import { openReadOnly } from "../src/signups.js";
 import { RESTORED_MARKER } from "../src/tenants.js";
 import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
-import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
+import { Browser, bearer, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
-import { HOUR, action, asWritten, call, computer, hold, release, save, signInComputer } from "./sync-b-kit.js";
+import { HOUR, LOOPBACK, action, asWritten, call, computer, hold, release, save, signInComputer, switchTo } from "./sync-b-kit.js";
 import type { Answered, Computer, SignedIn } from "./sync-b-kit.js";
 
 interface World {
@@ -247,6 +250,12 @@ describe("a call that isn't right", () => {
       const emptied = (await ann.ask("reset")).body as { ok: boolean; log: string };
       assert.equal(emptied.ok, true);
       assert.deepEqual((await ann.ask("reset")).body, { ok: false, reason: "other-log", log: emptied.log });
+      // It sends all the account holds once more, so it can't be had over and over: by this person, that is.
+      for (let i = 2; i < SYNC_RESETS_PER_DAY; i += 1) assert.equal((await ann.ask("reset")).status, 200);
+      refused(await ann.ask("reset"), 429, "rate-limited");
+      assert.equal((await ann.append(save("mem_c", "c"))).status, 200, "the rest goes on");
+      const ben = await computer(r, "cmp_ben", { email: BEN });
+      assert.equal((await ben.ask("reset")).status, 200);
     }));
 
   test("two computers sending at once get one order between them", () =>
@@ -288,6 +297,24 @@ describe("a call that isn't right", () => {
         do last = await ann.append(...[1, 2, 3].map(() => ({ ...hold("mem_a", at), pad: "x".repeat(900_000) })));
         while (last.status === 200 && (n += 1) < 12);
         refused(last, 507, "full");
+      },
+      { mcpLimits: { quotaBytes: 1 } },
+    ));
+
+  test("nor is taking words out: a full account still does it, made-up names leave nothing behind, and no more of it is taken than of deletes", () =>
+    world(
+      async ({ r }) => {
+        const ann = await computer(r, "cmp_ann", { email: ANN });
+        const rows = (): Promise<number> => inStore(r, ANN, (s) => Object.values(syncRows(s)).flat().length);
+        const before = await rows();
+        const made = (n: number, i: number): string => `${String(n)}-${String(i)}-`.padEnd(60, "x");
+        let last: Answered;
+        let n = 0;
+        do last = await ann.ask("blank", { memories: Array.from({ length: MAX_BLANK }, (_, i) => `mem_${made(n, i)}`), entries: Array.from({ length: MAX_BLANK }, (_, i) => `act_${made(n, i).padEnd(160, "x")}`) });
+        while (last.status === 200 && (n += 1) < 60);
+        refused(last, 507, "full");
+        assert.ok(n > 10);
+        assert.equal(await rows(), before);
       },
       { mcpLimits: { quotaBytes: 1 } },
     ));
@@ -343,6 +370,48 @@ describe("signing a computer in", () => {
       assert.deepEqual(await here(), [1]);
     }));
 
+  test("the answer with its first token says whose account it is, to that computer alone; until it joins, the account page doesn't call it syncing", () =>
+    world(async ({ r }) => {
+      const s = (await signInComputer(r, { email: ANN })) as SignedIn;
+      assert.equal(s.account, ANN);
+      assert.match(s.accountId!, /^acc_[0-9a-f]{32}$/);
+      const again = (await signInComputer(r, { browser: s.browser })) as SignedIn;
+      const ben = (await signInComputer(r, { email: BEN })) as SignedIn;
+      assert.deepEqual([again.accountId, ben.account, ben.accountId === s.accountId], [s.accountId, BEN, false]);
+      assert.ok(!r.app.accounts.personByIdentity("email", ANN)!.includes(s.accountId!.slice(4)));
+      const fresh = (await (await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: s.refresh, client_id: s.clientId, resource: `${r.origin}/sync` }) })).json()) as Record<string, unknown>;
+      assert.ok(typeof fresh["access_token"] === "string" && !("account" in fresh) && !("account_id" in fresh));
+
+      const page = async (): Promise<string> => (await s.browser.go("/account")).text();
+      let html = await page();
+      assert.equal(html.split(escapeHtml(SYNC_NOT_YET_WORDS)).length, 3, "both of hers");
+      assert.ok(!html.includes("/account/computer-name"));
+      assert.deepEqual(Object.values(await inStore(r, ANN, syncRows)).flat(), [], "and nothing began");
+      assert.equal((await call(r.origin, String(fresh["access_token"]), "register", { computer: "cmp_ann", level: 1 })).status, 200);
+      html = await page();
+      assert.equal(html.split(escapeHtml(SYNC_NOT_YET_WORDS)).length, 2, "the other one");
+      assert.ok(html.includes("/account/computer-name"));
+    }));
+
+  test("an AI's sign-in says nothing of whose account it is", () =>
+    world(async ({ r }) => {
+      const ai = await connect(r, { email: ANN });
+      assert.ok(typeof ai.answer["access_token"] === "string" && !("account" in ai.answer) && !("account_id" in ai.answer));
+    }));
+
+  test("a page that named one person joins nobody else's account: signed in as another before the press, it is refused, as are their other forms", () =>
+    world(async ({ r }) => {
+      const browser = new Browser(r.origin);
+      await signInByLink(r, browser, "ann@example.com", "", "/account");
+      const csrf = csrfOf(await (await browser.go("/account")).text());
+      const got = await signInComputer(r, { browser, meanwhile: (b) => switchTo(r, b, "ben@example.com") });
+      assert.ok("refused" in got && got.html.includes("ann@example.com"));
+      assert.match(got.refused, /^403 [\s\S]*opened for a different account than the one signed in now/);
+      const ben = r.app.accounts.personByIdentity("email", "ben@example.com")!;
+      assert.deepEqual(await r.app.oauth.connections.computers(ben), []);
+      for (const [path, fields] of [["/account/computer-name", { id: "x", name: "y" }], ["/account/waiting", { shown: "x" }]] as const) assert.equal((await browser.form(path, { csrf, ...fields })).status, 403, path);
+    }));
+
   test("only an app on this computer, asking for sync alone, for the sync address", () =>
     world(async ({ r }) => {
       const refusal = async (ask: Parameters<typeof signInComputer>[1]): Promise<string> => {
@@ -355,6 +424,10 @@ describe("signing a computer in", () => {
       await refusal({ scope: "memory" });
       await refusal({ scope: "sync", resource: `${r.origin}/mcp` });
       await refusal({ scope: "sync", resource: `${r.origin}/other` });
+      // Nor one that is known by an address, even when it says it is on this computer: ours registers.
+      const clientId = "https://apps.example/client.json";
+      r.cimd.set(clientId, { client_id: clientId, client_name: "Anns-Laptop", redirect_uris: [LOOPBACK], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
+      assert.equal(await refusal({ clientId }), "access_denied");
       // And nobody is told it is there to ask for.
       for (const doc of ["oauth-authorization-server", "oauth-protected-resource", "oauth-protected-resource/mcp", "openid-configuration"]) {
         assert.ok(!/"sync|\/sync"/.test(await (await fetch(`${r.origin}/.well-known/${doc}`)).text()), doc);
@@ -415,6 +488,12 @@ describe("the switch", () => {
           assert.deepEqual([got.status, got.headers.get(SYNC_VERSION_HEADER)], [404, null]);
         }
         assert.ok("refused" in (await signInComputer(r, { browser: ai.browser })));
+        // The account page's own two addresses for it are like any that isn't there.
+        const csrf = csrfOf(await (await ai.browser.go("/account")).text());
+        const none = await ai.browser.form("/account/no-such-page", { csrf });
+        const pages = [await ai.browser.go("/account/waiting"), await ai.browser.form("/account/waiting", { csrf, shown: "x" }), await ai.browser.form("/account/computer-name", { csrf, id: "x", name: "y" })];
+        const body = await none.text();
+        for (const got of pages) assert.deepEqual([got.status, await got.text()], [404, body]);
         const rows = await inStore(r, ANN, syncRows);
         assert.equal(Object.keys(rows).length, SYNC_TABLES.length);
         assert.deepEqual(Object.values(rows).flat(), []);
@@ -461,7 +540,7 @@ describe("what a computer is called", () => {
           db.close();
         }
       };
-      const ann = await computer(r, "cmp_ann", { email: ANN, name: "Anns-<b>Mac</b>\u202e" });
+      const ann = await computer(r, "cmp_ann", { email: ANN, name: "Anns-\u2028\ufeff<b>Mac\u2029</b>\u202e\u061c" });
       assert.ok(ann.signedIn.html.includes("it will be called <strong>Anns-&lt;b&gt;Mac&lt;/b&gt;</strong>"));
       const account = async (c: Computer): Promise<string> => (await c.signedIn.browser.go("/account")).text();
       const nameOf = async (): Promise<unknown> => ((await call(r.origin, ann.token, "computers")).body as { computers: { name: string }[] }).computers[0]!.name;

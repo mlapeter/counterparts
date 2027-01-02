@@ -17,17 +17,18 @@ import { randomBytes } from "node:crypto";
 
 import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
+import { isCard } from "../../core/sync/describe.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
-import { queueRows } from "../../core/sync/merge/queue.js";
+import { queueRows, switchOn } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
 import { SyncStopped } from "./http-log.js";
 import type { StopCode } from "./http-log.js";
 import type { AccountLog, Receipt } from "../../core/sync/log.js";
 import type { QueueRow, SyncTables } from "../../core/sync/tables.js";
-import type { AnyAction, LogId } from "../../core/sync/types.js";
+import type { AnyAction, LogId, Ref } from "../../core/sync/types.js";
 import type { Store } from "../../core/store/index.js";
 
 /** `sync_state` keys of the sender's and receiver's. */
@@ -39,6 +40,10 @@ export const ROUND = {
   DONE_AT: "round.doneAt",
   /** `{code, at, since}`: what the last one stopped on. Gone once one gets to the end. */
   TROUBLE: "round.trouble",
+  /** The person was told that the sign-in was lost; until one works again. */
+  LOST_TOLD: "round.lostTold",
+  /** Whose account this computer syncs with, `{ id, email }`: kept when it is turned off. */
+  ACCOUNT: "round.account",
 } as const;
 
 /** Longer than one request can take, so a live round always renews in time. */
@@ -87,6 +92,7 @@ export async function syncRound(store: Store, log: () => AccountLog, opts: Round
       if (stopped === null) {
         t.set(ROUND.DONE_AT, String(store.now()));
         t.set(ROUND.TROUBLE, null);
+        t.set(ROUND.LOST_TOLD, null);
       } else if (stopped !== "off" && stopped !== "busy" && stopped !== "out-of-time") {
         const was = troubleOf(t);
         t.set(ROUND.TROUBLE, JSON.stringify({ code: stopped, at: store.now(), since: was?.code === stopped ? was.since : store.now() }));
@@ -114,12 +120,13 @@ export function troubleOf(t: SyncTables): Trouble | null {
 
 /** Turn it on here, following this log. What the store already holds is queued by the first round. */
 export function turnOn(store: Store, log: LogId): void {
+  switchOn(store);
   store.syncStep((t) => {
-    t.turnOn();
     if (t.log() !== log) startOver(t, log);
     // Off and on again: what was done meanwhile was not recorded, so the rows are read again.
     if (t.get(ROUND.ROWS_OWED) === undefined) t.set(ROUND.ROWS_OWED, "new");
     t.set(ROUND.TROUBLE, null);
+    t.set(ROUND.LOST_TOLD, null);
   });
 }
 
@@ -128,6 +135,8 @@ function startOver(t: SyncTables, log: LogId): void {
   if (t.log() !== null) t.set(ROUND.ROWS_OWED, "again");
   t.follow(log);
   t.db.run("UPDATE sync_queue SET seq = NULL WHERE state = 'sent'");
+  // Tried on the old one only: this one never had it.
+  t.db.run("UPDATE sync_queue SET tried_at = NULL WHERE state = 'queued'");
   t.db.run("DELETE FROM sync_state WHERE key LIKE 'last.%'");
 }
 
@@ -186,7 +195,10 @@ class Round {
     this.rows();
     await this.receive();
     // After an update, what an older build couldn't read; and what waits for a folder or an undo, which no entry brings.
-    this.did.landed += retryAside(this.store).length;
+    for (let n = -1; n !== 0; this.did.landed += n) {
+      this.go();
+      n = retryAside(this.store).length;
+    }
     this.opts.between?.();
     await this.send();
     // An undo the account took: the memory is back here, and goes out again.
@@ -290,7 +302,13 @@ class Round {
 
   /** The next entries to send, within what one request may hold. Null: one was too big and is put aside, ask again. */
   private next(onlyDeletes: boolean): { row: QueueRow; action: AnyAction }[] | null {
-    const rows = this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(MAX_BATCH))) ?? [];
+    const unsent = (): QueueRow[] => this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(MAX_BATCH))) ?? [];
+    let rows = unsent();
+    const ids = (): string => rows.map((r) => r.action_id).join();
+    for (let was = ""; was !== ids() && this.takenBack(rows); ) {
+      was = ids();
+      rows = unsent();
+    }
     const out: { row: QueueRow; action: AnyAction }[] = [];
     let bytes = ENVELOPE_ROOM;
     let refs = 0;
@@ -309,6 +327,30 @@ class Round {
       out.push({ row, action });
     }
     return out;
+  }
+
+  /**
+   * A FOLDER TURNED OFF SINCE THESE WERE QUEUED keeps its own: what was never
+   * tried leaves the queue (`Store#heldBack`), and a card only such memories
+   * name goes with them, for the name it says. True when any did.
+   */
+  private takenBack(rows: readonly QueueRow[]): boolean {
+    const { store } = this;
+    const names = new Set(rows.filter((r) => r.tried_at === null && !KINDS_PAST_FULL.has(r.kind)).flatMap((r) => ((a) => (a === null ? [] : [...a.needs, ...a.words]))(readJson(r.action))));
+    let any = false;
+    const cards: Ref[] = [];
+    for (const id of names) {
+      const row = store.row(id);
+      if (row !== undefined && isCard(row)) cards.push(id);
+      else if (store.heldBack(id) !== null) any = true;
+    }
+    for (const id of cards) {
+      const by = store.memoriesNaming(id, { archived: true });
+      if (by.length === 0 || store.syncRead((t) => t.travelled(id)) === true) continue;
+      store.keepWithThese(id, by);
+      if (store.syncStep((t) => t.staysHere(id) && t.takeBack(id, store.now()) > 0)) any = true;
+    }
+    return any;
   }
 
   /** How many of these the log answered for. */

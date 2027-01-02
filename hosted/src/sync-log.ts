@@ -36,10 +36,11 @@ import type { Store } from "../../src/core/store/index.js";
 import type { Row } from "../../src/core/store/db.js";
 import { presence } from "../../src/core/sync/apply.js";
 import { deleteIn, readEnvelope } from "../../src/core/sync/kinds.js";
+import { newActionId } from "../../src/core/sync/record.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
-import type { Action, ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, Payloads, Ref } from "../../src/core/sync/types.js";
+import type { ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, Payloads, Ref } from "../../src/core/sync/types.js";
 import { CLAIM_MAX_MS, CLAIM_MIN_MS, MAX_BATCH, MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
 import type { ComputerSeen } from "../../src/core/sync/wire.js";
 
@@ -57,8 +58,9 @@ export const RECLAIM_KEY = "log.reclaim";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 30 days at most, looked at once a day. */
 export const WORDS_STAY_MS = 29 * DAY_MS;
-/** Entries emptied in one transaction. */
+/** Entries emptied in one transaction, and of how much text: whichever is reached first. */
 const EMPTY_AT_ONCE = 500;
+const EMPTY_BYTES = 4 * 1024 * 1024;
 
 /**
  * WHAT OF EACH KIND IS SOMEBODY'S WORDS. `all`: its payload goes; the account's
@@ -77,6 +79,11 @@ const WORDS_IN: Readonly<Record<ActionKind, "all" | "why" | "none">> = {
 const WORDLESS = Object.entries(WORDS_IN).flatMap(([k, w]) => (w === "none" ? [k] : []));
 /** SQL: still has words. A kind of a newer build's counts as having them. */
 const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'${k}'`).join(", ")})`;
+/** An entry without somebody's words: its whole payload gone, or only the reason in it. Null: it has none of them. */
+function emptied(a: AnyAction): { readonly entry: AnyAction; readonly whole: boolean } | null {
+  const has = (WORDS_IN as Readonly<Record<string, string | undefined>>)[a.kind];
+  return has === "none" ? null : has === "why" ? { entry: withoutWhy(a), whole: false } : { entry: blanked(a), whole: true };
+}
 /** A reason that is a code stays: screens and rules go by it. */
 const CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
 const NO_LONGER_KEPT = "(no longer kept)";
@@ -87,10 +94,12 @@ const DELETES_AND_UNDOS: ReadonlySet<string> = new Set<ActionKind>(["hold", "rel
  * May a person clear this entry while it waits? One that carries somebody's words. A kind this build doesn't know says
  * whose words it has (`words`); with none, it may be a newer version's delete, and stays.
  */
-function clearable(a: AnyAction | null): boolean {
-  if (a === null || DELETES_AND_UNDOS.has(a.kind)) return false;
-  const words = (WORDS_IN as Readonly<Record<string, string | undefined>>)[a.kind];
-  return (words !== undefined && words !== "none") || (Array.isArray(a.words) && a.words.length > 0);
+function clearable(kind: string, whole: () => AnyAction | null): boolean {
+  if (DELETES_AND_UNDOS.has(kind)) return false;
+  const words = (WORDS_IN as Readonly<Record<string, string | undefined>>)[kind];
+  if (words !== undefined && words !== "none") return true;
+  const a = whole();
+  return Array.isArray(a?.words) && a.words.length > 0;
 }
 
 /** Entries the online memory was sent and can't add yet (`StoreLog#waiting`). */
@@ -183,22 +192,30 @@ export class StoreLog implements AccountLog {
     });
   }
 
-  /** These are the person's sign-ins that still stand: a computer whose last one isn't among them has left. It joins again by registering. */
-  stillSignedIn(connections: readonly string[]): void {
+  /**
+   * These are the person's sign-ins that still work: a computer whose last one isn't among them has left, and is waited
+   * for no more. It joins again by registering. `listed`: those their account page still shows, a dead one too, which
+   * keeps the name they know it by until they take it off.
+   */
+  stillSignedIn(working: readonly string[], listed: readonly string[] = working): void {
     this.store.syncStep((t) => {
-      for (const c of t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL")) {
-        if (connections.includes(t.get(SIGN_IN_KEY + c.id) ?? "")) continue;
-        t.db.run("UPDATE sync_computers SET left_at = ?, name = NULL WHERE id = ?", this.store.now(), c.id);
+      for (const c of t.db.all<{ id: string; left_at: number | null } & Row>("SELECT id, left_at FROM sync_computers")) {
+        const connection = t.get(SIGN_IN_KEY + c.id) ?? "";
+        if (c.left_at === null && !working.includes(connection)) {
+          t.db.run("UPDATE sync_computers SET left_at = ? WHERE id = ?", this.store.now(), c.id);
+          // The last one: nobody is left to read the words, so they go at the end of this turn.
+          if (!connected(t)) t.set(WORDS.LOOKED, LOOK_NOW);
+        }
+        if (listed.includes(connection) || (c.left_at !== null && connection === "")) continue;
+        t.db.run("UPDATE sync_computers SET name = NULL WHERE id = ?", c.id);
         t.set(SIGN_IN_KEY + c.id, null);
-        // The last one: nobody is left to read the words, so they go at the end of this turn.
-        if (!connected(t)) t.set(WORDS.LOOKED, LOOK_NOW);
       }
     });
   }
 
-  /** What the person's computers are called, by sign-in. */
-  names(): ReadonlyMap<string, string> {
-    return this.look((t) => new Map(t.db.all<{ id: string; name: string } & Row>("SELECT id, name FROM sync_computers WHERE left_at IS NULL AND name IS NOT NULL").flatMap((c) => {
+  /** The person's computers that have joined, by sign-in, and what each is called. */
+  names(): ReadonlyMap<string, string | null> {
+    return this.look((t) => new Map(t.db.all<{ id: string; name: string | null } & Row>("SELECT id, name FROM sync_computers").flatMap((c) => {
       const connection = t.get(SIGN_IN_KEY + c.id);
       return connection === undefined ? [] : [[connection, c.name] as const];
     })));
@@ -207,7 +224,7 @@ export class StoreLog implements AccountLog {
   /** The person calls the computer signed in by `connection` something else. False: it isn't here. */
   rename(connection: string, name: string): boolean {
     return this.store.syncStep((t) => {
-      const c = t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL").find((x) => t.get(SIGN_IN_KEY + x.id) === connection);
+      const c = t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers").find((x) => t.get(SIGN_IN_KEY + x.id) === connection);
       if (c !== undefined) t.db.run("UPDATE sync_computers SET name = ? WHERE id = ?", name, c.id);
       return c !== undefined;
     });
@@ -242,7 +259,12 @@ export class StoreLog implements AccountLog {
   }
 
   async blank(log: LogId, memories: readonly Ref[], entries: readonly ActionId[] = []): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog> {
-    return this.step(log, (t) => ({ ok: true, blanked: this.emptyEntries(t, entries) + this.erase(t, memories) }));
+    return this.step(log, (t) => {
+      // An erase ENTRY is noted whatever it names: that memory's words may still be on their way from a computer. A name given
+      // here is not, when nothing ever had it: otherwise made-up ones would stay for good.
+      const known = memories.filter((m) => this.store.row(m) !== undefined || t.db.get("SELECT 1 FROM sync_refs WHERE ref = ? AND place = 'log'", m) !== undefined);
+      return { ok: true, blanked: this.emptyEntries(t, entries) + this.erase(t, known) };
+    });
   }
 
   /** Night claims stay: a night that was dreamed is not dreamed again because the log was emptied. */
@@ -292,7 +314,7 @@ export class StoreLog implements AccountLog {
   // ── what the online memory's own side uses too (`sync-copy.ts`) ───────────
 
   /** `read`, without the promise. Bounded by count and by bytes; always at least one entry when there is one. */
-  readPage(log: LogId, after: Cursor, limit: number): LogPage | OtherLog {
+  readPage(log: LogId, after: Cursor, limit: number, text = MAX_PAGE_BYTES): LogPage | OtherLog {
     return this.look((t) => {
       const identity = identityOf(t);
       if (log !== identity) return other(identity);
@@ -301,7 +323,7 @@ export class StoreLog implements AccountLog {
       const ahead = t.db.all<{ seq: number; bytes: number } & Row>("SELECT seq, bytes FROM sync_log WHERE seq > ? ORDER BY seq LIMIT ?", after, most + 1);
       let bytes = 0;
       let n = 0;
-      while (n < Math.min(ahead.length, most) && (n === 0 || bytes + ahead[n]!.bytes <= MAX_PAGE_BYTES)) bytes += ahead[n++]!.bytes;
+      while (n < Math.min(ahead.length, most) && (n === 0 || bytes + ahead[n]!.bytes <= text)) bytes += ahead[n++]!.bytes;
       const through = n === 0 ? head : ahead[n - 1]!.seq;
       const rows = t.db.all<{ seq: number; received_at: number; action: string } & Row>("SELECT seq, received_at, action FROM sync_log WHERE seq > ? AND seq <= ? ORDER BY seq", after, through);
       const entries = rows.map((r): LogEntry => ({ seq: r.seq, receivedAt: r.received_at, action: readJson(r.action) }));
@@ -336,19 +358,27 @@ export class StoreLog implements AccountLog {
       t.db.run("DELETE FROM sync_log WHERE action_id = ?", a.id);
       t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND action_id = ? AND how IN ('old', 'words')", a.id);
     }
-    t.db.run("INSERT INTO sync_log (action_id, computer, kind, at, received_at, bytes, action) VALUES (?, ?, ?, ?, ?, ?, ?)", a.id, a.computer, a.kind, a.at, receivedAt, bytes, json);
+    // The person cleared it while it waited, and the log has begun again since: it takes its place, and its words stay out.
+    const cleared = a.payload !== null && t.db.get("SELECT 1 FROM sync_applied WHERE action_id = ? AND outcome = 'cleared'", a.id) !== undefined;
+    // Done online with no computer connected: nobody is there to read the words, and the online memory's rows say them to one that comes.
+    const unread = !cleared && a.computer === t.computer() && !connected(t) ? emptied(a) : null;
+    const out = cleared || unread?.whole === true;
+    const kept = JSON.stringify(cleared ? blanked(a) : (unread?.entry ?? a));
+    t.db.run("INSERT INTO sync_log (action_id, computer, kind, at, received_at, bytes, blanked_at, action) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", a.id, a.computer, a.kind, a.at, receivedAt, Buffer.byteLength(kept, "utf8"), out || unread !== null ? receivedAt : null, kept);
     const seq = headOf(t);
+    if (unread?.whole === true) this.wentFor(t, a.id, seq);
+    if (out) return { id: a.id, state: "accepted", seq, receivedAt };
     if (a.payload !== null) for (const w of a.words) this.ref(t, a.id, w, "words");
     if (del?.kind === "hold") this.ref(t, a.id, del.id, "hold");
     if (del?.kind === "erase" && !this.undone(t, del.id, del.heldAt)) this.erase(t, [del.id]);
     return { id: a.id, state: "accepted", seq, receivedAt };
   }
 
-  /** What is set aside or waiting here, still whole. `may`: a person may clear it. */
+  /** What is set aside or waiting here, still whole; not what is only carried for other computers. `may`: a person may clear it. */
   private kept(t: SyncTables): { readonly id: ActionId; readonly seq: number | null; readonly since: Instant; readonly may: boolean }[] {
     return t.db
-      .all<{ action_id: string; seq: number | null; since: number; action: string } & Row>("SELECT action_id, seq, since, action FROM sync_aside WHERE blanked_at IS NULL")
-      .map((r) => ({ id: r.action_id, seq: r.seq, since: r.since, may: clearable(readJson(r.action)) }));
+      .all<{ action_id: string; seq: number | null; since: number; kind: string } & Row>("SELECT action_id, seq, since, kind FROM sync_aside WHERE blanked_at IS NULL AND state <> 'carried'")
+      .map((r) => ({ id: r.action_id, seq: r.seq, since: r.since, may: clearable(r.kind, () => readJson(t.db.get<{ action: string } & Row>("SELECT action FROM sync_aside WHERE action_id = ?", r.action_id)!.action)) }));
   }
 
   /** What came from the computers and isn't part of the online memory yet. Null: nothing. */
@@ -408,7 +438,7 @@ export class StoreLog implements AccountLog {
     });
     if (before.quiet) return null;
     if (how.all !== true && now < before.at + DAY_MS) return before.at + DAY_MS;
-    while (this.store.syncStep((t) => this.emptySome(t, now, before.all)) === EMPTY_AT_ONCE) await pause();
+    while (this.store.syncStep((t) => this.emptySome(t, now, before.all)) > 0) await pause();
     return this.store.syncStep((t) => {
       const oldest = t.db.get<{ at: number | null } & Row>(`SELECT MIN(received_at) AS at FROM sync_log WHERE ${HAS_WORDS}`)?.at ?? null;
       t.set(WORDS.LOOKED, `${String(now)} ${String(headOf(t))} ${oldest === null ? "0" : "1"}`);
@@ -423,23 +453,30 @@ export class StoreLog implements AccountLog {
 
   private emptySome(t: SyncTables, now: Instant, all: boolean): number {
     const read = t.db.get<{ to: number | null } & Row>("SELECT MIN(cursor) AS \"to\" FROM sync_computers WHERE left_at IS NULL")?.to ?? 0;
-    const rows = t.db.all<{ seq: number; action_id: string; kind: string; action: string } & Row>(
-      `SELECT seq, action_id, kind, action FROM sync_log l WHERE ${HAS_WORDS} AND seq <= ? AND (? OR received_at <= ? OR (seq <= ? AND NOT EXISTS (
+    const found = t.db.all<{ seq: number; bytes: number } & Row>(
+      `SELECT seq, bytes FROM sync_log l WHERE ${HAS_WORDS} AND seq <= ? AND (? OR received_at <= ? OR (seq <= ? AND NOT EXISTS (
          SELECT 1 FROM sync_refs w JOIN sync_refs d ON d.ref = w.ref AND d.place = 'log' AND d.how IN ('hold', 'released')
          WHERE w.place = 'log' AND w.action_id = l.action_id AND w.how = 'words'))) ORDER BY seq LIMIT ?`,
       t.cursor(), all ? 1 : 0, now - WORDS_STAY_MS, read, EMPTY_AT_ONCE,
     );
-    for (const r of rows) {
+    let bytes = 0;
+    const rows = found.filter((r, i) => (bytes += r.bytes) <= EMPTY_BYTES || i === 0);
+    for (const { seq } of rows) {
+      const r = t.db.get<{ seq: number; action_id: string; kind: string; action: string } & Row>("SELECT seq, action_id, kind, action FROM sync_log WHERE seq = ?", seq)!;
       const a = readJson(r.action);
-      const only = WORDS_IN[r.kind as ActionKind] === "why";
-      const json = a === null ? "{}" : JSON.stringify(only ? withoutWhy(a) : blanked(a));
+      const less = a === null ? null : emptied(a);
+      const json = JSON.stringify(less?.entry ?? {});
       t.db.run("UPDATE sync_log SET action = ?, bytes = ?, blanked_at = ? WHERE seq = ?", json, Buffer.byteLength(json, "utf8"), now, r.seq);
-      if (only) continue;
-      this.ref(t, r.action_id, "", "old");
-      if (r.seq > Number(t.get(WORDS.EMPTIED) ?? 0)) t.set(WORDS.EMPTIED, String(r.seq));
+      if (less?.whole !== false) this.wentFor(t, r.action_id, r.seq);
     }
     if (rows.length > 0) t.set(RECLAIM_KEY, "1");
     return rows.length;
+  }
+
+  /** This entry's payload isn't here, but what it said is still so: a computer that needs it is told again from the rows. */
+  private wentFor(t: SyncTables, id: ActionId, seq: number): void {
+    this.ref(t, id, "", "old");
+    if (seq > Number(t.get(WORDS.EMPTIED) ?? 0)) t.set(WORDS.EMPTIED, String(seq));
   }
 
   /** Has a computer that reads on from here missed entries that were emptied, with the account's rows not sent again since? */
@@ -454,6 +491,27 @@ export class StoreLog implements AccountLog {
   rowsFromHere(t: SyncTables): void {
     t.set(WORDS.ROWS_FROM, String(headOf(t)));
     if (t.get(FILL_KEY) === undefined) t.set(FILL_KEY, "again");
+  }
+
+  /**
+   * ROWS TO SEND AGAIN WHOSE OWN ENTRY WAS EMPTIED FOR WHAT IT SAID, not for its
+   * age, go as entries of their own. An earlier wording had quoted a memory erased
+   * since (`quoted.ts`), and is left out of what is sent of the row from then on
+   * (`merge/rows.ts`). The old id stays shut: whatever else still had that entry
+   * would bring the quote back under it.
+   */
+  freshIds(t: SyncTables): void {
+    const shut = t.db.all<{ action_id: string; rev: number; queued_at: number; action: string; seq: number } & Row>(
+      `SELECT q.action_id, q.rev, q.queued_at, q.action, l.seq FROM sync_queue q JOIN sync_log l ON l.action_id = q.action_id
+       WHERE q.state = 'queued' AND q.blanked_at IS NULL AND l.blanked_at IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM sync_refs o WHERE o.place = 'log' AND o.action_id = q.action_id AND o.how = 'old') ORDER BY q.n`,
+    );
+    for (const row of shut) {
+      const a = readJson(row.action);
+      if (a === null) continue;
+      t.enqueue({ ...a, id: newActionId() }, row.queued_at);
+      t.markSent(row.action_id, row.rev, row.seq, this.store.now());
+    }
   }
 
   // ── inside ────────────────────────────────────────────────────────────────
@@ -474,25 +532,26 @@ export class StoreLog implements AccountLog {
   /** Take the words out of just these entries. Nothing is barred by it. */
   private emptyEntries(t: SyncTables, entries: readonly ActionId[]): number {
     let n = 0;
+    const pages = new Set<string>();
     for (const id of entries) {
       // One that went for its age isn't taken back with its words after this.
       t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND action_id = ? AND how = 'old'", id);
       const a = readJson(t.db.get<{ action: string } & Row>("SELECT action FROM sync_log WHERE action_id = ? AND blanked_at IS NULL", id)?.action ?? "");
       if (a === null) continue;
-      if (a.kind === "page.write" && a.payload !== null) this.forgetPrint(t, hashText((a.payload as Payloads["page.write"]).body));
+      if (a.kind === "page.write" && a.payload !== null) pages.add(hashText((a.payload as Payloads["page.write"]).body));
       t.db.run("UPDATE sync_log SET action = ?, blanked_at = ? WHERE action_id = ?", JSON.stringify(blanked(a)), this.store.now(), id);
       n += 1;
     }
+    if (pages.size > 0) this.forgetPrints(t, pages);
     if (n > 0) t.set(RECLAIM_KEY, "1");
     return n;
   }
 
-  /** A page whose words go leaves no fingerprint in the page written from it. */
-  private forgetPrint(t: SyncTables, print: string): void {
-    for (const r of t.db.all<{ seq: number; action: string } & Row>("SELECT seq, action FROM sync_log WHERE kind = 'page.write' AND blanked_at IS NULL")) {
-      const a = readJson(r.action) as Action<"page.write"> | null;
-      if (a?.payload?.saw === print) t.db.run("UPDATE sync_log SET action = ? WHERE seq = ?", JSON.stringify({ ...a, payload: { ...a.payload, saw: "" } }), r.seq);
-    }
+  /** A page whose words go leaves no fingerprint in the page written from it. One look through the pages for all of them. */
+  private forgetPrints(t: SyncTables, prints: ReadonlySet<string>): void {
+    const saw = t.db.all<{ seq: number; saw: unknown } & Row>("SELECT seq, json_extract(action, '$.payload.saw') AS saw FROM sync_log WHERE kind = 'page.write' AND blanked_at IS NULL");
+    for (const { seq } of saw.filter((r) => typeof r.saw === "string" && prints.has(r.saw)))
+      t.db.run("UPDATE sync_log SET action = json_set(action, '$.payload.saw', '') WHERE seq = ?", seq);
   }
 
   /** Erased by an entry or a `blank` here, or by the online memory itself. */

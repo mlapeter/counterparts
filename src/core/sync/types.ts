@@ -192,9 +192,16 @@ export interface MemoryAsWritten {
 
 // ── one payload per kind ────────────────────────────────────────────────────
 
+/** Out of recall, for what reason and since when. */
+export interface ArchivedThere {
+  readonly reason: string;
+  readonly at: Instant;
+}
+
 export interface Payloads {
   // Saving
-  save: { readonly memory: MemoryAsWritten; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried };
+  /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. */
+  save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere };
   /** What was added at the end of a session's journal. `before` is the hash of the body it was added to. */
   "journal.append": { readonly id: Ref; readonly added: string; readonly before: WordsHash; readonly meta: Readonly<Record<string, unknown>>; readonly model: string | null };
   /** Two tellings of one thing. Joined whichever way round they arrive. */
@@ -219,7 +226,8 @@ export interface Payloads {
   };
   /** An old memory gives way to a newer one. The newer one is its own `save`. */
   supersede: { readonly old: Ref; readonly by: Ref; readonly saw: WordsHash; readonly reason: string };
-  "supersede.undo": { readonly old: Ref; readonly by: Ref; readonly reason: string };
+  /** `by` null: it was out of recall with nothing in its place, for `reason`. */
+  "supersede.undo": { readonly old: Ref; readonly by: Ref | null; readonly reason: string };
   /** A person's or a session's own archive. The librarian's never travels (`defaults.ts`). */
   archive: { readonly id: Ref; readonly reason: string };
 
@@ -273,7 +281,7 @@ export interface Payloads {
   };
 
   // People's cards
-  "card.save": { readonly memory: MemoryAsWritten; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried };
+  "card.save": { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere };
   "card.revise": { readonly id: Ref; readonly saw: WordsHash; readonly title?: string | null; readonly body?: string; readonly aliases?: readonly string[]; readonly subjectKind?: SubjectKind | null; readonly model: string | null; readonly reason: string };
   /** What a belief rests on. `filed` false takes one off. */
   support: { readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean };

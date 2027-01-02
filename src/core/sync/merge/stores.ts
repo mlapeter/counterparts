@@ -19,11 +19,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { releaseHold } from "../../removal-hold.js";
 import { exactCopiesOf } from "../../store/joined-copies.js";
 import { applyIncoming } from "../apply.js";
+import { HELD_ERASE_WHY, asksOf } from "../delete-state.js";
 import { mergeActionId } from "../record.js";
 import { STATE } from "../tables.js";
 import { strayIn } from "../travel.js";
 import { envelope, queueRows } from "./queue.js";
-import { readRows } from "./rows.js";
+import { isLaterPart, readRows, secretOf } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, AnyAction, ComputerId, Instant, LogId, MemoryAsWritten, Ref } from "../types.js";
@@ -70,10 +71,10 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
   if (!opts.backup()) return { ok: false, reason: "no-backup" };
   const before = into.countMemories({ type: "memory", archived: false });
   const folders = nameFolders(from, into);
-  const read = readRows(from, { computer: opts.computer });
+  const read = readRows(from, { computer: opts.computer, key: secretOf(into) });
   const left = [...read.left];
   const drafts = opts.only === undefined ? [...read.drafts] : read.drafts.filter(opts.only);
-  const deletes = drafts.filter((d) => d.kind === "hold" || d.kind === "erase").length;
+  const deletes = drafts.filter((d) => d.kind === "hold" || d.kind === "erase" || d.kind === "release").length;
   drafts.splice(deletes, 0, ...twinsOfDeleted(from, into, opts.computer));
   const actions: AnyAction[] = [];
   for (const d of drafts) {
@@ -91,8 +92,11 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
     t.turnOn();
     t.follow(log);
   });
+  const undone = drafts.flatMap((d) => (d.kind === "release" ? [d.payload] : []));
   let aside: { id: string; kind: string; why: string }[] = [];
   try {
+    unerase(into, undone, actions);
+    takeAgain(into, actions);
     const size = opts.pageSize ?? 500;
     for (let i = 0; i < actions.length; i += size) {
       const page = actions.slice(i, i + size);
@@ -120,6 +124,46 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
   if (had.on) left.push(...queueRows(into).left);
   const now = into.syncRead((t) => ({ same: count(t, "sync_same"), clashes: count(t, "sync_clashes") }))!;
   return { ok: true, before, after: into.countMemories({ type: "memory", archived: false }), joined: now.same - had.same, aside, left, alsoEarlier: earlierOfDeleted(from, into), clashes: now.clashes - had.clashes };
+}
+
+/**
+ * TAKEN BACK THERE, AND ERASED HERE WHEN ITS DAY WAS OVER: this store heard of the delete in one merge and never of the
+ * undo. Its words are in the one being taken in, so the erase is lifted and it is applied again from its row. Only where
+ * every delete of it that stands here was undone there, and never an erase made at once, which is final.
+ * (`deletes.ts#bringBack` does it from a log.)
+ */
+function unerase(into: Store, undone: readonly { readonly id: Ref; readonly heldAt: Instant | null }[], actions: readonly AnyAction[]): void {
+  for (const id of new Set(undone.map((u) => u.id))) {
+    if (!into.isErased(id) || into.removalRecord(id).filter((r) => r.stage === "dark").at(-1)?.reason?.startsWith(HELD_ERASE_WHY) !== true) continue;
+    const its = actions.filter((a) => a.words.includes(id));
+    const there = new Set(undone.filter((u) => u.id === id).map((u) => u.heldAt));
+    const { standing } = asksOf(into, id);
+    const makesIt = its.some((a) => a.kind === "save" || a.kind === "card.save" || a.kind === "handoff.write");
+    if (!makesIt || standing.length === 0 || !standing.every((at) => there.has(at))) continue;
+    into.syncStep((t) => {
+      if (!into.liftDenial(id, standing[0] as Instant)) return;
+      for (const a of its) t.db.run("DELETE FROM sync_applied WHERE action_id = ?", a.id);
+    });
+  }
+}
+
+/**
+ * AN ID THAT WAS HERE BEFORE, WITH OTHER WORDS: two copies of one store give the same `computerOf`, and corrections made
+ * in both at one instant the same action id. What this store has neither as it stands nor as an earlier wording is taken.
+ */
+function takeAgain(into: Store, actions: readonly AnyAction[]): void {
+  into.syncStep((t) => {
+    for (const a of actions) {
+      if ((a.kind !== "save" && a.kind !== "card.save" && a.kind !== "handoff.write") || isLaterPart(a.id) || !t.seen(a.id)) continue;
+      const m = (a.payload as { memory: MemoryAsWritten }).memory;
+      const id = t.here(m.id);
+      const row = into.row(id);
+      if (row === undefined || into.isErased(id) || into.holdState(id) !== null) continue;
+      const same = (x: { title: string | null; body: string }): boolean => x.body === m.body && (a.kind === "handoff.write" || x.title === m.title);
+      const has = same(row) || into.versions(id).some(same) || (row.type === "episode" && row.body.includes(m.body)) || (a.kind === "handoff.write" && into.earlierHandoffs(id).some((e) => into.row(e.id)?.body === m.body));
+      if (!has) t.db.run("DELETE FROM sync_applied WHERE action_id = ?", a.id);
+    }
+  });
 }
 
 /**

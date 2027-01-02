@@ -20,8 +20,10 @@ import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { AccountLog } from "../src/core/sync/log.js";
-import type { AnyAction, Ref } from "../src/core/sync/types.js";
-import { STATE } from "../src/core/sync/tables.js";
+import { envelope } from "../src/core/sync/merge/queue.js";
+import { newActionId } from "../src/core/sync/record.js";
+import type { ActionDraft, AnyAction, MemoryAsWritten, Ref } from "../src/core/sync/types.js";
+import { STATE, SYNC_TABLES } from "../src/core/sync/tables.js";
 import { MAX_ENTRY_BYTES } from "../src/core/sync/wire.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
@@ -75,12 +77,55 @@ test("with folder settings that can't be read nothing of a folder is sent, it sa
   await round(a);
   await round(b);
   expect(b.store.row(id)).toBeUndefined();
+  // None there, and some that won't read.
+  expect(notes(a)).toContain("1 memory waits on this computer: this memory has no settings beside it");
+  writeFileSync(join(root, "scopes.json"), "{");
   expect(notes(a)).toContain("1 memory waits on this computer: the folder settings");
   a.store.fenceWith(() => false);
   await round(a);
   await round(b);
   expect(b.store.row(id)).toBeDefined();
-  expect(notes(a)).not.toContain("folder settings");
+  expect(notes(a)).not.toContain("waits on this computer");
+});
+
+test("a folder turned off while what it holds waits to be sent: that stays; what may have gone already is followed, until the account is a new one", async () => {
+  const a = await add("a");
+  const off = (folder: boolean): void => a.store.fenceWith((f) => folder && f === "/work/a");
+  const sent = async (): Promise<string> => {
+    const { log: id } = await log.identity();
+    const page = await log.read(id, 0, 1_000);
+    return page.ok ? JSON.stringify(page.entries.map((e) => e.action)) : "";
+  };
+  off(false);
+  await round(a);
+  await a.remember({ text: "The zanzibar kiln needs two hours to cool.", tags: ["zanzitag"], people: ["Zanziquill"] });
+  expect(unsent(a).map((x) => x.kind)).toContain("save");
+  off(true);
+  await round(a);
+  await round(a);
+  expect(await sent()).not.toMatch(/zanz/i);
+  expect(unsent(a)).toEqual([]);
+
+  // Sent, and no answer came: the account may have it, so it goes on, and so does what is done to it.
+  off(false);
+  const tried = await save(a, "The awning sticks when it rains.");
+  const dropped = { append: () => Promise.reject(new SyncStopped("offline")) };
+  expect((await round(a, {}, dropped)).stopped).toBe("offline");
+  off(true);
+  await round(a);
+  expect(await sent()).toContain("awning");
+  a.store.reinforce(tried, a.store.livedDay(), "referenced", { session: "s" });
+  expect(unsent(a).length).toBeGreaterThan(0);
+  await round(a);
+
+  // The same, and then the account begins again: the new one never had it.
+  off(false);
+  await save(a, "The gutter hums in a north wind.");
+  await round(a, {}, dropped);
+  off(true);
+  log = new FakeLog(() => NOON);
+  for (let i = 0; i < 2; i += 1) expect((await round(a)).stopped).toBeNull();
+  expect(await sent()).not.toMatch(/gutter|awning|zanz/i);
 });
 
 test("a delete beats a correction made apart, whichever reaches the account first, and both end erased", async () => {
@@ -142,6 +187,97 @@ test("gone back to the copy from before sync, and turned on again: what was dele
   sweepHeldRemovals(was, { now: was.now() + DAY + 3_600_000 });
   expect(was.isErased(id)).toBe(true);
   was.close();
+});
+
+test("a memory put away for a reason in somebody's own words reaches a computer that joins once the log's words are gone", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  const [old, by, away] = [await save(a, "The kiln needs two hours to cool."), await save(a, "The kiln needs a whole night to cool."), await save(a, "The blue glaze runs when it is put on too thick.")];
+  a.did(() => a.store.supersedeInto(old, by, "I measured it again"));
+  a.did(() => a.store.archive(away, "we stopped using it"));
+  await round(a);
+  await round(b);
+  same(a, b);
+  // As the account does a day later: the words leave the log, and its rows go in again for who comes next.
+  const { log: id } = await log.identity();
+  const page = await log.read(id, 0, 1_000);
+  if (!page.ok) throw new Error(page.reason);
+  await log.blank(id, [], page.entries.map((e) => e.action as AnyAction).filter((x) => x.words.length > 0).map((x) => x.id));
+  b.store.syncStep((t) => t.set(ROUND.ROWS_OWED, "again"));
+  await round(b);
+  const late = await add("late");
+  await round(late);
+  same(a, late);
+  expect(late.store.row(old)!.superseded_by).toBe(by);
+  expect(late.store.syncRead((t) => [t.waiting(), t.aside()])).toEqual([[], []]);
+});
+
+describe("a memory two computers each had goes by two ids, and a later computer is told both", () => {
+  const Y = "mem_00000000000y";
+  const WORDS = "The kiln needs two hours to cool.";
+  /** The row as it is sent again, and what was done to it under its other id. */
+  async function row(): Promise<{ readonly id: Ref; readonly late: Computer; readonly again: AnyAction; give(...of: AnyAction[]): Promise<void> }> {
+    const [a, late] = [await add(`a${String(open.length)}`), await add(`late${String(open.length)}`)];
+    const id = await save(a, WORDS);
+    const again = entry({ kind: "save", payload: { memory: asWritten(a.store, id)!, names: [Y] } });
+    return { id, late, again, give: async (...of) => {
+      expect((await log.append((await log.identity()).log, of)).ok).toBe(true);
+      expect((await round(late)).stopped).toBeNull();
+    } };
+  }
+  const entry = (draft: ActionDraft): AnyAction => envelope({ id: newActionId(), ...draft }, "cmp_elsewhere", NOON + 1);
+  const revised = (): AnyAction => entry({ kind: "revise", payload: { id: Y, saw: "", body: "The kiln needs three hours to cool.", model: null, reason: "correction" } });
+  const hold = { kind: "hold", payload: { id: Y, heldAt: NOON, with: null, unnamed: false } } as const;
+  const everything = (c: Computer): string => JSON.stringify([...SYNC_TABLES, "memories", "versions"].map((t) => c.store.syncRead((x) => x.db.all(`SELECT * FROM ${t}`))));
+
+  test("a correction under the other id lands, before the memory and after it", async () => {
+    for (const first of [true, false]) {
+      const { id, late, again, give } = await row();
+      await give(...(first ? [revised(), again] : [again, revised()]));
+      expect([first, late.store.row(id)?.body]).toEqual([first, "The kiln needs three hours to cool."]);
+      expect(late.store.syncRead((t) => t.waiting())).toEqual([]);
+      log = new FakeLog(() => NOON + 2);
+    }
+  });
+
+  test("known here by its other id it is that memory; two that are both here stay two", async () => {
+    const { id, late, again, give } = await row();
+    await give(entry({ kind: "save", payload: { memory: { ...(again.payload as { memory: MemoryAsWritten }).memory, id: Y, body: "The kiln cools in two hours." } } }));
+    await give(again);
+    expect([late.store.row(id), late.store.syncRead((t) => t.here(id))]).toEqual([undefined, Y]);
+    const Z = "mem_00000000000z";
+    await give(entry({ kind: "save", payload: { memory: { ...(again.payload as { memory: MemoryAsWritten }).memory, id: Z, body: "The glaze is blue." } } }));
+    await give(entry({ kind: "save", payload: { memory: (again.payload as { memory: MemoryAsWritten }).memory, names: [Z] } }));
+    expect(late.store.row(Z)?.body).toBe("The glaze is blue.");
+    expect(late.store.syncRead((t) => t.here(Z))).toBe(Z);
+  });
+
+  test("a delete under the other id holds and erases it, before the memory and after it", async () => {
+    for (const first of [true, false]) for (const way of ["hold", "erase"] as const) {
+      const { id, late, again, give } = await row();
+      const del = way === "hold" ? entry(hold) : entry({ kind: "erase", payload: { id: Y, heldAt: null } });
+      await give(...(first ? [del, again] : [again, del]));
+      const out = (): boolean => late.store.row(id) === undefined || late.store.holdState(id) !== null || late.store.isErased(id);
+      expect([first, way, out()]).toEqual([first, way, true]);
+      late.now += DAY + 3_600_000;
+      await round(late, { between: () => void sweepHeldRemovals(late.store, { now: late.now }) });
+      if (way === "hold") await give(entry({ kind: "erase", payload: { id: Y, heldAt: NOON } }));
+      late.now += DAY + 3_600_000;
+      await round(late, { between: () => void sweepHeldRemovals(late.store, { now: late.now }) });
+      expect([first, way, everything(late).includes("two hours to cool")]).toEqual([first, way, false]);
+      // Sent once more by a computer that hadn't heard: it stays gone.
+      await give({ ...again, id: newActionId() });
+      expect([first, way, everything(late).includes("two hours to cool")]).toEqual([first, way, false]);
+      log = new FakeLog(() => NOON + 2);
+    }
+  });
+
+  test("its delete undone under the other id, the memory that waited for that comes in", async () => {
+    const { id, late, again, give } = await row();
+    await give(entry(hold), again);
+    expect(late.store.row(id)).toBeUndefined();
+    await give(entry({ kind: "release", payload: { id: Y, heldAt: NOON } }));
+    expect([late.store.row(id)?.body, late.store.syncRead((t) => t.here(Y))]).toEqual([WORDS, id]);
+  });
 });
 
 test("an entry read with its words gone, and sent again with them, lands", async () => {
@@ -362,6 +498,11 @@ describe("a folder by its git address", () => {
   test("every way of writing one remote is one address, and a secret in it is dropped", () => {
     for (const url of ["git@github.com:Someone/Kiln.git", "https://github.com/someone/kiln", "https://me:s3cret@github.com/someone/kiln.git", "ssh://git@github.com:22/someone/kiln.git/"]) expect(normalAddress(url)).toBe("github.com/someone/kiln");
     for (const url of ["/srv/git/kiln.git", "file:///srv/git/kiln.git", "../kiln", "C:\\work\\kiln"]) expect(normalAddress(url)).toBeNull();
+    // No piece of a password, and no name a path on somebody's server says.
+    for (const url of ["https://me:pa/ss@word@host.example/o/r", "https://me:12/ss@host.example/o/r", "https://me:12/x?y@host.example/o/r", "https://me:p@ss/word@host.example/o/r", "me:pa/ss@word@host.example:o/r"]) expect(normalAddress(url)).toBeNull();
+    for (const url of ["me@host.example:/home/me/kiln.git", "me@host.example:~/kiln.git", "ssh://host.example/~me/kiln", "ssh://me@host.example/Users/me/kiln", "host.example:/export/home/me/kiln"]) expect(normalAddress(url)).toBeNull();
+    expect(normalAddress("git@github.com:home/assistant.git")).toBe("github.com/home/assistant");
+    expect(normalAddress("git@host.example:team/kiln.git")).toBe("host.example/team/kiln");
   });
 
   test("a repository, a folder inside one, a worktree of one, and one with no remote", () => {

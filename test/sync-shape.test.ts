@@ -18,7 +18,8 @@ import { SCHEMA_VERSION, Store, paths } from "../src/core/store/index.js";
 import type { StoreOptions } from "../src/core/store/index.js";
 import { SHIPPED_STORE_FORMAT } from "../src/core/store/operational.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
-import { applyIncoming, retryAside } from "../src/core/sync/apply.js";
+import { syncNotes, syncState } from "../src/adapters/sync/state.js";
+import { MAX_LANDED, MAX_WAITING, OVERFLOW, applyIncoming, retryAside } from "../src/core/sync/apply.js";
 import type { ApplyReport, Handlers } from "../src/core/sync/apply.js";
 import { COLUMNS_THAT_STAY, SENT_COLUMNS, asWritten as asWrittenOf } from "../src/core/sync/as-written.js";
 import { MERGE_DAY_ARCHIVES } from "../src/core/sync/defaults.js";
@@ -219,6 +220,43 @@ describe("the one way in", () => {
     expect(s.versions("mem_late").map((v) => v.body).sort()).toEqual(["first", "second"]);
     expect(s.syncRead((t) => t.waiting())).toEqual([]);
     expect(applied(s, await page(log)).counts).toMatchObject({ applied: 0, already: 3 });
+  });
+
+  test("past the limit an entry that waits is kept and said, and lands by itself when what it needs arrives", async () => {
+    const log = new FakeLog(() => clock);
+    const s = await synced(log);
+    const never = Array.from({ length: MAX_WAITING }, (_, i) => revise(`mem_never${String(i)}`, "nobody has it"));
+    const last = revise("mem_late", "second");
+    for (let i = 0; i < never.length; i += 200) await send(log, ...never.slice(i, i + 200));
+    await send(log, last);
+    for (let at = 0; at < MAX_WAITING + 1; at = cursor(s)) applied(s, await page(log, at));
+    const stands = () => s.syncRead((t) => [t.waiting().length, t.aside().map((x) => [x.action_id, x.reason])]);
+    expect(stands()).toEqual([MAX_WAITING, [[last.id, OVERFLOW]]]);
+    expect(syncNotes(syncState(s), s).join()).toContain(`${String(MAX_WAITING + 1)} changes from your other computers wait`);
+    await send(log, save("mem_late", "first"));
+    expect(applied(s, await page(log, cursor(s))).landed).toEqual([last.id]);
+    expect(s.readProse("mem_late").body).toBe("second");
+    expect(stands()).toEqual([MAX_WAITING, []]);
+  });
+
+  test("one memory that many wait for lets them in a part at a time, and all of them, in order", async () => {
+    const log = new FakeLog(() => clock);
+    const s = await synced(log);
+    const all = Array.from({ length: MAX_WAITING + 300 }, (_, i) => revise("mem_late", `wording ${String(i)}`));
+    for (let i = 0; i < all.length; i += 200) await send(log, ...all.slice(i, i + 200));
+    while (cursor(s) < all.length) applied(s, await page(log, cursor(s)));
+    await send(log, save("mem_late", "first"));
+    const r = applied(s, await page(log, cursor(s)));
+    expect([r.landed.length, r.more]).toEqual([MAX_LANDED, true]);
+    const landed = [...r.landed];
+    for (let n = -1; n !== 0; ) {
+      const more = retryAside(s, { handlers: HANDS });
+      n = more.length;
+      expect(n).toBeLessThanOrEqual(MAX_LANDED);
+      landed.push(...more);
+    }
+    expect(landed).toEqual(all.map((a) => a.id));
+    expect(s.syncRead((t) => [t.waiting().length, t.aside().length])).toEqual([0, 0]);
   });
 
   test("a change to a memory on a delete's 24 hours waits; to an erased one it is finished with", async () => {

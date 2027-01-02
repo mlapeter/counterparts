@@ -162,6 +162,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "adapters/mcp/server.ts": [2, "skips; the last counts"],
   "adapters/mcp/transcripts.ts": [1, "skips"],
   "adapters/sync/folders.ts": [1, "folders only"],
+  "adapters/sync/round.ts": [1, "no words: ids, and which stay on this computer"],
   "adapters/transcripts.ts": [1, "what was said, not memories"],
   "core/counterpart-boundary.ts": [1, "counts, and marks the night's own"],
   "core/counterpart-deposit.ts": [3, "by a proposal's own id"],
@@ -193,7 +194,9 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "core/sleep/dedup.ts": [1, "skips"],
   "core/sleep/prune.ts": [1, "no words"],
   "core/sleep/upgrade.ts": [1, "no words"],
-  "core/sync/merge/rows.ts": [2, "skips them: what goes to another computer leaves card facts for its own nights to write (`isCardFact`); the tag lookup reads ids only"],
+  "core/sync/as-written.ts": [1, "no words: ids, and which stay on this computer"],
+  "core/sync/merge/queue.ts": [2, "no words: ids, and which stay on this computer"],
+  "core/sync/merge/rows.ts": [3, "skips them: what goes to another computer leaves card facts for its own nights to write (`isCardFact`); the tag lookup reads ids only"],
   "core/write-up-check.ts": [1, "skips"],
 };
 

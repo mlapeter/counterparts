@@ -35,10 +35,14 @@ export function normalAddress(url: string): ProjectAddress | null {
   const m = /^(?:https?|ssh|git|git\+ssh):\/\/(?:[^/]*@)?([^/:@]+)(?::\d+)?\/(.+)$/i.exec(s) ?? (s.includes("://") ? null : /^(?:[^@/\s]+@)?([^/:\s]{2,}):(.+)$/.exec(s));
   if (m === null) return null;
   const host = (m[1] as string).toLowerCase();
+  // A raw `@` or `/` in a password puts a piece of it where the path begins; and a path on somebody's server may say who
+  // they are. In doubt there is no address.
+  if ((m[2] as string).includes("@")) return null;
+  const forge = /^(?:github|gitlab|bitbucket)\./.test(host);
   const path = (m[2] as string).replace(/[?#].*$/, "").replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
-  if (path === "" || host === "localhost" || path.startsWith(".") || /\s/.test(path)) return null;
+  if (path === "" || host === "localhost" || path.startsWith(".") || /\s/.test(path) || (!forge && /(?:^|\/)(?:home|users|documents and settings|~[^/]*)(?:\/|$)/i.test(path))) return null;
   // These hosts take any case for an owner and a name.
-  return `${host}/${/^(?:github|gitlab|bitbucket)\./.test(host) ? path.toLowerCase() : path}`;
+  return `${host}/${forge ? path.toLowerCase() : path}`;
 }
 
 /** Undefined: no `.git` here. Null: one, with no remote. */

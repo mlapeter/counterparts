@@ -149,7 +149,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     the email is sent without being awaited, so the response time doesn't say it either. Every ask, refused or not,
     writes one `login_links` row in one commit (a refused one is dead on arrival and keeps no address), so the disk
     write doesn't say it. Rows a day past expiry are swept by the next ask.
-13. **Every form is CSRF-bound** (an HMAC of the browser cookie) and Origin-checked. After login, only our own paths
+13. **Every form is CSRF-bound** (an HMAC of the browser cookie, and on a signed-in page of the person it was shown to, so
+    a page opened as one person does nothing once the browser is signed in as another) and Origin-checked. After login, only our own paths
     (`/account`, `/dashboard/`, an Allow page) are followed, checked on the path AFTER dot-segments resolve: `//evil`, `/\evil`,
     `/oauth/..//evil` and schemes all fall back to `/account`. Under `/oauth/` only an Allow page
     (`/oauth/allow/<uid>`), and bare: no query, no fragment (ACC2, 2026-12-04). Never `/oauth/authorize?…`, whose
@@ -1263,14 +1264,15 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       mark (`SERVING_MARK`), the same code.
     - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
 
-### Two-way sync (2027-01-01: `src/sync-door.ts`, `src/sync-log.ts`, `src/sync-copy.ts`; wire shapes in `src/core/sync/wire.ts`)
+### Two-way sync (2027-01-01: `src/sync-door.ts`, `src/sync-log.ts`, `src/sync-copy.ts`, `src/clear-file.ts`; wire shapes in `src/core/sync/wire.ts`)
 
 52. **The account's log.** A person's computers send what they did to their account's log and read what the others did.
     What any log promises is `src/core/sync/log.ts`; here is what hosted adds. Behind `AppOptions.sync` (the entry
     point's `HOSTED_SYNC=1`), off by default.
     - **Off is off.** Every path is a 404, `scope=sync` can't be signed in for, and no store gains a row. On, a store
       still gains none until its person registers a first computer. An account that had started one and then finds the
-      switch off keeps queueing what is done online, and sends it once it is on again.
+      switch off keeps queueing what is done online, and sends it once it is on again. Its computers can still be
+      disconnected, and then count as gone; `/account/waiting` and `/account/computer-name` are 404s like the rest.
     - **One person's log is out of another's reach.** The store comes from the token alone (§1). A log's id, a
       computer's, an entry's and a night's token are looked up only inside that store, so another account's is an
       unknown name there. `test/sync-b-door.test.ts` tries each of them on every route and compares every row of the
@@ -1279,26 +1281,39 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       that returns to the same computer, with an Allow page in its own words, and in no discovery document. It doesn't
       open `/mcp`, and no `/mcp` token, hooks key or session cookie opens these routes. Asked again at the call's turn
       in the store's queue. It is listed on the account page and disconnected there, and never counted as an AI
-      connected.
+      connected. An app known by an `https` address is refused: ours registers, and nothing is fetched for a sign-in.
+    - **A computer learns whose account it joined** from the answer to its first code exchange alone: the email, and an
+      id that says nothing by itself (`oauth.ts#syncAccountId`). Until it registers, which is after its person's yes
+      there, nothing is sent either way and the account page says it isn't syncing yet.
     - **The log lives in the person's store file**, so it is locked, backed up, downloaded and erased with it, and
       counts toward its size limit. A full account takes no more entries (507), except a batch of deletes
-      alone, and at most 10 MB of those.
+      alone or of words to take out, and at most 10 MB of those.
+    - **One account's large log doesn't hold up the others.** What is read, applied, sent again or emptied goes in steps
+      of about a tenth of a second (`sync-copy.ts`, `APPLY_BYTES`) with other people's calls between them; a large file is rebuilt in a
+      process of its own. One text is one step, so the longest possible (1 MB) takes up to a second. A log can be
+      started again four times a day.
     - **An erase takes the words out as the account accepts it**, whether or not its sender is heard from again, unless
       the account had taken an undo of that same delete inside its 24 hours, by its own clock. The freed pages are
-      cleared at the end of the same turn (`VACUUM`; old backups age out as they do for any delete).
+      cleared at the end of the same turn (`VACUUM`; old backups age out as they do for any delete). While backups run,
+      the write-ahead file beside the store holds the words some minutes longer: Litestream keeps it open, so it can't be
+      emptied, and what no longer counts in it is overwritten at the next look, ten minutes later and then less often
+      until it is done (`clear-file.ts`).
     - **Words stay in the log for a month at most** (`StoreLog#emptyOld`), whether or not anyone erases them. Looked at
       once a day, an entry's words go once the online memory and every connected computer have read them, or at 29 days,
       read or not. Its place, id and kind stay (sent again with its words, it moves to the end, once), and every delete stays whole. The entries of a memory being deleted, or
       taken back from a delete, keep theirs for the whole time, since a computer that erased it is rebuilt from them.
       What only an entry says (an archive, a supersession) stays too, without its reason if that was in somebody's words.
-      When the last computer is disconnected, or signs itself out, all of it goes at once.
+      When the last computer is disconnected, signs itself out or loses its sign-in, all of it goes at once. While none is
+      connected, what is done online goes into the log without its words.
     - **Nobody misses anything by it.** A computer that reads on from before what was emptied, or is new, is sent the
       online memory's rows again (`sync-copy.ts#sendAgain`), and what it did while it was away still goes in. Entries
       the online memory was sent and can't add yet are kept there beside the log, sent again with the rows, and said on
       the account page with their date. A client that only searches the log says so (`looking`) and sets none of this off.
+    - **A handoff is carried for the other computers only while it is live**: until it is written over or retired, and 30
+      days at most. It is never counted as waiting, and can't be cleared there (`handlers/handoffs.ts`).
     - **The person can clear what waits** (`/account/waiting`, asked once more there, CSRF; audited by count). Only what
       was waiting when the page was shown, by its number in the log, never what came since, and only entries that carry words: never a delete, an
-      undo, or one of a kind this version doesn't know that names nobody's words, which is what a delete looks like. It leaves the online memory, the log and the file, and isn't taken again if it is sent again. A computer
+      undo, or one of a kind this version doesn't know that names nobody's words, which is what a delete looks like. It leaves the online memory, the log and the file, and isn't taken again if it is sent again, also after the log was started again. A computer
       that hasn't read it by then never gets it.
     - **No fingerprint outlives its words.** An entry can say what its writer had read by a hash of it (`saw`). It goes
       with the words, in an erase and at the month's end, and an empty one is read as unknown. An erase takes it
@@ -1317,7 +1332,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Before the first computer's memories arrive**, an online memory that has been used is copied
       (`move-in-merge.ts#copyBefore`), to go back to for a day; if that can't be made, the log doesn't start. The way
       back opens once no computer syncs with it. Once a memory that copy holds is erased here, the copy goes too, and the
-      way back with it: an erase never leaves the words behind in it. Disconnecting one marks it as left in the log, and it joins again by
+      way back with it: an erase never leaves the words behind in it. So does one that can't be read. Disconnecting one marks it as left in the log, and it joins again by
       registering.
     - **A store restored from a backup gets a new log** under a new identity, so no computer's place in the old one is
       taken for a place in it.

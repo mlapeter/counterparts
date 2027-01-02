@@ -73,7 +73,7 @@ import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
 import { ERASING_META_KEY, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
-import { CLAIM_LEASE_MS, chasedUnsaid, claimHold, claimUnfinished, dueHolds, nextHoldAt, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
+import { CLAIM_LEASE_MS, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
 import { DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, syncIsOn } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
 import { emptyQuoted } from "../../core/sync/quoted.js";
@@ -1554,8 +1554,9 @@ export function* sweepSteps(
     }
     const later: ((left: readonly string[]) => number)[] = [];
     try {
-      // Deleted on another computer, and never here: nothing to remove, and its id stays barred.
-      if (store.row(hold.id) === undefined && store.syncRead((t) => t.computer()) !== null) {
+      // Deleted on another computer, and never here: nothing to remove, and its id stays barred. Also in an online memory
+      // that no computer syncs with yet: a merge brought the delete.
+      if (store.row(hold.id) === undefined) {
         eraseAbsent(store, hold.id);
         erased.push({ id: hold.id, finish: () => 0 });
         continue;
@@ -1571,6 +1572,8 @@ export function* sweepSteps(
       else failed.push({ id: hold.id, why: WORDS_LEFT, attempt: hold.claims + 1 });
     } catch (err) {
       failed.push({ id: hold.id, why: failureCode(err), attempt: hold.claims + 1 });
+      // One that can't be erased keeps nothing else waiting: its copies go on their own.
+      list.push(...heldCopies(store, hold.id).filter((id) => !tried.has(id)).flatMap((id) => store.holds(id)));
     }
     yield;
   }

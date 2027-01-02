@@ -358,6 +358,8 @@ export function parse(argv: readonly string[]): Parsed {
       // silently recorded as the reason a directory was turned off.
       on: { type: "boolean" },
       off: { type: "boolean" },
+      // `sync`'s: the answer to whose account it is; the code printed with the question follows.
+      no: { type: "boolean" },
       pause: { type: "boolean" },
       resume: { type: "boolean" },
       list: { type: "boolean" },

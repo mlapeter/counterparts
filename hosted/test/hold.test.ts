@@ -409,12 +409,12 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     const r = await rig();
     const who = await connect(r, "overdue@example.com");
     const url = `${r.origin}/mcp`;
-    await tool(url, "wake", {}, bearer(who.access));
+    const session = String((await tool(url, "wake", {}, bearer(who.access)))["session"]);
     const inStore = <T>(fn: (store: NonNullable<Parameters<Parameters<App["tenants"]["withTenant"]>[2]>[1]>["counterpart"]["store"]) => T): Promise<T> =>
       r.app.tenants.withTenant(who.storeId, {}, (t, server) => t.serial(async () => fn(server.counterpart.store)));
-    // A hold the erase can never finish: its id names no row (the plan refuses
-    // `unknown-id` every time), standing in for an erase that keeps failing.
-    const ghost = "mem_0000000000000000ghost";
+    // A hold the erase can never finish: the store refuses the row that says it is gone, every time.
+    const ghost = String((await tool(url, "remember", { session, text: "The quince tree by the shed wants pruning in March." }, bearer(who.access)))["id"]);
+    await inStore((s) => s["ops"].run(`CREATE TRIGGER stuck BEFORE INSERT ON removal_record WHEN NEW.memory_id = '${ghost}' AND NEW.stage = 'dark' BEGIN SELECT RAISE(ABORT, 'stuck'); END`));
     const heldAt = await inStore((s) => {
       s.appendRemovalRecord({ memoryId: ghost, stage: "held", actor: "self", reason: "asked in chat" });
       return s.holds(ghost)[0]!.at;
@@ -448,7 +448,8 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     const control = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
     try {
       const row = control.get<{ detail: string }>("SELECT detail FROM audit WHERE store_id = ? AND action = 'removal.failed'", who.storeId)!;
-      assert.equal(row.detail, "1 failed: unknown-id");
+      assert.match(row.detail, /^1 failed: [A-Za-z0-9_.-]+$/);
+      assert.ok(!/stuck|quince/.test(row.detail), row.detail);
     } finally {
       control.close();
     }

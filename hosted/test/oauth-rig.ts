@@ -86,8 +86,11 @@ export async function rig(dataRoot: string, extra: Partial<AppOptions> = {}): Pr
   // first. A free-port probe races with other test files' listeners (Node's parallel runner): when the bind loses,
   // drop that app and try a new port rather than fail the test.
   for (let attempt = 1; ; attempt++) {
-    const port = await freePort();
+    // A restart of the one before, at its address: `extra.publicOrigin`.
+    const port = extra.publicOrigin !== undefined && attempt === 1 ? Number(new URL(extra.publicOrigin).port) : await freePort();
     const origin = `http://127.0.0.1:${String(port)}`;
+    // Node's fetch keeps the last one's connections until it has seen them close.
+    if (extra.publicOrigin === origin) await new Promise((r) => setTimeout(r, 50));
     const app = createApp({
       dataRoot: join(dataRoot, "data"),
       publicOrigin: origin,
@@ -142,6 +145,8 @@ export interface Connected {
   /** The token response's `scope`, and its `id_token` if one came (none should). */
   scope: string | undefined;
   idToken: string | undefined;
+  /** All of that response. */
+  answer: Record<string, unknown>;
 }
 
 export interface ConnectOptions {
@@ -216,7 +221,7 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
     client,
     await oauth.authorizationCodeGrantRequest(as, client, oauth.None(), params, redirectUri, verifier, { additionalParameters: { resource: prm.resource }, ...insecure }),
   );
-  return { access: tokens.access_token, refresh: tokens.refresh_token!, browser, clientId: client.client_id, scope: tokens.scope, idToken: tokens.id_token };
+  return { access: tokens.access_token, refresh: tokens.refresh_token!, browser, clientId: client.client_id, scope: tokens.scope, idToken: tokens.id_token, answer: { ...tokens } };
 }
 
 /** DIR1: where the page after Allow's "Connect and go back to Claude" goes, or null when the answer isn't that page. */

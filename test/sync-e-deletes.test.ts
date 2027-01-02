@@ -9,11 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
+import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { deleteNews, finishDeletes, settleDeletes } from "../src/core/sync/deletes.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
+import { wordsAgain } from "../src/core/removal-hold.js";
 import type { LogEntry } from "../src/core/sync/log.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer } from "./sync-d-fixture.js";
@@ -465,6 +467,26 @@ describe("what goes along, and what else says it", () => {
     deleteNews(a.store).told();
     expect(news(a)).toBe("");
   });
+
+  for (const [when, goes] of [["made since, and nobody has heard of it", true], ["from before this computer joined", false]] as const) {
+    test(`a merge that says it, ${when}: ${goes ? "goes with it, and comes back with its undo" : "stays, and the person hears of it"}`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      await rounds(a, b);
+      const put = (): Ref => a.store.put({ type: "memory", kind: "semantic", body: `By the gate: ${WORDS}`, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 }, meta: { dreamed: true, dream: "drm_x", sources: [id] } } as never) as unknown as Ref;
+      const made = goes ? a.did(put) : (a.store.syncStep(put, { applying: true }) as Ref);
+      if (!goes) a.did(() => undefined, () => wordsAgain(a.store, [made]));
+      await remove(b, id);
+      await rounds(b, a, b);
+      expect(a.store.holdState(made) !== null).toBe(goes);
+      if (goes) {
+        expect((await remove(b, id, true))["reason"]).toBe("waits-for-account");
+        await rounds(b, a, b);
+        expect([a, b].map((c) => c.store.holdState(made))).toEqual([null, null]);
+      } else expect(news(b)).toContain(made);
+      expect(b.store.readProse(made)?.body).toBe(`By the gate: ${WORDS}`);
+    });
+  }
 });
 
 describe("a handoff", () => {
@@ -511,6 +533,29 @@ describe("what quotes an erased memory under another name", () => {
 });
 
 describe("with sync off", () => {
+  test("an erase that keeps failing stops neither its own copy's nor the next memory's", async () => {
+    const a = await add("laptop");
+    const [one, next] = [await save(a, WORDS), await save(a, OTHER)];
+    const again = openServer({ dir: a.dir, session: "sess_again", scope: "/work/elsewhere", storeNow: () => a.now, timeZone: "UTC" });
+    a.now += 1_000;
+    const two = String(sc(await again.call("remember", { text: WORDS }))["id"]);
+    again.counterpart.close();
+    await worker(a); // The night that joins the two.
+    const [id, copy] = [one, two].sort((x, y) => a.store.row(x)!.archived - a.store.row(y)!.archived) as [Ref, Ref];
+    await remove(a, id);
+    await remove(a, next);
+    expect(a.store.holdState(copy)).not.toBeNull();
+    a.store["ops"].run(`CREATE TRIGGER stuck BEFORE INSERT ON removal_record WHEN NEW.memory_id = '${id}' AND NEW.stage = 'dark' BEGIN SELECT RAISE(ABORT, 'stuck'); END`);
+    pass(DAY + HOUR);
+    const out = sweepHeldRemovals(a.store);
+    expect(out.failed.map((f) => f.id)).toEqual([id]);
+    expect([id, copy, next].map((x) => a.store.isErased(x))).toEqual([false, true, true]);
+    a.store["ops"].run("DROP TRIGGER stuck");
+    pass(2 * HOUR);
+    expect(sweepHeldRemovals(a.store).failed).toEqual([]);
+    expect(a.store.isErased(id)).toBe(true);
+  });
+
   test("a delete, its undo and its erase leave nothing in sync's tables", async () => {
     const a = await add("laptop");
     a.store.syncStep((t) => t.turnOff());

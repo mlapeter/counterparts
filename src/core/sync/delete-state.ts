@@ -14,7 +14,10 @@
  *   delete.hold.<memory>   the action that told of this computer's own delete
  *   delete.undo.<memory>   an undo asked for here that the account hasn't taken yet
  *   delete.back.<memory>   erased here, and its undo was taken in time: to bring back
+ *   delete.since.<memory>  a delete from another computer: when it got here, by this computer's clock
+ *   row.cut.<memory>       its earlier wordings (`versions.seq`) that said an erased memory, never to be sent: numbers, or `whole`
  *   delete.blank.<entry>   an entry of my page that said an erased memory's words, to empty once the page is written anew
+ *   delete.said.<memory>   deleted here: the ids its answer named as saying it too, so what comes later is told (ids)
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { newActionId } from "./record.js";
@@ -24,7 +27,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDO: "delete.undo.", BACK: "delete.back.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim" } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim" } as const;
 
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
 export const HOLD_WHY = "asked in chat";
@@ -62,6 +65,26 @@ export function asksOf(store: Store, id: Ref): Asks {
     }
   }
   return { standing: [...standing].sort((a, b) => a - b), undone };
+}
+
+/**
+ * THE 24 HOURS OF A DELETE FROM ANOTHER COMPUTER count from when it got here, never from that computer's clock: one that
+ * is a day behind would have it erased everywhere at once, with no time to undo it. It buys nobody a second day: the
+ * computer that asked erases by its own clock and says so, and the account by its own (`countsFrom`).
+ */
+export function heardAt(t: SyncTables, id: Ref, heldAt: Instant, at: Instant): void {
+  const key = `${DELETE_KEY.SINCE}${id}`;
+  const all = JSON.parse(t.get(key) ?? "{}") as Record<string, Instant>;
+  t.set(key, JSON.stringify({ ...all, [String(heldAt)]: Math.min(at, all[String(heldAt)] ?? at) }));
+}
+
+/** From when a held memory's 24 hours run here: the earliest of the deletes of it that stand. */
+export function countsFrom(store: Store, h: { readonly id: Ref; readonly at: Instant }): Instant {
+  const json = store.syncRead((t) => t.get(`${DELETE_KEY.SINCE}${h.id}`)) ?? undefined;
+  if (json === undefined) return h.at;
+  const heard = JSON.parse(json) as Record<string, Instant>;
+  const { standing } = asksOf(store, h.id);
+  return standing.length === 0 ? h.at : Math.min(...standing.map((at) => heard[String(at)] ?? at));
 }
 
 const isOn = (store: Store): boolean => store.syncRead((t) => t.on()) === true;
@@ -180,7 +203,27 @@ export function releaseDrafts(store: Store, id: Ref, asks: readonly Instant[], a
 
 /** Take the words of these out of what is kept here to send or set aside. An `erase` does the same on the account. Inside a write. */
 export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): void {
-  for (const r of ids) blankWords(t.db, r, at);
+  for (const r of ids) {
+    blankWords(t.db, r, at);
+    t.set(`${DELETE_KEY.SINCE}${r}`, null);
+    t.set(`${DELETE_KEY.CUT}${r}`, null);
+  }
+}
+
+/** In a `row.cut` key: all of it, an earlier handoff kept as a row of its own. */
+const WHOLE = "whole";
+
+/** Of a memory's row that said an erased one: what is not to be sent when it is told of again from the beginning. */
+export function cutFrom(t: SyncTables, id: Ref): { readonly whole: boolean; readonly versions: ReadonlySet<number> } | null {
+  const was = t.get(`${DELETE_KEY.CUT}${id}`);
+  if (was === undefined) return null;
+  const all = was.split(" ");
+  return { whole: all.includes(WHOLE), versions: new Set(all.filter((x) => x !== WHOLE).map(Number)) };
+}
+
+export function cut(t: SyncTables, id: Ref, what: number | "whole"): void {
+  const key = `${DELETE_KEY.CUT}${id}`;
+  t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), String(what)])].join(" "));
 }
 
 /** Every key that starts so, without its beginning. */
