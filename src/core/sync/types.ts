@@ -213,6 +213,12 @@ export interface ArchivedThere {
   readonly at: Instant;
 }
 
+/** `rows`: what says a deleted memory as it stands; `parts`: of what else, only that part does (`delete-keys.ts#asSaid`). Ids, for a computer that has nothing to find them by. */
+interface SaysIt {
+  readonly rows?: readonly Ref[];
+  readonly parts?: readonly { readonly id: Ref; readonly what: "text" | "before" | "title" | "why"; readonly at?: Instant; readonly by?: ComputerId; readonly said?: Instant }[];
+}
+
 export interface Payloads {
   // Saving
   /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. */
@@ -278,11 +284,13 @@ export interface Payloads {
   };
 
   // Deleting. Ids only: these three never carry a word of what went.
-  /** Hidden everywhere at once. `heldAt` is the FIRST ask's, so a second buys no second day. `with`: the memory it went with. */
-  hold: { readonly id: Ref; readonly heldAt: Instant; readonly with: Ref | null; readonly unnamed: boolean };
+  /**
+   * Hidden everywhere at once. `heldAt` is the FIRST ask's, so a second buys no second day. `with`: the memory it went with.
+   * It says what an `erase` does of the rows that say it, where the others never had the memory: who deleted it may not come back.
+   */
+  hold: { readonly id: Ref; readonly heldAt: Instant; readonly with: Ref | null; readonly unnamed: boolean } & SaysIt;
   release: { readonly id: Ref; readonly heldAt: Instant };
-  /** `rows`: what says it as it stands; `parts`: of what else, only that part does (`delete-keys.ts#asSaid`). Ids, for a computer that has nothing to find them by. */
-  erase: { readonly id: Ref; readonly heldAt: Instant | null; readonly rows?: readonly Ref[]; readonly parts?: readonly { readonly id: Ref; readonly what: "text" | "before" | "title" | "why"; readonly at?: Instant; readonly by?: ComputerId; readonly said?: Instant }[] };
+  erase: { readonly id: Ref; readonly heldAt: Instant | null } & SaysIt;
   /** What another computer found that still says a deleted memory. Ids there, never words. */
   "delete.found": { readonly id: Ref; readonly also: readonly { readonly id: Ref; readonly how: "copy" | "gist" | "version" | "card" | "journal" | "only-there" }[] };
 
