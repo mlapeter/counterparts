@@ -1716,8 +1716,8 @@ is lost and the schema equals a fresh v8's.*
   - The upgrade record carries `legacyReturns` (how many memories were credited), and
     its counts are of live memories.
 - **Removal redacts dream journals (Q6).** `chaseRemoved` redacts the title and entry of
-  any dream that was shown the memory, changed it, or quotes it (its title, or a
-  six-word run of its words).
+  any dream that was shown the memory, changed it, or quotes it (then: its title, or a
+  six-word run of its words; since 2027-01-01 `core/likeness.ts`, below).
   - The dream row, its date, state and change list stay.
   - The chase reports `operational.dreams` as neutralized when there were any.
   - The seam's exports stay pinned.
@@ -2754,3 +2754,35 @@ of up to 4,000 characters. Nothing that reads the store can see it, and the next
 **What this does not reach.** A reflection begun and never finished has no redaction line, so what an earlier erase left
 in its `detail` (a belief the dream proposed) can't be told from a live one's. A title sent again the same day, after the
 erase, goes with the old one. An older build erasing in this store after `done` leaves the title as it used to.
+
+## 2027-01-01 — which nights lose their words with an erased memory
+
+A night that was shown the memory or changed it always loses its words; that is as it was. One with no such link goes by
+its text, and that test is `core/likeness.ts` now, in place of any six words in a row or a title of 8 letters or more.
+
+- **Why those two were there.** Q6 of the review of #251: no deleted word should stay in a journal. Nothing written says
+  why six, or eight. So the new test keeps to the purpose: word for word comes first, and the measure of likeness
+  is added to it. Alone, that measure missed 2 of 6 quotations in plain words, 13 of 17 memories or titles of a few words
+  ("I hate him", a name, a number), and 82 of 303 pieces of nine words.
+- **Measured, invented text only** (`test/likeness.test.ts` and lists not kept in the repo), old rule first:
+
+  | | old | new |
+  |---|---|---|
+  | 40 quotations found | 39 | 40 |
+  | 40 lightly changed found | 18 | 39 |
+  | 40 everyday phrases taken wrongly | 21 | 10 |
+  | 200 nights of 20 sentences with one everyday phrase, blanked wrongly | 105 | 50 |
+  | 17 memories or titles of a few words, in six languages | 14 | 17 |
+  | 24 quotations in twelve languages, written after the rules were set | 19 | 22 |
+  | the 24 everyday phrases beside them, taken wrongly | 9 | 10 |
+  | pieces of six words, cut anywhere from 46 memories | 441 of 441 | 364 |
+  | pieces of nine | 303 of 303 | 303 |
+
+- **What it lets go that the old rule took**: six to eight words in a row that are all everybody's ("I don't know what to
+  do about"). A few of those were somebody's own plain words ("I was not at work on the day").
+- **Everybody's phrases.** A run of six, or a title, that three other live memories have too is no quotation of this one.
+  The words are still in the store then, and erasing those memories one by one finds it again. In a store with fewer
+  memories that say it, a title of ordinary words ("The garden gate") still blanks a night, as before.
+- **Cost**: 0.2 to 0.3 s more for an erase beside 30,000 memories (116 to 157 ms before, 309 to 395 ms now, bun).
+- **Not done**: earlier wordings of the memory aren't compared, as before. Light changes in Japanese, Chinese and Thai are
+  mostly not found. Polish, Arabic and others have no list of small words, and blank more than they need to.

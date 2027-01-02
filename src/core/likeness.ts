@@ -1,23 +1,27 @@
 /**
- * DOES A TEXT SAY NEARLY WHAT A DELETED MEMORY SAID? (2027-01-01.) Asked only
+ * DOES A TEXT SAY WHAT A DELETED MEMORY SAID, OR NEARLY? (2027-01-01.) Asked only
  * where nothing links the two: a link (made from it, was shown it, changed it)
- * says more than any words do. A phrase that everybody uses is no answer.
+ * says more than any words do.
  *
- * STRONG, and nothing else counts:
- *   a run of six words that both have, two of them telling;
- *   or one sentence with half the words of meaning in one of the memory's, four
- *   or more of them, two of them telling.
- * A word is telling when it isn't one that everybody's sentences have: by a
- * short list (English), and, in a store large enough to know, by how many of
- * its memories have it.
+ * WORD FOR WORD comes first: somebody asked for the words to go, so a real
+ * quotation must not stay. Any nine words in a row, a whole sentence of six or
+ * more, six in a row with a word that tells, or the whole of a memory that is
+ * shorter than that (a name, a number, "I hate him"). Writing without spaces
+ * goes by its letters. Six words, and a title, are everybody's when three other
+ * memories have them too, and then they are no quotation of this one.
  *
- * MEASURED on 40 invented memories, each with a quotation, one lightly changed,
- * one retold, an everyday phrase of six words or more shared with something
- * unrelated, and a shared name (16 of the 40 written afterwards, and not tuned
- * on): 39 of 40 quotations and 39 of 40 changed ones found, none of the retold;
- * 2 of 40 everyday phrases taken wrongly, no name, and none of 19,960 other
- * pairs. Any six words in a row, which this takes the place of: 39, 18 and
- * none; 19 of 40 everyday phrases, and 89 other pairs.
+ * NEARLY: a sentence with half the words of meaning in one of the memory's, four
+ * or more of them, two of them telling.
+ *
+ * A word tells when it isn't one that everybody's sentences have: by short
+ * lists, and, for NEARLY in a store large enough to know, by how many of its
+ * memories have it.
+ *
+ * MEASURED on invented text only, against any six words in a row, which this
+ * takes the place of (store/NOTES.md, 2027-01-01): of 40 quotations 40 (39), of
+ * 40 lightly changed 39 (18), retold in other words 0 (0); wrongly, 10 of 40
+ * everyday phrases (21). Not found: a piece of six to eight everyday words, a
+ * retelling, and in writing without spaces most light changes.
  */
 import { STOPWORDS } from "./recall/reference.js";
 import { contentWords } from "./self/set-down.js";
@@ -81,14 +85,15 @@ export interface LikenessOptions {
   /** The memory's name for itself. A label more than words it said, so the whole of it has to be found. */
   readonly title?: string | null;
   /**
-   * In how many OTHER memories of this store is this phrase? One that others have too is everybody's. Left out, or
-   * thrown from: none, so the text is taken to quote this one. Asked only of a phrase that was found.
+   * Texts of OTHER live memories that may have a phrase: those this SQL LIKE pattern finds. A phrase that several have
+   * is everybody's. Left out, or thrown from: none, so the text is taken to quote this one. Asked only of a phrase that
+   * was found, and once; some are enough.
    */
-  readonly elsewhere?: (phrase: readonly string[], unspaced: boolean) => number;
+  readonly elsewhere?: (like: string) => readonly string[];
 }
 
 /** As long a run as this is a quotation, whatever its words: "what I said to her at the table was not". */
-const LONG = 8;
+const LONG = 9;
 /** This many other memories with the phrase, and it is everybody's. */
 const OTHERS = 3;
 /** A title shorter than this names anything (the rule since 2026-09-26). */
@@ -118,9 +123,20 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
   const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
   // Two letters are a word in Korean, and a whole number tells at any length.
   const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !PLAIN.has(w) && ![...contentWords(w)].some((s) => PLAIN_STEMS.has(s));
+  const asked = new Map<string, boolean>();
   const others = (phrase: readonly string[], unspaced: boolean): boolean => {
+    const key = phrase.join(" ");
+    const known = asked.get(key);
+    if (known !== undefined) return known;
+    const is = ask(phrase, unspaced);
+    asked.set(key, is);
+    return is;
+  };
+  const ask = (phrase: readonly string[], unspaced: boolean): boolean => {
     try {
-      return (opts.elsewhere?.(phrase, unspaced) ?? 0) >= OTHERS;
+      const maybe = opts.elsewhere?.(`%${phrase.join(unspaced ? "" : "%").replace(/'/g, "_")}%`) ?? [];
+      const has = (t: string): boolean => (unspaced ? lettersOf(t).join("").includes(phrase.join("")) : ` ${wordsOf(t).join(" ")} `.includes(` ${phrase.join(" ")} `));
+      return maybe.filter(has).length >= OTHERS;
     } catch {
       return false;
     }
