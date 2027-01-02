@@ -22,3 +22,16 @@ computers apart, those already answered too. Measured in review (2027-01-02): 7 
 with 100.
 
 A possible fix: look only at those a page touched, and at all of them once as a round ends.
+
+## 3. "This row is emptied" as an entry of its own
+
+Today: an `erase` carries a list of what says the erased memory (`rows`, `parts`), made by the computer that had the words, as it
+erases. It may be said again, by any computer and with more in it, and whoever has erased by then goes over the list again.
+Everything a list can miss has had to be thought of one by one: another computer's ids, an earlier wording, a reason.
+
+A possible fix: one entry for each emptied row or part, said by whoever finds it and whenever, which travels as any other change
+to a row does. The receiving side would have one rule: empty it, its history too, and take no words back. `complete` would
+wait for each computer's own look, not for a list.
+
+To settle first: an undo that came in time elsewhere has to give the row its words back, so the entry must say for which
+delete it was emptied; and what two deletes both emptied comes back only when both are undone.

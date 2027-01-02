@@ -2,7 +2,7 @@
  * WHICH ROWS SAY A MEMORY'S WORDS: reading only, so it isn't in `owner-op-seam.ts`, which exports what destroys and nothing
  * else (`test/store.test.ts`). The erase there asks the same question of the same words (`quotes`).
  */
-import { DELETE_KEY, onAccount } from "../sync/delete-keys.js";
+import { DELETE_KEY, onAccount, partOf } from "../sync/delete-keys.js";
 import { everyReason } from "../sync/tables.js";
 import { saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
@@ -51,7 +51,8 @@ export function quotes(body: string, journal: string, window = 6): boolean {
 /**
  * EVERY ROW THAT ISN'T ITS OWN AND HAS THIS MEMORY'S WORDS, OR LISTS IT, by id: dreams, reflections, a reflection's own
  * memory by itself (another computer may have it without the reflection), and a memory or a pair with a reason that says
- * it. Whoever has the words says all it takes them from, so that a computer the memory never reached needs no link of its
+ * it. Where only what a reflection's own memory said before says it, or its title, or a reason on a row, that part is
+ * named and not the row (`sync/delete-keys.ts#NamedPart`). Whoever has the words says all it takes them from, so that a computer the memory never reached needs no link of its
  * own (`sync/delete-state.ts#eraseDrafts`). Asked before the words go. What stays on this computer is nobody else's, and
  * isn't named; the account keeps nothing to itself. `inReasons`: the erase's own measure, for somebody's reason.
  */
@@ -69,17 +70,23 @@ export function rowsSaying(store: Store, id: string, inReasons?: ((text: string)
     return listed.has(r.id) || says(`${r.entry ?? ""}\n${r.share ?? ""}\n${saidInDetail(r.detail)?.words ?? ""}`);
   });
   // By what it says now: it may have been rewritten since. Its title is made from its first text, and alone names nothing.
-  const entries = entriesOf(store).filter((m) => (m.cites.includes(id) || listed.has(m.reflection) || says(m.body)) && store.heldBack(m.id) === null && (all || store.othersHave(store.row(m.id)!)));
+  const entries = entriesOf(store)
+    .filter((m) => store.heldBack(m.id) === null && (all || store.othersHave(store.row(m.id)!)))
+    .flatMap((m) => {
+      if (m.cites.includes(id) || listed.has(m.reflection) || says(m.body)) return [m.id];
+      const before = store.versions(m.id).some((v) => says(`${v.title ?? ""}\n${v.body}`));
+      return [...(before ? [partOf("before", m.id)] : []), ...(says(m.title ?? "") ? [partOf("title", m.id)] : [])];
+    });
   const theirs = (x: string): boolean => ((r) => r !== undefined && store.heldBack(x) === null && (all || store.othersHave(r)))(store.row(x));
   const pages = store.syncRead((t) => myPages(t.db)) ?? [];
   const reasons = (store.syncRead((t) => everyReason(t.db)) ?? [])
     .filter((r) => r.of !== id && (inReasons ?? says)(r.why))
     .flatMap(({ of }) => {
-      if (pages.includes(of)) return [MY_PAGE];
+      if (pages.includes(of)) return [partOf("why", MY_PAGE)];
       const pair = store.row(of) === undefined ? store.contradiction(of) : undefined;
-      return (pair === undefined ? theirs(of) : theirs(pair.a) && theirs(pair.b)) ? [of] : [];
+      return (pair === undefined ? theirs(of) : theirs(pair.a) && theirs(pair.b)) ? [partOf("why", of)] : [];
     });
-  return [...new Set([...[...dreams, ...reflections].map((x) => x.id).filter(told), ...entries.map((m) => m.id), ...reasons])];
+  return [...new Set([...[...dreams, ...reflections].map((x) => x.id).filter(told), ...entries, ...reasons])];
 }
 const EVERY = 1_000_000;
 

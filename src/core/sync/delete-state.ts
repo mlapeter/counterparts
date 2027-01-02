@@ -30,7 +30,7 @@
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { correctedOrChanged } from "../store/joined-copies.js";
-import { DELETE_KEY, keysUnder, onAccount } from "./delete-keys.js";
+import { DELETE_KEY, asSaid, keysUnder, onAccount } from "./delete-keys.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, madeFromAll } from "./made-from.js";
 import { firstOf, forgetStands, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
@@ -457,13 +457,13 @@ export function holdDraftsSince(store: Store, from: number, but: Ref | null = nu
 /**
  * The `erase` entries for one memory: one for each delete of it that stands, or one that says no delete (`heldAt` null)
  * and always counts. `of`: whose deletes, for a handoff's earlier version, which goes with the handoff and has none.
- * `rows`: the nights that quote it and don't say they had it, for a computer that never had its words to find them by.
+ * `named`: what else says it (`night-quotes.ts#rowsSaying`), for a computer that has nothing to find it by.
  */
-export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always", of: Ref = id, rows: readonly Ref[] = []): ActionDraft[] {
+export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always", of: Ref = id, named: readonly string[] = []): ActionDraft[] {
   const { standing } = asksOf(store, of);
   const asks: readonly (Instant | null)[] = over === "always" || standing.length === 0 ? [null] : standing;
   const left = store.syncRead((t) => settlesLeft(store, t, id)) ?? [];
-  return [...namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt, ...(rows.length === 0 ? {} : { rows }) } }))), ...left];
+  return [...namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt, ...asSaid(named) } }))), ...left];
 }
 
 /**

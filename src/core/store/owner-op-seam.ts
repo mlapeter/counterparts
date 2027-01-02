@@ -44,7 +44,7 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import { COPIED, cameFrom } from "../sync/made-from.js";
-import { DELETE_KEY, keysUnder } from "../sync/delete-keys.js";
+import { DELETE_KEY, keysUnder, namedFor, partOf } from "../sync/delete-keys.js";
 import { blankReasonsOn, blankWords, everyReason, hasSynced, syncOn } from "../sync/tables.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 import { MY_PAGE, REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, entryMemories, quotes, sayer, myPages } from "./night-quotes.js";
@@ -642,9 +642,8 @@ function blankSaidCopies(store: Store, db: Db, id: string): number {
   }) ?? 0;
 }
 
-/** The nights somebody else found quoting it (`erase`'s `rows`). */
-const nightsTold = (store: Store, id: string): ReadonlySet<string> =>
-  new Set(store.syncRead((t) => t.get(`${DELETE_KEY.ROWS}${id}`))?.split(" ") ?? []);
+/** What somebody else found saying it, and which part of it (`erase`'s `rows` and `parts`). */
+const nightsTold = (store: Store, id: string): ReadonlySet<string> => store.syncRead((t) => namedFor(t, id)) ?? new Set<string>();
 
 /**
  * Redact every dream journal that cites or quotes memory `id`: shown it (the
@@ -764,8 +763,9 @@ function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: s
   let n = 0;
   // A reason on a row of others: what it says of it goes, and what was done stands. By the words, and only where they
   // aren't here by the rows that were named.
-  const named = body !== "" ? new Set<string>() : new Set([...told, ...(told.has(MY_PAGE) ? myPages(db) : [])]);
-  for (const r of everyReason(db)) if (r.of !== id && (named.has(r.of) || (inReasons ?? says)(r.why))) r.takeOut();
+  const pages = body === "" && told.has(partOf("why", MY_PAGE)) ? myPages(db) : [];
+  const named = (of: string): boolean => body === "" && (told.has(partOf("why", of)) || pages.includes(of));
+  for (const r of everyReason(db)) if (r.of !== id && (named(r.of) || (inReasons ?? says)(r.why))) r.takeOut();
   for (const m of entryMemories(db)) {
     if (m.id === id) continue;
     // Its id too, whatever else of the row stays or went before.
@@ -773,12 +773,13 @@ function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: s
     if (m.body === REDACTED_REFLECTION) continue;
     const itself = told.has(m.id);
     const earlier = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ? AND body <> ?", m.id, REDACTED_REFLECTION);
-    const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (itself || told.has(m.reflection)));
+    const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (itself || told.has(m.reflection) || told.has(partOf("before", m.id))));
+    const name = body === "" && told.has(partOf("title", m.id)) && !rewritingUntold(db, m.id);
     const all = m.cites.includes(id) || says(m.body);
-    if (!all && !itself && !was && !says(m.title ?? "")) continue;
+    if (!all && !itself && !was && !name && !says(m.title ?? "")) continue;
     // Only its reflection named: the text was found clean. Its title can't be asked here, and stays if it was rewritten too.
     const since = itself || told.has(m.reflection) ? rewrittenSince(db, m.id, null, told) : null;
-    redactEntryMemory(db, m.id, id, all || (itself && since === null) ? null : { title: since === null ? !told.has(m.reflection) && !says(m.title ?? "") : since.title });
+    redactEntryMemory(db, m.id, id, all || (itself && since === null) ? null : { title: name ? false : since === null ? !told.has(m.reflection) && !says(m.title ?? "") : since.title });
     n += 1;
   }
   return n;
@@ -799,9 +800,12 @@ function rewrittenSince(db: Db, entryId: string, clean: ((text: string) => boole
   const was = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ?", entryId);
   if (now === undefined || was.every((v) => v.body === now.body)) return null;
   if (clean !== null) return clean(now.body) ? { title: clean(now.title ?? "") } : null;
-  if (told.has(entryId) && db.get("SELECT 1 FROM sync_queue WHERE state IN ('queued', 'night') AND kind = 'revise' AND blanked_at IS NULL AND instr(action, ?) > 0 LIMIT 1", JSON.stringify(entryId)) === undefined) return null;
+  if (told.has(entryId) && !rewritingUntold(db, entryId)) return null;
   return { title: was.some((v) => v.title !== null) && was.every((v) => v.title !== now.title) };
 }
+/** Rewritten here, and nobody has heard of it. */
+const rewritingUntold = (db: Db, id: string): boolean =>
+  db.get("SELECT 1 FROM sync_queue WHERE state IN ('queued', 'night') AND kind = 'revise' AND blanked_at IS NULL AND instr(action, ?) > 0 LIMIT 1", JSON.stringify(id)) !== undefined;
 /** Its text stays, and its title if this says so. */
 interface Kept {
   readonly title: boolean;
@@ -834,6 +838,13 @@ function redactEntryMemory(db: Db, entryId: string, removedId: string, kept: Kep
     entryId,
   );
   if (kept !== null) return;
+  // What hangs on the emptied text was said of it, in its words as often as not: the words a feeling or a trait was
+  // carried by, and its tags. Where sync is on or was; alone, as it always was.
+  if (hasSynced(db)) {
+    db.run("UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END WHERE memory_id = ? AND (carried_by <> '' OR (other_word IS NOT NULL AND other_word <> core))", entryId);
+    db.run("UPDATE traits SET carried_by = '' WHERE memory_id = ? AND carried_by <> ''", entryId);
+    db.run("DELETE FROM memory_tags WHERE memory_id = ?", entryId);
+  }
   // v12: its subject links said which cards the redacted words named; the
   // words are gone, so what they named goes with them.
   try {

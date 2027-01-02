@@ -75,7 +75,7 @@ import { indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/sto
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
-import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, owesFiles, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, rowsTaken, settleDeletes } from "../../core/sync/deletes.js";
 import { everyReason, hasSynced } from "../../core/sync/tables.js";
 import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter, type Saying } from "../../core/sync/quoted.js";
@@ -1064,6 +1064,7 @@ export function ownerRemoval(
   // Every reason here is asked about, and that is most of what the write would take: so before it, and again in it for what came since.
   const asked = hasSynced(store["ops"]) ? likeThese(store, [plan, ...plan.copies].map((t) => t.targetId)) : null;
   if (asked !== null) for (const r of everyReason(store["ops"])) asked(r.why);
+  const named = new Map<string, readonly string[]>();
   const said: { stage: string; target: string }[] = (told = []);
   store.withAction(
     // A write of its own inside: with sync off `withAction` makes none.
@@ -1077,9 +1078,15 @@ export function ownerRemoval(
       // One being finished went dark when it was cut short, and was told of then (or, with sync turned on since, by the first merge).
       if (opts.finish !== true) append("dark");
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
+      // Which rows it takes its words from, by id: told with the erase, and kept for when the rows here are read again.
+      if (says !== null) for (const id of all) {
+        const rows = rowsSaying(store, id, says);
+        named.set(id, rows);
+        if (rows.length > 0) store.syncStep((t) => t.set(`${DELETE_KEY.NAMED}${id}`, rows.join(" ")));
+      }
       return outOfSync(store, all, says, "before");
     }),
-    (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over, t.targetId, rowsSaying(store, t.targetId, says))), ...(did?.again ?? [])],
+    (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over, t.targetId, named.get(t.targetId))), ...(did?.again ?? [])],
   );
   told = null;
   for (const t of said) emit("cli.removal.stage", t);
@@ -2002,8 +2009,13 @@ function chaseAbsent(store: Store, ids: readonly string[], opts: Pick<RemovalOpt
     () => {
       const held = store.removalSeq();
       const was = rowsSay(store);
-      for (const id of ids) chaseRemoved(store, id, "self");
+      const found = ids.map((id) => chaseRemoved(store, id, "self")).some((r) => r.removed.length + r.neutralized.length > 0);
+      // The saved wake may quote what was just taken out, and there is nothing to ask it with.
+      if (found) clearStaleWake(store, () => true);
       store.syncStep((t) => {
+        // Words left rows now: another worker may have folded the files between the erase and this, and they stay in the
+        // freed pages then. Nothing is called complete before the files have been folded after this write.
+        owesFiles(t);
         for (const id of ids) t.set(`${DELETE_KEY.HANGS}${id}`, null);
         rowsTaken(store, t, ids);
       });

@@ -43,6 +43,7 @@ import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf 
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
 import { MADE_BY_A_SETTLE, OUT, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
 import { undoneApart } from "../tag-words.js";
+import { DELETE_KEY, asSaid } from "../delete-keys.js";
 import { STATE } from "../tables.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";
@@ -425,8 +426,10 @@ class Reader {
     for (const [id, at] of gone) {
       if (!this.store.isErased(id)) continue;
       const ends = endsOf(this.store, id);
-      if (ends === null) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null } });
-      else for (const heldAt of ends) this.put(`erase_${id}_${String(heldAt)}`, at, { kind: "erase", payload: { id, heldAt } });
+      // And which rows it took the words from, for a computer where nothing ties them to it (`delete.named.`).
+      const rows = asSaid(this.store.syncRead((t) => t.get(`${DELETE_KEY.NAMED}${id}`))?.split(" ") ?? []);
+      if (ends === null) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null, ...rows } });
+      else for (const heldAt of ends) this.put(`erase_${id}_${String(heldAt)}`, at, { kind: "erase", payload: { id, heldAt, ...rows } });
     }
     // Taken back: who heard of the delete has to hear of that too, or erases it when its day is over.
     for (const id of new Set(this.store.removalRecord().map((r) => r.memory_id))) {
