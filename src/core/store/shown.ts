@@ -1,0 +1,83 @@
+/**
+ * THE STORE AS IT IS SHOWN (`Store#asShown`, 2027-01-02): the store's own reads, with a night's words cut as the erase
+ * will leave them (`night-words.ts`) while a deleted memory can still be undone. Dreams, reflections, the beliefs a dream
+ * proposed, and a reflection entry's memory; every other answer is the store's.
+ *
+ * Apart from the store, so that one reader never gives two kinds of answer: a writer that stored the cut, or sync that
+ * sent it, would take from an undo what it has to bring back. It has no write methods, by its type and when called.
+ */
+import { StoreError } from "./errors.js";
+import { unkindedCards } from "./tag-reads.js";
+import type { Db } from "./db.js";
+import type { ReadOnlyStore, Store } from "./index.js";
+import { SeenNights } from "./night-words.js";
+import { REDACTED_REFLECTION } from "./reflection-words.js";
+
+export function shownStore(store: Store, db: Db, isDenied: (id: string) => boolean, writes: ReadonlySet<PropertyKey>): ReadOnlyStore {
+  const nights = new SeenNights(store, db, isDenied);
+  const withoutWordings = (id: string): boolean => {
+    const row = store.row(id);
+    return row !== undefined && nights.memory(row) !== row;
+  };
+  const shown: Partial<ReadOnlyStore> = {
+    row: (id) => {
+      const row = store.row(id);
+      return row === undefined ? undefined : nights.memory(row);
+    },
+    read: (id) => {
+      const was = store.read(id);
+      const row = store.row(id);
+      const now = row === undefined ? row : nights.memory(row);
+      if (now === row || now === undefined) return was;
+      const { title: _, ...doc } = was.doc;
+      return { ...was, doc: { ...doc, ...(now.title === null ? {} : { title: now.title }), body: now.body } };
+    },
+    readProse: (id) => shown.read!(id).doc,
+    // The erase leaves no earlier wording of such an entry, so none is shown.
+    versions: (id) => {
+      const rows = store.versions(id);
+      return withoutWordings(id) ? rows.map((v) => ({ ...v, title: null, body: REDACTED_REFLECTION, meta: "{}" })) : rows;
+    },
+    readVersion: (id, seq) => {
+      const was = store.readVersion(id, seq);
+      if (!withoutWordings(id)) return was;
+      const { title: _, ...rest } = was;
+      return { ...rest, body: REDACTED_REFLECTION, meta: {} };
+    },
+    dream: (id) => {
+      const d = store.dream(id);
+      return d === undefined ? undefined : nights.dream(d);
+    },
+    dreams: (filter) => store.dreams(filter).map((d) => nights.dream(d)),
+    dreamChanges: (id) => store.dreamChanges(id).map((c) => nights.change(c)),
+    reflection: (id) => {
+      const r = store.reflection(id);
+      return r === undefined ? undefined : nights.reflection(r);
+    },
+    reflections: (filter) => store.reflections(filter).map((r) => nights.reflection(r)),
+    reflectionsWithShare: (state, limit = 50) =>
+      store
+        .reflectionsWithShare(state, Number.MAX_SAFE_INTEGER)
+        .map((r) => nights.reflection(r))
+        .filter((r) => r.share_state === state)
+        .slice(0, limit),
+    recallRows: () => nights.memories(store.recallRows()),
+    memoryTexts: () => nights.memories(store.memoryTexts()),
+    memoryTextsForCards: () => nights.memories(store.memoryTextsForCards()),
+    memoryTextsSince: (at) => nights.memories(store.memoryTextsSince(at)),
+    liveMemoryTexts: () => nights.memories(store.liveMemoryTexts()),
+    untaggedMemories: (limit) => {
+      const { memories, total } = store.untaggedMemories(limit);
+      return { memories: nights.memories(memories), total };
+    },
+    unkindedCards: (limit, titles, closed) => unkindedCards(store, limit, titles, closed, (rows) => nights.memories(rows)),
+  };
+  return new Proxy(store, {
+    get(target, name) {
+      if (Object.hasOwn(shown, name)) return shown[name as keyof typeof shown];
+      if (writes.has(name)) throw new StoreError("OBSERVER_REFUSED", { site: String(name) });
+      const value: unknown = Reflect.get(target, name, target);
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}

@@ -4261,7 +4261,7 @@ export class McpServer {
 
   /** A listed memory's title, with what it and its newer versions say of who may be told (`said-line.ts#listedAs`, 2026-12-23). */
   private listed(id: string, title: string): { title: string; condition?: string } {
-    return listedAs(requestsOf(this.counterpart.store, id), title);
+    return listedAs(requestsOf(this.counterpart.store.asShown(), id), title);
   }
 
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED, modeDefaulted = false): ToolResult {

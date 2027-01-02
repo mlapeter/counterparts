@@ -518,7 +518,7 @@ export function requestsOf(store: HeadStore & Pick<Store, "removalSeq">, id: str
   const row = store.row(id);
   if (row === undefined) return [];
   const newer = newerThan(store, id);
-  const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}`).join(" ") + ` ${String(store.removalSeq())}`; // a night reads without a deleted memory (`night-words.ts`)
+  const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}`).join(" ") + ` ${String(store.removalSeq())}`; // a shown night changes with a delete (`store/shown.ts`)
   let kept = REQUESTS.get(store);
   if (kept === undefined) REQUESTS.set(store, (kept = new Map()));
   const had = kept.get(id);

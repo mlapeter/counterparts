@@ -112,7 +112,7 @@ export function row(store: Store, id: string): (MemoryRow & FeelingPeak) | undef
 }
 
 export function read(store: Store, id: string): StoredMemory {
-  const row = store["nights"]().memory(store["requireRow"](id));
+  const row = store["requireRow"](id);
   const doc = store["docOf"](row);
   if (row.archived === 1) {
     // §5 G13: a read-back of archived content is an event, so "did the archival

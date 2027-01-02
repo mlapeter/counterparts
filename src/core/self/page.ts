@@ -42,7 +42,7 @@
  * index build rather than mis-filed in it.
  */
 import { hashText } from "../store/index.js";
-import type { ProseDoc, Store } from "../store/index.js";
+import type { ProseDoc, ReadOnlyStore, Store } from "../store/index.js";
 
 /** The `meta.role` that makes a schema row THE page. One per store. */
 export const SELF_PAGE_ROLE = "page";
@@ -248,7 +248,7 @@ export function findPageRow(store: Store): string | null {
  * door along (`self-page --clear`), and true of a CLEARED page too — a row that
  * was the page is still not a row removal should tombstone.
  */
-export function isSelfPageRow(store: Store, id: string): boolean {
+export function isSelfPageRow(store: ReadOnlyStore, id: string): boolean {
   const row = store.row(id);
   if (row === undefined || row.type !== "schema" || row.kind !== "self") return false;
   try {

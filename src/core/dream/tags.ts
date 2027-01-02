@@ -68,9 +68,9 @@ export interface TagsBundle {
 export function tagsBundle(store: Store, closed?: ReadonlySet<string>): TagsBundle {
   if (!SCHEMAS.TAGS_NIGHT) return { on: false, memories: [], untagged: 0, vocabulary: [], pairs: [], cards: [], unkinded: 0 };
   // What the night may not read (`dream/slices.ts`) is asked past, so it never holds a night's places.
-  const asked = store.untaggedMemories(SCHEMAS.TAGS_BACKFILL_PER_NIGHT + (closed?.size ?? 0));
+  const asked = store.asShown().untaggedMemories(SCHEMAS.TAGS_BACKFILL_PER_NIGHT + (closed?.size ?? 0));
   const untagged = { total: asked.total, memories: asked.memories.filter((m) => closed?.has(m.id) !== true).slice(0, SCHEMAS.TAGS_BACKFILL_PER_NIGHT) };
-  const cards = store.unkindedCards(SCHEMAS.TAGS_KINDS_PER_NIGHT, undefined, closed);
+  const cards = store.asShown().unkindedCards(SCHEMAS.TAGS_KINDS_PER_NIGHT, undefined, closed);
   // A tag only closed rows carry is that folder's word: in neither list.
   const shut = closed !== undefined && closed.size > 0;
   const openWords = shut ? new Set(tallyTags(store).flatMap((t) => (t.memories.some((id) => !closed.has(id)) ? t.words : []))) : null;

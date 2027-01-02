@@ -2127,7 +2127,7 @@ function setDownWakeLine(cp: Counterpart, now: number, own: string | null): { li
 
 /** "Last night", by title and door: the night's own words on what ran, no ids; and the night's own line, when it left one a reader here may read. */
 function nightWords(cp: Counterpart, at: string, here: WakeHere | undefined, scope: string): { line: string; own: string | null; reflection: string | null } | null {
-  const store = cp.store;
+  const store = cp.store.asShown();
   const readable = (s: string | null): boolean => {
     if (s === null || s.trim().length === 0) return true;
     if (scope.length > 0 && norm(s) === scope) return true;
@@ -2282,7 +2282,7 @@ export function summaryLessPage(summary: string, page: string, about: string): s
 /** The own line of the reflection before `id` (the newest reflected one dated before it), or null. Reads only. */
 function previousOwn(cp: Counterpart, id: string | null): string | null {
   if (id === null) return null;
-  const store = cp.store;
+  const store = cp.store.asShown();
   const self = store.reflection(id);
   if (self === undefined) return null;
   for (const r of store.reflections({ limit: SHAPE.NEWS_NIGHTS_READ })) {

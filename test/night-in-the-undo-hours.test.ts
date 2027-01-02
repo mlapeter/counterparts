@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { dreamListLines, dreamShowLines } from "../src/adapters/cli/dream-core.js";
 import { exportStore } from "../src/adapters/cli/export.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { Dashboard } from "../src/adapters/dashboard/index.js";
@@ -19,6 +20,7 @@ import { CLAUDE_CODE_BUDGET_BYTES } from "../src/adapters/config.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { requestsOf } from "../src/core/recall/standing.js";
+import type { Store } from "../src/core/store/index.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 
@@ -71,17 +73,20 @@ async function night(): Promise<{ id: string; dream: string; reflection: string;
 }
 /** Everywhere a person, or the next night, reads it. */
 async function read(n: { id: string; dream: string; reflection: string; entry: string }): Promise<Record<string, string>> {
-  const s = c.store;
+  const s = c.store.asShown();
   const dash = Dashboard.open({ dir });
   const src = dash.source;
   const target = mkdtempSync(join(tmpdir(), "counterparts-undo-export-"));
-  expect(exportStore(s, { target, plaintext: true, markdown: true, versions: true }).ok).toBe(true);
+  expect(exportStore(c.store, { target, plaintext: true, markdown: true, versions: true }).ok).toBe(true);
   const markdown = (readdirSync(target, { recursive: true }) as string[]).sort().map((f) => join(target, f)).filter((f) => statSync(f).isFile()).map((f) => readFileSync(f, "utf8"));
   rmSync(target, { recursive: true, force: true });
   const places = {
     "last dream": await call("recall", { handle: "last dream" }),
     "recall by id": await call("recall", { ids: [n.dream, n.reflection, n.entry] }),
     "recall, facts": await call("recall", { question: "what about the boats and the harbour?" }),
+    "recall on a prompt": c.recall.build({ sessionId: "prompt", text: "boats and the harbour early, with the kettle" }).injection,
+    "the terminal's dream --show": dreamShowLines(c, n.dream),
+    "the terminal's list of nights": dreamListLines(c),
     "recall, meaning": await call("recall", { question: "what has the harbour been to me?", mode: "meaning" }),
     "a chat's start": c.wake(CLAUDE_CODE_BUDGET_BYTES, { date: "2026-12-01" }, { scope: dir, session: "fresh", exportsFrom: () => true }).text,
     dream: s.dream(n.dream),
@@ -111,9 +116,9 @@ describe("in the hours a delete can be undone", () => {
     expect(saying(whole)).toEqual(Object.keys(whole));
     const stored = raw();
     expect(holdForRemoval(c.store, n.id).ok).toBe(true);
-    expect(c.store.dream(n.dream)).toMatchObject({ title: "(redacted)", journal: `Lamps over a yard. The boats were out.\n\n${CUT_MARK}` });
-    expect(c.store.reflection(n.reflection)!.entry).toBe(`I like the harbour early. The kettle sang.\n\n${CUT_MARK}`);
-    expect(c.store.row(n.entry)!.body).toBe(`I like the harbour early. The kettle sang.\n\n${CUT_MARK}`);
+    expect(c.store.asShown().dream(n.dream)).toMatchObject({ title: "(redacted)", journal: `Lamps over a yard. The boats were out.\n\n${CUT_MARK}` });
+    expect(c.store.asShown().reflection(n.reflection)!.entry).toBe(`I like the harbour early. The kettle sang.\n\n${CUT_MARK}`);
+    expect(c.store.asShown().row(n.entry)!.body).toBe(`I like the harbour early. The kettle sang.\n\n${CUT_MARK}`);
     expect(saying(await read(n))).toEqual([]);
     expect(c.reflections.pendingShare({ session: "another" })).toBeNull();
     expect(JSON.parse(stored)[0]).toEqual(JSON.parse(before)[0]);
@@ -127,29 +132,29 @@ describe("in the hours a delete can be undone", () => {
   test("the erase stores what was already seen", async () => {
     const n = await night();
     holdForRemoval(c.store, n.id);
-    const seen = [c.store.dream(n.dream), c.store.reflection(n.reflection), c.store.row(n.entry)!.body, c.store.row(n.entry)!.title];
+    const seen = [c.store.asShown().dream(n.dream), c.store.asShown().reflection(n.reflection), c.store.asShown().row(n.entry)!.body, c.store.asShown().row(n.entry)!.title];
     now += DAY + 3_600_000;
     expect(sweepHeldRemovals(c.store, { now }).erased.map((e) => e.id)).toEqual([n.id]);
-    expect([c.store.dream(n.dream), c.store.reflection(n.reflection), c.store.row(n.entry)!.body, c.store.row(n.entry)!.title]).toEqual(seen);
+    expect([c.store.asShown().dream(n.dream), c.store.asShown().reflection(n.reflection), c.store.asShown().row(n.entry)!.body, c.store.asShown().row(n.entry)!.title]).toEqual(seen);
     expect(raw()).not.toContain(MARK);
   });
 
-  test("a second finish, a share told and a rewrite of what was read keep the stored words for the undo", async () => {
+  test("a second finish keeps the stored words for the undo, and every writer reads them", async () => {
     const n = await night();
     const was = c.store["ops"].get<Record<string, unknown>>("SELECT entry, share, share_state, cites, share_cites, detail FROM reflections WHERE id = ?", n.reflection)!;
-    const body = c.store.row(n.entry)!.body;
+    const entry = c.store.readProse(n.entry);
     holdForRemoval(c.store, n.id);
     await call("reflect", { phase: "finish", reflection: n.reflection, line: "A quiet one." });
-    const seen = c.store.readProse(n.entry);
-    c.store.revise(n.entry, { body: seen.body, title: seen.title, meta: { ...seen.meta, touched: true } });
+    // What writes, copies or sends reads what is stored, and the shown store writes nothing.
+    expect(c.store.readProse(n.entry)).toMatchObject({ title: entry.title!, body: entry.body });
+    expect(() => (c.store.asShown() as Store).revise(n.entry, { body: "x" })).toThrow("OBSERVER_REFUSED");
     expect(saying(await read(n))).toEqual([]);
 
     releaseHold(c.store, n.id);
     const is = c.store["ops"].get<Record<string, unknown>>("SELECT entry, share, share_state, cites, share_cites, detail FROM reflections WHERE id = ?", n.reflection)!;
     expect({ ...is, detail: null }).toEqual({ ...was, detail: null });
     expect(JSON.parse(String(is["detail"]))).toMatchObject({ title: JSON.parse(String(was["detail"])).title, line: "A quiet one." });
-    expect(c.store.row(n.entry)!.body).toBe(body);
-    expect(c.store.readProse(n.entry).meta["touched"]).toBe(true);
+    expect(c.store.asShown().readProse(n.entry)).toEqual(c.store.readProse(n.entry));
   });
 
   test("a night that was shown the memory reads whole as the erase leaves it, and comes back", async () => {
@@ -158,9 +163,9 @@ describe("in the hours a delete can be undone", () => {
     const dream = String((await call("dream", { phase: "begin" }))["dream"]);
     await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard. Somebody needed money." });
     holdForRemoval(c.store, id);
-    expect(c.store.dream(dream)!.journal).toContain("redacted");
+    expect(c.store.asShown().dream(dream)!.journal).toContain("redacted");
     releaseHold(c.store, id);
-    expect(c.store.dream(dream)).toMatchObject({ title: "A yard", journal: "Lamps over a yard. Somebody needed money." });
+    expect(c.store.asShown().dream(dream)).toMatchObject({ title: "A yard", journal: "Lamps over a yard. Somebody needed money." });
   });
 
   test("what a night asks about who may be told is worked out again at the delete, and at the undo", async () => {
@@ -172,12 +177,12 @@ describe("in the hours a delete can be undone", () => {
     await call("reflect", { phase: "finish", reflection, title: "A harbour", entry: `I like the harbour early. ${asked} The kettle sang.`, cites: [ferry] });
     const entry = c.store.reflection(reflection)!.entry_id!;
     const id = put(asked);
-    const before = requestsOf(c.store, entry);
+    const before = requestsOf(c.store.asShown(), entry);
     expect(before.join()).toContain(MARK);
     holdForRemoval(c.store, id);
-    expect(requestsOf(c.store, entry).join()).not.toContain(MARK);
+    expect(requestsOf(c.store.asShown(), entry).join()).not.toContain(MARK);
     releaseHold(c.store, id);
-    expect(requestsOf(c.store, entry)).toEqual(before);
+    expect(requestsOf(c.store.asShown(), entry)).toEqual(before);
   });
 
   const SECOND = "Ottilie hid the brass key under the chapel step.";
@@ -192,7 +197,7 @@ describe("in the hours a delete can be undone", () => {
       const said = [SAID, SECOND];
       const ids = said.map(put);
       for (const id of ids) expect(holdForRemoval(c.store, id).ok).toBe(true);
-      const words = (): string => JSON.stringify([c.store.dream(dream), c.store.reflection(reflection), c.store.readProse(entry)]);
+      const words = (): string => JSON.stringify([c.store.asShown().dream(dream), c.store.asShown().reflection(reflection), c.store.asShown().readProse(entry)]);
       for (const w of said) expect(words()).not.toContain(w);
       // Read, then erased by the owner at once, while the other waits.
       const other = 1 - first;
@@ -202,13 +207,36 @@ describe("in the hours a delete can be undone", () => {
       for (const w of said) expect(words()).not.toContain(w);
       expect(raw()).not.toContain(said[first] as string);
       expect(releaseHold(c.store, ids[other] as string).ok).toBe(true);
-      expect(c.store.dream(dream)!.journal).toContain(said[other] as string);
-      expect(c.store.reflection(reflection)!.entry).toContain(said[other] as string);
-      expect(c.store.readProse(entry).body).toContain(said[other] as string);
+      expect(c.store.asShown().dream(dream)!.journal).toContain(said[other] as string);
+      expect(c.store.asShown().reflection(reflection)!.entry).toContain(said[other] as string);
+      expect(c.store.asShown().readProse(entry).body).toContain(said[other] as string);
       expect(words()).toContain("The kettle sang.");
       expect(words()).not.toContain(said[first] as string);
     });
   }
+
+  test("a belief the dream proposed in its words is neither offered nor adopted nor let go, and an undo offers it again", async () => {
+    const other = put("The ferry leaves at seven on Fridays.");
+    const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+    await call("dream", { phase: "propose", dream, changes: [{ action: "belief-candidate", subject: "us", text: `We both heard that ${SAID}`, sources: [other] }] });
+    await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard." });
+    const first = await call("reflect", { phase: "begin", dream });
+    const offered = (x: unknown): number => JSON.stringify(x).split(`${dream}#`).length - 1;
+    expect(offered(first)).toBeGreaterThan(0);
+    now += 60_000;
+    const id = put(SAID);
+    holdForRemoval(c.store, id);
+    // Begun before the delete, finished after it.
+    const candidate = `${dream}#${String(c.store.dreamChanges(dream).find((x) => x.action === "belief-candidate")!.seq)}`;
+    const reflection = String(first["reflection"]);
+    const finish = await call("reflect", { phase: "finish", reflection, entry: "I like the harbour early.", beliefs: { adopt: [{ candidate }] } });
+    expect(JSON.stringify(finish)).toContain("candidate-not-shown");
+    expect(c.store.reflection(reflection)!.detail).not.toContain("let-go");
+    const again = (): readonly unknown[] => c.reflections["beliefsInPlay"](c.store.livedDay(), [], dream)?.candidates ?? [];
+    expect(again()).toEqual([]);
+    releaseHold(c.store, id);
+    expect(JSON.stringify(again())).toContain(MARK);
+  });
 
   for (const held of [false, true]) {
     test(`the next night's own reading ${held ? "in those hours says nothing of it" : "says it while nothing is deleted"}`, async () => {

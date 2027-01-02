@@ -2,7 +2,7 @@
  * WHAT A NIGHT SAYS WITHOUT A DELETED MEMORY (2027-01-02): a dream's title and
  * journal, a reflection's entry, share, title and own line, and the entry's
  * memory. Decided here once, and asked twice: in the 24 hours an undo has, as a
- * night is read (`Store#dream`, `Store#reflection`), with nothing stored changed;
+ * night is shown (`Store#asShown`), with nothing stored changed;
  * then by the erase, which stores it (`owner-op-seam.ts`).
  *
  * A night that was shown the memory, cited it or changed it goes whole. One
@@ -156,23 +156,6 @@ export function hiddenRows(db: Db, denied: (id: string) => boolean): { id: strin
     .filter((r) => denied(r.id));
 }
 
-const listOf = (json: string): unknown[] => {
-  try {
-    const v: unknown = JSON.parse(json);
-    return Array.isArray(v) ? v : [];
-  } catch {
-    return [];
-  }
-};
-const objectOf = (json: string): Record<string, unknown> => {
-  try {
-    const v: unknown = JSON.parse(json);
-    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-};
-
 interface Gone {
   readonly id: string;
   readonly quotes: Quotes;
@@ -295,39 +278,4 @@ export class SeenNights {
       return now === undefined ? m : { ...m, title: now.title, ...(m.body === undefined || m.body === "" ? {} : { body: now.body }) };
     });
   }
-
-  /**
-   * WHAT A WRITER GIVES BACK OF A REFLECTION IT READ THIS WAY is not news: a field that comes back as it was seen is
-   * kept as it is stored, and an id it was not shown stays in its list. Else a second finish in those hours would
-   * store the cut, and an undo could not bring it back.
-   */
-  patchOf<P extends { entry?: string | null; share?: string | null; cites?: readonly string[]; shareCites?: readonly string[]; shareState?: string; detail?: Record<string, unknown> }>(stored: ReflectionRow, patch: P): P {
-    const seen = this.reflection(stored);
-    if (seen === stored) return patch;
-    const out = { ...patch };
-    if (patch.entry === seen.entry) out.entry = stored.entry;
-    const hidden = (was: string, is: string): string[] => {
-      const shown = new Set(listOf(is));
-      return listOf(was).filter((x): x is string => typeof x === "string" && !shown.has(x));
-    };
-    if (patch.cites !== undefined) out.cites = [...new Set([...patch.cites, ...hidden(stored.cites, seen.cites)])];
-    // A share it couldn't see is not one it took back: having none of its own to offer, it leaves that one as it was.
-    const unseenShare = seen.share !== stored.share || seen.share_state !== stored.share_state;
-    if (unseenShare && patch.share !== undefined && (patch.share === null || patch.share === seen.share)) {
-      delete out.share;
-      delete out.shareCites;
-      if (patch.shareState === "none") delete out.shareState;
-    }
-    if (patch.detail !== undefined) out.detail = unseen(patch.detail, objectOf(seen.detail), objectOf(stored.detail)) as Record<string, unknown>;
-    return out;
-  }
-}
-
-/** `given`, with each part of it that is as it was `seen` put back as it is `stored`. */
-function unseen(given: unknown, seen: unknown, stored: unknown): unknown {
-  if (JSON.stringify(given) === JSON.stringify(seen)) return stored;
-  if (Array.isArray(given) && Array.isArray(seen) && Array.isArray(stored) && seen.length === stored.length) return given.map((x, i) => (i < seen.length ? unseen(x, seen[i], stored[i]) : x));
-  const plain = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
-  if (plain(given) && plain(seen) && plain(stored)) return Object.fromEntries(Object.entries(given).map(([k, v]) => [k, k in seen ? unseen(v, seen[k], stored[k]) : v]));
-  return given;
 }

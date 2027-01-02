@@ -136,7 +136,13 @@ export function untaggedMemories(store: Store, limit: number): { memories: Untag
       LIMIT ?`,
     Math.max(0, Math.floor(limit)),
   );
-  return { memories: store["nights"]().memories(memories), total };
+  return { memories, total };
+}
+
+interface Worded {
+  readonly id: string;
+  readonly title: string | null;
+  readonly body: string;
 }
 
 /** A live named card with no subject kind yet, and a few titles of what names it. */
@@ -149,7 +155,7 @@ export interface UnkindedCard {
 }
 
 /** Live named cards whose `subject_kind` is unset, most-linked first, each with up to `titles` titles (or openings) of its newest memories. */
-export function unkindedCards(store: Store, limit: number, titles = 4, closed?: ReadonlySet<string>): { cards: UnkindedCard[]; total: number } {
+export function unkindedCards(store: Store, limit: number, titles = 4, closed?: ReadonlySet<string>, asShown: (rows: Worded[]) => Worded[] = (rows) => rows): { cards: UnkindedCard[]; total: number } {
   if (!store.hasColumn("memories", "subject_kind") || !has(store, "memory_subjects")) return { cards: [], total: 0 };
   const rows = ops(store).all<{ id: string; kind: string; meta: string; links: number }>(
     `SELECT c.id AS id, c.kind AS kind, c.meta AS meta,
@@ -172,13 +178,14 @@ export function unkindedCards(store: Store, limit: number, titles = 4, closed?: 
   });
   const cards = named.slice(0, Math.max(0, Math.floor(limit))).map((c) => ({
     ...c,
-    titles: store["nights"]()
-      .memories(ops(store).all<{ id: string; title: string | null; body: string }>(
+    titles: asShown(
+      ops(store).all<Worded>(
         `SELECT m.id AS id, m.title AS title, m.body AS body FROM memory_subjects s JOIN memories m ON m.id = s.memory_id
           WHERE s.subject_id = ? AND m.archived = 0 AND m.body != '' AND ${NOT_CARD_FACT}
           ORDER BY m.birth_day DESC, m.id${shut ? "" : " LIMIT ?"}`,
         ...(shut ? [c.id] : [c.id, titles]),
-      ))
+      ),
+    )
       .filter((m) => !shut || !closed.has(m.id))
       .slice(0, titles)
       .map((m) => (m.title ?? m.body).replace(/\s+/g, " ").slice(0, 120)),

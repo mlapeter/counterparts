@@ -31,7 +31,7 @@ import { isNightRow, memoryClosedTo, memoryFolder } from "./dream/slices.js";
 import { replacementGone } from "./recall/standing.js";
 import { WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
 import { stemTerm } from "./store/stem.js";
-import type { MemoryRow, Store } from "./store/index.js";
+import type { MemoryRow, ReadOnlyStore, Store } from "./store/index.js";
 import { recurrenceOfRow } from "./store/shapes.js";
 import { addDays, daySpan, isDay, localDate, stampDay, startOfLocalDay } from "./time.js";
 import { isTold } from "./told.js";
@@ -210,7 +210,7 @@ function headOf(title: string): string | null {
  * (the shop launched one day early). A range by its last day (2026-11-16); an
  * item with no day or range never settles.
  */
-export function happenedAlready(store: Store, id: string, at: string, opts: { readonly open?: (row: MemoryRow) => boolean } = {}): string | null {
+export function happenedAlready(store: ReadOnlyStore, id: string, at: string, opts: { readonly open?: (row: MemoryRow) => boolean } = {}): string | null {
   try {
     const item = store.row(id);
     if (item === undefined || item.created_at === null || item.created_at === undefined || recurrenceOfRow(item) !== null) return null;
