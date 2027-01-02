@@ -85,11 +85,18 @@ class Eraser {
         while (!existsSync(${JSON.stringify(join(root, what.id))} + ".go." + at)) Atomics.wait(nap, 0, 0, 5);
       };
       const s = Store.open({ dir: ${JSON.stringify(join(root, "store"))}, snapshotsDir: ${JSON.stringify(join(root, "snaps"))}, timeZone: "UTC", embed });
-      // Every row read, and the index still this one's alone.
-      const whole = s.rebuildCache.bind(s);
-      s.rebuildCache = (o) => { const r = whole(o); stop("indexing"); return r; };
+      const transaction = s.cache.transaction.bind(s.cache);
       const real = s.reindexSince.bind(s);
-      s.reindexSince = (m) => { const r = real(m); stop("indexed"); return r; };
+      s.reindexSince = function* (m) {
+        // Every row read in one piece, and the index still this one's alone.
+        s.pieceMs = Infinity;
+        let depth = 0;
+        s.cache.transaction = (fn) => transaction(() => { depth += 1; const r = fn(); depth -= 1; if (depth === 0) stop("indexing"); return r; });
+        const r = yield* real(m);
+        s.cache.transaction = transaction;
+        stop("indexed");
+        return r;
+      };
       const out = ownerRemoval(s, { targetId: ${JSON.stringify(what.id)}, actor: "owner", reason: "asked", requestedAt: Date.now() }, {
         onEvent: (name, data) => { if (name === "cli.removal.stage") stop(data.stage); },
       });
@@ -214,8 +221,8 @@ test("an erase with nobody beside it is a small one, and so is the one after it"
   const s = store();
   const whole: boolean[] = [];
   const real = s.reindexSince.bind(s);
-  s.reindexSince = (m) => {
-    const r = real(m);
+  s.reindexSince = function* (m) {
+    const r = yield* real(m);
     whole.push(r.rebuilt);
     return r;
   };

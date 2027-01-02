@@ -44,12 +44,13 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
-import { dreamWithout, quotesOf, reflectionWithout } from "./night-words.js";
-import type { EntryWords, Quotes, ReflectionWords } from "./night-words.js";
-import { REDACTED_REFLECTION, clearCandidates } from "./reflection-words.js";
+import { contentWords } from "../self/content-words.js";
+import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
+import type { EntryWords, Quotes } from "./night-words.js";
+import { ERASED_TO_KEY, REDACTED_REFLECTION, clearCandidates, erasedSoFar } from "./reflection-words.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
-import { SAME_SAID, holdCardFacts } from "./joined-copies.js";
+import { SAME_SAID, holdCardFacts, lastRecorded } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -102,6 +103,10 @@ export type OwnerOpSite = "chaseRemoved" | "unarchiveMerged" | "unarchiveTwin";
 export interface OwnerOpAccess {
   readonly dir: string;
   ownerMutate<T>(site: OwnerOpSite, fn: (db: Db) => T): T;
+  /** A reading beside any write. */
+  read<T>(fn: (db: Db) => T): T;
+  /** Says when a piece of work has lasted long enough (`store/index.ts#Steps`). */
+  over(): () => boolean;
   /** The index is owed what this write does to the rows (`store/index.ts#ERASING_META_KEY`). Inside the write. */
   oweIndex(): void;
   rawRow(id: string): MemoryRow | undefined;
@@ -147,6 +152,43 @@ export interface ChaseReport {
 /** The archived-reason a neutralized row carries, so raw SQL reads honestly too. */
 export const REMOVED_REASON = "removed-by-owner";
 
+/** What `readNights` found: of each memory, as it stood then, which texts of the nights say it. */
+export interface NightsRead {
+  /** The newest line of the removal record then. */
+  readonly at: number;
+  readonly of: ReadonlyMap<string, { readonly title: string | null; readonly body: string; readonly said: ReadonlyMap<string, boolean> }>;
+}
+
+/**
+ * WHICH NIGHTS QUOTE THESE MEMORIES, asked BEFORE the write that erases them (2027-01-02), in pieces: for a phrase it
+ * finds it reads the whole store, and inside the write nobody could save meanwhile. `chaseRemoved` takes the answers; a
+ * night written since, or a memory that says something else by then, it asks about itself. It asks about everything
+ * again when ANOTHER memory was erased in between: each would have counted the other among those that have a phrase too.
+ * Not when one of those was only corrected or put away meanwhile: that is as if it had been done right after the erase.
+ */
+export function* readNights(store: Store, ids: readonly string[]): Generator<void, NightsRead> {
+  const access = GRANTS.get(store);
+  if (access === undefined) return { at: 0, of: new Map() };
+  const at = lastRecorded(store);
+  const over = access.over();
+  const memories = ids.flatMap((id) => {
+    const row = access.rawRow(id);
+    return row === undefined ? [] : [{ id, title: row.title, body: row.body }];
+  });
+  const asked = access.read((db) => askedOfNights(store, db, memories));
+  let step = asked.next();
+  while (step.done !== true) {
+    if (over()) yield;
+    step = asked.next();
+  }
+  const said = step.value;
+  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, said: said.get(id) ?? new Map<string, boolean>() }])) };
+}
+
+/** Was a memory erased since, other than those it was asked for? Inside the write. */
+const outOfDate = (db: Db, nights: NightsRead): boolean =>
+  db.all<{ id: string }>("SELECT memory_id AS id FROM removal_record WHERE seq > ? AND stage = 'chased'", nights.at).some((r) => !nights.of.has(r.id));
+
 /**
  * Remove one memory's box-2 state, in ONE transaction, and append the `chased`
  * stage inside it — so the record and the removal land together or not at all.
@@ -182,10 +224,12 @@ export const REMOVED_REASON = "removed-by-owner";
  *
  * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
  *
+ * `nights`: what `readNights` found a moment ago. Without it everything is asked here.
+ *
  * It refuses outright unless the id is already dark: a chase without a record
  * is the one outcome worse than a chase that did not happen (§16 G10).
  */
-export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string): ChaseReport {
+export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string, nights?: NightsRead): ChaseReport {
   const access = GRANTS.get(store);
   if (access === undefined) {
     throw new StoreError("OWNER_OP_UNGRANTED", { id, site: "chaseRemoved" });
@@ -282,7 +326,11 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // stay listed — but its title and entry are replaced by a line saying they
     // were redacted; of one that only quotes it, just the sentences that do go
     // (`cut-night.ts`, 2027-01-02). Asked before the words below are blanked.
-    const quoted = quotesOf(store, db, { title: row?.title ?? null, body: row?.body ?? "" }, all);
+    const its = { title: row?.title ?? null, body: row?.body ?? "" };
+    const read = nights === undefined || outOfDate(db, nights) ? undefined : nights.of.get(id);
+    const known = read !== undefined && read.body === its.body && read.title === its.title ? read.said : undefined;
+    let asked: Quotes | null = null;
+    const quoted: Quotes = Object.assign((text: string): boolean => known?.get(text) ?? (asked ??= quotesOf(store, db, its, all))(text), { words: contentWords(its.body) });
     const journals = redactDreamJournals(db, id, quoted);
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
@@ -548,10 +596,12 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   const report = access.ownerMutate("chaseRemoved", (db) => {
     // In this write and no other: from the moment a row is blank, the index is known to be behind it.
     access.oweIndex();
+    const before = erasedSoFar(db);
     const own = one(db, id);
     const copied = all.slice(1).map((c) => one(db, c));
     // In the same write (2027-01-01): killed after it, they were left in sight, with its words.
     holdCardFacts(store, all);
+    db.run("UPDATE meta SET value = ? WHERE key = ? AND value = ?", erasedSoFar(db), ERASED_TO_KEY, before);
     return { ...own, copies: copied };
   });
   for (const back of unarchived) access.reindexLexical(back);
@@ -647,13 +697,9 @@ function blankCopiedNudgeWords(db: Db, id: string): number {
  * list stay. Returns how many journals changed. Inside the caller's transaction.
  */
 function redactDreamJournals(db: Db, id: string, quotes: Quotes): number {
-  const changed = new Set(
-    db
-      .all<{ dream_id: string }>("SELECT DISTINCT dream_id FROM dream_changes WHERE ref = ? OR ref2 = ?", id, id)
-      .map((r) => r.dream_id),
-  );
+  const changed = dreamsChanging(db, id);
   let n = 0;
-  for (const d of db.all<{ id: string; shown: string; title: string | null; journal: string | null }>("SELECT id, shown, title, journal FROM dreams WHERE journal IS NOT NULL OR title IS NOT NULL")) {
+  for (const d of dreamNights(db)) {
     const now = dreamWithout(d, id, changed.has(d.id), quotes);
     if (now === null) continue;
     db.run("UPDATE dreams SET title = ?, journal = ? WHERE id = ?", now.title, now.journal, d.id);
@@ -668,7 +714,7 @@ function redactDreamJournals(db: Db, id: string, quotes: Quotes): number {
  */
 function redactReflections(db: Db, id: string, quotes: Quotes): number {
   let n = 0;
-  for (const r of db.all<ReflectionWords & { id: string; entry_id: string | null }>("SELECT id, shown, cites, share_cites, entry, entry_id, share, share_state, detail FROM reflections")) {
+  for (const r of reflectionNights(db)) {
     const now = reflectionWithout(r, id, quotes);
     if (now === null) continue;
     db.run(

@@ -438,7 +438,7 @@ export async function runOnce(input: {
   /** The store's clock (`storeClockOf`, hosted's `storeClock` across the spawn).
    *  Absent: the system clock, as before. */
   storeNow?: () => number;
-  /** The store's `walPages` (`walPagesOf`, hosted's across the spawn). Absent: SQLite's own. */
+  /** The store's `walPages` (`walPagesOf`, hosted's across the spawn). Absent: SQLite's own, and no server beside this. */
   walPages?: number;
   onEvent?: (name: string, data: Record<string, string | number | boolean | null>) => void;
 }): Promise<RunReport> {
@@ -735,6 +735,9 @@ export async function runOnce(input: {
     try {
       const swept = sweepHeldRemovals(counterpart.store, {
         ...(input.now === undefined ? {} : { now: input.now() }),
+        // Beside a server: it can't save to the store while its files are written anew, so it has that done at a moment of
+        // its own (`hosted/src/rewrite.ts`), and finds here what it is for.
+        ...(input.walPages === undefined ? {} : { files: "later" as const }),
         onEvent: emit,
       });
       if (swept.due > 0) emit("runner.holds", { due: swept.due, erased: swept.erased.length, failed: swept.failed.length });

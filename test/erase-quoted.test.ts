@@ -11,7 +11,11 @@ import { join } from "node:path";
 
 import { Counterpart } from "../src/core/counterpart.js";
 import { CUT_MARK } from "../src/core/cut-night.js";
-import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
+import { REMOVAL_HOLD_MS, drain } from "../src/core/store/index.js";
+import type { Steps } from "../src/core/store/index.js";
+import { chaseRemoved, readNights } from "../src/core/store/owner-op-seam.js";
+import { sweepSteps } from "../src/adapters/cli/removal.js";
 
 let dir: string;
 let c: Counterpart;
@@ -78,4 +82,96 @@ test("the same title among two others is still found, and erasing them one by on
   expect(gate()).toContain("swifts");
   erase(ids[1] as string);
   expect(gate()).toContain("redacted");
+});
+
+/** The erase a server does, in as many pieces as there can be. */
+function sweep(id: string): Steps<unknown> {
+  (c.store as unknown as { pieceMs: number }).pieceMs = 0;
+  if (!holdForRemoval(c.store, id).ok) throw new Error(`not held: ${id}`);
+  return sweepSteps(c.store, { now: at() + REMOVAL_HOLD_MS + 60_000 });
+}
+/** How often the whole store is read for a phrase, and how often of those inside a write, where everybody waits. */
+function readings(): { all: number; inWrite: number } {
+  const n = { all: 0, inWrite: 0 };
+  const db = c.store["ops"];
+  const { all, transaction } = { all: db.all.bind(db), transaction: db.transaction.bind(db) };
+  let depth = 0;
+  Object.assign(db, {
+    transaction: (fn: () => unknown) => transaction(() => {
+      depth += 1;
+      try {
+        return fn();
+      } finally {
+        depth -= 1;
+      }
+    }),
+    all: (sql: string, ...args: never[]) => {
+      if (sql.includes("body LIKE ? OR title LIKE ?")) {
+        n.all += 1;
+        if (depth > 0) n.inWrite += 1;
+      }
+      return all(sql, ...args);
+    },
+  });
+  return n;
+}
+const chased = (id: string): boolean => c.store.removalRecord(id).some((r) => r.stage === "chased");
+
+test("an erase in pieces reads the store for a phrase before its write, one reading to a piece, and finds the same", () => {
+  const quoted = dreamt("Rain on glass. I heard that Ottilie sold her wedding ring to pay the vet, and a door shut.");
+  const everyday = dreamt("At the end of the day I had to carry the whole crate alone.");
+  const unlike = dreamt("The lake froze and somebody skated to the far side with a lantern.");
+  for (const what of ["soup", "silence", "the radio"]) put(`At the end of the day I like ${what}. At the end of the day I had it again.`);
+  const id = put("Ottilie sold her wedding ring to pay the vet and told only me. At the end of the day I like to say nothing.");
+  const n = readings();
+  const steps = sweep(id);
+  for (let before = 0; !chased(id); before = n.all) {
+    steps.next();
+    expect(n.all - before).toBeLessThanOrEqual(1);
+  }
+  expect(n.all).toBeGreaterThan(1);
+  expect(n.inWrite).toBe(0);
+  while (steps.next().done !== true);
+  expect(quoted()).toBe(`Rain on glass.\n\n${CUT_MARK}`);
+  expect(everyday()).toContain("the whole crate");
+  expect(unlike()).toContain("lantern");
+});
+
+test("a night written while the erase was asking about the others loses the words too", () => {
+  const early = dreamt("The lake froze and somebody skated to the far side with a lantern.");
+  const id = put("Ottilie sold her wedding ring to pay the vet and told only me.");
+  const steps = sweep(id);
+  for (let i = 0; i < 400 && !c.store.removalRecord(id).some((r) => r.stage === "requested"); i += 1) steps.next();
+  for (let i = 0; i < 6; i += 1) steps.next();
+  expect(chased(id)).toBe(false);
+  const late = dreamt("Rain on glass. I heard that Ottilie sold her wedding ring to pay the vet, and a door shut.");
+  while (steps.next().done !== true);
+  expect(late()).toBe(`Rain on glass.\n\n${CUT_MARK}`);
+  expect(early()).toContain("lantern");
+});
+
+test("two erased at once do not each count the other among those who say it too", () => {
+  const gate = dreamt("We walked past the garden gate and the swifts were out.");
+  const [a, b] = ["It needs paint.", "It was left open.", "It squeaks.", "Jory broke it."].map((body) => put(body, "The garden gate")) as [string, string];
+  const n = readings();
+  const steps = sweep(a);
+  while (n.all === 0) steps.next();
+  expect(chased(a)).toBe(false);
+  erase(b);
+  expect(gate()).toContain("swifts");
+  while (steps.next().done !== true);
+  expect(gate()).toContain("redacted");
+});
+
+test("two memories erased together from one night: the second is asked about the night as the first left it, before the write", () => {
+  const night = dreamt("There was rain on the glass and a lamp. Ottilie sold her wedding ring to pay the vet. Jory painted the old garden gate green again. A door shut.");
+  const ids = [put("Ottilie sold her wedding ring to pay the vet and told only me."), put("Jory painted the old garden gate green again before the party.")];
+  const read = drain(readNights(c.store, ids));
+  const n = readings();
+  for (const id of ids) {
+    for (const stage of ["requested", "dark"] as const) c.store.appendRemovalRecord({ memoryId: id, stage, actor: "owner", reason: "test" });
+    chaseRemoved(c.store, id, "owner", [], undefined, read);
+  }
+  expect(n.all).toBe(0);
+  expect(night()).toBe(`There was rain on the glass and a lamp. A door shut.\n\n${CUT_MARK}`);
 });

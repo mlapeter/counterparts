@@ -13,6 +13,7 @@
  */
 import { CUT_MARK, cutNight, givesAway } from "../cut-night.js";
 import { likenessTo } from "../likeness.js";
+import type { Likeness } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
 import type { Db } from "./db.js";
@@ -53,7 +54,7 @@ function saidByOthers(db: Db, gone: readonly string[]): (like: string) => string
 }
 
 /** The test for one deleted memory. `gone`: the ids deleted with it, which aren't others that say it too. */
-export function quotesOf(store: Pick<Store, "list" | "docFrequency">, db: Db, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): Quotes {
+export function quotesOf(store: Pick<Store, "list" | "docFrequency">, db: Db, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): Quotes & Likeness {
   return Object.assign(likenessTo(store, [memory.body], { title: memory.title, elsewhere: saidByOthers(db, gone) }), { words: contentWords(memory.body) });
 }
 
@@ -147,6 +148,82 @@ export function reflectionWithout(r: ReflectionWords, id: string, quotes: Quotes
     return { title: title !== null && cut.goes(title.replace(/^Reflected: /u, "")) ? REDACTED_ENTRY_TITLE : title, body: left.text };
   };
   return { row, entryMemory };
+}
+
+/** The rows an erase reads, as it stores them (`owner-op-seam.ts`). */
+export type DreamNight = { readonly id: string; readonly shown: string; readonly title: string | null; readonly journal: string | null };
+export type ReflectionNight = ReflectionWords & { readonly id: string; readonly entry_id: string | null };
+export type ProposedNight = { readonly dream_id: string; readonly seq: number; readonly detail: string };
+export const dreamNights = (db: Db): DreamNight[] => db.all("SELECT id, shown, title, journal FROM dreams WHERE journal IS NOT NULL OR title IS NOT NULL");
+export const reflectionNights = (db: Db): ReflectionNight[] => db.all("SELECT id, shown, cites, share_cites, entry, entry_id, share, share_state, detail FROM reflections");
+/** The dreams that changed a memory. */
+export const dreamsChanging = (db: Db, id: string): ReadonlySet<string> =>
+  new Set(db.all<{ dream_id: string }>("SELECT DISTINCT dream_id FROM dream_changes WHERE ref = ? OR ref2 = ?", id, id).map((r) => r.dream_id));
+
+/** What a decision asks the word test, answered a step at a time; its result once nothing it asked is unanswered. */
+function* settled<T>(said: Map<string, boolean>, asking: Quotes & Likeness, make: (quotes: Quotes) => T): Generator<void, T> {
+  for (;;) {
+    const open = new Set<string>();
+    // Unanswered is "no" for now: the sentences are asked about at the next turn, once it is known that the night has one.
+    const made = make(Object.assign((text: string): boolean => said.get(text) ?? (text !== "" && (open.add(text), false)), { words: asking.words }));
+    yield;
+    if (open.size === 0) return made;
+    for (const text of open) {
+      said.set(text, yield* asking.steps(text));
+      yield;
+    }
+  }
+}
+
+/**
+ * EVERY QUESTION THE ERASE OF THESE MEMORIES WILL ASK THE WORD TEST, answered a step at a time, by deciding what it will
+ * decide, one memory after the other as it does: the second finds the nights as the first left them. Nothing is written.
+ */
+export function* askedOfNights(
+  store: Pick<Store, "list" | "docFrequency">,
+  db: Db,
+  memories: readonly { readonly id: string; readonly title: string | null; readonly body: string }[],
+): Generator<void, Map<string, Map<string, boolean>>> {
+  const answers = new Map<string, Map<string, boolean>>();
+  const ids = memories.map((m) => m.id);
+  const dreams = dreamNights(db);
+  const reflections = reflectionNights(db).map((r) => ({
+    row: r,
+    memory: r.entry_id === null ? undefined : db.get<EntryWords>("SELECT title, body FROM memories WHERE id = ? AND body != ''", r.entry_id),
+  }));
+  const changes = db.all<ProposedNight>("SELECT dream_id, seq, detail FROM dream_changes WHERE action = 'belief-candidate'");
+  yield;
+  for (const m of memories) {
+    const said = new Map<string, boolean>();
+    answers.set(m.id, said);
+    const asking = quotesOf(store, db, m, ids);
+    const changed = dreamsChanging(db, m.id);
+    yield;
+    for (const [i, d] of dreams.entries()) {
+      const now = yield* settled(said, asking, (q) => dreamWithout(d, m.id, changed.has(d.id), q));
+      if (now !== null) dreams[i] = { ...d, ...now };
+    }
+    for (const r of reflections) {
+      const now = yield* settled(said, asking, (q) => {
+        const left = reflectionWithout(r.row, m.id, q);
+        return left === null ? null : { row: left.row, memory: r.memory === undefined || r.row.entry_id === m.id ? r.memory : left.entryMemory(r.memory.title, r.memory.body) };
+      });
+      if (now === null) continue;
+      r.row = { ...r.row, ...now.row };
+      r.memory = now.memory;
+    }
+    let quotes: Quotes = asking;
+    const candidates = candidatesWithout(db, (x) => x === m.id, (text) => quotes(text));
+    for (const [i, c] of changes.entries()) {
+      const detail = yield* settled(said, asking, (q) => ((quotes = q), candidates.change(`${c.dream_id}#${String(c.seq)}`, c.detail)));
+      if (detail !== null) changes[i] = { ...c, detail };
+    }
+    for (const r of reflections) {
+      const detail = yield* settled(said, asking, (q) => ((quotes = q), candidates.reflection(r.row.detail)));
+      if (detail !== null) r.row = { ...r.row, detail };
+    }
+  }
+  return answers;
 }
 
 /** The deleted memories whose words are still in the store: in the hours an undo has, or with an erase not finished. */

@@ -15,10 +15,12 @@ import { join } from "node:path";
 import { nightRowTimeoutMs, runNight } from "../src/adapters/claude-code/night-run.js";
 import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
 import { run as cliRun } from "../src/adapters/cli/index.js";
+import { eraseCardFacts, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
 import { CARDS_TUNABLES, cardsNightLines } from "../src/core/dream/index.js";
+import { openDb } from "../src/core/store/db.js";
 import { OWNER_CARD_ID, cardFactOf, cardRecord, cardsWriting, isCardFact, readPersonCard, setCardsWriting, topLine } from "../src/core/person-card.js";
 import type { PersonCard } from "../src/core/person-card.js";
 import { localDate } from "../src/core/time.js";
@@ -622,6 +624,66 @@ describe("on and off a card", () => {
     await night(() => one(wen, { facts: [{ text: "Practises the tuba.", from: [b] }] }));
     expect(texts(wen)).toEqual(["Practises the tuba."]);
   });
+  test("clear says complete for a fact only once its words are out of the index and the files: not beside a reader, not cut short", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const src = await remember("Wennick practises brass in the town band.");
+    await remember("Wennick grew up on a barge.");
+    await night(() => one(wen, { facts: [{ text: "Practises brass in the town band.", from: [src] }] }));
+    const fact = card(wen)?.facts[0]?.id as string;
+    expect(typeof fact).toBe("string");
+    const holding = (): string[] => ["counterparts.sqlite", "counterparts.sqlite-wal", "cache/cache.sqlite", "cache/cache.sqlite-wal"].filter((f) => existsSync(join(dir, f)) && readFileSync(join(dir, f)).includes("Practises brass in"));
+    const last = (): string | undefined => using((c) => c.store.removalRecord(fact).at(-1)?.stage);
+    // A backup reads both files.
+    const readers = ["counterparts.sqlite", "cache/cache.sqlite"].map((f) => {
+      const r = openDb(join(dir, f));
+      r.exec("BEGIN");
+      r.get("SELECT COUNT(*) AS n FROM sqlite_master");
+      return r;
+    });
+    const { said } = await console_("person-cards-show", "clear");
+    expect([holding().length > 0, last()]).toEqual([true, "chased"]);
+    expect(said).toContain("1 fact erased");
+    expect(said).toContain("Not cleaned yet");
+    for (const r of readers) r.close();
+    clock += 2 * 3_600_000;
+    using((c) => sweepHeldRemovals(c.store, { now: clock }));
+    expect([last(), holding()]).toEqual(["complete", []]);
+  });
+
+  test("clear stopped at any step: what it didn't come to, the next sweep does, and no complete before that", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    let steps: string[] = ["first"];
+    for (let at = 0; at < steps.length; at += 1) {
+      nextDay();
+      const src = await remember(`Wennick mended lamp number ${String(at + 40)} in the hall.`);
+      await remember(`Wennick came by with ${String(at + 3)} loaves and a story about the ferry.`);
+      await night(() => one(wen, { facts: [{ text: `Mended lamp number ${String(at + 40)} in the hall.`, from: [src] }] }));
+      const fact = card(wen)?.facts[0]?.id as string;
+      expect([at, typeof fact]).toEqual([at, "string"]);
+      const seen: string[] = [];
+      using((c) => {
+        try {
+          eraseCardFacts(c.store, { onStep: (name) => {
+            seen.push(name);
+            if (at > 0 && name === steps[at]) throw new Error("killed");
+          } });
+        } catch (err) {
+          expect((err as Error).message).toBe("killed");
+        }
+        if (at > 0) expect([steps[at], c.store.removalRecord(fact).at(-1)?.stage]).toEqual([steps[at], "chased"]);
+        expect([...c.store.metaWithPrefix("person.card.").keys(), ...c.store.metaWithPrefix("cards.night.").keys()]).toEqual([]);
+      });
+      if (at === 0) steps = ["first", ...seen.filter((n) => n !== "done")];
+      clock += 2 * 3_600_000;
+      using((c) => {
+        sweepHeldRemovals(c.store, { now: clock });
+        expect([steps[at], c.store.removalRecord(fact).at(-1)?.stage, c.store.row(fact)?.body]).toEqual([steps[at], "complete", ""]);
+      });
+    }
+    expect(steps.length).toBeGreaterThan(8);
+  }, 60_000);
 });
 
 describe("whose, in a fact", () => {

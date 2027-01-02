@@ -42,7 +42,10 @@ const HERE_BYTES = 8 * 1024 * 1024;
 const WORK_TIMEOUT_MS = 4_000;
 const START_TIMEOUT_MS = 30_000;
 
-type Ask = { readonly do: "empty"; readonly database: string } | { readonly do: "overwrite"; readonly database: string; readonly round: string; readonly bounds: Bounds };
+/** `round`: the one the `-wal` is in, when somebody reads it and it could not be emptied. */
+export type Rewritten = { readonly is: "done"; readonly round: string | null } | { readonly is: "busy" } | { readonly is: "failed"; readonly code: string };
+
+type Ask = { readonly do: "empty"; readonly database: string } | { readonly do: "rewrite"; readonly database: string } | { readonly do: "overwrite"; readonly database: string; readonly round: string; readonly bounds: Bounds };
 
 const size = (file: string): number => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 
@@ -107,10 +110,7 @@ function overwriteHere(ask: Extract<Ask, { do: "overwrite" }>): Overwritten {
       }
     });
   } catch (err) {
-    if (isLocked(err)) return { is: "busy" };
-    // Node says which in a number (13 is a full disk), Bun in a word.
-    const { code, errcode } = (err ?? {}) as { code?: unknown; errcode?: unknown };
-    return { is: "failed", code: typeof errcode === "number" ? `SQLite ${String(errcode)}` : typeof code === "string" ? code : "error" };
+    return faultOf(err);
   } finally {
     try {
       if (begun) db!.exec("ROLLBACK");
@@ -119,6 +119,30 @@ function overwriteHere(ask: Extract<Ask, { do: "overwrite" }>): Overwritten {
     }
     db?.close();
   }
+}
+
+/**
+ * Write the database file anew, from what its rows say: the one thing that clears old words wherever they lie in it
+ * (`core/store/NOTES.md`). SQLite puts it into the `-wal` first.
+ */
+function rewriteHere(database: string): Rewritten {
+  let db: ReturnType<typeof openDb> | null = null;
+  try {
+    db = openDb(database, { busyTimeoutMs: 100 });
+    db.exec("VACUUM");
+    return { is: "done", round: emptied(db) ? null : roundOf(database) };
+  } catch (err) {
+    return faultOf(err);
+  } finally {
+    db?.close();
+  }
+}
+
+function faultOf(err: unknown): { readonly is: "busy" } | { readonly is: "failed"; readonly code: string } {
+  if (isLocked(err)) return { is: "busy" };
+  // Node says which in a number (13 is a full disk), Bun in a word.
+  const { code, errcode } = (err ?? {}) as { code?: unknown; errcode?: unknown };
+  return { is: "failed", code: typeof errcode === "number" ? `SQLite ${String(errcode)}` : typeof code === "string" ? code : "error" };
 }
 
 // ── reading the `-wal` ──────────────────────────────────────────────────────
@@ -200,6 +224,8 @@ export interface Helper {
   empty(database: string): Promise<boolean>;
   /** Write over what the `-wal` has after the last frame of this round. `busy` too when the round is another by now. */
   overwrite(database: string, round: string, bounds?: Bounds): Promise<Overwritten>;
+  /** Killed after `ms`, which leaves the store as it was. */
+  rewrite(database: string, ms: number): Promise<Rewritten>;
   /** It is done with, whatever it does. */
   end(): void;
 }
@@ -233,9 +259,9 @@ export async function startHelper(): Promise<Helper> {
   await line();
   clearTimeout(clock);
   clock = null;
-  const ask = async (what: Ask): Promise<unknown> => {
+  const ask = async (what: Ask, ms = WORK_TIMEOUT_MS): Promise<unknown> => {
     // One clock for all it is asked: so long a call can wait at most.
-    clock ??= setTimeout(kill, WORK_TIMEOUT_MS);
+    clock ??= setTimeout(kill, ms);
     const answer = line();
     child.stdin.write(`${JSON.stringify(what)}\n`);
     return JSON.parse(await answer);
@@ -243,6 +269,7 @@ export async function startHelper(): Promise<Helper> {
   return {
     empty: async (database) => (await ask({ do: "empty", database })) as boolean,
     overwrite: async (database, round, bounds = BOUNDS) => (await ask({ do: "overwrite", database, round, bounds })) as Overwritten,
+    rewrite: async (database, ms) => (await ask({ do: "rewrite", database }, ms)) as Rewritten,
     end: () => {
       if (clock !== null) clearTimeout(clock);
       // It waits for the next word and holds nothing.
@@ -256,6 +283,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Ends with its input, so it never outlives the server.
   createInterface({ input: process.stdin }).on("line", (line) => {
     const ask = JSON.parse(line) as Ask;
-    writeSync(1, `${JSON.stringify(ask.do === "overwrite" ? overwriteHere(ask) : emptyHere(ask.database))}\n`);
+    writeSync(1, `${JSON.stringify(ask.do === "overwrite" ? overwriteHere(ask) : ask.do === "rewrite" ? rewriteHere(ask.database) : emptyHere(ask.database))}\n`);
   });
 }
