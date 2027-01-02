@@ -622,6 +622,8 @@ describe("recall's lists, from the review of eca0f4f2b", () => {
     for (let i = 0; i < 30; i++) ids.push(await remember(0, `Plank ${String(i)} is ${"abcdefghijklmnopqrstuvwxyzabcde"[i] ?? ""}${String(i * 7919)}. ${LONG}`, { unresolved: true, title: `Plank ${String(i)}` }));
     const one = await scansIn(() => sharingAsks({ body: LONG }));
     expect(one).toBeGreaterThan(0);
+    // A save searches those it lists as similar (2027-01-02), so each is written once more: none is remembered from there.
+    for (const [i, id] of ids.entries()) c.store.revise(id, { body: `Plank ${String(i)} again. ${LONG}` });
     expect(await scansIn(() => recall("still open"))).toBe(20 * one);
     expect(await scansIn(() => recall("still open"))).toBe(0);
     const top = String(((await recall("still open"))["items"] as Item[])[0]?.["id"]);

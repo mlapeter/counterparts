@@ -19,6 +19,7 @@ import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 import { quotedByReason } from "../src/core/store/night-words.js";
 
 const SAID = "Zebulon sold the quagga saddle to pay the vet.";
+const KETTLE = "The kettle sang while the boats went out past the wall.";
 const DAY = 86_400_000;
 
 let dir: string;
@@ -61,7 +62,7 @@ async function night(cited: boolean): Promise<{ id: string; entry: string }> {
   const dream = String((await call("dream", { phase: "begin" }))["dream"]);
   await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard." });
   const reflection = String((await call("reflect", { phase: "begin", dream }))["reflection"]);
-  await call("reflect", { phase: "finish", reflection, title: "Early", entry: `I like the harbour early. ${SAID} The kettle sang.`, cites: [before ?? other] });
+  await call("reflect", { phase: "finish", reflection, title: "Early", entry: `I like the harbour early. ${SAID} ${KETTLE}`, cites: [before ?? other] });
   const entry = c.store.reflection(reflection)!.entry_id!;
   const tagger = { [NIGHT_CHILD_ENV]: "tags" };
   expect(JSON.stringify(await call("dream", { phase: "tags" }, tagger))).toContain(entry);
@@ -130,6 +131,29 @@ test("an entry that loses a sentence: the feeling and the tags that say it go, t
   expect(everywhere()).toEqual([]);
   // What was shown in those hours is what the erase left.
   expect(held).toEqual(lists());
+});
+
+test("two deleted memories in one entry: what is shown is what both erases leave, in either order", async () => {
+  for (const first of ["saddle", "kettle"]) {
+    const { id, entry } = await night(false);
+    const other = await save(KETTLE);
+    c.store.tagMemory(entry, ["kettle", "kettle sang"], "night");
+    for (const x of first === "saddle" ? [id, other] : [other, id]) {
+      expect(holdForRemoval(c.store, x).ok).toBe(true);
+      now += 60_000;
+    }
+    const shown = [read(entry), lists(), c.store.asShown().row(entry)!.body];
+    expect(JSON.stringify(shown)).not.toMatch(/quagga|zebulon/i);
+    now += DAY;
+    sweepHeldRemovals(c.store, { now });
+    expect([id, other].map((x) => c.store.isHeld(x) || (c.store.row(x)?.body ?? "") !== "")).toEqual([false, false]);
+    expect([read(entry), lists(), c.store.row(entry)!.body]).toEqual(shown as never);
+    c.close();
+    rmSync(dir, { recursive: true, force: true });
+    dir = mkdtempSync(join(tmpdir(), "counterparts-entry-beside-"));
+    c = Counterpart.open({ dir, now: () => now, timeZone: "UTC" });
+    servers.clear();
+  }
 });
 
 test("an entry that goes whole takes every tag, and the words of every feeling, with it", async () => {
@@ -201,6 +225,20 @@ test("a feeling on a cut entry that the cut leaves is still named, never neither
     if (!gone) expect([words, quotedByReason(c.store, c.store["ops"], c.store.row(id)!, [id])(words) && !named]).toEqual([words, false]);
     expect(releaseHold(c.store, id).ok).toBe(true);
   }
+});
+
+test("a reflection named for a feeling on it is named as it is shown: not by a title that quotes another memory deleted today", async () => {
+  const { id, entry } = await night(false);
+  const KILN = "Ottoline fires the kiln on Fridays, whatever the weather.";
+  const kiln = await save(KILN);
+  c.store.revise(entry, { title: `Reflected: ${SAID}`, reason: "test" });
+  c.store["ops"].run("UPDATE feelings SET carried_by = ? WHERE memory_id = ?", KILN, entry);
+  expect(stillSaid(c.store, kiln, []).named.find((x) => x.id === entry)?.title).toContain("quagga");
+  await remove(id);
+  await call("recall", { ids: [kiln] });
+  const said = JSON.stringify(await call("remember", { remove: { id: kiln } }));
+  expect(said).toContain(entry);
+  expect(said).not.toMatch(/quagga|zebulon/i);
 });
 
 test("a reflection's automatic title isn't carried into what replaces it, which gets one from its own text; a given title is", async () => {

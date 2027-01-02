@@ -98,7 +98,7 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
     const open = all.flatMap((o) => {
       const row = store.row(o.id);
       if (opts.quiet === true || row === undefined || closed(row) || hidden(row)) return [];
-      return [{ id: o.id, title: heldTitle(row), how: o.how }];
+      return [{ id: o.id, title: heldTitle(store.asShown().row(o.id) ?? row), how: o.how }];
     });
     const few = open.slice(0, NAMED_AT_MOST);
     const past = open.slice(NAMED_AT_MOST).map((o) => o.id);

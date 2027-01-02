@@ -321,7 +321,7 @@ import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, ma
 import type { StillSaid } from "../../core/other-words.js";
 import { remindersGoing, SHARED_WORDS, stillSaid } from "../../core/other-words.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
-import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
+import { mentionCount, mentionPlaces, mentionWords, pendingKeys, shownBody, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, noteAskedOffOpened, preparePage, readSetDowns } from "../../core/self/set-down.js";
 import { nominateStory } from "../../core/self/stories.js";
@@ -3274,8 +3274,7 @@ export class McpServer {
     const near = this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, ...(openAsk === false ? { openAsk: false } : {}), ...(askFolders === undefined ? {} : { askFolders }) });
     const shown = room <= 0 ? near.slice(0, 1).filter((n) => n.openAsk !== undefined) : near.slice(0, room);
     // Its words end at 160 characters or so, and may stop before the part that says who may be told: that comes first (2027-01-02).
-    const store = this.counterpart.store.asShown();
-    return shown.map(({ id, standing, ...rest }) => ({ id, ...(standing === undefined ? {} : { standing }), ...conditionOf(requestsOf(store, id)), ...rest }));
+    return shown.map(({ id, standing, ...rest }) => ({ id, ...(standing === undefined ? {} : { standing }), ...conditionOf(this.asksOf(id)), ...rest }));
   }
 
   /**
@@ -4262,7 +4261,14 @@ export class McpServer {
 
   /** A listed memory's title, with what it and its newer versions say of who may be told (`said-line.ts#listedAs`, 2026-12-23). */
   private listed(id: string, title: string): { title: string; condition?: string } {
-    return listedAs(requestsOf(this.counterpart.store.asShown(), id), title);
+    return listedAs(this.asksOf(id), title);
+  }
+
+  /** What it and its newer versions ask of who may be told, without what a reader isn't shown of them. */
+  private asksOf(id: string): readonly string[] {
+    const store = this.counterpart.store.asShown();
+    const pending = pendingKeys(store);
+    return requestsOf(store, id, (x, body) => shownBody(store, x, body, pending));
   }
 
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED, modeDefaulted = false): ToolResult {
