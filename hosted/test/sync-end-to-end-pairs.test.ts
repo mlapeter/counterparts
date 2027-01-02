@@ -28,7 +28,8 @@ const WHERE = ["in the attic", "behind the stove", "under the stairs", "at the b
  * FROM THIS SEED ON the life is a fuller one (the ones before stay as they were): memories have titles, which a newer
  * wording takes over; answers quote a third memory as their reason; dreams and reflections tell memories word for word,
  * and a reflection is told anew; a new computer joins in the middle; and whoever is on and has had two turns is searched
- * then and there, every file of it, for the words of what is erased there.
+ * then and there, every file of it, for the words of what is erased there. Two computers save the same words, often before
+ * they have met; and a night tells what only another computer has as a memory (she told them to both).
  */
 const FULLER = 401;
 const KILLS = process.env["SYNC_E2E_KILLS"] === "1";
@@ -190,7 +191,25 @@ for (let seed = from; seed <= to; seed += 1) {
             const ids = [...new Set([0, 1].map(() => known[Math.floor(luck() * known.length)]!))].slice(0, luck() < 0.5 ? 1 : 2);
             const o = { cite: luck() < 0.5, gist: luck() < 0.3 };
             if (ids.length > 0 && ids[0] !== undefined && (await nightQuoting(x, ids, o))) done.push(`${String(i)}. ${x.name}: a night tells ${ids.map((id) => short.get(id)!).join(" and ")} word for word ${JSON.stringify(o)}`);
-          } else if (what < 0.22) {
+          } else if (what < 0.19) {
+            // Under two ids: each has saved it before it could hear of the other's.
+            const y = machines[(machines.indexOf(x) + 1 + Math.floor(luck() * (machines.length - 1))) % machines.length]!;
+            const t = THINGS[Math.floor(luck() * THINGS.length)]!;
+            const text = words(t);
+            const was = [x.offline, y.offline];
+            x.offline = true;
+            y.offline = true;
+            const ids = [await save(x, text), await save(y, text)];
+            [x.offline, y.offline] = was as [boolean, boolean];
+            done.push(`${String(i)}. ${x.name} and ${y.name} save the same words, as ${ids.map((id) => add(t, id)).join(" and ")}`);
+          } else if (what < 0.22 && on) {
+            const all: string[] = [];
+            for (const y of machines) if (y !== x) for (const id of short.keys()) if ((await standing(x, id)).is === "never here" && (await standing(y, id)).text !== null) all.push(id);
+            const id = all[Math.floor(luck() * all.length)];
+            const mine = (await Promise.all([...short.keys()].map(async (k) => ((await standing(x, k)).is === "live" ? [k] : [])))).flat()[0];
+            const said = id === undefined ? undefined : (await Promise.all(machines.map((y) => standing(y, id)))).find((z) => z.text !== null)?.text;
+            if (mine !== undefined && typeof said === "string" && (await nightQuoting(x, [mine], { cite: true, heard: [said] }))) done.push(`${String(i)}. ${x.name}: a night tells ${short.get(id!)!}, which is no memory there`);
+          } else if (what < 0.28) {
             const entry = await x.look((s) => s.list({ type: "memory", archived: false }).find((id) => s.holdState(id) === null && s.row(id)?.superseded_by === null && /What stays with me/.test(s.row(id)?.body ?? "")));
             if (entry !== undefined) {
               await correct(x, entry, `I see that night otherwise now, as of step ${String(i)}.`, "changed");
@@ -263,11 +282,21 @@ for (let seed = from; seed <= to; seed += 1) {
         }
         return out;
       };
+      // The same words said on two computers are one memory with two ids, and each place calls it by the one it likes.
+      const first1 = new Map([...short.keys()].map((id) => [id, id]));
+      const root = (id: string): string => (first1.get(id) === id || !first1.has(id) ? id : root(first1.get(id)!));
+      for (const p of places)
+        for (const names of await p.look((s) => [...short.keys()].map((id) => [id, ...(s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))]) ?? [])].filter((x) => short.has(x)))))
+          for (const x of names) {
+            const [a, b] = [root(names[0]!), root(x)].sort((q, r) => [...short.keys()].indexOf(q) - [...short.keys()].indexOf(r)) as [string, string];
+            first1.set(b, a);
+          }
+      const called = (id: string): string => short.get(root(id)) ?? id;
       const pairs = async (p: Place): Promise<readonly string[]> =>
-        (await p.look((s) => s.contradictions({ limit: 100_000 }).map((c) => ({ two: [c.a, c.b].map((x) => s.syncRead((t) => t.here(x)) ?? x), how: c.state === "settled" ? `${c.how ?? ""} ${c.holds === null ? "" : `${short.get(c.holds) ?? "?"} holds`}` : c.state }))))
+        (await p.look((s) => s.contradictions({ limit: 100_000 }).map((c) => ({ two: [c.a, c.b].map((x) => s.syncRead((t) => t.here(x)) ?? x), how: c.state === "settled" ? `${c.how ?? ""} ${c.holds === null ? "" : `${short.has(c.holds) ? called(c.holds) : "?"} holds`}` : c.state }))))
           // One taken back is as none.
-          .filter((c) => c.how !== "withdrawn" && c.two.every((x) => short.has(x)))
-          .map((c) => `${c.two.map((x) => short.get(x)!).sort().join("/")} ${c.how}`)
+          .filter((c) => c.how !== "withdrawn" && c.two.every((x) => short.has(x)) && called(c.two[0]!) !== called(c.two[1]!))
+          .map((c) => `${c.two.map(called).sort().join("/")} ${c.how}`)
           .sort();
       const [first, ...rest] = places as [Place, ...Place[]];
       const wrong: string[] = [];
