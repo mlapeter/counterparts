@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Book, DAY, HOUR, World, alike, correct, feel, filesSaying, forget, forgetAgain, level, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
+import { Book, DAY, HOUR, World, alike, correct, dreamOf, feel, filesSaying, forget, forgetAgain, level, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
 import type { Machine, Online, Person, Place } from "./sync-end-to-end-kit.js";
 
 interface Home {
@@ -345,6 +345,52 @@ known("K-7", "a delete taken back with sync off, after the others erased it: it 
   assert.notEqual(again, id);
   await level(laptop, desk);
   for (const p of [laptop, desk, online]) assert.deepEqual(await standing(p, again), { is: "live", text: ATTIC }, p.name);
+});
+
+/** Brought back on the laptop with sync off, once the others had erased it: only there. */
+async function onlyOnTheLaptop({ w, laptop, desk }: Home): Promise<string> {
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await forget(laptop, id);
+  await level(laptop, desk);
+  await laptop.syncOff();
+  await w.pass(2 * DAY);
+  await desk.worker();
+  await undo(laptop, id);
+  await laptop.syncOn();
+  await level(laptop, desk);
+  return id;
+}
+known("K-9", "what is only on one computer is replaced there by a new wording, in a session: that one reaches the others", async (h) => {
+  const id = await onlyOnTheLaptop(h);
+  const now = await correct(h.laptop, id, HALL, "changed");
+  await daysLater(h);
+  for (const p of h.everywhere) assert.deepEqual(await standing(p, now), { is: "live", text: HALL }, p.name);
+  for (const p of [h.desk, h.online]) assert.equal((await standing(p, id)).is, "erased", p.name);
+});
+known("K-9", "what a dream makes of one that is only on that computer stays there too, and `sync` counts it", async (h) => {
+  // Taken back within the day here, so that it is still news to the laptop's first night.
+  const { w, laptop, desk } = h;
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await forget(laptop, id);
+  await level(laptop, desk);
+  await laptop.syncOff();
+  await undo(laptop, id);
+  const other = await save(laptop, "The kettle in the attic is the one with the heron on its lid.");
+  await w.pass(26 * HOUR);
+  await desk.worker();
+  await laptop.syncOn();
+  await level(laptop, desk);
+  const ONE = "The attic has the heron kettle, the one with the bird on its lid.";
+  // The run by itself at night reads nothing that stays (`counterpart.ts#fenceNight`); a dream in a session does. The first try asks the account for the night.
+  await laptop.tool("dream", { phase: "begin" });
+  await laptop.worker();
+  await laptop.session(async (call) => await dreamOf([id, other], ONE, "The heron kettle").dream!(call));
+  await daysLater(h);
+  const has = async (p: Place): Promise<number> => await p.look((s) => s.list({ type: "memory" }).filter((x) => s.row(x)?.body === ONE).length);
+  assert.deepEqual(await Promise.all(h.everywhere.map(has)), h.everywhere.map((p) => (p === h.laptop ? 1 : 0)));
+  assert.match((await h.laptop.cli(["sync"])).text, /only (?:on )?this computer|stays? on this computer/);
 });
 
 known("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
