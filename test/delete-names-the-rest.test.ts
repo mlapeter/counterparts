@@ -376,3 +376,31 @@ describe("at the console", () => {
     s = server();
   });
 });
+
+// A BELIEF TAKEN UP FROM A DREAM (2027-01-02): written in the memory's words, and nothing links the two.
+test("a belief that says it is named, and a yes deletes it by its id; one that doesn't say it isn't", async () => {
+  const call = async (name: "remember" | "dream" | "reflect", args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const r = await s.call(name, args);
+    expect([name, args["phase"], r.isError === true ? r.structuredContent : false]).toEqual([name, args["phase"], false]);
+    return r.structuredContent;
+  };
+  const other = s.counterpart.store.put({ type: "memory", kind: "fact", body: "The ferry leaves at seven.", salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
+  const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+  const change = (text: string): Record<string, unknown> => ({ action: "belief-candidate", subject: "us", text, sources: [other] });
+  await call("dream", { phase: "propose", dream, changes: [change("We both know that Ottoline fires the kiln on Fridays."), change("We like to leave with the early boat together.")] });
+  await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard." });
+  const reflection = String((await call("reflect", { phase: "begin", dream }))["reflection"]);
+  await call("reflect", { phase: "finish", reflection, entry: "I like the mornings.", beliefs: { adopt: [{ candidate: `${dream}#1` }, { candidate: `${dream}#2` }] } });
+  const beliefs = s.counterpart.store.list({ type: "schema", archived: false }).filter((id) => /kiln|boat/.test(s.counterpart.store.row(id)?.body ?? ""));
+  expect(beliefs).toHaveLength(2);
+  const says = String(beliefs.find((id) => s.counterpart.store.row(id)?.body.includes("kiln")));
+
+  const id = String((await call("remember", { text: LINES[0] }))["id"]);
+  await s.call("recall", { ids: [id] });
+  const gone = (await call("remember", { remove: { id } }))["remove"] as Record<string, unknown>;
+  expect(JSON.stringify(gone)).toContain(`\\"We both know that Ottoline fires the kiln on Fridays.\\" (${says})`);
+  expect(JSON.stringify(gone)).not.toContain("early boat");
+  expect(s.counterpart.store.isHeld(says)).toBe(false);
+  expect(((await call("remember", { remove: { id: says } }))["remove"] as Record<string, unknown>)["ok"]).toBe(true);
+  expect(s.counterpart.store.isHeld(says)).toBe(true);
+});

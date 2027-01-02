@@ -13,6 +13,7 @@
  *
  * Reads only. `store/` sits below `sleep/`, so the two names are spelled here; a test pins them equal.
  */
+import { quotesOf } from "./night-words.js";
 import { isCardFact } from "./card-fact.js";
 import type { Store } from "./index.js";
 import type { MemoryRow } from "./operational.js";
@@ -113,9 +114,10 @@ export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean
  * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one. `source`: this one was
  * written by a dream from it. `earlier`: one that this one
  * updated, which stays as an earlier version. `corrected`: one it corrected, kept out of recall. `replaced`: a row
- * whose place it took, kept the same way.
+ * whose place it took, kept the same way. `belief`: a belief that says it in a sentence of its own, as one taken up from
+ * a dream can (2027-01-02).
  */
-export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" | "corrected" | "replaced" };
+export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" | "corrected" | "replaced" | "belief" };
 
 /** The sources of a pair in which one says the same as the other, and corrects nothing (`recall/standing.ts#SAME_SAID_SOURCES`; a test pins them equal). */
 export const SAME_SAID: ReadonlySet<string> = new Set(["fold", "dream-merge", "retell"]);
@@ -151,6 +153,14 @@ export function writtenFrom(store: Store, ids: readonly string[]): string[] {
   return [...seen].slice(new Set(ids).size);
 }
 
+/** The beliefs held now that say what this memory said, told as a night's sentence is (`night-words.ts`). Nothing links them to it. */
+function beliefsSaying(store: Store, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): string[] {
+  const held = store["ops"].all<{ id: string; body: string }>("SELECT id, body FROM memories WHERE type = 'schema' AND archived = 0 AND superseded_by IS NULL AND body != '' AND meta LIKE '%\"role\":\"belief\"%' ORDER BY id");
+  if (held.length === 0) return [];
+  const quotes = quotesOf(store, store["ops"], memory, gone);
+  return held.filter((b) => quotes(b.body)).map((b) => b.id);
+}
+
 /** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. */
 export function otherWordsOf(store: Store, id: string, taken: readonly string[]): OtherWords[] {
   const root = store.row(id);
@@ -180,6 +190,7 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
     }
   }
   for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
+  for (const x of beliefsSaying(store, root, [id, ...taken])) add(x, "belief");
   return [...out].map(([x, how]) => ({ id: x, how }));
 }
 
