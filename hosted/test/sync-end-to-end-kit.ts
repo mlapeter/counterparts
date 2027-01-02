@@ -15,7 +15,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import fs, { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,7 @@ import { Store } from "../../src/core/store/index.js";
 import { syncState } from "../../src/adapters/sync/state.js";
 import { picture } from "../../test/sync-d-fixture.js";
 import type { Computer as Pictured } from "../../test/sync-d-fixture.js";
+import { sweepBefore } from "../src/move-in-merge.js";
 import { tenantDir } from "../src/tenants.js";
 import { rpc, tempRoot, tool } from "./helpers.js";
 import { Browser, bearer, connect, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
@@ -107,6 +108,25 @@ if (process.versions["bun"] === undefined) {
   mock.module("node:fs", () => ({ ...as, default: as }));
 }
 
+/**
+ * THE SERVER PUTS TWO MEMORIES TOGETHER IN A PROCESS OF ITS OWN, with an
+ * environment of its own, and real time in it: a delete an hour old would be
+ * years old there. So this runtime is started by way of a script that first
+ * sets that process's clock to ours. Returns what puts the real one back.
+ */
+function childrenKeepOurTime(root: string): () => void {
+  const real = process.execPath;
+  const bun = process.versions["bun"] !== undefined;
+  const dir = mkdtempSync(join(root, "clock-"));
+  const clock = join(dir, "clock.mjs");
+  const by = now() - RealDate.now();
+  writeFileSync(clock, `const Real = Date; const now = () => Real.now() + ${String(by)}; globalThis.Date = new Proxy(Real, { construct: (d, a, to) => Reflect.construct(d, a.length === 0 ? [now()] : a, to), get: (d, k) => (k === "now" ? now : Reflect.get(d, k)) });\n`);
+  const exe = join(dir, bun ? "bun" : "node");
+  writeFileSync(exe, `#!/bin/sh\nexec '${real}' ${bun ? "--preload" : "--import"}='${clock}' "$@"\n`, { mode: 0o755 });
+  process.execPath = exe;
+  return () => void (process.execPath = real);
+}
+
 // ── the world ───────────────────────────────────────────────────────────────
 
 export interface Sent {
@@ -148,7 +168,7 @@ export class World {
     delete process.env["COUNTERPARTS_CONFIG"];
     time.set(start);
     try {
-      return new World(root, remove, await rig(join(root, "hosted"), { sync: true }), net, env);
+      return new World(root, remove, await rig(join(root, "hosted"), { sync: true, moveIn: true }), net, env);
     } catch (err) {
       time.real();
       globalThis.fetch = net;
@@ -176,7 +196,9 @@ export class World {
   /** Time goes by, and the server's own timer comes round. */
   async pass(ms: number): Promise<void> {
     time.pass(ms);
+    // What the server's own ten-minute timer does.
     await this.r.app.finishDueHolds();
+    sweepBefore(this.r.app.tenants.root, now());
   }
 
   /** Every request whose address, headers or body says this. */
@@ -242,6 +264,36 @@ export class Person {
       res = at.pathname === "/login" ? await signInByLink(r, this.browser, this.email, "", at.searchParams.get("next")!) : await this.browser.go(at.toString());
     }
     throw new Error(`the browser stopped at ${res.url}: ${String(res.status)}`);
+  }
+
+  /** Signed in at their account page, and the token its forms carry. */
+  private async page(): Promise<string> {
+    let res = await this.browser.go("/account");
+    if (res.status !== 200) {
+      await signInByLink(this.world.r, this.browser, this.email, "", "/account");
+      res = await this.browser.go("/account");
+    }
+    return csrfOf(await res.text());
+  }
+  /** "Bring your local memory": the command's file, sent by the account page; `together` is its second button. */
+  async moveIn(from: Machine, together = false): Promise<{ readonly status: number; readonly body: Said }> {
+    const file = join(from.home, `up-${String(time.now())}`);
+    const out = await from.cli(["export", "--move-up", file]);
+    assert.equal(out.code, 0, out.text);
+    const made = readdirSync(from.home).find((f) => join(from.home, f).startsWith(file))!;
+    const headers = { origin: this.world.r.origin, "content-type": "application/octet-stream", "x-csrf-token": await this.page(), ...(together ? { "x-put-together": "1" } : {}) };
+    const back = childrenKeepOurTime(this.world.root);
+    try {
+      const res = await this.browser.go("/account/import", { method: "POST", headers, body: new Uint8Array(readFileSync(join(from.home, made))) });
+      return { status: res.status, body: (await res.json()) as Said };
+    } finally {
+      back();
+    }
+  }
+  /** "Undo", on the same page. */
+  async undoMoveIn(): Promise<{ readonly status: number; readonly text: string }> {
+    const res = await this.browser.form("/account/import/undo", { csrf: await this.page() });
+    return { status: res.status, text: await res.text() };
   }
 
   get storeId(): string {
@@ -540,6 +592,15 @@ async function remove(p: Place, first: Said, what: Said, at: string | undefined)
   return await p.tool("delete_memory", what);
 }
 export const forget = (p: Place, id: string, at?: string): Promise<Said> => remove(p, { ids: [id] }, { id }, at);
+/** "No, it was right before": what `counterparts settle --undo` is for. */
+export async function takeBack(m: Machine, a: string, b: string): Promise<void> {
+  const pair = await m.look((s) => s.contradictionBetween(a, b)?.id);
+  assert.ok(pair !== undefined, `${a} and ${b} were never settled`);
+  const out = await m.cli(["settle", "--undo", pair]);
+  assert.equal(out.code, 0, out.text);
+}
+/** The same of one already hidden: only the list of deleted ones shows it. */
+export const forgetAgain = (p: Place, id: string): Promise<Said> => remove(p, { handle: "deleted" }, { id }, undefined);
 export const undo = (p: Place, id: string, at?: string): Promise<Said> => remove(p, { handle: "deleted" }, { id, undo: true }, at);
 export const feel = (p: Place, id: string, emotion: string, why: string, at?: string): Promise<Said> => shown(p, { ids: [id] }, { feelingsNow: [{ id, emotion, core: "happy", strength: 0.6, whose: "mine", carried_by: why }] }, at, (o) => o);
 
@@ -728,6 +789,10 @@ export class Book {
     assert.ok(id !== undefined, marked);
     for (const x of from) this.of(x).under = true;
     return this.add(id, marked);
+  }
+  /** A correction taken back: the earlier wording is right again, and the later one stands beside it. */
+  standsAgain(id: string): void {
+    this.of(id).is = "live";
   }
   stays(ids: readonly string[], on: Machine): void {
     for (const id of ids) this.of(id).only = on;
