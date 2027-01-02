@@ -899,26 +899,29 @@ midnight UTC, the way back is short at first, and is 5 hours or more again after
 
 ### The timed run on a test bucket
 
-What only R2 can show: how long a snapshot takes to land, since R2 dates it from then, and so how much of the hour between
-11 and 12 is left. On a fresh, empty `counterparts-drill` bucket with its own token (the drill's, below), never the live one:
+What only a real bucket can show: how long a snapshot takes to land (R2 dates it from then, so that is taken from the hour
+between 11 and 12), and so when erased words are really out. `drill.sh --let-go` runs the image's own server and Litestream
+in one container, on the server's own configuration, with a snapshot interval of two minutes in place of 6 hours:
 
-1. Serve on an empty folder with that bucket and the program `hosted/test/fixtures/litestream-real.ts#realLitestream`
-   writes, `replicas` "", `real` the 0.5.17 program, `faster` 36: 6 hours become 10 minutes, 11 become 18 min 20 s, and
-   everything still goes to the bucket. Invented people only.
-2. Sign up three people. Each saves one memory. Wait for two snapshots (`snapshot complete` in the log).
-3. Right after a snapshot, one deletes their account ("everything now"); another has a memory deleted for good and then does
-   nothing more. Right before the next snapshot, the third deletes their account. Note each time, and the newest TXID of
-   the database at that moment (the last file's name in its `ltx/0000/`).
-4. Every 30 s, list `control/accounts.sqlite/` and the second person's `tenants/<id>/` with names, sizes and dates. An
-   erase is out when no file is left whose range begins at or before its TXID, except snapshots that end after it.
-   **Expected: within 30 minutes of each (18 hours live) and a few seconds.** More than that is the finding.
-5. At each snapshot, note its date in the bucket less the ten-minute mark it was due at: that is R2's lag. Live it must
-   stay far under an hour, with every store's snapshot taken one after another.
-6. Right after a snapshot, and right before one, restore the control database to 8 minutes earlier (5 hours live) with
-   `-timestamp` and the key file. Both must work.
-7. Stop Litestream by its process id, save memories until the store's `-wal` begins again (its bytes 16 to 24 change; some
-   200 long ones), and let the server start it again. Restore that store beside the live one and compare the rows: equal.
-8. Empty the bucket, delete its token, delete the folder. About an hour and a half in all.
+```sh
+hosted/drill/drill.sh --let-go --local --tick 30       # first: a local S3, about three minutes
+hosted/drill/drill.sh --let-go --sha <commit>          # the drill bucket on R2, about 15 minutes
+```
+
+It refuses a bucket that isn't empty, and deletes only what it made. What it does, with invented people:
+
+1. Two memories are deleted in chat and two accounts deleted, one of each late in an interval and one early in the next,
+   and nobody comes back. Every object is read with its store's key until none holds the words; then every moment that
+   can still be restored is, a quarter of an hour (live) apart, and searched. **Expected: 18 hours live at most, and the
+   bucket's delay; nothing brought back.**
+2. How long after its hour each snapshot is dated. Live that has to stay far under an hour, with every store's snapshot
+   taken one after another.
+3. A restore to 5 hours ago, right after each snapshot and right before the next. Each has to work.
+4. Litestream stopped, saves until the store's write-ahead file begins again, Litestream started: a restore has to equal
+   the store, row for row.
+
+The result is in `RESULTS-let-go.md` (`RESULTS-local-let-go.md`) in the drill's folder, its times in hours as they'd be live.
+Run the whole drill (below) on the same commit too when snapshots, or what happens before Litestream starts, changed.
 
 ### By hand (a local copy, or the drill), with the server stopped
 
@@ -1182,6 +1185,7 @@ hosted/drill/drill.sh --rehearse     # optional first: steps 0-3 with BACKUPS=of
 hosted/drill/drill.sh                # the drill on R2, production's deployed image; after a failure, --from <step>
 hosted/drill/drill.sh --local        # the drill on a local S3 (SeaweedFS, SSE-C over TLS), this checkout's HEAD
 hosted/drill/drill.sh --sha <commit> # the drill on R2, the image built from that commit (a change before it deploys)
+hosted/drill/drill.sh --let-go       # not the drill: "The timed run on a test bucket", above
 hosted/drill/drill.sh --migration --old-sha <hosted-live's commit>   # local too: that image (from before WB1) under HOSTED_KEKS, then Mike's migration steps on this checkout's; without --old-sha the old commit is this branch's merge-base with origin/master, which since WB1 merged has WB1 and stops step 0
 ```
 
