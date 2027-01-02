@@ -11,6 +11,8 @@
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { isRef } from "../kinds.js";
 import { setStamps, stampsOf } from "./land.js";
+import { notOfAnUndoneNight } from "./night-undone.js";
+import { ownTagsAfter } from "./order.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
@@ -46,6 +48,21 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   if (m.type === "schema") linksWaitingFor(store, tables, id);
   if (carried.archived !== undefined) store.archive(id, carried.archived.reason, { authoredAt: carried.archived.at });
   return { is: "applied" };
+}
+
+/**
+ * Without what was taken off it since: a tag this computer took off later in
+ * the log, a feeling of a night that is undone here. Rows sent again
+ * (`../merge/rows.ts`) tell both as they were.
+ */
+export function asItStands<K extends "save" | "card.save">(ctx: ApplyContext<K>): ApplyContext<K> {
+  const { memory } = ctx.payload;
+  const id = ctx.here(memory.id);
+  const mine = memory.tags.length === 0 ? null : ownTagsAfter(ctx.tables, id, ctx.seq ?? 0);
+  const tags = mine === null ? memory.tags : memory.tags.filter((t) => mine(t.tag) !== "off");
+  const feelings = notOfAnUndoneNight(ctx.store, id, memory.feelings);
+  if (tags.length === memory.tags.length && feelings.length === memory.feelings.length) return ctx;
+  return { ...ctx, payload: { ...ctx.payload, memory: { ...memory, tags, feelings } } };
 }
 
 /**
