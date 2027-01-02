@@ -258,6 +258,7 @@ export function ownCame(store: Store, tables: SyncTables, a: AnyAction, received
     noteCame(tables, nameOf(a), receivedAt);
     coreStands(store, tables, tables.here((a.payload as { readonly id: Ref }).id));
   }
+  if (a.kind === "tag.merge") noteCame(tables, nameOf(a), receivedAt);
   if (!OF_WHAT_STANDS.has(a.kind)) return null;
   const name = nameOf(a);
   if (a.kind !== "settle.undo" && a.kind !== "supersede.undo") noteCame(tables, name, receivedAt);

@@ -33,6 +33,7 @@ import { mergeActionId } from "./record.js";
 import { ROW, readJson } from "./tables.js";
 import { saysAllOf } from "./merge/says-all.js";
 import { coreRowId } from "./merge/rows.js";
+import { momentOf, nameOf } from "./named.js";
 import { ENTRY_FORMAT } from "./types.js";
 import { KINDS_PAST_FULL } from "./wire.js";
 import { journalFilesFor, noteJournalCopy, syncJournalCopy } from "../self/journal-file.js";
@@ -340,9 +341,12 @@ class Run {
     if (a.computer === this.tables.computer()) return;
     const p = a.payload as Payloads["reflection"];
     if (a.kind === "mark.core") {
-      // Written here under this store's own number and moment.
-      const e = this.tables.db.get<{ seq: number; at: Instant }>("SELECT seq, at FROM core_events WHERE memory_id = ? ORDER BY seq DESC LIMIT 1", this.tables.here((p as unknown as Payloads["mark.core"]).id));
-      if (e !== undefined) this.tables.markApplied(mergeActionId("cmp_arrived", coreRowId(this.tables.here((p as unknown as Payloads["mark.core"]).id), e)), seq, this.store.now(), ROW);
+      // Written here under this store's own number and the moment it was given (`handlers/marks.ts#markCore`). One that a later
+      // word of this computer's beat wrote nothing: that word is no row of theirs, and still goes.
+      const core = p as unknown as Payloads["mark.core"];
+      const id = this.tables.here(core.id);
+      const e = this.tables.db.get<{ seq: number; at: Instant }>("SELECT seq, at FROM core_events WHERE memory_id = ? AND action = ? AND at = ? ORDER BY seq DESC LIMIT 1", id, core.action, momentOf(this.tables, nameOf(a)));
+      if (e !== undefined) this.tables.markApplied(mergeActionId("cmp_arrived", coreRowId(id, e)), seq, this.store.now(), ROW);
       return;
     }
     const row = a.kind === "night" ? `night_${p.id}` : a.kind === "reflection" ? `reflection_${p.id}_${p.shareState}` : null;

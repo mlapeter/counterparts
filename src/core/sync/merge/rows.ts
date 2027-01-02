@@ -39,7 +39,9 @@ import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../a
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
-import { MADE_BY_A_SETTLE, OUT, causeBack, causesOf, causesStanding, firstOf, isBeaten, nameInTrail } from "../named.js";
+import { MADE_BY_A_SETTLE, OUT, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail } from "../named.js";
+import { undoneApart } from "../tag-words.js";
+import { STATE } from "../tables.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";
 import { mergeActionId } from "../record.js";
@@ -832,7 +834,7 @@ class Reader {
     for (const e of store.coreEvents({ limit: NO_LIMIT }).reverse()) {
       // The owner's own word on what is core. The rest of that history is this store's nights'.
       if (e.actor !== "owner" || !this.going.has(e.memory_id) || (e.action !== "promoted" && e.action !== "demoted" && e.action !== "reaffirmed")) continue;
-      this.put(coreRowId(e.memory_id, e), e.at, { kind: "mark.core", payload: { id: e.memory_id, action: e.action, reason: e.reason, actor: "owner" } });
+      this.put(coreRowId(e.memory_id, e), this.noLater(e.at), { kind: "mark.core", payload: { id: e.memory_id, action: e.action, reason: e.reason, actor: "owner" } });
     }
   }
 
@@ -1000,6 +1002,11 @@ class Reader {
 
   // ── the rest ──────────────────────────────────────────────────────────────
 
+  /** A moment of this computer's own, and no later than the account had it: its clock may run ahead. */
+  private noLater(at: Instant): Instant {
+    return this.store.syncRead((t) => momentOf(t, { at, computer: t.computer() })) ?? at;
+  }
+
   private *settings(): Generator<void> {
     const { store } = this;
     for (const key of SETTINGS_THAT_TRAVEL) {
@@ -1013,7 +1020,10 @@ class Reader {
     }
     for (const t of store.tagMerges()) {
       if (this.onlyKeptTags([t.alias, t.tag])) this.stays("tags", "tag-of-what-stays");
-      else this.put(`tags_${this.markOf(t.alias, t.tag)}`, t.created_at, { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: false } });
+      else this.put(`tags_${this.markOf(t.alias, t.tag)}`, this.noLater(t.created_at), { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: false } });
+    }
+    for (const t of store.syncRead((x) => undoneApart(store, x, Number(x.get(STATE.GAP_SINCE) ?? "0") || null)) ?? []) {
+      this.put(`untagged_${this.markOf(t.alias, t.tag)}_${t.at.toString(36)}`, t.at, { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: true } });
     }
     for (const f of store.folderProjects()) {
       const address = store.syncRead((t) => t.addressOf(f.folder)) ?? null;

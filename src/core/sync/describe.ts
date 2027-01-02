@@ -28,6 +28,7 @@ import type { Store } from "../store/index.js";
 import type { MemoryStatus, SaidBy } from "../store/marks.js";
 import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { hashText } from "../store/prose.js";
+import { normalizeTag } from "../store/wave2.js";
 import { SAME_SAID } from "../store/joined-copies.js";
 import { EARLIER_OF_META } from "../store/operational.js";
 import { clearedMarker } from "../self/page.js";
@@ -243,7 +244,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       return [{ kind: "mark.tags", payload: { id: note.id, added, removed: note.off ? note.tags : [] } }];
     }
     case "tag-merged":
-      return keptTags(store, [note.alias, note.tag]) ? [] : [{ kind: "tag.merge", payload: { alias: note.alias, tag: note.tag, via: note.via, undone: note.undone } }];
+      return keptTags(store, [note.alias, note.tag]) ? [] : [{ kind: "tag.merge", payload: { alias: normalizeTag(note.alias), tag: normalizeTag(note.tag), via: note.via, undone: note.undone } }];
     case "kind-set": {
       const row = store.row(note.id);
       return row === undefined ? [] : [{ kind: "card.revise", payload: { id: note.id, saw: row.content_hash, subjectKind: note.kind, model: null, reason: "subject-kind" } }];
