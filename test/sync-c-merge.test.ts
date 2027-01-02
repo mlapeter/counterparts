@@ -5,7 +5,7 @@
  * Hermetic: fresh folders per test, no network.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -432,6 +432,48 @@ describe("a whole life", () => {
     expect(drafts.flatMap((d) => (d.kind === "page.write" ? [[d.payload.body, d.payload.saw]] : []))).toEqual([["I look after the garden notes, gladly.", ""]]);
     expect(drafts.flatMap((d) => (d.kind === "handoff.write" ? [[d.payload.memory.body, d.payload.rewrite]] : []))).toEqual([["Next: pot the tomatoes.", null]]);
   });
+
+  for (const when of ["a minute apart", "at one instant"])
+    test(`two computers that began as copies of one store, each correcting it since, ${when}: no wording is lost`, async () => {
+      const { computerOf, mergeStores } = await import("../src/core/sync/merge/stores.js");
+      const { DATABASE_FILE, vacuumInto } = await import("../src/core/store/index.js");
+      const end = async (c: Computer, handoff: string): Promise<void> => {
+        const r = (await c.server.call("session_end", { handoff })).structuredContent;
+        expect((r["handoff"] as { written: boolean }).written).toBe(true);
+      };
+      const a = await lived("a");
+      const id = await save(a, { title: "Ferry bell", text: "The ferry bell was cast in spring." });
+      await end(a, "Next: oil the winch on the slip before the season.");
+      // The same folder on the other computer.
+      mkdirSync(join(root, "other", "a"), { recursive: true });
+      expect(vacuumInto(join(a.dir, DATABASE_FILE), join(root, "other", "a", DATABASE_FILE)).ok).toBe(true);
+      const b = await computer(join(root, "other"), "a", log, a.now, { keep: true });
+      open.push(b);
+      const online = await lived("online", a.now);
+      // The store as it was, first: then what each made of it.
+      const bring = (from: Computer): void => {
+        const r = mergeStores(from.store, online.store, { computer: computerOf(from.store), backup: () => true });
+        expect(r.ok && r.aside).toEqual([]);
+      };
+      expect(computerOf(a.store)).toBe(computerOf(b.store));
+      bring(a);
+      a.now += 60_000;
+      b.now = a.now + (when === "at one instant" ? 0 : 60_000);
+      a.store.revise(id, { body: "The ferry bell was cast in autumn.", reason: "said better" });
+      b.store.revise(id, { body: "The ferry bell was cast in winter.", reason: "said better" });
+      const next = b.now + 1_000;
+      for (const [c, text] of [[a, "Next: sell the winch on the slip before the season."], [b, "Next: paint the winch on the slip before the season."]] as const) {
+        c.now = next;
+        await end(c, text);
+      }
+      for (const c of [a, b, a, b]) {
+        online.now = c.now + 1_000;
+        bring(c);
+      }
+      const words = [...everyWording(online)];
+      for (const w of ["spring", "autumn", "winter"]) expect([w, words.some((x) => x.includes(`cast in ${w}`))]).toEqual([w, true]);
+      for (const w of ["sell", "paint"]) expect([w, words.some((x) => x.includes(`${w} the winch`))]).toEqual([w, true]);
+    });
 
   test("arrives whole on a side that lived its own", async () => {
     const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];

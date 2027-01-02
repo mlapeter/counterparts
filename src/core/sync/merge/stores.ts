@@ -24,7 +24,7 @@ import { mergeActionId } from "../record.js";
 import { STATE } from "../tables.js";
 import { strayIn } from "../travel.js";
 import { envelope, queueRows } from "./queue.js";
-import { readRows } from "./rows.js";
+import { isLaterPart, readRows } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, AnyAction, ComputerId, Instant, LogId, MemoryAsWritten, Ref } from "../types.js";
@@ -96,6 +96,7 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
   let aside: { id: string; kind: string; why: string }[] = [];
   try {
     unerase(into, undone, actions);
+    takeAgain(into, actions);
     const size = opts.pageSize ?? 500;
     for (let i = 0; i < actions.length; i += size) {
       const page = actions.slice(i, i + size);
@@ -144,6 +145,25 @@ function unerase(into: Store, undone: readonly { readonly id: Ref; readonly held
       for (const a of its) t.db.run("DELETE FROM sync_applied WHERE action_id = ?", a.id);
     });
   }
+}
+
+/**
+ * AN ID THAT WAS HERE BEFORE, WITH OTHER WORDS: two copies of one store give the same `computerOf`, and corrections made
+ * in both at one instant the same action id. What this store has neither as it stands nor as an earlier wording is taken.
+ */
+function takeAgain(into: Store, actions: readonly AnyAction[]): void {
+  into.syncStep((t) => {
+    for (const a of actions) {
+      if ((a.kind !== "save" && a.kind !== "card.save" && a.kind !== "handoff.write") || isLaterPart(a.id) || !t.seen(a.id)) continue;
+      const m = (a.payload as { memory: MemoryAsWritten }).memory;
+      const id = t.here(m.id);
+      const row = into.row(id);
+      if (row === undefined || into.isErased(id) || into.holdState(id) !== null) continue;
+      const same = (x: { title: string | null; body: string }): boolean => x.body === m.body && (a.kind === "handoff.write" || x.title === m.title);
+      const has = same(row) || into.versions(id).some(same) || (row.type === "episode" && row.body.includes(m.body)) || (a.kind === "handoff.write" && into.earlierHandoffs(id).some((e) => into.row(e.id)?.body === m.body));
+      if (!has) t.db.run("DELETE FROM sync_applied WHERE action_id = ?", a.id);
+    }
+  });
 }
 
 /**

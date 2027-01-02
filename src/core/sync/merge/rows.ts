@@ -309,8 +309,9 @@ class Reader {
     // What other computers call it: once the entry that first said so has lost its words, only this one tells a later computer,
     // and what is done to it under one of those names would wait there for good.
     const names = (this.store.syncRead((t) => t.otherNames(row.id)) ?? []).filter((n) => !this.denied.has(n));
+    // Its number alone isn't enough: two computers that began as copies of one store each have a third wording of it.
     // A journal is appended to without a revision, so its length says it grew. Another name since is told of as well: an entry of its own.
-    const now = `${row.id}${row.revision > 0 ? `.${String(row.revision)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}`;
+    const now = `${row.id}${row.revision > 0 ? `.${String(row.revision)}-${this.changedAt(row)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}`;
     const role = this.roleOf(row);
     if (role === HANDOFF_ROLE) return this.handoff(row, memory, now);
     const parts = this.inParts(row.id, { memory, strength });
@@ -331,6 +332,11 @@ class Reader {
     });
     this.going.add(row.id);
     return true;
+  }
+
+  /** When its words were last changed, short. */
+  private changedAt(row: MemoryRow): string {
+    return Math.max(0, ...this.store.versions(row.id).map((v) => v.archived_at)).toString(36);
   }
 
   private reasonToStay(row: MemoryRow): string | null {
@@ -464,7 +470,8 @@ class Reader {
         return m === null || this.tellsOfHeld(m.body) ? [] : [{ m: elsewhere(m), at: Math.min(handoffAuthorship(this.store, e.id)?.at ?? bornAt(this.store.row(e.id) as MemoryRow), at) }];
       })
       .sort((x, y) => x.at - y.at || (x.m.id < y.m.id ? -1 : 1));
-    const all = [...was.map((w) => ({ body: w.m.body, at: w.at, key: `${now}_${w.m.id}` })), { body: memory.body, at, key: now }];
+    const key = `${now}.${at.toString(36)}`;
+    const all = [...was.map((w) => ({ body: w.m.body, at: w.at, key: `${now}_${w.m.id}` })), { body: memory.body, at, key }];
     all.forEach((step, i) => {
       const over = i === 0 ? null : (was[i - 1] as { m: MemoryAsWritten }).m;
       const rewrite = over === null ? null : { saw: hashText(over.body), earlier: over };
