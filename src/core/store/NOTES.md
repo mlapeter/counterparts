@@ -2864,7 +2864,8 @@ its text, and that test is `core/likeness.ts` now.
 
   So a young store gains little here, and a grown one more. How often three others do say a phrase in a real store isn't
   measured. When they do, 389 of the 441 pieces are found, and all of nine words.
-- **Cost**: 0.1 to 0.2 s more for an erase beside 30,000 memories (116 to 157 ms before, 293 to 363 ms now, bun).
+- **Cost**: 0.1 to 0.2 s more for an erase beside 30,000 memories (116 to 157 ms before, 293 to 363 ms now, bun); since 2027-01-02
+  outside the write and in pieces.
 - **Not done**: earlier wordings of the memory aren't compared, as before. Light changes in Japanese, Chinese and Thai are
   mostly not found.
 - **What `likeness.ts` imports must not lead back to the store**, which holds the erase that asks it: in a ring of imports
@@ -2894,6 +2895,11 @@ lets others in between two. So every piece asks again, inside its own write, wha
 row as it stands. An edit, an undo or a save in between is never written over with what was read before it
 (`test/erase-beside-saves.test.ts` does one after every single piece).
 
+**Which nights quote the memory is asked before the write** (`owner-op-seam.ts#readNights`). `likeness.ts` reads the whole
+store for each phrase it finds: about 18 ms at 30,000 memories, and a store with many nights asks dozens of times. Now one
+reading is the most a piece does. The write asks itself about a night written since, and about all of them again when
+another memory was erased in between: two erased at once would each have counted the other as somebody who says it too.
+
 **A row is compared with its index entry word for word**, no longer by word count. That finds the edit an earlier entry
 here said was missed. A whole index made again drops every vector, and writes again only the entries that are behind.
 
@@ -2919,13 +2925,15 @@ files are written anew once, the next time anybody sweeps. A backup sends that s
 | 1,000 | 18 | 31 ms | 33, 77 ms | 50 ms |
 | 8,000 | 40 | 38 ms | 67, 722 ms | 548 ms |
 | 30,000 (6 erases) | 87 to 117 | 54 to 92 ms | 188 to 267, 1,388 to 3,328 ms | 763 ms |
+| 30,000, 300 nights that share phrases with it (2 erases) | 103 to 183 | 73 to 108 ms (68 ms of CPU) | as above | 560 ms |
 | 30,000, every vector dropped (once per store; 4 erases) | 105 to 125 | 64 to 99 ms | 181 to 229, 1,806 to 2,483 ms | the same |
 
 No save failed. The times of the queue are of the helper called directly, not through a server. Database files of 87 and 261 MB took 0.7 to 1.3 and 2.0 s, an index of 811 MB up to 9.8 s.
 
 **Somebody who stopped reading and kept the file open.** The `-wal` has grown past what a round takes by then, later
 rounds never reach its end, and the record said "waiting" though the words were gone. A sweep on a person's own computer
-now empties it. Not on a server, where the backup always reads.
+now empties it. Not on a server, where the backup always reads. The same when nothing at all is saved after the reader has
+gone (a backup that ended): nobody begins the file again then, and looking alone left the words there for 30 hours.
 
 **Left as it is:** `indexOne` after a save can still write older words over a newer edit from another process, when the
 two meet between its read and its write. The next erase, edit or `verify --rebuild` puts it right.

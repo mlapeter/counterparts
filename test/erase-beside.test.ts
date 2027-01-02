@@ -293,6 +293,24 @@ describe("what is different from that", () => {
     expect([stages().at(-1), holding()]).toEqual(["complete", []]);
   }, 30_000);
 
+  for (const who of ["the next sweep", "the next run of the worker"] as const) {
+    test(`a backup was reading both files and has gone, and nothing at all is saved after: ${who} empties them and says so`, async () => {
+      const both = [reader(main()), reader(index())];
+      sweepHeldRemovals(s, { now: clock });
+      const waits = [stages().at(-1), holding()];
+      for (const r of both) leave(r);
+      // Looking is not enough, however often: nobody writes, so nobody begins the file again.
+      for (let hour = 0; hour < 30; hour++) expect(finishBeside(s).length).toBe(2);
+      expect([stages().at(-1), holding()]).toEqual(waits);
+      expect(waits).toEqual(["chased", ["counterparts.sqlite-wal", "cache.sqlite-wal"]]);
+      clock += HOUR + 1;
+      if (who === "the next sweep") expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ beside: [], nextAt: null });
+      // The person's AI has the store open all the while.
+      else await runOnce({ config: { dataDir: join(root, "store"), injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => clock } as Parameters<typeof runOnce>[0]);
+      expect([stages().at(-1), holding()]).toEqual(["complete", []]);
+    }, 30_000);
+  }
+
   test("the owner's erase beside a reader says it is not finished, and the worker's sweep ends it", () => {
     const r = reader(main());
     const out = ownerRemoval(s, { targetId: id, actor: "owner", reason: "asked", requestedAt: clock });
