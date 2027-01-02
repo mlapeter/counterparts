@@ -42,14 +42,15 @@
  */
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
-import { likenessTo } from "../likeness.js";
 import { unfade } from "../physics/index.js";
-import { NOT_CARD_FACT } from "./card-fact.js";
-import { REDACTED_REFLECTION, clearCandidates, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
+import { contentWords } from "../self/content-words.js";
+import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
+import type { EntryWords, Quotes } from "./night-words.js";
+import { ERASED_TO_KEY, REDACTED_REFLECTION, clearCandidates, erasedSoFar } from "./reflection-words.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
-import { SAME_SAID, holdCardFacts } from "./joined-copies.js";
+import { SAME_SAID, holdCardFacts, lastRecorded } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -102,6 +103,10 @@ export type OwnerOpSite = "chaseRemoved" | "unarchiveMerged" | "unarchiveTwin";
 export interface OwnerOpAccess {
   readonly dir: string;
   ownerMutate<T>(site: OwnerOpSite, fn: (db: Db) => T): T;
+  /** A reading beside any write. */
+  read<T>(fn: (db: Db) => T): T;
+  /** Says when a piece of work has lasted long enough (`store/index.ts#Steps`). */
+  over(): () => boolean;
   /** The index is owed what this write does to the rows (`store/index.ts#ERASING_META_KEY`). Inside the write. */
   oweIndex(): void;
   rawRow(id: string): MemoryRow | undefined;
@@ -147,6 +152,43 @@ export interface ChaseReport {
 /** The archived-reason a neutralized row carries, so raw SQL reads honestly too. */
 export const REMOVED_REASON = "removed-by-owner";
 
+/** What `readNights` found: of each memory, as it stood then, which texts of the nights say it. */
+export interface NightsRead {
+  /** The newest line of the removal record then. */
+  readonly at: number;
+  readonly of: ReadonlyMap<string, { readonly title: string | null; readonly body: string; readonly said: ReadonlyMap<string, boolean> }>;
+}
+
+/**
+ * WHICH NIGHTS QUOTE THESE MEMORIES, asked BEFORE the write that erases them (2027-01-02), in pieces: for a phrase it
+ * finds it reads the whole store, and inside the write nobody could save meanwhile. `chaseRemoved` takes the answers; a
+ * night written since, or a memory that says something else by then, it asks about itself. It asks about everything
+ * again when ANOTHER memory was erased in between: each would have counted the other among those that have a phrase too.
+ * Not when one of those was only corrected or put away meanwhile: that is as if it had been done right after the erase.
+ */
+export function* readNights(store: Store, ids: readonly string[]): Generator<void, NightsRead> {
+  const access = GRANTS.get(store);
+  if (access === undefined) return { at: 0, of: new Map() };
+  const at = lastRecorded(store);
+  const over = access.over();
+  const memories = ids.flatMap((id) => {
+    const row = access.rawRow(id);
+    return row === undefined ? [] : [{ id, title: row.title, body: row.body }];
+  });
+  const asked = access.read((db) => askedOfNights(store, db, memories));
+  let step = asked.next();
+  while (step.done !== true) {
+    if (over()) yield;
+    step = asked.next();
+  }
+  const said = step.value;
+  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, said: said.get(id) ?? new Map<string, boolean>() }])) };
+}
+
+/** Was a memory erased since, other than those it was asked for? Inside the write. */
+const outOfDate = (db: Db, nights: NightsRead): boolean =>
+  db.all<{ id: string }>("SELECT memory_id AS id FROM removal_record WHERE seq > ? AND stage = 'chased'", nights.at).some((r) => !nights.of.has(r.id));
+
 /**
  * Remove one memory's box-2 state, in ONE transaction, and append the `chased`
  * stage inside it — so the record and the removal land together or not at all.
@@ -182,10 +224,12 @@ export const REMOVED_REASON = "removed-by-owner";
  *
  * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
  *
+ * `nights`: what `readNights` found a moment ago. Without it everything is asked here.
+ *
  * It refuses outright unless the id is already dark: a chase without a record
  * is the one outcome worse than a chase that did not happen (§16 G10).
  */
-export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string): ChaseReport {
+export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string, nights?: NightsRead): ChaseReport {
   const access = GRANTS.get(store);
   if (access === undefined) {
     throw new StoreError("OWNER_OP_UNGRANTED", { id, site: "chaseRemoved" });
@@ -280,8 +324,13 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // (`likeness.ts`: word for word, or nearly) may carry its words in the
     // dream's own. The journal row stays — the dream happened, and its changes
     // stay listed — but its title and entry are replaced by a line saying they
-    // were redacted. Asked before the words below are blanked.
-    const quoted = likenessTo(store, [row?.body ?? ""], { title: row?.title ?? null, elsewhere: saidByOthers(db, all) });
+    // were redacted; of one that only quotes it, just the sentences that do go
+    // (`cut-night.ts`, 2027-01-02). Asked before the words below are blanked.
+    const its = { title: row?.title ?? null, body: row?.body ?? "" };
+    const read = nights === undefined || outOfDate(db, nights) ? undefined : nights.of.get(id);
+    const known = read !== undefined && read.body === its.body && read.title === its.title ? read.said : undefined;
+    let asked: Quotes | null = null;
+    const quoted: Quotes = Object.assign((text: string): boolean => known?.get(text) ?? (asked ??= quotesOf(store, db, its, all))(text), { words: contentWords(its.body) });
     const journals = redactDreamJournals(db, id, quoted);
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
@@ -547,10 +596,12 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   const report = access.ownerMutate("chaseRemoved", (db) => {
     // In this write and no other: from the moment a row is blank, the index is known to be behind it.
     access.oweIndex();
+    const before = erasedSoFar(db);
     const own = one(db, id);
     const copied = all.slice(1).map((c) => one(db, c));
     // In the same write (2027-01-01): killed after it, they were left in sight, with its words.
     holdCardFacts(store, all);
+    db.run("UPDATE meta SET value = ? WHERE key = ? AND value = ?", erasedSoFar(db), ERASED_TO_KEY, before);
     return { ...own, copies: copied };
   });
   for (const back of unarchived) access.reindexLexical(back);
@@ -640,142 +691,61 @@ function blankCopiedNudgeWords(db: Db, id: string): number {
   return n;
 }
 
-/** What a redacted dream journal says instead, title and entry. */
-const REDACTED_JOURNAL_TITLE = "(redacted)";
-const REDACTED_JOURNAL =
-  "[This dream's journal was redacted: it was shown, changed or quoted a memory the owner removed.]";
-
 /**
- * The words of the other live memories a LIKE pattern finds (`likeness.ts#elsewhere`): not the ones erased with it, not
- * an older wording that was replaced, and not what a night wrote from it: a reflection's own entry, or a person card's fact.
+ * Every dream journal as it is without memory `id` (`night-words.ts#dreamWithout`): one that was shown it or changed it
+ * loses its words whole, one that only quotes it the sentences that do. The row, its date, its state and its change
+ * list stay. Returns how many journals changed. Inside the caller's transaction.
  */
-function saidByOthers(db: Db, erased: readonly string[]): (like: string) => string[] {
-  return (like) =>
-    db
-      .all<{ title: string | null; body: string }>(
-        `SELECT title, body FROM memories
-          WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND (body LIKE ? OR title LIKE ?)
-            AND id NOT IN (${erased.map(() => "?").join(", ")})
-            AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL)
-            AND ${NOT_CARD_FACT}
-          LIMIT 50`,
-        like,
-        like,
-        ...erased,
-      )
-      .map((r) => `${r.title ?? ""}\n${r.body}`);
-}
-
-/**
- * Redact every dream journal that cites or quotes memory `id`: shown it (the
- * dream's `shown` ids), changed it (`dream_changes`), or says its words
- * (`quotes`, made by `likeness.ts`). The row, its date, its state and its change list
- * stay. Returns how many journals were redacted. Inside the caller's transaction.
- */
-function redactDreamJournals(db: Db, id: string, quotes: (text: string) => boolean): number {
-  const dreams = db.all<{ id: string; shown: string; title: string | null; journal: string | null }>(
-    "SELECT id, shown, title, journal FROM dreams WHERE journal IS NOT NULL OR title IS NOT NULL",
-  );
-  const changed = new Set(
-    db
-      .all<{ dream_id: string }>("SELECT DISTINCT dream_id FROM dream_changes WHERE ref = ? OR ref2 = ?", id, id)
-      .map((r) => r.dream_id),
-  );
+function redactDreamJournals(db: Db, id: string, quotes: Quotes): number {
+  const changed = dreamsChanging(db, id);
   let n = 0;
-  for (const d of dreams) {
-    if (d.journal === REDACTED_JOURNAL) continue;
-    let shown = false;
-    try {
-      const ids: unknown = JSON.parse(d.shown);
-      shown = Array.isArray(ids) && ids.includes(id);
-    } catch {
-      shown = false;
-    }
-    const text = `${d.title ?? ""}\n${d.journal ?? ""}`;
-    const quoted = quotes(text);
-    if (!shown && !changed.has(d.id) && !quoted) continue;
-    db.run("UPDATE dreams SET title = ?, journal = ? WHERE id = ?", REDACTED_JOURNAL_TITLE, REDACTED_JOURNAL, d.id);
+  for (const d of dreamNights(db)) {
+    const now = dreamWithout(d, id, changed.has(d.id), quotes);
+    if (now === null) continue;
+    db.run("UPDATE dreams SET title = ?, journal = ? WHERE id = ?", now.title, now.journal, d.id);
     n += 1;
   }
   return n;
 }
 
-/** A JSON id list without `id`, and whether it had it. */
-function without(json: string, id: string): { json: string; had: boolean } {
-  try {
-    const ids: unknown = JSON.parse(json);
-    if (!Array.isArray(ids)) return { json, had: false };
-    const kept = ids.filter((x) => x !== id);
-    return { json: JSON.stringify(kept), had: kept.length !== ids.length };
-  } catch {
-    return { json, had: false };
-  }
-}
-
 /**
- * Redact every reflection (v9) that was shown, cited or quotes memory `id`:
- * its entry and share become a line saying so (a share not yet told is not
- * told), what its `detail` says in words (its title, its own line, NL1) goes
- * empty, and the id leaves its
- * `shown`, `cites` and `share_cites`. The row,
- * its date and its dream stay. Returns how many were redacted. Inside the
- * caller's transaction.
+ * Every reflection (v9) as it is without memory `id` (`night-words.ts#reflectionWithout`), and its entry's memory with
+ * it. The row, its date and its dream stay. Returns how many changed. Inside the caller's transaction.
  */
-function redactReflections(db: Db, id: string, quotes: (text: string) => boolean): number {
-  const rows = db.all<{
-    id: string;
-    shown: string;
-    cites: string;
-    share_cites: string;
-    entry: string | null;
-    entry_id: string | null;
-    share: string | null;
-    share_state: string;
-    detail: string;
-  }>("SELECT id, shown, cites, share_cites, entry, entry_id, share, share_state, detail FROM reflections");
+function redactReflections(db: Db, id: string, quotes: Quotes): number {
   let n = 0;
-  for (const r of rows) {
-    const shown = without(r.shown, id);
-    const cites = without(r.cites, id);
-    const shareCites = without(r.share_cites, id);
-    const own = saidInDetail(r.detail);
-    const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.words ?? ""}`;
-    // A row already redacted is read again only for a line sent since (a later `finish`).
-    const quoted = (r.entry !== REDACTED_REFLECTION || own !== null) && quotes(text);
-    if (!shown.had && !cites.had && !shareCites.had && !quoted) continue;
+  for (const r of reflectionNights(db)) {
+    const now = reflectionWithout(r, id, quotes);
+    if (now === null) continue;
     db.run(
-      `UPDATE reflections
-          SET entry = ?, share = ?, share_state = CASE WHEN share_state IN ('offered', 'carried') THEN 'none' ELSE share_state END,
-              shown = ?, cites = ?, share_cites = ?, detail = ?
-        WHERE id = ?`,
-      r.entry === null ? null : REDACTED_REFLECTION,
-      r.share === null ? null : REDACTED_REFLECTION,
-      shown.json,
-      cites.json,
-      shareCites.json,
-      own === null ? r.detail : own.without,
+      "UPDATE reflections SET entry = ?, share = ?, share_state = ?, shown = ?, cites = ?, share_cites = ?, detail = ? WHERE id = ?",
+      now.row.entry,
+      now.row.share,
+      now.row.share_state,
+      now.row.shown,
+      now.row.cites,
+      now.row.share_cites,
+      now.row.detail,
       r.id,
     );
     // THE ENTRY'S MEMORY TOO (owner ruling D4 on #256, as #251's Q6 does for
     // dream journals): the "Reflected: …" memory holds the same words the
     // record did, and names the removed id among its citations. Its words go
-    // (a line saying so, the hash matching it), the id leaves `meta.cites`,
-    // and its earlier versions lose their words. The row stays — the
-    // reflection happened. The removal then indexes the line (`Store#reindexSince`
+    // with the record's, the hash matching what is left, the id leaves
+    // `meta.cites`, and its earlier versions lose their words. The row stays —
+    // the reflection happened. The removal then indexes the rest (`Store#reindexSince`
     // sees that the row changed).
-    if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id);
+    if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id, now.entryMemory);
     n += 1;
   }
   return n;
 }
 
-/** The title a redacted reflection entry's memory carries. */
-const REDACTED_ENTRY_TITLE = "Reflected: [redacted]";
-
-/** Blank one reflection entry's memory: words, the removed id in its citations, its versions' words. */
-function redactEntryMemory(db: Db, entryId: string, removedId: string): void {
-  const row = db.get<{ meta: string; body: string }>("SELECT meta, body FROM memories WHERE id = ?", entryId);
+/** One reflection entry's memory: its words as `without` leaves them, the removed id out of its citations, its versions' words blank. */
+function redactEntryMemory(db: Db, entryId: string, removedId: string, without: (title: string | null, body: string) => EntryWords): void {
+  const row = db.get<{ meta: string; title: string | null; body: string }>("SELECT meta, title, body FROM memories WHERE id = ?", entryId);
   if (row === undefined || row.body === "") return;
+  const now = without(row.title, row.body);
   let meta: Record<string, unknown> = {};
   try {
     meta = JSON.parse(row.meta) as Record<string, unknown>;
@@ -783,24 +753,19 @@ function redactEntryMemory(db: Db, entryId: string, removedId: string): void {
     meta = {};
   }
   if (Array.isArray(meta["cites"])) meta["cites"] = (meta["cites"] as unknown[]).filter((x) => x !== removedId);
-  db.run(
-    "UPDATE memories SET title = ?, body = ?, content_hash = ?, meta = ? WHERE id = ?",
-    REDACTED_ENTRY_TITLE,
-    REDACTED_REFLECTION,
-    hashText(REDACTED_REFLECTION),
-    JSON.stringify(meta),
-    entryId,
-  );
+  db.run("UPDATE memories SET title = ?, body = ?, content_hash = ?, meta = ? WHERE id = ?", now.title, now.body, hashText(now.body), JSON.stringify(meta), entryId);
   db.run(
     "UPDATE versions SET title = NULL, body = ?, content_hash = ?, meta = '{}' WHERE memory_id = ?",
     REDACTED_REFLECTION,
     hashText(REDACTED_REFLECTION),
     entryId,
   );
-  // v12: its subject links said which cards the redacted words named; the
-  // words are gone, so what they named goes with them.
+  // v12: its subject links said which cards the words named: those it no longer names go with them.
   try {
-    db.run("DELETE FROM memory_subjects WHERE memory_id = ?", entryId);
+    const says = `${now.title ?? ""}\n${now.body}`.toLowerCase();
+    for (const s of db.all<{ id: string; title: string | null }>("SELECT s.subject_id AS id, m.title FROM memory_subjects s LEFT JOIN memories m ON m.id = s.subject_id WHERE s.memory_id = ?", entryId)) {
+      if (now.body === REDACTED_REFLECTION || s.title === null || !says.includes(s.title.toLowerCase())) db.run("DELETE FROM memory_subjects WHERE memory_id = ? AND subject_id = ?", entryId, s.id);
+    }
   } catch {
     /* a store from before v12 */
   }

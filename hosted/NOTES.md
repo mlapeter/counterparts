@@ -957,6 +957,9 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   ends it in both runtimes.
 - **Single-flight**: one readable download per process (a flag in `accountPages`), `429` with a plain sentence to a
   second. The real fix for the synchronous render is a worker thread, left for later (INTERFACE-GAPS §50).
+  2027-01-02: the place was held until the zip was SENT, so one slow reader (Node, a 7 MB zip) got everybody else a
+  `429` for as long as it read, up to the 30 minutes. It is for the making alone now. Holding it had also kept finished
+  zips from piling up on the disk, so that has bounds of its own (`src/downloads.ts`).
 - **Zip limits at the sentinels**: `>=`, since 0xFFFF / 0xFFFFFFFF in the classic records mean "see ZIP64". A failed
   zip removes its half-written file. Limits are a parameter so the test lowers them.
 - **Memory titles in the front matter are JSON strings** (`title: "…"`, valid YAML whatever the title holds), with every
@@ -1871,3 +1874,19 @@ code (`LITESTREAM_REAL=<program>`, `test/fixtures/litestream-real.ts`: file repl
   keeps SQLite's own number.
 - Not closed: the gap of a second or so between the look and Litestream's first read. In it a `-wal` would have to be folded
   whole and begun again: over 4,000 pages (16 MB) written, or a store closed while something else reads it, and then a save.
+
+## An erase's files, written anew in a process of their own (2027-01-02)
+
+The VACUUM of an erase was the last thing that held everybody: 0.3 s and 2 to 3 s at 30,000 memories. Why it can't go:
+`src/core/store/NOTES.md`, same date, with the numbers. `src/rewrite.ts` has it done by the helper of `clear-file.ts`.
+
+- **The database file first, at once; the index at a quiet moment.** Quiet is a minute without a call; after an hour it is
+  done anyway, since a person who calls all day would otherwise keep deleted words in the file. A call gets in between.
+- **The mark is read inside the held queue, before the writing begins.** Another erase meanwhile sets the row back
+  (`rewriteOwed`), and `finishFiles` ends only what both marks cover.
+- **Nothing is lost by a kill.** The `rewrites` row is written in the sweep's last turn. Killed before that, the store's own
+  record still says what it waits for, and the next opening of the store says so (`eraseWaitsAt`). A VACUUM killed
+  halfway leaves the file as it was.
+- **Its own 4 s limit for the database file** is there for the worker, which isn't in the store's queue and waits five.
+- **Backups**: one whole database per erase, as before. The clean-up of earlier leftovers adds one for each store where it
+  found something, the first time it is opened with this build. Most stores are under 13 MB.

@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { connect as netConnect } from "node:net";
 import type { Socket } from "node:net";
@@ -24,6 +24,7 @@ import { inflateRawSync } from "node:zlib";
 import { openDb } from "../../src/core/store/db.js";
 import { storeTag, tenantDir } from "../src/tenants.js";
 import { EXPORT_BUSY_WORDS, READABLE_EXPORT_WORDS } from "../src/pages.js";
+import { ReadableDownloads } from "../src/downloads.js";
 import { ZipTooLarge, crc32, zipDirectory } from "../src/zip.js";
 import { tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
@@ -88,8 +89,8 @@ function listing(dir: string, prefix = ""): string[] {
   return out;
 }
 
-async function connected(events: string[] = [], exportSendMs?: number): Promise<{ r: Rig; access: string; browser: Browser; storeId: string; personId: string; session: string }> {
-  const r = await rig(tmp.root, { onEvent: (name, store) => events.push(`${name} ${store}`), ...(exportSendMs === undefined ? {} : { exportSendMs }) });
+async function connected(events: string[] = [], exportSendMs?: number, exportIdleMs?: number): Promise<{ r: Rig; access: string; browser: Browser; storeId: string; personId: string; session: string }> {
+  const r = await rig(tmp.root, { onEvent: (name, store) => events.push(`${name} ${store}`), ...(exportSendMs === undefined ? {} : { exportSendMs }), ...(exportIdleMs === undefined ? {} : { exportIdleMs }) });
   closers.push(() => r.close());
   const c = await connect(r, { email: "owner@example.com", invite: r.app.accounts.createInvite().code });
   const personId = r.app.accounts.sessionPerson([...c.browser.jar].find(([k]) => k.startsWith("cp_session|"))?.[1].v ?? null)!;
@@ -145,6 +146,29 @@ function rawPost(origin: string, path: string, browser: Browser, fields: Record<
   );
   return socket;
 }
+
+/** About 8 MB of zip: more than the sockets hold between them. Braille patterns: random, and no words to index. */
+const fill = (me: { r: Rig; storeId: string }): Promise<unknown> =>
+  me.r.app.tenants.withTenant(me.storeId, {}, (t, server) =>
+    t.serial(async () => {
+      for (let i = 0; i < 20; i++) {
+        const dots = Array.from(randomBytes(400_000), (b) => String.fromCharCode(0x2800 + b)).join("");
+        server.counterpart.store.put({ type: "memory", kind: "fact", body: `Walk ${String(i)}: ${dots}` });
+      }
+    }),
+  );
+
+/** A download begun and then not read: its first bytes have come. */
+async function slowReader(me: { r: Rig; browser: Browser }, csrf: string): Promise<{ socket: Socket; closed: Promise<void> }> {
+  const socket = rawPost(me.r.origin, "/account/export-readable", me.browser, { csrf });
+  const closed = new Promise<void>((done) => socket.once("close", () => done()));
+  const head = await new Promise<string>((got) => socket.once("data", (b: Buffer) => got(b.toString("latin1"))));
+  socket.pause();
+  assert.match(head, /^HTTP\/1\.1 200/);
+  return { socket, closed };
+}
+
+const underWay = (): number => readdirSync(join(tmp.root, "data", "scratch")).length;
 
 async function scratchEmpty(): Promise<string[]> {
   const scratch = join(tmp.root, "data", "scratch");
@@ -348,15 +372,102 @@ describe("OWN1: the readable download", () => {
     assert.equal(Buffer.from(await done.arrayBuffer()).readUInt32LE(0), 0x04034b50);
     gate.restore();
     // And after it, the next one goes through.
-    // (The slot is given back as the server's send settles, a moment after the client has the bytes.)
-    let third = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
-    for (let i = 0; i < 50 && third.status === 429; i++) {
-      await third.text();
-      await new Promise((r) => setTimeout(r, 20));
-      third = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
-    }
+    const third = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
     assert.equal(third.status, 200);
     await third.arrayBuffer();
+  });
+
+  test("one account's slow reader keeps no other account waiting; asked again by the same person, the earlier one is let go", async () => {
+    const me = await connected();
+    await fill(me);
+    const other = await connect(me.r, { email: "bert@example.com" });
+    await tool(`${me.r.origin}/mcp`, "wake", {}, bearer(other.access));
+    const mine = csrfOf(await (await me.browser.go("/account")).text());
+    const theirs = csrfOf(await (await other.browser.go("/account")).text());
+    const slow = await slowReader(me, mine);
+    const res = await other.browser.form("/account/export-readable", { csrf: theirs });
+    assert.equal(res.status, 200);
+    await res.arrayBuffer();
+    for (let i = 0; i < 100 && underWay() > 1; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(underWay(), 1, "the slow one is still being sent");
+    // The same person again, twice in a row, each read whole.
+    for (let i = 0; i < 2; i++) {
+      const again = await me.browser.form("/account/export-readable", { csrf: mine });
+      assert.equal(again.status, 200);
+      assert.equal((await again.arrayBuffer()).byteLength, Number(again.headers.get("content-length")));
+    }
+    assert.deepEqual(await scratchEmpty(), [], "the slow one's file is gone too");
+    slow.socket.destroy();
+  });
+
+  test("a hang-up while it is being sent: its file and its place are free at once on Node, after a while of nothing taken on bun", async () => {
+    const onBun = process.versions.bun !== undefined;
+    const me = await connected([], undefined, onBun ? 400 : undefined);
+    await fill(me);
+    const slow = await slowReader(me, csrfOf(await (await me.browser.go("/account")).text()));
+    assert.equal(underWay(), 1);
+    slow.socket.destroy();
+    assert.deepEqual(await scratchEmpty(), []);
+    assert.deepEqual(exportedRows(me.personId), [], "not audited: it never went whole");
+  });
+
+  test("a reader that takes nothing is let go and the file with it; one that is only slow gets all of it", async () => {
+    const me = await connected([], undefined, 1_000);
+    await fill(me);
+    const csrf = csrfOf(await (await me.browser.go("/account")).text());
+    await slowReader(me, csrf).then((s) => s.socket.on("error", () => undefined));
+    assert.equal(underWay(), 1);
+    const t0 = Date.now();
+    assert.deepEqual(await scratchEmpty(), []);
+    assert.ok(Date.now() - t0 < 1_900, "let go after a second of nothing");
+    assert.deepEqual(exportedRows(me.personId), []);
+
+    // A tenth of it every 250 ms: longer than a second in all, and never a second of nothing.
+    const began = Date.now();
+    const socket = rawPost(me.r.origin, "/account/export-readable", me.browser, { csrf });
+    let got = 0;
+    let whole = Infinity;
+    let pause = 0;
+    await new Promise<void>((done, no) => {
+      socket.once("close", () => no(new Error(`cut off at ${String(got)} of ${String(whole)}`)));
+      socket.on("data", (b: Buffer) => {
+        if (whole === Infinity) {
+          const head = b.subarray(0, b.indexOf("\r\n\r\n") + 4);
+          whole = head.length + Number(/content-length: (\d+)/i.exec(head.toString("latin1"))![1]);
+        }
+        got += b.length;
+        if (got >= whole) return done();
+        if (got < pause) return;
+        pause = got + whole / 10;
+        socket.pause();
+        setTimeout(() => socket.resume(), 250);
+      });
+    });
+    assert.ok(Date.now() - began > 1_500, "it took longer than a second in all");
+    assert.equal(got, whole);
+    socket.destroy();
+  });
+
+  test("how many are kept for their readers: one an account, a few in all, and not too much together", () => {
+    const d = new ReadableDownloads({ count: 2, bytes: 100 });
+    const gone: string[] = [];
+    const send = (who: string, bytes: number): (() => void) => {
+      assert.equal(d.begin(who), true, who);
+      assert.equal(d.begin("z"), false, "one is being made");
+      d.made();
+      return d.send(who, bytes, () => gone.push(who));
+    };
+    const a = send("a", 10);
+    send("a", 20);
+    assert.deepEqual([gone, d.underWay], [["a"], 1]);
+    a(); // the earlier one's end doesn't free the newer one's place
+    assert.equal(d.underWay, 1);
+    const b = send("b", 20);
+    assert.equal(d.begin("c"), false, "two in all");
+    send("a", 90)(); // but a's own can be replaced, and then ends
+    b();
+    send("b", 100);
+    assert.equal(d.begin("c"), false, "too much together");
   });
 
   test("zip limits: at a ZIP64 sentinel (entries or bytes) it refuses by name and leaves no half-written file", () => {

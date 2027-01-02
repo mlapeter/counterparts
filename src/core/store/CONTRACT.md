@@ -165,9 +165,10 @@ ended up with canonical state spread across a prose store plus half a dozen side
      VACUUMed for this (Litestream would ship the whole rewrite).
      **A write's index is lag, never a lost write** (same day, the step's review): every
      write commits box 2 first, so `indexOne` no longer throws when box 3's lock outlasts
-     the busy timeout (a VACUUM, a slow disk). The id goes on a pending list in box 2's
+     half a second (a VACUUM, a slow disk; five until 2027-01-02). The id goes on a pending list in box 2's
      `meta` (`cacheIndexPending`, at most 1,000) and the worker indexes it — words, vector,
-     neighbours — before its sweep (`Store#reindexPending`, runner step 0b'). Until then the
+     neighbours — before its sweep (`Store#reindexPending`, runner step 0b'); the process that
+     saved tries by itself a second later, and before its next search (`indexAgainSoon`). Until then the
      memory is saved and readable by id, and missing from search. Any other cache error
      still throws, as before.
 - **The markdown parser is gone, and with it the "refuses ambiguity" guarantee it carried**
@@ -317,6 +318,8 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    guarantee answers "could not" instead of "did" — said in the report, never passed over.
    A reflection it redacts loses every word its `detail` held too, its title with them (2027-01-01,
    `reflection-words.ts`); what erases before that left there, a session's end clears once per store.
+   A night that only quotes the memory loses those sentences and stays (2027-01-02, `night-words.ts`).
+   From the hold on, `asShown()` gives it that way to whatever shows it; the store's own reads give what is stored.
    Copies taken BEFORE a removal still hold the memory, and the report says so rather than
    implying the machine is clean (G19's `VACUUM INTO` is why no copy taken AFTER one does).
 8. **[M] Box 3 is behaviorally rebuildable**: a test deletes it, rebuilds from canonical,

@@ -4747,7 +4747,12 @@ describe("the destruction path is importable from this directory only", () => {
     // off the store's own record (`test/erase-index.test.ts`, "takes nobody's word").
     // `finishBeside` erases nothing and takes no id either: for erases already done
     // but for the write-ahead file, it says `complete` once that file is clear.
-    expect(hits).toEqual(['app.ts: import { finishBeside, sweepSteps } from "../../src/adapters/cli/removal.js";']);
+    // `finishFiles` (2027-01-02) is the same for the store's files, once `rewrite.ts` has had them written anew: no id, and
+    // it says `complete` only of erases recorded before that writing began.
+    expect(hits).toEqual([
+      'app.ts: import { finishBeside, finishFiles, sweepSteps } from "../../src/adapters/cli/removal.js";',
+      'app.ts: import type { HoldSweepReport } from "../../src/adapters/cli/removal.js";',
+    ]);
   });
 
   test("the seam's CHASE is imported by this directory only — a type import is not a caller", () => {

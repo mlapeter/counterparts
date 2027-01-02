@@ -434,10 +434,11 @@ describe("the dashboard is an OBSERVER by construction, not by good behaviour", 
     const instrument = Counterpart.open({ dir, observer: true });
     open.push(instrument);
     const src = sourceOf(instrument);
-    // A real `Store` is what the source holds at runtime; the type is the narrowing.
+    // At runtime it is the store as it is shown (`store/shown.ts`), which refuses a write whatever the type says.
     const real: Store = instrument.store;
     const narrowed: ReadOnlyStore = real;
-    expect(narrowed).toBe(src.store);
+    expect(src.store === narrowed.asShown()).toBe(true);
+    expect(() => (src.store as Store).appendEvent({ name: "x", day: 0 })).toThrow("OBSERVER_REFUSED");
     if (false as boolean) {
       // @ts-expect-error — no write method is nameable through the source
       src.store.appendEvent({ name: "x", day: 0 });

@@ -31,6 +31,7 @@ import type { Store } from "../../src/core/store/index.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { findSelfPage } from "../../src/core/self/page.js";
 import { followRefresh, freePort, pressLink, rpc, tempRoot, tool } from "./helpers.js";
+import { filesAnew } from "./oauth-rig.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const insecure = { [oauth.allowInsecureRequests]: true } as const;
@@ -279,9 +280,11 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     await new Promise((res) => setTimeout(res, TICK_MS * 6));
     assert.equal(await inStore((s) => s.isHeld(victim)), true);
     r.clock.at += 2 * 60_000;
-    await until(async () => (await inStore((s) => s.removalRecord(victim).some((x) => x.stage === "complete"))), "the timer's erase");
+    await until(async () => (await inStore((s) => s.removalRecord(victim).at(-1)?.stage)) === "chased" && r.app.accounts.rewrite(who.storeId) !== null, "the timer's erase");
+    await filesAnew(r.app, who.storeId, r.clock);
+    assert.ok(await inStore((s) => s.removalRecord(victim).some((x) => x.stage === "complete")));
     const stages = await inStore((s) => s.removalRecord(victim).map((x) => `${x.stage}:${x.actor}`));
-    assert.deepEqual(stages, ["held:self", "released:self", "held:self", "erasing:self", "requested:self", "dark:self", "chased:self", "complete:self"]);
+    assert.deepEqual(stages, ["held:self", "released:self", "held:self", "erasing:self", "requested:self", "dark:self", "chased:self", "chased:self", "complete:self"]);
     const row = await inStore((s) => s.row(victim));
     assert.equal(row?.body, "");
     assert.equal(row?.title ?? "", "");
@@ -525,13 +528,15 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
       r.clock.at += REMOVAL_HOLD_MS + 60_000;
       r.app.accounts.noteRemovalDue(who.storeId, r.clock.at - 1);
       await r.app.finishDueHolds();
+      await filesAnew(r.app, who.storeId, r.clock);
       await new Promise((res) => setTimeout(res, 20));
       assert.ok(longest < 2_500, `held up for ${String(Math.round(longest))} ms`);
-      assert.deepEqual((await stages()).slice(-3), ["dark", "chased", "chased"]);
+      // Erased; then only its files to be written; then only what is beside the store.
+      assert.deepEqual((await stages()).slice(-4), ["dark", "chased", "chased", "chased"]);
       assert.equal(r.app.accounts.removalDueAt(who.storeId), r.clock.at + 3_600_000);
       r.clock.at += 3_600_001;
       await r.app.finishDueHolds();
-      assert.deepEqual((await stages()).slice(-3), ["dark", "chased", "chased"]);
+      assert.deepEqual((await stages()).slice(-4), ["dark", "chased", "chased", "chased"]);
       assert.deepEqual(r.events.filter((e) => e.name === "removal.overdue"), []);
       // The time lost (an older build ran in between): the next open sets it again.
       r.app.accounts.setRemovalDue(who.storeId, null);
@@ -566,7 +571,7 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
       r.clock.at += REMOVAL_HOLD_MS + 60_000;
       // Killed once the row was blank, as far as its record goes.
       const steps = sweepSteps(store, { now: r.clock.at });
-      steps.next();
+      while (store.removalRecord(made).at(-1)?.stage !== "chased") steps.next();
       steps.return({} as never);
       assert.equal(store.removalRecord(made).at(-1)?.stage, "chased");
       return Promise.resolve(made);
@@ -581,6 +586,7 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.deepEqual([r.app.tenants.isOpen(who.storeId), r.app.accounts.removalDueAt(who.storeId)], [false, null]);
     await last();
     await r.app.finishDueHolds();
+    await filesAnew(r.app, who.storeId, r.clock);
     assert.equal(await last(), "complete");
   });
 

@@ -57,7 +57,7 @@ export function dreamingFindings(input: DoctorInput, store: Store): Finding[] {
   try {
     // Past any run of undone dreams (2026-10-02): five newest undone read as
     // "has not dreamed yet" when the read stopped at five.
-    last = store.dreams({ limit: DREAM_ROWS }).find((d) => d.state !== "undone");
+    last = store.asShown().dreams({ limit: DREAM_ROWS }).find((d) => d.state !== "undone");
     ask = store.dreamAsk(input.today);
     setting = dreamingSetting(store);
   } catch {

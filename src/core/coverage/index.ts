@@ -236,13 +236,14 @@ export function askFromStretch(
  * `own`; a handback's memories, a write-up's, "nothing new", a chapter and the
  * write-up door's own claim carry no own mark. So a claim is a note's when any
  * of its marks is `own` — read off `coverage.jsonl` alone, no proposal read.
+ * Asked per session: a memory brought back (`bring-back.ts`) is claimed again
+ * under its first proposal, and one session's note is another's handback.
  */
-function recordClaims(marks: readonly CoverageMark[]): Set<string> {
+function recordClaims(marks: readonly CoverageMark[]): (m: CoverageMark) => boolean {
+  const key = (m: CoverageMark): string => JSON.stringify([m.session, m.proposalId]);
   const notes = new Set<string>();
-  for (const m of marks) if (m.own === true && typeof m.proposalId === "string") notes.add(m.proposalId);
-  const out = new Set<string>();
-  for (const m of marks) if (typeof m.proposalId === "string" && !notes.has(m.proposalId)) out.add(m.proposalId);
-  return out;
+  for (const m of marks) if (m.own === true && typeof m.proposalId === "string") notes.add(key(m));
+  return (m) => typeof m.proposalId === "string" && !notes.has(key(m));
 }
 
 /**
@@ -338,7 +339,7 @@ export function ledger(buffer: SpanBuffer, opts: LedgerOptions): LedgerEntry[] {
     const pieceAt = new Map<string, number>();
     for (const s of pieces) pieceAt.set(s.hash, atOf(s));
     for (const m of marks) {
-      if (!records.has(m.proposalId)) continue;
+      if (!records(m)) continue;
       const t = tally(m.session);
       if (t === null) continue;
       t.recorded = true;

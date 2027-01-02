@@ -56,6 +56,7 @@
 
 import { dedupVerdict } from "../physics/index.js";
 import type { DedupReason } from "../physics/index.js";
+import { SAME_SAID_SOURCES } from "../recall/standing.js";
 import { isCardFact } from "../store/card-fact.js";
 import { rowToPhysics } from "../store/operational.js";
 import { isReaderHostRow } from "../store/index.js";
@@ -280,6 +281,10 @@ export function runDedup(ctx: PhaseCtx, source?: DedupCandidateSource): DedupRes
       countSkip(out, "reader-boundary");
       continue;
     }
+    if (saidAgainSince(store, pair.candidateId, pair.originalId)) {
+      countSkip(out, "said-again");
+      continue;
+    }
     out.examined += 1;
 
     const verdict = dedupVerdict({
@@ -364,6 +369,23 @@ export function runDedup(ctx: PhaseCtx, source?: DedupCandidateSource): DedupRes
   }
 
   return { ...out, merged, leftAlone, degradedToLexical };
+}
+
+/**
+ * WERE THESE WORDS SAID AGAIN after something else had taken the original's place (2027-01-02, `counterpart-deposit.ts`)?
+ * Joined into the original, which reads as earlier, the later telling would be lost; and what it was written over would
+ * read as current again. So: a change or correction stood over the original before the candidate was written, or the
+ * candidate holds over a memory that came between the two. A fold or a near-copy says the same, and doesn't count.
+ */
+function saidAgainSince(store: SleepStore, candidate: string, original: string): boolean {
+  const pairs = store.contradictionsOf?.([candidate, original]);
+  if (pairs === undefined || pairs.size === 0) return false;
+  const born = (id: string): number => store.row(id)?.created_at ?? 0;
+  const moved = (p: { state: string; how: string | null; source: string }): boolean => p.state === "settled" && p.how !== "open" && !SAME_SAID_SOURCES.has(p.source);
+  return (
+    (pairs.get(original) ?? []).some((p) => moved(p) && p.over === original && (p.created_at ?? Infinity) < born(candidate)) ||
+    (pairs.get(candidate) ?? []).some((p) => moved(p) && p.holds === candidate && typeof p.over === "string" && p.over !== original && born(p.over) > born(original))
+  );
 }
 
 /**

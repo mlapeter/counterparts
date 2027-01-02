@@ -318,10 +318,21 @@ export function createHostedServer(opts: HostedServerOptions): Server {
     const store = tag(caller.storeId);
     const limits = opts.limits;
     if (limits !== undefined && !limits.enter(caller.personId)) {
-      req.resume();
-      event("limit.in-flight", store);
-      text(res, 429, DOOR_WORDS.inFlight, { "Retry-After": "5", ...hsts });
-      return;
+      // While this store's files are written anew nobody is answered, and it isn't the person who sends too much: what
+      // comes meanwhile is late, and not refused (2027-01-02).
+      const late = opts.tenants.isAside(caller.storeId) || limits.isLate(caller.personId) ? limits.enterLate(caller.personId) : null;
+      if (late === null) {
+        req.resume();
+        event("limit.in-flight", store);
+        text(res, 429, DOOR_WORDS.inFlight, { "Retry-After": "5", ...hsts });
+        return;
+      }
+      const closed = new Promise<void>((done) => req.socket.once("close", done));
+      await Promise.race([late.turn, closed]);
+      if (req.socket.destroyed) {
+        late.gone();
+        return;
+      }
     }
     // The slot is given back once, at the answer, or when the client's socket
     // goes (under bun an abort mid-body never ends the request: INTERFACE-GAPS §21).

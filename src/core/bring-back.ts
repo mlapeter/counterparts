@@ -18,7 +18,7 @@
  * memory, and another computer's use names it by this id.
  */
 import { FORGOTTEN_REASONS, labelHead } from "./recall/standing.js";
-import type { Store } from "./store/index.js";
+import type { ReadOnlyStore, Store } from "./store/index.js";
 import { localDate } from "./time.js";
 
 /** One row per return, kept at any age: ids, a day and who, never text. */
@@ -55,9 +55,18 @@ export function whyNotBroughtBack(store: Store, id: string): NotBroughtBack | nu
 }
 
 /** The calendar day a forgotten memory was last let go, off its event; null when none says. Never throws. */
-export function letGoOn(store: Store, id: string): string | null {
+export function letGoOn(store: ReadOnlyStore, id: string): string | null {
+  return lastDay(store, LET_GO_EVENT, id);
+}
+
+/** The calendar day a memory was last brought back by being said again; null for one that never was. Never throws. */
+export function saidAgainOn(store: ReadOnlyStore, id: string): string | null {
+  return lastDay(store, BROUGHT_BACK_EVENT, id);
+}
+
+function lastDay(store: ReadOnlyStore, name: string, ref: string): string | null {
   try {
-    const at = store.eventLog({ name: LET_GO_EVENT, ref: id, order: "desc", limit: 1 })[0]?.at;
+    const at = store.eventLog({ name, ref, order: "desc", limit: 1 })[0]?.at;
     return at === undefined ? null : localDate(at, store.zone());
   } catch {
     return null;

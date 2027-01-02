@@ -47,7 +47,7 @@ import {
   renderMarkdown,
   rowTombstoned,
 } from "../../core/store/index.js";
-import type { DreamRow, MemoryRow, ProseDoc, ReflectionRow, Store } from "../../core/store/index.js";
+import type { DreamRow, MemoryRow, ProseDoc, ReadOnlyStore, ReflectionRow, Store } from "../../core/store/index.js";
 import { isSelfPageRow } from "../../core/self/page.js";
 import { UNDATED, journalRelativePath } from "../../core/self/journal-file.js";
 import { SHARE_STATE_WORDS, dreamChangeWords, memoryWords, parseIdList } from "./dream-core.js";
@@ -205,7 +205,8 @@ interface MarkdownCensus {
  * never mistaken for something lived — so they are rendered here, not by
  * `renderMarkdown`, and their front matter carries no `payload:` line.
  */
-function collectMarkdown(store: Store, opts: ExportOptions): { bundle: Bundle; census: MarkdownCensus } {
+function collectMarkdown(stored: Store, opts: ExportOptions): { bundle: Bundle; census: MarkdownCensus } {
+  const store = stored.asShown(); // as a person reads it; the copy of the database holds what is stored
   const bundle: Bundle = new Map();
   const census: MarkdownCensus = {
     rows: 0,
@@ -343,7 +344,7 @@ function collectMarkdown(store: Store, opts: ExportOptions): { bundle: Bundle; c
 /** Where one row's markdown goes in the tree. Ids only; never a title. */
 /** `\n## Feelings\n\n1. owner · uneasy · worried · 0.6 — carried by …`, or "" when none. A
  *  valence the writer gave (v11) follows the strength; the word's default is not written. */
-function feelingsSection(store: Store, id: string): string {
+function feelingsSection(store: ReadOnlyStore, id: string): string {
   let rows;
   try {
     rows = store.feelingsFor(id);
@@ -363,7 +364,7 @@ function feelingsSection(store: Store, id: string): string {
 }
 
 /** `\n## Traits\n\n1. agreeable-candid → candid · 0.6 — carried by …`, or "" when none. */
-function traitsSection(store: Store, id: string): string {
+function traitsSection(store: ReadOnlyStore, id: string): string {
   let rows;
   try {
     rows = store.traitsFor(id);
@@ -378,7 +379,7 @@ function traitsSection(store: Store, id: string): string {
   return `\n\n## Traits\n\n${lines.join("\n")}\n`;
 }
 
-function pathFor(store: Store, row: MemoryRow, doc: ProseDoc): string | null {
+function pathFor(store: ReadOnlyStore, row: MemoryRow, doc: ProseDoc): string | null {
   // Null when the id (or a memory's kind) isn't one plain path segment.
   if (!isPathSegment(row.id)) return null;
   if (row.type === "episode") return journalRelativePath(doc);
@@ -427,7 +428,7 @@ function nightFrontMatter(lines: readonly (readonly [string, string | number | n
  * removal redacted is exported as the line it now holds.
  */
 function dreamMarkdown(
-  store: Store,
+  store: ReadOnlyStore,
   dream: DreamRow,
   after: readonly { readonly id: string; readonly fate: NightFate | undefined }[],
 ): string {
@@ -474,7 +475,7 @@ function dreamMarkdown(
  * and the page version it wrote. An entry that cited anything is also a memory
  * of source `reflection`, and is in `memories/` as well; this file says which.
  */
-function reflectionMarkdown(store: Store, r: ReflectionRow, dreamFate: NightFate | undefined): string {
+function reflectionMarkdown(store: ReadOnlyStore, r: ReflectionRow, dreamFate: NightFate | undefined): string {
   const out = [
     nightFrontMatter([
       ["id", r.id],

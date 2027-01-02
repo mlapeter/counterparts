@@ -50,7 +50,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { MemoryRow } from "../../src/core/store/operational.js";
-import type { Store } from "../../src/core/store/index.js";
+import type { ReadOnlyStore } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
 import { demoSteps, keptMarks, recallDelivered, storeKeptState } from "./demo.js";
 import type { DemoKeptMarks, DemoKeptState, DemoStep } from "./demo.js";
@@ -250,7 +250,7 @@ export type ResidentChatMemory = {
 } & DemoKeptMarks;
 
 /** The memory this one changed (a settled `changed` pair it holds, over another), or null; never one it forgot (`denied`). */
-function changedFromOf(store: Store, id: string, denied: ReadonlySet<string>): string | null {
+function changedFromOf(store: ReadOnlyStore, id: string, denied: ReadonlySet<string>): string | null {
   const pairs = store.contradictionsOf([id]).get(id) ?? [];
   const over = pairs.find((p) => p.state === "settled" && p.how === "changed" && p.holds === id && typeof p.over === "string" && p.over !== id)?.over ?? null;
   return over === null || denied.has(over) ? null : over;
@@ -261,7 +261,7 @@ function changedFromOf(store: Store, id: string, denied: ReadonlySet<string>): s
  * feelings, weight, said by, kind, status, novelty, strength today, what it changed) and state (`storeKeptState`), the
  * forgetting curve on the newest it lived only, and ids in its words named. Store reads only: no model call.
  */
-export function panelMemories(store: Store, rows: readonly MemoryRow[], denied: ReadonlySet<string>): { memories: ResidentChatMemory[]; name: (id: string) => string | null } {
+export function panelMemories(store: ReadOnlyStore, rows: readonly MemoryRow[], denied: ReadonlySet<string>): { memories: ResidentChatMemory[]; name: (id: string) => string | null } {
   const listed = new Set(rows.map((r) => r.id));
   const named = new Map<string, string | null>();
   const name = (id: string): string | null => {
@@ -519,7 +519,7 @@ export class ResidentChat {
     try {
       return await this.deps.residents.read(name, (server: McpServer) => {
         const c = server.counterpart;
-        const store = c.store;
+        const store = c.store.asShown();
         const today = store.today();
         const since = new Date(Date.parse(`${today}T12:00:00Z`) - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const recentIds = store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: since });
