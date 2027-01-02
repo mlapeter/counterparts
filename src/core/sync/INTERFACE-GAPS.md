@@ -22,3 +22,18 @@ computers apart, those already answered too. Measured in review (2027-01-02): 7 
 with 100.
 
 A possible fix: look only at those a page touched, and at all of them once as a round ends.
+
+## 3. The same words once more: two cases that end wrong
+
+Both are in CONTRACT as known limits (review, 2027-01-02), and to be settled before sync has real memories.
+
+**Said once more by a computer that has them already, from elsewhere.** The door keeps a second memory there, and its
+`save` names nothing in `again`, since only what had given way is named. The others take the second for the first, so a
+correction puts both away with them and one of the two here. Tried in review: `again` names every memory with those words
+that the computer had, live or not, and `isTwin` goes by it for live ones too. Then all agree. Its price: the second
+stays beside the correction on every computer, as it does on one computer that said it in two folders.
+
+**The correction is deleted or erased, and a computer that hadn't heard says the old words.** They are put away
+everywhere, there too, with nothing in their place, and saying them again is refused as a repeat. Passing over erased
+ones in `isTwin` is no fix: the computers then differ in some orders. It has to end as the door does on one computer: once
+the newer memory is gone, the old words are a new memory.
