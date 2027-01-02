@@ -1301,11 +1301,19 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       process of its own. One text is one step, so the longest possible (1 MB) takes up to a second. A log can be
       started again four times a day.
     - **An erase takes the words out as the account accepts it**, whether or not its sender is heard from again, unless
-      the account had taken an undo of that same delete inside its 24 hours, by its own clock. The freed pages are
-      cleared at the end of the same turn (`VACUUM`; old backups age out as they do for any delete). While backups run,
-      the write-ahead file beside the store holds the words some minutes longer: Litestream keeps it open, so it can't be
-      emptied, and what no longer counts in it is overwritten at the next look, ten minutes later and then less often
-      until it is done (`clear-file.ts`).
+      the account had taken an undo of that same delete inside its 24 hours, by its own clock. The words leave the files after
+      that, each in its own time. At the end of the same turn the store's file is rebuilt (`VACUUM`), and without backups
+      that is all. While backups run, Litestream keeps the write-ahead file (`-wal`) open, so it can't be emptied then:
+      - the store's own file holds them until Litestream next folds the `-wal` into it, about a minute;
+      - the `-wal` holds them until it has begun again at its start and two looks a minute or more apart found it so;
+        then SQLite writes over them with a large write that is taken back (`clear-file.ts`). A look comes at the end of
+        a turn, or every ten minutes: some minutes for an account in use, ten to thirty for a quiet one, longer while it
+        is written to without a pause. What can't be done (more than 256 MB at once, two seconds, a full disk) is
+        reported and tried again six hours later, and the words stay there until then;
+      - Litestream's own files on the same disk (`litestream-meta/`) hold them about 5 to 15 minutes more;
+      - the backups hold them longer, by their own rules, and the end of that is not settled here.
+      A save from another process can be held up by the overwriting for two seconds as a rule and four at the very most,
+      inside the five it waits; the account's own calls wait behind it. `hosted/NOTES.md`, "Clearing the write-ahead file".
     - **Words stay in the log for a month at most** (`StoreLog#emptyOld`), whether or not anyone erases them. Looked at
       once a day, an entry's words go once the online memory and every connected computer have read them, or at 29 days,
       read or not. Its place, id and kind stay (sent again with its words, it moves to the end, once), and every delete stays whole. The entries of a memory being deleted, or

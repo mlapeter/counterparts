@@ -1739,3 +1739,49 @@ two meta reads a call (0.02 ms).
   what is due today and overdue, which must all be read; left until a store looks like that.
 - **Not for a store with a wake budget** (the demo, a resident): those have the shaped wake, which names later items itself.
 - **A month ("in April") is named too**, by its month, though it never enters the horizon.
+
+## Clearing the write-ahead file (2027-01-01)
+
+Words taken out of the sync log leave the rows at once, the store's file at the next fold, and the `-wal` only if somebody
+sees to it: once a `-wal` has begun again at its start, what lies after its last frame in use is old, and stays readable on
+the disk until the file grows over it. `clear-file.ts` sees to it, `sync-copy.ts#look` decides when.
+
+- **A large write that is taken back.** With `cache_size = 1` SQLite puts each page of an open transaction into the `-wal`
+  at once, slot after slot from the last frame in use; then `ROLLBACK`. Nothing is committed, so no reader sees it, the
+  backup sends none of it and the store's file doesn't grow. It replaced a direct overwrite with zeros, which tested safe
+  too, but there a mistake in our arithmetic could have cost a write. Here it can only leave words behind.
+- **Checked by reading the file.** Each row has a mark made for that run. It is done when the last slot the file had carries
+  it, and no slot has an older round's salts. A count of pages would trust SQLite to spill as it does today. Frames left by
+  a large write somebody else took back have the current salts; they stopped the version before this one for good.
+- **Two looks, a minute or more apart, that find the same round.** Litestream may be copying the round before: cut into
+  there, that one copy is malformed (it takes another by itself). The first look also rules out the round the words were
+  written in, whose every frame is in use. Our own small commits can begin a round, so a look writes nothing.
+- **Never use Litestream's own stop and start for this** (its control socket). Stop, truncate, start looks like the clean
+  answer and gave a backup that wouldn't open, or lacked rows, with nothing in its log: it goes on from where it thinks it was.
+- **Never open and close the store's file or its `-shm` beside SQLite.** POSIX drops all of a process's locks on a file when
+  any handle to it closes, so a server that reads the file to check it loses SQLite's locks on it. The `-wal` has no locks
+  and may be read.
+- **Also tried:** retrying the truncating checkpoint (Litestream's read is always there), `journal_size_limit` (only works
+  for the connection that writes first in a round), `secure_delete` (pages, not old frames).
+
+How long a save can be held up, measured on a laptop with Node 24.22.1, another process saving every 3 ms: the slowest save
+took 22 ms with 5 MB to write over, 122 ms with 63 MB, 364 ms with 211 MB (the default limit for a store is 100 MB, and a rebuild puts the
+whole store into the `-wal`). A slower disk takes longer, so it stops itself after 2 s and its process is killed 4 s after it
+started. A save from another process waits 5 s, then fails; one in this process waits in its person's queue.
+
+- **At the limit** (256 MB, or the 2 s): more than 256 MB is seen before the lock is taken, and nothing is done. At 2 s what
+  was written over stays so, and the rest keeps the words. Said in the log as an error once, and tried again after six hours.
+- **With a full disk** it still writes over what the file has; only the pages past its end fail. That counts as not done, and
+  is tried again the same way. The store is as it was.
+- **With a writer there already** it waits 0.1 s and leaves it for the next look.
+- **Killed in the middle**: 16 kills, 12 of them seen half done, every copy of the files sound and with every row.
+
+Run with Litestream 0.5.17, two writing processes, readers on old snapshots and restores, 40 s each: Node 24.22.1 (201
+overwrites, 1,254 commits) and Bun 1.3.10 on a Mac (402 overwrites, 1,546 commits). No save failed, no reader's snapshot moved, the restore was the
+same as the live store, and 41 restores to points in between were sound. Apple's SQLite, which Bun uses there, cuts the
+`-wal` where it begins again, so that run says little about Bun on Linux. Not shown: power loss, Linux, a real R2 bucket.
+
+**The backups' part** is not here: after an erase a store that goes quiet can keep the words in the level 1 to 3 files until
+something is written to it. The later writes that end that belong wherever `RECLAIM_KEY` or `DELETE_KEY.RECLAIM` led to a rebuild:
+`sync-copy.ts#reclaim`, just after the rebuild's `syncStep`. An erase, a clear of what waits, a handoff that ended, the daily emptying
+(`emptyOld`) and `sync-empty` all come through there.

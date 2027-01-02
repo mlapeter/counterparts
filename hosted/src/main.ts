@@ -500,7 +500,7 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * With backups running the write-ahead files take two looks a minute apart, once the backup has begun them anew: it waits for
  * that, `LOOKS` minutes at most. Says counts, and a store by its tag.
  */
-export async function syncEmptyCommand(dataRoot: string, aMinute: () => Promise<unknown> = () => new Promise((r) => setTimeout(r, LOOK_APART_MS))): Promise<{ text: string; ok: boolean }> {
+export async function syncEmptyCommand(dataRoot: string, time: { readonly now: () => number; readonly aMinute: () => Promise<unknown> } = { now: Date.now, aMinute: () => new Promise((r) => setTimeout(r, LOOK_APART_MS)) }): Promise<{ text: string; ok: boolean }> {
   const LOOKS = 6;
   const accountsPath = join(dataRoot, "control", "accounts.sqlite");
   if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
@@ -518,7 +518,7 @@ export async function syncEmptyCommand(dataRoot: string, aMinute: () => Promise<
       if (accounts.storeLocked(storeId)) continue;
       try {
         if (!hasLog(join(dir, DATABASE_FILE))) continue;
-        const store = Store.open({ dir });
+        const store = Store.open({ dir, now: time.now });
         try {
           const got = await emptyLog(store);
           if (got !== "done") (got === "in use" ? inUse : got === "unread" ? unread : beside).push(got === "backups read it" ? storeId : storeTag(storeId));
@@ -531,12 +531,12 @@ export async function syncEmptyCommand(dataRoot: string, aMinute: () => Promise<
       }
     }
     for (let n = 0; n < LOOKS && beside.length > 0; n += 1) {
-      await aMinute();
+      await time.aMinute();
       const still: string[] = [];
       for (const storeId of beside) {
         if (accounts.storeLocked(storeId)) continue;
         try {
-          const store = Store.open({ dir: dirOf(storeId) });
+          const store = Store.open({ dir: dirOf(storeId), now: time.now });
           try {
             if (!(await clearBeside(store))) still.push(storeId);
           } finally {

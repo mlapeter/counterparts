@@ -135,8 +135,9 @@ function overwriteHere(database: string, ask: { readonly round: string; readonly
     });
   } catch (err) {
     if (isLocked(err)) return { is: "busy" };
-    const code = (err as { code?: unknown; errcode?: unknown } | null)?.code;
-    return { is: "failed", code: typeof code === "string" ? code : "error" };
+    // Node says which in a number (13 is a full disk), Bun in a word.
+    const { code, errcode } = (err ?? {}) as { code?: unknown; errcode?: unknown };
+    return { is: "failed", code: typeof errcode === "number" ? `SQLite ${String(errcode)}` : typeof code === "string" ? code : "error" };
   } finally {
     try {
       if (begun) db!.exec("ROLLBACK");
