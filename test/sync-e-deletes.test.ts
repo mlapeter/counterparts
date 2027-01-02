@@ -1545,6 +1545,35 @@ describe("a computer that had sync off while the others went on", () => {
         for (const x of [a, b, c]) expect([x.name, x.store.row(id)?.body, holding(x.dir, "sextant")]).toEqual([x.name, WORDS, []]);
       });
 
+  test("the same of the reason my page was written for, which every store knows by another id", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const OTHER = "Wendel keeps the brass sextant beneath the chapel organ.";
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    const version = ((await a.server.call("self_page", {})).structuredContent ?? {})["version"];
+    expect(((await a.server.call("self_page", { body: "I look after the garden notes.", reason: `Odile told me: ${WORDS} And: ${OTHER}`, ifVersion: version })).structuredContent ?? {})["stored"]).toBe(true);
+    await rounds(a, b);
+    await rounds(b, a);
+    expect(holding(b.dir, "sextant")).not.toEqual([]);
+    await remove(b, id);
+    await rounds(b, a);
+    off(a);
+    const two = a.store.put({ type: "memory", kind: "fact", body: OTHER, learnedOn: "2026-12-01" });
+    await remove(b, id, true);
+    await rounds(b);
+    await remove(a, two);
+    pass(DAY + HOUR);
+    await worker(a);
+    expect([a.store.isErased(id), a.store.isErased(two)]).toEqual([true, true]);
+    await on(a);
+    const c = await add("attic");
+    for (let i = 0; i < 4; i += 1) {
+      await rounds(a, b, c);
+      pass(13 * HOUR);
+    }
+    for (const x of [a, b, c]) expect([x.name, x.store.row(id)?.body, holding(x.dir, "sextant")]).toEqual([x.name, WORDS, []]);
+  });
+
   test("a reflection an erase emptied while it waited for its night waits for nothing any more", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);
