@@ -39,6 +39,7 @@ import { likenessTo } from "../likeness.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { madeFrom } from "./made-from.js";
+import { nameOf } from "./named.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
 import { pagesApart, unprintPages } from "./page.js";
@@ -202,6 +203,8 @@ const DELETES: ReadonlySet<string> = new Set(["hold", "release", "erase", "delet
 /** A memory and what was written about it in passing, sent again without that: only the last of its kind for one memory counts. */
 const ONLY_A_REASON: ReadonlySet<string> = new Set(["settle", "settle.undo", "supersede", "supersede.undo", "archive", "mark.about", "mark.core", "handoff.retire"]);
 
+const NAMED: ReadonlySet<string> = new Set(["settle", "supersede", "archive"]);
+
 const isRow = (x: unknown): x is Ref => typeof x === "string" && /^(?:mem|epi|sch)_/.test(x);
 
 /** The kinds that carry a print of the words their writer had before them. */
@@ -321,7 +324,9 @@ class Sieve {
     }
     if (ONLY_A_REASON.has(a.kind)) {
       const clean = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, (k === "reason" || k === "why") && this.said(v).size > 0 ? TAKEN_OUT : v]));
-      this.reasons.push({ of, id: a.id, draft: { kind: a.kind, at: a.at, payload: clean } as unknown as ActionDraft });
+      // Sent again, it is the same one still.
+      if (NAMED.has(a.kind) && clean["first"] === undefined) clean["first"] = nameOf(a);
+      this.reasons.push({ of: a.kind === "settle" || a.kind === "settle.undo" ? a.id : of, id: a.id, draft: { kind: a.kind, at: a.at, payload: clean } as unknown as ActionDraft });
       this.gone.push(a.id);
       return;
     }

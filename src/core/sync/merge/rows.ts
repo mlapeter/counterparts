@@ -37,8 +37,10 @@ import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../a
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
+import { OUT, causeBack, causesOf, causesStanding, firstOf, isBeaten, nameInTrail } from "../named.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
+import type { First, Name } from "../named.js";
 import type { Store } from "../../store/index.js";
 import type { MemoryStatus, SaidBy } from "../../store/marks.js";
 import type { MemoryRow, SettleRow, VersionRow } from "../../store/operational.js";
@@ -81,8 +83,9 @@ function withDaysKept(store: Store): Store {
 }
 
 /** What a settle, and its being taken back, are called in an entry's id: a take-back names the settle it is of (`stores.ts#theirsToTakeBack`). */
-export const settledId = (pair: Ref, seq: number): string => `settle_${pair}_${String(seq)}`;
-export const unsettledId = (pair: Ref, seq: number | "asked"): string => `unsettle_${pair}_${String(seq)}`;
+/** By its name and never by its place in the trail: that changes each time another answer takes its place. */
+const settledId = (pair: Ref, n: Name): string => `settle_${pair}_${String(n.at)}_${n.computer ?? ""}`;
+const unsettledId = (pair: Ref, n: Name | "asked"): string => `unsettle_${pair}_${n === "asked" ? n : `${String(n.at)}_${n.computer ?? ""}`}`;
 
 /** `sync_state`, and never sent: what makes an id from words on this computer one nobody can guess the words from. */
 const SECRET = "merge.secret";
@@ -286,7 +289,10 @@ class Reader {
         if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
       });
     }
-    yield* this.each(sent, (row) => this.whatBecameOf(row));
+    yield* this.each(sent, (row) => {
+      this.whatBecameOf(row);
+      this.broughtBack(row);
+    });
     yield* this.each(sent, (row) => this.marks(row));
     yield* this.pairs();
     if (page !== null) this.page(page);
@@ -306,8 +312,23 @@ class Reader {
 
   readOne(id: Ref): readonly ActionDraft[] {
     const row = this.readable(id);
-    if (row !== null && id !== findPageRow(this.store) && this.mayGo(row) === null) this.one(row);
+    if (row !== null && id !== findPageRow(this.store) && this.mayGo(row) === null) {
+      this.one(row);
+      this.uncut(new Map([[id, this.cutsOn(id)]]));
+    }
     return this.drafts;
+  }
+
+  /** What settles and proposals over this memory have cut from it here, where the other side goes too (`uncut`). */
+  private cutsOn(id: Ref): readonly number[] {
+    return (this.store.contradictionsOf([id]).get(id) ?? []).flatMap((c) => {
+      const other = c.a === id ? c.b : c.a;
+      const row = this.store.row(other);
+      if (!this.isGone(other) && (row === undefined || this.mayGo(row) !== null)) return [];
+      const s = this.store.contradictionSettles({ pairId: c.id }).find((x) => x.action === "settle" && x.undone === 0);
+      const f = c.state === "unsettled" ? provisionalOf(this.store, c)?.fade : s === undefined ? null : settleDetail(s.detail).fade;
+      return f?.id === id ? [f.factor] : [];
+    });
   }
 
   /** Null, or why its folder keeps it here. A handoff kept for want of a git address: its folder may have one by now (`handoff`). */
@@ -637,9 +658,17 @@ class Reader {
     return true;
   }
 
+  /** On a delete, or erased: not here any more, and not kept from anybody. */
+  private isGone(id: Ref): boolean {
+    return this.denied.has(id) || this.store.isErased(id);
+  }
+  private named(n: Name): First {
+    return this.store.syncRead((t) => firstOf(t, n)) ?? n;
+  }
+
   private overs: ReadonlySet<Ref> | null = null;
   private settledOver(): ReadonlySet<Ref> {
-    return (this.overs ??= new Set(this.store.contradictions({ limit: NO_LIMIT }).flatMap((c) => (c.state === "settled" && c.how !== null && c.over !== null && this.going.has(c.a) && this.going.has(c.b) ? [c.over] : []))));
+    return (this.overs ??= new Set(this.store.contradictions({ limit: NO_LIMIT }).flatMap((c) => (c.state === "settled" && c.how !== null && c.over !== null && [c.a, c.b].some((x) => this.going.has(x)) && [c.a, c.b].every((x) => this.going.has(x) || this.isGone(x)) ? [c.over] : []))));
   }
 
   /** It gave way to another, or somebody took it out of recall. */
@@ -649,21 +678,42 @@ class Reader {
     const reason = row.archived_reason ?? "archived";
     // A settle took it out, and goes: that takes it out there too, and back in if it is ever undone. Told apart from it, it couldn't.
     if (reason === CORRECTED_REASON && this.settledOver().has(row.id)) return;
-    const at = this.archivedAt(row);
-    // The next in the chain that goes. One the librarian took out goes only where everything does (`outOfRecall`), and says itself
-    // what it gave way to: skipped there, this would name another than the entry somebody made of it, and read as two answers.
-    let by = row.superseded_by;
-    const between = (x: Ref): boolean => !this.going.has(x);
-    for (const seen = new Set([row.id]); by !== null && between(by); ) {
-      if (seen.has(by)) by = null;
-      else {
-        seen.add(by);
-        by = this.store.row(by)?.superseded_by ?? null;
-      }
+    const causes = this.store.syncRead((t) => causesStanding(this.store, t, row.id)) ?? [];
+    for (const c of causes.length > 0 ? causes : [{ ...this.goneSince(row), by: row.superseded_by, why: reason }]) {
+      const by = this.goesOn(row.id, c.by);
+      const id = `${row.id}_${by ?? ""}_${String(c.at)}_${c.computer ?? ""}`;
+      if (by !== null) this.put(`supersede_${id}`, c.at, { kind: "supersede", payload: { old: row.id, by, saw: row.content_hash, reason: c.why, first: this.named(c) } });
+      else this.put(`archive_${id}`, c.at, { kind: "archive", payload: { id: row.id, reason: c.why, first: this.named(c) } });
     }
-    if (by !== null && by !== row.id) this.put(`supersede_${row.id}_${by}`, at, { kind: "supersede", payload: { old: row.id, by, saw: row.content_hash, reason } });
-    else this.put(`archive_${row.id}_${String(at)}`, at, { kind: "archive", payload: { id: row.id, reason } });
   }
+
+  /** When it went, and by whom. For a correction whose newer memory stays here, the settle's own name: an undo of it says that. */
+  private goneSince(row: MemoryRow): Name {
+    const s = row.archived_reason !== CORRECTED_REASON ? undefined : (this.store.contradictionsOf([row.id]).get(row.id) ?? [])
+      .flatMap((c) => (c.over === row.id && c.how === CORRECTED_REASON ? this.store.contradictionSettles({ pairId: c.id }).filter((x) => x.action === "settle" && x.undone === 0) : []))[0];
+    return s === undefined ? { at: this.archivedAt(row), computer: null } : nameInTrail(s);
+  }
+
+  /** The next in the chain that goes. One the librarian took out goes only where everything does (`outOfRecall`), and says itself
+   * what it gave way to: skipped there, this would name another than the entry somebody made of it, and read as two answers. */
+  private goesOn(from: Ref, by: Ref | null): Ref | null {
+    for (const seen = new Set([from]); by !== null && !this.going.has(by); ) {
+      if (seen.has(by)) return null;
+      seen.add(by);
+      by = this.store.row(by)?.superseded_by ?? null;
+    }
+    return by === from ? null : by;
+  }
+
+  /** In recall, and the others have it out: somebody took that back while sync was off. */
+  private broughtBack(row: MemoryRow): void {
+    this.wasOut ??= new Set(this.store.syncRead((t) => t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE ?", `${OUT}%`).map((r) => r.key.slice(OUT.length))) ?? []);
+    if (row.archived === 1 || !this.wasOut.has(row.id)) return;
+    for (const c of this.store.syncRead((t) => causesOf(t, row.id).filter((x) => !causeBack(t, row.id, x))) ?? []) {
+      this.put(`restore_${row.id}_${String(c.at)}_${c.computer ?? ""}`, row.updated_at ?? c.at, { kind: "supersede.undo", payload: { old: row.id, by: c.by, reason: c.why, of: { at: c.at, computer: c.computer } } });
+    }
+  }
+  private wasOut: ReadonlySet<Ref> | null = null;
 
   private marks(row: MemoryRow): void {
     const { store } = this;
@@ -700,37 +750,39 @@ class Reader {
     for (const c of store.contradictions({ limit: NO_LIMIT }).reverse()) {
       if (this.timeUp()) yield;
       const withdrawn = c.state === "withdrawn";
-      if (!this.going.has(c.a) || !this.going.has(c.b)) {
+      // One on a delete or erased takes nothing with it: what was settled over the other still is, and what was taken back still was.
+      const [a, b] = [this.going.has(c.a), this.going.has(c.b)];
+      const both = a && b;
+      if (!both && !((a || b) && this.isGone(a ? c.b : c.a))) {
         if (!withdrawn) this.stays(c.id, "other-side-left");
         continue;
       }
+      // Ids only then, and it waits for the one that is left.
+      const alone = both ? {} : { needs: [a ? c.a : c.b], words: [] };
       const trail = settles.filter((x) => x.pair_id === c.id).sort((x, y) => x.seq - y.seq);
-      const back = (seq: number, by: SettleRow | undefined, more: { withdrawn?: true }): void => {
-        const why = by?.why ?? null;
-        this.put(unsettledId(c.id, more.withdrawn === true ? "asked" : seq), by?.at ?? c.updated_at, {
-          kind: "settle.undo", payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why, ...more },
+      if (both && !withdrawn) this.put(`flag_${c.id}`, c.created_at, { kind: "flag", payload: { pair: c.id, a: c.a, b: c.b, source: c.source } });
+      // Every one of them by its name: the store that had it from an earlier merge hears which was taken back, and which another has beaten.
+      for (const s of trail) {
+        if (s.action !== "settle" || s.how === null) continue;
+        const name = nameInTrail(s);
+        if (s.undone === 1 && !isBeaten(s.detail)) {
+          const by = trail.find((x) => x.seq > s.seq && x.action === "undo");
+          this.put(unsettledId(c.id, name), by?.at ?? c.updated_at, { kind: "settle.undo", ...alone, payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: null, of: name } });
+          continue;
+        }
+        if (s.undone === 0) cut(settleDetail(s.detail).fade);
+        this.put(settledId(c.id, name), s.at, {
+          kind: "settle", ...alone,
+          payload: { pair: c.id, a: c.a, b: c.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: !both || this.tellsOfHeld(s.why) ? null : s.why, archived: s.how === CORRECTED_REASON, first: this.named(name) },
         });
-      };
-      // Taken back here: the store that had the settle from an earlier merge has to hear of it, before what was settled since.
-      for (const s of trail) if (s.action === "settle" && s.undone === 1) back(s.seq, trail.find((x) => x.seq > s.seq && x.action === "undo"), {});
-      if (withdrawn) {
-        back(0, trail.filter((x) => x.action === "withdraw" || x.action === "undo").at(-1), { withdrawn: true });
-        continue;
       }
-      this.put(`flag_${c.id}`, c.created_at, { kind: "flag", payload: { pair: c.id, a: c.a, b: c.b, source: c.source } });
+      if (withdrawn && both) {
+        const last = trail.filter((x) => x.action === "withdraw" || x.action === "undo").at(-1);
+        const why = last?.why ?? null;
+        this.put(unsettledId(c.id, "asked"), last?.at ?? c.updated_at, { kind: "settle.undo", payload: { pair: c.id, a: c.a, b: c.b, actor: last?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why, withdrawn: true } });
+      }
       // Only proposed: this store's own cut until somebody answers, and never told. The question is.
       if (c.state === "unsettled") cut(provisionalOf(store, c)?.fade ?? null);
-      if (c.state !== "settled" || c.how === null) continue;
-      const s = trail.filter((x) => x.action === "settle" && x.undone === 0).at(-1);
-      const why = s?.why ?? null;
-      if (s !== undefined) cut(settleDetail(s.detail).fade);
-      this.put(settledId(c.id, s?.seq ?? 0), s?.at ?? c.updated_at, {
-        kind: "settle",
-        payload: {
-          pair: c.id, a: c.a, b: c.b, how: c.how, holds: c.holds, over: c.over, actor: s?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why,
-          archived: c.over !== null && store.row(c.over)?.archived === 1,
-        },
-      });
     }
     this.uncut(cuts);
     for (const e of store.coreEvents({ limit: NO_LIMIT }).reverse()) {

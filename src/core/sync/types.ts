@@ -13,6 +13,7 @@
  * instants travel, and a project travels as its git address. `travel.ts` is
  * the one filter, and `record.ts` refuses a draft that still holds either.
  */
+import type { First, Name } from "./named.js";
 import type { UseTier } from "../physics/index.js";
 import type { AboutMark, AboutSetter, MemoryStatus, SaidBy } from "../store/marks.js";
 import type { BirthRoute, SubjectKind } from "../store/operational.js";
@@ -225,11 +226,11 @@ export interface Payloads {
     readonly reason: string;
   };
   /** An old memory gives way to a newer one. The newer one is its own `save`. */
-  supersede: { readonly old: Ref; readonly by: Ref; readonly saw: WordsHash; readonly reason: string };
+  supersede: { readonly old: Ref; readonly by: Ref; readonly saw: WordsHash; readonly reason: string; readonly first?: First };
   /** `by` null: it was out of recall with nothing in its place, for `reason`. */
-  "supersede.undo": { readonly old: Ref; readonly by: Ref | null; readonly reason: string };
+  "supersede.undo": { readonly old: Ref; readonly by: Ref | null; readonly reason: string; /** Which one is taken back (`named.ts`). Without it nothing is. */ readonly of?: Name };
   /** A person's or a session's own archive. The librarian's never travels (`defaults.ts`). */
-  archive: { readonly id: Ref; readonly reason: string };
+  archive: { readonly id: Ref; readonly reason: string; readonly first?: First };
 
   // Two memories that disagree
   flag: { readonly pair: Ref; readonly a: Ref; readonly b: Ref; readonly source: string };
@@ -244,6 +245,8 @@ export interface Payloads {
     readonly why: string | null;
     /** Was the one it is over taken out of recall with it? */
     readonly archived: boolean;
+    /** The name it was first given, when this is its row read again. */
+    readonly first?: First;
   };
   "settle.undo": {
     readonly pair: Ref;
@@ -253,6 +256,8 @@ export interface Payloads {
     readonly why: string | null;
     /** True: nobody had settled it, and what was only proposed or flagged is withdrawn. Left out: a settle is undone. */
     readonly withdrawn?: boolean;
+    /** Which settle is taken back (`named.ts`). Without it, unless `withdrawn`, nothing is. */
+    readonly of?: Name;
   };
 
   // Deleting. Ids only: these three never carry a word of what went.

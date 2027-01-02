@@ -28,6 +28,7 @@
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
+import { firstOf, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
 import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
@@ -379,7 +380,23 @@ export function holdDraftsSince(store: Store, from: number, but: Ref | null = nu
 export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always", of: Ref = id): ActionDraft[] {
   const { standing } = asksOf(store, of);
   const asks: readonly (Instant | null)[] = over === "always" || standing.length === 0 ? [null] : standing;
-  return namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt } })));
+  const left = store.syncRead((t) => settlesLeft(store, t, id)) ?? [];
+  return [...namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt } }))), ...left];
+}
+
+/**
+ * WHAT AN ERASED MEMORY HAD CHANGED OR CORRECTED STAYS SO, on every computer
+ * (2026-12-23 for one; 2027-01-01 for all). Its settle went empty with its
+ * words, and a computer that was away never heard it: said again without the
+ * reason, under its own name, it does there what it did here. Ids only. Asked once the memory is erased.
+ */
+export function settlesLeft(store: Store, tables: SyncTables, id: Ref): ActionDraft[] {
+  return (store.contradictionsOf([id]).get(id) ?? []).flatMap((p): ActionDraft[] => {
+    const other = p.a === id ? p.b : p.a;
+    const s = store.contradictionSettles({ pairId: p.id }).find((x) => x.action === "settle" && x.undone === 0);
+    if (s === undefined || s.how === null || p.state !== "settled" || p.via !== null || store.isErased(other)) return [];
+    return [{ kind: "settle", at: s.at, needs: [other], words: [], payload: { pair: p.id, a: p.a, b: p.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: null, archived: s.how === "corrected", first: firstOf(tables, nameInTrail(s)) } }];
+  });
 }
 
 /** The `release` entries: one for each delete undone, under every name it has. */

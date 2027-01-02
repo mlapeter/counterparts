@@ -21,6 +21,7 @@ import { isAbsolute } from "node:path";
 
 import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, cardToSend } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
+import { causesStanding, nameInTrail } from "./named.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
 import type { MemoryStatus, SaidBy } from "../store/marks.js";
@@ -30,6 +31,7 @@ import { SAME_SAID } from "../store/joined-copies.js";
 import { EARLIER_OF_META } from "../store/operational.js";
 import { NO_ADDRESS } from "./tables.js";
 import type { SubjectKind } from "../store/operational.js";
+import type { Name } from "./named.js";
 import type { SyncTables } from "./tables.js";
 import type { ActionDraft, Instant, MemoryAsWritten, Payloads, ProjectAddress, Ref, WordsHash } from "./types.js";
 
@@ -152,6 +154,26 @@ const MOVED_TO = "reminderMovedTo";
 const SPENT_BY = "reminderSpentBy";
 const DATES_WAS = "reminderWas";
 
+/** The settle that was just taken back here, by its name. */
+function lastUndone(store: Store, pair: Ref): Name | null {
+  const trail = store.contradictionSettles({ pairId: pair });
+  const undo = trail.filter((s) => s.action === "undo").sort((x, y) => y.seq - x.seq)[0];
+  const undoes = undo === undefined ? null : (JSON.parse(undo.detail) as { undoes?: number }).undoes;
+  const was = trail.find((s) => s.seq === undoes);
+  return was === undefined ? null : nameInTrail(was);
+}
+
+/** Which replacement or archive was just taken back here: the one it was out of recall for. */
+function restoredFrom(store: Store, tables: SyncTables, old: Ref, by: Ref | null, why: string): { of?: Name } {
+  // Each store's own, never told of: known by its reason.
+  if (by === null && mergeDayArchive(why) !== "travels") return {};
+  const c =
+    [...causesStanding(store, tables, old)].reverse().find((x) => x.by === by && (by !== null || x.why === why)) ??
+    // Before this store synced. Its row says so no longer; the version it kept then does.
+    [...store.versions(old)].sort((x, y) => y.seq - x.seq).flatMap((v) => (by !== null && v.successor_id === by ? [{ at: v.archived_at, computer: null }] : []))[0];
+  return c === undefined ? {} : { of: { at: c.at, computer: c.computer } };
+}
+
 function draftsOf(store: Store, tables: SyncTables, note: Note): readonly ActionDraft[] {
   switch (note.did) {
     case "born":
@@ -167,7 +189,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     case "superseded":
       return [{ kind: "supersede", at: note.at, payload: { old: note.old, by: note.by, saw: note.saw, reason: note.reason } }];
     case "restored":
-      return [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason } }];
+      return [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason, ...restoredFrom(store, tables, note.old, note.by, note.reason) } }];
     case "archived":
       // The librarian's reasons stay here whoever's door they came through: every computer comes to them by itself.
       if (mergeDayArchive(note.reason) !== "travels") return [];
@@ -192,7 +214,11 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     }
     case "unsettled": {
       const p = store.contradiction(note.pair);
-      return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, ...(note.withdrawn === true ? { withdrawn: true } : {}) } }];
+      if (p === undefined) return [];
+      if (note.withdrawn === true) return [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, withdrawn: true } }];
+      const of = lastUndone(store, note.pair);
+      // Ids only, without the reason somebody gave: an erase of one of the two would empty it, and the other would stay as the settle had left it.
+      return of === null ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: null, of } }];
     }
     case "felt": {
       const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map(feelingAsWritten);
