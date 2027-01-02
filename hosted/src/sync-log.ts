@@ -78,6 +78,11 @@ const WORDS_IN: Readonly<Record<ActionKind, "all" | "why" | "none">> = {
 const WORDLESS = Object.entries(WORDS_IN).flatMap(([k, w]) => (w === "none" ? [k] : []));
 /** SQL: still has words. A kind of a newer build's counts as having them. */
 const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'${k}'`).join(", ")})`;
+/** An entry without somebody's words: its whole payload gone, or only the reason in it. Null: it has none of them. */
+function emptied(a: AnyAction): { readonly entry: AnyAction; readonly whole: boolean } | null {
+  const has = (WORDS_IN as Readonly<Record<string, string | undefined>>)[a.kind];
+  return has === "none" ? null : has === "why" ? { entry: withoutWhy(a), whole: false } : { entry: blanked(a), whole: true };
+}
 /** A reason that is a code stays: screens and rules go by it. */
 const CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
 const NO_LONGER_KEPT = "(no longer kept)";
@@ -352,10 +357,14 @@ export class StoreLog implements AccountLog {
     }
     // The person cleared it while it waited, and the log has begun again since: it takes its place, and its words stay out.
     const cleared = a.payload !== null && t.db.get("SELECT 1 FROM sync_applied WHERE action_id = ? AND outcome = 'cleared'", a.id) !== undefined;
-    const kept = cleared ? JSON.stringify(blanked(a)) : json;
-    t.db.run("INSERT INTO sync_log (action_id, computer, kind, at, received_at, bytes, blanked_at, action) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", a.id, a.computer, a.kind, a.at, receivedAt, Buffer.byteLength(kept, "utf8"), cleared ? receivedAt : null, kept);
+    // Done online with no computer connected: nobody is there to read the words, and the online memory's rows say them to one that comes.
+    const unread = !cleared && a.computer === t.computer() && !connected(t) ? emptied(a) : null;
+    const out = cleared || unread?.whole === true;
+    const kept = JSON.stringify(cleared ? blanked(a) : (unread?.entry ?? a));
+    t.db.run("INSERT INTO sync_log (action_id, computer, kind, at, received_at, bytes, blanked_at, action) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", a.id, a.computer, a.kind, a.at, receivedAt, Buffer.byteLength(kept, "utf8"), out || unread !== null ? receivedAt : null, kept);
     const seq = headOf(t);
-    if (cleared) return { id: a.id, state: "accepted", seq, receivedAt };
+    if (unread?.whole === true) this.wentFor(t, a.id, seq);
+    if (out) return { id: a.id, state: "accepted", seq, receivedAt };
     if (a.payload !== null) for (const w of a.words) this.ref(t, a.id, w, "words");
     if (del?.kind === "hold") this.ref(t, a.id, del.id, "hold");
     if (del?.kind === "erase" && !this.undone(t, del.id, del.heldAt)) this.erase(t, [del.id]);
@@ -449,15 +458,19 @@ export class StoreLog implements AccountLog {
     );
     for (const r of rows) {
       const a = readJson(r.action);
-      const only = WORDS_IN[r.kind as ActionKind] === "why";
-      const json = a === null ? "{}" : JSON.stringify(only ? withoutWhy(a) : blanked(a));
+      const less = a === null ? null : emptied(a);
+      const json = JSON.stringify(less?.entry ?? {});
       t.db.run("UPDATE sync_log SET action = ?, bytes = ?, blanked_at = ? WHERE seq = ?", json, Buffer.byteLength(json, "utf8"), now, r.seq);
-      if (only) continue;
-      this.ref(t, r.action_id, "", "old");
-      if (r.seq > Number(t.get(WORDS.EMPTIED) ?? 0)) t.set(WORDS.EMPTIED, String(r.seq));
+      if (less?.whole !== false) this.wentFor(t, r.action_id, r.seq);
     }
     if (rows.length > 0) t.set(RECLAIM_KEY, "1");
     return rows.length;
+  }
+
+  /** This entry's payload isn't here, but what it said is still so: a computer that needs it is told again from the rows. */
+  private wentFor(t: SyncTables, id: ActionId, seq: number): void {
+    this.ref(t, id, "", "old");
+    if (seq > Number(t.get(WORDS.EMPTIED) ?? 0)) t.set(WORDS.EMPTIED, String(seq));
   }
 
   /** Has a computer that reads on from here missed entries that were emptied, with the account's rows not sent again since? */

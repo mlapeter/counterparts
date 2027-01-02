@@ -27,8 +27,8 @@ import { syncEmptyCommand } from "../src/main.js";
 import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
-import { formFields, tempRoot } from "./helpers.js";
-import { Browser, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
+import { formFields, tempRoot, tool } from "./helpers.js";
+import { Browser, bearer, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 import { HOUR, action, call, computer, hold, release, save } from "./sync-b-kit.js";
 import type { Computer } from "./sync-b-kit.js";
@@ -207,6 +207,32 @@ describe("words leave the log", () => {
         const html = await (await again.signedIn.browser.go("/account")).text();
         await again.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
       }
+    }));
+});
+
+describe("with no computer connected", () => {
+  test("what is done online goes into the log without its words, and the next computer gets all of it", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      const ai = await connect(w.r, { browser: a.signedIn.browser });
+      const remember = async (text: string): Promise<void> => {
+        const { session } = (await tool(`${w.r.origin}/mcp`, "wake", {}, bearer(ai.access))) as { session: string };
+        await tool(`${w.r.origin}/mcp`, "remember", { session, text }, bearer(ai.access));
+      };
+      await remember("The buoy by the slip is green.");
+      assert.ok(await w.inLog("buoy by the slip"), "somebody is there to read it");
+      await a.round();
+      const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+      await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(await (await a.signedIn.browser.go("/account")).text()), id: row!.id });
+      const before = (await w.entries()).length;
+      await remember("The anchor chain is new.");
+      const entries = await w.entries();
+      assert.ok(entries.length > before, "its place is kept");
+      assert.equal(JSON.stringify(entries).includes("anchor chain"), false);
+      const late = await w.join("cabin");
+      await late.round();
+      const has = late.m.store.list({ archived: false }).map((id) => late.says(id));
+      for (const words of ["The buoy by the slip is green.", "The anchor chain is new."]) assert.equal(has.filter((x) => x === words).length, 1, words);
     }));
 });
 
