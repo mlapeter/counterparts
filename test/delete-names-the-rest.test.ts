@@ -486,7 +486,8 @@ test("the words beside a feeling, and what would settle an item, are named with 
   const id = await save(`${words}, and nobody else may.`);
 
   s.counterpart.close();
-  const plan = await cli(["remove", id]);
+  // Not the list below it, of ids whose text overlaps.
+  const plan = (await cli(["remove", id])).split("\n").find((l) => l.includes("STILL HERE"))!;
   s = server();
   const said = String((await remove(id))["note"]);
   for (const answer of [plan, said]) {
