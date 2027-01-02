@@ -100,7 +100,7 @@ export const STOPPED: Readonly<Record<string, { readonly words: string; readonly
   "signed-out": { words: "this computer isn't signed in", fix: SIGN_IN },
   token: { words: "this computer isn't signed in any more", fix: SIGN_IN },
   moved: { words: "this memory isn't signed in on this computer: it was copied, moved or put back from a backup, or its sign-in here was removed", fix: SIGN_IN },
-  blocked: { words: `this computer's half of the sign-in can't be read, so nothing is sent or read`, fix: `Make the folder ${PLACE_IN_WORDS} yours to read again, and sync goes on by itself` },
+  blocked: { words: `this computer's half of the sign-in can't be read, so nothing is sent or read`, fix: `Make the folder ${PLACE_IN_WORDS} yours to read again, and sync goes on by itself. Or run \`counterparts sync --on\` to sign in as this user` },
   "other-account": { words: "this computer is signed in to another account than the one this memory syncs with, so nothing was sent or read", fix: SIGN_IN },
   "no-account": { words: "this memory has no note of which account it syncs with, so nothing was sent or read", fix: NEW_START },
   full: { words: "your online memory is full, so new changes wait on this computer (deletes still go through)", fix: "Make room in your online memory, or write to support@counterparts.ai for more" },
@@ -109,6 +109,8 @@ export const STOPPED: Readonly<Record<string, { readonly words: string; readonly
   version: { words: "your online account needs a newer Counterparts than this one", fix: "Update Counterparts on this computer" },
   "account-id": { words: "this memory is a copy of your online one and still carries its id", fix: "Turn sync off and on again, which gives it an id of its own: `counterparts sync --off`, then `counterparts sync --on`" },
 };
+/** Signed out here, and the server wasn't there to hear it, or the sign-in couldn't be read to tell it. */
+export const STILL_LISTED = "Your online account couldn't be told, so your account page still lists this computer: choose Disconnect beside it there";
 const LATER = { words: "the account couldn't take it just now", fix: null };
 const OURS = { words: "something went wrong on this computer's side", fix: "If it is still here tomorrow, write to support@counterparts.ai" };
 

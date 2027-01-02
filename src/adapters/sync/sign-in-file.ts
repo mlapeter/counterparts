@@ -6,12 +6,12 @@
  * this computer's own state is: a name of its own in the store's folder would
  * make every older build refuse the store (`core/store/paths.ts#LAYOUT`).
  */
-import { readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { mkdirPrivate } from "../../core/store/private.js";
-import { notedFolder } from "./here.js";
-import { dropKey, lock, putWhole, readLocked, unlock } from "./this-computer.js";
+import { folderNow, notedFolder, sameFolder } from "./here.js";
+import { dropKey, keysKept, lock, placeOf, putWhole, readLocked, sweepHalves, unlock } from "./this-computer.js";
 import type { Locked, Opened } from "./this-computer.js";
 import type { Store } from "../../core/store/index.js";
 
@@ -137,12 +137,43 @@ export const writeUnanswered = (storeDir: string, u: Unanswered): void => writeW
 /** There is one, and it can't be told whether it is this folder's. */
 export const unansweredBlocked = (storeDir: string): boolean => open(storeDir, unansweredPath(storeDir)).is === "blocked";
 
+export const signInBlocked = (storeDir: string): boolean => open(storeDir, signInPath(storeDir)).is === "blocked";
+
 export function forgetUnanswered(storeDir: string): void {
   forget(storeDir, unansweredPath(storeDir));
 }
 
 export function forgetSignIn(storeDir: string): void {
   forget(storeDir, signInPath(storeDir));
+}
+
+/** Keys no sign-in goes by any more, as far as can be told here: of a folder that isn't where it was (`gone`; moved, deleted, on a disk that isn't in), or of one that is and names another. */
+export function strayKeys(): { readonly file: string; readonly at: number; readonly gone: boolean }[] {
+  return keysKept().flatMap(({ key, folder, file, at }) => {
+    let there = false;
+    try {
+      there = sameFolder(folder, folderNow(folder.path));
+    } catch {
+      // not where it was
+    }
+    const named = there && [signInPath(folder.path), unansweredPath(folder.path)].some((f) => existsSync(f) && (lockedIn(f)?.key ?? key) === key);
+    return named ? [] : [{ file, at, gone: !there }];
+  });
+}
+
+/**
+ * What a kill left behind, at the next turning on: halves of files, and a key
+ * whose folder is there and goes by another. Ours alone, and a day old. A key
+ * whose folder isn't where it was stays, since a memory that was moved still
+ * goes by it; doctor says how many there are.
+ */
+export function sweepLeftovers(storeDir: string, now = Date.now()): void {
+  try {
+    sweepHalves([placeOf(), dirname(signInPath(storeDir))], now);
+    for (const k of strayKeys()) if (!k.gone && now - k.at > 86_400_000) rmSync(k.file, { force: true });
+  } catch {
+    // Harmless where they are.
+  }
 }
 
 /** A server's origin as it is kept: https, or plain http on this computer alone. Null: not one a token may go to. */

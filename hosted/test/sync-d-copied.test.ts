@@ -198,6 +198,12 @@ test("the place can't be read later: it pauses, says why, sends nothing, and goe
     chmodSync(place, 0o700);
   }
   assert.equal((await cli("dark", ["sync", "--now"])).code, 0);
+  chmodSync(place, 0o000);
+  try {
+    assert.match((await cli("dark", ["sync", "--off"])).text, /signed out\. The memory here is whole\.\s+Your online account couldn't be told, so your account page still lists this computer: choose Disconnect/);
+  } finally {
+    chmodSync(place, 0o700);
+  }
 });
 
 test("another database put into a signed-in folder isn't signed in by it", async () => {
@@ -235,10 +241,10 @@ test("a test that names no home of its own is refused", () => {
     assert.throws(() => placeOf(env, platform), /isn't a temporary one/);
     assert.throws(() => placeOf({ HOME: env.HOME, NODE_TEST_CONTEXT: "child" }, platform), /isn't a temporary one/);
   }
-  const plain = { HOME: "/home/somebody", USERPROFILE: "/u/somebody" };
+  const plain = { HOME: "/tmp/somebody", USERPROFILE: "/tmp/u" };
   assert.deepEqual(
-    [placeOf(plain, "darwin"), placeOf(plain, "linux"), placeOf({ ...plain, XDG_STATE_HOME: "/state" }, "linux"), placeOf({ ...plain, XDG_STATE_HOME: "not/whole" }, "linux"), placeOf({ ...plain, LOCALAPPDATA: "/local" }, "win32")],
-    ["/home/somebody/Library/Application Support/counterparts", "/home/somebody/.local/state/counterparts", "/state/counterparts", "/home/somebody/.local/state/counterparts", "/local/counterparts"],
+    [placeOf(plain, "darwin"), placeOf(plain, "linux"), placeOf({ ...plain, XDG_STATE_HOME: "/tmp/state" }, "linux"), placeOf({ ...plain, XDG_STATE_HOME: "not/whole" }, "linux"), placeOf({ ...plain, LOCALAPPDATA: "/tmp/local" }, "win32")],
+    ["/tmp/somebody/Library/Application Support/counterparts", "/tmp/somebody/.local/state/counterparts", "/tmp/state/counterparts", "/tmp/somebody/.local/state/counterparts", "/tmp/local/counterparts"],
   );
 });
 
