@@ -240,7 +240,7 @@ export class World {
   /**
    * THE END OF A STORY: where a memory is erased, no words of it are left, byte for byte, in that computer's whole home
    * folder or in the account, whichever computer the delete was made on. Words are three in a row that were said of nothing else.
-   * Allowed, and nothing more: a title a newer wording took over in time (`takenOver`); `snapshots/`, the copy from before sync that the person is told of and its day; and K-4 while it is open.
+   * Allowed, and nothing more: a title a newer wording took over in time (`takenOver`); `snapshots/`, the copy from before sync that the person is told of and its day.
    */
   async nothingOfErased(places: readonly Place[] = [...this.machines, ...this.people.map((x) => x.online)]): Promise<void> {
     const wrong: string[] = [];
@@ -258,7 +258,7 @@ export class World {
       const found = searched(p instanceof Machine ? p.home : join(this.root, "hosted"), words);
       for (const [row, files] of found) {
         const left = files.filter((f) => !(p instanceof Machine && f.startsWith("snapshots/")));
-        if (left.length > 0 && !(p instanceof Machine && (await onlyInWakeText(p, row)))) wrong.push(`${p.name}: "${row}" is still in ${left.join(", ")}${await whereIn(p, row)}`);
+        if (left.length > 0) wrong.push(`${p.name}: "${row}" is still in ${left.join(", ")}${await whereIn(p, row)}`);
       }
     }
     assert.deepEqual(wrong, []);
@@ -280,19 +280,6 @@ function inRows(text: string): string[] {
 async function whereIn(p: Place, words: string): Promise<string> {
   const at = await p.look((s) => s.syncRead((t) => t.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").flatMap(({ name }) => t.db.all<Record<string, unknown>>(`SELECT * FROM "${name}"`).filter((row) => says(JSON.stringify(row), words)).map((row) => `${name} ${String(row["id"] ?? row["key"] ?? row["memory_id"] ?? "")}`))));
   return at === undefined || at === null || at.length === 0 ? " (in no row)" : ` (${at.slice(0, 4).join(", ")})`;
-}
-
-/** K-4, UNTIL IT IS FIXED: words in the kept wake text and in no other row, where a delete was heard by `sync --now` and no worker ran since. `SYNC_E2E_KNOWN=K-4` allows none; then this goes. */
-const K4_OPEN = !(process.env["SYNC_E2E_KNOWN"] ?? "").split(",").includes("K-4");
-async function onlyInWakeText(m: Machine, words: string): Promise<boolean> {
-  if (!K4_OPEN) return false;
-  return await m.look((s) => s.syncRead((t) => {
-    const at: string[] = [];
-    for (const { name } of t.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) {
-      for (const row of t.db.all<Record<string, unknown>>(`SELECT * FROM "${name}"`)) if (says(JSON.stringify(row), words)) at.push(name === "meta" ? String(row["key"]) : name);
-    }
-    return at.length > 0 && at.every((x) => x === "self.briefing");
-  }) ?? false);
 }
 
 /** Whatever the case, and as JSON writes it. */
@@ -1117,7 +1104,7 @@ export class Book {
     const tell = (name: string, found: Map<string, string[]>): void => found.forEach((files, word) => void wrong.push(`${name}: "${word}" is still in ${files.join(", ")}`));
     tell("the account", account);
     for (const m of this.w.machines) {
-      if (places.includes(m)) for (const [word, files] of searched(m.dir, gone)) if (!(await onlyInWakeText(m, word))) tell(m.name, new Map([[word, files]]));
+      if (places.includes(m)) tell(m.name, searched(m.dir, gone));
       if (m !== keeper) tell(m.name, searched(m.home, [STAYS]));
     }
     assert.deepEqual(wrong, []);
