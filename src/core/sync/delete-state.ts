@@ -29,6 +29,7 @@
  *   delete.after.<memory>  what waited to be sent and still said it when its erase was heard of: emptied, and sent as it stands after that erase
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
+import { DELETE_KEY, keysUnder, onAccount } from "./delete-keys.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, madeFromAll } from "./made-from.js";
 import { newActionId } from "./record.js";
 import { tagsOf } from "./handlers/order.js";
@@ -38,7 +39,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, AnyAction, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", LOOK: "delete.look", HANGS: "delete.hangs.", CALLED: "delete.called.", NIGHT_TOLD: "told.night.", ROWS: "delete.rows.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
+export { DELETE_KEY, keysUnder, onAccount };
 
 /** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
 export const SYNC_BESIDE = "beside ";
@@ -226,8 +227,6 @@ function setTold(t: SyncTables, name: Ref, told: Record<string, ActionId>): void
 
 const isOn = (store: Store): boolean => store.syncRead((t) => t.on()) === true;
 export { isOn as syncIsOn };
-/** Is this the online memory, with the log in its own file? */
-export const onAccount = (store: Store): boolean => store.syncRead((t) => t.get(STATE.LOG_IDENTITY) !== undefined) === true;
 
 const queued = (t: SyncTables, action: ActionId): QueueRow | undefined => t.db.get<QueueRow>("SELECT * FROM sync_queue WHERE action_id = ?", action);
 
@@ -524,11 +523,4 @@ export function cutFrom(t: SyncTables, id: Ref): { readonly whole: boolean; read
 export function cut(t: SyncTables, id: Ref, what: number | "whole" | `@${number}`): void {
   const key = `${DELETE_KEY.CUT}${id}`;
   t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), String(what)])].join(" "));
-}
-
-/** Every key that starts so, without its beginning. */
-export function keysUnder(t: SyncTables, prefix: string): { ref: Ref; value: string }[] {
-  return t.db
-    .all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE substr(key, 1, ?) = ? ORDER BY key", prefix.length, prefix)
-    .map((r) => ({ ref: r.key.slice(prefix.length), value: r.value }));
 }

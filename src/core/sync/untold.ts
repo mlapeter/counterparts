@@ -6,7 +6,7 @@
  * went empty are looked at once more, and where nothing carries their memory the rows are read again.
  * Ids only, and only of those entries, so it costs next to nothing. Builder E.
  */
-import { DELETE_KEY } from "./delete-state.js";
+import { DELETE_KEY } from "./delete-keys.js";
 import { FROM_COMPUTER_META } from "./defaults.js";
 import { STATE, readJson } from "./tables.js";
 import { parseMeta } from "../store/prose.js";

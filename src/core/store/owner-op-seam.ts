@@ -44,7 +44,7 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import { COPIED, cameFrom } from "../sync/made-from.js";
-import { DELETE_KEY, keysUnder, onAccount } from "../sync/delete-state.js";
+import { DELETE_KEY, keysUnder, onAccount } from "../sync/delete-keys.js";
 import { blankWords, syncOn } from "../sync/tables.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
