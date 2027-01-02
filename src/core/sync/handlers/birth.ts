@@ -48,6 +48,27 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   return { is: "applied" };
 }
 
+/**
+ * A memory that goes by other ids too, two computers having each had it: its
+ * row here is found by any of them, and all of them mean it from then on, so
+ * that what was done to it under another id reaches it, a delete first of all.
+ * An id that is a memory of its own here stays one. One of them erased here
+ * never gets this far (`kinds.ts`, `words`).
+ */
+export function byAnyName<K extends "save" | "card.save">(ctx: ApplyContext<K>, take: () => Outcome): Outcome {
+  const { store, tables, here } = ctx;
+  const { memory, names = [] } = ctx.payload;
+  if (names.some((n) => store.holdState(here(n)) !== null)) return { is: "waiting", reason: "on-a-delete" };
+  const known = store.row(here(memory.id)) !== undefined ? undefined : names.map(here).find((n) => store.row(n) !== undefined);
+  if (known !== undefined) tables.join(memory.id, known, "told-same", store.now());
+  const out = take();
+  const id = here(memory.id);
+  if ((out.is === "applied" || out.is === "already") && store.row(id) !== undefined) {
+    for (const n of names) if (here(n) !== id && store.row(here(n)) === undefined) tables.join(n, id, "told-same", store.now());
+  }
+  return out;
+}
+
 export function input<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWritten): PutInput {
   const { store, tables, action } = ctx;
   const scope = m.project === null ? null : folderOf(tables, m.project);

@@ -194,7 +194,8 @@ export interface MemoryAsWritten {
 
 export interface Payloads {
   // Saving
-  save: { readonly memory: MemoryAsWritten; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried };
+  /** `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. */
+  save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried };
   /** What was added at the end of a session's journal. `before` is the hash of the body it was added to. */
   "journal.append": { readonly id: Ref; readonly added: string; readonly before: WordsHash; readonly meta: Readonly<Record<string, unknown>>; readonly model: string | null };
   /** Two tellings of one thing. Joined whichever way round they arrive. */
@@ -273,7 +274,7 @@ export interface Payloads {
   };
 
   // People's cards
-  "card.save": { readonly memory: MemoryAsWritten; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried };
+  "card.save": { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried };
   "card.revise": { readonly id: Ref; readonly saw: WordsHash; readonly title?: string | null; readonly body?: string; readonly aliases?: readonly string[]; readonly subjectKind?: SubjectKind | null; readonly model: string | null; readonly reason: string };
   /** What a belief rests on. `filed` false takes one off. */
   support: { readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean };
