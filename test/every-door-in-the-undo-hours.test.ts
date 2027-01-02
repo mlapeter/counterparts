@@ -6,6 +6,11 @@
  * or page fails here until it is called (or is left out below, with why).
  *
  * A new door is caught by what it says, not by how it reads the store.
+ *
+ * WHAT IT DOESN'T PROVE. Commands are all called, their flags are not listed from the code. Nine commands are left out
+ * by name, with why. Nine kinds of tool call are refused in this store, pinned below, with why. And a few places were
+ * changed by reading the code alone, as no call here showed the word before: the core list, the "aha" line, a dated
+ * reminder's words, the titles under Elsewhere, and the write-up check's title.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -130,6 +135,10 @@ async function world(deleted: boolean, host?: string): Promise<World> {
   c.store.revise(closed, { meta: { unresolved: false, threadClosedBy: { reflection, why } }, reason: "thread-closed" });
   c.revisePage("# Who I am\n\nI keep the harbour book, and I like the early boats best.", { reason: why, by: "owner" });
   c.dreams.recordNightRun({ run: "nrn_x", date: "2026-12-01", kind: "night", session: "night", startedAt: clock - 900_000, timeoutMs: 1_000_000, state: "done", code: 0, endedAt: clock, dream, reflection, reason: null, detail: null });
+  // What hangs on the entry, as a later dream and the nightly tagging leave it.
+  c.store.addFeelings(entry, [{ whose: "self", core: "calm", emotion: "other", otherWord: WORD, strength: 0.9, carriedBy: SAID }], { source: "dream" });
+  c.store.tagMemory(entry, [WORD, "harbour"], "night");
+  c.store.tagMemory(near, ["harbour", "morning"], "night");
   // The next start is composed here, before the delete.
   c.sessionEnd({ date: "2026-12-01" });
   if (deleted) expect(holdForRemoval(c.store, id).ok).toBe(true);

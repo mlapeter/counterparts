@@ -2310,7 +2310,7 @@ export class Dreams {
           ...(occurredOn === null ? {} : { occurredOn }),
         });
         for (const r of rs) {
-          const feelings = this.store.feelingsFor(r.id);
+          const feelings = this.shown.feelingsFor(r.id);
           if (feelings.length > 0) {
             this.store.addFeelings(
               newId,
@@ -2336,7 +2336,7 @@ export class Dreams {
           // a merge does not make it new.
           // A row today's vocabulary would refuse is left on the original (it
           // stays there, superseded) rather than failing the merge half-way.
-          const traits = this.store.traitsFor(r.id).filter((t) => {
+          const traits = this.shown.traitsFor(r.id).filter((t) => {
             try {
               checkTraits([{ axis: t.axis, toward: t.toward, strength: t.strength, carriedBy: t.carried_by }]);
               return true;
@@ -3607,7 +3607,7 @@ export class Dreams {
     const p = this.store.physicsOf(row.id);
     let feeling: string | null = null;
     try {
-      const top = [...this.store.feelingsFor(row.id)].sort((a, b) => b.strength - a.strength)[0];
+      const top = [...this.shown.feelingsFor(row.id)].sort((a, b) => b.strength - a.strength)[0];
       if (top !== undefined) feeling = top.emotion === "other" && top.other_word !== null ? top.other_word : top.emotion;
     } catch {
       feeling = null;

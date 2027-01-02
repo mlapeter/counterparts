@@ -305,7 +305,9 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    chase blanks the row's body, hash and `meta` (its `origin.spanHash`) — which address a span.
    An exact copy the night joined to the memory goes in the same transaction, on the same hold
    and undo (2026-12-23, `joined-copies.ts`); one reworded, brought back or joined for another
-   reason stays and is named.
+   reason stays and is named. So is any other belief or memory that still says it in its own words, unless
+   three or more others have the phrase too (2027-01-02, `joined-copies.ts#sayingIt`). Only memories held now
+   count as others: not one put away, replaced, or deleted and not erased yet; after an undo it counts again.
    `origin_ref` stays, on purpose: it holds a proposal's id, and the authored door reads it so
    that words said again after a delete are kept again. The deposit rows in `events` keep their
    id and counts and lose the saved text's hash, in the same transaction (2026-12-23). The
@@ -315,6 +317,8 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    A reflection it redacts loses every word its `detail` held too, its title with them (2027-01-01,
    `reflection-words.ts`); what erases before that left there, a session's end clears once per store.
    A night that only quotes the memory loses those sentences and stays (2027-01-02, `night-words.ts`).
+   What hangs on a reflection's entry goes the same way: with a whole entry, every tag and every feeling's and nudge's
+   words; with a cut one, those that say it. The feeling stays (`night-words.ts#besideWithout`).
    A reason somebody wrote on another row goes whole when it quotes the memory, and what was decided stands (`reasons.ts`).
    From the hold on, `asShown()` gives both that way to whatever shows them; the store's own reads give what is stored.
    Copies taken BEFORE a removal still hold the memory, and the report says so rather than

@@ -60,6 +60,7 @@ import type { Counterpart } from "./counterpart.js";
 import { TUNABLES as SCHEMAS_TUNABLES } from "./schemas/index.js";
 import { placeTaken, sayOnCard } from "./dream/cards.js";
 import type { CardSaid } from "./dream/cards.js";
+import { firstLine, reflectedTitle } from "./dream/reflect.js";
 
 /** A proposal without its `how`: its declaration links and settles nothing (`revision.ts`). */
 function withoutHow(p: Proposal): Proposal {
@@ -308,7 +309,7 @@ export async function deposit(
     ctx.facts?.status === "done" ||
     (closesInWords && (ctx.facts?.status === undefined || ctx.facts.status === null));
   const titled = carryTitle(cp, withFacts, closes);
-  const titledProposal: Proposal = titled.carried === undefined ? withFacts : { ...withFacts, title: titled.carried.title };
+  const titledProposal: Proposal = titled.carried === undefined && titled.own === undefined ? withFacts : { ...withFacts, title: titled.carried?.title ?? titled.own ?? null };
   // v14, lane B: its tags, a revision's carried over when none were sent.
   const tags = carryTags(cp, carry.proposal, ctx.tags);
   const tagged: Proposal =
@@ -976,7 +977,7 @@ function ownerNamesOf(cp: Counterpart): string[] {
 /** The tags a memory carries; none when they cannot be read. */
 function tagsOfRow(cp: Counterpart, id: string): string[] {
   try {
-    return cp.store.tagsOf(id).map((t) => t.tag);
+    return cp.store.asShown().tagsOf(id).map((t) => t.tag);
   } catch {
     return [];
   }
@@ -1101,8 +1102,11 @@ export function carryAbout(cp: Counterpart, p: Proposal, sent: string | null | u
  * taxes by the 15th" on the memory that says it was paid reads as still
  * open, so nothing is carried and the reply asks for a title. A sent title
  * always wins. The old title passed the gate when stored.
+ *
+ * A REFLECTION'S OWN AUTOMATIC TITLE is the first line of its text (2027-01-02), whoever it quotes there, and not a name
+ * somebody gave it: what replaces it gets one the same way, from its own text (`own`), and nobody is asked.
  */
-export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { carried?: { title: string; from: string }; asked: boolean } {
+export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { carried?: { title: string; from: string }; own?: string; asked: boolean } {
   if (p.title !== null && p.title.trim().length > 0) return { asked: false };
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (target === null) return { asked: false };
@@ -1111,6 +1115,7 @@ export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { car
     const row = cp.store.row(target);
     const title = row?.title ?? null;
     if (row === undefined || title === null || title.trim().length === 0) return { asked: false };
+    if (row.source === "reflection" && title === reflectedTitle(firstLine(row.body))) return { own: firstLine(p.content), asked: false };
     // A night's title that says a memory just deleted is not carried into a new one.
     if (cp.store.asShown().row(target)?.title !== title) return { asked: true };
     return { carried: { title, from: target }, asked: false };
@@ -1203,7 +1208,7 @@ export function carryTags(cp: Counterpart, p: Proposal, sent: readonly string[] 
   if (target === null) return none;
   let prior: string[];
   try {
-    prior = cp.store.tagsOf(target).map((t) => t.tag);
+    prior = cp.store.asShown().tagsOf(target).map((t) => t.tag);
   } catch {
     return none;
   }

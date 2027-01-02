@@ -319,7 +319,7 @@ import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import type { StillSaid } from "../../core/other-words.js";
-import { remindersGoing, stillSaid } from "../../core/other-words.js";
+import { remindersGoing, SHARED_WORDS, stillSaid } from "../../core/other-words.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
@@ -2952,6 +2952,7 @@ export class McpServer {
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
           still.said !== null && this.removalOpts.erasedBy === "hosted" ? PROVIDER_NOTE : null,
+          still.shared ? SHARED_WORDS : null,
           // Last, since it asks; not again on a second ask that only cuts what mentions it.
           out.reason === "already-held" && cutNow ? null : stillSaidAsk(still),
         ]
@@ -6135,7 +6136,7 @@ export class McpServer {
     if (how === null || how === "open" || from === null || from === deposit.memoryId) return {};
     const store = this.counterpart.store;
     try {
-      const rows = store.feelingsFor(from);
+      const rows = store.asShown().feelingsFor(from);
       if (rows.length === 0 || store.feelingsFor(deposit.memoryId).length > 0) return {};
       if (how === "corrected") {
         const said = rows.map((f) => `${f.whose}: ${f.other_word ?? f.emotion} ${String(Math.round(f.strength * 100) / 100)}`);
