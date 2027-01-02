@@ -400,3 +400,24 @@ test("deleted and erased on A, and B had put it in its person's words before it 
   await erases(b, a);
   expect([live(a), live(b)].flat().filter((t) => t.includes("zanzikiln"))).toEqual([]);
 });
+
+for (const [one, other] of [["local", "local"], ["demo", "demo"], ["demo", "hosted"], ["hosted", "local"]] as const) {
+  test(`given only another title in a ${one} store: it has it in a ${other} one too, and a tag on the others changes no word there`, async () => {
+    const [p, q] = [await computer(root, "p", log, clock), await computer(root, "q", log, clock)];
+    for (const [c, surface] of [[p, one], [q, other]] as const) {
+      c.store.fenceWith(() => false);
+      plantTold(c.store, surface);
+    }
+    const [first, ...rest] = p.store.toldIds() as [string, ...string[]];
+    const was = notes(q);
+    p.did(() => p.store.revise(first, { title: "What Odile calls it", reason: "correction" }));
+    for (const id of rest) p.did(() => p.store.tagMemory(id, ["kiln"], "session"));
+    for (let n = 0; n < 2; n += 1) for (const c of [p, q]) expect((await syncRound(c.store, () => log)).stopped).toBeNull();
+    const now = notes(q);
+    expect(now.filter((t) => t.startsWith("What Odile calls it|")).length).toBe(1);
+    expect(now.length).toBe(was.length);
+    expect(now.filter((t) => was.includes(t)).length).toBe(was.length - 1);
+    expect([waits(p), waits(q)]).toEqual([0, 0]);
+    for (const c of [p, q]) c.server.counterpart.close();
+  });
+}

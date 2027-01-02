@@ -95,3 +95,49 @@ test("one deleted and erased, and one let go of, while the desk was off: both ar
     await w.close();
   }
 });
+
+for (const late of [false, true]) {
+  test(`one erased on the laptop, and the desk had it in its person's words before it heard: a computer that joins ${late ? "once those left the log" : "after"} has them, and nobody loses them`, { timeout: 110_000 }, async () => {
+    const w = await World.open("starters-words");
+    try {
+      const ann = w.person("ann@example.com");
+      const [laptop, desk, third] = [await ann.computer("laptop"), await ann.computer("desk"), await ann.computer("third")];
+      for (const m of [laptop, desk, third]) {
+        const s = Store.open({ dir: m.dir });
+        plantTold(s, "local");
+        s.close();
+      }
+      for (const m of [laptop, desk]) await m.syncOn();
+      await level(laptop, desk);
+      const [a, b] = [await own(laptop, WELL), await own(desk, WELL)];
+      assert.ok(a !== undefined && b !== undefined);
+      await forget(laptop, a);
+      await level(laptop);
+      await w.pass(30 * HOUR);
+      await laptop.worker();
+      await level(laptop);
+      const theirs = Store.open({ dir: desk.dir });
+      theirs.withAction(() => theirs.revise(b, { body: `${theirs.row(b)?.body ?? ""} The zanzikiln book goes along.`, reason: "correction" }));
+      theirs.withAction(() => theirs.tagMemory(b, ["kiln"], "session"));
+      theirs.close();
+      await level(desk, laptop);
+      if (late) {
+        await w.pass(30 * HOUR);
+        for (const m of [desk, laptop]) await m.worker();
+        await level(desk, laptop);
+        await ann.online.look((s) => new StoreLog(s).emptyOld(async () => undefined, { all: true }));
+      }
+      await third.syncOn();
+      await level(third, laptop, desk);
+      await w.pass(30 * HOUR);
+      for (const m of [desk, third, laptop]) await m.worker();
+      await level(third, laptop, desk);
+      for (const p of [laptop, desk, third, ann.online]) {
+        assert.equal(await saying(p, "zanzikiln"), 1, p.name);
+        await settled(p);
+      }
+    } finally {
+      await w.close();
+    }
+  });
+}
