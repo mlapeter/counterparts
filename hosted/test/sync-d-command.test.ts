@@ -104,12 +104,12 @@ test("on, on a second computer, and what one remembers the other has", async () 
   assert.ok(said.text.includes("Sync is on with 127.0.0.1"), said.text);
   assert.equal(said.code, 0);
   // The way back: this memory as it was, sync and all it brings left out.
-  const copy = /a copy is in (.+?), until/.exec(said.text)![1]!;
+  const copy = dirname(/counterparts import "(.+?)"/.exec(said.text)![1]!);
   const was = Store.open({ dir: copy, observer: true });
   assert.notEqual(was.row(early), undefined);
   assert.equal(was.syncRead((t) => t.on()), false);
   was.close();
-  assert.match(said.text, words("Going back to it loses what was saved since, and brings back what was deleted since"));
+  assert.match(said.text, words("that loses what was saved since, and brings back what was deleted since"));
   // The sign-in is its owner's alone, and nobody reads it off the screen.
   const kept = readSignIn(dirOf("laptop"))!;
   assert.equal(statSync(signInPath(dirOf("laptop"))).mode & 0o777, 0o600);

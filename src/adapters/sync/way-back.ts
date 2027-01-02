@@ -11,6 +11,7 @@ import { lstatSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { addDays, localDate } from "../../core/time.js";
+import type { SyncTables } from "../../core/sync/tables.js";
 import type { CalendarDate } from "../../core/sync/types.js";
 import type { Store } from "../../core/store/index.js";
 import { SNAPSHOT_NAME_RE, assertRotatableDir } from "../snapshots.js";
@@ -26,6 +27,8 @@ export interface WayBack {
   readonly until: CalendarDate;
   /** The memory folder it is a copy of: one copied with this note in it has no say over the first one's. */
   readonly of?: Folder;
+  /** Of the memory that was here before this one (`carryWayBacks`): it goes on its day, and isn't this one's to go back to. */
+  readonly aside?: true;
 }
 
 export function noteWayBack(store: Store, copy: { readonly at: number; readonly where: string }): WayBack {
@@ -41,6 +44,15 @@ export function wayBacks(store: Pick<Store, "syncRead" | "dir">): readonly WayBa
   if (raw === undefined || raw === null) return [];
   const said = JSON.parse(raw) as WayBack | WayBack[];
   return (Array.isArray(said) ? said : [said]).filter((w) => w.of === undefined || sameFolder(w.of, folderNow(store.dir)));
+}
+
+/**
+ * An older copy takes the place of this memory (`import`), and no worker runs on the one set aside: the day each copy
+ * goes is carried into the one in its place, with where the copy is by then. Without `of`: wherever that note is read,
+ * the day it names was promised.
+ */
+export function carryWayBacks(t: SyncTables, all: readonly WayBack[], now: (where: string) => string): void {
+  if (all.length > 0) t.set(WAY_BACK, JSON.stringify(all.map((w): WayBack => ({ where: now(w.where), until: w.until, aside: true }))));
 }
 
 const due = (store: Pick<Store, "zone">, w: WayBack, now: number): boolean => localDate(now, store.zone()) >= w.until;
