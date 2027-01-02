@@ -1,0 +1,537 @@
+/**
+ * A PERSON'S COMPUTERS AND THEIR ONLINE MEMORY, WHOLE, for the end-to-end tests
+ * of sync (`sync-end-to-end*.test.ts`). Everything is done the way the person or
+ * their AI does it: the memory server's tools, the `counterparts` command, the
+ * background worker, the nightly run with a made-up seat, and `/mcp` online. The
+ * real server runs in this process. Stores are opened from outside only to look.
+ *
+ * ONE MADE-UP CLOCK for the whole process (`time`), so a month takes seconds:
+ * tokens run out, holds fall due and words age as they would. Only `setTimeout`
+ * is real. Given back when a world closes, for the next test file in the process.
+ *
+ * NOTHING LEAVES THIS COMPUTER: while a world is open any address but 127.0.0.1
+ * is refused, and every request of a person's computer is kept, to be searched.
+ * Invented words only. Hermetic: each world is one temp folder, removed.
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { runOnce } from "../../src/adapters/claude-code/bin/runner.js";
+import { nightRound } from "../../src/adapters/claude-code/night-claim.js";
+import { openNightCounterpart, runNight } from "../../src/adapters/claude-code/night-run.js";
+import type { NightAnswer } from "../../src/adapters/claude-code/night-run.js";
+import { run } from "../../src/adapters/cli/index.js";
+import type { AdapterConfig } from "../../src/adapters/config.js";
+import { McpServer, openServer } from "../../src/adapters/mcp/index.js";
+import { NODE_HOOKS } from "../../src/adapters/runtime.js";
+import type { FetchLike } from "../../src/adapters/sync/http-log.js";
+import type { Seat, SeatAct } from "../../src/core/counterpart.js";
+import type { NightRun } from "../../src/core/dream/index.js";
+import { Store } from "../../src/core/store/index.js";
+import { syncState } from "../../src/adapters/sync/state.js";
+import { picture } from "../../test/sync-d-fixture.js";
+import type { Computer as Pictured } from "../../test/sync-d-fixture.js";
+import { tenantDir } from "../src/tenants.js";
+import { rpc, tempRoot, tool } from "./helpers.js";
+import { Browser, bearer, connect, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
+
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
+export const ZONE = "America/Denver";
+/** A Monday morning in Denver. */
+export const START = Date.UTC(2027, 3, 5, 15);
+
+export type Said = Record<string, unknown>;
+
+// ── the clock ───────────────────────────────────────────────────────────────
+
+const RealDate = Date;
+const clock = { base: START, at: 0 };
+/** Goes on by itself a little, so that no two moments are one. */
+const now = (): number => clock.base + Math.floor(performance.now() - clock.at);
+const MadeUpDate = new Proxy(RealDate, {
+  construct: (d, args, to) => Reflect.construct(d, args.length === 0 ? [now()] : args, to === MadeUpDate ? d : to) as object,
+  apply: () => new RealDate(now()).toString(),
+  get: (d, key) => (key === "now" ? now : Reflect.get(d, key)),
+});
+export const time = {
+  now,
+  set(at: number): void {
+    clock.base = at;
+    clock.at = performance.now();
+    globalThis.Date = MadeUpDate;
+  },
+  pass(ms: number): void {
+    clock.base += ms;
+  },
+  real(): void {
+    globalThis.Date = RealDate;
+  },
+};
+
+// ── the world ───────────────────────────────────────────────────────────────
+
+export interface Sent {
+  readonly from: string;
+  readonly path: string;
+  /** Address, headers and body: everything of it. */
+  readonly all: string;
+}
+
+export class World {
+  readonly root: string;
+  readonly r: Rig;
+  readonly sent: Sent[] = [];
+  readonly machines: Machine[] = [];
+  readonly people: Person[] = [];
+  private readonly remove: () => void;
+  private readonly net: typeof globalThis.fetch;
+  private readonly env: Record<string, string | undefined>;
+
+  private constructor(root: string, remove: () => void, r: Rig, net: typeof globalThis.fetch, env: Record<string, string | undefined>) {
+    this.root = root;
+    this.remove = remove;
+    this.r = r;
+    this.net = net;
+    this.env = env;
+  }
+
+  static async open(label: string, start = START): Promise<World> {
+    const { root, remove } = tempRoot(`e2e-${label}`);
+    const net = globalThis.fetch;
+    globalThis.fetch = ((to: string | URL | Request, init?: RequestInit) => {
+      const { hostname } = new URL(to instanceof Request ? to.url : String(to));
+      if (hostname !== "127.0.0.1") throw new Error(`a test asked for ${hostname}`);
+      return net(to, init);
+    }) as typeof globalThis.fetch;
+    const env = Object.fromEntries(["COUNTERPARTS_DATA_DIR", "COUNTERPARTS_CONFIG", "COUNTERPARTS_UPDATE_CHECK"].map((k) => [k, process.env[k]]));
+    process.env["COUNTERPARTS_DATA_DIR"] = join(root, "never");
+    process.env["COUNTERPARTS_UPDATE_CHECK"] = "off";
+    delete process.env["COUNTERPARTS_CONFIG"];
+    time.set(start);
+    try {
+      return new World(root, remove, await rig(join(root, "hosted"), { sync: true }), net, env);
+    } catch (err) {
+      time.real();
+      globalThis.fetch = net;
+      throw err;
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.r.close();
+    time.real();
+    globalThis.fetch = this.net;
+    for (const [k, v] of Object.entries(this.env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    this.remove();
+  }
+
+  person(email: string): Person {
+    const p = new Person(this, email);
+    this.people.push(p);
+    return p;
+  }
+
+  /** Time goes by, and the server's own timer comes round. */
+  async pass(ms: number): Promise<void> {
+    time.pass(ms);
+    await this.r.app.finishDueHolds();
+  }
+
+  /** Every request whose address, headers or body says this. */
+  requestsSaying(words: string): string[] {
+    return this.sent.filter((s) => says(s.all, words)).map((s) => `${s.from} ${s.path}`);
+  }
+}
+
+/** Whatever the case, and as JSON writes it. */
+const says = (text: string, words: string): boolean => text.toLowerCase().includes(words.toLowerCase());
+
+/** The files under a folder that hold these words, byte for byte in any case, SQLite's write-ahead files included. */
+export function filesSaying(dir: string, words: string): string[] {
+  if (!existsSync(dir)) return [];
+  const w = words.toLowerCase();
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => join(f.parentPath, f.name))
+    .filter((f) => {
+      const bytes = readFileSync(f);
+      return bytes.toString("latin1").toLowerCase().includes(w) || bytes.toString("utf16le").toLowerCase().includes(w);
+    })
+    .map((f) => f.slice(dir.length + 1));
+}
+
+export class Person {
+  readonly world: World;
+  readonly email: string;
+  readonly browser: Browser;
+  /** Their AI on the phone. */
+  readonly online: Online;
+  constructor(world: World, email: string) {
+    this.world = world;
+    this.email = email;
+    this.browser = new Browser(world.r.origin);
+    this.online = new Online(this);
+  }
+
+  async computer(name: string): Promise<Machine> {
+    const m = new Machine(this, name);
+    this.world.machines.push(m);
+    assert.equal((await m.cli(["init"])).code, 0);
+    return m;
+  }
+
+  /** What they do in the browser page a command opened. */
+  async press(url: string, decision: "allow" | "deny" = "allow"): Promise<void> {
+    const { r } = this.world;
+    let res = await this.browser.go(url);
+    for (let i = 0; i < 12; i += 1) {
+      if (res.status === 200) {
+        const html = await res.text();
+        if (!html.includes("decision")) break;
+        res = await followAllow(this.browser, await this.browser.form(new URL(res.url).pathname, { csrf: csrfOf(html), decision }));
+        continue;
+      }
+      const at = new URL(res.headers.get("location") ?? "", r.origin);
+      if (at.origin !== r.origin) return void (await fetch(at));
+      res = at.pathname === "/login" ? await signInByLink(r, this.browser, this.email, "", at.searchParams.get("next")!) : await this.browser.go(at.toString());
+    }
+    throw new Error(`the browser stopped at ${res.url}: ${String(res.status)}`);
+  }
+
+  get storeId(): string {
+    const { accounts } = this.world.r.app;
+    return accounts.person(accounts.personByIdentity("email", this.email)!)!.storeId!;
+  }
+  /** The folder of their account on the server. */
+  get tenant(): string {
+    return tenantDir(this.world.r.app.tenants.root, this.storeId);
+  }
+}
+
+/** One place a memory is kept, as a test looks at it: a computer, or the account. */
+export interface Place {
+  readonly name: string;
+  tool(name: string, args: Said, at?: string): Promise<Said>;
+  look<T>(fn: (s: Store) => T): Promise<T>;
+}
+
+export class Online implements Place {
+  readonly name = "online";
+  private readonly of: Person;
+  private signedIn: { access: string; refresh: string; client: string } | null = null;
+  private session: string | null = null;
+  constructor(of: Person) {
+    this.of = of;
+  }
+
+  private get r(): Rig {
+    return this.of.world.r;
+  }
+
+  /** A new conversation. */
+  async wake(): Promise<Said> {
+    const out = await this.raw("wake", {});
+    this.session = String(out["session"]);
+    return out;
+  }
+
+  async tool(name: string, args: Said): Promise<Said> {
+    if (this.session === null) await this.wake();
+    const out = await this.raw(name, { session: this.session, ...args });
+    if (typeof out["reason"] === "string" && /session/.test(out["reason"])) {
+      await this.wake();
+      return await this.raw(name, { session: this.session, ...args });
+    }
+    return out;
+  }
+
+  private async raw(name: string, args: Said): Promise<Said> {
+    if (this.signedIn === null) {
+      const c = await connect(this.r, { email: this.of.email, browser: new Browser(this.r.origin) });
+      this.signedIn = { access: c.access, refresh: c.refresh, client: c.clientId };
+    }
+    const url = `${this.r.origin}/mcp`;
+    if ((await rpc(url, "ping", undefined, bearer(this.signedIn.access))).status === 401) await this.renew(this.signedIn);
+    return await tool(url, name, args, bearer(this.signedIn.access));
+  }
+
+  private async renew(s: { access: string; refresh: string; client: string }): Promise<void> {
+    const res = await fetch(`${this.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: s.refresh, client_id: s.client, resource: `${this.r.origin}/mcp` }) });
+    const said = (await res.json()) as { access_token?: string; refresh_token?: string };
+    if (said.access_token === undefined) {
+      this.signedIn = null;
+      const c = await connect(this.r, { email: this.of.email, browser: new Browser(this.r.origin) });
+      this.signedIn = { access: c.access, refresh: c.refresh, client: c.clientId };
+      return;
+    }
+    s.access = said.access_token;
+    s.refresh = said.refresh_token ?? s.refresh;
+  }
+
+  look<T>(fn: (s: Store) => T): Promise<T> {
+    return this.r.app.tenants.withTenant(this.of.storeId, {}, async (_t, server) => fn(server.counterpart.store));
+  }
+}
+
+/** What the made-up seat does in each act of a night, with the tools a real one is given. */
+export type Call = (tool: string, args: Said) => Promise<Said>;
+export type Acts = Partial<Record<SeatAct, (call: Call) => Promise<void>>>;
+
+export class Machine implements Place {
+  readonly of: Person;
+  readonly name: string;
+  readonly home: string;
+  readonly dir: string;
+  readonly config: string;
+  /** The folder they usually work in. */
+  readonly work: string;
+  /** With no network every request fails. */
+  offline = false;
+  /** Stands between this computer and the server: may answer for it, throw, or let it through. */
+  wire: ((path: string, go: () => Promise<Response>, body: string) => Promise<Response>) | null = null;
+  private nights = 0;
+
+  constructor(of: Person, name: string) {
+    this.of = of;
+    this.name = name;
+    this.home = join(of.world.root, "computers", name);
+    this.dir = join(this.home, ".counterparts", "store");
+    this.config = join(this.home, ".counterparts", "claude-code.json");
+    this.work = this.folder("everyday");
+    mkdirSync(join(this.home, ".counterparts"), { recursive: true });
+    writeFileSync(this.config, JSON.stringify(this.settings));
+  }
+
+  get settings(): AdapterConfig {
+    return { dataDir: this.dir, timeZone: ZONE, injectionBudgetBytes: 9_000, snapshots: { enabled: false, dir: join(this.home, "snapshots") } } as AdapterConfig;
+  }
+
+  /** A folder of theirs; with `remote` a git repository. */
+  folder(name: string, remote?: string): string {
+    const at = join(this.home, "work", name);
+    mkdirSync(at, { recursive: true });
+    if (remote !== undefined) {
+      mkdirSync(join(at, ".git"), { recursive: true });
+      writeFileSync(join(at, ".git", "config"), `[remote "origin"]\n\turl = ${remote}\n`);
+    }
+    return at;
+  }
+
+  readonly fetch: FetchLike = async (url, init) => {
+    const body = typeof init.body === "string" ? init.body : "";
+    const path = new URL(url).pathname;
+    if (this.offline) throw new TypeError("no network");
+    this.of.world.sent.push({ from: this.name, path, all: `${url}\n${JSON.stringify(init.headers ?? {})}\n${body}` });
+    const go = (): Promise<Response> => fetch(url, init);
+    return this.wire === null ? await go() : await this.wire(path, go, body);
+  };
+
+  // ── what the person types ─────────────────────────────────────────────────
+
+  async cli(args: string[], answers: { press?: "allow" | "deny"; mine?: string; typed?: string; as?: Person } = {}): Promise<{ code: number; text: string }> {
+    const out: string[] = [];
+    let pressed: Promise<void> = Promise.resolve();
+    const code = await run([...args, ...(args[0] === "sync" || args[0] === "scope" ? [] : ["--dir", this.dir])], {
+      io: {
+        out: (l) => out.push(l),
+        err: (l) => out.push(l),
+        prompt: async (q: string) => (q.startsWith("Is that your account?") ? (answers.mine ?? "yes") : (answers.typed ?? new URL(this.of.world.r.origin).host)),
+      },
+      env: { COUNTERPARTS_CONFIG: this.config },
+      home: this.home,
+      sync: { fetch: this.fetch, open: (url) => void (pressed = (answers.as ?? this.of).press(url, answers.press)) },
+    });
+    await pressed;
+    return { code, text: out.join("\n") };
+  }
+  async syncOn(): Promise<string> {
+    const out = await this.cli(["sync", "--on", "--server", this.of.world.r.origin]);
+    assert.equal(out.code, 0, out.text);
+    return out.text;
+  }
+  async syncOff(): Promise<string> {
+    const out = await this.cli(["sync", "--off"]);
+    assert.equal(out.code, 0, out.text);
+    return out.text;
+  }
+  async setFolder(folder: string, mode: "on" | "off" | "observer"): Promise<void> {
+    const out = await this.cli(["scope", folder, `--${mode}`]);
+    assert.equal(out.code, 0, out.text);
+  }
+
+  // ── what their AI does ────────────────────────────────────────────────────
+
+  /** A session in a folder, for one call or several. */
+  async session<T>(fn: (call: Call) => Promise<T>, at = this.work, id = `sess_${this.name}_${String(time.now())}`): Promise<T> {
+    const server = openServer({ dir: this.dir, session: id, scope: at, timeZone: ZONE, scopesFile: join(this.home, ".counterparts", "scopes.json") });
+    try {
+      return await fn(async (name, args) => (await server.call(name, args)).structuredContent ?? {});
+    } finally {
+      server.counterpart.close();
+    }
+  }
+  tool(name: string, args: Said, at = this.work): Promise<Said> {
+    return this.session((call) => call(name, args), at);
+  }
+
+  // ── what runs by itself ───────────────────────────────────────────────────
+
+  /** The background worker, as it runs after a turn. */
+  async worker(at = this.work): Promise<void> {
+    const out = await runOnce({ config: this.settings, embedder: null, build: null, configPath: this.config, scope: at, session: `sess_${this.name}_worker`, sync: { fetch: this.fetch } });
+    assert.equal(out.ran, true, String(out.code));
+  }
+
+  /** The same, in a process of its own that dies (SIGKILL) at the nth request to `path`, before it is sent or after it was answered. */
+  async workerKilled(path: string, when: "before" | "after", nth = 1): Promise<void> {
+    const kid = fileURLToPath(new URL("./sync-end-to-end-kid.ts", import.meta.url));
+    const p = spawn(process.execPath, [...(process.versions["bun"] === undefined ? ["--import", NODE_HOOKS] : []), kid], {
+      env: { PATH: process.env["PATH"], HOME: this.home, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off", KID: JSON.stringify({ now: time.now(), settings: this.settings, config: this.config, scope: this.work, path, when, nth }) },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let err = "";
+    p.stderr.on("data", (d: Buffer) => (err += d.toString("utf8")));
+    const signal = await new Promise((done) => p.once("exit", (_c, s) => done(s)));
+    assert.equal(signal, "SIGKILL", `it was to die at ${path}: ${err}`);
+  }
+
+  /** The nightly run, its model a made-up seat. */
+  async night(acts: Acts, over: { readonly wait?: (ms: number) => Promise<void> } = {}): Promise<{ readonly run: NightRun; readonly asked: readonly SeatAct[] }> {
+    const asked: SeatAct[] = [];
+    const open = (): ReturnType<typeof openNightCounterpart> => openNightCounterpart(this.settings, undefined, this.config);
+    const seat: Seat<NightAnswer> = {
+      name: "made-up",
+      answer: async (ask) => {
+        asked.push(ask.act);
+        const own = open();
+        try {
+          const server = new McpServer({ counterpart: own, session: ask.session, scope: ask.scope, registryDir: this.dir, env: { COUNTERPARTS_NIGHT_CHILD: ask.act, COUNTERPARTS_NIGHT_RUN: ask.run } });
+          await acts[ask.act]?.(async (name, args) => (await server.call(name, { session: ask.session, ...args })).structuredContent ?? {});
+        } finally {
+          own.close();
+        }
+        return { refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1 };
+      },
+    };
+    const run = await runNight({
+      open,
+      config: this.settings,
+      run: `nrn_${this.name}_${String(++this.nights)}`,
+      session: `sess_${this.name}_night`,
+      scope: this.work,
+      kind: { kind: "night" },
+      configPath: this.config,
+      seat,
+      round: nightRound(this.fetch),
+      wait: over.wait ?? (async (ms) => time.pass(ms)),
+    });
+    return { run, asked };
+  }
+
+  // ── a whole disk, copied and put back ─────────────────────────────────────
+
+  backUp(label: string): string {
+    const to = join(this.of.world.root, "disks", `${this.name}-${label}`);
+    cpSync(join(this.home, ".counterparts"), to, { recursive: true });
+    return to;
+  }
+  putBack(from: string): void {
+    renameSync(join(this.home, ".counterparts"), join(this.of.world.root, "disks", `${this.name}-lost-${String(time.now())}`));
+    cpSync(from, join(this.home, ".counterparts"), { recursive: true });
+  }
+
+  // ── looking ───────────────────────────────────────────────────────────────
+
+  async look<T>(fn: (s: Store) => T): Promise<T> {
+    const s = Store.open({ dir: this.dir, observer: true });
+    try {
+      return fn(s);
+    } finally {
+      s.close();
+    }
+  }
+}
+
+// ── everyday acts, on a computer or online ──────────────────────────────────
+
+export async function save(p: Place, text: string, more: Said = {}, at?: string): Promise<string> {
+  const out = await p.tool("remember", { text, ...more }, at);
+  assert.equal(out["stored"], true, `${p.name}: ${JSON.stringify(out).slice(0, 600)}`);
+  return String(out["id"]);
+}
+/** As an AI does it: read it, then say what is so now. */
+export async function correct(p: Place, id: string, text: string, how: "changed" | "corrected" = "corrected", at?: string): Promise<string> {
+  return await save(p, text, { updates: id, how }, at);
+}
+async function shown<T>(p: Place, first: Said, then: Said, at: string | undefined, read: (out: Said) => T): Promise<T> {
+  if (p instanceof Machine) {
+    return await p.session(async (call) => {
+      await call("recall", first);
+      return read(await call("remember", then));
+    }, at);
+  }
+  await p.tool("recall", first);
+  return read(await p.tool("remember", then));
+}
+export const forget = (p: Place, id: string, at?: string): Promise<Said> => shown(p, { ids: [id] }, { remove: { id } }, at, (o) => o["remove"] as Said);
+export const undo = (p: Place, id: string, at?: string): Promise<Said> => shown(p, { handle: "deleted" }, { remove: { id, undo: true } }, at, (o) => o["remove"] as Said);
+export const feel = (p: Place, id: string, emotion: string, why: string, at?: string): Promise<Said> => shown(p, { ids: [id] }, { feelingsNow: [{ id, emotion, core: "happy", strength: 0.6, whose: "mine", carried_by: why }] }, at, (o) => o);
+
+/** What recall answers to a plain question, as one text. */
+export async function recalled(p: Place, question: string, at?: string): Promise<string> {
+  return JSON.stringify(await p.tool("recall", { question }, at));
+}
+
+export type Standing = "never here" | "live" | "put away" | "deleted" | "erased";
+export async function standing(p: Place, id: string): Promise<{ readonly is: Standing; readonly text: string | null }> {
+  return await p.look((s) => {
+    const here = s.syncRead((t) => t.here(id)) ?? id;
+    const row = s.row(here);
+    if (s.isErased(here)) return { is: "erased", text: null };
+    if (row === undefined) return { is: "never here", text: null };
+    if (s.holdState(here) !== null) return { is: "deleted", text: null };
+    return { is: row.archived === 1 ? "put away" : "live", text: s.readProse(here).body };
+  });
+}
+
+/** Everything a person could read there, one thing under one name whatever id it has in each place. */
+export async function pictured(p: Place): Promise<Record<string, unknown>> {
+  return await p.look((s) => {
+    const all = picture({ store: s } as unknown as Pictured) as Record<string, Record<string, unknown>>;
+    const name = (id: string): string => s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))].sort()[0]) ?? id;
+    const held = (id: string): boolean => s.holdState(id) !== null;
+    const out: Record<string, unknown> = {};
+    for (const [id, m] of Object.entries(all)) {
+      if (held(id) || s.isErased(id)) continue;
+      out[name(id)] = { ...m, id: name(id), by: typeof m["by"] === "string" ? name(m["by"]) : null, subjects: ((m["subjects"] as string[] | undefined) ?? []).map(name).sort() };
+    }
+    return out;
+  });
+}
+
+/** Turns that bring everyone level: each hears the others, and each says with its next request how far it has read. */
+export async function level(...ms: Machine[]): Promise<void> {
+  for (let i = 0; i < 3; i += 1) {
+    for (const m of ms) {
+      time.pass(5_000);
+      const out = await m.cli(["sync", "--now"]);
+      assert.equal(out.code, 0, `${m.name}: ${out.text}`);
+    }
+  }
+}
+
+/** Nothing queued, set aside, waiting or refused on this computer; `but` names the reasons that are right. */
+export async function settled(p: Place, but: readonly string[] = []): Promise<void> {
+  const s = await p.look((store) => syncState(store));
+  const left = Object.fromEntries(Object.entries({ ...s.refused, ...s.waiting, ...s.aside }).filter(([k]) => !but.includes(k)));
+  assert.deepEqual({ left, toSend: p.name === "online" ? 0 : s.toSend, held: s.heldForFolders, trouble: s.trouble }, { left: {}, toSend: 0, held: 0, trouble: null }, p.name);
+}
