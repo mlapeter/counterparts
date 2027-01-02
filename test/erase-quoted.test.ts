@@ -175,3 +175,20 @@ test("two memories erased together from one night: the second is asked about the
   expect(n.all).toBe(0);
   expect(night()).toBe(`There was rain on the glass and a lamp. A door shut.\n\n${CUT_MARK}`);
 });
+
+test("what is left of a night is worked out before the write, and only looked up in it; a night changed since is cut anew", () => {
+  const text = "There was rain on the glass and a lamp. Ottilie sold her wedding ring to pay the vet. A door shut.";
+  const same = dreamt(text);
+  const changed = dreamt(`${text} And the kettle sang.`);
+  const id = put("Ottilie sold her wedding ring to pay the vet and told only me.");
+  const read = drain(readNights(c.store, [id]));
+  const cuts = read.of.get(id)!.asked.cuts;
+  expect(cuts.size).toBe(2);
+  // Marked, to see that the write takes them from here.
+  for (const [key, left] of cuts) cuts.set(key, { ...left!, text: `(ready) ${left!.text}` });
+  c.store["ops"].run("UPDATE dreams SET journal = ? WHERE journal LIKE '%kettle%'", `${text} And the gulls slept.`);
+  for (const stage of ["requested", "dark"] as const) c.store.appendRemovalRecord({ memoryId: id, stage, actor: "owner", reason: "test" });
+  chaseRemoved(c.store, id, "owner", [], undefined, read);
+  expect(same()).toBe(`(ready) There was rain on the glass and a lamp. A door shut.\n\n${CUT_MARK}`);
+  expect(changed()).toBe(`There was rain on the glass and a lamp. A door shut. And the gulls slept.\n\n${CUT_MARK}`);
+});

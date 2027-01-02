@@ -2986,6 +2986,8 @@ undo has, both were still read whole: recall "last night", a chat's start, the d
   every night once without writing, with a word test that collects what it is asked and is answered a piece at a time, until
   nothing is open; the second of two memories finds the nights as the first left them. With 300 nights of 800 words that
   share phrases with the memory, at 30,000 memories: longest piece 87 ms, 52 of it here.
+  What it cut is handed over as well, by the words it was cut from (`Cuts`), so the write only looks it up, and cuts a
+  night itself when that one was changed since: 150 journals that all quote the memory, 20 ms instead of 350.
 - **Cost**, 30,000 memories and 400 dreams and reflections, a fresh process each. With nothing deleted, as before. With
   one or ten deletes waiting, the first facts search works out every night once: about half a second to a second on top of
   2 to 3; the next ones are as before, until the removal record grows. A chat's start takes up to 80 ms more (420 to

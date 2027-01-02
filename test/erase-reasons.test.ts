@@ -160,7 +160,7 @@ test("every reason is asked before the erase's write, and a code is no reason", 
   while (step.done !== true) step = asking.next();
   const whys = [...new Set(reasonsOnRows(w.c.store["ops"]).map((r) => r.why))];
   expect(whys.includes(WHY)).toBe(true);
-  for (const id of [n.id, n.away]) expect(whys.filter((why) => step.value?.of.get(id)?.said.has(why) !== true)).toEqual([]);
+  for (const id of [n.id, n.away]) expect(whys.filter((why) => step.value?.of.get(id)?.asked.said.has(why) !== true)).toEqual([]);
   expect(whys.filter((why) => /^[a-z-]+$/.test(why))).toEqual([]);
   w.c.close();
 });
