@@ -8,7 +8,7 @@
  * where a yes or a no needs them: an earlier version, one that was corrected and is no longer shown, and one that
  * holds what came from other memories too. One in a folder that is switched off, or told in confidence or that a
  * later request may cover (`confided.ts`), has its id and no title, and the answer doesn't say why: always the same
- * words, whichever it was.
+ * words, whichever it was. A yes to the others doesn't cover it: nobody can agree to what they weren't told.
  *
  * Reads only. Never throws: a store that won't answer names nothing.
  */
@@ -41,7 +41,16 @@ export interface StillSaid {
   readonly more: readonly string[];
   /** Still here, and not to be named, opened or described: their ids. */
   readonly unnamed: readonly string[];
+  /** A phrase of the deleted one that three or more others have: said in one sentence, and none of them listed for it. */
+  readonly shared: string | null;
 }
+
+/** That sentence's start; each door ends it in its own way. */
+export const sharedWords = (phrase: string): string => `Several other memories use some of the same words, such as "${phrase.length > SHARED_CHARS ? `${phrase.slice(0, SHARED_CHARS).trimEnd()}…` : phrase}"`;
+const SHARED_CHARS = 120;
+
+/** Where the words stand, for one that says it only there. */
+const BESIDE = { feels: "in the words beside a feeling", settles: "in what would settle it" } as const;
 
 export interface StillSaidOptions {
   /** Which folders are switched on; absent, none is closed. */
@@ -52,12 +61,16 @@ export interface StillSaidOptions {
   readonly here?: string;
 }
 
-const NOTHING: StillSaid = { said: null, named: [], more: [], unnamed: [] };
+const NOTHING: StillSaid = { said: null, named: [], more: [], unnamed: [], shared: null };
 
 /** What still says what `id` says, once it and its exact copies (`taken`) are gone. Asked while its words can be read. */
 export function stillSaid(store: Store, id: string, taken: readonly string[], opts: StillSaidOptions = {}): StillSaid {
-  const others = otherWordsOf(store, id, taken);
-  if (others.length === 0) return NOTHING;
+  let shared: string | null = null;
+  const own = store.row(id);
+  // Never of one that isn't named itself, or was told in confidence.
+  const quotable = opts.quiet !== true && own !== undefined && !soundsConfided(wordsOf(own));
+  const others = otherWordsOf(store, id, taken, (phrase) => void (shared = quotable ? phrase : null));
+  if (others.length === 0) return { ...NOTHING, shared };
   let hidden: (row: MemoryRow) => boolean;
   try {
     hidden = notToName(store, [id, ...others.map((o) => o.id)]);
@@ -71,6 +84,7 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
   const kind = (o: OtherWords): string => {
     if (o.how === "corrected" || o.how === "replaced") return o.how === "corrected" ? "corrected, and no longer shown" : "an earlier version, no longer shown";
     if (o.how === "earlier") return "an earlier version";
+    if (o.how === "feels" || o.how === "settles") return BESIDE[o.how];
     return o.how === "made-from" && writtenFrom(store, [o.id]).length > 1 ? "deleting it also removes what came from other memories" : "";
   };
   const kinds = new Map<string, OtherWords[]>();
@@ -94,7 +108,10 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
     if (shut.length > 0) items.push(`${String(shut.length)} not named here (${someIds(shut)}${beside})`);
   }
   const one = others.length === 1;
-  return { said: `What it said may also be in ${one ? "another memory" : "other memories"}, and isn't gone from here or from the backups until ${one ? "that one is" : "those are"} deleted too: ${items.join("; ")}.`, named, more, unnamed };
+  // No door changes only those words: a later feeling goes beside the first, and an update keeps the earlier version.
+  const partly = [...new Set(others.flatMap((o) => (o.how === "feels" || o.how === "settles" ? [BESIDE[o.how]] : [])))];
+  const whole = partly.length === 0 ? "" : ` Where it is only ${partly.join(" or ")}, deleting removes that whole memory, not just those words.`;
+  return { said: `What it said may also be in ${one ? "another memory" : "other memories"}, and isn't gone from here or from the backups until ${one ? "that one is" : "those are"} deleted too: ${items.join("; ")}.${whole}`, named, more, unnamed, shared };
 }
 
 function someIds(l: readonly string[]): string {

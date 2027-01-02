@@ -368,7 +368,7 @@ import {
   claudeAiInstructions,
   PROVIDER_NOTE,
   SHOWN_BEFORE_NOTE,
-  copiesNote, stillSaidAsk, deletedNote,
+  copiesNote, sharedNote, stillSaidAsk, deletedNote,
   claudeAiNightLine,
   withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
@@ -2954,6 +2954,7 @@ export class McpServer {
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
           still.said !== null && this.removalOpts.erasedBy === "hosted" ? PROVIDER_NOTE : null,
+          out.reason === "already-held" && cutNow ? null : sharedNote(still),
           // Last, since it asks; not again on a second ask that only cuts what mentions it.
           out.reason === "already-held" && cutNow ? null : stillSaidAsk(still),
         ]

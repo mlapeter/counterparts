@@ -1,4 +1,5 @@
 /** What the MCP server says: its name and version, its refusals, its notes to Claude Desktop, and the words its tools answer with (moved out of `server.ts`, 2026-10-11). */
+import { sharedWords } from "../../core/other-words.js";
 import type { StillSaid } from "../../core/other-words.js";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
@@ -784,18 +785,30 @@ export function copiesNote(n: number, reminders: readonly string[] = []): string
   return reminders.length === 0 ? said : `${said} ${n === 1 ? "The copy's" : "A copy's"} own reminder, for ${reminders.join(" and ")}, goes too.`;
 }
 
+/** Where many others have a phrase of it (`StillSaid.shared`), or null. An offer, apart from the question: none of them is listed, and no yes covers them. */
+export function sharedNote(still: StillSaid): string | null {
+  return still.shared === null ? null : `${sharedWords(still.shared)}: tell the person, and offer to look them up if they want to check. No yes to anything else covers them.`;
+}
+
 /**
  * What the answer asks about the ones that stay (`core/other-words.ts`, 2026-12-23), or null: said at the delete, so
- * one conversation settles it. Any id the answer gives can be deleted by it, in this conversation (`givenByDelete`):
- * one that isn't named is deleted without being opened.
+ * one conversation settles it. Any id the answer gives can be deleted by it, in this conversation (`givenByDelete`).
+ *
+ * ONE YES COVERS ONLY WHAT THE PERSON WAS TOLD (2027-01-02). One given by id alone has to be looked up and named first.
+ * One that isn't to be named is out of it, and the reason is always put in the same words, whichever it was
+ * (`core/other-words.ts`); it is deleted, unopened, only when the person asks for that one too.
  */
 export function stillSaidAsk(still: StillSaid): string | null {
   if (still.said === null) return null;
-  const n = still.named.length + still.more.length + still.unnamed.length;
-  const [others, them, each] = n === 1 ? ["the other memory", "it", "it"] : ["the other memories", "them", "each"];
-  if (n === still.unnamed.length) return `Ask only whether ${others} should go too; don't open or describe ${them}. On a yes, delete ${each} by its id.`;
-  const quiet = still.unnamed.length === 0 ? "" : `; don't open or describe ${still.unnamed.length === 1 ? "the one" : "those"} not named here`;
-  return `Ask the person whether ${others} should go too${quiet}. On a yes, delete ${each} by its id.`;
+  const n = still.named.length + still.more.length;
+  const shut = still.unnamed.length;
+  const [is, them] = shut === 1 ? ["is", "it"] : ["are", "them"];
+  const why = `${is} in a folder that's off, or can't be named here for another reason`;
+  const only = `Don't open or describe ${them}, and delete ${shut === 1 ? "it by its" : "one by its"} id only if the person, told that, asks for it.`;
+  if (n === 0) return `Tell the person that ${shut === 1 ? "the other memory" : "the other memories"} ${why}. ${only}`;
+  const first = still.more.length === 0 ? "" : " Look up those given only by id and say what they are first: a yes covers only what the person was told.";
+  const rest = shut === 0 ? "" : ` That yes doesn't cover ${shut === 1 ? "the one" : "those"} not named here: say that ${shut === 1 ? "it" : "they"} ${why}. ${only}`;
+  return `Ask the person whether ${n === 1 ? "the other memory" : "the other memories"} should go too.${first} On a yes, delete ${n === 1 ? "it" : "each"} by its id.${rest}`;
 }
 
 /**
