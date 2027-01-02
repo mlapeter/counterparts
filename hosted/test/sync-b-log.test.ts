@@ -106,6 +106,12 @@ for (const [name, bench] of LOGS) {
         assert.deepEqual(states(await add(log, save("mem_a", "heron third"))), ["refused:erased"]);
       }));
 
+    test("blanking a memory the log never had is passed over, and bars nothing; an erase of one is noted", () =>
+      bench(async ({ log }) => {
+        assert.deepEqual(await log.blank(await idOf(log), ["mem_new", "mem_other"]), { ok: true, blanked: 0 });
+        assert.deepEqual(states(await add(log, save("mem_new", "heron"), action("erase", { id: "mem_late", heldAt: NOON }), save("mem_late", "heron"))), ["accepted", "accepted", "refused:erased"]);
+      }));
+
     test("one entry can be blanked by its own id, which bars nothing: what quotes an erased memory without naming it", () =>
       bench(async ({ log }) => {
         const [quoting, other] = [save("mem_a", "what was said of the heron"), save("mem_a", "heron, told again")];
@@ -350,6 +356,20 @@ describe("the log in a person's store", () => {
       const got = log.readPage(await idOf(log), 0, 10);
       assert.ok(got.ok);
       assert.deepEqual(got.entries.map((e) => (e.action as AnyAction).payload).map((p) => (p === null ? null : (p as { saw: string }).saw)), [null, "", hashText(two)]);
+    }));
+
+  test("a thousand pages emptied at once are one look through the pages, not a thousand", () =>
+    onStore(async ({ log }) => {
+      const bodies = Array.from({ length: 4_000 }, (_, i) => `Page ${String(i)}: ${"the slip, the winch and the boat. ".repeat(12)}`);
+      const pages = bodies.map((body, i) => action("page.write", { title: "Me", body, saw: i === 0 ? null : hashText(bodies[i - 1]!), by: "session", reason: "", cleared: false, meta: {}, model: null }));
+      for (let i = 0; i < pages.length; i += 200) await add(log, ...pages.slice(i, i + 200));
+      const from = performance.now();
+      assert.deepEqual(await log.blank(await idOf(log), [], pages.slice(0, 1_000).map((p) => p.id)), { ok: true, blanked: 1_000 });
+      const took = performance.now() - from;
+      assert.ok(took < 1_500, `${took.toFixed(0)} ms`);
+      const page = log.readPage(await idOf(log), 1_000, 2);
+      assert.ok(page.ok);
+      assert.deepEqual(page.entries.map((e) => (e.action as { payload: { saw: string } }).payload.saw), ["", hashText(bodies[1_000]!)]);
     }));
 
   test("the id of the online memory itself can't join as a computer", () =>

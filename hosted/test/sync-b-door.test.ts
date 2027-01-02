@@ -292,6 +292,24 @@ describe("a call that isn't right", () => {
       { mcpLimits: { quotaBytes: 1 } },
     ));
 
+  test("nor is taking words out: a full account still does it, made-up names leave nothing behind, and no more of it is taken than of deletes", () =>
+    world(
+      async ({ r }) => {
+        const ann = await computer(r, "cmp_ann", { email: ANN });
+        const rows = (): Promise<number> => inStore(r, ANN, (s) => Object.values(syncRows(s)).flat().length);
+        const before = await rows();
+        const made = (n: number, i: number): string => `${String(n)}-${String(i)}-`.padEnd(60, "x");
+        let last: Answered;
+        let n = 0;
+        do last = await ann.ask("blank", { memories: Array.from({ length: MAX_BLANK }, (_, i) => `mem_${made(n, i)}`), entries: Array.from({ length: MAX_BLANK }, (_, i) => `act_${made(n, i).padEnd(160, "x")}`) });
+        while (last.status === 200 && (n += 1) < 60);
+        refused(last, 507, "full");
+        assert.ok(n > 10);
+        assert.equal(await rows(), before);
+      },
+      { mcpLimits: { quotaBytes: 1 } },
+    ));
+
   test("no word of a memory is in any refusal, any error or any line the server writes", () =>
     world(async ({ r, lines }) => {
       const word = "zanzibar-lantern";

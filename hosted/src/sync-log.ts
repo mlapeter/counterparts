@@ -40,7 +40,7 @@ import { newActionId } from "../../src/core/sync/record.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
-import type { Action, ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, MemoryAsWritten, Payloads, Ref } from "../../src/core/sync/types.js";
+import type { ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, MemoryAsWritten, Payloads, Ref } from "../../src/core/sync/types.js";
 import { CLAIM_MAX_MS, CLAIM_MIN_MS, MAX_BATCH, MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
 import type { ComputerSeen } from "../../src/core/sync/wire.js";
 
@@ -243,7 +243,12 @@ export class StoreLog implements AccountLog {
   }
 
   async blank(log: LogId, memories: readonly Ref[], entries: readonly ActionId[] = []): Promise<{ readonly ok: true; readonly blanked: number } | OtherLog> {
-    return this.step(log, (t) => ({ ok: true, blanked: this.emptyEntries(t, entries) + this.erase(t, memories) }));
+    return this.step(log, (t) => {
+      // An erase ENTRY is noted whatever it names: that memory's words may still be on their way from a computer. A name given
+      // here is not, when nothing ever had it: otherwise made-up ones would stay for good.
+      const known = memories.filter((m) => this.store.row(m) !== undefined || t.db.get("SELECT 1 FROM sync_refs WHERE ref = ? AND place = 'log'", m) !== undefined);
+      return { ok: true, blanked: this.emptyEntries(t, entries) + this.erase(t, known) };
+    });
   }
 
   /** Night claims stay: a night that was dreamed is not dreamed again because the log was emptied. */
@@ -496,25 +501,26 @@ export class StoreLog implements AccountLog {
   /** Take the words out of just these entries. Nothing is barred by it. */
   private emptyEntries(t: SyncTables, entries: readonly ActionId[]): number {
     let n = 0;
+    const pages = new Set<string>();
     for (const id of entries) {
       // One that went for its age isn't taken back with its words after this.
       t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND action_id = ? AND how = 'old'", id);
       const a = readJson(t.db.get<{ action: string } & Row>("SELECT action FROM sync_log WHERE action_id = ? AND blanked_at IS NULL", id)?.action ?? "");
       if (a === null) continue;
-      if (a.kind === "page.write" && a.payload !== null) this.forgetPrint(t, hashText((a.payload as Payloads["page.write"]).body));
+      if (a.kind === "page.write" && a.payload !== null) pages.add(hashText((a.payload as Payloads["page.write"]).body));
       t.db.run("UPDATE sync_log SET action = ?, blanked_at = ? WHERE action_id = ?", JSON.stringify(blanked(a)), this.store.now(), id);
       n += 1;
     }
+    if (pages.size > 0) this.forgetPrints(t, pages);
     if (n > 0) t.set(RECLAIM_KEY, "1");
     return n;
   }
 
-  /** A page whose words go leaves no fingerprint in the page written from it. */
-  private forgetPrint(t: SyncTables, print: string): void {
-    for (const r of t.db.all<{ seq: number; action: string } & Row>("SELECT seq, action FROM sync_log WHERE kind = 'page.write' AND blanked_at IS NULL")) {
-      const a = readJson(r.action) as Action<"page.write"> | null;
-      if (a?.payload?.saw === print) t.db.run("UPDATE sync_log SET action = ? WHERE seq = ?", JSON.stringify({ ...a, payload: { ...a.payload, saw: "" } }), r.seq);
-    }
+  /** A page whose words go leaves no fingerprint in the page written from it. One look through the pages for all of them. */
+  private forgetPrints(t: SyncTables, prints: ReadonlySet<string>): void {
+    const saw = t.db.all<{ seq: number; saw: unknown } & Row>("SELECT seq, json_extract(action, '$.payload.saw') AS saw FROM sync_log WHERE kind = 'page.write' AND blanked_at IS NULL");
+    for (const { seq } of saw.filter((r) => typeof r.saw === "string" && prints.has(r.saw)))
+      t.db.run("UPDATE sync_log SET action = json_set(action, '$.payload.saw', '') WHERE seq = ?", seq);
   }
 
   /** Erased by an entry or a `blank` here, or by the online memory itself. */
