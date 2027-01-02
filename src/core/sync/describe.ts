@@ -21,6 +21,7 @@ import { isAbsolute } from "node:path";
 
 import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, cardToSend } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
+import { writtenAfter } from "./handlers/land.js";
 import { causesStanding, nameInTrail } from "./named.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
@@ -185,7 +186,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       const role = roleOf(store, note.id);
       if (role === PAGE_ROLE) return pageDraft(store, tables, note.at, note);
       if (role === HANDOFF_ROLE) return handoffDraft(store, tables, note.id, note.saw, note.at);
-      return [revisedDraft(store, note)];
+      return [withAfter(revisedDraft(store, note), writtenAfter(store, tables, note.id, note.at))];
     }
     case "appended":
       return [{ kind: "journal.append", at: note.at, payload: { id: note.id, added: note.added, before: note.before, meta: travelMeta(note.meta), model: store.row(note.id)?.model ?? null } }];
@@ -369,6 +370,8 @@ function cardOf(m: MemoryAsWritten): { name: string; aliases: readonly string[] 
   const aliases = m.meta["aliases"];
   return { name: typeof name === "string" && name !== "" ? name : (m.title ?? ""), aliases: Array.isArray(aliases) ? aliases.filter((a): a is string => typeof a === "string") : [] };
 }
+
+const withAfter = (d: ActionDraft, after: { after?: Instant }): ActionDraft => (d.kind === "revise" || d.kind === "card.revise" ? ({ ...d, payload: { ...d.payload, ...after } } as ActionDraft) : d);
 
 function revisedDraft(store: Store, note: Extract<Note, { did: "revised" }>): ActionDraft {
   const { id, patch, at, saw, reason } = note;

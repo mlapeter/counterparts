@@ -28,6 +28,7 @@
  *   delete.left.<memory>   the rows were read while it was on a delete, and left it out: read again once it is back
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
+import { correctedOrChanged } from "../store/owner-op-seam.js";
 import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
 import { firstOf, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
@@ -397,7 +398,7 @@ export function settlesLeft(store: Store, tables: SyncTables, id: Ref): ActionDr
   return (store.contradictionsOf([id]).get(id) ?? []).flatMap((p): ActionDraft[] => {
     const other = p.a === id ? p.b : p.a;
     const s = store.contradictionSettles({ pairId: p.id }).find((x) => x.action === "settle" && x.undone === 0);
-    if (s === undefined || s.how === null || p.state !== "settled" || p.via !== null || store.isErased(other)) return [];
+    if (s === undefined || s.how === null || p.state !== "settled" || p.via !== null || !correctedOrChanged(p, id) || store.isErased(other)) return [];
     return [{ kind: "settle", at: s.at, needs: [other], words: [], payload: { pair: p.id, a: p.a, b: p.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: null, archived: s.how === "corrected", first: firstOf(tables, nameInTrail(s)) } }];
   });
 }

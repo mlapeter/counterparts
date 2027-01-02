@@ -68,7 +68,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   same: { fields: { later: memoryRef, earlier: memoryRef, via: one("relay", "night") }, needs: (p) => [p.later, p.earlier], words: none },
 
   revise: {
-    fields: { id: memoryRef, saw: text, title: opt(nul(text)), body: opt(text), meta: opt(bag), learnedOn: opt(text), happenedOn: opt(text), eventDate: opt(nul(text)), occurredOn: opt(nul(text)), saidBy: opt(nul(text)), status: opt(nul(text)), model: nul(text), reason: text },
+    fields: { id: memoryRef, saw: text, after: opt(num), title: opt(nul(text)), body: opt(text), meta: opt(bag), learnedOn: opt(text), happenedOn: opt(text), eventDate: opt(nul(text)), occurredOn: opt(nul(text)), saidBy: opt(nul(text)), status: opt(nul(text)), model: nul(text), reason: text },
     needs: (p) => [p.id],
     words: (p) => [p.id],
   },
@@ -107,7 +107,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   "page.write": { fields: { title: nul(text), body: text, saw: nul(text), by: text, reason: text, cleared: flag, meta: bag, model: nul(text) }, needs: none, words: none },
 
   "card.save": { fields: { memory, names: opt(list(memoryRef)), name: text, aliases: list(text), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
-  "card.revise": { fields: { id: memoryRef, saw: text, title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id] },
+  "card.revise": { fields: { id: memoryRef, saw: text, after: opt(num), title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id] },
   support: { fields: { belief: memoryRef, memory: memoryRef, stance: one("support", "contrary"), route: text, filed: flag }, needs: (p) => [p.belief, p.memory], words: none },
 
   "mark.about": { fields: { id: memoryRef, about: text, by: text, why: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id] },

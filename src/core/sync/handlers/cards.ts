@@ -23,7 +23,7 @@ export const cardRevise: Handler<"card.revise"> = (ctx) => {
     ctx,
     id,
     { ...(p.title === undefined ? {} : { title: p.title }), ...(p.body === undefined ? {} : { body: p.body }), ...(aliases === undefined ? {} : { meta: { aliases } }) },
-    { stamp: [action.at, action.computer], saw: p.saw, model: p.model, reason: p.reason },
+    { stamp: [action.at, action.computer], after: p.after, saw: p.saw, model: p.model, reason: p.reason },
   );
   const kind = p.subjectKind !== undefined && (store.row(id)?.subject_kind ?? null) !== p.subjectKind;
   if (kind) store.setSubjectKind(id, p.subjectKind ?? null);

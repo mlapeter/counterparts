@@ -11,6 +11,11 @@
  * it stopped being current) and, for changes that came from elsewhere, off a
  * small note of instants kept under `stamp.<id>` in `sync_state`. Ids and
  * instants only, never words.
+ *
+ * CLOCKS. A change says when the one it was written over was made (`after`), so
+ * it comes after that one also where its own computer's clock is behind. And
+ * none counts as later than the account took it, so a clock that runs ahead
+ * doesn't win for ever. Both are in the entry and the log, and the same for every reader.
  */
 import { parseMeta } from "../../store/prose.js";
 import type { MemoryStatus, SaidBy } from "../../store/marks.js";
@@ -71,25 +76,59 @@ function fieldsOf(id: Ref, row: Readonly<Record<string, unknown>>): Record<strin
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/** The moment a change counts from: its own, after what it was written over, and not after the account had it. */
+function counted(at: Instant, after: Instant | undefined, came: Instant | null): Instant {
+  const cap = came ?? Infinity;
+  return Math.max(Math.min(at, cap), after === undefined ? 0 : Math.min(after, cap) + 1);
+}
+
+const bornKey = (id: Ref): string => `stand.born.${id}`;
+/** When it was born, or the account had it if its computer's clock ran ahead. */
+export function noteBorn(tables: SyncTables, id: Ref, at: Instant, came: Instant | null): void {
+  if (came !== null && came < at && came < Number(tables.get(bornKey(id)) ?? Infinity)) tables.set(bornKey(id), String(came));
+}
+const bornOf = (tables: SyncTables, row: { readonly id: Ref; readonly created_at: number | null }): Instant => Math.min(row.created_at ?? 0, Number(tables.get(bornKey(row.id)) ?? Infinity));
+
 /** When each field that ever changed here last did. One that isn't named is as it was born. */
-export function stampsOf(store: Store, tables: SyncTables, id: Ref): Stamps {
+export const stampsOf = (store: Store, tables: SyncTables, id: Ref): Stamps => history(store, tables, id).f;
+
+/** When what the last change here was written over had been made: it goes in the entry (`describe.ts`). Nothing when it doesn't matter. */
+export function writtenAfter(store: Store, tables: SyncTables, id: Ref, at: Instant): { after?: Instant } {
   const row = store.row(id);
+  const { over } = history(store, tables, id);
+  return row === undefined || over === null || (over === bornOf(tables, row) && over < at) ? {} : { after: over };
+}
+
+/** This computer's own change, read back from the log: it counts from no later than the account had it. */
+export function ownLanded(store: Store, tables: SyncTables, id: Ref, at: Instant, after: Instant | undefined, came: Instant): void {
+  const [was, is] = [counted(at, after, null), counted(at, after, came)];
+  if (was === is) return;
+  const own = tables.computer() ?? "";
+  const f = stampsOf(store, tables, id);
+  for (const [k, s] of Object.entries(f)) if (s[0] === was && s[1] === own) f[k] = [is, own];
+  setStamps(store, tables, id, f);
+}
+
+/** `over`: the latest of what the last change here was written over. */
+function history(store: Store, tables: SyncTables, id: Ref): { readonly f: Stamps; readonly over: Instant | null } {
+  const row = store.row(id);
+  let over: Instant | null = null;
   const { rev, f } = readStamps(tables, id);
-  if (row === undefined) return f;
+  if (row === undefined) return { f, over };
+  const born = bornOf(tables, row);
   const own = tables.computer() ?? "";
   const since = store.versions(id).filter((v) => v.seq > rev);
   const was = [...since.map((v) => fieldsOf(id, v)), fieldsOf(id, row)];
-  const mark = (k: string, at: number): void => {
-    // Made here after whatever stood before it, even where that came from a computer whose clock runs ahead.
-    f[k] = [Math.max(at, (f[k]?.[0] ?? -1) + 1), own];
-  };
   since.forEach((v, i) => {
-    if (v.successor_id !== null) mark(REPLACED, v.archived_at);
+    if (v.successor_id !== null) f[REPLACED] = [Math.max(v.archived_at, (f[REPLACED]?.[0] ?? -1) + 1), own];
     const before = was[i] as Record<string, unknown>;
     const after = was[i + 1] as Record<string, unknown>;
-    for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) if (!same(before[k], after[k])) mark(k, v.archived_at);
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k]));
+    if (changed.length === 0) return;
+    over = Math.max(...changed.map((k) => f[k]?.[0] ?? born));
+    for (const k of changed) f[k] = [counted(v.archived_at, over, null), own];
   });
-  return f;
+  return { f, over };
 }
 
 export function setStamps(store: Store, tables: SyncTables, id: Ref, f: Stamps): void {
@@ -110,23 +149,21 @@ export function landFields<K extends ActionKind>(
   ctx: ApplyContext<K>,
   id: Ref,
   patch: FieldPatch,
-  how: { readonly stamp: Stamp; readonly saw: string; readonly model: string | null; readonly reason: string },
+  how: { readonly stamp: Stamp; readonly after?: Instant | undefined; readonly saw: string; readonly model: string | null; readonly reason: string },
 ): Landed {
   const { store, tables } = ctx;
   const row = store.row(id);
   if (row === undefined) return { changed: false, contested: false };
   const now = fieldsOf(id, row);
   const stamps = stampsOf(store, tables, id);
-  const born: Stamp = [row.created_at ?? 0, ""];
+  const born: Stamp = [bornOf(tables, row), ""];
   const wins: Record<string, unknown> = {};
   const loses: Record<string, unknown> = {};
   const incoming: Record<string, unknown> = {};
   for (const f of Object.keys(COLUMNS) as Column[]) if (patch[f] !== undefined) incoming[f] = patch[f];
   for (const [k, v] of Object.entries(patch.meta ?? {})) incoming[`meta.${k}`] = v;
 
-  // ITS AUTHOR HAD READ THE WORDS THAT STAND HERE, so it came after them, whatever the two clocks say.
-  const after = how.saw !== "" && how.saw === row.content_hash ? (stamps["body"] ?? born)[0] + 1 : 0;
-  const stamp: Stamp = [Math.max(how.stamp[0], after), how.stamp[1]];
+  const stamp: Stamp = [counted(how.stamp[0], how.after, ctx.receivedAt), how.stamp[1]];
   for (const [f, v] of Object.entries(incoming)) {
     const wonBy = later(stamp, stamps[f] ?? born);
     if (!same(now[f], v)) (wonBy ? wins : loses)[f] = v;

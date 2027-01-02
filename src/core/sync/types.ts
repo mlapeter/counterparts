@@ -213,6 +213,8 @@ export interface Payloads {
   revise: {
     readonly id: Ref;
     readonly saw: WordsHash;
+    /** When what it was written over had been made, as its author had it (`handlers/land.ts`). */
+    readonly after?: Instant;
     readonly title?: string | null;
     readonly body?: string;
     readonly meta?: Readonly<Record<string, unknown>>;
@@ -295,7 +297,7 @@ export interface Payloads {
 
   // People's cards
   "card.save": { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere };
-  "card.revise": { readonly id: Ref; readonly saw: WordsHash; readonly title?: string | null; readonly body?: string; readonly aliases?: readonly string[]; readonly subjectKind?: SubjectKind | null; readonly model: string | null; readonly reason: string };
+  "card.revise": { readonly id: Ref; readonly saw: WordsHash; readonly after?: Instant; readonly title?: string | null; readonly body?: string; readonly aliases?: readonly string[]; readonly subjectKind?: SubjectKind | null; readonly model: string | null; readonly reason: string };
   /** What a belief rests on. `filed` false takes one off. */
   support: { readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean };
 
