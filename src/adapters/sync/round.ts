@@ -441,14 +441,16 @@ class Round {
 
   /**
    * What waits and says a word of this deleted memory is taken back, and where
-   * the account never had it, all that names it. Where an entry told of nothing
+   * the account never had it, all that is about it. Another memory that only
+   * says it came after this one goes: newer words are the person's own, and
+   * stay. Where an entry told of nothing
    * else, nothing is owed for it, and the next round needn't read the whole
    * store again (`GAP_SINCE`).
    */
   private keepsItsWords(id: Ref): boolean {
     return this.store.syncStep((t) => {
       const known = t.travelled(id);
-      const gone = t.untriedNaming(id).map((r) => ({ ...r, a: readJson(r.action) })).filter(({ a }) => a === null || !known || !wordless(a, id));
+      const gone = t.untriedNaming(id).map((r) => ({ ...r, a: readJson(r.action) })).filter(({ a }) => a === null || !wordless(a, id) || (!known && a.needs.includes(id)));
       const gap = t.get(STATE.GAP_SINCE) ?? null;
       const n = t.takeOut(gone, this.store.now());
       // An undo asked for elsewhere doesn't send it: its rows are read again then (`leftOut`).

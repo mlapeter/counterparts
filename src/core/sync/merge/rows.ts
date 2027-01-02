@@ -815,7 +815,8 @@ class Reader {
       const [a, b] = [this.going.has(c.a), this.going.has(c.b)];
       const both = a && b;
       const other = a ? c.b : c.a;
-      // One on a delete may come back, and what was settled over this one with it. What was taken back of it is, all the same.
+      // One on a delete: this one gave way to it all the same, and is told so, by ids alone, as where it is erased. What had given
+      // way to the one on a delete waits for its undo, or its erase.
       const held = !both && (a || b) && this.denied.has(other) && !this.isGone(other);
       if (!both && !held && !((a || b) && this.isGone(other))) {
         if (!withdrawn) this.stays(c.id, "other-side-left");
@@ -834,7 +835,7 @@ class Reader {
           this.put(unsettledId(c.id, name), by?.at ?? c.updated_at, { kind: "settle.undo", ...alone, payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: null, of: name } });
           continue;
         }
-        if (held) {
+        if (held && (s.over === null || s.over === other)) {
           this.stays(c.id, "other-side-left");
           continue;
         }
@@ -892,7 +893,8 @@ class Reader {
     };
     for (const c of all.reverse()) {
       const [a, b] = [goes(c.a), goes(c.b)];
-      if (!(a && b) && !((a || b) && this.isGone(a ? c.b : c.a))) continue;
+      const other = a ? c.b : c.a;
+      if (!(a && b) && !((a || b) && (this.isGone(other) || this.denied.has(other)))) continue;
       for (const f of this.cutBy(c, stands.get(c.id) ?? [], a && b)) cuts.set(f.id, [...(cuts.get(f.id) ?? []), f.factor]);
     }
     return cuts;
