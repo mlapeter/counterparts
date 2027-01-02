@@ -45,15 +45,33 @@ export const LEFT_KEY = "log.left";
 /** How long a reclaim that failed waits before it is tried again. */
 const RECLAIM_RETRY_MS = 10 * 60 * 1000;
 
-/** About how long one page of entries may take to apply. */
-const APPLY_MS = 100;
-
 /** Other stores' calls run between two pages: every one of them shares this process's one thread. */
 const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
 
+/** About how long one step may take. */
+const STEP_MS = 100;
+
+/**
+ * HOW MANY ENTRIES TO ONE STEP. A step is one transaction that nobody else gets
+ * into, and long texts take long, so the next takes as many as would have fitted
+ * in the time. Few at first: nothing is known yet of these.
+ */
+class Pace {
+  most = 10;
+  private from = 0;
+  begin(): number {
+    this.from = performance.now();
+    return this.most;
+  }
+  did(n: number): void {
+    if (n > 0) this.most = Math.min(MAX_BATCH, Math.max(1, Math.floor((n * STEP_MS) / Math.max(1, performance.now() - this.from))));
+  }
+}
+
 /** Everything this store has done into its log. Inside the store's turn. */
 export async function drain(store: Store): Promise<void> {
-  while (await sendSome(store)) await breathe();
+  const pace = new Pace();
+  while (await sendSome(store, pace)) await breathe();
 }
 
 /**
@@ -63,15 +81,25 @@ export async function drain(store: Store): Promise<void> {
  */
 export async function sendAgain(store: Store): Promise<void> {
   const log = new StoreLog(store);
-  store.syncStep((t) => {
-    log.rowsFromHere(t);
-    for (const { action } of t.db.all<{ action: string }>("SELECT action FROM sync_aside WHERE blanked_at IS NULL ORDER BY seq")) log.take(t, parsed(action), store.now());
-  });
+  const pace = new Pace();
+  // What waits first, and that the rows are owed last: cut short before that, it is all done again, and what is there already stays once.
+  for (let after = 0; ; ) {
+    const some = store.syncStep((t) => {
+      const rows = t.db.all<{ n: number; action: string }>("SELECT rowid AS n, action FROM sync_aside WHERE blanked_at IS NULL AND rowid > ? ORDER BY rowid LIMIT ?", after, pace.begin());
+      for (const { action } of rows) log.take(t, parsed(action), store.now());
+      return rows;
+    });
+    pace.did(some.length);
+    if (some.length === 0) break;
+    after = some[some.length - 1]!.n;
+    await breathe();
+  }
+  store.syncStep((t) => log.rowsFromHere(t));
   await drain(store);
 }
 
 /** One page of the queue into the log. True: there is more. */
-async function sendSome(store: Store): Promise<boolean> {
+async function sendSome(store: Store, pace: Pace): Promise<boolean> {
   const log = new StoreLog(store);
   if (!log.started()) return false;
   const fill = store.syncRead((t) => t.get(FILL_KEY));
@@ -87,7 +115,8 @@ async function sendSome(store: Store): Promise<boolean> {
       t.set(LEFT_KEY, left.length === 0 ? null : JSON.stringify(left));
     });
   }
-  const rows = store.syncRead((t) => t.unsent(MAX_BATCH)) ?? [];
+  const most = pace.begin();
+  const rows = store.syncRead((t) => t.unsent(most)) ?? [];
   if (rows.length === 0) return false;
   store.syncStep((t) => {
     for (const row of rows) {
@@ -97,23 +126,21 @@ async function sendSome(store: Store): Promise<boolean> {
       else t.markSent(row.action_id, row.rev, got.seq, store.now());
     }
   });
-  return rows.length === MAX_BATCH;
+  pace.did(rows.length);
+  return rows.length === most;
 }
 
 /** What the log has and this store hasn't read yet, applied. Inside the store's turn. */
 async function catchUp(store: Store): Promise<void> {
   const log = new StoreLog(store);
-  // Small first: nothing is known yet of how long these take.
-  let most = 10;
+  const pace = new Pace();
   for (;;) {
     const at = store.syncRead((t) => ({ log: t.log() ?? "", cursor: t.cursor() }));
     if (at === null) return;
-    const page = log.readPage(at.log, at.cursor, most);
+    const page = log.readPage(at.log, at.cursor, pace.begin());
     if (!page.ok || page.entries.length === 0) return;
-    const from = performance.now();
     const did = applyIncoming(store, page);
-    // A page is one transaction that nobody else gets into, and long texts take long: the next is as long as fits.
-    most = Math.min(MAX_BATCH, Math.max(1, Math.floor((page.entries.length * APPLY_MS) / Math.max(1, performance.now() - from))));
+    pace.did(page.entries.length);
     // The next wake online should know it too: the refresh that follows a turn goes by this mark (`Tenants`).
     if (did.ok && (did.counts.applied > 0 || did.landed.length > 0)) markWakeBehind(store, "memory");
     // Many waited for the same thing: they land some hundreds at a time.

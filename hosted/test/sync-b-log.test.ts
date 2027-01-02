@@ -451,6 +451,26 @@ describe("the log in a person's store", () => {
       assert.ok(seen.some((n) => n > 0 && n <= 10), String(seen));
     }));
 
+  test("after a reset everything goes into the new log a few at a time, and its words leave the old one so too", () =>
+    onStore(async ({ log, store }) => {
+      for (let i = 0; i < 300; i += 1) store.put({ type: "memory", kind: "fact", body: `Shelf ${String(i)}: ${"the slip, the winch and the boat. ".repeat(500)}` });
+      await settle(store);
+      const meanwhile = async (work: Promise<unknown>, count: () => number): Promise<number[]> => {
+        const seen = [count()];
+        const done = work.then(() => "done");
+        while ((await Promise.race([done, new Promise((r) => setImmediate(r, "on"))])) !== "done") seen.push(count());
+        return seen;
+      };
+      const inLog = (): number => store.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_log")!.n)!;
+      log.empty();
+      const filled = await meanwhile(settle(store), inLog);
+      assert.equal(inLog(), 300);
+      assert.ok(filled.some((n) => n > 0 && n <= 10), String(filled));
+      const emptied = await meanwhile(log.emptyOld(() => new Promise((r) => setImmediate(r)), { all: true }), () => log.withWords());
+      assert.equal(log.withWords(), 0);
+      assert.ok(emptied.some((n) => n > 0 && n < 300), String(emptied));
+    }));
+
   test("when what many entries waited for comes, they all land in that turn, however many", () =>
     onStore(async ({ log, store }) => {
       for (let i = 0; i < 1_200; i += 200) await add(log, ...Array.from({ length: 200 }, () => action("archive", { id: "mem_late", reason: "owner" })));

@@ -46,6 +46,8 @@ export const SYNC_PER_MINUTE = 120;
 export const SYNC_PER_HOUR = 3_000;
 export const SYNC_IN_FLIGHT = 4;
 
+/** Starting a log again sends everything the account holds into it once more. Nobody needs that often, and no program of ours asks for it by itself. */
+export const SYNC_RESETS_PER_DAY = 4;
 /** What deletes alone may add to a full account: some thirty thousand of them, and not a way round the limit. */
 const DELETES_ROOM = 10 * 1024 * 1024;
 
@@ -210,6 +212,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
   const now = opts.now ?? ((): number => Date.now());
   const minute = new RateLimit(opts.limits?.perMinute ?? SYNC_PER_MINUTE, 60_000, now);
   const hour = new RateLimit(opts.limits?.perHour ?? SYNC_PER_HOUR, 3_600_000, now);
+  const resets = new RateLimit(SYNC_RESETS_PER_DAY, 24 * 3_600_000, now);
   const most = opts.limits?.inFlight ?? SYNC_IN_FLIGHT;
   const flying = new Map<string, number>();
 
@@ -277,6 +280,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
     if (body === "gone") return null;
     if (body === "too-big") throw new Refusal("too-big");
     const a = ask(route, body);
+    if (route === "reset" && !resets.take(caller.personId)) throw new Refusal("rate-limited");
     const batch = route === "append" ? (a as SyncAsk["append"]).batch : null;
     if (batch !== null && !batchFits(batch)) throw new Refusal("too-big");
     // Taking words out is a delete too: past the limit it goes on, and no further than deletes do.
