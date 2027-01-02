@@ -642,6 +642,52 @@ describe("each delete has a name of its own", () => {
 });
 
 describe("what goes along, and what else says it", () => {
+  test("two memories felt about in one breath, with the same words: erasing one takes them off what came from it, on every computer, and off nothing else", async () => {
+    const felt = { core: "calm", emotion: "relieved", strength: 0.5, carriedBy: "the lamp was still burning" };
+    // The rows come in another order on each: the laptop felt the one that goes first, the desk reads it last.
+    for (const goes of ["first", "last"] as const) {
+      log = new FakeLog(() => clock);
+      const [a, b] = [await add(`laptop-${goes}`), await add(`desk-${goes}`)];
+      const ids = [await save(a, WORDS), await save(a, OTHER)] as const;
+      const [id, other] = goes === "first" ? ids : [ids[1], ids[0]];
+      await rounds(a, b);
+      await a.server.call("recall", { ids: [...ids] });
+      const now = sc(await a.server.call("remember", { feelingsNow: ids.map((x) => ({ id: x, ...felt })) }));
+      expect(JSON.stringify(now)).not.toContain("refused");
+      // An update that sends no feelings takes them over, and so does an update of that one.
+      const next = String((await a.remember({ text: goes === "first" ? "Odile keeps the spare greenhouse key in the boathouse since June." : "Odile repaints the garden gate every fourth spring.", updates: id, how: "changed" }))["id"]);
+      const last = String((await a.remember({ text: goes === "first" ? "Odile keeps the spare greenhouse key in the boathouse, on the left hook." : "Odile repaints the garden gate every fifth spring.", updates: next, how: "changed" }))["id"]);
+      const late = await add(`attic-${goes}`);
+      await rounds(a, b, late);
+      const words = (c: Computer, x: Ref): string[] => c.store.feelingsFor(x).map((f) => f.carried_by.replace(/^looking back, awake, [\d-]+: /, ""));
+      for (const c of [a, b, late]) expect([c.name, ...[id, other, next, last].map((x) => words(c, x))]).toEqual([c.name, ...Array.from({ length: 4 }, () => [felt.carriedBy])]);
+      await remove(a, id);
+      await rounds(a, b, late);
+      pass(DAY + HOUR);
+      await rounds(a, b, late);
+      for (const c of [a, b, late]) expect([c.name, c.store.isErased(id), ...[other, next, last].map((x) => words(c, x))]).toEqual([c.name, true, [felt.carriedBy], [""], [""]]);
+    }
+  });
+
+  test("the same feeling words, written in either order on a store of its own: what goes is decided by the link alone", () => {
+    for (const first of ["erased", "other"] as const) {
+      const c = openServer({ dir: join(root, `alone-${first}`), session: "s", scope: "/work/alone", storeNow: () => clock, timeZone: "UTC" });
+      const store = c.counterpart.store;
+      const put = (body: string, meta: Record<string, unknown> = {}): Ref => store.put({ type: "memory", kind: "fact", body, meta });
+      const [id, other] = [put(WORDS), put(OTHER)];
+      const [updated, merged] = [put("The key moved to the boathouse.", { updates: id }), put("Two notes on the key.", { mergedFrom: [id, other] })];
+      const feel = (x: Ref): unknown => store.addFeelings(x, [{ whose: "self", core: "calm", emotion: "relieved", strength: 0.5, carriedBy: "the lamp was still burning" }], { provenance: [{ createdAt: clock }] });
+      for (const x of first === "erased" ? [id, other, updated, merged] : [merged, updated, other, id]) feel(x);
+      c.counterpart.close();
+      const again = openServer({ dir: join(root, `alone-${first}`), session: "s", scope: "/work/alone", storeNow: () => clock, timeZone: "UTC" });
+      holdForRemoval(again.counterpart.store, id);
+      sweepHeldRemovals(again.counterpart.store, { now: clock + 2 * DAY });
+      const words = (x: Ref): string[] => again.counterpart.store.feelingsFor(x).map((f) => f.carried_by);
+      expect([first, again.counterpart.store.isErased(id), words(other), words(updated), words(merged)]).toEqual([first, true, ["the lamp was still burning"], [""], [""]]);
+      again.counterpart.close();
+    }
+  });
+
   test("the same sentence saved on each before they met: a delete of one takes both, everywhere, and the undo brings both back", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const mine = await save(a, WORDS);
