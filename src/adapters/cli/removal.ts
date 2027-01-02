@@ -73,8 +73,8 @@ import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
 import { ERASING_META_KEY, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
-import { CLAIM_LEASE_MS, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
-import { DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, syncIsOn } from "../../core/sync/delete-state.js";
+import { CLAIM_LEASE_MS, askedNow, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
+import { ASKED_NOW, DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, syncIsOn } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
 import { emptyQuoted } from "../../core/sync/quoted.js";
 import type {
@@ -1036,7 +1036,7 @@ export function ownerRemoval(
   //    says which delete it is for; the owner's own erase is for good.
   //    What sync keeps that only quotes it is found here too, by words that are
   //    gone after this (`core/sync/quoted.ts`).
-  const over = opts.claimed === true ? "its-deletes" : "always";
+  const over = opts.claimed === true && request.reason !== ASKED_NOW ? "its-deletes" : "always";
   const quoted = store.withAction(
     () => {
       // One being finished went dark when it was cut short, and was told of then.
@@ -1565,7 +1565,8 @@ export function* sweepSteps(
       store.setMeta(RECLAIM_OWED_META_KEY, "1");
       const outcome = ownerRemoval(
         store,
-        { targetId: hold.id, actor: "self", reason: HELD_ERASE_WHY, requestedAt: now },
+        // One the person asked to have gone now, and that was cut short before it began, is still that one.
+        { targetId: hold.id, ...(askedNow(store, store.holdState(hold.id)) ? { actor: "owner", reason: ASKED_NOW } : { actor: "self", reason: HELD_ERASE_WHY }), requestedAt: now },
         { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true, later },
       );
       if (outcome.unfinished === undefined) erased.push({ id: hold.id, finish: later[0] ?? (() => outcome.unchased.length) });
@@ -1584,8 +1585,8 @@ export function* sweepSteps(
   const unsaid = chasedUnsaid(store).filter((u) => old(u.at) && !erased.some((e) => e.id === u.id));
   const since = owedSince(store);
   // Or for words another computer's erase took out of what sync keeps here.
-  const fromSync = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) === "1";
-  if (fromSync || erased.length > 0 || unsaid.length > 0 || (since !== null && old(since))) {
+  const fromSync = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) ?? undefined;
+  if (fromSync !== undefined || erased.length > 0 || unsaid.length > 0 || (since !== null && old(since))) {
     try {
       // An erase killed before it reached the index, or one the index refused: all of it again, now.
       if (store.getMeta(ERASING_META_KEY) !== undefined) store.reindexSince(store.noteRows());
@@ -1598,7 +1599,8 @@ export function* sweepSteps(
     foldIndex(store.dir, [], left);
     if (left.length === 0) {
       settleMeta(store, RECLAIM_OWED_META_KEY);
-      if (fromSync) store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, null));
+      // Only if it is the same: an erase that came while the files were folded owes them another fold (`delete-state.ts#owesFiles`).
+      if (fromSync !== undefined) store.syncStep((t) => t.get(DELETE_KEY.RECLAIM) === fromSync && t.set(DELETE_KEY.RECLAIM, null));
       for (const u of unsaid) {
         try {
           store.appendRemovalRecord(

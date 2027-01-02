@@ -1,4 +1,5 @@
 /** The commands on what the self holds and dreams: `dream`, `settle`, `about`, `core`, `claims-era`, `self-page` and the night's `catch-up` (moved out of `commands.ts`, 2026-10-11). */
+import { afterUndo } from "../../core/sync/stand-news.js";
 import { existsSync } from "node:fs";
 import { localDate } from "../../core/time.js";
 import { homedir } from "node:os";
@@ -361,8 +362,9 @@ export function settleCommand(dir: string, io: Io, parsed: Parsed, observer: boo
         io.err(`refused: ${out.reason} — ${out.detail} Nothing was undone.`);
         return EXIT.refused;
       }
+      const now = afterUndo(counterpart.store, out.pair);
       io.out(
-        out.state === "unsettled"
+        now !== null ? `Undid the settle of ${out.pair} (${out.how ?? "settled"}). ${now}` : out.state === "unsettled"
           ? `Undid the settle of ${out.pair} (${out.how ?? "settled"}); the pair is unsettled again — a question to settle.`
           : `Undid the settle of ${out.pair} (${out.how ?? "settled"}); the pair is withdrawn — nobody had flagged it, so nothing is left to settle.`,
       );

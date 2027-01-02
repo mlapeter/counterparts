@@ -26,7 +26,7 @@ import { STATE } from "../tables.js";
 import { strayIn } from "../travel.js";
 import { heldPart } from "./meet.js";
 import { envelope, queueRows } from "./queue.js";
-import { isLaterPart, readRows, secretOf, settledId } from "./rows.js";
+import { isLaterPart, readRows, secretOf } from "./rows.js";
 import { doneSince, entryOf, noteOf, standsInBefore } from "./since.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
@@ -82,8 +82,8 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
   const folders = nameFolders(from, into, key);
   const read = readRows(from, { computer: opts.computer, key });
   const left = [...read.left];
-  const mayTakeBack = theirsToTakeBack(into, opts.pick !== undefined);
-  const drafts = (opts.pick === undefined ? read.drafts : opts.pick(read.drafts, from)).filter((d) => d.kind !== "settle.undo" || mayTakeBack(d));
+  const mayWithdraw = theirsToWithdraw(into, opts.pick !== undefined);
+  const drafts = (opts.pick === undefined ? read.drafts : opts.pick(read.drafts, from)).filter((d) => d.kind !== "settle.undo" || mayWithdraw(d));
   const deletes = drafts.filter((d) => d.kind === "hold" || d.kind === "erase" || d.kind === "release").length;
   if (opts.pick === undefined) drafts.splice(deletes, 0, ...twinsOfDeleted(from, into, opts.computer));
   const actions: AnyAction[] = [];
@@ -316,26 +316,15 @@ export function unmerge(now: Store, before: Store, opts: Omit<MergeStoresOptions
 }
 
 /**
- * A SETTLE TAKEN BACK IN THE OTHER STORE is taken back here only if it is that one that stands: what was settled here,
- * before or since, is this store's own answer. The one an earlier merge brought is known by its entry's id, applied, with
- * nothing settled since (both moments are this store's own). `same`: both were one store, so the trail's own number says it.
- * A question that was withdrawn goes if the other store's flag is what raised it here; one settled since stands (`settleUndo`).
+ * A QUESTION WITHDRAWN IN THE OTHER STORE goes here if that store's flag is what raised it here; one settled since stands
+ * (`settleUndo`). `same`: both were one store. What was settled, and taken back, goes by its name (`named.ts`).
  */
-function theirsToTakeBack(into: Store, same: boolean): (d: ActionDraft) => boolean {
-  const came = (id: string): Instant | null => into.syncRead((t) => t.db.get<{ at: number }>("SELECT at FROM sync_applied WHERE action_id = ? AND outcome = 'applied'", id))?.at ?? null;
+function theirsToWithdraw(into: Store, same: boolean): (d: ActionDraft) => boolean {
   return (d) => {
-    const p = d.payload as { pair: Ref; a: Ref; b: Ref; withdrawn?: boolean };
-    const [, whose, seq] = /^(mrg_cmp_[A-Za-z0-9-]+_)unsettle_.*_([a-z0-9]+)$/.exec(d.id as string) ?? [];
-    if (whose === undefined || seq === undefined) return false;
-    if (p.withdrawn === true) return same || came(`${whose}flag_${p.pair}`) !== null;
-    const [a, b] = into.syncRead((t) => [t.here(p.a), t.here(p.b)])!;
-    const pair = into.contradictionBetween(a as Ref, b as Ref);
-    if (pair?.state !== "settled") return false;
-    const stands = into.contradictionSettles({ pairId: pair.via ?? pair.id }).find((x) => x.action === "settle" && x.undone === 0);
-    if (stands === undefined) return false;
-    if (same) return String(stands.seq) === seq;
-    const at = came(`${whose}${settledId(p.pair, Number(seq))}`);
-    return at !== null && stands.at <= at;
+    const p = d.payload as { pair: Ref; withdrawn?: boolean };
+    if (p.withdrawn !== true || same) return true;
+    const whose = /^(mrg_cmp_[A-Za-z0-9-]+_)unsettle_/.exec(d.id as string)?.[1];
+    return whose !== undefined && into.syncRead((t) => t.db.get("SELECT 1 FROM sync_applied WHERE action_id = ? AND outcome = 'applied'", `${whose}flag_${p.pair}`)) !== undefined;
   };
 }
 

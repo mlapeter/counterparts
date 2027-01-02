@@ -293,7 +293,7 @@ const RECLAIM_REST = 50;
  * when to try again. `now`: a second look isn't put off.
  */
 async function reclaim(store: Store, now = false): Promise<number | null> {
-  const asked = store.syncRead((t) => ({ file: RECLAIM_KEYS.some((k) => t.get(k) !== undefined), beside: t.get(FOLD_KEY) }));
+  const asked = store.syncRead((t) => ({ file: RECLAIM_KEYS.some((k) => t.get(k) !== undefined), was: RECLAIM_KEYS.map((k) => t.get(k)), beside: t.get(FOLD_KEY) }));
   if (asked === null || (!asked.file && asked.beside === undefined)) return null;
   const began = store.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
@@ -309,7 +309,8 @@ async function reclaim(store: Store, now = false): Promise<number | null> {
   const times = asked.file ? 0 : Number(tried) + 1;
   const again = got.is === "clear" ? null : began + Math.min(FOLD_RETRY_MAX_MS, RECLAIM_RETRY_MS * 2 ** times);
   store.syncStep((t) => {
-    RECLAIM_KEYS.forEach((k) => t.set(k, null));
+    // One that says something else now is of words taken out since.
+    RECLAIM_KEYS.forEach((k, i) => t.get(k) === asked.was[i] && t.set(k, null));
     t.set(FOLD_KEY, got.is === "clear" ? null : `${String(times)} ${String(again)} ${got.round}`);
   });
   reclaimAfter.set(store, store.now() + RECLAIM_REST * Math.ceil(performance.now() - from));

@@ -22,6 +22,8 @@ const NOON = Date.UTC(2026, 11, 1, 12);
 const HOUR = 3_600_000;
 let root: string;
 let log: FakeLog;
+/** The account's own time, where a test sets it. */
+let logNow: number | null;
 let open: Computer[];
 let a: Computer;
 let b: Computer;
@@ -29,7 +31,8 @@ let b: Computer;
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-kinds-"));
   open = [];
-  log = new FakeLog(() => Math.max(NOON, ...open.map((c) => c.now)));
+  logNow = null;
+  log = new FakeLog(() => logNow ?? Math.max(NOON, ...open.map((c) => c.now)));
   a = await add("a");
   b = await add("b");
 });
@@ -84,46 +87,110 @@ describe("settles", () => {
     await meet(a, b);
     expect(b.store.row(x)).toMatchObject({ archived: 1, archived_reason: "corrected" });
     expect(b.store.contradictionBetween(x, y)).toMatchObject({ id: pair, state: "settled", how: "corrected", holds: y });
-    a.did(() => undo(a.store, { pair, actor: "session", why: "wrong pier" }), () => [{ kind: "settle.undo", payload: { pair, a: y, b: x, actor: "session", why: "wrong pier" } }]);
+    a.did(() => undo(a.store, { pair, actor: "session", why: "wrong pier" }));
     await meet(a, b);
     expect(b.store.row(x)).toMatchObject({ archived: 0 });
     expect(unlanded(b)).toEqual([]);
     expect(picture(b)).toEqual(picture(a));
   });
 
-  test("taken back on both and settled again on one, unheard of by each other: the last in the log stands on both", async () => {
-    for (const [again, ends] of [["b", "settled"], ["a", undefined]] as const) {
+  test("taken back on both and settled again on one, unheard of by each other: the new answer stands on both, whoever's comes first", async () => {
+    for (const again of ["b", "a"]) {
       const [a, b] = [await add(`a-${again}`), await add(`b-${again}`)];
       const x = await save(a, `The boat leaves from the east pier on weekdays (${again}).`);
       const y = await save(a, `The boat leaves from the west pier on weekdays (${again}).`);
       await meet(a, b);
       const pair = settle(a, y, x, "corrected");
       await meet(a, b);
-      for (const c of [a, b]) c.did(() => undo(c.store, { pair, actor: "session", why: "wrong pier" }), () => [{ kind: "settle.undo", payload: { pair, a: y, b: x, actor: "session", why: "wrong pier" } }]);
+      for (const c of [a, b]) c.did(() => undo(c.store, { pair, actor: "session", why: "wrong pier" }));
       settle(again === "a" ? a : b, y, x, "corrected");
       // a's go first in the log, then b's.
       await a.send();
       await b.receive();
       await b.send();
       await a.receive();
-      for (const c of [a, b]) expect([c.name, c.store.contradictionBetween(x, y)?.state, c.store.row(x)?.archived]).toEqual([c.name, ends, ends === undefined ? 0 : 1]);
+      for (const c of [a, b]) expect([c.name, c.store.contradictionBetween(x, y)?.state, c.store.row(x)?.archived]).toEqual([c.name, "settled", 1]);
       expect([...unlanded(a), ...unlanded(b)]).toEqual([]);
     }
   });
 
-  test("settled both ways apart: the first in the log stands everywhere, and it is told", async () => {
-    const [x, y] = [await save(a, "The boat is moored at the north pier."), await save(a, "The boat is moored at the south pier.")];
-    await meet(a, b);
-    settle(a, y, x, "corrected");
-    settle(b, x, y, "corrected");
-    await a.send();
-    await meet(b, a);
-    const c = await third();
-    for (const s of [a, b, c]) {
-      expect([s.name, s.store.row(x)!.archived, s.store.row(y)!.archived]).toEqual([s.name, 1, 0]);
-      expect(clashes(s)).toEqual(["two-settles"]);
-      expect(unlanded(s)).toEqual([]);
+  describe("settled both ways apart", () => {
+    /** The pair on every computer, and who is told. */
+    const ends = (cs: readonly Computer[], x: Ref, y: Ref) => cs.map((c) => [c.name.replace(/\d+$/, ""), c.store.contradictionBetween(x, y)?.holds, c.store.row(x)!.archived, c.store.row(y)!.archived, clashes(c)]);
+    async function two(): Promise<{ a: Computer; b: Computer; x: Ref; y: Ref }> {
+      const [a, b] = [await add("a"), await add("b")];
+      const [x, y] = [await save(a, "The boat is moored at the north pier."), await save(a, "The boat is moored at the south pier.")];
+      await meet(a, b);
+      return { a, b, x, y };
     }
+
+    for (const first of ["the later one", "the earlier one"]) {
+      test(`the one given later stands everywhere, when ${first} is the first to arrive; only who gave the other is told, and can put it back`, async () => {
+        const { a, b, x, y } = await two();
+        b.now = a.now + 60_000;
+        settle(a, y, x, "corrected");
+        settle(b, x, y, "corrected");
+        for (const c of first === "the later one" ? [b, a] : [a, b]) await c.send();
+        await meet(a, b);
+        const c = await third();
+        expect(ends([a, b, c], x, y)).toEqual([["a", x, 0, 1, ["two-settles"]], ["b", x, 0, 1, []], ["third", x, 0, 1, []]]);
+        // Put back where it was given: the other is taken back, and the answer it had beaten stands again.
+        a.now = b.now + 60_000;
+        a.did(() => undo(a.store, { pair: a.store.contradictionBetween(x, y)!.id, actor: "owner" }));
+        await meet(a, b, c);
+        expect(ends([a, b, c], x, y).map((e) => e.slice(0, 4))).toEqual([["a", y, 1, 0], ["b", y, 1, 0], ["third", y, 1, 0]]);
+        for (const s of [a, b, c]) expect([...unlanded(s)]).toEqual([]);
+      });
+    }
+
+    for (const late of [false, true]) {
+      test(`what the person settled isn't replaced by a session, ${late ? "later" : "earlier"} or not`, async () => {
+        const { a, b, x, y } = await two();
+        b.now = a.now + (late ? 60_000 : -60_000);
+        a.did(() => supersede(a.store, { holds: y, over: x, how: "corrected", source: "settle", actor: "owner" }));
+        settle(b, x, y, "corrected");
+        await meet(b, a, b);
+        expect(ends([a, b], x, y)).toEqual([["a", y, 1, 0, []], ["b", y, 1, 0, ["two-settles"]]]);
+      });
+    }
+
+    test("at one moment on both: the same one stands on all, and an undo takes back only the one it names", async () => {
+      const { a, b, x, y } = await two();
+      a.now = b.now = Math.max(a.now, b.now);
+      const pairs = new Map([[a, settle(a, y, x, "corrected")], [b, settle(b, x, y, "corrected")]]);
+      // Taken back on `a` before either has heard of the other.
+      a.did(() => undo(a.store, { pair: pairs.get(a)!, actor: "owner" }));
+      await meet(a, b);
+      const c = await third();
+      expect(ends([a, b, c], x, y)).toEqual([["a", x, 0, 1, []], ["b", x, 0, 1, []], ["third", x, 0, 1, []]]);
+    });
+
+    test("a clock that runs ahead doesn't win for ever: its answer counts from when the account took it", async () => {
+      const { a, b, x, y } = await two();
+      const right = Math.max(a.now, b.now);
+      logNow = right + 1_000;
+      a.now = right + 30 * 24 * HOUR;
+      settle(a, y, x, "corrected");
+      await a.send();
+      logNow = right + HOUR;
+      b.now = right + HOUR - 5_000;
+      settle(b, x, y, "corrected");
+      await meet(b, a);
+      const c = await third();
+      expect(ends([a, b, c], x, y).map((e) => e.slice(0, 4))).toEqual([["a", x, 0, 1], ["b", x, 0, 1], ["third", x, 0, 1]]);
+    });
+
+    test("an undo that doesn't say which, or names one nobody gave, changes nothing and is told", async () => {
+      const { a, b, x, y } = await two();
+      const pair = settle(a, y, x, "corrected");
+      await meet(a, b);
+      for (const of of [{}, { of: { at: a.now - 77, computer: "cmp_nobody0000000000" } }]) {
+        tell(a, { kind: "settle.undo", payload: { pair, a: x, b: y, actor: "session", why: null, ...of } });
+        await meet(a, b);
+        expect(b.store.row(x)!.archived).toBe(1);
+      }
+      expect(clashes(b)).toEqual(["undo-unnamed", "undo-unknown"]);
+    });
   });
 
   describe("a question nobody had settled, withdrawn", () => {
@@ -282,7 +349,7 @@ describe("journals, links and replacements taken back", () => {
     await meet(a, b);
     expect(b.store.sameLinksOf([x]).get(x)).toHaveLength(1);
     expect(b.store.resolve(x)).toBe(y);
-    a.did(() => a.store.restoreSuperseded(x, "supersede"), () => [{ kind: "supersede.undo", payload: { old: x, by: y, reason: "supersede" } }]);
+    a.did(() => a.store.restoreSuperseded(x, "supersede"));
     await meet(a, b);
     expect(b.store.resolve(x)).toBe(x);
     expect(b.store.search("tide turns four").map((h) => h.id)).toContain(x);

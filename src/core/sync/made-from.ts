@@ -32,10 +32,17 @@ export function madeFrom(store: Store, row: Pick<MemoryRow, "id" | "meta"> | und
   return whole === undefined ? said : [...new Set([...said, ...unnamedSources(store, whole, said, (r) => saidFrom(store, r))])];
 }
 
+/** The memories its own row names as what it was made from, and nothing a night was only shown. */
+export function namesAsSource(row: Pick<MemoryRow, "id" | "meta"> | undefined): Ref[] {
+  if (row === undefined) return [];
+  const bag = parseMeta(row.meta, row.id);
+  return FROM.flatMap((k) => (Array.isArray(bag[k]) ? (bag[k] as unknown[]) : [bag[k]])).filter((x): x is string => typeof x === "string" && x !== row.id);
+}
+
 /** By what it says of itself alone. */
 function saidFrom(store: Store, row: Pick<MemoryRow, "id" | "meta">): Ref[] {
   const bag = parseMeta(row.meta, row.id);
-  const said = FROM.flatMap((k) => (Array.isArray(bag[k]) ? (bag[k] as unknown[]) : [bag[k]]));
+  const said = namesAsSource(row);
   // A reflection's entry may say what it was shown and didn't cite.
   const r = typeof bag["reflection"] === "string" ? store.reflection(bag["reflection"]) : undefined;
   const shown = r === undefined ? [] : [r.shown, r.cites, r.share_cites].flatMap(list);

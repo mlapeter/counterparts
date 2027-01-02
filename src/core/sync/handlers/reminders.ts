@@ -2,7 +2,7 @@
 import { DATE_MOVED_TO_META, Prospective, dateWasPatch } from "../../prospective/index.js";
 import { parseWindowKey } from "../../prospective/windows.js";
 import { metaHere } from "./birth.js";
-import { landFields, setStamps, stampsOf } from "./land.js";
+import { ALWAYS, landFields, setStamps, stampsOf } from "./land.js";
 import { needing, ownAfter } from "./order.js";
 import type { ApplyContext, Handler } from "../apply.js";
 import type { ActionKind, Ref } from "../types.js";
@@ -47,7 +47,7 @@ export function endDate<K extends ActionKind>({ store, tables, action }: ApplyCo
   const stamps = stampsOf(store, tables, id);
   store.revise(id, { ...(row.event_date === null ? {} : { eventDate: null }), meta: patch, reason: "reminder-spent", authoredAt: action.at });
   // Done outlasts any later move of the date.
-  setStamps(store, tables, id, { ...stamps, eventDate: [Number.MAX_SAFE_INTEGER, action.computer] });
+  setStamps(store, tables, id, { ...stamps, eventDate: [ALWAYS, action.computer] });
   if (row.archived === 1 && row.archived_reason !== null) store.archive(id, row.archived_reason, { authoredAt: row.updated_at ?? action.at });
   return row.event_date !== null;
 }

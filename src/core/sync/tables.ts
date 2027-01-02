@@ -15,6 +15,7 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { noteOwn } from "./named.js";
 import { SYNC_LEVEL } from "./types.js";
 import { USE_TIER_WEIGHT } from "../physics/index.js";
 import type { Db, Row } from "../store/db.js";
@@ -419,6 +420,7 @@ export class SyncTables {
     this.keepRefs("queue", a);
     // Its own: it comes back from the log, and a store put back from an older backup must still take what it had sent since.
     this.markApplied(a.id, null, queuedAt, "own");
+    noteOwn(this, a);
     return true;
   }
 

@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto";
 import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { isCard } from "../../core/sync/describe.js";
+import { noteLeft } from "../../core/sync/delete-state.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
@@ -448,6 +449,8 @@ class Round {
       const gone = t.untriedNaming(id).map((r) => ({ ...r, a: readJson(r.action) })).filter(({ a }) => a === null || !known || !wordless(a, id));
       const gap = t.get(STATE.GAP_SINCE) ?? null;
       const n = t.takeOut(gone, this.store.now());
+      // An undo asked for elsewhere doesn't send it: its rows are read again then (`leftOut`).
+      if (n > 0) noteLeft(t, id);
       if (gone.every(({ a }) => a !== null && a.words.length > 0 && a.words.every((x) => x === id))) t.set(STATE.GAP_SINCE, gap);
       return n > 0;
     });

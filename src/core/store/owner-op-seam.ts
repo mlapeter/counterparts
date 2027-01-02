@@ -43,6 +43,7 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
+import { namesAsSource } from "../sync/made-from.js";
 import { blankWords } from "../sync/tables.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
@@ -545,7 +546,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
 }
 
 /** A pair whose settle outlives the erase of `id`: `id` changed or corrected the other, and wasn't the same thing said again. */
-function correctedOrChanged(pair: { via: string | null; how: string | null; holds: string | null; over: string | null; source: string }, id: string): boolean {
+export function correctedOrChanged(pair: { via: string | null; how: string | null; holds: string | null; over: string | null; source: string }, id: string): boolean {
   return pair.via === null && pair.holds === id && pair.over !== null && pair.over !== id && (pair.how === "changed" || pair.how === "corrected") && !SAME_SAID.has(pair.source);
 }
 
@@ -571,39 +572,63 @@ function undoOnly(d: Record<string, unknown>, id: string): Record<string, unknow
     // Its date moved to the erased one, and went with it: an undo gives it back to the memory it came from.
     ...(r === null || typeof r["from"] !== "string" || r["from"] === id || typeof r["eventDate"] !== "string" ? {} : { reminder: { from: r["from"], to: null, eventDate: r["eventDate"] } }),
     ...(lifts.length === 0 ? {} : { lifts }),
+    // When and where it was settled, for sync: a moment and ids (`sync/named.ts`).
+    ...(obj(d["first"]) === null ? {} : { first: d["first"] }),
     closes: Array.isArray(d["closes"]) ? d["closes"].filter((x) => typeof x === "string") : [],
   };
 }
 
 /**
- * Take the words off every later copy of memory `id`'s feelings: the same feeling (whose, emotion, the moment it was
- * first recorded, the same words) on another memory, written after this memory's own row (`rowid`: the order written,
- * so a clock set back changes nothing). `carried_by` goes blank; an off-wheel `other_word` becomes the feeling's core
- * ("uneasy"), never nothing: `checkFeelings` refuses `other` without a word, so the next update would lose the feeling
- * and a dream's merge would fail. Returns how many copies changed. Inside the caller's transaction.
+ * Take the words off every copy of memory `id`'s feelings: the same feeling (whose, emotion, the moment it was first
+ * recorded, the same words) on a memory that came from this one (`cameFrom`). By the link and not by which row was
+ * written first (2027-01-01): rows come in another order on each of a person's computers, and two memories that were
+ * felt about in one breath, with the same words, are no copies of each other. `carried_by` goes blank; an off-wheel
+ * `other_word` becomes the feeling's core ("uneasy"), never nothing: `checkFeelings` refuses `other` without a word, so
+ * the next update would lose the feeling and a dream's merge would fail. Returns how many copies changed. Inside the
+ * caller's transaction, with this memory's row as it was.
  */
 function blankCopiedFeelingWords(db: Db, id: string): number {
-  let n = 0;
-  const own = db.all<{ rowid: number; whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number }>(
-    `SELECT rowid, whose, emotion, other_word, carried_by, created_at FROM feelings
+  const own = db.all<{ whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number }>(
+    `SELECT whose, emotion, other_word, carried_by, created_at FROM feelings
       WHERE memory_id = ? AND (carried_by <> '' OR (other_word IS NOT NULL AND other_word <> core))`,
     id,
   );
-  for (const f of own) {
-    db.run(
-      `UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END
-        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ? AND rowid > ?`,
+  const same = own.flatMap((f) =>
+    db.all<{ rowid: number; memory_id: string }>(
+      `SELECT rowid, memory_id FROM feelings
+        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ?`,
       id,
       f.whose,
       f.emotion,
       f.created_at,
       f.carried_by,
       f.other_word,
-      f.rowid,
-    );
-    n += db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
+    ),
+  );
+  const from = new Map([...new Set(same.map((c) => c.memory_id))].map((m) => [m, cameFrom(db, m, id)]));
+  const copies = new Set(same.filter((c) => from.get(c.memory_id) === true).map((c) => c.rowid));
+  for (const rowid of copies) db.run("UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END WHERE rowid = ?", rowid);
+  return copies.size;
+}
+
+/**
+ * Did this memory come from that one, in any number of steps? The links by which feelings are copied: an update's own
+ * word for what it updates, the pair settled over the earlier one, the row it took the place of, and what a dream merged
+ * (`mcp/server.ts#carryFeelings`, `dream/`; `core/sync/made-from.ts`). All of them travel between a person's computers.
+ */
+function cameFrom(db: Db, memory: string, ancestor: string): boolean {
+  const row = (x: string) => db.get<MemoryRow>("SELECT * FROM memories WHERE id = ?", x);
+  const pairs = (db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'contradictions'")?.n ?? 0) > 0;
+  const seen = new Set([memory]);
+  for (const at of seen) {
+    if (at === ancestor) return true;
+    const before = [
+      ...db.all<{ id: string }>("SELECT id FROM memories WHERE superseded_by = ?", at),
+      ...(pairs ? db.all<{ id: string }>("SELECT over AS id FROM contradictions WHERE (a = ? OR b = ?) AND holds = ? AND state = 'settled' AND over IS NOT NULL", at, at, at) : []),
+    ];
+    for (const x of [...namesAsSource(row(at)), ...before.map((b) => b.id)]) seen.add(x);
   }
-  return n;
+  return false;
 }
 
 /** What a redacted dream journal says instead, title and entry. */

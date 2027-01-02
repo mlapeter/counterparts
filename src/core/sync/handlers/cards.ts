@@ -1,13 +1,14 @@
 /** CARDS and what rests on them. */
 import { meetCard } from "../merge/meet.js";
 import { asItStands, bear, byAnyName } from "./birth.js";
-import { landFields } from "./land.js";
+import { bornThere, landFields } from "./land.js";
 import type { Handler } from "../apply.js";
 
 /** Somebody's card made on another computer (`card.save`): one that is here already, by id or by name (`merge/meet.ts`), or a new one. Builder D. */
 export const cardSave: Handler<"card.save"> = (sent) => {
   const ctx = asItStands(sent);
-  return byAnyName(ctx, () => meetCard(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
+  bornThere(ctx);
+  return byAnyName(ctx, () => meetCard(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed }));
 };
 
 /** A card changed on another computer (`card.revise`). Other names are joined; the rest is the later change (`land.ts`). Builder D. */
@@ -23,7 +24,7 @@ export const cardRevise: Handler<"card.revise"> = (ctx) => {
     ctx,
     id,
     { ...(p.title === undefined ? {} : { title: p.title }), ...(p.body === undefined ? {} : { body: p.body }), ...(aliases === undefined ? {} : { meta: { aliases } }) },
-    { stamp: [action.at, action.computer], saw: p.saw, model: p.model, reason: p.reason },
+    { stamp: [action.at, action.computer], after: p.after, saw: p.saw, model: p.model, reason: p.reason },
   );
   const kind = p.subjectKind !== undefined && (store.row(id)?.subject_kind ?? null) !== p.subjectKind;
   if (kind) store.setSubjectKind(id, p.subjectKind ?? null);

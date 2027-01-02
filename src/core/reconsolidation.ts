@@ -1433,7 +1433,7 @@ export function undo(
 
 /** Was this pair a question somebody raised — a dream's flag, or one pressure recorded — rather than a settle's own row? */
 export function wasFlagged(pair: Pick<ContradictionRow, "source" | "dream_id">): boolean {
-  return pair.source === "dream" || pair.source === "pressure" || pair.source === SLOT_SOURCE || pair.dream_id !== null;
+  return pair.source === "dream" || pair.source === "pressure" || pair.source === SLOT_SOURCE || pair.source === "sync" || pair.dream_id !== null;
 }
 
 /** A settle's trail detail, read tolerantly: the fade it applied, the memory it archived, the flags it closed. */

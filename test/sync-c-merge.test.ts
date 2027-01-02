@@ -26,6 +26,8 @@ import type { Computer } from "./sync-d-fixture.js";
 
 const NOON = Date.UTC(2026, 11, 1, 12);
 const HOUR = 3_600_000;
+/** No round has reached the account since the delete's 24 hours (these tests have none): it is erased by this computer alone after two weeks (`delete-state.ts#ALONE_MS`). */
+const LONG_ALONE = 16 * 24 * HOUR;
 let root: string;
 let log: FakeLog;
 let open: Computer[];
@@ -1092,8 +1094,8 @@ describe("a delete as the rows tell it", () => {
     expect(queueRows(a.store).queued).toBeGreaterThan(0);
     expect(queueRows(a.store).queued).toBe(0);
     await a.send();
-    // There its day runs out before it hears of the undo, which reached the account in time.
-    b.now = a.now + 26 * HOUR;
+    // There it is erased alone, before it hears of the undo, which reached the account in time: it couldn't reach the account for two weeks.
+    b.now = a.now + LONG_ALONE;
     sweepHeldRemovals(b.store, { now: b.now });
     expect(b.store.isErased(id)).toBe(true);
     await exchange(b, a);
@@ -1230,7 +1232,7 @@ describe("what comes for a memory that is on a delete here", () => {
   test("erased: what waited goes with it, and none of its words is left", async () => {
     const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
     const { b, id } = await apart((a, x) => void a.store.revise(x, { body: NEW, reason: "corrected" }));
-    b.now += 26 * HOUR;
+    b.now += LONG_ALONE;
     sweepHeldRemovals(b.store, { now: b.now });
     await b.receive();
     expect(b.store.isErased(id)).toBe(true);
@@ -1284,7 +1286,7 @@ describe("what comes for a memory that is on a delete here", () => {
       }
       const left = (c: Computer): string => c.store.syncRead((t) => ["sync_aside", "sync_queue", "memories", "versions"].map((x) => JSON.stringify(t.db.all(`SELECT * FROM ${x}`))).join("\n"))!;
       const clean = (c: Computer): void => { for (const w of [OLD, "The boat", "timetable"]) expect([c.name, w, left(c).includes(w)]).toEqual([c.name, w, false]); };
-      b.now += 26 * HOUR;
+      b.now += LONG_ALONE;
       a.now = b.now;
       sweepHeldRemovals(b.store, { now: b.now });
       expect(b.store.isErased(id)).toBe(true);

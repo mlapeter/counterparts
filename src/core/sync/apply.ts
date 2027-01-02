@@ -23,8 +23,10 @@
  * WHILE THIS RUNS NOTHING IS RECORDED (`Store#syncStep` with `applying`), so
  * what arrives is never sent back as if this computer had done it.
  */
+import { settledOverDeleted } from "./deletes.js";
 import { HANDLERS } from "./handlers/index.js";
 import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
+import { ownCame } from "./handlers/words.js";
 import { idsIn, isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { mergeActionId } from "./record.js";
@@ -191,6 +193,7 @@ class Run {
     if (a.payload !== null) this.tables.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'blank'", a.id);
     if (this.tables.seen(a.id)) {
       this.counts.already += 1;
+      this.own(a, receivedAt);
       return;
     }
     const behind = this.behind(a, seq);
@@ -200,6 +203,17 @@ class Run {
     }
     const was = this.one(a, seq, receivedAt);
     if (was === "applied" || was === "already") this.settle(a);
+  }
+
+  /** This computer's own, with the account's time on it (`handlers/words.ts#ownCame`). One that can't be done leaves things as they are. */
+  private own(a: AnyAction, receivedAt: Instant): void {
+    if (a.computer !== this.tables.computer()) return;
+    try {
+      const out = this.store.syncStep(() => ownCame(this.store, this.tables, a, receivedAt), { applying: true });
+      if (out !== null && "clash" in out && out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
+    } catch (err) {
+      if (notTheEntrys(err)) throw err;
+    }
   }
 
   /** One kept row, tried again. True when it is done with. */
@@ -350,6 +364,10 @@ class Run {
 
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {
     const out = this.decide(a, seq, receivedAt);
+    // Waits for the undo of a delete, or never lands: what it says now is that newer words stand for what was deleted.
+    if (a.kind === "settle" && a.payload !== null && (out === "moot" || (typeof out === "object" && out.is === "waiting" && out.reason === "on-a-delete"))) {
+      this.store.syncStep(() => settledOverDeleted(this.store, this.tables, a as Action<"settle">));
+    }
     if (out === "blank" || out === "moot") {
       this.tables.markApplied(a.id, seq, this.store.now(), out);
       this.counts[out] += 1;
@@ -376,10 +394,12 @@ class Run {
     const fault = payloadFault(a.kind, a.payload);
     if (fault !== null) return { is: "aside", reason: `payload:${fault}`, retry: true };
     const found = a.needs.map((r) => presence(this.store, this.tables, r));
+    // Between two memories, and only ids: the one that is left still gave way, or didn't.
+    const between = (a.kind === "settle" || a.kind === "settle.undo") && a.words.length === 0 && found.includes("here");
     // What it is about was erased here: delete beats edit, in either order.
-    if (found[0] === "gone") return "moot";
+    if (found[0] === "gone" && !between) return "moot";
     if (found.includes("absent")) return { is: "waiting", reason: "not-here-yet" };
-    if (found.includes("held")) return { is: "waiting", reason: "on-a-delete" };
+    if (found.includes("held") && !between) return { is: "waiting", reason: "on-a-delete" };
     return this.handle(a as Action, seq, receivedAt, a.needs.filter((_, i) => found[i] === "gone"));
   }
 

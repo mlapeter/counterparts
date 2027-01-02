@@ -5,6 +5,7 @@
  * by sending what is left.
  */
 import { strayIn } from "../travel.js";
+import { noteLeftOut } from "../delete-state.js";
 import { isCard } from "../describe.js";
 import { envelope, mergeActionId } from "../record.js";
 import { FOLDERS_UNREAD, ROW, STATE, readJson } from "../tables.js";
@@ -174,6 +175,7 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
     t.keepHere(id, why, store.now());
     t.takeBack(id, store.now());
   });
+  noteLeftOut(store);
   let drafts: ActionDraft[] = [];
   const reading = readingRows(store, {
     computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep,

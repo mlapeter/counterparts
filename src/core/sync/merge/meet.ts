@@ -28,7 +28,7 @@ import { hashText } from "../../store/prose.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { PROJECT_META, addMarks, bear, metaHere } from "../handlers/birth.js";
 import { landAbout } from "../handlers/about.js";
-import { landFields, later, setStamps, stampsOf } from "../handlers/land.js";
+import { landFields, later, setStamps, stampsOf, stampsThere } from "../handlers/land.js";
 import { mergeActionId } from "../record.js";
 import { envelope } from "./queue.js";
 import { bagOf, isLaterPart, textsOf } from "./rows.js";
@@ -36,7 +36,7 @@ import type { ApplyContext, Outcome } from "../apply.js";
 import type { FieldPatch, Stamp } from "../handlers/land.js";
 import type { MemoryRow } from "../../store/operational.js";
 import type { Store } from "../../store/index.js";
-import type { ActionId, Instant, MemoryAsWritten, Ref, StrengthCarried, VersionAsWritten } from "../types.js";
+import type { ActionId, ChangedThere, Instant, MemoryAsWritten, Ref, StrengthCarried, VersionAsWritten } from "../types.js";
 
 /** A belief's successor says its challenger's words by design (`sleep/dedup.ts#revisionSuccessorOf`). */
 const ACCOMMODATION_SOURCE = "accommodation";
@@ -45,9 +45,10 @@ type Ctx = ApplyContext<"save"> | ApplyContext<"card.save">;
 interface Carried {
   readonly earlier: readonly VersionAsWritten[];
   readonly strength: StrengthCarried | undefined;
+  readonly changed: ChangedThere | undefined;
 }
 
-const carriedBy = (p: Ctx["payload"]): Carried => ({ earlier: (p.earlier ?? []).filter((v) => v.body.trim() !== ""), strength: p.strength });
+const carriedBy = (p: Ctx["payload"]): Carried => ({ earlier: (p.earlier ?? []).filter((v) => v.body.trim() !== ""), strength: p.strength, changed: p.changed });
 
 /** What an entry brought for a memory on a delete, kept under an id of its own. */
 export const heldPart = (id: ActionId): ActionId => `held_${id}`;
@@ -90,7 +91,7 @@ export function meet(ctx: ApplyContext<"save">): Outcome | null {
   }
   // Corrected since from words that a delete here covers: the correction is its own memory, and comes without them.
   const clean = carried.earlier.filter((v) => heldSaying(store, v.body, action.at) === null);
-  return clean.length === carried.earlier.length ? null : bear(ctx, m, { earlier: clean, strength: carried.strength });
+  return clean.length === carried.earlier.length ? null : bear(ctx, m, { earlier: clean, strength: carried.strength, changed: carried.changed });
 }
 
 /** Is the memory `x` here, by its words then or now, the one arriving? */
@@ -184,7 +185,7 @@ function sameOne(ctx: Ctx, id: Ref, m: MemoryAsWritten, carried: Carried, names:
 }
 
 /** One memory both stores had: what changed there since lands here, each field's later change standing. */
-function landed(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried): { what: string; stands: Ref } | null {
+function landed(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Carried): { what: string; stands: Ref } | null {
   const { store, action } = ctx;
   const row = store.row(id) as MemoryRow;
   if (row.type === "episode") {
@@ -195,6 +196,10 @@ function landed(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried): { 
   const states: Words[] = [...earlier, m];
   const ours = new Set([row.body, ...store.versions(id).map((v) => v.body)]);
   const apart = row.body !== m.body && !ours.has(m.body) && !earlier.some((v) => v.body === row.body);
+  if (changed !== undefined) {
+    landWhole(ctx, id, m, earlier, stampsThere(changed, action.computer, ctx.receivedAt));
+    return apart ? { what: "two-corrections", stands: id } : null;
+  }
   // Theirs went on from the words that stand here: each of their corrections in turn, as they made it.
   const from = states.slice(0, -1).findIndex((s) => s.body === now.body && s.title === now.title);
   if (from >= 0) {
@@ -229,14 +234,41 @@ function landed(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried): { 
   return apart ? { what: "two-corrections", stands: id } : null;
 }
 
+/** Each field that changed there, with the moment and the computer of its last change. What nobody changed there is as it was born. */
+function landWhole(ctx: Ctx, id: Ref, m: MemoryAsWritten, earlier: readonly VersionAsWritten[], there: Readonly<Record<string, Stamp>>): void {
+  const { store, tables } = ctx;
+  const row = store.row(id) as MemoryRow;
+  const stands = stampsOf(store, tables, id);
+  const values: Record<string, unknown> = { ...m, ...Object.fromEntries(Object.entries(metaHere(m.meta, ctx.here)).map(([k, v]) => [`meta.${k}`, v])) };
+  const last = lastChanges([...earlier, m], earlier);
+  const groups = new Map<string, { stamp: Stamp; reason: string; patch: Record<string, unknown>; meta: Record<string, unknown> }>();
+  for (const [f, stamp] of Object.entries(there)) {
+    if (!f.startsWith("meta.") && !(FIELDS as readonly string[]).includes(f)) continue;
+    if (OF_A_COMPUTER.includes(f.slice(5)) && f.startsWith("meta.")) continue;
+    const key = JSON.stringify(stamp);
+    const g = groups.get(key) ?? { stamp, reason: last.get(f)?.reason ?? "sync", patch: {}, meta: {} };
+    if (f.startsWith("meta.")) g.meta[f.slice(5)] = values[f] ?? null;
+    else g.patch[f] = values[f] ?? null;
+    groups.set(key, g);
+  }
+  const known = heldWording(store, id, m);
+  for (const g of [...groups.values()].sort((a, b) => (later(a.stamp, b.stamp) ? 1 : -1))) {
+    const wins = [...Object.keys(g.patch), ...Object.keys(g.meta).map((k) => `meta.${k}`)].some((f) => later(g.stamp, stands[f] ?? [row.created_at ?? 0, ""]));
+    // What already lost here, and was kept, isn't kept twice.
+    if (known && !wins) continue;
+    const patch = { ...g.patch, ...(Object.keys(g.meta).length > 0 ? { meta: g.meta } : {}) } as FieldPatch;
+    landFields(ctx, id, patch, { stamp: g.stamp, counted: true, saw: "", model: m.model, reason: g.reason });
+  }
+}
+
 /** Two written apart that are one. */
-function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried, names: readonly string[]): { what: string; stands: Ref; other: Ref } | null {
+function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Carried, names: readonly string[]): { what: string; stands: Ref; other: Ref } | null {
   const { store, tables, action } = ctx;
   const row = store.row(id) as MemoryRow;
   const now = wordsHere(row);
   const stamps = stampsOf(store, tables, id);
   const mine: Stamp = stamps["body"] ?? [row.created_at ?? 0, tables.computer() ?? ""];
-  const theirs: Stamp = [earlier.at(-1)?.archivedAt ?? action.at, action.computer];
+  const theirs: Stamp = (changed === undefined ? undefined : stampsThere(changed, action.computer, ctx.receivedAt)["body"]) ?? [earlier.at(-1)?.archivedAt ?? action.at, action.computer];
   const bodies = now.body !== m.body;
   // The later correction's words; with the same words, the title of the one written first.
   const take = (!bodies && m.title === row.title) || heldWording(store, id, m) ? false : bodies ? later(theirs, mine) : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
