@@ -28,6 +28,8 @@ import { NOT_SAME_PREFIX } from "../../schemas/tags.js";
 import { isCardFact } from "../../store/card-fact.js";
 import { earlierHandoffOf } from "../../store/index.js";
 import { createHmac, randomBytes } from "node:crypto";
+import { basename } from "node:path";
+import { isHome } from "../../counterpart-projects.js";
 import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
@@ -448,6 +450,8 @@ class Reader {
       // of tags only memories kept here carry, and its title is the tag.
       if (this.toComputers && row.subject_kind === "topic") return "topic";
       if (this.toComputers && this.onlyKeptFolders(row.id)) return "named-by-what-stays";
+      // Named after the home folder before such a card was called "Home": that is the person's account here.
+      if (this.toComputers && this.store.foldersOfProject(row.id).some((f) => isHome(f) && basename(f).toLowerCase() === (row.title ?? "").trim().toLowerCase())) return HOME_NAME;
       if (this.toComputers && this.onlyKeptName(row.id, here !== null)) return "named-by-what-stays";
     } else if (here !== null && !(here === NO_ADDRESS && role === HANDOFF_ROLE)) return here;
     // A starter as it was planted. One whose words somebody changed is theirs, and goes.
@@ -896,6 +900,8 @@ class Reader {
   }
 }
 
+/** A project's card that says the home folder's own name. */
+const HOME_NAME = "named-after-the-home-folder";
 const QUOTED_ERASED = "quoted-an-erased-memory";
 
 /** Without the print of what it was first made from. */

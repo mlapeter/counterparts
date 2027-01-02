@@ -1098,3 +1098,35 @@ describe("a delete as the rows tell it", () => {
     for (const x of [a, b, c]) expect([x.name, liveSaying(x, SAID), ...[id, other].map((i) => x.store.holdState(i) !== null)]).toEqual([x.name, [], true, true]);
   });
 });
+
+test("a project joined to the home folder: nothing sent says that folder's own name, on a new card or one named so before", async () => {
+  const { joinProject } = await import("../src/core/counterpart-projects.js");
+  const prior = process.env["HOME"];
+  const home = join(root, "zzaccount");
+  process.env["HOME"] = home;
+  try {
+    for (const named of ["now", "before"]) {
+      const c = await lived(named);
+      await save(c, { text: "The kiln shelf goes on the left." });
+      const r = joinProject(c.store, { folder: join(home, "kiln"), project: home, by: "owner" });
+      if (!r.ok) throw new Error(r.reason);
+      expect(r.project.name).toBe("Home");
+      if (named === "before") c.store.revise(r.project.id, { title: "zzaccount", body: "zzaccount: a project.", meta: { ...c.store.readProse(r.project.id).meta, name: "zzaccount" }, reason: "edit" });
+      await exchangeable(c);
+      const sent = c.store.syncRead((t) => t.db.all<{ kind: string; action: string }>("SELECT kind, action FROM sync_queue"))!;
+      expect(sent.length).toBeGreaterThan(0);
+      expect(sent.filter((x) => x.action.includes("zzaccount")).map((x) => x.kind)).toEqual([]);
+      expect(sent.some((x) => x.kind === "card.save" && x.action.includes(r.project.id))).toBe(named === "now");
+    }
+  } finally {
+    if (prior === undefined) delete process.env["HOME"];
+    else process.env["HOME"] = prior;
+  }
+});
+/** Sync turned on as the command does it, and everything there queued; then something done to every card. */
+async function exchangeable(c: Computer): Promise<void> {
+  const { switchOn } = await import("../src/core/sync/merge/queue.js");
+  switchOn(c.store);
+  queueRows(c.store);
+  for (const id of c.store.list({ type: "schema" })) if (/"role":"entity"/.test(c.store.row(id)!.meta)) c.did(() => c.store.revise(id, { meta: { ...c.store.readProse(id).meta, aliases: ["the shed"] }, reason: "alias-op" }));
+}
