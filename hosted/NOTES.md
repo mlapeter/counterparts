@@ -1776,10 +1776,13 @@ started. A save from another process waits 5 s, then fails; one in this process 
 - **With a writer there already** it waits 0.1 s and leaves it for the next look.
 - **Killed in the middle**: 16 kills, 12 of them seen half done, every copy of the files sound and with every row.
 
-Run with Litestream 0.5.17, two writing processes, readers on old snapshots and restores, 40 s each: Node 24.22.1 (201
-overwrites, 1,254 commits) and Bun 1.3.10 on a Mac (402 overwrites, 1,546 commits). No save failed, no reader's snapshot moved, the restore was the
-same as the live store, and 41 restores to points in between were sound. Apple's SQLite, which Bun uses there, cuts the
-`-wal` where it begins again, so that run says little about Bun on Linux. Not shown: power loss, Linux, a real R2 bucket.
+Run on a Mac with Node 24.22.1 beside Litestream 0.5.17, two writing processes, readers on old snapshots, 50 s: 42 overwrites
+among 1,873 commits (40 of them of more than 300 slots). No save failed, no reader's snapshot moved, the restore was the same
+as the live store, and 21 restores to points in between were sound. There the overwriting was called at once, without the two
+looks. With them, and Litestream on its own default times, one store of 400 memories: gone from the `-wal` at 120 s, from
+`litestream-meta/` at 311 s. Bun on a Mac uses Apple's SQLite, which cuts the `-wal` where it begins again and leaves nothing
+to write over; under Bun on Linux only the tests in `hosted/test/` run it. Not shown: Litestream on Linux, power loss, a real
+R2 bucket.
 
 **The backups' part** is not here: after an erase a store that goes quiet can keep the words in the level 1 to 3 files until
 something is written to it. The later writes that end that belong wherever `RECLAIM_KEY` or `DELETE_KEY.RECLAIM` led to a rebuild:

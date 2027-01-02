@@ -1307,10 +1307,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       - the store's own file holds them until Litestream next folds the `-wal` into it, about a minute;
       - the `-wal` holds them until it has begun again at its start and two looks a minute or more apart found it so;
         then SQLite writes over them with a large write that is taken back (`clear-file.ts`). A look comes at the end of
-        a turn, or every ten minutes: some minutes for an account in use, ten to thirty for a quiet one, longer while it
-        is written to without a pause. What can't be done (more than 256 MB at once, two seconds, a full disk) is
+        a turn, or every ten minutes: two or three of those for an account nobody uses, sooner with somebody there, longer
+        while it is written to without a pause. What can't be done (more than 256 MB at once, two seconds, a full disk) is
         reported and tried again six hours later, and the words stay there until then;
-      - Litestream's own files on the same disk (`litestream-meta/`) hold them about 5 to 15 minutes more;
+      - Litestream's own files on the same disk (`litestream-meta/`) hold them some minutes more, 5 to 15 by its settings;
       - the backups hold them longer, by their own rules, and the end of that is not settled here.
       A save from another process can be held up by the overwriting for two seconds as a rule and four at the very most,
       inside the five it waits; the account's own calls wait behind it. `hosted/NOTES.md`, "Clearing the write-ahead file".

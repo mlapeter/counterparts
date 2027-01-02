@@ -723,6 +723,52 @@ describe("the person clears what waits", () => {
 });
 
 describe("switched off after use", () => {
+  test("with backups reading along, the timer's own turns clear the write-ahead file of an account nobody uses", async () => {
+    const { root, remove } = tempRoot("sync-b-timer");
+    let ahead = 0;
+    const clock = (): number => Date.now() + ahead;
+    const r = await rig(root, { sync: true, now: clock, storeClock: clock });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      // Kept beside the log until its person clears it: its words are in no memory.
+      await c.append({ ...save("mem_odd", `The first lantern. ${"Blue and lit. ".repeat(3_000)}`), kind: "some.later.kind" } as unknown as AnyAction);
+      const file = join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", DATABASE_FILE);
+      const wal = (): Buffer => readFileSync(`${file}-wal`);
+      const reader = openDb(file);
+      reader.exec("CREATE TABLE not_ours (x)");
+      const readOn = (): void => {
+        reader.exec("BEGIN");
+        reader.get("SELECT COUNT(*) FROM sqlite_master");
+      };
+      readOn();
+      const browser = c.signedIn.browser;
+      assert.match(await (await browser.form("/account/waiting", formFields(await (await browser.go("/account/waiting")).text(), "/account/waiting")!)).text(), /One change was cleared/);
+      assert.ok(wal().includes("first lantern"));
+      let folded: Buffer = Buffer.alloc(0);
+      let ticks = 0;
+      for (; ticks < 8 && wal().includes("first lantern"); ticks += 1) {
+        // Litestream folds a minute after something was written, and then writes a row of its own. A turn that
+        // committed every time would keep the file beginning again for good.
+        if (!wal().equals(folded)) {
+          reader.exec("COMMIT");
+          reader.get("PRAGMA wal_checkpoint(PASSIVE)");
+          reader.exec("INSERT INTO not_ours VALUES (1)");
+          readOn();
+          folded = wal();
+        }
+        ahead += HOUR / 6;
+        await r.app.finishDueHolds();
+      }
+      assert.ok(!Buffer.concat([readFileSync(file), wal()]).includes("first lantern"));
+      assert.ok(ticks <= 3, `${String(ticks)} turns`);
+      reader.exec("COMMIT");
+      reader.close();
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
+
   test("the operator's command waits for the write-ahead file too, when backups read along", async () => {
     const { root, remove } = tempRoot("sync-b-beside");
     const r = await rig(root, { sync: true });
