@@ -322,7 +322,7 @@ known("K-6", "sync off on both, what a memory is about marked by hand on one, an
   await alike(laptop, desk, online);
 });
 
-known("K-7", "a delete taken back with sync off, after the others erased it: the same everywhere, or she is told that only this computer has it", async ({ w, laptop, desk, everywhere }) => {
+known("K-7", "a delete taken back with sync off, after the others erased it: it stays there alone, and she hears so at once and when sync is on again", async ({ w, laptop, desk, online }) => {
   const id = await save(laptop, ATTIC);
   await level(laptop, desk);
   await forget(laptop, id);
@@ -330,12 +330,16 @@ known("K-7", "a delete taken back with sync off, after the others erased it: the
   await laptop.syncOff();
   await w.pass(2 * DAY);
   await desk.worker();
-  await undo(laptop, id);
+  assert.match(JSON.stringify(await undo(laptop, id)), /Sync is off here, and your other computers may have erased it/);
   await laptop.syncOn();
   await level(laptop, desk);
-  const has = await Promise.all(everywhere.map(async (p) => await p.look((s) => (s.row(id)?.body ?? "") !== "")));
-  const told = (await laptop.cli(["sync"])).text;
-  assert.ok(new Set(has).size === 1 || /only (?:on )?this computer/.test(told), `${has.join(", ")}\n${told}`);
+  const next = await recalled(laptop, "what is on today?");
+  assert.match(next, /it's only on this computer/);
+  assert.doesNotMatch(await recalled(laptop, "what is on today?"), /it's only on this computer/, "said once");
+  await w.pass(2 * DAY);
+  await level(laptop, desk);
+  assert.equal((await standing(laptop, id)).is, "live");
+  for (const p of [desk, online]) assert.equal((await standing(p, id)).is, "erased", p.name);
 });
 
 known("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
