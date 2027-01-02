@@ -182,6 +182,81 @@ known("K-4", "deleted elsewhere and erased, heard by `sync --now` typed by hand 
   assert.deepEqual(filesSaying(desk.dir, "heron kettle"), []);
 });
 
+// ── pairs: the smallest of what the hard life found (`sync-end-to-end-pairs`), with right clocks ──
+
+const [HALL, SHED] = ["The heron kettle is in the hall.", "The heron kettle is in the shed."];
+/** A few days go by, so that what was deleted is erased. */
+async function daysLater({ w, laptop, desk }: Home): Promise<void> {
+  for (let d = 0; d < 3; d += 1) {
+    await level(laptop, desk);
+    await w.pass(30 * HOUR);
+  }
+  await level(laptop, desk);
+}
+known("D-F-C", "corrected on two computers that hadn't heard each other, and one of the two taken back: the other still stands, everywhere", async (h) => {
+  const { laptop, desk } = h;
+  const old = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  laptop.offline = true;
+  const hall = await correct(desk, old, HALL);
+  const shed = await correct(laptop, old, SHED);
+  laptop.offline = false;
+  await level(laptop, desk);
+  await takeBack(desk, old, hall);
+  await daysLater(h);
+  await is(h.everywhere, old, "put away");
+  await is(h.everywhere, hall, "live");
+  await is(h.everywhere, shed, "live");
+});
+for (const erased of [false, true])
+  known("C3-G3", `the wrong correction deleted, and then taken back${erased ? " once it is erased" : ""}: the first wording is in recall again, everywhere`, async (h) => {
+    const { laptop, desk } = h;
+    const old = await save(laptop, ATTIC);
+    await level(laptop, desk);
+    const hall = await correct(desk, old, HALL);
+    await level(laptop, desk);
+    await forget(desk, hall);
+    if (erased) await daysLater(h);
+    await takeBack(desk, old, hall);
+    await daysLater(h);
+    await is(h.everywhere, hall, "erased");
+    await is(h.everywhere, old, "live");
+  });
+holds("C3-G3", "a correction taken back, and then the wrong one deleted: the first wording is in recall again, everywhere", async (h) => {
+  const { laptop, desk } = h;
+  const old = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  const hall = await correct(desk, old, HALL);
+  await level(laptop, desk);
+  await takeBack(desk, old, hall);
+  await forget(desk, hall);
+  await daysLater(h);
+  await is(h.everywhere, hall, "erased");
+  await is(h.everywhere, old, "live");
+});
+known("K-1", "one said to hold over another by someone who hadn't heard that it was deleted: the other is the same everywhere", async (h) => {
+  const { laptop, desk, online } = h;
+  const old = await save(laptop, ATTIC);
+  const hall = await save(laptop, HALL, { updates: old, how: "open" });
+  await level(laptop, desk);
+  await forget(online, old);
+  assert.equal((await desk.cli(["settle", "--undo", (await desk.look((s) => s.contradictionBetween(old, hall)))!.id])).code, 0);
+  assert.equal((await desk.cli(["settle", "--holds", old, "--against", hall, "--how", "corrected", "--why", "I looked"])).code, 0);
+  await daysLater(h);
+  const so = await Promise.all(h.everywhere.map(async (p) => (await standing(p, hall)).is));
+  assert.equal(new Set(so).size, 1, so.join(", "));
+});
+known("K-5", "a feeling about a memory that was replaced, and the old one deleted where neither had been heard: its reason is the same everywhere", async (h) => {
+  const { laptop, desk } = h;
+  const old = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await feel(desk, old, "glad", "what the quince brought back");
+  await correct(desk, old, HALL, "changed");
+  await forget(laptop, old);
+  await daysLater(h);
+  await alike(...h.everywhere);
+});
+
 known("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
   laptop.offline = desk.offline = true;
   await save(laptop, "Marisol teaches the early swimming class.", { people: ["Marisol"] });

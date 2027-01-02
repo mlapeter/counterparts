@@ -202,7 +202,8 @@ for (let seed = from; seed <= to; seed += 1) {
         for (const x of pb) if (!pa.includes(x)) wrong.push(`PAIR only ${p.name}, not ${first.name}: ${x}`);
       }
       if (!wrong.some((x) => x.startsWith("STANDS"))) await say("ALIKE", async () => await alike(...places));
-      for (const p of places) await say("LEFT", async () => await settled(p, ["undone"]));
+      // Refused since its memory is erased: nothing to do, and nobody is told (`adapters/sync/state.ts`).
+      for (const p of places) await say("LEFT", async () => await settled(p, ["undone", "erased"]));
       await say("ERASED", async () => await w.nothingOfErased());
       if (process.env["SYNC_E2E_TOLD"] !== undefined) console.log(`seed ${String(seed)}:\n  ${done.join("\n  ")}`);
       assert.deepEqual(wrong, [], wrong.join("\n"));
