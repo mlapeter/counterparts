@@ -9,7 +9,9 @@
  * wrote it had before it: an id that night gave for no sentence, what its dream
  * and reflection were shown, the memories of its day, and the page it read.
  * First written by the person or in a session, or come from another computer,
- * it rests on nothing here.
+ * it rests on nothing here. WHAT A NIGHT FIRST WROTE stays as well when that
+ * night had before it a memory that stays by now, whatever it names for the
+ * sentence (`bornAt`): asked when it is sent, of the folders as they are then.
  *
  * WHAT A NIGHT CAN'T HAVE HAD: since 0.3.42 a night isn't shown a folder that is
  * off or read only (`dream/slices.ts`), and with settings that can't be read it
@@ -262,7 +264,7 @@ export class PageHistory {
   /** Each sentence: the versions that say it, oldest first. */
   private readonly said = new Map<string, number[]>();
   private readonly fencedFrom: number | null;
-  private readonly nights = new Map<number, ReadonlySet<Ref>>();
+  private readonly nights = new Map<string, ReadonlySet<Ref>>();
   private readonly nightStays = new Map<number, boolean>();
   private readonly stays = new Map<Ref, boolean>();
   private readonly quiet: boolean;
@@ -320,6 +322,8 @@ export class PageHistory {
    * ALL IT CAN HAVE TAKEN IT FROM: it can have read one that stays by now, its
    * folder turned off since, and said that in other words and named another. No
    * words tell, so what such a night first wrote stays as well, all of it.
+   * Not for a memory saved in a folder that had long been off, by its setting: a
+   * night isn't shown one, and every night of a day with such a save would stay.
    */
   private bornAt(i: number, key: string): number {
     const born = (this.said.get(key) ?? [i])[0] as number;
@@ -328,11 +332,12 @@ export class PageHistory {
   /** `restsOn`, and all the night that first wrote it had before it. Only for whether it stays. */
   nearTo(i: number, key: string, sent: Sent): ReadonlySet<Ref> {
     const born = this.bornAt(i, key);
-    return born < 0 ? this.restsOn(i, key, sent) : new Set([...this.restsOn(i, key, sent), ...this.nightHad(born, sent)]);
+    return born < 0 ? this.restsOn(i, key, sent) : new Set([...this.restsOn(i, key, sent), ...this.nightHad(born, sent, true)]);
   }
+  /** Of a night that names its sources. */
   private hadWhatStays(i: number, sent: Sent): boolean {
     let s = this.nightStays.get(i);
-    if (s === undefined) this.nightStays.set(i, (s = [...this.nightHad(i, sent)].some((x) => this.staysHere(x))));
+    if (s === undefined) this.nightStays.set(i, (s = [...this.nightHad(i, sent, true)].some((x) => this.staysHere(x))));
     return s;
   }
 
@@ -342,17 +347,18 @@ export class PageHistory {
     return !v.arrived && (by === "writer" || by === "reflection");
   }
 
-  /** What the night that wrote version `i` had before it, as far as it is written down. */
-  private nightHad(i: number, sent: Sent): ReadonlySet<Ref> {
-    const known = this.nights.get(i);
+  /** What the night that wrote version `i` had before it, as far as it is written down. `named`: for a sentence it named sources of. */
+  private nightHad(i: number, sent: Sent, named = false): ReadonlySet<Ref> {
+    const key = `${String(i)} ${String(named)}`;
+    const known = this.nights.get(key);
     if (known !== undefined) return known;
     const v = this.all[i] as Read;
     const cited = new Set((v.trace?.claims ?? []).flatMap((c) => c.cites));
     const day = typeof v.meta[PAGE_META_REVISED_ON] === "string" ? (v.meta[PAGE_META_REVISED_ON] as string) : localDate(v.at, this.store.zone());
     const lived = v.meta[PAGE_META_REVISED_DAY];
-    const on = this.had(day, typeof lived === "number" ? lived : null, this.before(i), i, sent, v.unseen);
+    const on = this.had(day, typeof lived === "number" ? lived : null, this.before(i), i, sent, v.unseen, named);
     for (const x of v.trace?.cites ?? []) if (!cited.has(x)) on.add(x);
-    this.nights.set(i, on);
+    this.nights.set(key, on);
     return on;
   }
 
@@ -369,7 +375,7 @@ export class PageHistory {
   }
 
   /** `b`: the page it read, or -1. `upTo`: the versions before this one may have gone. `unseen`: what it was shown that page without. */
-  private had(day: string, lived: number | null, b: number, upTo: number, sent: Sent, unseen: ReadonlySet<string> = new Set()): Set<Ref> {
+  private had(day: string, lived: number | null, b: number, upTo: number, sent: Sent, unseen: ReadonlySet<string> = new Set(), named = false): Set<Ref> {
     const { store } = this;
     const on = new Set<Ref>();
     // A night is filed under its own date or the day it closes.
@@ -382,7 +388,7 @@ export class PageHistory {
     for (const m of store.syncRead((t) => t.db.all<{ id: string; folder: string | null; created_at: number | null }>("SELECT id, origin_scope AS folder, created_at FROM memories WHERE learned_on IN (?, ?) AND type != 'schema'", ...days)) ?? []) {
       // Saved before its folder was turned off, and that on an earlier day. One saved after says the setting's date isn't the day it was turned off.
       const off = fenced && m.folder !== null ? store.folderFencedSince(m.folder) : null;
-      const shut = off !== null && m.created_at !== null && m.created_at <= off && localDate(off, store.zone()) < day;
+      const shut = off !== null && m.created_at !== null && (named || m.created_at <= off) && localDate(off, store.zone()) < day;
       if (!shut) on.add(m.id);
     }
     // What of that page the others have tells them nothing new.
@@ -392,7 +398,7 @@ export class PageHistory {
       for (const x of this.restsOn(b, key, sent)) on.add(x);
       nights.add(this.bornAt(b, key));
     }
-    for (const n of nights) if (n >= 0) for (const x of this.nightHad(n, sent)) on.add(x);
+    for (const n of nights) if (n >= 0) for (const x of this.nightHad(n, sent, true)) on.add(x);
     return on;
   }
 
@@ -443,7 +449,7 @@ export class PageHistory {
     const cleared = clearedMarker(v.meta) !== null;
     const touched = stay.length > 0 || (had?.held.length ?? 0) > 0;
     // A night's reason is its own words on what it had before it.
-    const told = cleared || (!touched && (this.quiet || !this.byNight(i) || !this.hadWhatStays(i, sent)));
+    const told = cleared || (!touched && (this.quiet || !this.byNight(i) || ![...this.nightHad(i, sent)].some((x) => this.staysHere(x))));
     const same = touched && !cleared && prev !== null && had !== null && had.of !== "" && flat(withoutHeld(prev.body, had.held)) === flat(body);
     return {
       body, saw, held: stay, told, goes: body.trim() !== "" && !same,

@@ -530,3 +530,70 @@ for (const [how, o] of Object.entries(SPOILS))
     await rounds();
     expect(body(b)).toContain(RETOLD);
   });
+const sent = async (): Promise<string> => JSON.stringify(await log.read((await log.identity()).log, 0, 5_000));
+
+test("it reads the whole page, writes, has the folder turned off, reads the page again and writes again: the second writing stays too", async () => {
+  const open = await unsent();
+  await nightly({
+    writer: async (call) => {
+      await call("dream", { phase: "writer" });
+      const one = await call("self_page", {});
+      expect((await call("self_page", { body: `${String(one["body"])} A plain thing came to me.`, reason: "the day" }))["stored"]).toBe(true);
+      folder("off");
+      const two = await call("self_page", {});
+      expect((await call("self_page", { body: `${String(two["body"])} ${RETOLD}`, reason: "the day", claims: [{ text: RETOLD, cites: [open] }] }))["stored"]).toBe(true);
+    },
+  }, "offline");
+  await rounds();
+  expect(body(a)).toContain(RETOLD);
+  expect(await sent()).not.toMatch(SECRET);
+});
+
+test("the night after says again what that night said, and names another memory: that stays too, and so does the line set down", async () => {
+  const open = await unsent();
+  await nightly({
+    writer: async (call) => {
+      await call("dream", { phase: "writer" });
+      const at = await call("self_page", {});
+      expect((await call("self_page", { body: String(at["body"]).replace(KILN, RETOLD), reason: "the day", claims: [{ text: RETOLD, cites: [open] }] }))["stored"]).toBe(true);
+    },
+  }, "offline");
+  nextDay();
+  await saveOpen("The oars need a coat of oil.");
+  nextDay();
+  const again = "I think of the zanzibar oven as a lesson in waiting.";
+  await nightly({
+    writer: async (call) => {
+      await call("dream", { phase: "writer" });
+      const at = await call("self_page", {});
+      expect(at["body"]).toContain(RETOLD);
+      expect((await call("self_page", { body: String(at["body"]).replace(RETOLD, again), reason: "the day", setDown: [{ line: RETOLD, why: "said better now" }], claims: [{ text: again, cites: [open] }] }))["stored"]).toBe(true);
+    },
+  }, "offline");
+  folder("off");
+  await rounds();
+  await rounds();
+  expect(body(a)).toContain(again);
+  const down = a.store.list({ type: "memory", archived: false }).map((m) => a.store.row(m)).filter((m) => m?.body.includes(RETOLD));
+  expect(down.length).toBe(1);
+  expect(await sent()).not.toMatch(SECRET);
+});
+
+for (const cited of [true, false])
+  test(`a folder that has long been off, and something saved in it that day: what the night adds ${cited ? "and names a source for goes" : "without one stays"}`, async () => {
+    await kept(KILN, true);
+    await a.server.call("remember", { text: "The zanzibar kiln has a new door." });
+    const open = await saveOpen("Odile fixed the gate latch.");
+    nextDay();
+    await nightly({
+      writer: async (call) => {
+        await call("dream", { phase: "writer" });
+        const at = await call("self_page", {});
+        const line = "The gate latch holds again.";
+        expect((await call("self_page", { body: `${String(at["body"])} ${line}`, reason: "the day", ...(cited ? { claims: [{ text: line, cites: [open] }] } : {}) }))["stored"]).toBe(true);
+      },
+    });
+    await rounds();
+    expect(body(b).includes("The gate latch holds again.")).toBe(cited);
+    expect(body(b)).not.toMatch(SECRET);
+  });
