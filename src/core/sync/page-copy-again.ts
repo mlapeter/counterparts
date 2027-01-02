@@ -7,7 +7,7 @@
  */
 import { clearedMarker, findPageRow } from "../self/page.js";
 import { hashText } from "../store/prose.js";
-import { PLAIN_REASON, PageHistory, noteCopy, sentCopy } from "./page-cut.js";
+import { PLAIN_REASON, PageHistory, noteCopy, readCopy, sentCopy } from "./page-cut.js";
 import { envelope, newActionId } from "./record.js";
 import { STATE, readJson } from "./tables.js";
 import { travelMeta } from "./travel.js";
@@ -16,9 +16,20 @@ import type { SentCopy } from "./page-cut.js";
 import type { SyncTables } from "./tables.js";
 
 export function settlePage(store: Store, t: SyncTables): void {
+  const again = (): void => {
+    if (t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(store.now()));
+  };
   const computer = t.computer();
   if (computer === null || findPageRow(store) === null) return;
   const waits = t.notGone(["page.write"]);
+  // A note that can't be read says nothing of what was held: the page is read again, as the folders are now.
+  const broken = t.db.all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE key LIKE 'page.copy.%'").filter((r) => readCopy(r.value) === null);
+  if (broken.length > 0) {
+    for (const r of broken) t.set(r.key, null);
+    t.takeOut(waits, store.now());
+    again();
+    return;
+  }
   const some = t.db.get("SELECT 1 FROM sync_state WHERE key LIKE 'page.copy.%' AND value NOT LIKE '%\"held\":[]%' LIMIT 1") !== undefined;
   if (!some && (waits.length === 0 || !store.foldersStay())) return;
   const pages = new PageHistory(store);
@@ -28,8 +39,7 @@ export function settlePage(store: Store, t: SyncTables): void {
   const waiting = pages.versions.flatMap((v, i) => ((c) => (c !== null && bodies.has(c.of) ? [{ i, c }] : []))(sent(v.hash)));
   if (waiting.some(({ i, c }) => pages.copy(i, sent).held.some((k) => !c.held.includes(k)))) {
     t.takeOut(waits, store.now());
-    for (const { i } of waiting) noteCopy(t, (pages.versions[i] as { hash: string }).hash, null);
-    if (t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(store.now()));
+    again();
     return;
   }
 

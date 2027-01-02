@@ -597,3 +597,61 @@ for (const cited of [true, false])
     expect(body(b).includes("The gate latch holds again.")).toBe(cited);
     expect(body(b)).not.toMatch(SECRET);
   });
+
+// ── a page that waits to go, and its note (`page.copy.<print>`) ──
+
+const MEANWHILE: Record<string, () => Promise<void>> = {
+  "a session writes it": () => sessionWrites(a, `${body(a)} ${ADDS}`),
+  "a night begins": async () => void (await a.server.call("dream", { phase: "begin" })),
+  "a night begins, and a session writes it": async () => {
+    await a.server.call("dream", { phase: "begin" });
+    await sessionWrites(a, `${body(a)} ${ADDS}`);
+  },
+  "two sessions write it": async () => {
+    await sessionWrites(a, `${body(a)} ${ADDS}`);
+    await sessionWrites(a, `${body(a)} The well was cleaned.`);
+  },
+};
+/** The page waits, and so does the memory its sentence rests on: nobody has either. */
+async function neither(): Promise<void> {
+  folder("on");
+  await saveOpen("The tide table hangs by the door.");
+  await rounds();
+  nextDay();
+  const id = String((await a.remember({ text: "The big kiln is slow to cool." }))["id"]);
+  await a.server.call("self_page", {});
+  await sessionWrites(a, `## Core\n\nI keep the garden notes.\n\n## Lately\n\nOdile came by. ${KILN}`, [{ text: KILN, cites: [id] }]);
+}
+for (const [how, act] of Object.entries(MEANWHILE)) for (const [both, before] of [["", unsent], [" with the memory it rests on", neither]] as const)
+  test(`a page waits to go${both}, its folder is turned off, and ${how} before the next round: the sentence stays, the rest goes`, async () => {
+    await before();
+    folder("off");
+    await act();
+    await rounds();
+    await rounds();
+    expect(await sent()).not.toMatch(SECRET);
+    expect(body(a)).toContain(KILN);
+    expect(pageClaims(body(b))).toEqual(pageClaims(body(a)).filter((s) => s !== KILN));
+    folder("on");
+    await rounds();
+    await rounds();
+    // A memory nobody had when its folder was turned off stays for good (CONTRACT), and so does what rests on it.
+    expect(body(b).includes(KILN)).toBe(before === unsent);
+  });
+
+for (const broken of ["{", '{"of":7}', "null"])
+  for (const waits of [true, false])
+    test(`what was written down of a page can't be read (${broken}), ${waits ? "and it waits to go" : "and it went"}: nothing that stays goes, and the page goes on`, async () => {
+      if (waits) await unsent();
+      else await kept();
+      folder("off");
+      a.store.syncStep((t) => t.db.run("UPDATE sync_state SET value = ? WHERE key LIKE 'page.copy.%'", broken));
+      await rounds();
+      await sessionWrites(a, `${body(a)} ${ADDS}`);
+      await rounds();
+      await rounds();
+      expect(await sent()).not.toMatch(SECRET);
+      expect(body(a)).toContain(KILN);
+      expect(body(b)).toContain(ADDS);
+      expect(body(b)).not.toMatch(SECRET);
+    });

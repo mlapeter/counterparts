@@ -17,6 +17,7 @@ import { randomBytes } from "node:crypto";
 
 import { NO_LONGER_KEPT, REASON_CODE, reachedBy, reasonCutFor } from "./kinds.js";
 import { SYNC_LEVEL } from "./types.js";
+import { hashText } from "../store/prose.js";
 import { USE_TIER_WEIGHT } from "../physics/index.js";
 import type { Db, Row } from "../store/db.js";
 import type { UseTier } from "../physics/index.js";
@@ -615,8 +616,12 @@ export class SyncTables {
     return this.db.all(`SELECT action_id, action, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND kind IN (${kinds.map(() => "?").join()})`, ...kinds);
   }
 
+  /** Out of what waits. What is written down of a page that waited goes with it (`page-cut.ts`): that says what was held as it was to go, and it never went. */
   takeOut(rows: readonly { readonly action_id: string; readonly night: string | null }[], at: Instant): number {
     for (const { action_id: id } of rows) {
+      const page = this.db.get<{ action: string }>("SELECT action FROM sync_queue WHERE action_id = ? AND kind = 'page.write'", id);
+      const body = page === undefined ? undefined : (readJson(page.action)?.payload as { body?: unknown } | undefined)?.body;
+      if (typeof body === "string") this.db.run("DELETE FROM sync_state WHERE key LIKE 'page.copy.%' AND instr(value, ?) > 0", JSON.stringify(hashText(body)));
       this.db.run("DELETE FROM sync_refs WHERE place = 'queue' AND action_id = ?", id);
       this.db.run("DELETE FROM sync_queue WHERE action_id = ?", id);
       this.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'own'", id);

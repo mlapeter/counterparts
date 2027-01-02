@@ -59,9 +59,13 @@ type Sent = (full: WordsHash) => SentCopy | null;
 const NOT_SAID: Sent = () => null;
 
 export const COPY = "page.copy.";
+/** Null where nothing is written down, or nothing that can be read: then what stays is asked of the folders. */
 export function sentCopy(t: SyncTables, full: WordsHash): SentCopy | null {
-  const json = t.get(`${COPY}${full}`);
-  return json === undefined ? null : (JSON.parse(json) as SentCopy);
+  return readCopy(t.get(`${COPY}${full}`));
+}
+export function readCopy(json: string | undefined): SentCopy | null {
+  const c = json === undefined ? null : (bagOf(json) as Partial<SentCopy>);
+  return c !== null && typeof c.of === "string" && Array.isArray(c.held) && c.held.every((k) => typeof k === "string") ? (c as SentCopy) : null;
 }
 export const noteCopy = (t: SyncTables, full: WordsHash, copy: SentCopy | null): void => t.set(`${COPY}${full}`, copy === null ? null : JSON.stringify(copy));
 /** What a version's copy is called, or its own print: nothing is written down of one that went whole before this was kept. */
