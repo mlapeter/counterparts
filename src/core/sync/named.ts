@@ -210,11 +210,17 @@ export function causeInRow(store: Pick<Store, "versions">, row: MemoryRow): Caus
   return { at: at ?? row.updated_at ?? 0, computer: null, by: row.superseded_by, why };
 }
 
+/** What gave way to this one before it came here. */
+export const waitedFor = (t: SyncTables, by: Ref): readonly Ref[] =>
+  t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE ? AND instr(value, ?) > 0", `${OUT}%`, JSON.stringify(by)).map((r) => r.key.slice(OUT.length));
+
 /** What put it out of recall and stands, the latest last. */
 export function causesStanding(store: Pick<Store, "versions" | "row">, t: SyncTables, old: Ref): readonly Cause[] {
   const known = causesOf(t, old);
   const row = store.row(old);
   const seen = row === undefined ? null : causeInRow(store, row);
-  const all = seen === null || known.some((c) => c.by === seen.by && (c.by !== null || c.why === seen.why)) ? known : [...known, seen];
+  // One whose new memory hadn't come yet is in the row without it, under the cause's own moment: the same cause, not another.
+  const told = (c: Cause, s: Cause): boolean => (s.by === null ? c.why === s.why && (c.by === null || c.at === s.at || store.row(c.by) === undefined) : c.by === s.by);
+  const all = seen === null || known.some((c) => told(c, seen)) ? known : [...known, seen];
   return all.filter((c) => !causeBack(t, old, c)).sort((x, y) => momentOf(t, x) - momentOf(t, y) || ((x.computer ?? "") < (y.computer ?? "") ? -1 : (x.computer ?? "") > (y.computer ?? "") ? 1 : (x.by ?? "") < (y.by ?? "") ? -1 : 1));
 }

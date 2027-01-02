@@ -247,6 +247,22 @@ describe("corrections of one memory", () => {
 });
 
 describe("the last word, whenever it is heard", () => {
+  test("a replacement taken back with sync off is taken back everywhere, and stays so here when what took its place is deleted before that was sent", async () => {
+    const { laptop, desk, x, y } = await pair();
+    laptop.did(() => laptop.store.supersedeInto(x, y, "updated"));
+    await meet(laptop, desk);
+    expect(live([desk], x, y)).toEqual([["desk", false, true]]);
+    desk.store.syncStep((t) => t.turnOff());
+    desk.did(() => desk.store.restoreSuperseded(x, "updated"));
+    desk.store.syncStep((t) => t.turnOn());
+    queueRows(desk.store);
+    desk.did(() => holdForRemoval(desk.store, y));
+    queueRows(desk.store, { again: true });
+    await meet(desk, laptop);
+    await meet(laptop, desk);
+    expect(live([laptop, desk, await late()], x)).toEqual([["laptop", true], ["desk", true], ["attic", true]]);
+  });
+
   const core = (cs: readonly Computer[], id: Ref): unknown[] => cs.map((c) => [c.name.replace(/\d+$/, ""), c.store.row(id)?.promoted_identity === 1]);
   const keep = (c: Computer, id: Ref, kept: boolean): void =>
     c.did(() => {
