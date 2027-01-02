@@ -98,6 +98,8 @@ export interface MentionInput {
   namedOnly?: boolean;
   /** The birth's look-back reads the live memories the name tally reads, not every row. */
   liveOnly?: boolean;
+  /** The memories the name was read in, when no save is under way (the night's tally). */
+  from?: readonly string[];
 }
 
 /** One person the writer named beside a memory (`Schemas#namePerson`). */
