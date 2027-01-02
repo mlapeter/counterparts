@@ -21,6 +21,7 @@
  * every earlier version are kept in its history; tags, feelings and traits are
  * added; its strength is the higher of the two (`Store#adoptHistory`).
  */
+import { saidElsewhere } from "../../removal-hold.js";
 import { IDENTITY_CORE_ROLE, findIdentityCore } from "../../self/identity.js";
 import { TOLD_SOURCE } from "../../told.js";
 import { isCardFact } from "../../store/card-fact.js";
@@ -103,13 +104,15 @@ export function meetStarter(ctx: ApplyContext<"save">): Outcome | null {
   if (m.source !== TOLD_SOURCE) return null;
   const earlier = payload.earlier ?? [];
   const name = nameOf([m.title, ...earlier.map((v) => v.title)]);
-  const asPlanted = !reworded(m.body, earlier);
+  const asPlanted = !reworded(m, earlier);
   const known = store.row(ctx.here(m.id));
   const called = (payload.names ?? []).map(ctx.here).find((n) => store.row(n) !== undefined);
   const own = known?.id ?? called ?? (name === null ? undefined : ownStarter(store, tables, name));
   const row = own === undefined ? undefined : store.row(own);
-  const held = own !== undefined && store.holdState(own) !== null;
-  const gone = own !== undefined && (row === undefined || store.isErased(own));
+  const hold = own === undefined ? null : store.holdState(own);
+  // Its erase was heard of already, and the sweep that does it comes after this.
+  const gone = own !== undefined && (row === undefined || store.isErased(own) || saidElsewhere(store, hold) !== null);
+  const held = hold !== null && !gone;
   const mine = !gone && own !== undefined && !held && isReworded(store, own);
   // None of that name here, or one in our person's own words, which theirs says nothing of. Or the other way round: ours was
   // erased, which says nothing of words a person gave theirs, unheard. Those stay there, so they come here, as a memory of their own.

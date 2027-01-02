@@ -40,12 +40,13 @@ export const onlyIntroduces = (a: AnyAction): boolean => a.kind === "save" && a.
 
 type Worded = { readonly title: string | null; readonly body: string; readonly reason: string };
 /** Did somebody give it other words, here? An update's own words for it, a let-go and a replacement are not that. */
-export const reworded = (now: string, earlier: readonly Worded[]): boolean => earlier.some((v, i) => !isSetRevision(v.reason) && v.body !== (earlier[i + 1]?.body ?? now));
+export const reworded = (now: Pick<Worded, "title" | "body">, earlier: readonly Worded[]): boolean =>
+  earlier.some((v, i) => !isSetRevision(v.reason) && (["title", "body"] as const).some((k) => v[k] !== (earlier[i + 1] ?? now)[k]));
 
 function historyOf(store: Store, id: Ref): readonly Worded[] {
   return [...store.versions(id)].sort((a, b) => a.seq - b.seq);
 }
-export const isReworded = (store: Store, id: Ref): boolean => reworded(store.row(id)?.body ?? "", historyOf(store, id));
+export const isReworded = (store: Store, id: Ref): boolean => reworded(store.row(id) ?? { title: null, body: "" }, historyOf(store, id));
 
 const OF_A_DELETE: ReadonlySet<string> = new Set(["hold", "release", "erase", "delete.found"]);
 
