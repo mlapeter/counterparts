@@ -1283,7 +1283,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       counts toward its size limit. A full account takes no more entries (507), except a batch of deletes
       alone or of words to take out, and at most 10 MB of those.
     - **One account's large log doesn't hold up the others.** What is read, applied, sent again or emptied goes in steps
-      of about a tenth of a second (`sync-copy.ts#Pace`) with other people's calls between them; a large file is rebuilt in a
+      of about a tenth of a second (`sync-copy.ts`, `APPLY_BYTES`) with other people's calls between them; a large file is rebuilt in a
       process of its own. One text is one step, so the longest possible (1 MB) takes up to a second. A log can be
       started again four times a day.
     - **An erase takes the words out as the account accepts it**, whether or not its sender is heard from again, unless

@@ -48,30 +48,26 @@ const RECLAIM_RETRY_MS = 10 * 60 * 1000;
 /** Other stores' calls run between two pages: every one of them shares this process's one thread. */
 const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
 
-/** About how long one step may take. */
-const STEP_MS = 100;
-
 /**
- * HOW MANY ENTRIES TO ONE STEP. A step is one transaction that nobody else gets
- * into, and long texts take long, so the next takes as many as would have fitted
- * in the time. Few at first: nothing is known yet of these.
+ * HOW MUCH TEXT TO ONE STEP, MAX_BATCH entries at most and always one. A step is
+ * one transaction that nobody else gets into: about a tenth of a second here,
+ * since applying is mostly the search index, and taking into the log a copy.
+ * By size and not by the clock: on a slow machine what each step costs in any
+ * case would count as the entries' own, and the steps would shrink to nothing.
  */
-class Pace {
-  most = 10;
-  private from = 0;
-  begin(): number {
-    this.from = performance.now();
-    return this.most;
-  }
-  did(n: number): void {
-    if (n > 0) this.most = Math.min(MAX_BATCH, Math.max(1, Math.floor((n * STEP_MS) / Math.max(1, performance.now() - this.from))));
-  }
+const APPLY_BYTES = 64 * 1024;
+const TAKE_BYTES = 1024 * 1024;
+
+/** How many from the front of these sizes fit. */
+function fitting(sizes: readonly { readonly bytes: number }[]): number {
+  let bytes = 0;
+  const over = sizes.findIndex((x, i) => (bytes += x.bytes) > TAKE_BYTES && i > 0);
+  return over === -1 ? sizes.length : over;
 }
 
 /** Everything this store has done into its log. Inside the store's turn. */
 export async function drain(store: Store): Promise<void> {
-  const pace = new Pace();
-  while (await sendSome(store, pace)) await breathe();
+  while (await sendSome(store)) await breathe();
 }
 
 /**
@@ -81,15 +77,15 @@ export async function drain(store: Store): Promise<void> {
  */
 export async function sendAgain(store: Store): Promise<void> {
   const log = new StoreLog(store);
-  const pace = new Pace();
   // What waits first, and that the rows are owed last: cut short before that, it is all done again, and what is there already stays once.
   for (let after = 0; ; ) {
     const some = store.syncStep((t) => {
-      const rows = t.db.all<{ n: number; action: string }>("SELECT rowid AS n, action FROM sync_aside WHERE blanked_at IS NULL AND rowid > ? ORDER BY rowid LIMIT ?", after, pace.begin());
+      const next = "FROM sync_aside WHERE blanked_at IS NULL AND rowid > ? ORDER BY rowid LIMIT ?";
+      const n = fitting(t.db.all<{ bytes: number }>(`SELECT LENGTH(CAST(action AS BLOB)) AS bytes ${next}`, after, MAX_BATCH));
+      const rows = t.db.all<{ n: number; action: string }>(`SELECT rowid AS n, action ${next}`, after, n);
       for (const { action } of rows) log.take(t, parsed(action), store.now());
       return rows;
     });
-    pace.did(some.length);
     if (some.length === 0) break;
     after = some[some.length - 1]!.n;
     await breathe();
@@ -99,7 +95,7 @@ export async function sendAgain(store: Store): Promise<void> {
 }
 
 /** One page of the queue into the log. True: there is more. */
-async function sendSome(store: Store, pace: Pace): Promise<boolean> {
+async function sendSome(store: Store): Promise<boolean> {
   const log = new StoreLog(store);
   if (!log.started()) return false;
   const fill = store.syncRead((t) => t.get(FILL_KEY));
@@ -115,8 +111,7 @@ async function sendSome(store: Store, pace: Pace): Promise<boolean> {
       t.set(LEFT_KEY, left.length === 0 ? null : JSON.stringify(left));
     });
   }
-  const most = pace.begin();
-  const rows = store.syncRead((t) => t.unsent(most)) ?? [];
+  const rows = store.syncRead((t) => t.unsent(fitting(t.db.all<{ bytes: number }>("SELECT LENGTH(CAST(action AS BLOB)) AS bytes FROM sync_queue WHERE state = 'queued' ORDER BY n LIMIT ?", MAX_BATCH)))) ?? [];
   if (rows.length === 0) return false;
   store.syncStep((t) => {
     for (const row of rows) {
@@ -126,21 +121,18 @@ async function sendSome(store: Store, pace: Pace): Promise<boolean> {
       else t.markSent(row.action_id, row.rev, got.seq, store.now());
     }
   });
-  pace.did(rows.length);
-  return rows.length === most;
+  return true;
 }
 
 /** What the log has and this store hasn't read yet, applied. Inside the store's turn. */
 async function catchUp(store: Store): Promise<void> {
   const log = new StoreLog(store);
-  const pace = new Pace();
   for (;;) {
     const at = store.syncRead((t) => ({ log: t.log() ?? "", cursor: t.cursor() }));
     if (at === null) return;
-    const page = log.readPage(at.log, at.cursor, pace.begin());
+    const page = log.readPage(at.log, at.cursor, MAX_BATCH, APPLY_BYTES);
     if (!page.ok || page.entries.length === 0) return;
     const did = applyIncoming(store, page);
-    pace.did(page.entries.length);
     // The next wake online should know it too: the refresh that follows a turn goes by this mark (`Tenants`).
     if (did.ok && (did.counts.applied > 0 || did.landed.length > 0)) markWakeBehind(store, "memory");
     // Many waited for the same thing: they land some hundreds at a time.
