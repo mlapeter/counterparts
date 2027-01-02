@@ -8,8 +8,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Book, DAY, HOUR, World, alike, correct, dreamOf, drawOn, feel, filesSaying, forget, forgetAgain, level, nightQuoting, recalled, save, settled, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
-import type { Machine, Online, Person, Place } from "./sync-end-to-end-kit.js";
+import { Book, DAY, HOUR, Machine, World, alike, correct, dreamOf, drawOn, feel, filesSaying, forget, forgetAgain, level, nightQuoting, recalled, save, settled, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
+import type { Online, Person, Place } from "./sync-end-to-end-kit.js";
 
 interface Home {
   readonly w: World;
@@ -697,6 +697,62 @@ for (const erased of [false, true])
     for (const p of everywhere) await settled(p, ["undone", "erased", "too-late"]);
     await alike(...everywhere);
     if (erased) await w.nothingOfErased();
+  });
+/** "This one holds over that one": typed by the person on a computer, or said in a conversation online. */
+const saysHolds = async (p: Place, a: string, over: string, how: string): Promise<void> => {
+  if (p instanceof Machine) {
+    const out = await p.cli(["settle", "--holds", a, "--against", over, "--how", how, "--why", "I looked"]);
+    assert.equal(out.code, 0, out.text);
+  } else {
+    await p.tool("recall", { ids: [a, over] });
+    await p.tool("remember", { settle: { holds: a, over, how, why: "as she told me" } });
+  }
+};
+// An answer about two memories ends with the erase of either, and never comes back.
+for (const how of ["corrected", "changed"] as const)
+  known("K-17", `she said a memory is right against another, over what a conversation online said, and the other is erased: a correction of it (${how}) made and taken back with sync off doesn't put it away elsewhere`, async (h) => {
+    const { laptop, desk, online, everywhere } = h;
+    const right = await save(laptop, ATTIC);
+    const other = await save(desk, PRESS);
+    await level(laptop, desk);
+    laptop.offline = true;
+    await saysHolds(laptop, right, other, "corrected");
+    await saysHolds(online, other, right, "corrected");
+    laptop.offline = false;
+    await level(laptop, desk);
+    await is(everywhere, right, "live");
+    await forget(desk, other);
+    await level(desk, laptop);
+    await laptop.syncOff();
+    await allDays(h.w, [desk]);
+    const next = await correct(laptop, right, "The heron kettle is in the hall.", how);
+    await takeBack(laptop, right, next);
+    await is([laptop], right, "live");
+    await laptop.syncOn();
+    await daysLater(h);
+    await is(everywhere, right, "live");
+  });
+// Taking back ends the one answer it takes back; what she said herself stands over what a conversation says.
+for (const back of [true, false])
+  (back ? known : holds)("K-18", `"both stand", said on the laptop with sync off; ${back ? "she answers otherwise on the desk and takes that back; " : ""}later a conversation online has one hold: her "both stand" is the answer everywhere`, async (h) => {
+    const { w, laptop, desk, online, everywhere } = h;
+    const [a, b] = [await save(laptop, ATTIC), await save(desk, PRESS)];
+    await level(laptop, desk);
+    await laptop.syncOff();
+    await saysHolds(laptop, a, b, "open");
+    await w.pass(HOUR);
+    if (back) {
+      await saysHolds(desk, a, b, "changed");
+      await w.pass(HOUR);
+      await takeBack(desk, a, b);
+    }
+    await level(desk);
+    await w.pass(HOUR);
+    await saysHolds(online, a, b, "changed");
+    await level(desk);
+    await laptop.syncOn();
+    await level(laptop, desk);
+    for (const p of everywhere) assert.equal(await p.look((s) => s.contradictionBetween(a, b)?.how), "open", p.name);
   });
 known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
   await w.pass(2 * HOUR);
