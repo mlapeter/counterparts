@@ -18,7 +18,7 @@ import { test } from "node:test";
 
 import { readSignIn } from "../../src/adapters/sync/sign-in-file.js";
 import { action, asWritten, call, computer as strangeComputer, save as saved } from "./sync-b-kit.js";
-import { DAY, HOUR, MINUTE, World, alike, correct, dreamOf, forget, level, recalled, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
+import { DAY, HOUR, MINUTE, World, alike, correct, dreamOf, filesSaying, forget, level, recalled, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
 import type { Machine, Person, Place } from "./sync-end-to-end-kit.js";
 
 interface Home {
@@ -145,7 +145,7 @@ test("4. a delete that comes before its memory holds, and a day later its words 
   }));
 
 for (const first of ["deletes", "corrects"] as const)
-  test(`${first === "deletes" ? 5 : 6}. one deletes offline while the other corrects, and who ${first} is back first: deleted everywhere, its words gone after the day`, () =>
+  test(`${first === "deletes" ? 5 : 6}. one deletes offline while the other corrects, and who ${first} is back first: the deleted wording goes everywhere, and the new one stays everywhere`, () =>
     home(`apart-${first}`, async ({ w, ann, laptop, desk, everywhere }) => {
       const id = await save(laptop, "Quillon keeps the spare boat key in the net loft.");
       await level(laptop, desk);
@@ -161,15 +161,14 @@ for (const first of ["deletes", "corrects"] as const)
       }
       await level(laptop, desk);
       await alike(...everywhere);
-      const ends = await Promise.all(everywhere.map(async (p) => [(await standing(p, id)).is, (await standing(p, fixed)).is].join()));
-      assert.deepEqual(ends, [ends[0], ends[0], ends[0]]);
-      assert.match(ends[0]!, /^deleted,/);
+      for (const p of everywhere) assert.deepEqual([(await standing(p, id)).is, (await standing(p, fixed)).is], ["deleted", "live"], p.name);
       await w.pass(25 * HOUR);
       await level(laptop, desk);
-      for (const p of everywhere) assert.equal((await standing(p, id)).is, "erased", p.name);
+      for (const p of everywhere) assert.deepEqual([(await standing(p, id)).is, (await standing(p, fixed)).is], ["erased", "live"], p.name);
       await alike(...everywhere);
       for (const p of everywhere) await settled(p);
-      assert.equal(await ann.online.look((s) => s.syncRead((t) => t.db.all<{ action: string }>("SELECT action FROM sync_log").filter((e) => e.action.includes("net loft")).length)), 0);
+      // Nor does the correction keep the deleted wording, in its history or its reason.
+      for (const [name, dir] of [["laptop", laptop.dir], ["desk", desk.dir], ["the account", w.root + "/hosted"]] as const) assert.deepEqual(filesSaying(dir, "net loft"), [], name);
     }));
 
 const TWO = ["The kiln must cool two hours before anyone opens it.", "Nobody opens the kiln until it has cooled for two hours."] as const;

@@ -16,7 +16,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -101,9 +101,10 @@ if (process.versions["bun"] === undefined) {
   fs.statSync = stat;
   syncBuiltinESMExports();
 } else {
-  const { mock } = await import("bun:test");
+  // Not an import that waits: the files after this one would then be read inside a test.
+  const { mock } = createRequire(import.meta.url)("bun:test") as { mock: { module(name: string, made: () => unknown): void } };
   const as = { ...fs, statSync: stat };
-  void mock.module("node:fs", () => ({ ...as, default: as }));
+  mock.module("node:fs", () => ({ ...as, default: as }));
 }
 
 // ── the world ───────────────────────────────────────────────────────────────
@@ -187,18 +188,22 @@ export class World {
 /** Whatever the case, and as JSON writes it. */
 const says = (text: string, words: string): boolean => text.toLowerCase().includes(words.toLowerCase());
 
-/** The files under a folder that hold these words, byte for byte in any case, SQLite's write-ahead files included. */
-export function filesSaying(dir: string, words: string): string[] {
-  if (!existsSync(dir)) return [];
-  const w = words.toLowerCase();
-  return readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((f) => f.isFile())
-    .map((f) => join(f.parentPath, f.name))
-    .filter((f) => {
-      const bytes = readFileSync(f);
-      return bytes.toString("latin1").toLowerCase().includes(w) || bytes.toString("utf16le").toLowerCase().includes(w);
-    })
-    .map((f) => f.slice(dir.length + 1));
+/** The files under a folder that hold these words, byte for byte in any case (UTF-8 or UTF-16), SQLite's write-ahead files included. */
+export const filesSaying = (dir: string, words: string): string[] => searched(dir, [words]).get(words) ?? [];
+/** The same for many, each file read once. */
+function searched(dir: string, words: readonly string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (!existsSync(dir)) return out;
+  for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!f.isFile()) continue;
+    const at = join(f.parentPath, f.name);
+    const text = readFileSync(at).toString("latin1").toLowerCase();
+    for (const w of words) {
+      const low = w.toLowerCase();
+      if (text.includes(low) || text.includes([...low].join("\0"))) out.set(w, [...(out.get(w) ?? []), at.slice(dir.length + 1)]);
+    }
+  }
+  return out;
 }
 
 export class Person {
@@ -370,14 +375,14 @@ export class Machine implements Place {
 
   // ── what the person types ─────────────────────────────────────────────────
 
-  async cli(args: string[], answers: { press?: "allow" | "deny"; mine?: string; typed?: string; as?: Person } = {}): Promise<{ code: number; text: string }> {
+  async cli(args: string[], answers: { press?: "allow" | "deny"; mine?: string | (() => Promise<string>); typed?: string; as?: Person } = {}): Promise<{ code: number; text: string }> {
     const out: string[] = [];
     let pressed: Promise<void> = Promise.resolve();
     const code = await run([...args, ...(args[0] === "sync" || args[0] === "scope" ? [] : ["--dir", this.dir])], {
       io: {
         out: (l) => out.push(l),
         err: (l) => out.push(l),
-        prompt: async (q: string) => (q.startsWith("Is that your account?") ? (answers.mine ?? "yes") : (answers.typed ?? new URL(this.of.world.r.origin).host)),
+        prompt: async (q: string) => (q.startsWith("Is that your account?") ? (typeof answers.mine === "function" ? await answers.mine() : (answers.mine ?? "yes")) : (answers.typed ?? new URL(this.of.world.r.origin).host)),
       },
       env: { COUNTERPARTS_CONFIG: this.config },
       home: this.home,
@@ -447,6 +452,7 @@ export class Machine implements Place {
   /** The nightly run, its model a made-up seat. */
   async night(acts: Acts, over: { readonly wait?: (ms: number) => Promise<void> } = {}): Promise<{ readonly run: NightRun; readonly asked: readonly SeatAct[] }> {
     const asked: SeatAct[] = [];
+    const wrong: unknown[] = [];
     const open = (): ReturnType<typeof openNightCounterpart> => openNightCounterpart(this.settings, undefined, this.config);
     const seat: Seat<NightAnswer> = {
       name: "made-up",
@@ -456,6 +462,10 @@ export class Machine implements Place {
         try {
           const server = new McpServer({ counterpart: own, session: ask.session, scope: ask.scope, registryDir: this.dir, env: { COUNTERPARTS_NIGHT_CHILD: ask.act, COUNTERPARTS_NIGHT_RUN: ask.run } });
           await acts[ask.act]?.(async (name, args) => (await server.call(name, { session: ask.session, ...args })).structuredContent ?? {});
+        } catch (err) {
+          // The run would take it for a model that failed.
+          wrong.push(err);
+          throw err;
         } finally {
           own.close();
         }
@@ -474,6 +484,7 @@ export class Machine implements Place {
       round: nightRound(this.fetch),
       wait: over.wait ?? (async (ms) => time.pass(ms)),
     });
+    if (wrong.length > 0) throw wrong[0];
     return { run, asked };
   }
 
@@ -539,14 +550,15 @@ export async function recalled(p: Place, question: string, at?: string): Promise
 
 export type Standing = "never here" | "live" | "put away" | "deleted" | "erased";
 export async function standing(p: Place, id: string): Promise<{ readonly is: Standing; readonly text: string | null }> {
-  return await p.look((s) => {
-    const here = s.syncRead((t) => t.here(id)) ?? id;
-    const row = s.row(here);
-    if (s.isErased(here)) return { is: "erased", text: null };
-    if (row === undefined) return { is: "never here", text: null };
-    if (s.holdState(here) !== null) return { is: "deleted", text: null };
-    return { is: row.archived === 1 ? "put away" : "live", text: s.readProse(here).body };
-  });
+  return await p.look((s) => stands(s, id));
+}
+function stands(s: Store, id: string): { readonly is: Standing; readonly text: string | null } {
+  const here = s.syncRead((t) => t.here(id)) ?? id;
+  const row = s.row(here);
+  if (s.isErased(here)) return { is: "erased", text: null };
+  if (row === undefined) return { is: "never here", text: null };
+  if (s.holdState(here) !== null) return { is: "deleted", text: null };
+  return { is: row.archived === 1 ? "put away" : "live", text: s.readProse(here).body };
 }
 
 /** Everything a person could read there, one thing under one name whatever id it has in each place. */
@@ -650,9 +662,6 @@ export const STAYS = "quenby";
  * days on a clock of their own (`clearIdleCarries`), and would be found by the
  * search for the mark.
  */
-const spent: Record<string, number> = {};
-const clocked = async <T>(k: string, f: () => Promise<T> | T): Promise<T> => { const t = performance.now(); try { return await f(); } finally { spent[k] = (spent[k] ?? 0) + performance.now() - t; } };
-process.on("exit", () => console.log(spent));
 export class Book {
   readonly all: Entry[] = [];
   private readonly w: World;
@@ -701,6 +710,11 @@ export class Book {
     assert.equal(said?.["ok"], true, JSON.stringify(said));
     Object.assign(this.of(id), { is: "deleted", at: time.now() });
   }
+  /** Corrected by someone who hadn't heard that it was deleted: the old wording goes, the new one was said since and stays. */
+  async correctUnaware(p: Place, id: string, marked: string): Promise<string> {
+    time.pass(MINUTE);
+    return this.add(await correct(p, id, plain(marked)), marked);
+  }
   async undo(p: Place, id: string): Promise<void> {
     time.pass(MINUTE);
     const said = await undo(p, id);
@@ -710,7 +724,7 @@ export class Book {
   }
   /** What a night there made of others. */
   async found(p: Place, marked: string, from: readonly string[]): Promise<string> {
-    const id = await p.look((s) => s.list({ type: "memory", archived: false }).find((m) => s.readProse(m).body === plain(marked)));
+    const id = await p.look((s) => s.list({ type: "memory", archived: false }).find((m) => !s.isErased(m) && s.holdState(m) === null && s.readProse(m).body === plain(marked)));
     assert.ok(id !== undefined, marked);
     for (const x of from) this.of(x).under = true;
     return this.add(id, marked);
@@ -722,46 +736,50 @@ export class Book {
   /** `unheard`: marks, by their beginning, of what some of these places can't know yet. */
   async check(places: readonly Place[], but: { readonly unheard?: readonly string[] } = {}): Promise<void> {
     const wrong: string[] = [];
-    for (const e of this.all) {
-      if (e.is === "deleted" && time.now() - e.at! > DAY) e.is = "erased";
-      if (but.unheard?.some((m) => e.mark.startsWith(m)) === true) continue;
-      for (const p of places) {
-        const got = await clocked("standing", () => standing(p, e.id));
-        const mine = e.only === undefined || e.only === p;
-        const should = !mine ? "never here" : e.awayOn === p && e.is === "live" ? "put away" : e.is;
+    for (const e of this.all) if (e.is === "deleted" && time.now() - e.at! > DAY) e.is = "erased";
+    const known = this.all.filter((e) => but.unheard?.some((m) => e.mark.startsWith(m)) !== true);
+    const mine = (e: Entry, p: Place): boolean => e.only === undefined || e.only === p;
+    for (const p of places) {
+      const has = await p.look((s) => known.map((e) => stands(s, e.id)));
+      known.forEach((e, i) => {
+        const got = has[i]!;
+        const should = !mine(e, p) ? "never here" : e.awayOn === p && e.is === "live" ? "put away" : e.is;
         // What a night made one of may be put away by a store's own librarian, each on its own day (CONTRACT §10).
-        if (e.under === true && e.is === "live" && got.is === "put away" && got.text === e.text) continue;
+        if (e.under === true && e.is === "live" && got.is === "put away" && got.text === e.text) return;
         if (got.is !== should && !(should === "erased" && got.is === "never here")) wrong.push(`${p.name}: "${e.text}" is ${got.is}, not ${should}`);
         else if ((should === "live" || should === "put away") && got.text !== e.text) wrong.push(`${p.name}: "${e.text}" reads "${String(got.text)}"`);
-        // And as the person would ask. An earlier wording may be named under the one that stands.
-        if (should === "put away" || e.only === p || (e.under === true && should === "live")) continue;
-        const has = (await clocked("recalled " + p.name, () => recalled(p, `what about ${e.ask}?`))).includes(JSON.stringify(e.text).slice(1, -1));
-        if (has !== (should === "live")) wrong.push(`${p.name}: asked about ${e.ask}, the answer ${has ? "has" : "hasn't"} "${e.text}"`);
-      }
+      });
+      // And as the person would ask, all in one conversation. An earlier wording may be named under the one that stands.
+      const asks = async (call: Call): Promise<void> => {
+        for (const ask of new Set(known.filter((e) => e.only !== p).map((e) => e.ask))) {
+          const said = JSON.stringify(await call("recall", { question: `what about ${ask}?` }));
+          for (const e of known.filter((x) => x.ask === ask && x.only !== p)) {
+            const live = e.is === "live" && mine(e, p) && e.awayOn !== p;
+            if (e.is === "put away" || e.awayOn === p || (e.under === true && live)) continue;
+            if (said.includes(JSON.stringify(e.text).slice(1, -1)) !== live) wrong.push(`${p.name}: asked about ${ask}, the answer ${live ? "hasn't" : "has"} "${e.text}"`);
+          }
+        }
+      };
+      if (p instanceof Machine) await p.session(asks);
+      else await asks((name, args) => p.tool(name, args));
     }
-    const on = this.w.machines.filter((m) => places.includes(m));
-    const account = ["the account", join(this.w.root, "hosted")] as const;
+
     // THE ERASED: in no store and nothing beside one, nor in the account. A copy of a whole disk and a snapshot aren't stores.
-    for (const mark of new Set(this.all.filter((x) => x.is === "erased").map((x) => x.mark))) {
-      if (this.all.some((x) => x.mark === mark && x.is !== "erased")) continue;
-      for (const [name, dir] of [...on.map((m) => [m.name, m.dir] as const), account]) {
-        const left = await clocked("files", () => filesSaying(dir, mark));
-        if (left.length > 0) wrong.push(`${name}: "${mark}" was erased and is still in ${left.join(", ")}`);
-      }
-    }
+    const gone = [...new Set(this.all.filter((x) => x.is === "erased").map((x) => x.mark))].filter((m) => !this.all.some((x) => x.mark === m && x.is !== "erased"));
     // WHAT STAYS: in no request, no other computer's folder, and not in the account.
     const keeper = this.all.find((e) => e.only !== undefined)?.only;
     if (keeper !== undefined) {
       assert.ok(filesSaying(keeper.dir, STAYS).length > 0, "the search finds what is there");
       const went = this.w.requestsSaying(STAYS);
       if (went.length > 0) wrong.push(`what stays was sent: ${[...new Set(went)].join(", ")}`);
-      for (const [name, dir] of [...this.w.machines.filter((m) => m !== keeper).map((m) => [m.name, m.home] as const), account]) {
-        const left = await clocked("files", () => filesSaying(dir, STAYS));
-        if (left.length > 0) wrong.push(`${name}: what stays is in ${left.join(", ")}`);
-      }
     }
-    if (wrong.length > 0 && process.env["K_KEEP"] !== undefined) for (const m of on) cpSync(m.dir, join(process.env["K_KEEP"], m.name), { recursive: true });
-    if (wrong.length > 0 && process.env["K_KEEP"] !== undefined) cpSync(join(this.w.root, "hosted"), join(process.env["K_KEEP"], "hosted"), { recursive: true });
+    const account = searched(join(this.w.root, "hosted"), [...gone, STAYS]);
+    const tell = (name: string, found: Map<string, string[]>): void => found.forEach((files, word) => void wrong.push(`${name}: "${word}" is still in ${files.join(", ")}`));
+    tell("the account", account);
+    for (const m of this.w.machines) {
+      if (places.includes(m)) tell(m.name, searched(m.dir, gone));
+      if (m !== keeper) tell(m.name, searched(m.home, [STAYS]));
+    }
     assert.deepEqual(wrong, []);
   }
 }
