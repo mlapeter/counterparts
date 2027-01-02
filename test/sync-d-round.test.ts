@@ -8,6 +8,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openServer } from "../src/adapters/mcp/index.js";
 import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/folders.js";
 import { foldersFenced } from "../src/adapters/scopes.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
@@ -18,12 +19,13 @@ import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { ROUND, clearSync, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
 import { syncLine, syncNotes, syncState } from "../src/adapters/sync/state.js";
+import { MAX_WAITING } from "../src/core/sync/apply.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { AccountLog } from "../src/core/sync/log.js";
 import { envelope } from "../src/core/sync/merge/queue.js";
 import { newActionId } from "../src/core/sync/record.js";
-import type { ActionDraft, AnyAction, MemoryAsWritten, Ref } from "../src/core/sync/types.js";
+import type { Action, ActionDraft, AnyAction, MemoryAsWritten, Ref } from "../src/core/sync/types.js";
 import { STATE, SYNC_TABLES } from "../src/core/sync/tables.js";
 import { MAX_ENTRY_BYTES } from "../src/core/sync/wire.js";
 import { computer, picture } from "./sync-d-fixture.js";
@@ -64,6 +66,10 @@ function through(l: FakeLog): AccountLog {
 }
 const save = async (c: Computer, text: string): Promise<Ref> => String((await c.remember({ text }))["id"]);
 const correct = (c: Computer, id: Ref, body: string): unknown => c.did(() => c.store.revise(id, { body, reason: "correction" }));
+const logged = async (): Promise<unknown[]> => {
+  const page = await log.read((await log.identity()).log, 0, 1_000);
+  return page.ok ? page.entries.map((e) => e.action) : [];
+};
 const unsent = (c: Computer): AnyAction[] => (c.store.syncRead((t) => t.unsent(10_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
 const state = (c: Computer, key: string): string | undefined => c.store.syncRead((t) => t.get(key)) ?? undefined;
 const notes = (c: Computer): string => syncNotes(syncState(c.store), c.store).join("\n");
@@ -104,6 +110,139 @@ test("status, with one folder off and another's setting unreadable: each says wh
   ]);
   expect(syncNotes({ ...syncState(a.store), signedIn: true, toSend: 1, heldForFolders: 0, heldForOffFolders: 0 }, a.store)).toEqual(["1 change on this computer still to send."]);
 });
+
+/** Laptop and desk have X; the laptop corrects it while off, the desk deletes it; the laptop is on again. */
+async function correctedAndDeleted(): Promise<{ a: Computer; b: Computer; old: Ref; next: Ref; from: number }> {
+  const [a, b] = [await add("a"), await add("b")];
+  const old = await save(a, "The quill kettle is in the attic.");
+  for (const c of [a, b, a]) await round(c);
+  a.store.syncStep((t) => t.turnOff());
+  await a.server.call("recall", { ids: [old] });
+  const said = (await a.server.call("remember", { text: "The quill kettle is in the hall.", updates: old, how: "corrected" })).structuredContent;
+  const next = String(said["id"]);
+  expect(a.store.row(old)?.archived).toBe(1);
+  await b.server.call("recall", { ids: [old] });
+  expect((await b.server.call("remember", { remove: { id: old } })).structuredContent["remove"]).toMatchObject({ ok: true });
+  await round(b);
+  const from = (await log.identity()).head;
+  turnOn(a.store, (await log.identity()).log);
+  return { a, b, old, next, from };
+}
+const undone = async ({ a, b, old, next }: Awaited<ReturnType<typeof correctedAndDeleted>>): Promise<void> => {
+  // Everybody is level while it is on its delete.
+  for (const c of [a, b, a]) await round(c);
+  await b.server.call("remember", { remove: { id: old, undo: true } });
+  for (const c of [b, a, b, a]) await round(c);
+  for (const c of [a, b]) expect([c.name, c.store.row(old)?.archived, c.store.row(next)?.archived]).toEqual([c.name, 1, 0]);
+};
+
+test("what waited is not dropped because the other side is on a delete: it goes, and holds once that is undone", async () => {
+  await undone(await correctedAndDeleted());
+});
+
+test("cut short while the rows are read anew, nothing that waited is lost", async () => {
+  const w = await correctedAndDeleted();
+  for (let i = 0; i < 40; i += 1) await save(w.a, `The quill shelf ${String(i)} was oiled.`);
+  const ids = (): string[] => w.a.store.syncRead((t) => t.db.all<{ k: string }>("SELECT kind || json_extract(action, '$.needs') AS k FROM sync_queue WHERE state = 'queued' ORDER BY k").map((r) => r.k)) ?? [];
+  // The rows are queued, and the log read; then each write in turn is the last there is.
+  await round(w.a, {}, { read: () => Promise.reject(new SyncStopped("offline")) });
+  const was = ids();
+  let cuts = 0;
+  for (let at = 1; at < 60; at += 1) {
+    let n = 0;
+    const step = w.a.store.syncStep.bind(w.a.store);
+    w.a.store.syncStep = ((f: never, o: never) => {
+      // Only the writes of the second reading, in `freshRows`.
+      if (new Error().stack?.includes("queueingRows") === true && ++n === at) throw new Error("cut");
+      return step(f, o);
+    }) as never;
+    const r = await round(w.a, {}, { append: () => Promise.reject(new SyncStopped("offline")) });
+    w.a.store.syncStep = step as never;
+    if (r.stopped === "offline") break;
+    expect(r.stopped).toBe("here");
+    cuts += 1;
+    expect(ids()).toEqual(was);
+  }
+  expect(cuts).toBeGreaterThan(1);
+  await undone(w);
+});
+
+for (const when of ["between the reading and the sending", "between the first batch and the second"] as const)
+  describe(`${when}: a batch goes by how things are when it is sent`, () => {
+    /** Eight memories from before sync, and `did` at that moment of their first round. Answers which went, as each batch had them. */
+    const first = async (did: (a: Computer, ids: readonly Ref[]) => unknown): Promise<{ a: Computer; ids: Ref[]; sent: string[]; stopped: RoundReport["stopped"] }> => {
+      const a = await computer(root, "a", log, NOON, { keep: true });
+      open.push(a);
+      const ids: Ref[] = [];
+      // The last two in a folder of their own.
+      const shut = openServer({ dir: a.dir, session: "sess_shut", scope: "/work/shut", storeNow: () => a.now, timeZone: "UTC" });
+      for (let i = 0; i < 8; i += 1) {
+        a.now += 1_000;
+        const r = (await (i < 6 ? a.server : shut).call("remember", { text: `The quill${String(i)}feather ferry left the harbour late.` })).structuredContent;
+        ids.push(String(r["id"]));
+      }
+      shut.counterpart.close();
+      turnOn(a.store, (await log.identity()).log);
+      const sent: string[] = [];
+      let once = false;
+      const now = async (): Promise<void> => {
+        if (!once) await ((once = true), did(a, ids));
+      };
+      const between = when.startsWith("between the reading");
+      const append: AccountLog["append"] = async (at, batch) => {
+        sent.push(JSON.stringify(batch));
+        const answer = await log.append(at, batch);
+        if (!between) await now();
+        return answer;
+      };
+      // The reading of the log ends before anything is sent, and comes after the rows were queued.
+      const read: AccountLog["read"] = async (...x) => {
+        const page = await log.read(...x);
+        if (between) await now();
+        return page;
+      };
+      const { stopped } = await round(a, { batch: 2 }, { append, read });
+      expect(once).toBe(true);
+      return { a, ids, sent, stopped };
+    };
+    const last = "quill7feather";
+
+    test("a memory deleted: none of its words go, its delete does, and an undo sends it whole", async () => {
+      const { a, ids, sent, stopped } = await first(async (x, all) => {
+        await x.server.call("recall", { ids: [all[7]!] });
+        const r = (await x.server.call("remember", { remove: { id: all[7] } })).structuredContent as { remove: { ok: boolean } };
+        expect(r.remove.ok).toBe(true);
+      });
+      expect(stopped).toBeNull();
+      expect(sent.join()).not.toContain(last);
+      expect(sent.join()).toContain("quill6feather");
+      expect(sent.join()).toContain('"kind":"hold"');
+      await round(a);
+      expect(JSON.stringify(await logged())).not.toContain(last);
+      const b = await add("b");
+      await round(b);
+      expect(b.store.row(ids[7]!)).toBeUndefined();
+      await a.server.call("remember", { remove: { id: ids[7], undo: true } });
+      for (const c of [a, a, b]) await round(c);
+      expect(b.store.row(ids[7]!)?.body).toContain(last);
+      expect(unsent(a)).toEqual([]);
+    });
+
+    test("its folder turned off: none of it goes, and the rest does", async () => {
+      const { sent, stopped } = await first((x) => {
+        x.store.fenceWith((f) => f === "/work/shut");
+      });
+      expect(stopped).toBeNull();
+      expect(sent.join()).not.toMatch(/quill[67]feather/);
+      expect(sent.join()).toContain("quill5feather");
+    });
+
+    test("sync turned off: no batch goes after it", async () => {
+      const { sent, stopped } = await first((x) => x.store.syncStep((t) => t.turnOff()));
+      expect(stopped).toBe("off");
+      expect(sent).toHaveLength(when.startsWith("between the reading") ? 0 : 1);
+    });
+  });
 
 test("a folder turned off while what it holds waits to be sent: that stays; what may have gone already is followed, until the account is a new one", async () => {
   const a = await add("a");
@@ -512,6 +651,27 @@ describe("a folder by its git address", () => {
     return at;
   };
 
+  test("a short name only this computer knows is spelled out, a token in the path is no address, and a home folder kept in git names no folder", () => {
+    const was = process.env["HOME"];
+    const home = join(root, "me");
+    mkdirSync(join(home, ".ssh"), { recursive: true });
+    process.env["HOME"] = home;
+    try {
+      writeFileSync(join(home, ".gitconfig"), '[user]\n\tname = Somebody\n[url "https://github.com/"]\n\tinsteadOf = gh:\n');
+      writeFileSync(join(home, ".ssh", "config"), "Host other github-work\n  User git\n  HostName github.com\nHost github.com\n  User git\n");
+      ["gh:someone/kiln", "git@github-work:Someone/Kiln.git", "ssh://git@github-work/someone/kiln.git", "git@github.com:someone/kiln.git"].forEach((url, i) => expect([url, gitAddress(repo(`short${String(i)}`, `[remote "origin"]\n\turl = ${url}\n`))]).toEqual([url, "github.com/someone/kiln"]));
+      mkdirSync(join(home, ".git"));
+      writeFileSync(join(home, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/someone/dotfiles\n');
+      expect(gitAddress(home)).toBe("github.com/someone/dotfiles");
+      expect(gitAddress(join(home, "clients", "kiln"))).toBeNull();
+    } finally {
+      if (was === undefined) delete process.env["HOME"];
+      else process.env["HOME"] = was;
+    }
+    for (const path of ["token/abc/me/kiln", "me/q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7/kiln", `ghp_${"a1B2".repeat(9)}/me/kiln`]) expect([path, normalAddress(`https://host.example/${path}`)]).toEqual([path, null]);
+    expect(normalAddress("https://host.example/token-service/kiln")).toBe("host.example/token-service/kiln");
+  });
+
   test("every way of writing one remote is one address, and a secret in it is dropped", () => {
     for (const url of ["git@github.com:Someone/Kiln.git", "https://github.com/someone/kiln", "https://me:s3cret@github.com/someone/kiln.git", "ssh://git@github.com:22/someone/kiln.git/"]) expect(normalAddress(url)).toBe("github.com/someone/kiln");
     for (const url of ["/srv/git/kiln.git", "file:///srv/git/kiln.git", "../kiln", "C:\\work\\kiln"]) expect(normalAddress(url)).toBeNull();
@@ -548,6 +708,40 @@ describe("a folder by its git address", () => {
     expect(b.server.counterpart.handoffs.readAll(here).map((x) => x.body)).toEqual(["The flue is half done."]);
   });
 });
+
+test("handoffs of a project never opened here keep nothing else out, and end after 30 days", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  const at = (name: string): string => {
+    mkdirSync(join(root, name, ".git"), { recursive: true });
+    writeFileSync(join(root, name, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/someone/kiln\n');
+    return join(root, name);
+  };
+  noteFolder(a.store, at("there"));
+  a.did(() => a.server.counterpart.handoffs.write({ scope: join(root, "there"), body: "The flue is half done.", session: "s1" }));
+  await round(a);
+  await round(b);
+  // One real entry, as often as the limit on what may wait.
+  const one = JSON.parse(b.store.syncRead((t) => t.waiting())![0]!.action) as Action<"handoff.write">;
+  const many = Array.from({ length: MAX_WAITING }, (_, i) => ({ ...one, id: `act_many${String(i)}`, words: [`mem_many${String(i)}`], payload: { ...one.payload!, memory: { ...one.payload!.memory, id: `mem_many${String(i)}` } } }) as AnyAction);
+  const to = (await log.identity()).log;
+  for (let i = 0; i < many.length; i += 200) await log.append(to, many.slice(i, i + 200));
+  // A change to a memory that comes only after it.
+  const late = { ...one, id: "act_late", kind: "mark.tags", needs: ["mem_late"], words: ["mem_late"], payload: { id: "mem_late", added: [{ tag: "kiln", via: "said" }], removed: [] } } as unknown as AnyAction;
+  await log.append(to, [late]);
+  await round(b);
+  const waits = (): readonly (string | null)[] => b.store.syncRead((t) => [...t.waiting(), ...t.aside()])!.map((r) => r.reason);
+  expect(waits().filter((r) => r === "no-folder-for-project")).toHaveLength(MAX_WAITING + 1);
+  expect(waits().filter((r) => r !== "no-folder-for-project")).toEqual(["not-here-yet"]);
+  const notes = syncNotes({ ...syncState(b.store), signedIn: true }, b.store).join(" ");
+  expect(notes).toContain("handoffs wait for a project you haven't opened on this computer.");
+
+  b.now += 31 * 86_400_000;
+  await round(b);
+  expect(waits()).toEqual(["not-here-yet"]);
+  noteFolder(b.store, at("here"));
+  await round(b);
+  expect(b.server.counterpart.handoffs.readAll(join(root, "here"))).toEqual([]);
+}, 60_000);
 
 describe("rows read anew before they are sent", () => {
   /** Two that share, then `a` off, something new there meanwhile, and a change on `b` so that the log brings something. */

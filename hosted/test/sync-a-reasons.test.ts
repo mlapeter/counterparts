@@ -139,8 +139,8 @@ describe("a reason goes with the memory it hangs on", () => {
         }
         const c = await w.add("attic");
         await w.rounds(c);
-        // One whose successor is erased is live where the replacement was never seen: older than this, and noted (CONTRACT, section 16).
-        assert.equal(c.store.row(y)?.archived, 0, "attic");
+        // What put it away is told to a new computer too, without the one that is erased (CONTRACT, "What stands").
+        assert.equal(c.store.row(y)?.archived, d.y === "live" ? 0 : 1, "attic");
         assert.deepEqual(holding(c.dir), []);
       }));
 

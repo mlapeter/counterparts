@@ -37,6 +37,11 @@ const version = shape({ reason: text, title: nul(text), body: text, meta: bag, l
 const strength = shape({ uses: num, reinforcedDays: count, consolidated: flag, promotedIdentity: flag, protected: flag, legacy: flag, fade: num, lastUsedOn: nul(day), returned: opt(list(shape({ on: day, source: text, weight: num, session: nul(text) }))) });
 const salience = shape({ novelty: nul(num), relevance: num, emotional: num, predictive: num, claimed: opt(nul(num)) });
 const archived = shape({ reason: text, at: num });
+const changed = shape({ born: num, fields: list(shape({ field: text, at: num, computer: nul(ref), said: opt(num) })) });
+const marks = shape({ heads: list(shape({ name: text, at: num, about: text, by: text })), gone: list(text) });
+/** Which settle or replacement (`named.ts`). */
+const name = shape({ at: num, computer: nul(ref) });
+const first = shape({ at: num, computer: nul(ref), came: opt(num) });
 const origin = shape({ session: nul(text), ref: nul(text), spanHash: nul(text) });
 /** The store's own vocabularies (kinds, statuses, sources) are checked by the store's own doors, which say what was wrong. */
 const memory = shape({
@@ -66,31 +71,35 @@ interface KindSpec<P> {
 }
 
 const none = (): readonly Ref[] => [];
+/** A reason that is a code stays: screens and rules go by it. */
+export const REASON_CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
 
 export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
-  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
+  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed), marks: opt(marks) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
   "journal.append": { fields: { id: memoryRef, added: text, before: text, meta: bag, model: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
   same: { fields: { later: memoryRef, earlier: memoryRef, via: one("relay", "night") }, needs: (p) => [p.later, p.earlier], words: none, wrote: "none" },
 
   revise: {
-    fields: { id: memoryRef, saw: text, title: opt(nul(text)), body: opt(text), meta: opt(bag), learnedOn: opt(text), happenedOn: opt(text), eventDate: opt(nul(text)), occurredOn: opt(nul(text)), saidBy: opt(nul(text)), status: opt(nul(text)), model: nul(text), reason: text },
+    fields: { id: memoryRef, saw: text, after: opt(num), title: opt(nul(text)), body: opt(text), meta: opt(bag), learnedOn: opt(text), happenedOn: opt(text), eventDate: opt(nul(text)), occurredOn: opt(nul(text)), saidBy: opt(nul(text)), status: opt(nul(text)), model: nul(text), reason: text },
     needs: (p) => [p.id],
     words: (p) => [p.id],
     wrote: "all",
   },
   // `saw` is the fingerprint of the old one's words: gone with them.
-  supersede: { fields: { old: memoryRef, by: memoryRef, saw: text, reason: text }, needs: (p) => [p.old, p.by], words: (p) => [p.old], reasonOn: (p) => [p.by], wrote: "reason" },
-  "supersede.undo": { fields: { old: memoryRef, by: nul(memoryRef), reason: text }, needs: (p) => [p.old], words: (p) => [p.old], reasonOn: (p) => [p.by], wrote: "reason" },
-  archive: { fields: { id: memoryRef, reason: text }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "reason" },
+  supersede: { fields: { old: memoryRef, by: memoryRef, saw: text, reason: text, first: opt(first) }, needs: (p) => [p.old, p.by], words: (p) => [p.old], reasonOn: (p) => [p.by], wrote: "reason" },
+  // With a code for its reason it has nobody's words, and goes though the memory is on a delete.
+  "supersede.undo": { fields: { old: memoryRef, by: nul(memoryRef), reason: text, of: opt(name) }, needs: (p) => [p.old], words: (p) => (REASON_CODE.test(p.reason) ? [] : [p.old]), reasonOn: (p) => [p.by], wrote: "reason" },
+  archive: { fields: { id: memoryRef, reason: text, first: opt(first) }, needs: (p) => [p.id], words: (p) => (REASON_CODE.test(p.reason) ? [] : [p.id]), wrote: "reason" },
 
   flag: { fields: { pair: ref, a: memoryRef, b: memoryRef, source: text }, needs: (p) => [p.a, p.b], words: none, wrote: "none" },
   settle: {
-    fields: { pair: ref, a: memoryRef, b: memoryRef, how: text, holds: nul(memoryRef), over: nul(memoryRef), actor: text, why: nul(text), archived: flag },
+    fields: { pair: ref, a: memoryRef, b: memoryRef, how: text, holds: nul(memoryRef), over: nul(memoryRef), actor: text, why: nul(text), archived: flag, first: opt(first) },
     needs: (p) => [p.a, p.b],
-    words: (p) => [p.a, p.b],
+    // Its reason is all it has of anybody's words.
+    words: (p) => (p.why === null ? [] : [p.a, p.b]),
     wrote: "reason",
   },
-  "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text), withdrawn: opt(flag) }, needs: (p) => [p.a, p.b], words: (p) => [p.a, p.b], wrote: "reason" },
+  "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text), withdrawn: opt(flag), of: opt(name) }, needs: (p) => [p.a, p.b], words: (p) => (p.why === null ? [] : [p.a, p.b]), wrote: "reason" },
 
   hold: { fields: { id: memoryRef, heldAt: num, with: nul(memoryRef), unnamed: flag }, needs: none, words: none, wrote: "none" },
   release: { fields: { id: memoryRef, heldAt: num }, needs: none, words: none, wrote: "none" },
@@ -113,11 +122,11 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   // The page's words are its own. A writer that knows it quotes a memory names it in the draft's `words`.
   "page.write": { fields: { title: nul(text), body: text, saw: nul(text), by: text, reason: text, cleared: flag, meta: bag, model: nul(text) }, needs: none, words: none, wrote: "all" },
 
-  "card.save": { fields: { memory, names: opt(list(memoryRef)), name: text, aliases: list(text), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
-  "card.revise": { fields: { id: memoryRef, saw: text, title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
+  "card.save": { fields: { memory, names: opt(list(memoryRef)), name: text, aliases: list(text), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
+  "card.revise": { fields: { id: memoryRef, saw: text, after: opt(num), title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
   support: { fields: { belief: memoryRef, memory: memoryRef, stance: one("support", "contrary"), route: text, filed: flag }, needs: (p) => [p.belief, p.memory], words: none, wrote: "none" },
 
-  "mark.about": { fields: { id: memoryRef, about: text, by: text, why: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "reason" },
+  "mark.about": { fields: { id: memoryRef, about: text, by: text, why: nul(text), marks: opt(marks) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "reason" },
   "mark.tags": { fields: { id: memoryRef, added: list(tag), removed: list(text) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "none" },
   "mark.feelings": { fields: { id: memoryRef, feelings: list(feeling) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
   "mark.traits": { fields: { id: memoryRef, traits: list(trait) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
@@ -156,6 +165,17 @@ export function wordsOf<K extends ActionKind>(kind: K, payload: Payloads[K]): Re
   return ids(KINDS[kind].words(payload));
 }
 
+/** Every id an entry names, in its payload too: a night, a reflection or a disputed pair is in neither list. */
+export function idsIn(a: AnyAction): Set<Ref> {
+  const ids = new Set<Ref>([...a.needs, ...a.words]);
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") {
+      if (v.length <= 128 && /^[a-z]{2,4}_\S+$/.test(v)) ids.add(v);
+    } else if (typeof v === "object" && v !== null) for (const x of Object.values(v)) walk(x);
+  };
+  walk(a.payload);
+  return ids;
+}
 // ── what somebody wrote, and whom it is about ───────────────────────────────
 
 /** What of an entry somebody wrote (`KindSpec.wrote`). Null: a newer build's kind, which counts as all of it. */
@@ -169,8 +189,6 @@ function reasonOn(a: AnyAction): Ref[] {
 /** EVERY MEMORY WHOSE ERASE REACHES THIS ENTRY, for who keeps it. */
 export const reachedBy = (a: AnyAction): readonly Ref[] => (a.payload === null ? [] : [...new Set([...a.words, ...reasonOn(a)])]);
 
-/** A reason that is a code stays: screens and rules go by it. */
-export const REASON_CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
 export const NO_LONGER_KEPT = "(no longer kept)";
 /** An entry without the reason somebody wrote, and still doing what it does. The same one when it has none. */
 export function withoutReason(a: AnyAction): AnyAction {

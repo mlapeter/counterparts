@@ -59,12 +59,12 @@ export async function accountGone(email: string): Promise<void> {
 }
 
 export const dirOf = (name: string): string => join(root, name);
-interface How { readonly as?: string; readonly fetch?: FetchLike; readonly mine?: () => Promise<string> }
+interface How { readonly as?: string; readonly fetch?: FetchLike; readonly mine?: () => Promise<string>; readonly leave?: string; readonly noTerminal?: boolean }
 export async function cli(name: string, args: string[], how: How = {}): Promise<{ code: number; text: string }> {
   const out: string[] = [];
   let pressed: Promise<void> = Promise.resolve();
   const code = await run([...args, "--dir", dirOf(name)], {
-    io: { out: (l) => out.push(l), err: (l) => out.push(l), prompt: async (q: string) => (q.startsWith("Is that your account?") ? await (how.mine?.() ?? "yes") : new URL(r.origin).host) },
+    io: { out: (l) => out.push(l), err: (l) => out.push(l), ...(how.noTerminal === true ? {} : { prompt: async (q: string) => (q.startsWith("Is that your account?") ? await (how.mine?.() ?? "yes") : q.startsWith("Type leave") ? (how.leave ?? "leave") : new URL(r.origin).host) }) },
     env: {},
     home: join(root, "home"),
     sync: { ...(how.fetch === undefined ? {} : { fetch: how.fetch }), open: (url) => void (pressed = press(url, how.as ?? ANN)) },

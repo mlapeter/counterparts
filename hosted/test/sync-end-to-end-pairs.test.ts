@@ -24,7 +24,6 @@ const THINGS = ["kettle", "ladder", "violin"];
 const WHERE = ["in the attic", "behind the stove", "under the stairs", "at the boathouse", "with the neighbours", "in the blue trunk", "on the veranda"];
 
 const TAKE_BACKS = Number(process.env["SYNC_E2E_TAKE_BACKS"] ?? "1000");
-const K7 = (process.env["SYNC_E2E_KNOWN"] ?? "").includes("K-7");
 /** `SYNC_E2E_STEPS=3,17,41`: these steps of the seed alone. */
 const only = process.env["SYNC_E2E_STEPS"] === undefined ? undefined : new Set(process.env["SYNC_E2E_STEPS"].split(",").map(Number));
 
@@ -128,8 +127,6 @@ for (let seed = from; seed <= to; seed += 1) {
         } else if (what < 0.72) {
           const id = one(await here(p, thing, "deleted"));
           if (id === undefined) continue;
-          // K-7 (sync-end-to-end-known.test.ts): with sync off, an undo of a delete the others know of.
-          if (p === m && off.has(m) && !K7 && /deleted|erased/.test((await standing(ann.online, id)).is)) continue;
           const out = await undo(p, id);
           done.push(`${String(i)}. ${p.name}: takes the delete of ${short.get(id)!} back${out?.["ok"] === true ? "" : ` -> ${String(out?.["reason"])}`}`);
         } else if (what < 0.77) {
@@ -169,12 +166,29 @@ for (let seed = from; seed <= to; seed += 1) {
         for (const m of machines) await m.worker();
       }
       await level(...machines);
+      // Taken back with sync off once the others had erased it: it is on that computer alone, as she was told there
+      // (K-7). Here she deletes it, and then all is the same again.
+      let alone = 0;
+      for (const m of machines)
+        for (const [id, name] of short) {
+          if ((await m.look((s) => s.syncRead((t) => t.whyHere(t.here(id))))) !== "erased-elsewhere-and-back-here") continue;
+          for (const p of places) if (p !== m) assert.match((await standing(p, id)).is, /erased|never here/, `${name} is on ${m.name} alone, and on ${p.name}`);
+          const is = (await standing(m, id)).is;
+          done.push(`at the end ${name} is on ${m.name} alone (${is})`);
+          if (is !== "deleted" && is !== "erased") await forget(m, id);
+          alone += 1;
+        }
+      if (alone > 0)
+        for (let d = 0; d < 2; d += 1) {
+          await w.pass(30 * HOUR);
+          for (const m of machines) await m.worker();
+        }
 
       const stand = async (p: Place): Promise<Record<string, string>> => {
         const out: Record<string, string> = {};
         for (const [id, name] of short) {
           const { is } = await standing(p, id);
-          out[name] = is === "never here" ? "erased" : is;
+          out[name] = is;
         }
         return out;
       };
@@ -193,20 +207,22 @@ for (let seed = from; seed <= to; seed += 1) {
           wrong.push(`${what}: ${err instanceof Error ? err.message.replace(/\n\n/g, "\n").slice(0, 900) : String(err)}`);
         }
       };
+      const gone = (x: string): string => (x === "never here" ? "erased" : x);
       const a = await stand(first);
       for (const p of rest) {
         const b = await stand(p);
-        for (const k of Object.keys(a)) if (a[k] !== b[k]) wrong.push(`STANDS ${k}: ${first.name} ${a[k]!}, ${p.name} ${b[k]!}`);
+        // Gone before it got there is as erased there; in recall here and never there is a memory that got lost.
+        for (const k of Object.keys(a)) if (gone(a[k]!) !== gone(b[k]!)) wrong.push(`${[a[k], b[k]].includes("never here") ? "LOST" : "STANDS"} ${k}: ${first.name} ${a[k]!}, ${p.name} ${b[k]!}`);
       }
       // With one of the two erased there is no pair to show anybody.
-      const whole = (x: string): boolean => x.split(" ")[0]!.split("/").every((n) => a[n] !== "erased");
+      const whole = (x: string): boolean => x.split(" ")[0]!.split("/").every((n) => gone(a[n]!) !== "erased");
       const pa = (await pairs(first)).filter(whole);
       for (const p of rest) {
         const pb = (await pairs(p)).filter(whole);
         for (const x of pa) if (!pb.includes(x)) wrong.push(`PAIR only ${first.name}, not ${p.name}: ${x}`);
         for (const x of pb) if (!pa.includes(x)) wrong.push(`PAIR only ${p.name}, not ${first.name}: ${x}`);
       }
-      if (!wrong.some((x) => x.startsWith("STANDS"))) await say("ALIKE", async () => await alike(...places));
+      if (!wrong.some((x) => /^(?:STANDS|LOST)/.test(x))) await say("ALIKE", async () => await alike(...places));
       // Refused since its memory is erased, or was when this came: nothing to do, and nobody is told (`adapters/sync/state.ts`).
       for (const p of places) await say("LEFT", async () => await settled(p, ["undone", "erased", "too-late"]));
       await say("ERASED", async () => await w.nothingOfErased());

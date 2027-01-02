@@ -1,14 +1,15 @@
 /** CARDS and what rests on them. */
 import { meetCard } from "../merge/meet.js";
 import { asItStands, bear, byAnyName, linksWaitingFor } from "./birth.js";
-import { landFields } from "./land.js";
+import { bornThere, landFields } from "./land.js";
 import type { Handler } from "../apply.js";
 
 /** Somebody's card made on another computer (`card.save`): one that is here already, by id or by name (`merge/meet.ts`), or a new one. Builder D. */
 export const cardSave: Handler<"card.save"> = (sent) => {
   const ctx = asItStands(sent);
+  bornThere(ctx);
   const { store, tables, here, payload } = ctx;
-  const out = byAnyName(ctx, () => meetCard(ctx) ?? bear(ctx, payload.memory, { earlier: payload.earlier, strength: payload.strength, archived: payload.archived }));
+  const out = byAnyName(ctx, () => meetCard(ctx) ?? bear(ctx, payload.memory, { earlier: payload.earlier, strength: payload.strength, archived: payload.archived, changed: payload.changed }));
   const id = here(payload.memory.id);
   // The memories that named it came first, and know it by the id it has where they were written.
   if (out.is !== "waiting" && store.row(id) !== undefined) linksWaitingFor(store, tables, id, [id, payload.memory.id, ...(payload.names ?? []).filter((n) => here(n) === id)]);
@@ -28,7 +29,7 @@ export const cardRevise: Handler<"card.revise"> = (ctx) => {
     ctx,
     id,
     { ...(p.title === undefined ? {} : { title: p.title }), ...(p.body === undefined ? {} : { body: p.body }), ...(aliases === undefined ? {} : { meta: { aliases } }) },
-    { stamp: [action.at, action.computer], saw: p.saw, model: p.model, reason: p.reason },
+    { stamp: [action.at, action.computer], after: p.after, saw: p.saw, model: p.model, reason: p.reason },
   );
   const kind = p.subjectKind !== undefined && (store.row(id)?.subject_kind ?? null) !== p.subjectKind;
   if (kind) store.setSubjectKind(id, p.subjectKind ?? null);

@@ -15,6 +15,7 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { blankCauses, noteOwn, unnoteOwn } from "./named.js";
 import { NO_LONGER_KEPT, REASON_CODE, reachedBy, reasonCutFor } from "./kinds.js";
 import { SYNC_LEVEL } from "./types.js";
 import { hashText } from "../store/prose.js";
@@ -185,6 +186,9 @@ export const SYNC_TABLES: readonly string[] = SYNC_DDL.flatMap((sql) => {
 /** `sync_state`'s keys. Open: a later phase adds one without a format change. */
 /** `sync_local.why`: this folder may be one that keeps its memories here, and the settings that say so couldn't be read. */
 export const FOLDERS_UNREAD = "folders-unread";
+/** `sync_applied.outcome` of another computer's row that leaves nothing of this store's own to tell (`apply.ts#saidAll`). */
+export const ROW = "row";
+
 /** `sync_local.why` of a handoff whose folder has no git address. */
 export const NO_ADDRESS = "no-git-address";
 
@@ -340,6 +344,7 @@ export function blankReasonsOn(db: Db, memory: Ref): void {
   const free = (r: string | null): boolean => r !== null && !REASON_CODE.test(r) && r !== NO_LONGER_KEPT;
   for (const r of db.all<{ id: string; why: string | null }>("SELECT id, archived_reason AS why FROM memories WHERE superseded_by = ?", memory)) if (free(r.why)) db.run("UPDATE memories SET archived_reason = ? WHERE id = ?", NO_LONGER_KEPT, r.id);
   for (const r of db.all<{ id: string; seq: number; why: string | null }>("SELECT memory_id AS id, seq, reason AS why FROM versions WHERE memory_id = ? OR successor_id = ?", memory, memory)) if (free(r.why)) db.run("UPDATE versions SET reason = ? WHERE memory_id = ? AND seq = ?", NO_LONGER_KEPT, r.id, r.seq);
+  blankCauses(db, memory, free);
 }
 
 /** An entry's JSON without its payload. One that won't read keeps nothing. */
@@ -440,6 +445,7 @@ export class SyncTables {
     this.keepRefs("queue", a);
     // Its own: it comes back from the log, and a store put back from an older backup must still take what it had sent since.
     this.markApplied(a.id, null, queuedAt, "own");
+    noteOwn(this, a);
     return true;
   }
 
@@ -589,9 +595,11 @@ export class SyncTables {
    * more; what was done to it meanwhile is read from the rows (`GAP_SINCE`).
    */
   toldOf(memory: Ref, at: Instant): void {
-    if (this.travelled(memory)) return;
+    // `travelled` reads the whole queue, and a large memory is told of one entry at a time: only for one that was kept here.
+    const kept = this.whyHere(memory) !== null;
+    if (kept && this.travelled(memory)) return;
     this.set(`told.${memory}`, "1");
-    if (this.whyHere(memory) === null) return;
+    if (!kept) return;
     this.unkeep(memory);
     if (this.get(STATE.GAP_SINCE) === undefined) this.set(STATE.GAP_SINCE, String(at));
   }
@@ -608,10 +616,10 @@ export class SyncTables {
    * dreamed on a memory already kept is. Answers how many.
    */
   takeBack(memory: Ref, at: Instant): number {
-    return this.takeOut(
-      this.db.all<{ action_id: string; night: string | null }>(`SELECT action_id, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND ${SAYS_WORDS} AND instr(action, ?) > 0`, JSON.stringify(memory)),
-      at,
-    );
+    return this.takeOut(this.untriedNaming(memory), at);
+  }
+  untriedNaming(memory: Ref): { action_id: string; night: string | null; action: string }[] {
+    return this.db.all(`SELECT action_id, action, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND ${SAYS_WORDS} AND instr(action, ?) > 0`, JSON.stringify(memory));
   }
 
   /** What never left, of these kinds. */
@@ -622,6 +630,8 @@ export class SyncTables {
   /** Out of what waits. What is written down of a page that waited goes with it (`page-cut.ts`): that says what was held as it was to go, and it never went. */
   takeOut(rows: readonly { readonly action_id: string; readonly night: string | null }[], at: Instant): number {
     for (const { action_id: id } of rows) {
+      const a = readJson(this.db.get<{ action: string }>("SELECT action FROM sync_queue WHERE action_id = ?", id)?.action ?? "null");
+      if (a !== null) unnoteOwn(this, a);
       const page = this.db.get<{ action: string }>("SELECT action FROM sync_queue WHERE action_id = ? AND kind = 'page.write'", id);
       const body = page === undefined ? undefined : (readJson(page.action)?.payload as { body?: unknown } | undefined)?.body;
       if (typeof body === "string") this.db.run("DELETE FROM sync_state WHERE key LIKE 'page.copy.%' AND instr(value, ?) > 0", JSON.stringify(hashText(body)));

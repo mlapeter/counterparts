@@ -2,10 +2,12 @@
  * A COPY OF THIS MEMORY BEFORE ANOTHER'S FIRST REACHES IT. Two that lived apart
  * are put together once, and that can't be taken out again entry by entry, so
  * each side is copied before anything arrives or is queued. Asked at the top of
- * whatever would do either; after the first time it is one read.
+ * whatever would do either; while that copy is there it is one read.
  *
  * NO COPY, NO MERGE: `failed` means stop, and nothing of sync has changed here.
  */
+import { existsSync } from "node:fs";
+
 import type { Store } from "../../store/index.js";
 
 /** When the copy was made, and where: kept in `sync_state`, and never sent. */
@@ -17,10 +19,13 @@ export type FirstCopy =
   | { readonly is: "empty" }
   | { readonly is: "failed" };
 
-/** `copy` makes one that outlives this and says where, or null when it couldn't. */
-export function copyFirst(store: Store, copy: () => string | null): FirstCopy {
+/** `copy` makes one that outlives this and says where, or null when it couldn't. `still`: is the one made before there, and this memory's? */
+export function copyFirst(store: Store, copy: () => string | null, still: (where: string) => boolean = existsSync): FirstCopy {
   const had = store.syncRead((t) => t.get(FIRST_COPY));
-  if (had !== undefined && had !== null) return { is: "had", ...(JSON.parse(had) as { at: number; where: string }) };
+  if (had !== undefined && had !== null) {
+    const was = JSON.parse(had) as { at: number; where: string };
+    if (still(was.where)) return { is: "had", ...was };
+  }
   if (store.countMemories({ notSource: "told" }) === 0) return { is: "empty" };
   let where: string | null;
   try {

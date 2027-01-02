@@ -60,8 +60,9 @@ export function introduce(store: Store, tables: SyncTables, draft: ActionDraft):
     const now = JSON.stringify([id, tables.get(STATE.LOG) ?? "", said === null ? 0 : historyOf(store, id).filter((v) => !isSetRevision(v.reason)).length, names]);
     if (tables.get(`${MINE}${name}`) === now) return [];
     const at = row.created_at ?? store.now();
+    // As planted it has nobody's words, only ours: it goes though the starter is on a delete.
     const first: ActionDraft = said === null
-      ? { kind: "save", at, words: [id], payload: { memory: asPlantedAnywhere(id, name, row.learned_on), names } }
+      ? { kind: "save", at, words: [], payload: { memory: asPlantedAnywhere(id, name, row.learned_on), names } }
       : { kind: "save", at, words: [id], payload: { names, memory: { ...said, title: said.title ?? name }, earlier: [before(said, name, at, row.updated_at ?? store.now())] } };
     return [{ draft: first, sent: () => tables.set(`${MINE}${name}`, now) }];
   });
@@ -97,5 +98,5 @@ export function ownStarter(store: Store, tables: SyncTables, name: string): Ref 
 }
 
 /** Does this row keep to its computer when all rows are read: a starter nobody did anything to? */
-export const staysAsPlanted = (store: Store, row: { readonly id: Ref; readonly source: string | null; readonly archived: number }): boolean =>
-  row.source === TOLD_SOURCE && row.archived === 0 && store.versions(row.id).every((v) => isSetRevision(v.reason)) && (store.contradictionsOf([row.id]).get(row.id) ?? []).length === 0;
+export const staysAsPlanted = (store: Store, row: { readonly id: Ref; readonly source: string | null; readonly archived: number; readonly about: string | null }): boolean =>
+  row.source === TOLD_SOURCE && row.archived === 0 && row.about === null && store.tagsOf(row.id).length === 0 && store.feelingsFor(row.id).length === 0 && store.versions(row.id).every((v) => isSetRevision(v.reason)) && (store.contradictionsOf([row.id]).get(row.id) ?? []).length === 0;

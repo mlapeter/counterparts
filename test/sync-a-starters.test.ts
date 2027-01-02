@@ -131,6 +131,8 @@ test("corrected on both: both wordings stand on both", async () => {
   await rounds(a, b, a);
   expect(live(a)).toEqual(live(b));
   expect(live(a).filter((t) => /Odile|Bram/.test(t)).length).toBe(2);
+  // As for any memory corrected on two computers: each correction is an answer of its own, and no question is left.
+  for (const c of [a, b]) expect(c.store.contradictions().map((p) => p.state)).toEqual(["settled", "settled"]);
   expect([which(a, TAKE), which(b, TAKE)].map((x, i) => [a, b][i]?.store.row(x)?.archived)).toEqual([1, 1]);
   expect([waits(a), waits(b)]).toEqual([0, 0]);
 });
@@ -321,4 +323,30 @@ test("one written over in place and erased: no print of its words is left", asyn
   expect(a.store.isErased(id)).toBe(true);
   for (const c of [a, b]) expect(JSON.stringify(c.store.syncRead((t) => t.db.all("SELECT key, value FROM sync_state")))).not.toContain(print);
   expect([live(a), live(b)].flat().filter((t) => t.includes("zanzikiln"))).toEqual([]);
+});
+
+test("done between turning sync on and the first round, which reads all rows twice: a tag, a let-go, a correction and a delete all arrive", async () => {
+  await b.remember({ text: "Bram sweeps the bakehouse on Mondays." });
+  await rounds(b);
+  const c = await computer(root, "c", log, clock);
+  c.store.fenceWith(() => false);
+  plantV2(c.store, "local");
+  c.store.syncStep((t) => t.set("round.rowsOwed", "new"));
+  const titles = [TAKE, changed.title, ...c.store.toldIds().map((x) => c.store.row(x)?.title ?? "").filter((t) => t !== TAKE && t !== changed.title)];
+  const [x, y, z, w] = titles as [string, string, string, string];
+  await correct(c, "Odile", which(c, x));
+  c.did(() => c.store.archive(which(c, y), "let-go"));
+  c.did(() => c.store.tagMemory(which(c, z), ["kiln"], "session"));
+  const [cw, bw] = [which(c, w), which(b, w)];
+  await remove(c, cw);
+  for (let i = 0; i < 3; i += 1) for (const m of [c, b]) expect((await syncRound(m.store, () => log)).stopped).toBeNull();
+  expect(live(b)).toEqual(live(c));
+  expect(live(b).filter((t) => t.includes("Odile")).length).toBe(1);
+  expect(b.store.tagsOf(which(b, z)).map((t) => t.tag)).toEqual(["kiln"]);
+  expect([b.store.holdState(bw) !== null, waits(b), waits(c)]).toEqual([true, 0, 0]);
+  clock += 2 * DAY;
+  for (const m of [b, c]) m.now = clock;
+  for (const m of [c, b, c, b]) expect((await syncRound(m.store, () => log, { between: () => void sweepHeldRemovals(m.store, { now: clock }) })).stopped).toBeNull();
+  expect([c.store.isErased(cw), b.store.isErased(bw)]).toEqual([true, true]);
+  c.server.counterpart.close();
 });

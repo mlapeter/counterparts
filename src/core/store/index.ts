@@ -216,6 +216,7 @@ import { summarizeDay } from "../event-rollup.js";
 import type { RollupRow, RolledDay } from "../event-rollup.js";
 import type { CacheVacuumState, EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
 import {
+  ABOUT_SETTERS,
   occurredOnOf,
   saidByOf,
   statusOf,
@@ -3443,7 +3444,7 @@ export class Store {
         oldId,
       );
       // v9: the about-me mark travels too (the first original that has one).
-      carryAboutMark(this.ops, oldId, successorId);
+      this.carryMark(oldId, successorId);
       carryWriteFacts(this.ops, oldId, successorId);
       if (opts.carryReturns === true) this.copyReturnsRaw(oldId, successorId);
       return { saw: row.content_hash, at };
@@ -3451,6 +3452,25 @@ export class Store {
     this.note({ did: "superseded", old: oldId, by: successorId, reason, ...told });
     this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: successorId, reason });
+  }
+
+  /**
+   * The old memory's mark for one that was there already: a marking like any
+   * other, by whoever made the old one, so that it is told (`core/sync/`). Made
+   * only where the replacement is: on another computer the old memory's mark
+   * may be another by then, and each would keep its own. A store that never
+   * synced copies it, as it always did.
+   */
+  private carryMark(fromId: string, toId: string): void {
+    if (this.applying) return;
+    const from = this.requireRow(fromId);
+    const to = this.requireRow(toId);
+    const mark = aboutMarkOf(from.about);
+    const by = from.about_by as AboutSetter | null;
+    if (mark === null || to.about !== null) return;
+    const synced = (this.syncRead((t) => t.computer()) ?? null) !== null;
+    if (!synced || to.type !== "memory" || rowTombstoned(to) || by === null || !(ABOUT_SETTERS as readonly string[]).includes(by) || (by !== "owner" && isReaderHostRow(to))) carryAboutMark(this.ops, fromId, toId);
+    else this.setAbout(toId, mark, { by });
   }
 
   /**
@@ -3466,7 +3486,7 @@ export class Store {
     this.mutate("carryInto", () => {
       this.requireRow(fromId);
       this.requireRow(toId);
-      carryAboutMark(this.ops, fromId, toId);
+      this.carryMark(fromId, toId);
       carryWriteFacts(this.ops, fromId, toId);
       this.craftBornInto(fromId, toId);
       if (opts.returns !== false) this.copyReturnsRaw(fromId, toId);

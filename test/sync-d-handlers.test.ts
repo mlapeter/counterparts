@@ -12,7 +12,7 @@ import { supersede, undo } from "../src/core/reconsolidation.js";
 import { MAX_LANDED, applyIncoming, retryAside } from "../src/core/sync/apply.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
-import type { Action, AnyAction, Ref } from "../src/core/sync/types.js";
+import type { Action, ActionDraft, AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer, picture, plain } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -363,7 +363,8 @@ describe("a memory replaced, and one put away", () => {
       expect([x.name, x.store.resolve(old)]).toEqual([x.name, nb]);
       expect([na, nb].map((i) => x.store.row(i)!.archived)).toEqual([0, 0]);
       expect(x.store.contradictionBetween(na, nb)).toMatchObject({ id: pair.id, state: "unsettled" });
-      expect(clashes(x)).toEqual(["two-replacements"]);
+      // Only where the one that lost its place was made.
+      expect([x.name, clashes(x)]).toEqual([x.name, x === a ? ["two-replacements"] : []]);
     }
     expect(picture(b)).toEqual(picture(a));
     expect(picture(c)).toEqual(picture(a));
@@ -392,6 +393,8 @@ describe("a row that a computer reads again, which hadn't heard of an undo", () 
   /** As `merge/rows.ts` would tell it: a new id, and the instant it was done. */
   const row = (c: Computer, what: string): string => `mrg_${c.store.syncRead((t) => t.computer())!}_${what}`;
 
+  const rowOf = (d: ActionDraft, first: { at: number; computer: string }): ActionDraft => ({ ...d, payload: { ...d.payload, first } }) as ActionDraft;
+
   for (const by of ["a replacement", "an archive"] as const) {
     test(`${by}: in recall on every computer, the one that sent it too; one made after the undo stands`, async () => {
       const [a, b, c] = [await add("a"), await add("b"), await add("c")];
@@ -401,11 +404,12 @@ describe("a row that a computer reads again, which hadn't heard of an undo", () 
       const out = (x: Computer): void => (by === "an archive" ? x.store.archive(old, "supersede") : void x.store.supersedeInto(old, next, "supersede"));
       a.did(() => out(a), () => [went(a.now)]);
       const first = a.now;
+      const named = { at: first, computer: a.store.syncRead((t) => t.computer())! };
       await meet(a, b, c);
-      a.did(() => a.store.restoreSuperseded(old, "supersede"), () => [{ kind: "supersede.undo", payload: { old, by: by === "an archive" ? null : next, reason: "supersede" } }]);
+      a.did(() => a.store.restoreSuperseded(old, "supersede"), () => [{ kind: "supersede.undo", payload: { old, by: by === "an archive" ? null : next, reason: "supersede", of: named } }]);
       await a.send();
       // Not read yet when its rows go.
-      c.did(() => 0, () => [{ ...went(first), id: row(c, "first") }]);
+      c.did(() => 0, () => [{ ...rowOf(went(first), named), id: row(c, "first") }]);
       await c.send();
       await meet(c, b, a);
       const live = (): boolean[] => [a, b, c].map((x) => x.store.row(old)!.archived === 0);
@@ -413,7 +417,7 @@ describe("a row that a computer reads again, which hadn't heard of an undo", () 
 
       b.now = a.now + HOUR;
       b.did(() => out(b), () => []);
-      b.did(() => 0, () => [{ ...went(b.now), id: row(b, "since") }]);
+      b.did(() => 0, () => [{ ...rowOf(went(b.now), { at: b.now, computer: b.store.syncRead((t) => t.computer())! }), id: row(b, "since") }]);
       await meet(b, a, c);
       expect(live()).toEqual([false, false, false]);
     });
@@ -425,13 +429,14 @@ describe("a row that a computer reads again, which hadn't heard of an undo", () 
     const next = await save(a, { text: "The ferry leaves at eight." });
     a.did(() => supersede(a.store, { holds: next, over: old, how: "corrected", source: "settle", actor: "owner" }));
     const first = a.now;
+    const named = { at: first, computer: a.store.syncRead((t) => t.computer())! };
     await meet(a, b, c);
     const pair = a.store.contradictionBetween(old, next)!;
     a.did(() => undo(a.store, { pair: pair.id, actor: "owner" }));
     await a.send();
     c.did(() => 0, () => [
-      { kind: "settle", at: first, id: row(c, "settle"), payload: { pair: pair.id, a: pair.a, b: pair.b, how: "corrected", holds: next, over: old, actor: "owner", why: null, archived: true } },
-      { kind: "archive", at: first, id: row(c, "archive"), payload: { id: old, reason: "corrected" } },
+      { kind: "settle", at: first, id: row(c, "settle"), payload: { pair: pair.id, a: pair.a, b: pair.b, how: "corrected", holds: next, over: old, actor: "owner", why: null, archived: true, first: named } },
+      { kind: "archive", at: first, id: row(c, "archive"), payload: { id: old, reason: "corrected", first: named } },
     ]);
     await c.send();
     await meet(c, b, a);

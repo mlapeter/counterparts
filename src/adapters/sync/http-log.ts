@@ -42,6 +42,8 @@ export class SyncStopped extends Error {
 
 /** One request's longest wait. */
 export const REQUEST_MS = 60_000;
+const OTHERS_RENEWAL_LOOKS = 10;
+const OTHERS_RENEWAL_MS = 200;
 /** Renewed this long before it runs out. */
 const EARLY_MS = 60_000;
 
@@ -156,11 +158,20 @@ export class HttpLog implements AccountLog {
   }
 
   private async renew(had: SignIn): Promise<SignIn> {
+    const asked = Date.now();
     const res = await this.post(
       `${had.origin}/oauth/token`,
       { "Content-Type": "application/x-www-form-urlencoded" },
       new URLSearchParams({ grant_type: "refresh_token", refresh_token: had.refresh, client_id: had.client, resource: `${had.origin}${SYNC_RESOURCE_PATH}` }).toString(),
     );
+    if (res.status === 503) {
+      // Another program of this computer's may be renewing it just now: then its answer is here in a moment.
+      for (let i = 0; i < OTHERS_RENEWAL_LOOKS; i += 1) {
+        const now = this.o.kept.read();
+        if (now !== null && now.client === had.client && now.refresh !== had.refresh) return now;
+        await new Promise((done) => setTimeout(done, OTHERS_RENEWAL_MS));
+      }
+    }
     if (res.status >= 500 || res.status === 429) throw new SyncStopped("offline");
     const said = await this.body(res);
     if (res.status !== 200) {
@@ -169,9 +180,12 @@ export class HttpLog implements AccountLog {
       if (!over) throw new SyncStopped("offline");
       return this.inItsPlace(this.o.kept.forget(had), had, "token");
     }
+    // By the server's clock where it says: a request may have hung on the way, and come after one asked for later.
+    const date = Date.parse(res.headers.get("date") ?? "");
+    const given = Number.isNaN(date) ? asked : date;
     const next = signInFrom(had.origin, had.client, said, had.refresh);
     if (next === null) throw new SyncStopped("unreadable");
-    return this.inItsPlace(this.o.kept.write(next, had), had, "signed-out");
+    return this.inItsPlace(this.o.kept.write({ ...next, given }, had), had, "signed-out");
   }
 
   /** What is kept once a renewal was answered. Another window may have renewed the same one, and its is as good; a sign-in of a later turning on has its own round. */

@@ -754,6 +754,19 @@ export async function pictured(p: Place): Promise<Record<string, unknown>> {
   });
 }
 
+/** The print of the words a memory was first made from, by its name: an erase finds the capture files of the computer it was said on by it (`cli/removal.ts#chaseHashes`). */
+async function prints(p: Place): Promise<Map<string, { readonly session: string; readonly print: string | null }>> {
+  return await p.look((s) => {
+    const out = new Map<string, { readonly session: string; readonly print: string | null }>();
+    for (const [id, m] of Object.entries(picture({ store: s } as unknown as Pictured) as Record<string, Said>)) {
+      const o = (m["meta"] as { readonly origin?: { readonly session?: string; readonly spanHash?: string | null } } | undefined)?.origin;
+      const name = s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))].sort()[0]) ?? id;
+      if (typeof o?.session === "string" && !s.isErased(id)) out.set(name, { session: o.session, print: o.spanHash ?? null });
+    }
+    return out;
+  });
+}
+
 /** What is in recall, the same in every one of these places: words, tags, feelings, dates, people, marks. Leaves out what CONTRACT section 4 leaves to each store: what its own librarian archived and the tags its own nights took from people's cards, my page and `Me`, and the starters; what stays on a computer (`STAYS`); and handoffs, which the online memory has no folder for. */
 export async function alike(...places: Place[]): Promise<void> {
   const seen = [];
@@ -761,6 +774,10 @@ export async function alike(...places: Place[]): Promise<void> {
     const all = Object.entries(await pictured(p)) as [string, Said][];
     seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told" && !JSON.stringify(m).toLowerCase().includes(STAYS) && !/"role":"(?:handoff|page)"/.test(JSON.stringify(m["meta"]))).map(([id, m]): [string, Said] => [id, { ...m, tags: (m["tags"] as string[]).filter((t) => !t.endsWith(":card")) }]).sort(([a], [b]) => (a < b ? -1 : 1))) });
   }
+  const printed = await Promise.all(places.map(async (p) => ({ name: p.name, has: await prints(p) })));
+  for (const { name, has } of printed)
+    for (const [id, o] of has)
+      if (o.print === null && o.session.startsWith(`sess_${name}_`)) assert.ok(printed.every((x) => (x.has.get(id)?.print ?? null) === null), `${name} lost the print of ${id}, which was said there`);
   const first = seen[0]!;
   for (const s of seen.slice(1)) {
     assert.deepEqual(Object.keys(s.has), Object.keys(first.has), `${s.name} and ${first.name} have other memories: ${difference(first.has, s.has)}`);

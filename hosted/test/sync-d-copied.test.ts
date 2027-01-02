@@ -260,7 +260,7 @@ for (const [what, note] of [["gone", null], ["not to be read", "{broken"], ["of 
         const said = await cli(name, ["sync", "--on", "--server", r.origin], { as, fetch: c.fetch });
         assert.notEqual(said.code, 0);
         assert.match(said.text, state === "on" ? /no note of which account it syncs with, so nothing was sent or read/ : /which account with is gone or can't be read.*Nothing was sent or changed/);
-        assert.match(said.text, /counterparts backup --out <folder>.*close every other app.*counterparts import/);
+        assert.match(said.text, /counterparts sync --leave-account.*says what that means, and asks/);
         assert.deepEqual(c.asked.filter((p) => p !== "/sync/identity" && !p.startsWith("/oauth")), []);
       }
     }
@@ -277,14 +277,11 @@ test("an account deleted and made again with the same address: it says so, and w
   const since = await remember("again", "/work/again", "The cat door was painted green.");
   const no = await on("again", { as: cat });
   assert.notEqual(no.code, 0);
-  assert.match(no.text, /an older account that had the same address, cat@example\.com.*counterparts backup --out <folder>.*counterparts import <file>/s);
+  assert.match(no.text, /an older account that had the same address, cat@example\.com.*counterparts sync --leave-account/s);
   assert.doesNotMatch(no.text, /sign out|first used with/i);
 
-  const out = dirOf("again-copy");
-  assert.equal((await cli("again", ["backup", "--out", out])).code, 0);
-  const file = readdirSync(out, { recursive: true }).map(String).find((f) => f.endsWith(".sqlite"))!;
-  const came = await cli("again", ["import", join(out, file), "--yes", "--nothing-is-open"]);
-  assert.equal(came.code, 0, came.text);
+  const left = await cli("again", ["sync", "--leave-account"]);
+  assert.equal(left.code, 0, left.text);
   const yes = await on("again", { as: cat });
   assert.equal(yes.code, 0, yes.text);
   await otherOf(cat, "cats-other");

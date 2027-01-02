@@ -39,8 +39,9 @@ import { earlierHandoffOf } from "../store/index.js";
 import { likenessTo } from "../likeness.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
-import { COPIED, namesAsSource } from "./made-from.js";
-import { bagOf, draftsOf } from "./merge/rows.js";
+import { namesAsSource, COPIED } from "./made-from.js";
+import { nameOf } from "./named.js";
+import { bagOf, draftsOf, renewed } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
 import { copyOf } from "./page-cut.js";
 import { pagesApart, unprintPages } from "./page.js";
@@ -187,6 +188,8 @@ export function cutUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): voi
 const DELETES: ReadonlySet<string> = new Set(["hold", "release", "erase", "delete.found"]);
 /** A memory and what was written about it in passing, sent again without that: only the last of its kind for one memory counts. */
 const ONLY_A_REASON: ReadonlySet<string> = new Set(["settle", "settle.undo", "supersede", "supersede.undo", "archive", "mark.about", "mark.core", "handoff.retire"]);
+
+const NAMED: ReadonlySet<string> = new Set(["settle", "supersede", "archive"]);
 
 const isRow = (x: unknown): x is Ref => typeof x === "string" && /^(?:mem|epi|sch)_/.test(x);
 
@@ -350,7 +353,9 @@ class Sieve {
     }
     if (ONLY_A_REASON.has(a.kind)) {
       const clean = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, (k === "reason" || k === "why") && this.said(v).size > 0 ? TAKEN_OUT : v]));
-      this.reasons.push({ of, id: a.id, draft: { kind: a.kind, at: a.at, payload: clean } as unknown as ActionDraft });
+      // Sent again, it is the same one still.
+      if (NAMED.has(a.kind) && clean["first"] === undefined) clean["first"] = nameOf(a);
+      this.reasons.push({ of: a.kind === "settle" || a.kind === "settle.undo" ? a.id : of, id: a.id, draft: { kind: a.kind, at: a.at, payload: clean } as unknown as ActionDraft });
       this.gone.push(a.id);
       return;
     }
@@ -437,7 +442,7 @@ class Sieve {
   /** What to send for the ones to be emptied, under ids of their own: the merge's may be the ones just emptied. */
   drafts(): ActionDraft[] {
     const fresh = newActionId().slice(4, 12);
-    const memories = [...this.again].flatMap((id) => this.asItIs(id) ?? []).map((d): ActionDraft => ({ ...d, id: d.id === undefined ? newActionId() : d.id.replace(/^(mrg_cmp_[A-Za-z0-9-]+_[a-z]+_)/, `$1${fresh}-`) }));
+    const memories = [...this.again].flatMap((id) => this.asItIs(id) ?? []).map((d): ActionDraft => ({ ...d, id: d.id === undefined ? newActionId() : renewed(d.id, fresh) }));
     return [...memories, ...this.reasons.filter((r) => this.last.get(r.of) === r.id).map((r) => r.draft)];
   }
 }

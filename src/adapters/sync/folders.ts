@@ -9,8 +9,11 @@
  * the repository's top folder on another computer.
  */
 import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { isHome } from "../../core/counterpart-projects.js";
+import { containsSecret } from "../../core/encode/secrets.js";
 import { HANDOFF_ROLE } from "../../core/handoff/index.js";
 import { NO_ADDRESS, STATE } from "../../core/sync/tables.js";
 import { joinFolder } from "../../core/sync/handlers/project-join.js";
@@ -23,8 +26,10 @@ export function gitAddress(folder: string): ProjectAddress | null {
   for (let at = resolve(folder); ; at = dirname(at)) {
     const url = remoteUrl(join(at, ".git"));
     if (url !== undefined) {
-      const repo = url === null ? null : normalAddress(url);
+      const repo = url === null ? null : normalAddress(spelledOut(url));
       const inside = relative(at, resolve(folder)).split(sep).join("/");
+      // A home folder kept in git: what lies in it are a person's folders by name, and no part of that repository.
+      if (inside !== "" && isHome(at)) return null;
       return repo === null || inside === "" ? repo : `${repo}#${inside}`;
     }
     if (dirname(at) === at) return null;
@@ -43,8 +48,43 @@ export function normalAddress(url: string): ProjectAddress | null {
   const forge = /^(?:github|gitlab|bitbucket)\./.test(host);
   const path = (m[2] as string).replace(/[?#].*$/, "").replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
   if (path === "" || host === "localhost" || path.startsWith(".") || /\s/.test(path) || (!forge && /(?:^|\/)(?:home|users|documents and settings|~[^/]*)(?:\/|$)/i.test(path))) return null;
+  // A token may be a step of the path itself.
+  if (containsSecret(path) || /(?:^|\/)(?:\w*token|auth|secret)\/|(?:^|\/)(?=\w*\d)(?=\w*[a-z])\w{32,}(?:\/|$)/i.test(path)) return null;
   // These hosts take any case for an owner and a name.
   return `${host}/${forge ? path.toLowerCase() : path}`;
+}
+
+/**
+ * Without the short names this computer alone knows: git's `insteadOf` and a
+ * `Host` of ssh's (`git@github-work:me/app`). Another computer has its own for
+ * the same repository. Only those two words are read from the two files.
+ */
+function spelledOut(url: string): string {
+  const home = process.env["HOME"] || homedir();
+  let best = "", to = "", section: string | null = null;
+  for (const line of linesOf(join(home, ".gitconfig"))) {
+    const at = /^\s*\[\s*([^\s"\]]+)\s*(?:"([^"]*)")?\s*\]/.exec(line);
+    if (at !== null) section = at[1]?.toLowerCase() === "url" ? (at[2] ?? null) : null;
+    const short = /^\s*insteadOf\s*=\s*"?(.+?)"?\s*$/i.exec(line)?.[1];
+    if (section !== null && short !== undefined && url.startsWith(short) && short.length > best.length) [best, to] = [short, section];
+  }
+  const full = `${to}${url.slice(best.length)}`;
+  const m = /^((?:ssh:\/\/)?(?:[^@/\s]+@)?)([^/:@\s]{2,})([:/].*)$/.exec(full);
+  if (m === null || (/^[a-z+]+:\/\//i.test(full) && !full.startsWith("ssh://"))) return full;
+  let named: readonly string[] = [];
+  for (const line of linesOf(join(home, ".ssh", "config"))) {
+    const [, key = "", value = ""] = /^\s*(\w+)(?:\s+|\s*=\s*)"?(.+?)"?\s*$/.exec(line) ?? [];
+    if (/^(?:host|match)$/i.test(key)) named = key.toLowerCase() === "host" ? value.split(/\s+/) : [];
+    if (/^hostname$/i.test(key) && named.includes(m[2] as string) && !value.includes("%")) return `${m[1] as string}${value}${m[3] as string}`;
+  }
+  return full;
+}
+function linesOf(file: string): string[] {
+  try {
+    return readFileSync(file, "utf8").split("\n");
+  } catch {
+    return [];
+  }
 }
 
 /** Undefined: no `.git` here. Null: one, with no remote. */
