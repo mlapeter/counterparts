@@ -216,7 +216,10 @@ export class Orders {
   // ── sync ──────────────────────────────────────────────────────────────────
 
   /** The online memory's turn's end, and its own timer where a delete is due (`app.ts#finishDueHolds`). */
-  private readonly onlineTurn = async (): Promise<void> => void (await settle(this.at("O").store));
+  private readonly onlineTurn = async (): Promise<void> => {
+    await settle(this.at("O").store);
+    this.titleTold();
+  };
   private async onlineTimer(): Promise<void> {
     const o = this.at("O");
     const steps = sweepSteps(o.store, { now: time.now(), wait: false });
