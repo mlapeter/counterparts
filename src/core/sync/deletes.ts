@@ -48,7 +48,7 @@ import type { Undone } from "./delete-state.js";
 import type { SyncTables } from "./tables.js";
 import type { Action, ActionDraft, AnyAction, Instant, MemoryAsWritten, Payloads, Ref } from "./types.js";
 import { SETTLES_WHEN_META_KEY } from "../types.js";
-import { rowsSaying, unknownSaidIn } from "../store/night-quotes.js";
+import { alsoSaidIn, rowsSaying } from "../store/night-quotes.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 
@@ -428,24 +428,19 @@ function namedByHolds(store: Store, tables: SyncTables, id: Ref): void {
 
 /**
  * ONE ROW MAY SAY TWO MEMORIES, and the delete of one be undone elsewhere. Erased here by its own clock it empties the
- * row, and then nobody here can tell that it said the other: that one's erase would name nothing, and those who never
- * had it keep its words. So right before rows are emptied they are noted, by id and wording, for every other memory they
- * say that the others may not know: one that is hidden, and one that hasn't been sent and may be deleted yet.
+ * row, and then nobody here can tell that it said the other: that one's erase would name nothing, and who never had it,
+ * or hadn't read so far, keeps its words. So right before rows are emptied they are noted, by id and wording, for every
+ * other memory they say: it may be on a delete, or be deleted yet.
  */
 export function noteSaidAlso(store: Store, ids: readonly Ref[]): void {
   const rows = new Set((store.syncRead((t) => ids.flatMap((id) => [DELETE_KEY.NAMED, DELETE_KEY.ROWS].flatMap((k) => t.get(`${k}${id}`)?.split(" ") ?? [])).map((x) => t.here(rowNamed(x)))) ?? []));
   if (rows.size === 0) return;
-  for (const id of unknownSaidIn(store, rows, new Set(ids))) {
+  for (const id of alsoSaidIn(store, rows, new Set(ids))) {
     store.syncStep((t) => {
-      const said = namesSaid(store, t, rowsSaying(store, id, likeThese(store, [id])).filter((x) => rows.has(rowNamed(x))));
+      const said = namesSaid(store, t, rowsSaying(store, id, likeThese(store, [id]), { among: rows }).filter((x) => rows.has(rowNamed(x))));
       const key = `${DELETE_KEY.ALSO}${id}`;
       if (said.length > 0) t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), ...said])].join(" "));
     });
-  }
-  // Those the others have since got look for themselves.
-  for (const { ref } of store.syncRead((t) => keysUnder(t, DELETE_KEY.ALSO)) ?? []) {
-    const row = store.row(ref);
-    if (row === undefined || store.isErased(ref) || (store.holdState(ref) === null && store.othersHave(row))) store.syncStep((t) => t.set(`${DELETE_KEY.ALSO}${ref}`, null));
   }
 }
 
