@@ -16,6 +16,7 @@ import { MOVE_IN_WORDS } from "../src/move-in.js";
 import { MOVE_IN_DETAILS, MOVE_IN_DETAILS_TOGETHER, MOVE_IN_LEAD_APART, MOVE_IN_SCRIPT, MOVE_IN_UNDO_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
@@ -224,7 +225,7 @@ test("the first computer to sync leaves the same way back, open once that comput
   }
 });
 
-test("an erase that came from a computer doesn't leave its words in the copy: the way back goes with them", async () => {
+for (const copy of ["whole", "damaged"] as const) test(`an erase that came from a computer doesn't leave its words in the copy (${copy}): the way back goes with them`, async () => {
   const { root, remove } = tempRoot("sync-b-back");
   const r = await rig(root, { moveIn: true, sync: true });
   try {
@@ -240,8 +241,11 @@ test("an erase that came from a computer doesn't leave its words in the copy: th
       await r.app.finishDueHolds();
     };
     await laptop.append(save("mem_vane", "The weather vane on the barn points the wrong way."));
+    if (copy === "damaged") writeFileSync(join(kept, DATABASE_FILE), "not a database any more");
     await erase("mem_vane");
-    assert.ok(existsSync(kept), "it never held that one");
+    // Nobody can say what a damaged one holds.
+    assert.equal(existsSync(kept), copy === "whole", "it never held that one");
+    if (copy === "damaged") return;
     const entries = (await laptop.ask("read", { after: 0 })).body.entries as { action: { words: string[] } }[];
     const river = entries.find((e) => JSON.stringify(e).includes("walk by the river"))!.action.words[0]!;
     await erase(river);

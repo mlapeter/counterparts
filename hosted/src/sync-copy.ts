@@ -217,21 +217,31 @@ const looked = new WeakMap<Store, number>();
  * an erased memory. It knows of the deletes that were waiting when it was made;
  * a computer can send one that began long before, or an erase with no wait. So
  * once a memory it holds is erased here, the copy goes, and the way back with it.
+ * So does a copy that can't be read: nobody can say what is in it, and no undo
+ * could use it.
  */
 function dropCopyOfErased(store: Store): void {
   const tenant = dirname(store.dir);
   const before = beforeOf(tenant, Date.now());
   const seq = store.removalSeq();
   if (before === null || looked.get(store) === seq) return;
-  const copy = openReadOnly(before.db, true);
-  try {
-    const row = copy.prepare("SELECT 1 FROM memories WHERE id = ? AND body <> ''");
-    const holds = (id: string): boolean => (row.all(id) as unknown[]).length > 0;
-    if (store.deniedIds().some((id) => store.isErased(id) && holds(id))) dropBefore(tenant);
-  } finally {
-    copy.close();
-  }
+  const erased = store.deniedIds().filter((id) => store.isErased(id));
+  if (holdsAny(before.db, erased)) dropBefore(tenant);
   looked.set(store, seq);
+}
+
+/** Does this copy still have one of these memories? One that can't be read counts as having them. */
+function holdsAny(database: string, ids: readonly string[]): boolean {
+  let copy: ReturnType<typeof openReadOnly> | null = null;
+  try {
+    copy = openReadOnly(database, true);
+    const row = copy.prepare("SELECT 1 FROM memories WHERE id = ? AND body <> ''");
+    return ids.some((id) => (row.all(id) as unknown[]).length > 0);
+  } catch {
+    return true;
+  } finally {
+    copy?.close();
+  }
 }
 
 /** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
