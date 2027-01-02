@@ -18,6 +18,7 @@ import { contentWords } from "../self/content-words.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
 import type { Db } from "./db.js";
 import type { DreamChangeRow, DreamRow, MemoryRow, ReflectionRow, Store } from "./index.js";
+import { reasonsOnRows } from "./reasons.js";
 import { REDACTED_REFLECTION, candidatesWithout, saidInDetail } from "./reflection-words.js";
 
 /** Does a text say what the deleted memory said? */
@@ -25,7 +26,11 @@ export interface Quotes {
   (text: string): boolean;
   /** The memory's words of meaning. */
   readonly words: ReadonlySet<string>;
+  /** What this test left of a text already: by then only looked up. */
+  readonly cuts?: Cuts;
 }
+/** By a title and a text, what is left of the text and what was lost; null when nothing may stay. The words are the key, so one that changed is cut anew. */
+export type Cuts = Map<string, { readonly text: string; readonly lost: string; readonly kept: string } | null>;
 
 /** What a redacted dream journal says instead, title and entry. */
 export const REDACTED_JOURNAL_TITLE = "(redacted)";
@@ -58,6 +63,16 @@ export function quotesOf(store: Pick<Store, "list" | "docFrequency">, db: Db, me
   return Object.assign(likenessTo(store, [memory.body], { title: memory.title, elsewhere: saidByOthers(db, gone) }), { words: contentWords(memory.body) });
 }
 
+/**
+ * The same for a reason on another row (`reasons.ts`), which goes whole: there a phrase that three others have is
+ * everybody's, however long, and a sentence that three others say whole. "We will see how it goes." then costs nobody a
+ * reason. It does with only two others, when those others are deleted too, when the memory's sentence goes on with
+ * something of its own ("... on weekdays, and the smith takes it"), and past so many searches (`likeness.ts#SEARCHES`).
+ */
+export function quotedByReason(store: Pick<Store, "list" | "docFrequency">, db: Db, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): Likeness {
+  return likenessTo(store, [memory.body], { title: memory.title, elsewhere: saidByOthers(db, gone), anyLength: true });
+}
+
 /** A JSON id list without `id`, and whether it had it. */
 function without(json: string, id: string): { json: string; had: boolean } {
   try {
@@ -80,11 +95,24 @@ interface Cut {
 /** Null when the night has to go whole: nothing would be left, or what is left still says it. */
 function cutWords(text: string | null, title: string | null, quotes: Quotes): Cut | null {
   if (text === null || text === "") return null;
+  const key = JSON.stringify([title, text]);
+  let left = quotes.cuts?.get(key);
+  if (left === undefined) {
+    left = leftOf(text, title, quotes);
+    quotes.cuts?.set(key, left);
+  }
+  return left === null ? null : { text: left.text, goes: goesWith(left, quotes) };
+}
+
+/** Of a title, or a line of its own: does it say it too, or name what only the lost sentences named? */
+const goesWith = (left: { readonly lost: string; readonly kept: string }, quotes: Quotes) => (words: string | null): boolean =>
+  words !== null && words !== "" && (quotes(words) || givesAway(words, left.lost, left.kept));
+
+function leftOf(text: string, title: string | null, quotes: Quotes): { text: string; lost: string; kept: string } | null {
   const cut = quotes(text) ? cutNight(text, quotes, quotes.words) : { text, lost: title !== null && quotes(title) ? title : "" };
   if (cut === null) return null;
-  const kept = cut.text.replace(CUT_MARK, "");
-  const goes = (words: string | null): boolean => words !== null && words !== "" && (quotes(words) || givesAway(words, cut.lost, kept));
-  return quotes(`${title === null || goes(title) ? "" : title}\n${kept}`) ? null : { text: cut.text, goes };
+  const left = { ...cut, kept: cut.text.replace(CUT_MARK, "") };
+  return quotes(`${title === null || goesWith(left, quotes)(title) ? "" : title}\n${left.kept}`) ? null : left;
 }
 
 /** A dream's title and journal without memory `id`; null when they stay as they are. `changed`: it changed that memory. */
@@ -160,14 +188,26 @@ export const reflectionNights = (db: Db): ReflectionNight[] => db.all("SELECT id
 export const dreamsChanging = (db: Db, id: string): ReadonlySet<string> =>
   new Set(db.all<{ dream_id: string }>("SELECT DISTINCT dream_id FROM dream_changes WHERE ref = ? OR ref2 = ?", id, id).map((r) => r.dream_id));
 
+/** Of one memory: each text the word test was asked about, and each it cut. */
+export interface NightsAsked {
+  readonly said: Map<string, boolean>;
+  readonly cuts: Cuts;
+  /** And each reason (`quotedByReason`). */
+  readonly reasons: Map<string, boolean>;
+}
+
 /** What a decision asks the word test, answered a step at a time; its result once nothing it asked is unanswered. */
-function* settled<T>(said: Map<string, boolean>, asking: Quotes & Likeness, make: (quotes: Quotes) => T): Generator<void, T> {
+function* settled<T>({ said, cuts }: NightsAsked, asking: Quotes & Likeness, make: (quotes: Quotes) => T): Generator<void, T> {
   for (;;) {
     const open = new Set<string>();
     // Unanswered is "no" for now: the sentences are asked about at the next turn, once it is known that the night has one.
-    const made = make(Object.assign((text: string): boolean => said.get(text) ?? (text !== "" && (open.add(text), false)), { words: asking.words }));
+    const now: Cuts = new Map();
+    const made = make(Object.assign((text: string): boolean => said.get(text) ?? (text !== "" && (open.add(text), false)), { words: asking.words, cuts: now }));
     yield;
-    if (open.size === 0) return made;
+    if (open.size === 0) {
+      for (const [key, left] of now) cuts.set(key, left);
+      return made;
+    }
     for (const text of open) {
       said.set(text, yield* asking.steps(text));
       yield;
@@ -177,14 +217,15 @@ function* settled<T>(said: Map<string, boolean>, asking: Quotes & Likeness, make
 
 /**
  * EVERY QUESTION THE ERASE OF THESE MEMORIES WILL ASK THE WORD TEST, answered a step at a time, by deciding what it will
- * decide, one memory after the other as it does: the second finds the nights as the first left them. Nothing is written.
+ * decide, one memory after the other as it does: the second finds the nights as the first left them. Then the reasons on
+ * rows (`reasons.ts`), each asked whole. Nothing is written. What it cut is handed over too, so the write only looks it up.
  */
 export function* askedOfNights(
   store: Pick<Store, "list" | "docFrequency">,
   db: Db,
   memories: readonly { readonly id: string; readonly title: string | null; readonly body: string }[],
-): Generator<void, Map<string, Map<string, boolean>>> {
-  const answers = new Map<string, Map<string, boolean>>();
+): Generator<void, Map<string, NightsAsked>> {
+  const answers = new Map<string, NightsAsked>();
   const ids = memories.map((m) => m.id);
   const dreams = dreamNights(db);
   const reflections = reflectionNights(db).map((r) => ({
@@ -193,18 +234,21 @@ export function* askedOfNights(
   }));
   const changes = db.all<ProposedNight>("SELECT dream_id, seq, detail FROM dream_changes WHERE action = 'belief-candidate'");
   yield;
+  const reasons = [...new Set(reasonsOnRows(db).map((r) => r.why))];
+  yield;
   for (const m of memories) {
     const said = new Map<string, boolean>();
-    answers.set(m.id, said);
+    const asked: NightsAsked = { said, cuts: new Map(), reasons: new Map() };
+    answers.set(m.id, asked);
     const asking = quotesOf(store, db, m, ids);
     const changed = dreamsChanging(db, m.id);
     yield;
     for (const [i, d] of dreams.entries()) {
-      const now = yield* settled(said, asking, (q) => dreamWithout(d, m.id, changed.has(d.id), q));
+      const now = yield* settled(asked, asking, (q) => dreamWithout(d, m.id, changed.has(d.id), q));
       if (now !== null) dreams[i] = { ...d, ...now };
     }
     for (const r of reflections) {
-      const now = yield* settled(said, asking, (q) => {
+      const now = yield* settled(asked, asking, (q) => {
         const left = reflectionWithout(r.row, m.id, q);
         return left === null ? null : { row: left.row, memory: r.memory === undefined || r.row.entry_id === m.id ? r.memory : left.entryMemory(r.memory.title, r.memory.body) };
       });
@@ -215,12 +259,17 @@ export function* askedOfNights(
     let quotes: Quotes = asking;
     const candidates = candidatesWithout(db, (x) => x === m.id, (text) => quotes(text));
     for (const [i, c] of changes.entries()) {
-      const detail = yield* settled(said, asking, (q) => ((quotes = q), candidates.change(`${c.dream_id}#${String(c.seq)}`, c.detail)));
+      const detail = yield* settled(asked, asking, (q) => ((quotes = q), candidates.change(`${c.dream_id}#${String(c.seq)}`, c.detail)));
       if (detail !== null) changes[i] = { ...c, detail };
     }
     for (const r of reflections) {
-      const detail = yield* settled(said, asking, (q) => ((quotes = q), candidates.reflection(r.row.detail)));
+      const detail = yield* settled(asked, asking, (q) => ((quotes = q), candidates.reflection(r.row.detail)));
       if (detail !== null) r.row = { ...r.row, detail };
+    }
+    const byReason = quotedByReason(store, db, m, ids);
+    for (const why of reasons) {
+      asked.reasons.set(why, yield* byReason.steps(why));
+      yield;
     }
   }
   return answers;
@@ -236,6 +285,7 @@ export function hiddenRows(db: Db, denied: (id: string) => boolean): { id: strin
 interface Gone {
   readonly id: string;
   readonly quotes: Quotes;
+  readonly byReason: Likeness;
   readonly candidates: ReturnType<typeof candidatesWithout>;
 }
 
@@ -267,7 +317,7 @@ export class SeenNights {
       const ids = here.map((r) => r.id);
       this.gone = here.map((r) => {
         const quotes = quotesOf(this.store, this.db, r, ids);
-        return { id: r.id, quotes, candidates: candidatesWithout(this.db, (x) => x === r.id, quotes) };
+        return { id: r.id, quotes, byReason: quotedByReason(this.store, this.db, r, ids), candidates: candidatesWithout(this.db, (x) => x === r.id, quotes) };
       });
       this.kept.clear();
       this.asOf = asOf;
@@ -282,6 +332,12 @@ export class SeenNights {
     const seen = make();
     this.kept.set(key, { raw, seen });
     return seen;
+  }
+
+  /** Does this text, somebody's reason on a row (`reasons.ts`), say a deleted memory? */
+  says(text: string): boolean {
+    const gone = this.without();
+    return gone.length > 0 && this.once(`reason ${text}`, "", () => gone.some((g) => g.byReason(text)));
   }
 
   dream(d: DreamRow): DreamRow {

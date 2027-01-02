@@ -3469,7 +3469,7 @@ export class Reflections {
       const dream = this.shown.dream(dreamId);
       const changes = this.shown.dreamChanges(dreamId).filter((c) => c.undone === 0);
       const gists = changes.filter((c) => c.action === "gist" && c.ref !== null).map((c) => c.ref as string).filter(take(P.dreamed));
-      const nominations = this.store
+      const nominations = this.shown
         .coreEvents({ action: "nominated" })
         .filter((e) => e.dream_id === dreamId && take(P.dreamed)(e.memory_id))
         .map((e) => ({ id: e.memory_id, why: e.reason }));
@@ -3571,7 +3571,7 @@ export class Reflections {
       .filter((r) => r.id !== id)
       .slice(0, CORE_ASK_LOOKBACK)
       .map((r) => new Set(stringIds(parseDetail(r.detail)["coreOffered"])));
-    const reconsidering = coreAsks(this.store, day, (mid) => see(mid) !== null, offeredLately)
+    const reconsidering = coreAsks(this.shown, day, (mid) => see(mid) !== null, offeredLately)
       .filter((r) => take(6)(r.id))
       .map((r): CoreAsk => (r.pair === undefined || take(6)(r.pair.other) ? r : { id: r.id, reason: r.reason, waited: r.waited }));
 

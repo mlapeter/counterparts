@@ -509,7 +509,7 @@ function doorRefusal(store: Store, id: string, opts: { beliefMay?: boolean } = {
   if (row.superseded_by !== null) {
     return refuse("moved-on", `${id} was replaced by ${row.superseded_by}; settle with that one.`);
   }
-  if (row.archived === 1) return refuse("archived", `${id} is archived (${row.archived_reason ?? "archived"}), so it is out of recall already.`);
+  if (row.archived === 1) return refuse("archived", `${id} is archived (${store.asShown().row(id)?.archived_reason ?? "archived"}), so it is out of recall already.`);
   return null;
 }
 

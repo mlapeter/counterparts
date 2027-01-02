@@ -44,9 +44,12 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
+import { reasonsOnRows, takeReasonsOut } from "./reasons.js";
+import type { Reason } from "./reasons.js";
+import type { Likeness } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
-import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
-import type { EntryWords, Quotes } from "./night-words.js";
+import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotedByReason, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
+import type { EntryWords, NightsAsked, Quotes } from "./night-words.js";
 import { ERASED_TO_KEY, REDACTED_REFLECTION, clearCandidates, erasedSoFar } from "./reflection-words.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -152,11 +155,11 @@ export interface ChaseReport {
 /** The archived-reason a neutralized row carries, so raw SQL reads honestly too. */
 export const REMOVED_REASON = "removed-by-owner";
 
-/** What `readNights` found: of each memory, as it stood then, which texts of the nights say it. */
+/** What `readNights` found: of each memory, as it stood then, which texts of the nights say it, and what is left of each. */
 export interface NightsRead {
   /** The newest line of the removal record then. */
   readonly at: number;
-  readonly of: ReadonlyMap<string, { readonly title: string | null; readonly body: string; readonly said: ReadonlyMap<string, boolean> }>;
+  readonly of: ReadonlyMap<string, { readonly title: string | null; readonly body: string; readonly asked: NightsAsked }>;
 }
 
 /**
@@ -181,8 +184,8 @@ export function* readNights(store: Store, ids: readonly string[]): Generator<voi
     if (over()) yield;
     step = asked.next();
   }
-  const said = step.value;
-  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, said: said.get(id) ?? new Map<string, boolean>() }])) };
+  const answers = step.value;
+  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, asked: answers.get(id) ?? { said: new Map<string, boolean>(), cuts: new Map(), reasons: new Map<string, boolean>() } }])) };
 }
 
 /** Was a memory erased since, other than those it was asked for? Inside the write. */
@@ -243,6 +246,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
 
   // Unarchived by the pairs' unwinding: re-indexed after the commit, box 2 first.
   const unarchived: string[] = [];
+  /** Read once for the memory and its copies. */
+  let onRows: Reason[] | null = null;
   const one = (db: Db, id: string): ChaseReport => {
     // What the pairs' unwinding touched (v10, S6): counted for the report, and
     // the unarchived rows re-indexed after the commit, box 2 first.
@@ -328,9 +333,9 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // (`cut-night.ts`, 2027-01-02). Asked before the words below are blanked.
     const its = { title: row?.title ?? null, body: row?.body ?? "" };
     const read = nights === undefined || outOfDate(db, nights) ? undefined : nights.of.get(id);
-    const known = read !== undefined && read.body === its.body && read.title === its.title ? read.said : undefined;
+    const known = read !== undefined && read.body === its.body && read.title === its.title ? read.asked : undefined;
     let asked: Quotes | null = null;
-    const quoted: Quotes = Object.assign((text: string): boolean => known?.get(text) ?? (asked ??= quotesOf(store, db, its, all))(text), { words: contentWords(its.body) });
+    const quoted: Quotes = Object.assign((text: string): boolean => known?.said.get(text) ?? (asked ??= quotesOf(store, db, its, all))(text), { words: contentWords(its.body), cuts: known?.cuts ?? new Map() });
     const journals = redactDreamJournals(db, id, quoted);
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
@@ -338,6 +343,9 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     const reflections = redactReflections(db, id, quoted);
     // The beliefs a dream proposed from it, or that became it, or that quote it (2027-01-01).
     const proposed = clearCandidates(db, (x) => x === id, quoted);
+    // And each reason somebody wrote on a row that quotes it: the reason goes whole, what was decided stands (2027-01-02).
+    let byReason: Likeness | null = null;
+    const reasons = takeReasonsOut((onRows ??= reasonsOnRows(db)), (why) => known?.reasons.get(why) ?? (byReason ??= quotedByReason(store, db, its, all))(why));
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words
@@ -584,6 +592,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
         ...(proposed > 0 ? [{ surface: "operational.dream_changes", count: proposed }] : []),
+        ...(reasons > 0 ? [{ surface: "operational.reasons", count: reasons }] : []),
         ...(pairsGone + pairsKept > 0 ? [{ surface: "operational.contradictions", count: pairsGone + pairsKept }] : []),
         ...(restoredFade + unarchived.length - earlier > 0 ? [{ surface: "operational.contradictions.restored", count: restoredFade + unarchived.length - earlier }] : []),
       ],
