@@ -245,6 +245,36 @@ known("C3-G4", "a correction brought by the first move-in, into an empty online 
   await is([laptop, online], old, "live");
 }, true);
 
+known("D-N1", "her store's folder copied to his computer: nothing he says there reaches her account, and nothing new of hers comes to him", async ({ w, ann, laptop, desk, online }) => {
+  await save(laptop, "The kittiwake key is under the third pot.");
+  await level(laptop, desk);
+  const his = await w.person("bob@example.com").computer("his");
+  his.putBack(laptop.backUp("copied"));
+  await save(his, "The redshank boat is for sale.");
+  await save(online, "The kittiwake ledger has a torn page.");
+  await his.worker();
+  await level(laptop, desk);
+  await his.worker();
+  assert.deepEqual(filesSaying(ann.tenant, "redshank"), []);
+  for (const m of [laptop, desk]) assert.deepEqual(filesSaying(m.home, "redshank"), [], m.name);
+  assert.deepEqual(filesSaying(his.dir, "torn page"), []);
+});
+
+known("D-N1", "one person's laptop cloned to a second one: both go on, and each has what the other says", async ({ w, ann, laptop, desk, online }) => {
+  await level(laptop, desk);
+  const twin = await ann.computer("twin");
+  twin.putBack(laptop.backUp("cloned"));
+  for (let d = 0; d < 2; d += 1) {
+    await save(laptop, `The heron kettle boiled ${String(d + 2)} times.`);
+    await save(twin, `The petrel hull needs ${String(d + 2)} coats.`);
+    await w.pass(DAY);
+    for (const m of [laptop, twin, desk, laptop, twin]) await m.worker();
+  }
+  for (const m of [laptop, twin]) if ((await m.cli(["sync", "--now"])).code !== 0) await m.syncOn();
+  await level(laptop, twin, desk);
+  await alike(laptop, twin, desk, online);
+});
+
 // ── E: deletes ──────────────────────────────────────────────────────────────
 
 known("E-1", "deleted, taken back, and asked for again where the taking back wasn't heard: it is erased", async ({ w, laptop, desk, everywhere }) => {
