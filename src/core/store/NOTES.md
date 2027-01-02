@@ -2735,7 +2735,8 @@ keeps it now:
   `chased` row that names the round the file was in. No stage of its own: an older build takes `chased` for what it is.
   A sweep then only reads the `-wal` (`write-ahead.ts`), every hour, after a day daily, and says `complete` once a later
   round has written over all of it, or it was emptied. Until a day has passed nobody is told, since nothing is wrong. On a
-  person's own computer nobody has the file open and it is emptied at once; five seconds' wait is kept there. What empties
+  person's own computer nobody has the file open and it is emptied at once, or tried again for a second. Never waited for inside the
+  checkpoint, which keeps the write lock meanwhile: with others saving that went on for two minutes. What empties
   the file on a server is its own matter: `HoldSweepReport.beside` names the databases, and `finishBeside` is asked after.
 - **Its words as learned cues.** The erase asks about its own words. Whoever finishes it doesn't have them, so then every
   cue word no memory holds goes, a faded memory's with them.

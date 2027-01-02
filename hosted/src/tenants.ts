@@ -53,7 +53,7 @@ import { TUNABLES as SPAWN_TUNABLES } from "../../src/adapters/config.js";
 import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
 import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
-import { nextHoldAt } from "../../src/core/removal-hold.js";
+import { eraseWaitsAt } from "../../src/core/removal-hold.js";
 import { wakeBehind } from "../../src/core/self/index.js";
 import { localDate } from "../../src/core/time.js";
 import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
@@ -742,7 +742,7 @@ export class Tenants {
     }
     this.tell("tenant.open", storeId);
     try {
-      const at = nextHoldAt(server.counterpart.store);
+      const at = eraseWaitsAt(server.counterpart.store);
       if (at !== null) this.opts.onEraseWaiting?.(storeId, at);
     } catch {
       /* the next open asks again */
