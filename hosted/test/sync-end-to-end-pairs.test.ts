@@ -192,7 +192,9 @@ for (let seed = from; seed <= to; seed += 1) {
       for (const m of machines)
         for (const [id, name] of short) {
           if ((await m.look((s) => s.syncRead((t) => t.whyHere(t.here(id))))) !== "erased-elsewhere-and-back-here") continue;
-          for (const p of places) if (p !== m) assert.match((await standing(p, id)).is, /erased|never here/, `${name} is on ${m.name} alone, and on ${p.name}`);
+          // Somebody took the delete back late on two computers: each has it for itself.
+          const alsoThere = await Promise.all(places.map(async (p) => await p.look((s) => s.syncRead((t) => t.whyHere(t.here(id))) === "erased-elsewhere-and-back-here")));
+          for (const [i, p] of places.entries()) if (!alsoThere[i]) assert.match((await standing(p, id)).is, /erased|never here/, `${name} is on ${m.name} alone, and on ${p.name}`);
           const is = (await standing(m, id)).is;
           done.push(`at the end ${name} is on ${m.name} alone (${is})`);
           if (is !== "deleted" && is !== "erased") await forget(m, id);
