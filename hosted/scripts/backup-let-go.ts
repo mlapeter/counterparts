@@ -31,7 +31,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 
 import { LitestreamSidecar, SNAPSHOT_HOURS } from "../src/backup.js";
 import { memoryObjectStore } from "../src/egress.js";
-import { realLitestream } from "../test/fixtures/litestream-real.js";
+import { holds, realLitestream } from "../test/fixtures/litestream-real.js";
 import { RECOVERY } from "../test/helpers.js";
 import { Browser, csrfOf, rig, signInByLink } from "../test/oauth-rig.js";
 import { EnvKeyWrapper } from "../src/keys.js";
@@ -107,7 +107,7 @@ if (!isMainThread) {
         let has = read.get(key);
         if (has === undefined) {
           const body = readFileSync(join(replicas, rel));
-          read.set(key, (has = marks.filter((m) => body.includes(m))));
+          read.set(key, (has = marks.filter((m) => holds(body, m))));
         }
         for (const m of has) files.set(m, [...(files.get(m) ?? []), rel]);
       } catch {

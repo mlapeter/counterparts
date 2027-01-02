@@ -6,7 +6,7 @@
  * Beside them: how late each snapshot lands, and that a restore to 5 hours ago works right before and right after each.
  *
  * It runs INSIDE the image being tried, with that image's server code and its Litestream, on the server's own
- * generated configuration with every time divided by one number (6 hours become `--tick` seconds; nothing under a second,
+ * generated configuration with every time divided by one number (a snapshot's 6 hours become `--tick` seconds; nothing under a second,
  * so that a bucket isn't asked many times a second). Invented people.
  *
  * THE BUCKET: refused unless it is empty. At the end only what this run made is deleted, by name; anything else is
@@ -23,11 +23,11 @@ import { AwsClient } from "aws4fetch";
 
 import { openDb } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
-import { LitestreamSidecar, SNAPSHOT_HOURS, databaseDigest } from "../src/backup.js";
+import * as backup from "../src/backup.js";
 import { r2ObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { tenantDir } from "../src/tenants.js";
-import { realLitestream } from "../test/fixtures/litestream-real.js";
+import { holds, realLitestream } from "../test/fixtures/litestream-real.js";
 import { RECOVERY } from "../test/helpers.js";
 import { Browser, csrfOf, rig, signInByLink } from "../test/oauth-rig.js";
 
@@ -39,6 +39,9 @@ const DIR = need("LET_GO_DIR");
 const TICK = Number(process.argv[2] ?? "120") * 1000;
 assert.ok(TICK >= 20_000, "a tick of at least 20 seconds");
 
+const { LitestreamSidecar, databaseDigest } = backup;
+/** A build from before 2027-01-01 has no such name, and 12 hours: `--sha` can show what it did. */
+const SNAPSHOT_HOURS = (backup as { SNAPSHOT_HOURS?: number }).SNAPSHOT_HOURS ?? 12;
 const FASTER = (SNAPSHOT_HOURS * 3_600_000) / TICK;
 const HOUR = 3_600_000 / FASTER;
 const live = (ms: number): string => `${(ms / HOUR).toFixed(1)} h`;
@@ -120,7 +123,7 @@ if (there.length > 0) {
   say(`REFUSED: the bucket isn't empty (${[...by].map(([p, n]) => `${p}/ ${String(n)}`).join(", ")}). Nothing was touched.`);
   process.exit(3);
 }
-say(`the bucket is empty; 6 hours are ${String(TICK / 1000)} s here, an hour ${(HOUR / 1000).toFixed(1)} s`);
+say(`the bucket is empty; ${String(SNAPSHOT_HOURS)} hours are ${String(TICK / 1000)} s here, an hour ${(HOUR / 1000).toFixed(1)} s`);
 
 const sidecar = new LitestreamSidecar({
   spawnFn: (cmd, args, env) => (child = spawn(cmd, args, { stdio: ["ignore", "ignore", "inherit"], env })),
@@ -190,7 +193,7 @@ async function watch(): Promise<void> {
           if (has === undefined) {
             const body = await read(o.key, e.keyFile);
             if (body === null) continue;
-            held.set(k, (has = body.includes(e.mark)));
+            held.set(k, (has = holds(body, e.mark)));
           }
           if (has) n += 1;
           // A snapshot (level 9) this run's clock asked for at a tick: how long after it does the bucket date it?

@@ -103,6 +103,7 @@ if (( LETGO )); then NAME=drill-let-go TAG=$TAG-let-go RESULTS=${RESULTS%.md}-le
 STATE=$SCRATCH/$TAG-state.env                 # this script's: KEKs, store ids, TXIDs, step reached
 export DRILL_STATE=$SCRATCH/$TAG-state.json   # the client's: emails, invite codes, cookie jars, tokens, nonces
 export DRILL_NAME=$NAME
+(( ! LETGO )) || rm -f "$STATE" "$DRILL_STATE" # one from a run that failed: a local S3's throwaway secret, nothing to resume
 LOGS=$SCRATCH/logs-$TAG
 mkdir -p "$LOGS"
 LOG=$LOGS/none.log
@@ -118,7 +119,7 @@ FAILED=$LOGS/.failed; rm -f "$FAILED" # a marker file: a fail inside a $(…) su
 fail() {
   : > "$FAILED"
   note "- step $STEP **FAIL**: expected $1; saw $2. Log: $LOG"
-  if [[ $STEP != pre ]]; then note "  (resume after fixing: drill.sh --from $STEP)"; fi
+  if [[ $STEP != pre ]] && (( ! LETGO )); then note "  (resume after fixing: drill.sh --from $STEP)"; fi
   exit 1
 }
 # Anything that fails without saying so (a docker or git command under set -e) still leaves its line here.
@@ -126,7 +127,7 @@ trap 'LAST_ERR="line $LINENO: $BASH_COMMAND"' ERR
 trap 'LAST_ERR="a signal (killed)"; exit 143' TERM INT HUP
 # On exit, this script's log followers end too (the detached container lives on); a resume
 # attaches exactly one new follower, so no line is written twice.
-trap 'rc=$?; for j in $(jobs -p); do kill -INT "$j" 2>/dev/null; kill "$j" 2>/dev/null; done; if [[ $rc -ne 0 && ! -f $FAILED ]]; then note "- step $STEP **FAIL**: ${LAST_ERR:-a command} exited $rc. Log: $LOG"; [[ $STEP == pre ]] || note "  (resume after fixing: drill.sh --from $STEP)"; fi' EXIT
+trap 'rc=$?; for j in $(jobs -p); do kill -INT "$j" 2>/dev/null; kill "$j" 2>/dev/null; done; if [[ $rc -ne 0 && ! -f $FAILED ]]; then note "- step $STEP **FAIL**: ${LAST_ERR:-a command} exited $rc. Log: $LOG"; [[ $STEP == pre ]] || (( LETGO )) || note "  (resume after fixing: drill.sh --from $STEP)"; fi' EXIT
 save() { touch "$STATE"; chmod 600 "$STATE"; sed -i '' "/^$1=/d" "$STATE"; printf '%s=%q\n' "$1" "$2" >> "$STATE"; printf -v "$1" '%s' "$2"; }
 # The client: its stdout is the result line, or "expected …; saw …" with exit 1 (its stderr goes to a log).
 # --local: the client reaches the local S3 on the host's port, trusting the drill's own CA.
@@ -903,7 +904,7 @@ let_go() {
   gone || fail "no container named $NAME" "one exists (docker rm -f $NAME)"
   if (( LOCAL )); then local_s3; fi
   build_image
-  note "- image from $ENV_NAME, $SHA; litestream $LSV; 6 hours in $TICK s"
+  note "- image from $ENV_NAME, $SHA; litestream $LSV; an interval in $TICK s"
   LOG=$LOGS/run-$(date +%H%M%S).log
   # The image has the server alone: the run's own script, the test rig it borrows and its one dependency are this checkout's.
   local rc=0

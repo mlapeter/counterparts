@@ -57,6 +57,15 @@ export function localConfig(yml: string, o: { replicas: string; faster: number; 
 }
 
 /**
+ * Does a backup file hold this mark (20 random letters)? Its pages are compressed: a piece of four letters that happens to
+ * stand earlier in the page is written as a reference to it, which splits the mark. Seven letters in a row are enough.
+ */
+export function holds(body: Buffer, mark: string): boolean {
+  for (let i = 0; i + 7 <= mark.length; i++) if (body.includes(mark.slice(i, i + 7))) return true;
+  return false;
+}
+
+/**
  * The program to name as `LITESTREAM_BIN` (or `LitestreamSidecar`'s `binary`): `replicate` and `restore` both. Its log: `<dir>/litestream.log`.
  * `replicas` "" keeps the server's own (a test bucket: RUNBOOK, "The timed run on a test bucket"), only faster.
  */
