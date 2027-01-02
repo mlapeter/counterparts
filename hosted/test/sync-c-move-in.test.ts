@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 
+import { run } from "../../src/adapters/cli/commands.js";
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
 import { holdForRemoval } from "../../src/core/removal-hold.js";
@@ -771,6 +772,113 @@ describe("what was deleted, and is an earlier version online", () => {
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.ok(JSON.stringify(res.body).includes("also an earlier version of a memory here"), JSON.stringify(res.body));
     assert.ok((await online.recall("bakery corner opens")).includes("opens at seven"));
+  });
+});
+
+describe("a correction taken back on the computer after a move-in, and the computer brought again", () => {
+  const [NINE, TEN] = ["The ferry leaves at nine in the morning.", "The ferry leaves at ten in the morning."];
+  /** One correction made on the computer and brought; `id`s are the same online. */
+  const corrected = async (): Promise<{ laptop: Laptop; online: Online; nine: string; pair: string }> => {
+    const { laptop, online } = await twoLives();
+    const nine = await laptop.remember({ title: "Ferry time", text: NINE });
+    const ten = await laptop.remember({ title: "Ferry time now", text: TEN });
+    for (const id of [nine, ten]) await laptop.server.call("recall", { session: "s1", handle: id });
+    await laptop.server.call("remember", { session: "s1", settle: { holds: ten, over: nine, how: "corrected", why: "the board at the pier" } });
+    const pair = laptop.server.counterpart.store.contradictions()[0]!;
+    assert.deepEqual([pair.state, laptop.server.counterpart.store.row(nine)!.archived], ["settled", 1]);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+    return { laptop, online, nine, pair: pair.id };
+  };
+  const live = async (online: Online, nine: string): Promise<{ nine: boolean; state: string }> => {
+    await online.r.app.tenants.close(online.storeId);
+    const s = Store.open({ dir: join(online.tenant, "store") });
+    try {
+      return { nine: s.row(nine)!.archived === 0, state: s.contradictions()[0]?.state ?? "none" };
+    } finally {
+      s.close();
+    }
+  };
+  /** The person's own command. */
+  const settle = async (dir: string, ...args: string[]): Promise<void> => {
+    const said: string[] = [];
+    const code = await run(["settle", ...args, "--dir", dir], { io: { out: (l: string) => void said.push(l), err: (l: string) => void said.push(l) } as never, env: { HOME: tmp.root } });
+    assert.equal(code, 0, said.join("\n"));
+  };
+  const onlineSettle = async (online: Online, ...args: string[]): Promise<void> => {
+    await online.r.app.tenants.close(online.storeId);
+    await settle(join(online.tenant, "store"), ...args);
+  };
+
+  test("`counterparts settle --undo` reaches the online memory: the first is in recall again there, and a third time changes nothing", async () => {
+    const { laptop, online, nine, pair } = await corrected();
+    await settle(laptop.dir, "--undo", pair);
+    assert.equal(laptop.server.counterpart.store.row(nine)!.archived, 0);
+    for (let i = 0; i < 2; i += 1) {
+      const r = await online.bring(await laptop.exported());
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const now = await live(online, nine);
+      assert.equal(now.nine, true);
+      assert.notEqual(now.state, "settled");
+    }
+    assert.ok((await online.recall("when does the ferry leave in the morning")).includes("leaves at nine"));
+  });
+
+  test("what the online side settled by itself since stands, also when it was the same answer", async () => {
+    const { laptop, online, nine, pair } = await corrected();
+    await onlineSettle(online, "--undo", pair);
+    const store = laptop.server.counterpart.store;
+    const ten = store.list({ type: "memory" }).find((id) => store.row(id)!.body === TEN)!;
+    assert.equal((await live(online, nine)).nine, true);
+    await onlineSettle(online, "--holds", ten, "--against", nine, "--how", "corrected", "--why", "asked at the harbour");
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+    await settle(laptop.dir, "--undo", pair);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+  });
+
+  test("what the online side had settled by itself before the computer's answer came stands as well", async () => {
+    const { laptop, online } = await twoLives();
+    const nine = await laptop.remember({ title: "Ferry time", text: NINE });
+    const ten = await laptop.remember({ title: "Ferry time now", text: TEN });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const answer = ["--holds", ten, "--against", nine, "--how", "corrected", "--why", "the board at the pier"];
+    await onlineSettle(online, ...answer);
+    await settle(laptop.dir, ...answer);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    await settle(laptop.dir, "--undo", laptop.server.counterpart.store.contradictions()[0]!.id);
+    assert.equal(laptop.server.counterpart.store.row(nine)!.archived, 0);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+  });
+
+  test("taken back and answered the other way: the new answer is the online one too", async () => {
+    const { laptop, online, nine, pair } = await corrected();
+    const store = laptop.server.counterpart.store;
+    const ten = store.list({ type: "memory" }).find((id) => store.row(id)!.body === TEN)!;
+    await settle(laptop.dir, "--undo", pair);
+    await settle(laptop.dir, "--holds", nine, "--against", ten, "--how", "corrected", "--why", "the new board says nine");
+    assert.equal(store.row(ten)!.archived, 1);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await live(online, nine), { nine: true, state: "settled" });
+    assert.equal((await online.recall("when does the ferry leave in the morning")).includes("leaves at nine"), true);
+  });
+
+  test("one taken back online between two move-ins stays taken back after an undo of them", async () => {
+    const { laptop, online } = await twoLives();
+    const nine = await online.remember({ title: "Ferry time", text: NINE });
+    const ten = await online.remember({ title: "Ferry time now", text: TEN });
+    for (const id of [nine, ten]) await online.call("recall", { handle: id });
+    await online.call("remember", { settle: { holds: ten, over: nine, how: "corrected", why: "the board at the pier" } });
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const s = Store.open({ dir: join(online.tenant, "store"), observer: true });
+    const pair = s.contradictions()[0]!.id;
+    s.close();
+    await onlineSettle(online, "--undo", pair);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.ok((await online.door().undo(online.personId)).ok);
+    assert.equal((await live(online, nine)).nine, true);
   });
 });
 
