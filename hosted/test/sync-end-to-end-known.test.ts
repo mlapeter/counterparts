@@ -252,7 +252,7 @@ known("E-1", "deleted, taken back, and asked for again where the taking back was
 });
 
 for (const unsent of [false, true])
-  known("E-5", `two memories felt the same way in the same few words${unsent ? ", one on a computer that is away" : ""}: one is erased, and the other keeps its feeling's words`, async ({ w, laptop, desk, online }) => {
+  holds("E-5", `two memories felt the same way in the same few words${unsent ? ", one on a computer that is away" : ""}: one is erased, and the other keeps its feeling's words`, async ({ w, laptop, desk, online }) => {
     const gone = await save(laptop, "The heron kettle boiled dry on Sunday.");
     const kept = await save(desk, "The petrel hull was scraped in May.");
     await level(laptop, desk);
@@ -269,17 +269,23 @@ for (const unsent of [false, true])
     for (const p of [laptop, desk, online]) assert.ok(await p.look((s) => JSON.stringify(s.feelingsOn([kept]).get(kept) ?? []).includes("it was so funny")), p.name);
   });
 
-known("E-9", "deleted on two computers apart and taken back before the second is heard: what was told to be back stays", async ({ w, laptop, desk, online, everywhere }) => {
+known("E-9", "deleted on two computers apart, and taken back before the second delete is heard: that one stands and it is told, and a second undo brings the memory back", async ({ w, laptop, desk, online, everywhere }) => {
   const id = await save(laptop, ATTIC);
   await level(laptop, desk);
   desk.offline = true;
   await forget(laptop, id);
   await forget(desk, id);
   await level(laptop);
-  const said = await undo(online, id);
-  assert.equal(said["reason"], "released");
+  assert.equal((await undo(online, id))["reason"], "released");
   desk.offline = false;
   await level(laptop, desk);
+  // An undo ends the deletes that stood when the person asked, and nobody had heard of the desk's.
+  await is(everywhere, id, "deleted");
+  const told = (await Promise.all([laptop, desk, online].map(async (p) => JSON.stringify(await p.tool("remember", { text: `Something else, said on the ${p.name}.` }))))).join();
+  assert.match(told, /also deleted on another computer/);
+  await undo(online, id);
+  await level(laptop, desk);
+  await is(everywhere, id, "live");
   await w.pass(30 * HOUR);
   await level(laptop, desk);
   await is(everywhere, id, "live");
