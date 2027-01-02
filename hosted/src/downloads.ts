@@ -1,20 +1,14 @@
 /**
  * THE DOWNLOADS' PLACES (OWN1). A download is a copy of somebody's memory, in plain text, on the same disk the stores are
- * on, for as long as its reader takes. So: one of a kind per account, a few in all, and not too much together; and when
- * the account is deleted, its copies go at once.
+ * on, for as long as its reader takes. So: one of a kind per account, and not too much together; and when the account is
+ * deleted, its copies go at once. Never by how many accounts: a few small ones that don't read would keep everybody out.
  *
  * The readable one's zip is also MADE one at a time: the render and the zip hold the process. Sending it holds no one up.
  */
 export type DownloadKind = "readable" | "sqlite";
-export interface DownloadLimits {
-  /** Accounts that may have one under way. */
-  readonly count: number;
-  /** No new one while as much waits for its readers. */
-  readonly bytes: number;
-}
 const MB = 1024 * 1024;
-/** The SQLite file has more room: it is the whole memory, to take elsewhere. */
-export const DOWNLOAD_LIMITS: Readonly<Record<DownloadKind, DownloadLimits>> = { readable: { count: 8, bytes: 256 * MB }, sqlite: { count: 10, bytes: 1024 * MB } };
+/** No new one while other accounts' take as many bytes. The SQLite file has more room: it is the whole memory, to take elsewhere. */
+export const DOWNLOAD_BYTES: Readonly<Record<DownloadKind, number>> = { readable: 256 * MB, sqlite: 1024 * MB };
 
 /** One download, from the press of the button until its file is gone. */
 export interface DownloadPlace {
@@ -33,6 +27,7 @@ interface Open {
   readonly kind: DownloadKind;
   making: boolean;
   ended: boolean;
+  /** Its store's size until it is made, then its own. */
   bytes: number;
   letGo: () => void;
   remove: () => void;
@@ -40,30 +35,31 @@ interface Open {
 
 export class Downloads {
   private readonly open = new Set<Open>();
-  private readonly limits: Readonly<Record<DownloadKind, DownloadLimits>>;
+  private readonly limits: Readonly<Record<DownloadKind, number>>;
 
-  constructor(limits = DOWNLOAD_LIMITS) {
+  constructor(limits = DOWNLOAD_BYTES) {
     this.limits = limits;
   }
 
-  /** A place to make one; or why not: another is being made, or enough wait for their readers (this account's own aside). */
-  begin(personId: string, kind: DownloadKind): DownloadPlace | "making" | "waiting" {
+  /** A place to make one of a store of `size` bytes; or why not: another is being made, or other accounts' take the room. */
+  begin(personId: string, kind: DownloadKind, size: number): DownloadPlace | "making" | "waiting" {
     const all = [...this.open].filter((o) => o.kind === kind);
     if (kind === "readable" && all.some((o) => o.making)) return "making";
-    const others = all.filter((o) => o.personId !== personId);
-    const { count, bytes } = this.limits[kind];
-    if (new Set(others.map((o) => o.personId)).size >= count || others.reduce((a, o) => a + o.bytes, 0) >= bytes) return "waiting";
+    // An account's largest, not all it has asked for at once: only the last of those stays.
+    const others = new Map<string, number>();
+    for (const o of all) if (o.personId !== personId) others.set(o.personId, Math.max(o.bytes, others.get(o.personId) ?? 0));
+    if ([...others.values()].reduce((a, b) => a + b, 0) >= this.limits[kind]) return "waiting";
     const nothing = (): void => undefined;
-    const mine: Open = { personId, kind, making: true, ended: false, bytes: 0, letGo: nothing, remove: nothing };
+    const mine: Open = { personId, kind, making: true, ended: false, bytes: size, letGo: nothing, remove: nothing };
     this.open.add(mine);
     return {
       get ended() {
         return mine.ended;
       },
       made: () => void (mine.making = false),
-      send: (size, letGo, remove) => {
+      send: (bytes, letGo, remove) => {
         for (const o of this.open) if (o !== mine && o.personId === personId && o.kind === kind) o.letGo();
-        Object.assign(mine, { making: false, bytes: size, letGo, remove });
+        Object.assign(mine, { making: false, bytes, letGo, remove });
       },
       done: () => void this.open.delete(mine),
     };

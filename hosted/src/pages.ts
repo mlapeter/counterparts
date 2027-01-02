@@ -147,6 +147,8 @@ export interface PagesOptions {
   readonly exportIdleMs?: number;
   /** The downloads under way, shared with what deletes an account. Default: its own. */
   readonly downloads?: Downloads;
+  /** The size of a person's store, for the room its copy will take while it is made. Absent: counted once it is made. */
+  readonly storeSize?: (personId: string) => number;
   /**
    * PLG1: the hooks keys (`hooks-keys.ts`), only while `AppOptions.hooksDoor` is on. Absent: the account page
    * has no keys section and the two forms are a 404.
@@ -876,7 +878,7 @@ const DELETE_LATER_WORDS =
   "Deleting locks your account and your memory at once: every connected AI is disconnected, and your memory isn't read by us or any AI, shown or used. After 24 hours your memory, its backups and its key are erased, unless you sign in before then and keep your account. Download your memory first if you want a copy.";
 /** The account page's delete section in view (WARM2): one line; the rest in its Details fold. */
 const DELETE_LINE = "Your memory is locked at once and erased after 24 hours. Changed your mind? Sign in before then and keep it.";
-const DELETE_NOW_WORDS = "your memory, its backups and its key are erased at once, and your account is closed. It can't be undone.";
+const DELETE_NOW_WORDS = "your memory, its backups and its key are erased at once, and your account is closed. It can't be undone. A download that is still running stops, so let it finish first.";
 const AFTER_ERASE_WORDS = "Your account email is purged from our encrypted account backups within 24 hours of the erase. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.";
 // HD1 shipped a chat's delete of one memory (EX1, 2026-11-04): the words follow
 // its reply (`mcp/server-words.ts`) and the manual.
@@ -2175,7 +2177,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         const readable = p === "/account/export-readable";
         const make = readable ? opts.exportReadable : opts.exportStore;
         if (make === undefined) return false;
-        const place = downloads.begin(personId, readable ? "readable" : "sqlite");
+        const place = downloads.begin(personId, readable ? "readable" : "sqlite", opts.storeSize?.(personId) ?? 0);
         if (typeof place === "string") {
           const making = place === "making";
           message(res, 429, making ? "Try again in a minute" : "Try again in a few minutes", making ? EXPORT_BUSY_WORDS : EXPORT_WAITING_WORDS, { href: "/account", text: "Your account" });

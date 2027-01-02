@@ -463,9 +463,18 @@ describe("OWN1: the readable download", () => {
     for (let i = 0; i < 4; i++) slow.push((await slowReader(me, mine, "/account/export")).socket);
     for (let i = 0; i < 100 && underWay() > 1; i++) await new Promise((r) => setTimeout(r, 20));
     assert.equal(underWay(), 1, "the last one's copy");
-    const res = await other.browser.form("/account/export", { csrf: theirs });
+    // And a store's size is counted from the start.
+    const sizes: number[] = [];
+    const begin = Downloads.prototype.begin;
+    Downloads.prototype.begin = function (...a) {
+      sizes.push(a[2]);
+      return begin.apply(this, a);
+    };
+    const res = await other.browser.form("/account/export", { csrf: theirs }).finally(() => (Downloads.prototype.begin = begin));
     assert.equal(res.status, 200);
-    assert.equal((await res.arrayBuffer()).byteLength, Number(res.headers.get("content-length")));
+    const length = (await res.arrayBuffer()).byteLength;
+    assert.equal(length, Number(res.headers.get("content-length")));
+    assert.ok(sizes.length === 1 && sizes[0]! >= length / 2, `${String(sizes[0])} of ${String(length)}`);
     for (const s of slow) s.destroy();
   });
 
@@ -505,18 +514,17 @@ describe("OWN1: the readable download", () => {
     assert.deepEqual(await scratchEmpty(), []);
   });
 
-  test("how many are kept for their readers: one an account, a few in all, and not too much together", () => {
-    const limits = { count: 2, bytes: 100 };
-    const d = new Downloads({ readable: limits, sqlite: limits });
+  test("how much is kept for the readers: one an account, and not too much together, however many accounts", () => {
+    const d = new Downloads({ readable: 100, sqlite: 100 });
     const gone: string[] = [];
-    const begin = (who: string, kind: "readable" | "sqlite" = "readable"): DownloadPlace => {
-      const place = d.begin(who, kind);
+    const begin = (who: string, kind: "readable" | "sqlite" = "readable", size = 0): DownloadPlace => {
+      const place = d.begin(who, kind, size);
       assert.ok(typeof place !== "string", `${who}: ${String(place)}`);
       return place;
     };
-    const send = (who: string, bytes: number): DownloadPlace => {
-      const place = begin(who);
-      assert.equal(d.begin("z", "readable"), "making");
+    const send = (who: string, bytes: number, kind: "readable" | "sqlite" = "readable"): DownloadPlace => {
+      const place = begin(who, kind, bytes);
+      if (kind === "readable") assert.equal(d.begin("z", kind, 1), "making");
       place.made();
       place.send(bytes, () => gone.push(who), () => gone.push(`${who}'s file`));
       return place;
@@ -526,24 +534,34 @@ describe("OWN1: the readable download", () => {
     assert.deepEqual(gone, ["a"]);
     a.done(); // the earlier one's end doesn't free the newer one's place
     assert.equal(d.underWay, 1);
-    const b = send("b", 20);
-    assert.equal(d.begin("c", "readable"), "waiting", "two in all");
+    const b = send("b", 80);
+    assert.equal(d.begin("c", "readable", 1), "waiting", "too much together");
     const a3 = send("a", 90); // but a's own can be replaced, and then ends
     a2.done();
     a3.done();
     b.done();
-    send("b", 100);
-    assert.equal(d.begin("c", "readable"), "waiting", "too much together");
 
-    // The SQLite one: several are made at a time, and those being made count.
-    const [c, e] = [begin("c", "sqlite"), begin("e", "sqlite")];
-    assert.equal(d.begin("f", "sqlite"), "waiting");
-    begin("c", "sqlite").done();
+    // Many accounts that never read and ask again and again: nobody else is refused for it (review of #1258).
+    for (const kind of ["readable", "sqlite"] as const) {
+      for (let round = 0; round < 3; round++) for (let i = 0; i < 40; i++) send(`idle ${String(i)}`, 1, kind);
+      begin("somebody", kind, 50).done();
+    }
+
+    // The SQLite one: several are made at a time, and a store counts from the start. Asked for many times at once, it counts once.
+    const e = new Downloads({ readable: 100, sqlite: 100 });
+    for (let i = 0; i < 12; i++) e.begin("c", "sqlite", 40);
+    const f = e.begin("f", "sqlite", 60);
+    assert.ok(typeof f !== "string");
+    assert.equal(e.begin("g", "sqlite", 1), "waiting");
+    f.done();
+    assert.notEqual(e.begin("g", "sqlite", 1), "waiting");
+
     // An account deleted: its files go, one being made is told, and nobody else's is touched.
     gone.length = 0;
-    d.end("b");
-    d.end("c");
-    assert.deepEqual([gone, c.ended, e.ended], [["b", "b's file"], true, false]);
+    send("h", 10);
+    const [k, l] = [begin("h", "sqlite"), begin("k", "sqlite")];
+    d.end("h");
+    assert.deepEqual([gone, k.ended, l.ended], [["h", "h's file"], true, false]);
   });
 
   test("where enough downloads wait for their readers, the answer says so", async () => {

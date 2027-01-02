@@ -652,6 +652,10 @@ export function createApp(opts: AppOptions): App {
   const pages = accountPages({
     accounts,
     downloads,
+    storeSize: (personId: string): number => {
+      const storeId = accounts.person(personId)?.storeId;
+      return storeId === null || storeId === undefined || tenantsRef === null ? 0 : storeBytes(tenantDir(tenantsRef.root, storeId));
+    },
     mailer: opts.mailer,
     publicOrigin,
     // The forms' key from the current cookie key, so a restart keeps them (H1); none named: random per process.
