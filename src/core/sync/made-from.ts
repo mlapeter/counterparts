@@ -5,7 +5,6 @@
  * (`Store#heldBack`, so the recorder and the sender) and the reader of whole
  * stores (`merge/rows.ts`).
  */
-import { SET_DOWN_META, setDownFactsOf } from "../self/set-down.js";
 import { parseMeta } from "../store/prose.js";
 import { linesRestOn } from "./page-cut.js";
 import type { MemoryRow } from "../store/operational.js";
@@ -30,10 +29,17 @@ export function madeFrom(store: Store, row: Pick<MemoryRow, "id" | "meta"> | und
   const r = typeof bag["reflection"] === "string" ? store.reflection(bag["reflection"]) : undefined;
   const shown = r === undefined ? [] : [r.shown, r.cites, r.share_cites].flatMap(list);
   // A line my page set down rests on what it rested on there, and a practice moved off the page on the line it was.
-  const down = setDownFactsOf(bag);
+  const down = setDownOf(bag);
   const lines = down === null ? [] : [...(down.restedOn ?? []), ...linesRestOn(store, down.lines ?? [down.line])];
-  const moved = store.row(row.id)?.kind !== "skill" ? [] : store.idsWithMetaKey(SET_DOWN_META).filter((id) => setDownFactsOf(parseMeta(store.row(id)?.meta ?? "{}", id))?.skill === row.id);
+  const moved = store.row(row.id)?.kind !== "skill" ? [] : store.idsWithMetaKey(SET_DOWN).filter((id) => setDownOf(parseMeta(store.row(id)?.meta ?? "{}", id))?.skill === row.id);
   return [...new Set([...said, ...shown, ...lines, ...moved].filter((x): x is string => typeof x === "string" && x !== row.id))];
+}
+
+/** `self/set-down.ts#SET_DOWN_META`, and what is read of it here. Not imported: that file reads the store. */
+const SET_DOWN = "setDown";
+function setDownOf(bag: Readonly<Record<string, unknown>>): { readonly line: string; readonly lines?: readonly string[]; readonly restedOn?: readonly string[]; readonly skill?: string } | null {
+  const v = bag[SET_DOWN];
+  return v !== null && typeof v === "object" && typeof (v as { line?: unknown }).line === "string" ? (v as { line: string }) : null;
 }
 
 /** All it was made from, the nearest first, through what those were made from. Never itself. */

@@ -41,7 +41,8 @@
  * role but entity, belief and current-state, so the page is skipped by the
  * index build rather than mis-filed in it.
  */
-import { hashText } from "../store/index.js";
+// Not by way of the store: it reads this file itself (`sync/page-cut.ts`), and a ring of imports can't be split for the plugin.
+import { hashText } from "../store/prose.js";
 import type { ProseDoc, Store } from "../store/index.js";
 
 /** The `meta.role` that makes a schema row THE page. One per store. */

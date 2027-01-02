@@ -10,12 +10,15 @@ import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
 import { FOLDERS_UNREAD, STATE } from "../tables.js";
 import { noteCopy } from "../page-cut.js";
+import { envelope } from "../record.js";
 import { waitsItself } from "../waiting.js";
 import { addedAt, atOnce, readRows, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, AnyAction, ComputerId, Instant, Ref } from "../types.js";
 import type { LeftBehind } from "./rows.js";
+
+export { envelope };
 
 export interface QueuedRows {
   /** Newly in the queue, or put back in it. */
@@ -149,19 +152,6 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
 export const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
 
-/** A draft of the reader's as the entry it becomes. */
-export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {
-  return {
-    id: draft.id as string,
-    computer,
-    at: draft.at ?? now,
-    format: ENTRY_FORMAT,
-    kind: draft.kind,
-    needs: draft.needs ?? needsOf(draft.kind, draft.payload as never),
-    words: draft.words ?? wordsOf(draft.kind, draft.payload as never),
-    payload: draft.payload,
-  };
-}
 
 /** One this computer sent before, to send again: its words left the queue once the old log had it. */
 function putBack(tables: SyncTables, a: AnyAction, at: Instant): boolean {

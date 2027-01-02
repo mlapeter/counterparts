@@ -74,3 +74,17 @@ export function recorderOver(tables: SyncTables, now: () => Instant, stays: (r: 
     },
   };
 }
+
+/** A draft of the reader's as the entry it becomes. */
+export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {
+  return {
+    id: draft.id as string,
+    computer,
+    at: draft.at ?? now,
+    format: ENTRY_FORMAT,
+    kind: draft.kind,
+    needs: draft.needs ?? needsOf(draft.kind, draft.payload as never),
+    words: draft.words ?? wordsOf(draft.kind, draft.payload as never),
+    payload: draft.payload,
+  };
+}

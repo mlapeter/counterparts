@@ -7,9 +7,8 @@
  */
 import { clearedMarker, findPageRow } from "../self/page.js";
 import { hashText } from "../store/prose.js";
-import { envelope } from "./merge/queue.js";
 import { PLAIN_REASON, PageHistory, noteCopy, sentCopy } from "./page-cut.js";
-import { newActionId } from "./record.js";
+import { envelope, newActionId } from "./record.js";
 import { STATE, readJson } from "./tables.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
