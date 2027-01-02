@@ -326,6 +326,9 @@ export function blankWords(db: Db, memory: Ref, at: Instant): number {
     n += 1;
   }
   db.run("DELETE FROM sync_uses WHERE memory_id = ?", memory);
+  // Which of its tags was last put on or taken off: the tag is part of the key (`handlers/order.ts`).
+  const tags = `last.mark.tags.${memory}.`;
+  db.run("DELETE FROM sync_state WHERE substr(key, 1, ?) = ?", tags.length, tags);
   return n;
 }
 

@@ -114,6 +114,8 @@ describe("a reason goes with the memory it hangs on", () => {
     "why another that gave way to it is back": { act: (s, x, y) => (s.supersedeInto(y, x, WHY), void s.restoreSuperseded(y, WHY)), kinds: ["supersede", "supersede.undo"], y: "live" },
     "why it is back": { act: (s, x, y) => (s.supersedeInto(x, y, WHY), void s.restoreSuperseded(x, WHY)), kinds: ["supersede", "supersede.undo"], y: "live" },
   };
+  // No reason, and the same fault: what was last said of a tag is kept under the tag's own name.
+  did["a tag it was given, and one taken off it"] = { act: (s, x) => (s.tagMemory(x, [MARK, `${MARK} lid`], "owner"), void s.untagMemory(x, [`${MARK} lid`])), kinds: ["mark.tags"], y: "live" };
   for (const [name, d] of Object.entries(did))
     test(`${name}: nowhere as plain bytes once the erase says complete, and the other memory stays as it was`, () =>
       world(async (w) => {
