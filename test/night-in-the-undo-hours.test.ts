@@ -18,6 +18,7 @@ import { CUT_MARK } from "../src/core/cut-night.js";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../src/adapters/config.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { requestsOf } from "../src/core/recall/standing.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 
@@ -49,12 +50,14 @@ const call = async (name: string, args: Record<string, unknown>): Promise<Record
   return r.structuredContent;
 };
 const put = (body: string): string => c.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
-const raw = (): string => JSON.stringify(["dreams", "reflections", "memories", "versions", "memory_subjects"].map((t) => c.store["ops"].all(`SELECT * FROM ${t} ORDER BY rowid`)));
+const raw = (): string => JSON.stringify(["dreams", "dream_changes", "reflections", "memories", "versions", "memory_subjects"].map((t) => c.store["ops"].all(`SELECT * FROM ${t} ORDER BY rowid`)));
 
 /** A dream and a reflection that both say it, and a memory saved after both began, so neither was shown it. */
 async function night(): Promise<{ id: string; dream: string; reflection: string; entry: string }> {
   const other = put("The ferry leaves at seven on Fridays.");
   const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+  // A belief it proposed, which says it and rests on another memory.
+  await call("dream", { phase: "propose", dream, changes: [{ action: "belief-candidate", subject: "us", text: `We both heard that ${SAID}`, sources: [other] }] });
   await call("dream", { phase: "journal", dream, title: `The ${MARK}`, text: `Lamps over a yard. ${SAID} That stayed with me. The boats were out.` });
   const reflection = String((await call("reflect", { phase: "begin", dream }))["reflection"]);
   await call("reflect", { phase: "finish", reflection, title: `Zebulon and the ${MARK}`, entry: `I like the harbour early. ${SAID} The kettle sang.`, cites: [other], share: { text: `I keep thinking that ${SAID}`, cites: [other] } });
@@ -83,6 +86,7 @@ async function read(n: { id: string; dream: string; reflection: string; entry: s
     "a chat's start": c.wake(CLAUDE_CODE_BUDGET_BYTES, { date: "2026-12-01" }, { scope: dir, session: "fresh", exportsFrom: () => true }).text,
     dream: s.dream(n.dream),
     dreams: s.dreams(),
+    "a dream's changes": s.dreamChanges(n.dream),
     reflection: s.reflection(n.reflection),
     reflections: s.reflections(),
     "shares on offer": s.reflectionsWithShare("offered"),
@@ -157,6 +161,23 @@ describe("in the hours a delete can be undone", () => {
     expect(c.store.dream(dream)!.journal).toContain("redacted");
     releaseHold(c.store, id);
     expect(c.store.dream(dream)).toMatchObject({ title: "A yard", journal: "Lamps over a yard. Somebody needed money." });
+  });
+
+  test("what a night asks about who may be told is worked out again at the delete, and at the undo", async () => {
+    const asked = "Please don't tell Petra that Zebulon sold the quagga saddle.";
+    const ferry = put("The ferry leaves at seven on Fridays.");
+    const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+    await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard." });
+    const reflection = String((await call("reflect", { phase: "begin", dream }))["reflection"]);
+    await call("reflect", { phase: "finish", reflection, title: "A harbour", entry: `I like the harbour early. ${asked} The kettle sang.`, cites: [ferry] });
+    const entry = c.store.reflection(reflection)!.entry_id!;
+    const id = put(asked);
+    const before = requestsOf(c.store, entry);
+    expect(before.join()).toContain(MARK);
+    holdForRemoval(c.store, id);
+    expect(requestsOf(c.store, entry).join()).not.toContain(MARK);
+    releaseHold(c.store, id);
+    expect(requestsOf(c.store, entry)).toEqual(before);
   });
 
   const SECOND = "Ottilie hid the brass key under the chapel step.";

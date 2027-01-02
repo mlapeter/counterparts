@@ -51,7 +51,7 @@ export interface Embedder {
 }
 
 export interface StoreOptions extends Stance {
-  /** Defaults to `dataDir()` — resolved at call time, so tests redirect via env. */
+  /** Left out: `dataDir()`, resolved at call time, so tests redirect via env. There and not a folder's name (undefined, blank): refused (`paths.ts#chosenDir`). */
   dir?: string;
   /** Retention for superseded-version rows, in LIVED days. TUNABLE; default 90. */
   retentionDays?: number;
@@ -64,6 +64,8 @@ export interface StoreOptions extends Stance {
    * that has cards. The hosted service sets it (it has no person cards). Absent: the store's settings decide.
    */
   personCards?: "off";
+  /** `OpenDbOptions.walPages` for the store's database (never its cache): hosted sets it, its backups being streamed from the `-wal`. Absent: SQLite's own. */
+  walPages?: number;
   /**
    * THE PROVENANCE CLOCK (LAUNCH-STATUS §I7, `NOTES.md` 2026-09-05).
    *

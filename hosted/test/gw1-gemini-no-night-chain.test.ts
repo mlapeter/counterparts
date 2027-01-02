@@ -54,7 +54,7 @@ interface Rig {
 
 /** A door and its tenants; `same` reopens that rig's store behind a new door (a deploy). */
 async function rig(same?: Rig): Promise<Rig> {
-  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }) });
+  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), zoneFor: () => "UTC" }); // the person's zone, as `app.ts` gives it: without it the machine's
   closers.push(() => tenants.closeAll());
   const caller: Caller = same?.caller ?? { personId: "person-a", storeId: storeId(), timeZone: "UTC" };
   const token = randomBytes(24).toString("base64url");

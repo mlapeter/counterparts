@@ -24,8 +24,11 @@ import { eventLine } from "../src/main.js";
 import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { openDb } from "../../src/core/store/db.js";
-import { failureCode } from "../../src/adapters/cli/removal.js";
+import { failureCode, sweepSteps } from "../../src/adapters/cli/removal.js";
+import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
+import type { Store } from "../../src/core/store/index.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { findSelfPage } from "../../src/core/self/page.js";
 import { followRefresh, freePort, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 
@@ -458,6 +461,172 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.match(line, /^\[hosted\] removal\.overdue storeTag=\S+: a memory deleted in chat is overdue: more than 48 h past its erase/);
     // Still hidden, and the console's door is the way out.
     assert.equal(await inStore((s) => s.holds(ghost).length), 1);
+  });
+
+  test("several due at once: everyone else's calls get in between two of them, and a second pass joins the one going", async () => {
+    const r = await rig();
+    const who = await connect(r, "several@example.com");
+    await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    const log: string[] = [];
+    const ids = await r.app.tenants.withTenant(who.storeId, {}, (t, server) =>
+      t.serial(async () => {
+        const store = server.counterpart.store;
+        const made = [1, 2, 3].map((n) => store.put({ type: "memory", kind: "fact", body: `Invented line ${String(n)} about a harbour.` }));
+        for (const id of made) assert.equal(holdForRemoval(store, id).ok, true);
+        const real = store.reindexSince.bind(store);
+        store.reindexSince = (mark) => {
+          log.push("erase");
+          return real(mark);
+        };
+        return made;
+      }),
+    );
+    let going = true;
+    const others = (): void => {
+      if (!going) return;
+      if (log.at(-1) === "erase") log.push("other");
+      setImmediate(others);
+    };
+    others();
+    r.clock.at += REMOVAL_HOLD_MS + 60_000;
+    r.app.accounts.noteRemovalDue(who.storeId, r.clock.at - 1);
+    const both = [r.app.finishDueHolds(), r.app.finishDueHolds()];
+    assert.equal(both[0], both[1]);
+    await Promise.all(both);
+    going = false;
+    assert.deepEqual(log.slice(0, 5), ["erase", "other", "erase", "other", "erase"]);
+    const left = await r.app.tenants.withTenant(who.storeId, {}, (t, server) => t.serial(async () => ids.map((id) => server.counterpart.store.row(id)!.body)));
+    assert.deepEqual(left, ["", "", ""]);
+    assert.deepEqual(r.app.accounts.removalsDue(), []);
+  });
+
+  test("with the backup's read open on the store's file: nobody waits for it, nobody is told, and the record ends once the file is let go", async () => {
+    let r = await rig();
+    const who = await connect(r, "beside@example.com");
+    await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    const inStore = <T>(fn: (s: Store) => T): Promise<T> => r.app.tenants.withTenant(who.storeId, {}, (_t, server) => Promise.resolve(fn(server.counterpart.store)));
+    const id = await inStore((s) => {
+      const made = s.put({ type: "memory", kind: "fact", body: "Invented line about a harbour. ".repeat(400) });
+      assert.equal(holdForRemoval(s, made).ok, true);
+      return made;
+    });
+    // Litestream keeps one open on every store.
+    const backup = openDb(join(tmp.root, "data", "tenants", who.storeId, "store", DATABASE_FILE));
+    backup.exec("BEGIN");
+    backup.get("SELECT COUNT(*) AS n FROM sqlite_master");
+    let longest = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 5);
+    const stages = (): Promise<string[]> => inStore((s) => s.removalRecord(id).map((x) => x.stage));
+    try {
+      r.clock.at += REMOVAL_HOLD_MS + 60_000;
+      r.app.accounts.noteRemovalDue(who.storeId, r.clock.at - 1);
+      await r.app.finishDueHolds();
+      await new Promise((res) => setTimeout(res, 20));
+      assert.ok(longest < 2_500, `held up for ${String(Math.round(longest))} ms`);
+      assert.deepEqual((await stages()).slice(-3), ["dark", "chased", "chased"]);
+      assert.equal(r.app.accounts.removalDueAt(who.storeId), r.clock.at + 3_600_000);
+      r.clock.at += 3_600_001;
+      await r.app.finishDueHolds();
+      assert.deepEqual((await stages()).slice(-3), ["dark", "chased", "chased"]);
+      assert.deepEqual(r.events.filter((e) => e.name === "removal.overdue"), []);
+      // The time lost (an older build ran in between): the next open sets it again.
+      r.app.accounts.setRemovalDue(who.storeId, null);
+      for (const c of closers.splice(0).reverse()) await c();
+      const at = r.clock.at;
+      r = await rig();
+      r.clock.at = at;
+      assert.equal(r.app.accounts.removalDueAt(who.storeId), null);
+      await stages();
+      assert.notEqual(r.app.accounts.removalDueAt(who.storeId), null);
+    } finally {
+      clearInterval(beat);
+      backup.close();
+    }
+    const other = openDb(join(tmp.root, "data", "tenants", who.storeId, "store", DATABASE_FILE));
+    other.get("PRAGMA wal_checkpoint(TRUNCATE)");
+    other.close();
+    r.clock.at += 3_600_001;
+    await r.app.finishDueHolds();
+    assert.equal((await stages()).at(-1), "complete");
+    assert.equal(r.app.accounts.removalDueAt(who.storeId), null);
+  });
+
+  test("an erase an older version left half done, which the timer has forgotten, is finished once the store is opened", async () => {
+    let r = await rig();
+    const who = await connect(r, "older@example.com");
+    await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    const id = await r.app.tenants.withTenant(who.storeId, {}, (_t, server) => {
+      const store = server.counterpart.store;
+      const made = store.put({ type: "memory", kind: "fact", body: "Invented line about a harbour." });
+      assert.equal(holdForRemoval(store, made).ok, true);
+      r.clock.at += REMOVAL_HOLD_MS + 60_000;
+      // Killed once the row was blank, as far as its record goes.
+      const steps = sweepSteps(store, { now: r.clock.at });
+      steps.next();
+      steps.return({} as never);
+      assert.equal(store.removalRecord(made).at(-1)?.stage, "chased");
+      return Promise.resolve(made);
+    });
+    r.app.accounts.setRemovalDue(who.storeId, null);
+    for (const c of closers.splice(0).reverse()) await c();
+    r = await rig();
+    r.clock.at += REMOVAL_HOLD_MS + 10 * 3_600_000;
+    const last = (): Promise<string | undefined> => r.app.tenants.withTenant(who.storeId, {}, (_t, server) => Promise.resolve(server.counterpart.store.removalRecord(id).at(-1)?.stage));
+    // Nobody asks for it: the store is not even open, and no time is set.
+    await r.app.finishDueHolds();
+    assert.deepEqual([r.app.tenants.isOpen(who.storeId), r.app.accounts.removalDueAt(who.storeId)], [false, null]);
+    await last();
+    await r.app.finishDueHolds();
+    assert.equal(await last(), "complete");
+  });
+
+  test("several people's due at once: each store's own are erased, with everyone else let in between, and one that fails holds up nobody", async () => {
+    const r = await rig();
+    const people = [await connect(r, "one@example.com"), await connect(r, "two@example.com"), await connect(r, "three@example.com")];
+    const log: string[] = [];
+    const made: { storeId: string; gone: string; stays: string }[] = [];
+    for (const [n, who] of people.entries()) {
+      await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+      await r.app.tenants.withTenant(who.storeId, {}, (t, server) =>
+        t.serial(async () => {
+          const store = server.counterpart.store;
+          const gone = store.put({ type: "memory", kind: "fact", body: `Invented line ${String(n)} about a harbour.` });
+          const stays = store.put({ type: "memory", kind: "fact", body: `Invented line ${String(n)} about a garden.` });
+          assert.equal(holdForRemoval(store, gone).ok, true);
+          made.push({ storeId: who.storeId, gone, stays });
+          const real = store.reindexSince.bind(store);
+          store.reindexSince = (mark) => {
+            log.push(String(n));
+            return real(mark);
+          };
+          // The second person's sweep can't read its own holds.
+          if (n === 1)
+            store.holds = () => {
+              throw new Error("unreadable");
+            };
+        }),
+      );
+    }
+    let going = true;
+    const others = (): void => {
+      if (!going) return;
+      if (log.length > 0 && log.at(-1) !== "other") log.push("other");
+      setImmediate(others);
+    };
+    others();
+    r.clock.at += REMOVAL_HOLD_MS + 60_000;
+    for (const m of made) r.app.accounts.noteRemovalDue(m.storeId, r.clock.at - 1);
+    await r.app.finishDueHolds();
+    going = false;
+    assert.deepEqual(log.slice(0, 3), ["0", "other", "2"]);
+    const blank = (storeId: string, id: string): Promise<boolean> => r.app.tenants.withTenant(storeId, {}, (t, server) => t.serial(async () => server.counterpart.store.row(id)!.body === ""));
+    for (const [n, m] of made.entries()) assert.deepEqual([n, await blank(m.storeId, m.gone), await blank(m.storeId, m.stays)], [n, n !== 1, false]);
+    // Left due, for the next tick.
+    assert.deepEqual(r.app.accounts.removalsDue(), [made[1]!.storeId]);
   });
 
   test("G1 L6: an erase's failure is a short code, never the error's words", () => {

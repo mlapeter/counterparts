@@ -46,10 +46,10 @@ import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
 import { dreamWithout, quotesOf, reflectionWithout } from "./night-words.js";
 import type { EntryWords, Quotes, ReflectionWords } from "./night-words.js";
-import { REDACTED_REFLECTION } from "./reflection-words.js";
+import { REDACTED_REFLECTION, clearCandidates } from "./reflection-words.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
-import { SAME_SAID } from "./joined-copies.js";
+import { SAME_SAID, holdCardFacts } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -78,6 +78,8 @@ export interface OwnerRemovalOutcome {
   notes: RemovalNote[];
   /** Hidden, and their words still in the database: the chase failed. A sweep tries again. Absent at none. */
   unfinished?: string[];
+  /** The words are out of the row, and a step after that is left: the record stops at `chased`, and a sweep comes back. */
+  waits?: true;
 }
 
 export interface OwnerRemovalPort {
@@ -100,6 +102,8 @@ export type OwnerOpSite = "chaseRemoved" | "unarchiveMerged" | "unarchiveTwin";
 export interface OwnerOpAccess {
   readonly dir: string;
   ownerMutate<T>(site: OwnerOpSite, fn: (db: Db) => T): T;
+  /** The index is owed what this write does to the rows (`store/index.ts#ERASING_META_KEY`). Inside the write. */
+  oweIndex(): void;
   rawRow(id: string): MemoryRow | undefined;
   isDenied(id: string): boolean;
   /**
@@ -176,10 +180,12 @@ export const REMOVED_REASON = "removed-by-owner";
  * chased the same way inside the same transaction. The caller has taken each
  * one dark; this door never chooses them.
  *
+ * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
+ *
  * It refuses outright unless the id is already dark: a chase without a record
  * is the one outcome worse than a chase that did not happen (§16 G10).
  */
-export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = []): ChaseReport {
+export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string): ChaseReport {
   const access = GRANTS.get(store);
   if (access === undefined) {
     throw new StoreError("OWNER_OP_UNGRANTED", { id, site: "chaseRemoved" });
@@ -280,6 +286,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // way: its entry and its share are replaced by a line saying so, and the
     // id leaves its lists. The row stays — the reflection happened.
     const reflections = redactReflections(db, id, quoted);
+    // The beliefs a dream proposed from it, or that became it, or that quote it (2027-01-01).
+    const proposed = clearCandidates(db, (x) => x === id, quoted);
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words
@@ -506,7 +514,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     }
 
     // The actor the rest of the record names (`self` for the sweep after a chat's hold, HD1).
-    const note: RemovalNote = { memoryId: id, stage: "chased", actor };
+    const note: RemovalNote = { memoryId: id, stage: "chased", actor, ...(missed === undefined ? {} : { reason: missed }) };
     store.appendRemovalRecord(note);
 
     return {
@@ -524,6 +532,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         ...(copiedWords > 0 ? [{ surface: "operational.feelings.copies", count: copiedWords }] : []),
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
+        ...(proposed > 0 ? [{ surface: "operational.dream_changes", count: proposed }] : []),
         ...(pairsGone + pairsKept > 0 ? [{ surface: "operational.contradictions", count: pairsGone + pairsKept }] : []),
         ...(restoredFade + unarchived.length - earlier > 0 ? [{ surface: "operational.contradictions.restored", count: restoredFade + unarchived.length - earlier }] : []),
       ],
@@ -534,15 +543,15 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   };
   // The memory and its joined copies, all or none.
   const report = access.ownerMutate("chaseRemoved", (db) => {
+    // In this write and no other: from the moment a row is blank, the index is known to be behind it.
+    access.oweIndex();
     const own = one(db, id);
-    return { ...own, copies: all.slice(1).map((c) => one(db, c)) };
+    const copied = all.slice(1).map((c) => one(db, c));
+    // In the same write (2027-01-01): killed after it, they were left in sight, with its words.
+    holdCardFacts(store, all);
+    return { ...own, copies: copied };
   });
   for (const back of unarchived) access.reindexLexical(back);
-  // A person card's facts written from it (2026-12-23) are its words again:
-  // out of sight now, and erased by the sweep as anything deleted in chat is.
-  for (const fact of new Set(all.flatMap((x) => store.cardFactsCiting(x, true)))) {
-    if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
-  }
   return report;
 }
 
@@ -654,7 +663,8 @@ function redactReflections(db: Db, id: string, quotes: Quotes): number {
     // record did, and names the removed id among its citations. Its words go
     // with the record's, the hash matching what is left, the id leaves
     // `meta.cites`, and its earlier versions lose their words. The row stays —
-    // the reflection happened. The removal's cache rebuild then indexes the rest.
+    // the reflection happened. The removal then indexes the rest (`Store#reindexSince`
+    // sees that the row changed).
     if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id, now.entryMemory);
     n += 1;
   }

@@ -53,8 +53,84 @@ export function saidInDetail(json: string, keep?: ReadonlySet<string>, goes: (wo
 /** Earlier erases emptied `line` already, so one there now was written after the erase. */
 const WRITTEN_SINCE: ReadonlySet<string> = new Set(["line"]);
 
+/**
+ * THE BELIEFS A DREAM PROPOSED (`belief-candidate`), the one change of a
+ * dream's whose `detail` holds words: a statement, and who it is about. It
+ * names no memory in `ref`, so an erase used to pass it by. The reflection that
+ * was shown it keeps a copy. Both lose their words, whatever was decided about
+ * it, when `gone` says so of a memory it rests on or of the belief it became,
+ * or `quoted` of what it says. The erased id leaves its `sources`; the rows, the
+ * other ids and the decision stay.
+ * What a change's `detail`, or a reflection's, becomes: null when it stays as it is. Asked by the erase, which stores it,
+ * and as a night is read while the erase can still be undone (`night-words.ts`).
+ */
+export function candidatesWithout(db: Db, gone: (id: string) => boolean, quoted: (text: string) => boolean = () => false): { readonly change: (id: string, detail: string) => string | null; readonly reflection: (detail: string) => string | null } {
+  const became = new Set<unknown>();
+  for (const r of db.all<{ detail: string }>("SELECT detail FROM reflections WHERE detail LIKE '%\"candidatesDecided\"%'")) {
+    for (const [candidate, belief] of listed(parsed(r.detail)["candidatesDecided"]).map(listed)) if (typeof belief === "string" && gone(belief)) became.add(candidate);
+  }
+  const goes = (candidate: unknown, d: Record<string, unknown>): boolean =>
+    became.has(candidate) || listed(d["sources"]).some((x) => typeof x === "string" && gone(x)) || (typeof d["statement"] === "string" && quoted(d["statement"]));
+  const emptied = (d: Record<string, unknown>): Record<string, unknown> => {
+    const without = parsed(saidInDetail(JSON.stringify(d))?.without ?? JSON.stringify(d));
+    return Array.isArray(without["sources"]) ? { ...without, sources: without["sources"].filter((x) => typeof x !== "string" || !gone(x)) } : without;
+  };
+  return {
+    change: (id, detail) => {
+      const d = parsed(detail);
+      if (!goes(id, d)) return null;
+      became.add(id);
+      const now = JSON.stringify(emptied(d));
+      return now === JSON.stringify(d) ? null : now;
+    },
+    reflection: (detail) => {
+      const d = parsed(detail);
+      const kept = listed(d["beliefCandidates"]).map((pair) => {
+        const [candidate, x] = listed(pair) as [unknown, Record<string, unknown> | undefined];
+        return x !== null && typeof x === "object" && goes(candidate, x) ? [candidate, emptied(x)] : pair;
+      });
+      const now = JSON.stringify({ ...d, beliefCandidates: kept });
+      return kept.length === 0 || now === JSON.stringify(d) ? null : now;
+    },
+  };
+}
+const listed = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const parsed = (json: string): Record<string, unknown> => {
+  try {
+    const v: unknown = JSON.parse(json);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
+/** Stores it, every dream's and reflection's. Inside the caller's transaction. Returns how many rows it emptied. */
+export function clearCandidates(db: Db, gone: (id: string) => boolean, quoted?: (text: string) => boolean): number {
+  const without = candidatesWithout(db, gone, quoted);
+  let n = 0;
+  for (const c of db.all<{ dream_id: string; seq: number; detail: string }>("SELECT dream_id, seq, detail FROM dream_changes WHERE action = 'belief-candidate'")) {
+    const now = without.change(`${c.dream_id}#${String(c.seq)}`, c.detail);
+    if (now === null) continue;
+    db.run("UPDATE dream_changes SET detail = ? WHERE dream_id = ? AND seq = ?", now, c.dream_id, c.seq);
+    n += 1;
+  }
+  for (const r of db.all<{ id: string; detail: string }>("SELECT id, detail FROM reflections WHERE detail LIKE '%\"beliefCandidates\"%'")) {
+    const now = without.reflection(r.detail);
+    if (now === null) continue;
+    db.run("UPDATE reflections SET detail = ? WHERE id = ?", now, r.id);
+    n += 1;
+  }
+  return n;
+}
+
+/** The same, for what earlier erases passed by: known by the ids, which they left. One that only quoted an erased memory can't be told. */
+export function clearErasedCandidates(db: Db): number {
+  const erased = new Set(db.all<{ memory_id: string }>("SELECT memory_id FROM removal_tombstone").map((r) => r.memory_id));
+  return erased.size === 0 ? 0 : clearCandidates(db, (id) => erased.has(id));
+}
+
 /** Meta: `log` once the words are out of the rows and maybe still in the write-ahead log, `done` after. */
-export const OLD_REFLECTION_WORDS_KEY = "erase.reflection-words";
+export const OLD_REFLECTION_WORDS_KEY = "erase.night-words";
 
 /**
  * Empty the `detail` of every reflection an earlier erase redacted, known by

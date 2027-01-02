@@ -561,7 +561,8 @@ export const DDL: readonly string[] = [
    )`,
   `CREATE INDEX IF NOT EXISTS dreams_day ON dreams (day)`,
   // v8: every change a dream made, in order, with what undoing it needs — ids
-  // and numbers only in `detail`, never words. `undone` marks a reversed row.
+  // and numbers only in `detail`, never words, but for a `belief-candidate`
+  // (its statement and a name; `reflection-words.ts#clearCandidates`). `undone` marks a reversed row.
   `CREATE TABLE IF NOT EXISTS dream_changes (
      dream_id TEXT NOT NULL REFERENCES dreams(id),
      seq      INTEGER NOT NULL,
@@ -1368,6 +1369,8 @@ export interface TombstoneRow extends Row {
 }
 
 export interface OpenOperationalOptions {
+  /** `OpenDbOptions.walPages`, for this connection. */
+  readonly walPages?: number;
   /**
    * May this open CREATE or MIGRATE the database? False for an instrument: an
    * observer that ran the DDL would be writing at open — which is both a
@@ -1545,7 +1548,7 @@ export function openOperational(path: string, opts: OpenOperationalOptions = {})
   // A WRITER converts the file to WAL; an instrument reads the mode and leaves
   // it, for the same reason it does not run the DDL — changing the journal mode
   // takes the write lock (`db.ts#convertToWal`).
-  const db = openDb(path, { wal: opts.initialize !== false });
+  const db = openDb(path, { wal: opts.initialize !== false, ...(opts.walPages === undefined ? {} : { walPages: opts.walPages }) });
   const found = readSchemaVersion(db);
   if (found === String(SCHEMA_VERSION)) {
     if (opts.initialize !== false) {

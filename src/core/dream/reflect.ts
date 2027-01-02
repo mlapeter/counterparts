@@ -2442,8 +2442,8 @@ export class Reflections {
     const candidatesNow = new Map(decidedPairs(parseDetail(row.detail)["candidatesDecided"]));
     for (const [cid, bid] of candidatesAdopted) candidatesNow.set(cid, bid);
     if (input.beliefs !== undefined && input.beliefs !== null && this.ctx.schemas !== undefined && SCHEMAS_TUNABLES.BELIEFS_BIRTH) {
-      for (const [cid] of stringIdsPairs(parseDetail(row.detail)["beliefCandidates"])) {
-        if (!candidatesNow.has(cid) && !candidatesTried.has(cid)) candidatesNow.set(cid, "let-go");
+      for (const [cid, c] of stringIdsPairs(parseDetail(row.detail)["beliefCandidates"])) {
+        if (!candidatesNow.has(cid) && !candidatesTried.has(cid) && !this.restsOnDeleted(c.sources)) candidatesNow.set(cid, "let-go");
       }
     }
     if (candidatesNow.size > 0) detail["candidatesDecided"] = [...candidatesNow];
@@ -2624,6 +2624,16 @@ export class Reflections {
     return out;
   }
 
+  /**
+   * Is a memory among these deleted? What rests on it goes with the erase a day later (a proposal:
+   * `reflection-words.ts#clearCandidates`); until then it is out of sight like the memory: a proposal is neither offered
+   * nor adopted nor let go, and no new belief rests on it. An undo brings it back.
+   */
+  private restsOnDeleted(sources: readonly string[]): boolean {
+    const denied = new Set(this.store.deniedIds());
+    return sources.some((id) => denied.has(id));
+  }
+
   private beliefsInPlay(day: number, memoryIds: readonly string[], dreamId: string | null = null): ReflectBeliefs | null {
     const schemas = this.ctx.schemas;
     if (schemas === undefined || !SCHEMAS_TUNABLES.BELIEFS_BIRTH) return null;
@@ -2689,7 +2699,7 @@ export class Reflections {
                 sources: stringIds(d["sources"]),
               };
             })
-            .filter((c) => c.statement.length > 0 && !decided.has(c.id));
+            .filter((c) => c.statement.length > 0 && !decided.has(c.id) && !this.restsOnDeleted(c.sources));
     // HELD TO ITS SHARE OF THE ROOM, ROUND-ROBIN (review of #577): the subject
     // showing the most gives up its weakest belief to `more`, until the
     // section fits — every subject keeping `BELIEFS_KEPT_PER_SUBJECT` while
@@ -2757,7 +2767,8 @@ export class Reflections {
     const lived = (id: unknown): string | null => {
       if (typeof id !== "string" || !ctx.shown.has(id)) return "not-shown-or-gone";
       const r = this.store.row(id);
-      if (r === undefined || !this.showable(r)) return "not-shown-or-gone";
+      // Nor one deleted since it was shown: it is out of sight at once, and an undo lets it back a belief again.
+      if (r === undefined || !this.showable(r) || this.restsOnDeleted([id])) return "not-shown-or-gone";
       if (r.source === "dreamed" || r.source === "reflection") return "not-lived";
       // Never a belief's lived cite (CX2): another model's note about itself.
       if (isReaderHostRow(r)) return "not-lived";
@@ -2942,7 +2953,7 @@ export class Reflections {
       }
       const sch = schemas as Schemas;
       const cand = cid === null ? undefined : offered.get(cid);
-      if (cid === null || cand === undefined) {
+      if (cid === null || cand === undefined || cand.statement === "" || this.restsOnDeleted(cand.sources)) {
         out.adopt.push({ id: cid, ok: false, reason: "candidate-not-shown", detail: "candidate is an id from beliefs.candidates (tonight's dream's)." });
         continue;
       }

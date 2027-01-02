@@ -16,8 +16,8 @@ import { likenessTo } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
 import type { Db } from "./db.js";
-import type { DreamRow, MemoryRow, ReflectionRow, Store } from "./index.js";
-import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
+import type { DreamChangeRow, DreamRow, MemoryRow, ReflectionRow, Store } from "./index.js";
+import { REDACTED_REFLECTION, candidatesWithout, saidInDetail } from "./reflection-words.js";
 
 /** Does a text say what the deleted memory said? */
 export interface Quotes {
@@ -173,6 +173,12 @@ const objectOf = (json: string): Record<string, unknown> => {
   }
 };
 
+interface Gone {
+  readonly id: string;
+  readonly quotes: Quotes;
+  readonly candidates: ReturnType<typeof candidatesWithout>;
+}
+
 /**
  * THE NIGHTS AS THEY ARE SEEN WHILE A DELETE CAN STILL BE UNDONE: what the erase will leave, with nothing stored
  * changed, so an undo brings back every word by being read again. A reflection still being written is left alone: what
@@ -180,7 +186,7 @@ const objectOf = (json: string): Record<string, unknown> => {
  */
 export class SeenNights {
   private asOf = -1;
-  private gone: { readonly id: string; readonly quotes: Quotes }[] = [];
+  private gone: Gone[] = [];
   private readonly kept = new Map<string, { readonly raw: string; readonly seen: unknown }>();
 
   private readonly store: Store;
@@ -194,12 +200,15 @@ export class SeenNights {
   }
 
   /** The deleted memories to read without, asked again only when the removal record has grown. */
-  private without(): readonly { readonly id: string; readonly quotes: Quotes }[] {
+  private without(): readonly Gone[] {
     const asOf = this.store.removalSeq();
     if (asOf !== this.asOf) {
       const here = hiddenRows(this.db, this.denied);
       const ids = here.map((r) => r.id);
-      this.gone = here.map((r) => ({ id: r.id, quotes: quotesOf(this.store, this.db, r, ids) }));
+      this.gone = here.map((r) => {
+        const quotes = quotesOf(this.store, this.db, r, ids);
+        return { id: r.id, quotes, candidates: candidatesWithout(this.db, (x) => x === r.id, quotes) };
+      });
       this.kept.clear();
       this.asOf = asOf;
     }
@@ -229,7 +238,15 @@ export class SeenNights {
     return { ...d, ...words };
   }
 
-  private reflectionNow(r: ReflectionRow): { readonly row: ReflectionWords; readonly entryMemory: (title: string | null, body: string) => EntryWords } | null {
+  /** A dream's change; only a belief it proposed has words. */
+  change(c: DreamChangeRow): DreamChangeRow {
+    if (c.action !== "belief-candidate") return c;
+    const gone = this.without();
+    const detail = gone.length === 0 ? c.detail : this.once(`change ${c.dream_id}#${String(c.seq)}`, c.detail, () => gone.reduce((d, g) => g.candidates.change(`${c.dream_id}#${String(c.seq)}`, d) ?? d, c.detail));
+    return detail === c.detail ? c : { ...c, detail };
+  }
+
+  private reflectionNow(r: ReflectionRow): { readonly row: ReflectionWords; readonly entryMemory: ((title: string | null, body: string) => EntryWords) | null } | null {
     const gone = this.without();
     if (gone.length === 0 || r.state !== "reflected") return null;
     return this.once(`reflection ${r.id}`, [r.shown, r.cites, r.share_cites, r.entry, r.share, r.share_state, r.detail].join("\n"), () => {
@@ -237,12 +254,15 @@ export class SeenNights {
       const steps: ((title: string | null, body: string) => EntryWords)[] = [];
       for (const g of gone) {
         const next = reflectionWithout(row, g.id, g.quotes);
-        if (next === null) continue;
-        row = next.row;
-        steps.push(next.entryMemory);
+        if (next !== null) {
+          row = next.row;
+          steps.push(next.entryMemory);
+        }
+        const detail = g.candidates.reflection(row.detail);
+        if (detail !== null) row = { ...row, detail };
       }
-      if (steps.length === 0) return null;
-      return { row, entryMemory: (title: string | null, body: string) => steps.reduce<EntryWords>((w, step) => step(w.title, w.body), { title, body }) };
+      if (row === r) return null;
+      return { row, entryMemory: steps.length === 0 ? null : (title: string | null, body: string) => steps.reduce<EntryWords>((w, step) => step(w.title, w.body), { title, body }) };
     });
   }
 
@@ -258,7 +278,7 @@ export class SeenNights {
     if (m.source !== "reflection" || m.body === "" || this.without().length === 0) return m;
     const r = this.db.get<ReflectionRow>("SELECT * FROM reflections WHERE entry_id = ?", m.id);
     const now = r === undefined ? null : this.reflectionNow(r);
-    return now === null ? m : { ...m, ...now.entryMemory(m.title, m.body) };
+    return now === null || now.entryMemory === null ? m : { ...m, ...now.entryMemory(m.title, m.body) };
   }
 
   /** The same for a read of many memories at once: each with its title, its whole words, or both. */
@@ -267,7 +287,7 @@ export class SeenNights {
     const entries = new Map<string, (title: string | null, body: string) => EntryWords>();
     for (const r of this.db.all<ReflectionRow>("SELECT * FROM reflections WHERE entry_id IS NOT NULL")) {
       const now = this.reflectionNow(r);
-      if (now !== null && r.entry_id !== null) entries.set(r.entry_id, now.entryMemory);
+      if (now !== null && now.entryMemory !== null && r.entry_id !== null) entries.set(r.entry_id, now.entryMemory);
     }
     if (entries.size === 0) return rows;
     return rows.map((m) => {
