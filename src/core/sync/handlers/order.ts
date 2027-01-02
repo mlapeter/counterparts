@@ -189,7 +189,9 @@ export const isWithdrawn = (tables: SyncTables, pair: Ref): boolean => tables.ge
 
 // ── tags ────────────────────────────────────────────────────────────────────
 
-const tagKey = (id: Ref, tag: string): string => lastKey("mark.tags", `${id}.${normalizeTag(tag)}`);
+/** How the keys of a memory's tags begin. An erase clears them (`delete-state.ts#forgetWords`). */
+export const tagsOf = (id: Ref): string => lastKey("mark.tags", `${id}.`);
+const tagKey = (id: Ref, tag: string): string => `${tagsOf(id)}${normalizeTag(tag)}`;
 
 /** What this computer itself did with a tag of this memory that the log has, or will have, after `seq`: that stands. */
 export function ownTagsAfter(tables: SyncTables, id: Ref, seq: number): (tag: string) => "on" | "off" | null {

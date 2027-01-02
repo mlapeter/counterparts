@@ -15,6 +15,8 @@ import type { RoundReport } from "../../src/adapters/sync/round.js";
 import { runNight } from "../../src/adapters/claude-code/night-run.js";
 import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
+import { openServer } from "../../src/adapters/mcp/index.js";
+import { BRIEFING_KEY } from "../../src/core/self/index.js";
 import { Store } from "../../src/core/store/index.js";
 import { hashText } from "../../src/core/store/prose.js";
 import { findPageRow } from "../../src/core/self/page.js";
@@ -151,6 +153,60 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       await w.rounds(c);
       assert.equal(c.store.row(other)?.body, a.store.row(other)?.body);
       assert.deepEqual(holding(c.dir, MARK), []);
+    }));
+
+  test("what was felt about it, and newer words for it, from a computer that hadn't heard of the delete: what has them from it loses them, online too (K-5)", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await w.rounds(a, b);
+      reword(b, id, "Odile moved the spare greenhouse key into the hollow oak stump.");
+      const list = await save(b, "The walk on Sunday. Odile moved the spare greenhouse key into the hollow oak stump.");
+      reword(b, list, "The walk on Sunday: boots and a flask.");
+      b.did(() => void b.store.addFeelings(id, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "what the quince brought back" }]));
+      const next = String((await b.remember({ text: "The neighbour has the spare greenhouse key now.", updates: id, how: "changed" }))["id"]);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      assert.equal((await w.inLog("quince")) && (await w.inLog("hollow oak")), true);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      await w.turn();
+      assert.deepEqual([await w.inLog("quince"), await w.inLog("hollow oak")], [false, false]);
+      for (const c of [w.online, a.store, b.store]) {
+        assert.equal(c.isErased(id), true);
+        assert.deepEqual(c.feelingsFor(next).map((f) => [f.emotion, f.carried_by]), [["proud", ""]]);
+        assert.deepEqual(holding(c.dir, "quince"), []);
+      }
+    }));
+
+  test("the online memory's saved wake, with its first wording or its last, goes when the delete arrives (K-4)", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const open = async (text: string): Promise<Ref> => String((await a.remember({ text, settles: "when a second key is cut" }))["id"]);
+      const wake = (): string => {
+        const server = openServer({ dir: w.online.dir, session: "sess_online", scope: "claude-ai:home", storeNow: () => a.now, timeZone: "UTC" });
+        server.counterpart.rebrief({ budgetBytes: 9000, at: "2026-12-01" });
+        server.counterpart.close();
+        return w.online.getMeta(BRIEFING_KEY) ?? "";
+      };
+      const [first, last] = [await open(WORDS), await open("Tomas lends the saffron kettle to nobody at all.")];
+      await w.rounds(a, b);
+      reword(a, last, "Tomas lends the indigo kettle to nobody at all.");
+      await w.rounds(a, b);
+      const saved = wake();
+      assert.ok(saved.includes(MARK) && saved.includes("indigo kettle"), saved);
+      reword(a, first, "Odile keeps the spare greenhouse key on a nail in the porch.");
+      await w.rounds(a, b);
+      assert.ok((w.online.getMeta(BRIEFING_KEY) ?? "").includes(MARK));
+      await removeIt(a, first);
+      await removeIt(b, last);
+      await w.rounds(a, b);
+      assert.doesNotMatch(w.online.getMeta(BRIEFING_KEY) ?? "", /watering can|kettle/);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      for (const words of [MARK, "indigo kettle", "saffron kettle", "nail in the porch"]) for (const dir of [w.online.dir, a.dir, b.dir]) assert.deepEqual([words, holding(dir, words)], [words, []]);
     }));
 
   test("with every computer away when the 24 hours end, the online memory does it alone; what a laptop still had to send is emptied before it sends", () =>
@@ -471,6 +527,33 @@ describe("a night that was shown the memory, and says its words", () => {
       }
       assert.equal(await w.inLog(MARK), false);
     }));
+
+  for (const sent of [true, false]) {
+    test(`a reflection that cites it and tells it in other words, ${sent ? "already sent" : "still to be sent"}: nothing of that is left anywhere`, () =>
+      world(async (w) => {
+        const OTHER = "sixpence doorway";
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        for (const c of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+        const ids = [await save(a, WORDS), await save(a, GATE)];
+        await real(w, a, b);
+        const reflection = String((await call(a, "reflect", { phase: "begin" }))["reflection"]);
+        const done = await call(a, "reflect", { phase: "finish", reflection, title: `The ${OTHER}`, entry: `Hers is a ${OTHER}, and I like it.`, cites: [ids[0]!] });
+        assert.equal(a.store.reflection(reflection)?.entry?.includes(OTHER), true, JSON.stringify(done));
+        const holds = (): string[] => [a.store, b.store, w.online].filter((s) => holding(s.dir, OTHER).length > 0).map((s) => s.dir.split("/").at(-1)!);
+        if (sent) {
+          await real(w, a, b);
+          assert.deepEqual(holds(), ["laptop", "desk", "online"]);
+        } else assert.deepEqual(holds(), ["laptop"]);
+        assert.equal(await cli(["remove", ids[0]!, "--confirm", "--dir", a.dir], { io: { out: () => undefined, err: () => undefined, prompt: async () => ids[0]! }, now: () => a.now }), 0);
+        const waits = JSON.stringify(a.store.syncRead((t) => t.db.all("SELECT kind, action FROM sync_queue")) ?? []).toLowerCase();
+        assert.equal(waits.includes(OTHER), false, waits);
+        await real(w, a, b);
+        await w.turn();
+        await real(w, a, b);
+        assert.deepEqual(holds(), []);
+        assert.equal(await w.inLog(OTHER), false);
+      }));
+  }
 
   test("erased in the middle of the night: what waited to go out doesn't say it", () =>
     world(async (w) => {

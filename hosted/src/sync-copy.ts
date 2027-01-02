@@ -37,6 +37,7 @@ import type { SyncTables } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { DELETE_KEY, SYNC_BESIDE } from "../../src/core/sync/delete-state.js";
+import { walRound } from "../../src/core/store/write-ahead.js";
 import { newActionId } from "../../src/core/sync/record.js";
 import { rebuild } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
@@ -278,7 +279,7 @@ function holdsAny(database: string, ids: readonly string[]): boolean {
 
 /** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
 const RECLAIM_KEYS = [RECLAIM_KEY, DELETE_KEY.RECLAIM] as const;
-/** A delete's side has rewritten the file itself and waits for the `-wal` alone (`SYNC_BESIDE`): its sweep had that looked at, and ends it. */
+/** What waits for the `-wal` alone (`SYNC_BESIDE`) has nothing to rebuild: `finishBeside` ends it. */
 const onlyBeside = (v: string | null | undefined): boolean => v?.startsWith(SYNC_BESIDE) === true;
 /** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
@@ -294,8 +295,8 @@ const RECLAIM_REST = 50;
  * Otherwise when to try again.
  */
 async function reclaim(store: Store, beside: () => void): Promise<number | null> {
-  const asked = (t: SyncTables): (string | undefined)[] => RECLAIM_KEYS.map((k) => t.get(k)).map((v) => (onlyBeside(v) ? undefined : v));
-  const was = store.syncRead(asked) ?? [];
+  const owed = (t: SyncTables, k: string): string | undefined => ((v) => (onlyBeside(v) ? undefined : v))(t.get(k));
+  const was = store.syncRead((t) => RECLAIM_KEYS.map((k) => owed(t, k))) ?? [];
   if (was.every((x) => x === undefined)) return null;
   const began = store.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
@@ -307,10 +308,13 @@ async function reclaim(store: Store, beside: () => void): Promise<number | null>
   if (got === "busy") return began + RECLAIM_RETRY_MS;
   // Before the keys go: cut short between the two, it is rebuilt once more, and no words are forgotten.
   if (got === "beside") beside();
+  // An erase's own isn't over yet: nothing may call it complete while the words are beside the store (`cli/removal.ts`).
+  const round = got === "beside" ? walRound(paths.operational(store.dir)) : null;
+  const then = (k: string): string | null => (k === DELETE_KEY.RECLAIM && round !== null ? `${SYNC_BESIDE}${JSON.stringify({ store: round })}` : null);
   // One that says something else now is of words taken out since.
   const more = store.syncStep((t) => {
-    asked(t).forEach((v, i) => v !== undefined && v === was[i] && t.set(RECLAIM_KEYS[i] as string, null));
-    return asked(t).some((v) => v !== undefined);
+    RECLAIM_KEYS.forEach((k, i) => was[i] !== undefined && t.get(k) === was[i] && t.set(k, then(k)));
+    return RECLAIM_KEYS.some((k) => owed(t, k) !== undefined);
   });
   const next = store.now() + RECLAIM_REST * Math.ceil(performance.now() - from);
   reclaimAfter.set(store, next);

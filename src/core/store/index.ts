@@ -143,6 +143,7 @@ import {
   preRowsMarkersIn,
 } from "./paths.js";
 import {
+  folderOf,
   ID_PREFIX,
   assertIdWellFormed,
   bodyForStorage,
@@ -199,7 +200,8 @@ import { Doing, bornDrafts, isCard } from "../sync/describe.js";
 import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
-import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
+import { MADE_OF_KEPT, ONLY_HERE, madeFromAll } from "../sync/made-from.js";
+import { handedTo } from "../sync/handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
 import { settlePage } from "../sync/page-copy-again.js";
@@ -1944,6 +1946,7 @@ export class Store {
     if (own === null) return "unread";
     for (const x of madeFromAll(this, row)) {
       const kept = this.syncRead((t) => t.whyHere(x)) ?? null;
+      if (kept === ONLY_HERE && this.othersHave(row)) continue;
       const from = kept === null ? this.row(x) : undefined;
       const fenced = kept === null ? from !== undefined && this.folderFenced(folderOf(from)) : kept === FOLDERS_UNREAD ? null : kept !== NO_ADDRESS;
       if (fenced === null) return "unread";
@@ -1986,9 +1989,9 @@ export class Store {
     let words: NightWords | null = null;
     return (t, a) => cutForQueue((words ??= new NightWords(this)), t, a);
   }
-  /** What a session saved, and what it was credited with using. */
+  /** What a session saved, what it was credited with using, and what it was handed of what stays here (`sync/handed.ts`). */
   sessionHad(session: string): string[] {
-    return this.ops.all<{ id: string }>("SELECT id FROM memories WHERE origin_session = ? UNION SELECT memory_id AS id FROM returns WHERE session = ?", session, session).map((r) => r.id);
+    return this.ops.all<{ id: string }>("SELECT id FROM memories WHERE origin_session = ? UNION SELECT memory_id AS id FROM returns WHERE session = ?", session, session).map((r) => r.id).concat(handedTo(this, session));
   }
   private syncTables(): SyncTables {
     const t: SyncTables = new SyncTables(this.ops, (enough) => waitingNow(this, t, enough).entries, this.goesAs());
@@ -1998,6 +2001,14 @@ export class Store {
   /** It came from another computer, or the account may have it: what becomes of it has to follow. */
   private wentAlready(row: MemoryRow, why: string): boolean {
     return typeof parseMeta(row.meta, row.id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => (why === FOLDERS_UNREAD ? t.queued(row.id) : t.travelled(row.id))) === true;
+  }
+
+  /**
+   * Do the person's other computers have it? One made from a memory that is only here since its undo (`ONLY_HERE`) goes on
+   * as it did then: nothing in it is a secret of a folder's. What nobody else has yet stays with what it was made from.
+   */
+  othersHave(row: MemoryRow): boolean {
+    return this.wentAlready(row, ONLY_HERE);
   }
 
   /** Was it made from a memory that stays here, or (`FOLDERS_UNREAD`) from one of which that can't be told now? Whether or not it went itself. */
@@ -2011,6 +2022,7 @@ export class Store {
         why = fenced === false ? null : fenced ? "fenced" : FOLDERS_UNREAD;
         if (why !== null && this.wentAlready(from, why)) why = null;
       }
+      if (why === ONLY_HERE && this.othersHave(row)) why = null;
       if (why === FOLDERS_UNREAD) unread = true;
       // A handoff kept for want of a git address is no secret of its folder's.
       else if (why !== null && why !== NO_ADDRESS) return MADE_OF_KEPT;
@@ -5553,7 +5565,7 @@ export class Store {
    * LIFT ONE ERASE, AND THE ID IS FREE AGAIN (sync; the coordinator's ruling, 2027-01-01): a computer that was offline
    * erased a memory whose undo the person's account had already taken. Nothing else may lift an erase, so the caller
    * (`core/sync/deletes.ts`) holds that undo in its hands, and this refuses an id that isn't erased from a delete made at
-   * exactly `heldAt`.
+   * exactly `heldAt`. A handoff's earlier versions, which went with it and have no delete of their own, are lifted with it.
    *
    * INSIDE THE WRITE THAT PUTS THE MEMORY BACK, and only there: the stripped row goes, and whatever points at the id
    * (an older memory it took the place of) is checked when that write ends. Nothing put back: nothing lifted.
@@ -5564,11 +5576,14 @@ export class Store {
       if (!this.isErased(id) || !this.removalRecord(id).some((r) => r.stage === "held" && r.at === heldAt)) return false;
       if (row !== undefined && !rowTombstoned(row)) return false;
       this.ops.exec("PRAGMA defer_foreign_keys = ON");
-      this.ops.run("DELETE FROM versions WHERE memory_id = ?", id);
-      this.ops.run("DELETE FROM memories WHERE id = ?", id);
-      this.ops.run("DELETE FROM removal_tombstone WHERE memory_id = ?", id);
-      this.ops.run("DELETE FROM meta WHERE key = ?", `${CARD_TOMBSTONE_PREFIX}${id}`);
-      this.appendRemovalRecord({ memoryId: id, stage: "restored", actor: "self", reason: "undone in time on another computer" });
+      const earlier = this.ops.all<MemoryRow>("SELECT * FROM memories WHERE instr(meta, ?) > 0", id).filter((r) => earlierHandoffOf(r) === id && rowTombstoned(r) && this.isErased(r.id));
+      for (const x of [id, ...earlier.map((r) => r.id)]) {
+        this.ops.run("DELETE FROM versions WHERE memory_id = ?", x);
+        this.ops.run("DELETE FROM memories WHERE id = ?", x);
+        this.ops.run("DELETE FROM removal_tombstone WHERE memory_id = ?", x);
+        this.ops.run("DELETE FROM meta WHERE key = ?", `${CARD_TOMBSTONE_PREFIX}${x}`);
+        this.appendRemovalRecord({ memoryId: x, stage: "restored", actor: "self", reason: "undone in time on another computer" });
+      }
       return true;
     });
   }
@@ -8587,9 +8602,3 @@ interface Indexing {
   readonly undone: Set<string>;
 }
 
-/** The folder a row was written in; a handoff keeps its own in its meta. "" when it has none. */
-function folderOf(row: MemoryRow): string {
-  if (typeof row.origin_scope === "string") return row.origin_scope;
-  const scope = row.type === "schema" ? parseMeta(row.meta, row.id)["scope"] : undefined;
-  return typeof scope === "string" ? scope : "";
-}

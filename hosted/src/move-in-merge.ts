@@ -85,6 +85,8 @@ export const asCopied = (scratch: string): string => join(scratch, "as-copied.sq
 /** In scratch, after a merge: the note of what there is now, and the copy of an earlier merge with what was said online since carried into it. */
 const notedIn = (scratch: string): string => join(scratch, NOTED);
 const broughtOn = (scratch: string): string => join(scratch, "before.sqlite");
+/** How many things had no place in it. */
+const shortIn = (scratch: string): string => join(scratch, "before.short");
 
 /** What a try left in scratch goes at once: something in it may have been erased since. */
 export function dropTry(scratch: string): void {
@@ -235,17 +237,21 @@ function bringOn(scratch: string, online: Store, kept: NonNullable<MergeFileOpti
   const db = join(dir, DATABASE_FILE);
   if (!vacuumInto(kept.db, db).ok) throw new Error("kept:copy");
   const before = Store.open({ dir, snapshotsDir: join(scratch, "snapshots"), indexLater: true, ...zone });
+  let short = 0;
   try {
     before.fenceWith(NO_FOLDER_SETTINGS);
     const was = readNoted(kept.noted);
     const r = unmerge(online, before, { computer: computerOf(online), backup: () => true, mergedAt: kept.mergedAt, ...(was === null ? {} : { was }) });
-    // Something of the online side has no place in it: the first copy stands, and an undo starts from that (`keepOn`).
-    if (!r.ok || r.aside.length > 0) return;
+    if (!r.ok) throw new Error("kept:put");
+    // What found no place in it goes on without: the undo says how many (`keepOn`). To leave the first copy standing for
+    // one of them would leave the whole of this move-in online after an undo that said it was done.
+    short = r.aside.length;
   } finally {
     before.close();
   }
   // A whole file with nothing beside it, and no word of what was erased in its free pages.
   if (!vacuumInto(db, broughtOn(scratch)).ok) throw new Error("kept:whole");
+  writeFileSync(shortIn(scratch), String(short), { mode: 0o600 });
   rmSync(dir, { recursive: true, force: true });
 }
 
@@ -264,6 +270,10 @@ export interface BeforeMerge {
   readonly mergedAt: number;
   /** When it goes. */
   readonly until: number;
+  /** Things said online between two move-ins that found no place in this copy: an undo goes without them, and says so. */
+  readonly short: number;
+  /** A later move-in's words couldn't be told apart in it (`keepWhole`): after an undo, what the computer wrote between the two is still online. */
+  readonly whole: boolean;
 }
 
 const folder = (tenant: string): string => join(tenant, BEFORE_MERGE);
@@ -297,8 +307,8 @@ function makeBefore(tenant: string, at: number, firstHold: number, make: (to: st
   }
   renameSync(part, db);
   const noted = existsSync(join(dir, NOTED)) ? NOTED : null;
-  writeInfo(dir, { mergedAt: at, until, db: DATABASE_FILE, noted });
-  return { db, noted: noted === null ? null : join(dir, noted), mergedAt: at, until };
+  writeInfo(dir, { mergedAt: at, until, db: DATABASE_FILE, noted, short: 0, whole: false });
+  return { db, noted: noted === null ? null : join(dir, noted), mergedAt: at, until, short: 0, whole: false };
 }
 
 interface Info {
@@ -306,6 +316,8 @@ interface Info {
   readonly until: number;
   readonly db: string;
   readonly noted: string | null;
+  readonly short: number;
+  readonly whole: boolean;
 }
 function writeInfo(dir: string, info: Info): void {
   const note = join(dir, INFO);
@@ -328,8 +340,15 @@ export function keepOn(tenant: string, scratch: string, now: number): void {
   copyFileSync(broughtOn(scratch), join(dir, db));
   copyFileSync(notedIn(scratch), join(dir, noted));
   for (const f of [db, noted]) flush(join(dir, f));
-  writeInfo(dir, { mergedAt: had.mergedAt, until: had.until, db, noted });
+  const short = existsSync(shortIn(scratch)) ? Number(readFileSync(shortIn(scratch), "utf8")) : 0;
+  writeInfo(dir, { mergedAt: had.mergedAt, until: had.until, db, noted, short: had.short + short, whole: had.whole });
   for (const f of [had.db, had.noted]) if (f !== null) rmSync(f, { force: true });
+}
+
+/** `keepOn` failed after the swap: the first copy stands, so an undo leaves what the computer wrote between the two. It has to say so. */
+export function keepWhole(tenant: string, now: number): void {
+  const had = beforeOf(tenant, now);
+  if (had !== null) writeInfo(folder(tenant), { mergedAt: had.mergedAt, until: had.until, db: basename(had.db), noted: had.noted === null ? null : basename(had.noted), short: had.short, whole: true });
 }
 
 /** On the disk, not only handed to the system. */
@@ -392,7 +411,7 @@ export function beforeOf(tenant: string, now: number): BeforeMerge | null {
     if (typeof v.mergedAt === "number" && typeof v.until === "number" && now < v.until && existsSync(db)) {
       // What a stop in the middle of `keepOn` left: it has words, and nothing else would look in it.
       for (const f of readdirSync(dir)) if (![INFO, basename(db), ...(noted === null ? [] : [basename(noted)])].some((n) => f === n || f === `${n}-wal` || f === `${n}-shm`)) rmSync(join(dir, f), { force: true });
-      return { db, noted, mergedAt: v.mergedAt, until: v.until };
+      return { db, noted, mergedAt: v.mergedAt, until: v.until, short: typeof v.short === "number" ? v.short : 0, whole: v.whole === true };
     }
   } catch {
     /* removed below */
@@ -425,7 +444,7 @@ export function dropCopyOfErased(tenant: string, now: number): void {
   if (before === null || !existsSync(live)) return;
   try {
     const gone = all(live, `SELECT DISTINCT r.memory_id AS id FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id WHERE (r.stage IN ('dark', 'chased', 'complete') AND COALESCE(m.body, '') = '')
-      OR (r.stage = 'erasing' AND r.reason = '${ERASED_ELSEWHERE}' AND NOT EXISTS (SELECT 1 FROM removal_record b WHERE b.memory_id = r.memory_id AND b.stage = 'released' AND b.seq > r.seq))`, false);
+      OR (r.stage = 'erasing' AND r.reason LIKE '${ERASED_ELSEWHERE}%' AND NOT EXISTS (SELECT 1 FROM removal_record b WHERE b.memory_id = r.memory_id AND b.stage = 'released' AND b.seq > r.seq))`, false);
     if (gone.length === 0) return;
     const kept = new Set(all(before.db, "SELECT id FROM memories WHERE body <> ''", true));
     if (gone.some((id) => kept.has(id))) dropBefore(tenant);

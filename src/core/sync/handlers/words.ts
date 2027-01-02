@@ -9,6 +9,7 @@ import { REPLACED, landFields, later, setStamps, stampsOf } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, givenBack, isWithdrawn, needing, noteUndone, noteUnsettled, noteWithdrawn, ownAfter, ownUnsettled, saidSince, takenBack, unsettledSince } from "./order.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { SettleHow } from "../../types.js";
+import { correctsDeleted } from "../deletes.js";
 import type { Handler } from "../apply.js";
 import type { Ref } from "../types.js";
 import type { Stamp } from "./land.js";
@@ -16,7 +17,9 @@ import type { Stamp } from "./land.js";
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
 export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
-  return byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
+  const out = byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
+  if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
+  return out;
 };
 
 /** A correction in place, made on another computer (`revise`). The later change of each field stands (`land.ts`). Builder D. */

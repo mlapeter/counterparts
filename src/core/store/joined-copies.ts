@@ -110,7 +110,7 @@ export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean
 
 /**
  * `same`: the same sentence, standing on its own (or the memory this one was joined to). `joined`: joined to it, and
- * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one. `source`: this one was
+ * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one, or a belief rests on it. `source`: this one was
  * written by a dream from it. `earlier`: one that this one
  * updated, which stays as an earlier version. `corrected`: one it corrected, kept out of recall. `replaced`: a row
  * whose place it took, kept the same way.
@@ -178,6 +178,10 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
       later.add(r.id);
       add(r.id, "made-from");
     }
+  }
+  // And a belief that rests on it: put in other words, and maybe these.
+  for (const at of [id, ...taken]) {
+    for (const r of store["ops"].all<{ id: string }>(`SELECT id FROM memories WHERE type = 'schema' AND archived = 0 AND CASE WHEN json_valid(meta) THEN EXISTS (SELECT 1 FROM json_each(meta, '$.groundedIn') WHERE value = ?) END ORDER BY id`, at)) add(r.id, "made-from");
   }
   for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
   return [...out].map(([x, how]) => ({ id: x, how }));

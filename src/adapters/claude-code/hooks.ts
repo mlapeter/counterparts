@@ -39,6 +39,7 @@
  *   (The parallel run's primacy stand-down — `parallel.enabled` and
  *   `primacy.ts` — was removed 2026-10-12; the parallel run ended 2026-09-21.)
  */
+import { noteHanded } from "../../core/sync/note-handed.js";
 import { cutForNight } from "../../core/sync/page-cut.js";
 import {
   CHECKOUT_EVENT,
@@ -1836,6 +1837,13 @@ export class ClaudeCodeAdapter extends Lifecycle {
 
   /** Dispatch by name — what the entry script calls, and what the totality test walks. */
   hook(name: HookName, input: HookInput): HookResult {
+    const out = this.hookIn(name, input);
+    // What it was handed of what stays on this computer (`sync/handed.ts`).
+    noteHanded(this.counterpart.store, input.sessionId ?? null, out.injection, input.nightRun === true);
+    return out;
+  }
+
+  private hookIn(name: HookName, input: HookInput): HookResult {
     switch (name) {
       case "session-start":
         return this.sessionStart(input);

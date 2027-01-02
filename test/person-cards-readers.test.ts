@@ -174,6 +174,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "core/dream/reflect.ts": [2, "skips, in `showable` and by source"],
   "core/dream/slices.ts": [1, "ids only"],
   "core/dream/tags.ts": [3, "skips, in the store's read"],
+  "core/likeness.ts": [1, "counts"],
   "core/other-words.ts": [1, "a delete's answer: only what was told in confidence, originals only; it gives no words"],
   "core/person-card.ts": [1, "originals only: what may be a loss or an ask since a night looked"],
   "core/recall/activate.ts": [2, "skips"],
@@ -197,6 +198,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "core/sync/waiting.ts": [2, "no words leave it: which entries wait, by what stays on this computer"],
   "core/sync/as-written.ts": [1, "no words: ids, and which stay on this computer"],
   "core/sync/merge/queue.ts": [2, "no words: ids, and which stay on this computer"],
+  "core/sync/quoted.ts": [1, "my chapters and handoffs only, never a card fact (`isMyAccount`)"],
   "core/sync/merge/rows.ts": [3, "skips them: what goes to another computer leaves card facts for its own nights to write (`isCardFact`); the tag lookup reads ids only"],
   "core/write-up-check.ts": [1, "skips"],
 };
