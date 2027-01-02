@@ -355,7 +355,7 @@ and their records; the next session's briefing, written last; a per-cycle summar
     review slack, so a shorter default would destroy the run's record from under it; no
     reader found on 2026-09-05 needs more (`NOTES.md` §15 lists them). **Kept by kind:**
     every row the store latches with a `dedup_key` — `memory.pruned`, `memory.merged`,
-    `memory.unmerged`, `band.promoted`, `band.transition`, `revision.pressure`,
+    `memory.unmerged`, `memory.brought-back`, `band.promoted`, `band.transition`, `revision.pressure`,
     `gate.chunk` — is kept at any age; that is what `repair-merged-beliefs`, the owner's
     read-only check (`memory.merged` rows with `sch_` losers), the symmetry counter (G14)
     and `schemas.story()` read, and the phase counts them as the named skip `latched`

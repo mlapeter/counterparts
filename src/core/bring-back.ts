@@ -1,0 +1,97 @@
+/**
+ * A FORGOTTEN MEMORY, USED AGAIN, COMES BACK (2027-01-02, decided by the
+ * coordinator, lightly held; it reverses the line of 2026-12-16 that a memory
+ * which only faded still counts as already kept).
+ *
+ * Forgetting here means nobody needed it. Somebody saying it again is the
+ * plainest sign that somebody does, and no search reaches a pruned row, so
+ * "duplicate" told the writer a memory was there that could not be found.
+ *
+ * THIS IS NOT AN UNARCHIVE. `Store` has none and must not grow one
+ * (`store/CONTRACT.md` §5 G2): a correction, a replacement, a merge and a
+ * removal each archive for a reason that new use does not undo. This step
+ * opens for the reasons in `FORGOTTEN_REASONS` alone, and only for a caller
+ * with a new use in hand: today the same words in an awake write
+ * (`counterpart-deposit.ts`); a use on another computer is the same step.
+ *
+ * THE OLD ROW, not a new one: its history, links and dates are about this
+ * memory, and another computer's use names it by this id.
+ */
+import { FORGOTTEN_REASONS, labelHead } from "./recall/standing.js";
+import type { Store } from "./store/index.js";
+import { localDate } from "./time.js";
+
+/** One row per return, kept at any age: ids, a day and who, never text. */
+export const BROUGHT_BACK_EVENT = "memory.brought-back";
+/** `sleep/prune.ts`' event, by name (physics' `PruneRecord.event`). */
+const LET_GO_EVENT = "memory.pruned";
+
+export type NotBroughtBack =
+  | "observer"
+  | "unknown"
+  /** Deleted, or held for deletion: asked before anything else. */
+  | "deleted"
+  /** In recall already. */
+  | "live"
+  /** Archived, and not because it was forgotten. */
+  | "not-forgotten"
+  /** A newer memory was put in its place. */
+  | "replaced"
+  /** A card, a belief, a handoff: each has its own way back (a card is born again, `schemas/` NOTES §6). */
+  | "not-a-memory";
+
+/** Why this memory may not be brought back, or null when it may. Reads only. */
+export function whyNotBroughtBack(store: Store, id: string): NotBroughtBack | null {
+  if (store.observer) return "observer";
+  if (store.deniedIds().includes(id)) return "deleted";
+  const row = store.row(id);
+  if (row === undefined) return "unknown";
+  if (row.type !== "memory") return "not-a-memory";
+  if (row.superseded_by !== null) return "replaced";
+  if (row.archived === 0) return "live";
+  if (!FORGOTTEN_REASONS.has(row.archived_reason ?? "")) return "not-forgotten";
+  // Even when that newer one was forgotten or deleted since: this one was out of date by then.
+  return labelHead(store, id) === null ? null : "replaced";
+}
+
+/** The calendar day a forgotten memory was last let go, off its event; null when none says. Never throws. */
+export function letGoOn(store: Store, id: string): string | null {
+  try {
+    const at = store.eventLog({ name: LET_GO_EVENT, ref: id, order: "desc", limit: 1 })[0]?.at;
+    return at === undefined ? null : localDate(at, store.zone());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bring one forgotten memory back into recall, as strong as one written today:
+ * its curve starts again from this lived day, with no settle's cut left on it.
+ * `uses`, returns, links, feelings and dates are its own and stay. No use is
+ * credited: as on a birth day, saying it is not yet using it.
+ *
+ * The row turns live LAST, so a stop part-way leaves it forgotten and the next
+ * use brings it back whole.
+ */
+export function bringBackForgotten(
+  store: Store,
+  id: string,
+  by: { readonly via: string; readonly session?: string | null },
+): { readonly ok: true; readonly letGoOn: string | null } | { readonly ok: false; readonly why: NotBroughtBack } {
+  const why = whyNotBroughtBack(store, id);
+  if (why !== null) return { ok: false, why };
+  const reason = store.row(id)?.archived_reason ?? "";
+  const went = letGoOn(store, id);
+  const day = store.livedDay();
+  store.updatePhysics(id, { lastUsedDay: day, fade: 1 });
+  store.appendEvent({
+    name: BROUGHT_BACK_EVENT,
+    day,
+    ref: id,
+    dedupKey: `${BROUGHT_BACK_EVENT}:${id}:${String(day)}`,
+    payload: { via: by.via, session: by.session ?? null, reason, letGoOn: went },
+  });
+  // Another process may have brought it back since the look above: it is back either way.
+  if (!store.restoreSuperseded(id, reason) && store.row(id)?.archived !== 0) return { ok: false, why: "not-forgotten" };
+  return { ok: true, letGoOn: went };
+}

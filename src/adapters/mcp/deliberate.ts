@@ -30,11 +30,12 @@ import { wireChars } from "../../core/fit/index.js";
 import { HANDOFF_META_SCOPE, handoffAuthorship, handoffTitle, isHandoffDoc, sessionWords } from "../../core/handoff/index.js";
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
-import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
+import { FORGOTTEN_REASONS, headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
+import { letGoOn } from "../../core/bring-back.js";
 import { RECURRING_META, datesWas } from "../../core/prospective/index.js";
 import type { ReminderWas } from "../../core/prospective/index.js";
 import { earlierHandoffOf, stemTerm } from "../../core/store/index.js";
-import type { ProseDoc } from "../../core/store/index.js";
+import type { MemoryRow, ProseDoc } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
 import { nightKindOf, readNight } from "./nights.js";
 import type { NightSummary } from "./nights.js";
@@ -112,6 +113,8 @@ export interface BoundedMemory {
   readonly parts?: number;
   /** Its standing in a contradiction, or that it was replaced (`recall/standing.ts`). */
   readonly standing?: string;
+  /** It was forgotten and no search finds it — see `letGoField`. */
+  readonly letGo?: string;
   /** Where it came from — see `Recalled.from`. */
   readonly from?: string;
   /** Asked for as one chapter: its address, and its moments' ids — see `Recalled.address`. */
@@ -164,6 +167,7 @@ export function boundById(
       part: p,
       parts,
       ...(m.standing === undefined ? {} : { standing: m.standing }),
+      ...(m.letGo === undefined ? {} : { letGo: m.letGo }),
       ...(m.from === undefined ? {} : { from: m.from }),
       ...(m.address === undefined ? {} : { address: m.address }),
       ...(m.moments === undefined ? {} : { moments: [...m.moments] }),
@@ -499,6 +503,8 @@ export interface Recalled {
    * before the body, so an old memory never reads as current.
    */
   readonly standing?: string;
+  /** It was forgotten, and when (`letGoField`): opened by id, it reads as kept while no search finds it. */
+  readonly letGo?: string;
   /**
    * WHERE IT CAME FROM (2026-09-30, the continuity test): the session that
    * wrote it, the directory, and when — `session a1b2c3d4, ~/random, 09-30
@@ -814,10 +820,18 @@ export function expandHandle(
         // Base-level strength from `physics/`, not a raw use count.
         strength: strength(read.physics, store.livedDay()),
         ...withSameAs(store, id, withDateWas(store, id, isHandoffDoc(read.doc) ? handoffVersions(store, id, earlierOf) : standingField(store, id, true), opts.closed), opts.closed),
+        ...letGoField(store, id, row),
         ...fromField(store, id, opts.sessionId, counterpart.spans),
       },
     ],
   };
+}
+
+/** A forgotten memory opened by its id says so: its words read as kept, and no search finds them (2027-01-02). */
+function letGoField(store: Counterpart["store"], id: string, row: MemoryRow | undefined): { letGo?: string } {
+  if (row === undefined || row.archived !== 1 || row.superseded_by !== null || !FORGOTTEN_REASONS.has(row.archived_reason ?? "")) return {};
+  const on = letGoOn(store, id);
+  return { letGo: `let go${on === null ? "" : ` on ${on}`}, unused: only its id finds it now` };
 }
 
 /**

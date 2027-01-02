@@ -287,6 +287,7 @@ export const NARRATORS = {
     calm(
       `I let go of ${subject(t)} at the floor — born on day ${n(t, "birthDay") ?? 0}, used ${n(t, "uses") ?? 0} times, down to ${num(n(t, "strength") ?? 0)}.`,
     ),
+  "memory.brought-back": (t) => notable(`${subject(t)} came back: I had let it go, and it was said again.`),
   "memory.merged": (t) =>
     calm(
       `${subject(t, s(t, "candidateId"))} was the same thing I already held; I merged it into ${subject(t, s(t, "originalId"))}.`,
@@ -1357,6 +1358,7 @@ export const REF_KIND = {
   // resolver would print `[no longer at this address]` beside a gate that
   // worked perfectly. The minted id, when there is one, is in the payload.
   "gate.deposit": "proposal",
+  "memory.brought-back": "memory",
   "memory.merged": "memory",
   "memory.unmerged": "memory",
   "memory.pruned": "memory",

@@ -261,6 +261,10 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    transaction, and erases nothing (constitution 7). It is also the one owner-op that
    touches box 3 — `OwnerOpAccess.reindexLexical`, the LEXICAL half only, so a restored row
    is findable again while its embedding is neither recomputed at cost nor dropped.*
+   *Third (2027-01-02): there is still no general `unarchive`. A FORGOTTEN memory
+   (`FORGOTTEN_REASONS`) comes back through new use, never through a repair:
+   `core/bring-back.ts#bringBackForgotten`, one door over `restoreSuperseded`, which refuses
+   every other reason, a replaced memory and a denied one.*
 3. **[M] No structured mutable state is hand-serialized by more than one writer** (scar
    §2.1). Box 2 is transactional, and since the floor there is no non-transactional
    canonical state left at all — the words moved inside the transaction with everything

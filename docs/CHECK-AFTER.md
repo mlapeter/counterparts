@@ -50,7 +50,8 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | Fuller facts excerpts: whole up to 700 characters, tail titles of 80 (LC1, #986) | #986 | reminder was 12-18, no read recorded: size of a facts answer, and opens after one, before and after | #986 |
 | What a write with `updates` carries over (UR1, #962) | 0.4.8, 12-10 | re-count ~12-29. **Read 12-15: keep.** 50 writes named an open item: 35 closed it at once and 15 carried it open, 14 of those because the write said so. None was an answer left stuck | #962 |
 | Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.9 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
-| Re-saving after a delete (1c): an awake write's words are no longer refused as a duplicate of a memory the person held or erased; archived and mint-failed priors still are; write-ups and the night still treat deleted words as said | next release after 0.4.9 (feat/c1-dedupe) | ~2026-12-26: `remember.proposal.duplicate` events whose hash matches a held or erased memory since release (expect 0); did a delete-then-re-save land on hosted? Settles when one is seen to land | [below](#re-saving-after-a-delete-1c) |
+| Re-saving after a delete (1c): an awake write's words are no longer refused as a duplicate of a memory the person held or erased; archived (but for a forgotten one, 2027-01-02) and mint-failed priors still are; write-ups and the night still treat deleted words as said | next release after 0.4.9 (feat/c1-dedupe) | ~2026-12-26: `remember.proposal.duplicate` events whose hash matches a held or erased memory since release (expect 0); did a delete-then-re-save land on hosted? Settles when one is seen to land | [below](#re-saving-after-a-delete-1c) |
+| The same words as a memory the night let go, said again awake, bring that memory back (`brought-back`), where they were refused as a duplicate; write-ups, nights, reader hosts and observers still don't | next release after 0.4.18 (fix/forgotten-said-again) | ~2 weeks after release: `memory.brought-back` events: really said again, or a model repeating a line it read? | [below](#said-again-after-it-was-forgotten) |
 | Feeling levels (MW1a): feelings take a level (`"self: moved (strong) — …"`, faint/mild/strong/overwhelming) or a number, the asks name it, a write with every feeling at default hears a hint; a later recording alone sets a memory's intensity and "strongly felt"; thresholds unchanged (0.6 fast lane, 0.7 affect) | 2026-12-15 (#1008) | a week after install: share of session feelings at strength ≥ 0.6 against days 0-9's 28% (days 10-52: 2%); share of writes with a level or number; fast-lane eligibles and promotions; `levelHint` count. Over ~50% strong: writers over-claim, tighten the ask or the floor; still ~2%: the ask isn't heard | [below](#feeling-levels-mw1a) |
 | Owner rulings are not habituated (HB1, `recall.HABITUATION_EXEMPT_RULINGS`, default on): a memory LT3-P's marker picks (`aboutOwnerPreference`: about him or us, said by him, not the counterpart or inferred) is never counted as habituated, however often it was rated 0; overlaps LT3-P's picks (same predicate; narrowed with it 2026-12-18, live from the release carrying that) | the release carrying the HB1 PR; Mike 12-15, board #183 item 2 option a | about a week after that release (dated reminder set at merge, for the coordinator): the held count of exempted rulings (doctor's Feedback loop line: "N owner rulings exempt", `exemptedNow`), and whether the exempted rulings that were shown add noise (their ratings, 0-1 against 2-3, against the same memories' ratings before the release) | [below](#owner-rulings-are-not-habituated-hb1) |
 | FR2, `lineEnough` in the ask: both rating ask clauses (`claude-code/hooks.ts#RATE_CLAUSE`, `mcp/server-words.ts#RATE_ASK_CLAUSE`) name `lineEnough` true/false beside each score, +35 characters per ask | the release carrying it; Mike 12-18 08:35 (the 12-18 read: 12% of 0.4.9 ratings answered it) | about a week after that release (dated reminder set at merge, for the coordinator): `probe-oq4`'s `line y/n/?` columns, the share of ratings that answer it, and whether any say no. Target 30% or more answered; revert the words if it doesn't move | [below](#fr2-lineenough-in-the-ask) |
@@ -4646,12 +4647,32 @@ already made).
 **What:** the content ledger refused a write whose words matched any accepted proposal, so a memory
 deleted in chat blocked the same words forever. Now a prior whose memory is denied (held or erased,
 `Store#deniedIds` → `origin_ref`) is no repeat for an awake write. Archived and mint-failed priors
-still are, and so is every prior for a write-up or the night's catch-up.
+still are, and so is every prior for a write-up or the night's catch-up. **Changed 2027-01-02:** an
+archived prior that was only forgotten is a repeat no longer ([below](#said-again-after-it-was-forgotten)).
 
 **Look at, ~2026-12-26:** `remember.proposal.duplicate` events since release whose hash matches a
 held or erased memory's proposal (expect 0), and one delete-then-re-save landing on hosted.
 
 **Revert:** drop `deletedPrior` from the `repeats` callback in `counterpart-deposit.ts#deposit`.
+
+## Said again after it was forgotten
+
+**What:** the same words as a memory the night let go (`pruned`), said again awake in the same folder,
+were refused `duplicate-content` while no search found that memory. Now it comes back: the old row,
+with its history, as strong as a new one, and the answer says `brought-back` and the day it was let go
+(`src/core/bring-back.ts`). This reverses, knowingly, the line of 2026-12-16 that a memory which only
+faded still counts as already kept. Lightly held. Archived for any other reason is still a repeat, and
+so is every prior for a write-up, the night's catch-up, a reader host and an observer.
+
+**Look at, ~2 weeks after release:** `memory.brought-back` events: how many, and was each really said
+again by somebody, or was it a model repeating a line it had read? How many were let go a second time
+(two `memory.pruned` rows on one id)? `remember.proposal.duplicate` events whose memory is `pruned`:
+expect only write-ups, nights and memories something newer had replaced.
+
+**Left as it was:** a forgotten memory that a newer one had replaced stays a repeat even when that
+newer one is forgotten or deleted too, so those exact words still can't come back in that folder.
+
+**Revert:** drop `forgottenOf` from the `repeats` callback in `counterpart-deposit.ts#deposit`.
 
 ## Feeling levels (MW1a)
 

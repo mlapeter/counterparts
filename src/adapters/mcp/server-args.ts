@@ -789,6 +789,13 @@ export function cardEcho(deposit: DepositResult, noCards = false): Record<string
   };
 }
 
+/** The same words as a memory that had been let go (2027-01-02): said plainly, where the answer was a bare `duplicate-content`. */
+export function broughtBackEcho(deposit: DepositResult): Record<string, unknown> {
+  const b = deposit.broughtBack;
+  if (b === undefined) return {};
+  return { broughtBack: { ...(b.letGoOn === null ? {} : { letGoOn: b.letGoOn }), note: `Known before and let go${b.letGoOn === null ? "" : ` on ${b.letGoOn}`}, unused. It's back in recall, under its old id, with what you sent now.` } };
+}
+
 /** The tags' half of a deposit's answer (v14, lane B): what was recorded — after a revision's carry-over — and what was dropped. Nothing when nothing was sent, dropped or carried. */
 export function tagsEcho(deposit: DepositResult, read: TagsRead): Record<string, unknown> {
   if (read.sent === undefined && read.dropped.length === 0 && deposit.tags === undefined) return {};

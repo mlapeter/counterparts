@@ -399,6 +399,7 @@ import {
   undatedReminderWarning,
   factsEcho,
   tagsEcho,
+  broughtBackEcho,
   readPeople,
   peopleEcho,
   cardEcho,
@@ -2549,6 +2550,7 @@ export class McpServer {
     return this.depositResult("remember", answered, {
       // FEELINGS CARRY ACROSS A REVISION (TRY gauntlet, 12-21): a revision that sends no `feelings` at all keeps the
       // ones the memory it replaced had; any `feelings` sent, even none, are the new memory's own.
+      ...broughtBackEcho(deposit),
       ...felt,
       ...this.readerOwnNote(reader),
       ...this.readerHeldNote(deposit),
