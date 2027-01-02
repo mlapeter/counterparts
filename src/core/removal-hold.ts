@@ -28,7 +28,7 @@ import { isSelfPageRow as isPageRow } from "./sleep/types.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying, otherWordsOf } from "./store/joined-copies.js";
 import { draftsOf } from "./sync/merge/rows.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
+import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
 import type { ActionDraft } from "./sync/types.js";
 import type { Store } from "./store/index.js";
@@ -84,9 +84,9 @@ function oneDelete(store: Store, id: string): string[] {
   return [...new Set(all)].filter((x) => x !== id);
 }
 
-/** The active holds that are a delete of their own: not a copy held with another. `from`: when its 24 hours began here. */
+/** The active holds that are a delete of their own: not a copy held with another, nor one hidden for a likeness. `from`: when its 24 hours began here. */
 function ownHolds(store: Store): (ReturnType<Store["holds"]>[number] & { readonly from: number })[] {
-  return store.holds().filter((h) => heldWith(store, h.id) === null).map((h) => ({ ...h, from: countsFrom(store, h) }));
+  return store.holds().filter((h) => heldWith(store, h.id) === null && likeOf(store, h.id) === null).map((h) => ({ ...h, from: countsFrom(store, h) }));
 }
 
 /** When the sweep may next act on any hold, or on an erase cut short (epoch ms), or null when there is neither. */
@@ -178,6 +178,8 @@ export type HoldOutcome =
 export function holdForRemoval(store: Store, id: string, opts: { actor?: string; unnamed?: boolean } = {}): HoldOutcome {
   // Any active hold — claimed by the sweep too: a second `held` after a claim
   // would void the claim and open an undo on a memory being erased (R1).
+  // Hidden only for a likeness, and now deleted: a delete like any other, with its own 24 hours.
+  if (likeOf(store, id) !== null) dropAsks(store, id, asksOf(store, id).standing, opts.actor ?? "self");
   const already = store.holdState(id);
   const refusal = already === null ? removalRefusal(store, id) : null;
   if (refusal !== null) return { ok: false, reason: refusal, id };
@@ -272,7 +274,8 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
   return store.removalStep(() => {
     if (!syncIsOn(store)) return releaseTogether(store, id, opts);
     if (store.isHeld(id) && heardElsewhere(store, id)) return askUndo(store, id);
-    const undone = undoneBy(store, id);
+    // Hidden here only, and nobody was told.
+    const undone = likeOf(store, id) === null ? undoneBy(store, id) : [];
     const undid = undidOf(store, id);
     return store.withAction(
       () => {
@@ -393,6 +396,7 @@ export function releaseTogether(store: Store, id: string, opts: { actor?: string
   const doc = store.heldProse(id);
   const copies = oneDelete(store, id);
   const actor = opts.actor ?? "self";
+  const likes = likesOf(store, id);
   const named = opts.undoing ?? (syncIsOn(store) ? new Set(asksOf(store, id).standing) : undefined);
   const letGo = (x: string, going: ReadonlySet<number> | undefined): "released" | "stands" | "no" => {
     if (!store.isHeld(x)) return "no";
@@ -410,6 +414,9 @@ export function releaseTogether(store: Store, id: string, opts: { actor?: string
     }
     // The copies its delete took come back with it. One deleted on its own before stays deleted.
     for (const x of copies) letGo(x, named);
+    // And what was only hidden for being like it. `id` itself, hidden so, is kept by this undo.
+    const like = likes.filter((x) => letGo(x, named) === "released");
+    letTravel(store, [id, ...like]);
     // Its card facts come back with it, unless another memory they came from is still held.
     if (named === undefined) for (const x of factsBack(store, [id, ...copies])) letGo(x, undefined);
     else for (const f of factsOf(store, [id, ...copies])) {
@@ -457,7 +464,7 @@ export function holdNextAt(h: { at: number; claims: number; claimedAt: number | 
 export function claimHold(store: Store, id: string, now: number, opts: { actor?: string; console?: boolean } = {}): boolean {
   const claimable = (): boolean => {
     const held = store.holdState(id);
-    if (held === null) return false;
+    if (held === null || (opts.console !== true && likeOf(store, id) !== null)) return false;
     const h = { ...held, at: countsFrom(store, held), now: erasedElsewhere(store, held) };
     if (h.now) return true;
     if (opts.console !== true && mayBeUndone(store, held, now)) return false;
@@ -575,13 +582,30 @@ export function heldList(store: Store): HeldItem[] {
   const denied = new Set(store.deniedIds());
   return store.pendingHolds().flatMap((h): HeldItem[] => {
     // Nor one that was never here: there is nothing to show of it, and its undo is where it was deleted.
-    if (heldWith(store, h.id) !== null || store.row(h.id) === undefined) return [];
+    if (heldWith(store, h.id) !== null || store.row(h.id) === undefined || likeOf(store, h.id) !== null) return [];
     const at = { heldAt: h.at, erasableAt: countsFrom(store, h) + REMOVAL_HOLD_MS };
     const fact = cardFactOf(store.row(h.id));
     if (fact !== null) return fact.sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? "")) ? [] : [{ id: h.id, title: "a fact on a person's card", ...at }];
     if (heldUnnamed(store, h.id)) return [{ id: h.id, title: null, ...at }];
     const doc = store.heldProse(h.id);
     return [{ id: h.id, title: doc === null ? h.id : heldTitle(doc), ...at }];
+  });
+}
+
+export interface LikeItem {
+  readonly id: string;
+  readonly title: string;
+  /** The deleted memory it says nearly the same as. */
+  readonly like: string;
+  readonly hiddenAt: number;
+}
+
+/** What is hidden on this computer for saying nearly what a deleted memory did, until the person keeps it or lets it go. */
+export function likeList(store: Store): LikeItem[] {
+  return store.pendingHolds().flatMap((h): LikeItem[] => {
+    const like = likeOf(store, h.id);
+    const doc = like === null ? null : store.heldProse(h.id);
+    return like === null || doc === null ? [] : [{ id: h.id, title: heldTitle(doc), like, hiddenAt: h.at }];
   });
 }
 

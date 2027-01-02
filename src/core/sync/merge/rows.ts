@@ -31,7 +31,7 @@ import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
-import { asksOf, cutFrom } from "../delete-state.js";
+import { TAKEN_OUT, asksOf, cutFrom, likeOf } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
@@ -344,7 +344,7 @@ class Reader {
       for (const heldAt of asksOf(this.store, id).undone) this.put(`release_${id}_${String(heldAt)}`, back, { kind: "release", payload: { id, heldAt } });
     }
     // One deleted, undone and deleted again is a new delete: its own moment is in the id, and an undo is matched by it.
-    for (const h of this.store.holds()) this.put(`hold_${h.id}_${String(h.at)}`, h.at, { kind: "hold", payload: { id: h.id, heldAt: h.at, with: null, unnamed: false } });
+    for (const h of this.store.holds()) if (likeOf(this.store, h.id) === null) this.put(`hold_${h.id}_${String(h.at)}`, h.at, { kind: "hold", payload: { id: h.id, heldAt: h.at, with: null, unnamed: false } });
   }
 
   /** Does this text say something that a memory on its 24 hours said? */
@@ -715,6 +715,8 @@ class Reader {
       }
       const body = keys.size === 0 ? v.body : cutSentences(v.body, (s) => keys.has(claimKey(s))).body;
       const meta = bagOf(v.meta);
+      // It was written because of a memory erased since, and says so.
+      if (cut?.at.has(at) === true) meta["reason"] = TAKEN_OUT;
       if (body.trim() === "" || this.tellsOfHeld(body)) {
         this.stays(id, "names-a-deleted-memory");
         continue;

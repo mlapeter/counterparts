@@ -21,11 +21,13 @@
  *   delete.undo.<memory>   an undo asked for here that the account hasn't taken yet
  *   delete.back.<memory>   erased here, and its undo was taken in time: to bring back
  *   delete.since.<memory>  a delete from another computer: when it got here, by this computer's clock
- *   row.cut.<memory>       its earlier wordings (`versions.seq`) that said an erased memory, never to be sent: numbers, or `whole`
+ *   row.cut.<memory>       its earlier wordings (`versions.seq`) that said an erased memory, never to be sent: numbers, or `whole`;
+ *                          `@` and a moment: the wording that stood when that was erased, written at that moment
  *   delete.blank.<entry>   an entry of my page that said an erased memory's words, to empty once the page is written anew
  *   delete.said.<memory>   deleted here: the ids its answer named as saying it too, so what comes later is told (ids)
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
+import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
 import { newActionId } from "./record.js";
 import { STATE, blankWords, readJson } from "./tables.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
@@ -41,12 +43,21 @@ export const HOLD_WHY = "asked in chat";
 export const WITH = `${HOLD_WHY}, with `;
 /** What the hold records when the delete's answer gave no title: nothing later may give it either. Never starts as `WITH` does. */
 export const UNNAMED = `${HOLD_WHY}, title not given`;
+/**
+ * HIDDEN BECAUSE IT SAYS NEARLY WHAT A DELETED MEMORY SAID, and nothing links the two (`likeness.ts`): with that memory's
+ * id. No delete: it is never erased by itself and never told of. Its undo keeps it, a delete of it lets it go, and the
+ * deleted one's undo brings it back too.
+ */
+export const LIKE = "hidden here: says nearly what was deleted with ";
 /** Ends the reason of a hold that came from another computer. */
 export const ELSEWHERE = " (on another computer)";
 /** The claim on a memory another computer erased: no undo, and the sweep takes it at once. */
 export const ERASED_ELSEWHERE = "erased on another computer";
 /** The reason the sweep's erase records: fixed words, none of the memory's (§16 G9). Only an erase that says this can meet an undo that was in time. */
 export const HELD_ERASE_WHY = "asked in chat; erased when its 24-hour hold ran out";
+
+/** `sync_local.why` of one that stays for that. */
+export const LIKE_HERE = "like-a-deleted-memory";
 
 /** A hold's reason as this computer's own would read. */
 export const plainReason = (why: string): string => (why.endsWith(ELSEWHERE) ? why.slice(0, -ELSEWHERE.length) : why);
@@ -100,6 +111,45 @@ export function causedBy(store: Store, id: Ref): { readonly at: Instant; readonl
     const reason = why.get(at) ?? HOLD_WHY;
     const plain = plainReason(reason);
     return { at, reason, main: plain.startsWith(WITH) ? plain.slice(WITH.length) : null };
+  });
+}
+
+/** The deleted memory this one is hidden for saying nearly the same as. Null: it isn't hidden, or is deleted itself. */
+export function likeOf(store: Store, id: Ref): Ref | null {
+  const all = store.holdState(id) === null ? [] : causedBy(store, id);
+  const main = all[0]?.reason;
+  return main !== undefined && all.every((c) => c.reason.startsWith(LIKE)) ? main.slice(LIKE.length) : null;
+}
+
+/** What is hidden here for saying nearly what this one did. */
+export const likesOf = (store: Store, id: Ref): Ref[] => store.holds().map((h) => h.id).filter((x) => x !== id && likeOf(store, x) === id);
+
+/**
+ * It stays on this computer, hidden: nothing that says it leaves any more. One that was tried and never answered may be
+ * in the log all the same; whoever has it then is told of it as of any other (`deletes.ts#lookHere`).
+ */
+export function stayHidden(t: SyncTables, id: Ref, at: Instant): void {
+  t.keepHere(id, LIKE_HERE, at);
+  t.takeBack(id, at);
+  const tried = t.db.all<{ action_id: ActionId }>("SELECT q.action_id FROM sync_queue q JOIN sync_refs r ON r.place = 'queue' AND r.action_id = q.action_id WHERE r.ref = ? AND r.how = 'words' AND q.state IN ('queued', 'night')", id);
+  for (const q of tried) t.markRefused(q.action_id, LIKE_HERE, at);
+  if (tried.length > 0) blankWords(t.db, id, at);
+}
+
+/** One that only its likeness kept on this computer may travel, with what was made from it: its rows are owed. */
+export function letTravel(store: Store, ids: readonly Ref[]): void {
+  if (!isOn(store)) return;
+  store.syncStep((t) => {
+    const kept = t.db.all<{ id: string; why: string }>("SELECT memory_id AS id, why FROM sync_local WHERE why IN (?, ?)", LIKE_HERE, MADE_OF_KEPT);
+    const own = ids.filter((id) => kept.some((k) => k.id === id && k.why === LIKE_HERE));
+    if (own.length === 0) return;
+    for (const id of own) t.unkeep(id);
+    // Asked afresh of each: it may have been made from something else that stays, too.
+    for (const k of kept) {
+      const row = k.why === MADE_OF_KEPT ? store.row(k.id) : undefined;
+      if (row !== undefined && [...madeFromAll(store, row)].some((x) => own.includes(x))) t.unkeep(k.id);
+    }
+    if (t.get(STATE.ROWS_OWED) === undefined) t.set(STATE.ROWS_OWED, "new");
   });
 }
 
@@ -287,6 +337,7 @@ export function holdDraftsSince(store: Store, from: number, but: Ref | null = nu
     .filter((r) => r.seq > from && r.stage === "held" && !all.some((x) => x.seq < r.seq && x.stage === "held" && x.memory_id === r.memory_id && x.at === r.at))
     .flatMap((r) => {
       const why = plainReason(r.reason ?? "");
+      if (why.startsWith(LIKE)) return [];
       const main = why.startsWith(WITH) ? why.slice(WITH.length) : null;
       return namesOf(store, r.memory_id).flatMap((name, i): ActionDraft[] => {
         if (name === but) return [];
@@ -321,18 +372,24 @@ export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): vo
   }
 }
 
+/** What a reason says that said an erased memory's words. */
+export const TAKEN_OUT = "(taken out with a deleted memory)";
+
 /** In a `row.cut` key: all of it, an earlier handoff kept as a row of its own. */
 const WHOLE = "whole";
 
 /** Of a memory's row that said an erased one: what is not to be sent when it is told of again from the beginning. */
-export function cutFrom(t: SyncTables, id: Ref): { readonly whole: boolean; readonly versions: ReadonlySet<number> } | null {
+export function cutFrom(t: SyncTables, id: Ref): { readonly whole: boolean; readonly versions: ReadonlySet<number>; /** When the wording that still stood then was written. */ readonly at: ReadonlySet<Instant> } | null {
   const was = t.get(`${DELETE_KEY.CUT}${id}`);
   if (was === undefined) return null;
   const all = was.split(" ");
-  return { whole: all.includes(WHOLE), versions: new Set(all.filter((x) => x !== WHOLE).map(Number)) };
+  const at = new Set(all.filter((x) => x.startsWith("@")).map((x) => Number(x.slice(1))));
+  // It has become an earlier wording since.
+  const since = at.size === 0 ? [] : t.db.all<{ seq: number; at: number }>("SELECT seq, COALESCE(created_at, archived_at) AS at FROM versions WHERE memory_id = ?", id).filter((v) => at.has(v.at));
+  return { whole: all.includes(WHOLE), versions: new Set([...all.filter((x) => /^\d+$/.test(x)).map(Number), ...since.map((v) => v.seq)]), at };
 }
 
-export function cut(t: SyncTables, id: Ref, what: number | "whole"): void {
+export function cut(t: SyncTables, id: Ref, what: number | "whole" | `@${number}`): void {
   const key = `${DELETE_KEY.CUT}${id}`;
   t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), String(what)])].join(" "));
 }

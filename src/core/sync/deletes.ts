@@ -22,8 +22,8 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, namesOf, neverSay, onAccount, sentState, toldHere } from "./delete-state.js";
-import { cutUnsent, emptyPages, emptyQuoted, madeUnsent } from "./quoted.js";
+import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, likeOf, namesOf, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
+import { cutUnsent, emptyPages, emptyQuoted, writtenUnsent } from "./quoted.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { heldCopies, placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
@@ -120,7 +120,7 @@ export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], 
   if (beside || row === undefined) addAsk(store, id, p.heldAt, `${why}${ELSEWHERE}`);
   else {
     placeHold(store, id, { at: p.heldAt, actor: "self", why, elsewhere: true });
-    holdMade(store, tables, id, p.heldAt);
+    holdMade(store, tables, id, p.heldAt, action);
   }
   heard();
   if (row === undefined) return { is: "applied" };
@@ -196,7 +196,7 @@ function undoReached(store: Store, tables: SyncTables, id: Ref, asks: ReadonlySe
 }
 
 /** An erase the account took. The words sync keeps of it go now; the memory's own go in this computer's own removal, which the sweep runs next. */
-export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"], at: Instant): Outcome {
+export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"], at: Instant, action: string): Outcome {
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   // Undone in time, and erased by a computer that hadn't heard.
@@ -212,7 +212,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   if (hold === null) {
     const from = store.removalSeq();
     placeHold(store, id, { at: p.heldAt ?? at, actor: "self", why: HOLD_WHY, elsewhere: true });
-    holdMade(store, tables, id, p.heldAt ?? at);
+    holdMade(store, tables, id, p.heldAt ?? at, action);
     tell(store, tables, holdDraftsSince(store, from, p.id));
     lookHere(store, tables, id, p.id, hideAround(store, id));
   }
@@ -222,10 +222,16 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   return { is: "applied" };
 }
 
-/** What a night here made of it goes on the same hold, as an exact copy does. */
-function holdMade(store: Store, tables: SyncTables, id: Ref, at: Instant): void {
+/** What a night here made of it goes on the same hold, as an exact copy does; what is only like it is hidden, and asked about. */
+function holdMade(store: Store, tables: SyncTables, id: Ref, at: Instant, action: string): void {
   if (onAccount(store)) return;
-  for (const made of madeUnsent(store, tables, [id, ...heldCopies(store, id)])) addAsk(store, made, at, `${WITH}${id}${ELSEWHERE}`);
+  const { made, like } = writtenUnsent(store, tables, [id, ...heldCopies(store, id)]);
+  for (const x of made) addAsk(store, x, at, `${WITH}${id}${ELSEWHERE}`);
+  for (const x of like) {
+    addAsk(store, x, at, `${LIKE}${id}`);
+    stayHidden(tables, x, store.now());
+    tables.clash({ action, what: `${NEWS.LIKE}${x}`, stands: id, other: x, at: store.now() });
+  }
 }
 
 /**
@@ -384,7 +390,7 @@ function about(e: LogEntry): readonly Ref[] {
 
 // ── what the person hears ───────────────────────────────────────────────────
 
-const NEWS = { FOUND: "delete.found:", UNDONE: "undo.done", LATE: "undo.late", STANDS: "undo.stands" } as const;
+const NEWS = { FOUND: "delete.found:", LIKE: "delete.like:", UNDONE: "undo.done", LATE: "undo.late", STANDS: "undo.stands" } as const;
 
 /** What an undo that waits for the account is answered with. */
 export function undoWaitsWords(title: string | null, until: string): string {
@@ -402,9 +408,16 @@ export interface DeleteNews {
 
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 
+/** Ids and a date, and never the words: they are nearly those that were to go. `likeList` has its title, for whoever asks. */
+export function likeWords(store: Store, id: Ref, deleted: Ref): string {
+  const row = store.row(id);
+  const day = row?.learned_on ?? null;
+  return `${id}, which a night on this computer wrote${day === null ? "" : ` on ${day}`}, says nearly what the deleted ${deleted} did, so it's hidden too. It isn't erased, and it hasn't left this computer. Ask whether to keep it (undo its delete) or let it go (delete it). Until then it stays hidden here.`;
+}
+
 /** WHAT A DELETE OR AN UNDO CAME TO since it was answered, for the person who asked. Ids and counts: no title and no word of what was deleted. */
 export function deleteNews(store: Store): DeleteNews {
-  const rows = (store.syncRead((t) => t.clashes()) ?? []).filter((c) => c.told_at === null && (c.what.startsWith("undo.") || c.what.startsWith(NEWS.FOUND)));
+  const rows = (store.syncRead((t) => t.clashes()) ?? []).filter((c) => c.told_at === null && (c.what.startsWith("undo.") || c.what.startsWith(NEWS.FOUND) || c.what.startsWith(NEWS.LIKE)));
   const denied = new Set(rows.length === 0 ? [] : store.deniedIds());
   const lines: string[] = [];
   const ids: Ref[] = [];
@@ -413,6 +426,13 @@ export function deleteNews(store: Store): DeleteNews {
     const id = r.stands ?? "";
     if (r.what.startsWith(NEWS.FOUND)) {
       if (r.other !== null && !denied.has(r.other)) found.set(id, [...new Set([...(found.get(id) ?? []), r.other])]);
+      continue;
+    }
+    if (r.what.startsWith(NEWS.LIKE)) {
+      // Kept, let go or back with the deleted one since: nothing to ask.
+      if (r.other === null || likeOf(store, r.other) === null) continue;
+      lines.push(likeWords(store, r.other, id));
+      ids.push(r.other);
       continue;
     }
     ids.push(id);
