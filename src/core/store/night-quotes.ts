@@ -20,21 +20,22 @@ import type { MemoryRow, Store } from "./index.js";
  * own (`sync/delete-state.ts#eraseDrafts`). Asked before the words go. What stays on this computer is nobody else's, and
  * isn't named; the account keeps nothing to itself. `says`: the erase's own measure (`sync/says-it.ts#likeThese`).
  */
-export function rowsSaying(store: Store, id: string, says: (text: string) => boolean, opts: { /** What waits to go too: it will have gone by then. */ readonly soon?: boolean } = {}): string[] {
+export function rowsSaying(store: Store, id: string, says: (text: string) => boolean, opts: { /** What waits to go too: it will have gone by then. */ readonly soon?: boolean; /** Of these rows alone. */ readonly among?: ReadonlySet<string> } = {}): string[] {
   if (store.row(id) === undefined) return [];
+  const asked = (x: string): boolean => opts.among === undefined || opts.among.has(x);
   const all = onAccount(store);
   const told = (x: string): boolean => all || store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${x}`) !== undefined || (opts.soon === true && t.queued(x))) === true;
   const theyHave = (r: MemoryRow): boolean => store.heldBack(r.id) === null && (all || opts.soon === true || store.othersHave(r));
   const lists = (...json: readonly string[]): boolean => json.join(" ").includes(JSON.stringify(id));
-  const dreams = store.dreams({ limit: EVERY }).filter((d) => lists(d.shown) || (d.journal !== REDACTED_JOURNAL && says(`${d.title ?? ""}\n${d.journal ?? ""}`)));
+  const dreams = store.dreams({ limit: EVERY }).filter((d) => asked(d.id) && (lists(d.shown) || (d.journal !== REDACTED_JOURNAL && says(`${d.title ?? ""}\n${d.journal ?? ""}`))));
   const listed = new Set<string>();
   const reflections = store.reflections({ limit: EVERY }).filter((r) => {
     if (lists(r.shown, r.cites, r.share_cites)) listed.add(r.id);
-    return listed.has(r.id) || says(`${r.entry ?? ""}\n${r.share ?? ""}\n${saidInDetail(r.detail)?.words ?? ""}`);
+    return asked(r.id) && (listed.has(r.id) || says(`${r.entry ?? ""}\n${r.share ?? ""}\n${saidInDetail(r.detail)?.words ?? ""}`));
   });
   // By what it says now: it may have been rewritten since. Its title is made from its first text, and alone names nothing.
   const entries = entriesOf(store)
-    .filter((m) => theyHave(store.row(m.id)!))
+    .filter((m) => asked(m.id) && theyHave(store.row(m.id)!))
     .flatMap((m) => {
       if (m.cites.includes(id) || listed.has(m.reflection) || says(m.body)) return [m.id];
       const before = store.versions(m.id).some((v) => says(`${v.title ?? ""}\n${v.body}`));
@@ -43,7 +44,7 @@ export function rowsSaying(store: Store, id: string, says: (text: string) => boo
   const theirs = (x: string): boolean => ((r) => r !== undefined && theyHave(r))(store.row(x));
   const pages = store.syncRead((t) => myPages(t.db)) ?? [];
   const reasons = (store.syncRead((t) => everyReason(t.db)) ?? [])
-    .filter((r) => r.of !== id && says(r.why))
+    .filter((r) => r.of !== id && (asked(r.of) || (pages.includes(r.of) && asked(MY_PAGE))) && says(r.why))
     .flatMap(({ of }) => {
       if (pages.includes(of)) return [partOf("why", MY_PAGE)];
       const pair = store.row(of) === undefined ? store.contradiction(of) : undefined;
@@ -63,12 +64,12 @@ export function nightTexts(store: Store): string[] {
 }
 
 /**
- * WHICH MEMORIES THAT THE OTHERS MAY NOT KNOW these rows say besides, hidden or not: asked right before an erase empties
+ * WHICH OTHER MEMORIES these rows say: asked right before an erase empties
  * them (`sync/deletes.ts#noteSaidAlso`), for after it nobody here can tell. Each of these is asked about by the erase's own
  * measure next (`rowsSaying`), which is slow for a whole memory: so these are only the ones it COULD find, and never one
  * too few. The rows' words are taken apart once and each memory held against them.
  */
-export function unknownSaidIn(store: Store, named: ReadonlySet<string>, but: ReadonlySet<string>): string[] {
+export function alsoSaidIn(store: Store, named: ReadonlySet<string>, but: ReadonlySet<string>): string[] {
   // My page goes by a name of its own among them (`MY_PAGE`).
   const rows = new Set([...named, ...(named.has(MY_PAGE) ? (store.syncRead((t) => myPages(t.db)) ?? []) : [])]);
   const may = mayBeSaidIn([
@@ -77,7 +78,6 @@ export function unknownSaidIn(store: Store, named: ReadonlySet<string>, but: Rea
     ...[...rows].flatMap((x) => [...(store.row(x) === undefined ? [] : [store.row(x)!]), ...store.versions(x)]).map((v) => `${v.title ?? ""}\n${v.body}`),
     ...(store.syncRead((t) => everyReason(t.db)) ?? []).filter((r) => rows.has(r.of)).map((r) => r.why),
   ]);
-  const hidden = (id: string): boolean => store.holdState(id) !== null;
   // What it says now, what it said before, and what was felt about it: all that the measure goes by.
   const said = store.syncRead((t) =>
     t.db.all<{ id: string; words: string }>(
@@ -87,7 +87,7 @@ export function unknownSaidIn(store: Store, named: ReadonlySet<string>, but: Rea
     ),
   );
   return [...new Set((said ?? []).filter((m) => !but.has(m.id) && !rows.has(m.id) && may(m.words)).map((m) => m.id))]
-    .filter((id) => store.row(id) !== undefined && !store.isErased(id) && (hidden(id) || !store.othersHave(store.row(id)!)));
+    .filter((id) => store.row(id) !== undefined && !store.isErased(id));
 }
 
 /** Could one of these texts say this one, or nearly (`likeness.ts`)? Yes too often, and never no where that says yes. */

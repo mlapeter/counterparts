@@ -9,7 +9,7 @@ import { meet, meetStarter } from "../merge/meet.js";
 import { aboutOfRow, landAbout } from "./about.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { STANDS_AGAIN, TWO_REPLACEMENTS, TWO_SETTLES, UNDO_UNKNOWN, UNDO_UNNAMED } from "../stand-news.js";
-import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, saidOf, settleBack, settlesBack, waitedFor } from "../named.js";
+import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteHeard, noteSettleUndone, sameName, saidOf, settleBack, settlesBack, waitedFor } from "../named.js";
 import { landFields, bornThere, noteBorn, ownLanded, ownSent } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
 import { actorOf, coreStands, keepAnswer, outStands, pairFor, questionsOn, saidHere, sameSettle, settleStands, withEnded } from "./stands.js";
@@ -159,10 +159,11 @@ const sourceKey = (pair: Ref): string => `stand.source.${pair}`;
  */
 export const settle: Handler<"settle"> = (ctx) =>
   withEnded(ctx.store, ctx.tables, ctx.here(ctx.payload.a), ctx.here(ctx.payload.b), () => settleOne(ctx));
-const settleOne: Handler<"settle"> = ({ store, tables, action, receivedAt, payload: p, here, gone }) => {
+const settleOne: Handler<"settle"> = ({ store, tables, action, receivedAt, payload: p, seq, here, gone }) => {
   const [a, b] = [here(p.a), here(p.b)];
   if (a === b) return { is: "already" };
   const answer: Answer = { ...nameOf(action), how: p.how, holds: p.holds === null ? null : here(p.holds), over: p.over === null ? null : here(p.over), actor: p.actor, why: p.why };
+  if (seq != null) noteHeard(tables, answer);
   noteCame(tables, answer, receivedAt);
   noteCame(tables, answer, p.first?.came);
   if (settleBack(tables, a, b, answer) || backUnderAnotherName(store, tables, answer)) return { is: "already", why: TAKEN_BACK };

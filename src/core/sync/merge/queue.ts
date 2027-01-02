@@ -6,6 +6,7 @@
  */
 import { strayIn } from "../travel.js";
 import { noteLeftOut } from "../delete-state.js";
+import { heardHere } from "../named.js";
 import { isCard } from "../describe.js";
 import { envelope, mergeActionId, newActionId } from "../record.js";
 import { FOLDERS_UNREAD, ROW, STATE, readJson } from "../tables.js";
@@ -227,6 +228,7 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
       withoutGap(tables, () => tables.takeOut(waitingRows(tables, computer, rowOf(draft.id as string)), at));
     }
     if (theirsStill(draft) && !tables.seen(draft.id as string)) return;
+    if (opts.again !== true && heardHere(tables, draft)) return;
     const action = envelope(draft, computer, at);
     if (waits === undefined) waits = store.foldersStay() ? waitsItself(store, tables) : null;
     if (waits !== null && waits(action) !== null) {

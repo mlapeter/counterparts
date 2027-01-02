@@ -1575,7 +1575,7 @@ describe("a computer that had sync off while the others went on", () => {
   });
 
   for (const carrier of ["why two others were settled", "why my page was written", "a reflection"] as const)
-    for (const went of ["waits to go with the delete", "had gone before the memory was saved"] as const)
+    for (const went of ["waits to go with the delete", "had gone before the memory was saved", "is written after the delete, before a round", "is written after the delete had gone out"] as const)
       for (const end of ["the computer is lost", "the delete is undone in time"] as const)
         test(`a memory nobody else ever got, and ${carrier} says it and ${went}; ${end}`, async () => {
           const [a, b] = [await add("laptop"), await add("desk")];
@@ -1593,9 +1593,11 @@ describe("a computer that had sync off while the others went on", () => {
             await rounds(a, b);
           }
           const id = await save(a, QUOTE);
-          if (!went.startsWith("had")) await quote();
+          if (went.startsWith("waits")) await quote();
           expect(holding(a.dir, "sextant")).not.toEqual([]);
           await remove(a, id);
+          if (went.endsWith("had gone out")) await round(a);
+          if (went.startsWith("is written")) await quote();
           await round(a);
           await round(b);
           expect(b.store.row(id)).toBeUndefined();
@@ -1626,6 +1628,58 @@ describe("a computer that had sync off while the others went on", () => {
             for (const x of [b, c]) expect([x.name, says(x)]).toEqual([x.name, says(a)]);
           }
         });
+
+  test("one reason says two, the one that was emptied for is undone elsewhere, and the other, which all may have, is erased at once: who reads it all only then never says complete with the words there", async () => {
+    const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+    const OTHER = "Wendel keeps the brass sextant beneath the chapel organ.";
+    const [id, one, two] = [await save(a, WORDS), await save(a, "The blue boat is moored at the mill."), await save(a, "The blue boat is moored at the lock.")];
+    await rounds(a, b, c);
+    const other = await save(a, OTHER);
+    await a.server.call("remember", { settle: { holds: two, over: one, how: "changed", why: `Odile said so. ${WORDS} And: ${OTHER}` } });
+    await remove(a, id);
+    await rounds(a, c);
+    off(a);
+    await remove(c, id, true);
+    await rounds(c);
+    pass(DAY + HOUR);
+    await worker(a);
+    expect(a.store.isErased(id)).toBe(true);
+    await confirm(a, other);
+    await on(a);
+    await round(a);
+    for (let i = 0; i < 3; i += 1) {
+      await round(b);
+      if (b.store.removalRecord(other).some((x) => x.stage === "complete")) expect(holding(b.dir, "sextant")).toEqual([]);
+    }
+    await rounds(a, b, c);
+    for (const x of [a, b, c]) expect([x.name, x.store.isErased(other), holding(x.dir, "sextant")]).toEqual([x.name, true, []]);
+  });
+
+  test("an answer about two others, heard after this computer erased what its reason quotes, isn't told again from here", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const [one, two] = [await save(a, "The blue boat is moored at the mill."), await save(a, "The blue boat is moored at the lock.")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    off(b);
+    await remove(b, id);
+    pass(DAY + HOUR);
+    await worker(b);
+    expect(b.store.isErased(id)).toBe(true);
+    const why = `Odile said so. ${WORDS}`;
+    await a.server.call("remember", { settle: { holds: two, over: one, how: "changed", why } });
+    await round(a);
+    await on(b);
+    await round(b);
+    // Its rows are read once more before anybody could tell it what quotes the memory.
+    off(b);
+    await on(b);
+    await round(b);
+    expect((await entries()).map((e) => e.action as AnyAction).filter((e) => e.computer === b.store.syncRead((t) => t.computer()) && JSON.stringify(e).includes(MARK)).map((e) => e.id)).toEqual([]);
+    for (let i = 0; i < 3; i += 1) await rounds(a, b);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    for (const x of [a, b]) expect([x.name, x.store.isErased(id), holding(x.dir, MARK)]).toEqual([x.name, true, []]);
+  });
 
   test("a reflection an erase emptied while it waited for its night waits for nothing any more", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];

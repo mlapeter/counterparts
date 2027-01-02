@@ -18,7 +18,7 @@ import { randomBytes } from "node:crypto";
 import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { isCard } from "../../core/sync/describe.js";
-import { asTheyCallIt, noteLeft } from "../../core/sync/delete-state.js";
+import { asTheyCallIt, holdsNamingMore, noteLeft } from "../../core/sync/delete-state.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
 import { endCarried } from "../../core/sync/handlers/handoffs.js";
@@ -349,6 +349,7 @@ class Round {
   }
 
   private async send(): Promise<void> {
+    if (this.store.holds().length > 0) this.store.withAction(() => undefined, () => holdsNamingMore(this.store));
     let onlyDeletes = false;
     for (;;) {
       this.go();
