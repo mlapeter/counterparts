@@ -819,7 +819,7 @@ export function planRemoval(
   // graph and the deny-list entry are the rest of the surface, and the span
   // hash is still reachable through `origin_ref` and the coverage marks.
   const chase = chaseHashes(store, doc, row);
-  const copyIds = opts.asCopy === true ? [] : exactCopiesOf(store, targetId);
+  const copyIds = opts.asCopy === true ? [] : exactCopiesOf(store, targetId, opts.finish === true ? { finish: true } : {});
   const copies = copyIds.map((c) => planRemoval(store, c, { ...opts, asCopy: true, finish: false })).filter((p) => p.valid);
   const otherWords = opts.asCopy === true ? [] : otherWordsOf(store, targetId, copyIds);
   const contamination: string[] = [];
@@ -1150,9 +1150,10 @@ export function ownerRemoval(
       emit("cli.removal.stage", { stage: "chased", target: t.targetId });
     }
   } catch {
+    // Said once the words are gone, and not before: a sweep that failed here each time said it each time.
     unchased.push("operational rows");
-    for (const t of targets) append("chased", undefined, t.targetId);
   }
+  const unfinished = targets.map((t) => t.targetId).filter((id) => wordsLeft(store, id));
 
   // THE JOURNAL'S MARKDOWN COPY (F6), chased after the row and before the
   // cache, because it is derived from the row and the row has just gone dark.
@@ -1256,8 +1257,8 @@ export function ownerRemoval(
   // the owner's: the console's sentence is ephemeral and this is not.
   const finish = (): void => {
     const addendum = unchased.length === 0 ? undefined : `${unchased.length} surface${unchased.length === 1 ? "" : "s"} unchased — see the console report`;
-    for (const t of targets) append("complete", addendum, t.targetId);
-    emit("cli.removal.complete", {
+    for (const t of targets) if (!unfinished.includes(t.targetId)) append("complete", addendum, t.targetId);
+    emit(unfinished.length === 0 ? "cli.removal.complete" : "cli.removal.unfinished", {
       target: request.targetId,
       chased: chased.length,
       unchased: unchased.length,
@@ -1274,7 +1275,7 @@ export function ownerRemoval(
     });
   }
 
-  return { chased, unchased, leftAlone, notes };
+  return { chased, unchased, leftAlone, notes, ...(unfinished.length === 0 ? {} : { unfinished }) };
 }
 
 /**
@@ -1495,7 +1496,8 @@ export function* sweepSteps(
         { targetId: u.id, actor: u.actor, reason: u.reason, requestedAt: now },
         { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true, finish: true, later },
       );
-      erased.push({ id: u.id, finish: later[0] ?? (() => outcome.unchased.length) });
+      if (outcome.unfinished === undefined) erased.push({ id: u.id, finish: later[0] ?? (() => outcome.unchased.length) });
+      else failed.push({ id: u.id, why: WORDS_LEFT, attempt: u.tries + 1 });
     } catch (err) {
       // Its claim stands, and it is tried again after a longer wait.
       failed.push({ id: u.id, why: failureCode(err), attempt: u.tries + 1 });
@@ -1522,7 +1524,8 @@ export function* sweepSteps(
         { targetId: hold.id, actor: "self", reason: HELD_ERASE_WHY, requestedAt: now },
         { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true, later },
       );
-      erased.push({ id: hold.id, finish: later[0] ?? (() => outcome.unchased.length) });
+      if (outcome.unfinished === undefined) erased.push({ id: hold.id, finish: later[0] ?? (() => outcome.unchased.length) });
+      else failed.push({ id: hold.id, why: WORDS_LEFT, attempt: hold.claims + 1 });
     } catch (err) {
       failed.push({ id: hold.id, why: failureCode(err), attempt: hold.claims + 1 });
     }
@@ -1587,6 +1590,15 @@ function settleMeta(store: Store, key: string): void {
     /* the next sweep does it again */
   }
 }
+
+/** Dark, and its words still in the row: the chase failed or never ran (`core/removal-hold.ts`, `unfinishedErases`). */
+function wordsLeft(store: Store, id: string): boolean {
+  const row = store.row(id);
+  return row !== undefined && (row.body !== "" || row.content_hash !== "");
+}
+
+/** What a sweep says of an erase that left the words where they were. */
+const WORDS_LEFT = "words-left";
 
 /**
  * Why an erase failed, as a short constant and never an error's message (G1 L6:

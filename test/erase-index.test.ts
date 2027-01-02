@@ -5,7 +5,7 @@
  * here as bytes. Invented words, a temp folder.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -51,6 +51,7 @@ function raw(): { name: string; bytes: Buffer }[] {
     .filter((f) => f.isFile())
     .map((f) => ({ name: f.name, bytes: readFileSync(join(f.parentPath, f.name)) }));
 }
+const stages = (s: Store, id: string): string[] => s["ops"].all<{ stage: string }>("SELECT stage FROM removal_record WHERE memory_id = ? ORDER BY seq", id).map((r) => r.stage);
 const holding = (what: string | Buffer): string[] => raw().filter((f) => f.bytes.includes(what)).map((f) => f.name).sort();
 
 /** The index as it would be read, without what it ranks by day, and without a replaced memory's own vector, which waits for a rebuild as it always did. */
@@ -179,8 +180,7 @@ describe("several due together", () => {
     clock += REMOVAL_HOLD_MS + 60_000;
     return ids;
   };
-  const MARKS = ["firstmarkqx", "secondmarkqx", "thirdmarkqx"];
-  const stages = (s: Store, id: string): string[] => s["ops"].all<{ stage: string }>("SELECT stage FROM removal_record WHERE memory_id = ? ORDER BY seq", id).map((r) => r.stage);
+const MARKS = ["firstmarkqx", "secondmarkqx", "thirdmarkqx"];
 
   test("each is a step, the files are folded once after them all, and only then does a record say complete", () => {
     const s = store();
@@ -399,4 +399,47 @@ describe("an erase cut short before the index", () => {
     expect(sweepHeldRemovals(s, { now: clock }).due).toBe(0);
     expect(s.search("evening")).toEqual([]);
   });
+});
+
+const MARKS_OF_KILLED = ["zanzibarrow", "quillmarkx"];
+
+describe("one removal whose process is killed once the words are out of the row", () => {
+  // The console's own, with nothing else due after it. Really killed, in a process of its own.
+  const points: Record<string, string> = {
+    "as the row was blanked": `onEvent = (n, d) => { if (n === "cli.removal.stage" && d.stage === "chased") die(); };`,
+    "half-way into the index": `const c = s["cache"]; const t = c.transaction.bind(c); c.transaction = (fn) => t(() => { fn(); die(); });`,
+    "before the files were cleaned": `const r = s.reindexSince.bind(s); s.reindexSince = (m) => { r(m); die(); };`,
+  };
+  for (const [name, arm] of Object.entries(points)) {
+    for (const old of [false, true]) {
+      test(`${name}${old ? ", in an index from before this" : ""}: the next sweep clears the files, every other memory is still found, and it is said to be complete`, async () => {
+        const s = store();
+        const others = Array.from({ length: 30 }, (_, i) => put(s, `Note number${String(i)}x about the harbour.`));
+        const id = put(s, `The zanzibarrow ledger.${Array.from({ length: 3_000 }, (_, i) => ` y${String(i)}`).join("")} quillmarkx`);
+        if (old) s["cache"].run("DELETE FROM cache_meta WHERE key = 'vectorsFollowWords'");
+        s.close();
+        open = [];
+        const script = join(root, "kill.ts");
+        writeFileSync(script, `
+          import { Store } from ${JSON.stringify(join(import.meta.dir, "../src/core/store/index.ts"))};
+          import { ownerRemoval } from ${JSON.stringify(join(import.meta.dir, "../src/adapters/cli/removal.ts"))};
+          const s: any = Store.open({ dir: ${JSON.stringify(join(root, "store"))}, snapshotsDir: ${JSON.stringify(join(root, "snaps"))} });
+          const die = (): void => { process.kill(process.pid, "SIGKILL"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000); };
+          let onEvent: any;
+          ${arm}
+          ownerRemoval(s, { targetId: ${JSON.stringify(id)}, actor: "owner", reason: "asked", requestedAt: Date.now() }, { onEvent });
+          console.log("not killed");`);
+        const ran = Bun.spawnSync([process.execPath, script], { stdout: "pipe", stderr: "pipe" });
+        expect([ran.stdout.toString(), ran.stderr.toString(), ran.signalCode]).toEqual(["", "", "SIGKILL"]);
+        expect(MARKS_OF_KILLED.flatMap(holding)).not.toEqual([]);
+
+        const again = store();
+        expect(stages(again, id).at(-1)).toBe("chased");
+        expect(sweepHeldRemovals(again, { now: clock })).toMatchObject({ due: 0, failed: [], nextAt: null });
+        expect(MARKS_OF_KILLED.flatMap(holding)).toEqual([]);
+        expect(others.filter((o, i) => again.search(`number${String(i)}x`)[0]?.id !== o)).toEqual([]);
+        expect(stages(again, id).at(-1)).toBe("complete");
+      }, 30_000);
+    }
+  }
 });

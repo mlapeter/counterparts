@@ -83,13 +83,14 @@ const broughtBack = (store: Store, id: string): boolean => store.removalRecord(i
  * The exact copies that go when `id` is erased, through a chain of joins too (a copy of a copy). One on a
  * hold still counts: the erase that ends the hold takes it. One brought back while `id` is on its hold stays.
  */
-export function exactCopiesOf(store: Store, id: string): string[] {
+export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean } = {}): string[] {
   const root = store.row(id);
   if (root === undefined || root.type !== "memory" || root.body === "") return [];
   // Nothing was joined to it, as for most: no need to ask about every id ever erased.
   if (joinedInto(store, id).length === 0) return [];
   const gone = new Set(store.deniedIds().filter((x) => store.holdState(x) === null));
-  const onHold = store.holdState(id) !== null;
+  // An erase being finished has left its hold, and an undo made while it was on one still stands.
+  const onHold = opts.finish === true || store.holdState(id) !== null;
   const words = new Set([root.body, ...store.versions(id).map((v) => v.body)]);
   const out: string[] = [];
   const seen = new Set([id]);
