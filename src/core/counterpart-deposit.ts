@@ -77,7 +77,7 @@ function withoutUpdates(p: Proposal): Proposal {
 /** Did a mint that threw leave its memory? The row names its proposal in `origin_ref`. Never throws. */
 function mintLanded(cp: Counterpart, proposalId: string): boolean {
   try {
-    return cp.store.list({ type: "memory", originRef: proposalId }).length > 0;
+    return mintedFrom(cp, proposalId).length > 0;
   } catch {
     return false;
   }
@@ -618,7 +618,7 @@ export async function deposit(
 /** The forgotten memory this proposal minted, when it may come back and none of its memories is live. Never throws: unknown reads as none, a repeat as before. */
 function forgottenOf(cp: Counterpart, proposalId: string): string | null {
   try {
-    const ids = cp.store.list({ type: "memory", originRef: proposalId });
+    const ids = mintedFrom(cp, proposalId);
     if (ids.some((id) => cp.store.row(id)?.archived === 0)) return null;
     return ids.find((id) => whyNotBroughtBack(cp.store, id) === null) ?? null;
   } catch {
@@ -635,7 +635,7 @@ function forgottenOf(cp: Counterpart, proposalId: string): string | null {
  */
 function freedOfNewer(cp: Counterpart, proposalId: string, draft: unknown): boolean {
   try {
-    const ids = cp.store.list({ type: "memory", originRef: proposalId });
+    const ids = mintedFrom(cp, proposalId);
     return (
       ids.length > 0 &&
       ids.every((id) => {
@@ -660,7 +660,7 @@ function replacedOf(cp: Counterpart, scope: string, contentHash: string): Deposi
     const ids = cp.spans
       .proposalRecords<{ id: string; accepted: boolean; contentHash: string }>(scope)
       .filter((p) => p.accepted && p.contentHash === contentHash)
-      .flatMap((p) => cp.store.list({ type: "memory", originRef: p.id }))
+      .flatMap((p) => mintedFrom(cp, p.id))
       .filter((id) => !denied.has(id))
       .reverse();
     const over = ids.map((id) => ({ id, newer: labelHead(cp.store, id) }));
@@ -892,7 +892,7 @@ function redates(cp: Counterpart, draft: unknown, sent: string | null | undefine
     const has = (row: MemoryRow): boolean => occurredOnOf(row.occurred_on ?? null) === occurredOnOf(sent);
     const row = standing(named);
     if (row === undefined || contentHashOf(row.body) !== prior.contentHash || has(row)) return false;
-    return !cp.store.list({ type: "memory", originRef: prior.id }).some((id) => {
+    return !mintedFrom(cp, prior.id).some((id) => {
       const own = standing(id);
       return own !== undefined && has(own);
     });
@@ -901,10 +901,15 @@ function redates(cp: Counterpart, draft: unknown, sent: string | null | undefine
   }
 }
 
+/** The memories this proposal minted: one, as a rule. */
+function mintedFrom(cp: Counterpart, proposalId: string): string[] {
+  return cp.store.list({ type: "memory", originRef: proposalId });
+}
+
 /** Did this proposal mint a reader host's own note (`reader-note.ts`)? Never throws: unknown reads as no. */
 function mintedReaderNote(cp: Counterpart, proposalId: string): boolean {
   try {
-    return cp.store.list({ type: "memory", originRef: proposalId }).some((id) => isReaderHostRow(cp.store.row(id)));
+    return mintedFrom(cp, proposalId).some((id) => isReaderHostRow(cp.store.row(id)));
   } catch {
     return false;
   }
@@ -913,7 +918,7 @@ function mintedReaderNote(cp: Counterpart, proposalId: string): boolean {
 /** Did this proposal mint this reader host's own note? Another's, or the counterpart's memory: no. Never throws. */
 function mintedByHost(cp: Counterpart, proposalId: string, host: string): boolean {
   try {
-    return cp.store.list({ type: "memory", originRef: proposalId }).some((id) => cp.store.readProse(id).meta[HOST_META_KEY] === host);
+    return mintedFrom(cp, proposalId).some((id) => cp.store.readProse(id).meta[HOST_META_KEY] === host);
   } catch {
     return false;
   }

@@ -56,8 +56,8 @@
 
 import { dedupVerdict } from "../physics/index.js";
 import type { DedupReason } from "../physics/index.js";
-import { SAME_SAID_SOURCES } from "../recall/standing.js";
 import { isCardFact } from "../store/card-fact.js";
+import { SAME_SAID } from "../store/joined-copies.js";
 import { rowToPhysics } from "../store/operational.js";
 import { isReaderHostRow } from "../store/index.js";
 import { hashText } from "../store/prose.js";
@@ -381,7 +381,7 @@ function saidAgainSince(store: SleepStore, candidate: string, original: string):
   const pairs = store.contradictionsOf?.([candidate, original]);
   if (pairs === undefined || pairs.size === 0) return false;
   const born = (id: string): number => store.row(id)?.created_at ?? 0;
-  const moved = (p: { state: string; how: string | null; source: string }): boolean => p.state === "settled" && p.how !== "open" && !SAME_SAID_SOURCES.has(p.source);
+  const moved = (p: { state: string; how: string | null; source: string }): boolean => p.state === "settled" && p.how !== "open" && !SAME_SAID.has(p.source);
   return (
     (pairs.get(original) ?? []).some((p) => moved(p) && p.over === original && (p.created_at ?? Infinity) < born(candidate)) ||
     (pairs.get(candidate) ?? []).some((p) => moved(p) && p.holds === candidate && typeof p.over === "string" && p.over !== original && born(p.over) > born(original))
