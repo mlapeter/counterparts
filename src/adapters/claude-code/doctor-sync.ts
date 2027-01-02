@@ -1,5 +1,7 @@
 /** Doctor's `Sync` line (2027-01-01). Nothing at all while sync was never on; never a memory's words. */
 import { inTheirWords, syncLine, syncNeedsYou, syncNotes, syncState, stopped } from "../sync/state.js";
+import { strayKeys } from "../sync/sign-in-file.js";
+import { PLACE_IN_WORDS } from "../sync/this-computer.js";
 import { finding } from "./doctor-finding.js";
 import type { InstallRoute } from "../plugin.js";
 import type { Store } from "../../core/store/index.js";
@@ -26,4 +28,16 @@ export function syncFindings(store: Store, route?: InstallRoute): Finding[] {
       stopped: s.trouble?.code ?? null,
     }),
   ];
+}
+
+/** Keys of sign-ins whose memory isn't where it was. They open nothing, so it is only said. */
+export function syncKeyFindings(): Finding[] {
+  let n = 0;
+  try {
+    n = strayKeys().length;
+  } catch {
+    // The place can't be looked into: where that matters, the line above says so.
+  }
+  if (n === 0) return [];
+  return [finding("sync.keys", "green", "Sync sign-ins", `${String(n)} ${n === 1 ? "key" : "keys"} in ${PLACE_IN_WORDS} ${n === 1 ? "belongs" : "belong"} to no memory found where it was: moved since, deleted, or on a disk that isn't in. ${n === 1 ? "It opens" : "They open"} nothing without it.`, "", { keys: n })];
 }

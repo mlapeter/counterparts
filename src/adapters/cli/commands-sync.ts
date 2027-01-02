@@ -29,9 +29,9 @@ import { hereNow, isHere, noteHere, readHere, signedInHere } from "../sync/here.
 import { HttpLog, SyncStopped } from "../sync/http-log.js";
 import { ROUND, syncRound, turnOn } from "../sync/round.js";
 import { endUnanswered, signIn, signOut } from "../sync/sign-in.js";
-import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, signInOf, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
+import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, signInOf, sweepLeftovers, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
 import { noteWayBack, wayBack } from "../sync/way-back.js";
-import { NEW_START, NO_SYNC_HERE, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
+import { NEW_START, NO_SYNC_HERE, STILL_LISTED, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { cantKeep } from "../sync/this-computer.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { sweepHeldRemovals } from "./removal.js";
@@ -339,6 +339,7 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
     io.err(cant);
     return EXIT.refused;
   }
+  sweepLeftovers(store.dir);
   let now = signIn;
   const keep = (): void => writeUnanswered(store.dir, { signIn: now, account, code: newCode(), until: store.now() + ANSWER_WAIT_MS });
   keep();
@@ -430,7 +431,7 @@ async function register(store: Store, o: { readonly kept: Kept; readonly account
 async function turnSyncOff(store: Store, io: Io, fetch: FetchLike): Promise<number> {
   const before = syncState(store);
   // Another computer's, that came with a copied folder, is that one's to end.
-  const had = signInOf(store).signIn;
+  const { signIn: had, is } = signInOf(store);
   if (!before.on && had === null) {
     io.out("Sync is already off.");
     return EXIT.ok;
@@ -441,8 +442,9 @@ async function turnSyncOff(store: Store, io: Io, fetch: FetchLike): Promise<numb
   });
   // An undo that waited for the account is this computer's own again.
   const back = settleDeletes(store).released.length;
-  if (had !== null) await signOut(had, fetch);
+  const left = is === "blocked" || (had !== null && !(await signOut(had, fetch)));
   io.out("Sync is off, and this computer is signed out. The memory here is whole.");
+  if (left) io.out(`  ${STILL_LISTED}.`);
   if (back > 0) io.out(`  ${String(back)} deleted ${back === 1 ? "memory" : "memories"} whose undo was waiting for your account ${back === 1 ? "is" : "are"} back here.`);
   if (before.toSend > 0) io.out(`  ${String(before.toSend)} ${before.toSend === 1 ? "change" : "changes"} from here hadn't been sent yet. If you turn it on again, ${before.toSend === 1 ? "it goes" : "they go"} then${before.heldForFolders + before.heldForOffFolders > 0 ? ", but for what waits for its folder" : ""}.`);
   io.out("  What your online account already has stays there, and your other computers go on syncing.");

@@ -172,7 +172,7 @@ import { denyFindings, hostFindings, runtimeFindings, desktopFindings } from "./
 import { modesFindings } from "./doctor-modes.js";
 import { recallStepFindings } from "./doctor-recall-steps.js";
 import type { HostReading, DesktopReading } from "./doctor-host.js";
-import { syncFindings } from "./doctor-sync.js";
+import { syncFindings, syncKeyFindings } from "./doctor-sync.js";
 import { transcriptsFindings } from "./doctor-transcripts.js";
 import { owedFolders, readOwed, crashWriteUpFindings, nightHeldFindings, overdueWords } from "./doctor-write-ups.js";
 import type { OwedSource, OwedReading } from "./doctor-write-ups.js";
@@ -3807,6 +3807,7 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     ...(input.budgetMs !== undefined ? [] : [["updates", (): Finding[] => updateFindings(input, store)] as const]),
     // 2027-01-01: one memory on several computers. Silent while it is off; a few counts while it is on.
     ["sync", () => syncFindings(store, input.install)],
+    ["sync.keys", () => syncKeyFindings()],
     // P8 lane S (2026-12-06): Claude Code's transcripts read or not, and the
     // search index's counts. Never red; opens a cache file: not at session start.
     ...(unread || input.budgetMs !== undefined ? [] : [["transcripts", (): Finding[] => transcriptsFindings(input, store)] as const]),

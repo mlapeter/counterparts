@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../core/sync/wire.js";
 import { REQUEST_MS, signInFrom } from "./http-log.js";
 import type { FetchLike } from "./http-log.js";
-import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, unansweredBlocked, unansweredPath } from "./sign-in-file.js";
+import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, signInBlocked, unansweredBlocked, unansweredPath } from "./sign-in-file.js";
 import type { Account, SignIn } from "./sign-in-file.js";
 import type { Store } from "../../core/store/index.js";
 
@@ -104,9 +104,31 @@ export async function endUnanswered(store: Store, fetch: FetchLike, now: number,
   await signOut(u.signIn, fetch);
 }
 
-/** Tell the server this sign-in is over. Best effort: it is forgotten here either way. */
-export async function signOut(s: SignIn, fetch: FetchLike): Promise<void> {
-  await post({ origin: s.origin, fetch }, "/oauth/revoke", "application/x-www-form-urlencoded", new URLSearchParams({ token: s.refresh, token_type_hint: "refresh_token", client_id: s.client }).toString());
+/** Tell the server this sign-in is over, and whether it took it. It is forgotten here either way. */
+export async function signOut(s: SignIn, fetch: FetchLike): Promise<boolean> {
+  try {
+    const body = new URLSearchParams({ token: s.refresh, token_type_hint: "refresh_token", client_id: s.client }).toString();
+    const { ok, status } = await fetch(`${s.origin}/oauth/revoke`, { method: "POST", redirect: "error", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, signal: AbortSignal.timeout(SIGN_OUT_MS) });
+    // One it doesn't know is over there already.
+    return ok || status === 400 || status === 401;
+  } catch {
+    return false;
+  }
+}
+const SIGN_OUT_MS = 15_000;
+
+/**
+ * Sign this computer out of this memory's account, whatever waits for a yes
+ * included: here, and there where it can be. `left`: the account page still
+ * lists it. What came with a copied folder is another computer's to end.
+ */
+export async function signOutOf(storeDir: string, fetch: FetchLike): Promise<"none" | "ended" | "left"> {
+  const live = [readSignIn(storeDir), readUnanswered(storeDir)?.signIn].filter((s) => s !== null && s !== undefined);
+  const shut = signInBlocked(storeDir) || unansweredBlocked(storeDir);
+  forgetUnanswered(storeDir);
+  forgetSignIn(storeDir);
+  const told = await Promise.all(live.map((s) => signOut(s, fetch)));
+  return shut || told.includes(false) ? "left" : live.length > 0 ? "ended" : "none";
 }
 
 async function post(o: Pick<SignInOptions, "origin" | "fetch">, path: string, type: string, body: string): Promise<{ why: "offline" | "no-sync" | "refused" | null; said: unknown }> {

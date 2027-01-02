@@ -30,7 +30,9 @@ import { ownCame } from "./handlers/words.js";
 import { idsIn, isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { mergeActionId } from "./record.js";
-import { readJson } from "./tables.js";
+import { ROW, readJson } from "./tables.js";
+import { saysAllOf } from "./merge/says-all.js";
+import { coreRowId } from "./merge/rows.js";
 import { ENTRY_FORMAT } from "./types.js";
 import { KINDS_PAST_FULL } from "./wire.js";
 import { journalFilesFor, noteJournalCopy, syncJournalCopy } from "../self/journal-file.js";
@@ -337,8 +339,27 @@ class Run {
   private alsoAsRow(a: AnyAction, seq: number | null): void {
     if (a.computer === this.tables.computer()) return;
     const p = a.payload as Payloads["reflection"];
+    if (a.kind === "mark.core") {
+      // Written here under this store's own number and moment.
+      const e = this.tables.db.get<{ seq: number; at: Instant }>("SELECT seq, at FROM core_events WHERE memory_id = ? ORDER BY seq DESC LIMIT 1", this.tables.here((p as unknown as Payloads["mark.core"]).id));
+      if (e !== undefined) this.tables.markApplied(mergeActionId("cmp_arrived", coreRowId(this.tables.here((p as unknown as Payloads["mark.core"]).id), e)), seq, this.store.now(), ROW);
+      return;
+    }
     const row = a.kind === "night" ? `night_${p.id}` : a.kind === "reflection" ? `reflection_${p.id}_${p.shareState}` : null;
-    if (row !== null) this.tables.markApplied(mergeActionId("cmp_arrived", row), seq, this.store.now(), "row");
+    if (row !== null) this.tables.markApplied(mergeActionId("cmp_arrived", row), seq, this.store.now(), ROW);
+  }
+
+  /**
+   * A row of another computer's that said everything there is about its memory
+   * here: only then is this computer's own row of it no news (`merge/queue.ts`,
+   * `theirs`). Asked as it lands, since later nothing tells what it said: a
+   * feeling noted here before was taken for theirs, by its time, and never
+   * went (2027-01-01).
+   */
+  private saidAll(a: AnyAction): boolean {
+    if (!a.id.startsWith("mrg_") || (a.kind !== "save" && a.kind !== "card.save" && a.kind !== "handoff.write")) return false;
+    const p = a.payload as Payloads["save"];
+    return saysAllOf(this.store, this.tables, p.memory, p.names ?? [], p.strength);
   }
 
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {
@@ -357,7 +378,7 @@ class Run {
       this.keep(a.id, on.length === 0 ? a : { ...a, needs: [...new Set([...on, ...a.needs])] }, out, seq, receivedAt);
       return out.is;
     }
-    this.tables.markApplied(a.id, seq, this.store.now(), out.why ?? out.is);
+    this.tables.markApplied(a.id, seq, this.store.now(), this.saidAll(a) ? ROW : (out.why ?? out.is));
     this.alsoAsRow(a, seq);
     if (out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
     this.counts[out.is] += 1;
