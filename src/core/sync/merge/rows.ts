@@ -42,7 +42,7 @@ import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../a
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf } from "../delete-state.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
-import { MADE_BY_A_SETTLE, OUT, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
+import { MADE_BY_A_SETTLE, OUT, allEnded, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
 import { undoneApart } from "../tag-words.js";
 import { DELETE_KEY, asSaid } from "../delete-keys.js";
 import { STATE } from "../tables.js";
@@ -855,19 +855,21 @@ class Reader {
       const trail = settles.filter((x) => x.pair_id === c.id).sort((x, y) => x.seq - y.seq);
       if (both && !withdrawn) this.put(`flag_${c.id}`, c.created_at, { kind: "flag", payload: { pair: c.id, a: c.a, b: c.b, source: c.source } });
       // Every one of them by its name: the store that had it from an earlier merge hears which was taken back, and which another has beaten.
+      // What stands is kept back: what it has beaten would stand there without it.
+      const keptBack = held && trail.some((s) => s.action === "settle" && s.undone === 0 && (s.over === null || s.over === other));
       for (const s of trail) {
         if (s.action !== "settle" || s.how === null) continue;
         const name = nameInTrail(s);
         if (s.undone === 1 && !isBeaten(s.detail)) {
           const by = trail.find((x) => x.seq > s.seq && x.action === "undo");
-          this.put(unsettledId(c.id, name), by?.at ?? c.updated_at, { kind: "settle.undo", ...alone, payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: null, of: name } });
+          this.put(unsettledId(pairId(c.a, c.b), name), by?.at ?? c.updated_at, { kind: "settle.undo", ...alone, payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: null, of: name } });
           continue;
         }
-        if (held && (s.over === null || s.over === other)) {
+        if (keptBack || (held && (s.over === null || s.over === other))) {
           this.stays(c.id, "other-side-left");
           continue;
         }
-        this.put(settledId(c.id, name), s.at, {
+        this.put(settledId(pairId(c.a, c.b), name), s.at, {
           kind: "settle", ...alone,
           payload: { pair: c.id, a: c.a, b: c.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: !both || this.tellsOfHeld(s.why) ? null : s.why, archived: s.how === CORRECTED_REASON, first: this.named(name) },
         });
@@ -883,7 +885,16 @@ class Reader {
     for (const { x, y, names } of store.syncRead((t) => settlesBack(t)) ?? []) {
       const [id, other] = this.going.has(x) ? [x, y] : [y, x];
       if (!this.going.has(id) || !this.isGone(other) || store.contradictionBetween(x, y) !== undefined) continue;
-      for (const of of names) this.put(unsettledId(`${id}_${other}`, of), of.at, { kind: "settle.undo", needs: [id], words: [], payload: { pair: pairId(x, y), a: id, b: other, actor: "session", why: null, of } });
+      for (const of of names) this.put(unsettledId(pairId(x, y), of), of.at, { kind: "settle.undo", needs: [id], words: [], payload: { pair: pairId(x, y), a: id, b: other, actor: "session", why: null, of } });
+    }
+    // What somebody had answered about the two by then: where another answer stood, theirs is the one. What a night had is this store's own.
+    for (const { x, y, was } of store.syncRead((t) => allEnded(t)) ?? []) {
+      const [id, other] = this.going.has(x) ? [x, y] : [y, x];
+      if (!this.going.has(id) || !this.isGone(other) || store.contradictionBetween(x, y) !== undefined) continue;
+      for (const s of was) {
+        if (!s.stands || (s.actor !== "owner" && s.actor !== "session")) continue;
+        this.put(settledId(pairId(x, y), s), s.at, { kind: "settle", needs: [id], words: [], payload: { pair: pairId(x, y), a: id, b: other, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: null, archived: s.how === CORRECTED_REASON, first: this.named(s) } });
+      }
     }
     for (const e of store.coreEvents({ limit: NO_LIMIT }).reverse()) {
       // The owner's own word on what is core. The rest of that history is this store's nights'.

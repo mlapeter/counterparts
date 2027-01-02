@@ -77,6 +77,7 @@ import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, owesFiles, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, namesHere, namesSaid, rowsTaken, settleDeletes } from "../../core/sync/deletes.js";
+import { noteEnded } from "../../core/sync/named.js";
 import { everyReason, hasSynced } from "../../core/sync/tables.js";
 import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter, type Saying } from "../../core/sync/quoted.js";
 import { lookForUntold } from "../../core/sync/untold.js";
@@ -1074,7 +1075,11 @@ export function ownerRemoval(
       // In this same write, and before they go dark: stopped before it, an undo still finds the memory as it was hidden.
       const all = targets.map((t) => t.targetId);
       if (syncIsOn(store)) landWaiting(store, all);
-      if (hasSynced(store["ops"])) says = likeThese(store, all, asked);
+      if (hasSynced(store["ops"])) {
+        says = likeThese(store, all, asked);
+        // With sync off too: who had answered what about it is told when it comes on.
+        store.syncStep((t) => all.forEach((id) => noteEnded(t, id)));
+      }
       // One being finished went dark when it was cut short, and was told of then (or, with sync turned on since, by the first merge).
       if (opts.finish !== true) append("dark");
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);

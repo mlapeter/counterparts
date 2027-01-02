@@ -23,11 +23,11 @@ import { createHash } from "node:crypto";
 
 import { CORRECTED_REASON, SETTLE_ACTORS, SLOT_SOURCE, supersede, undo } from "../../reconsolidation.js";
 import { band, changedFade } from "../../physics/index.js";
-import { TWO_SOURCE, stillTwo, causesOf, causesStanding, coreWord, isBeaten, momentOf, nameInTrail, noteCause, sameName, settleBack } from "../named.js";
+import { TWO_SOURCE, stillTwo, causesOf, causesStanding, coreWord, endedOf, leftStanding, momentOf, nameInTrail, noteCause, noteEnded, sameName, saidOf } from "../named.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { ContradictionRow, MemoryRow, Store } from "../../store/index.js";
 import type { SettleHow } from "../../types.js";
-import type { Cause, Name } from "../named.js";
+import type { Answer, Cause, Name, Said } from "../named.js";
 import type { SyncTables } from "../tables.js";
 import type { ComputerId, Instant, Ref } from "../types.js";
 
@@ -41,36 +41,6 @@ export const actorOf = (said: string): SettleActor => SETTLE_ACTORS.find((a) => 
 const rank = (actor: string): number => (actor === "owner" ? 2 : actor === "session" ? 1 : 0);
 
 // ── two memories that disagree ──────────────────────────────────────────────
-
-export interface Answer extends Name {
-  readonly how: string;
-  readonly holds: Ref | null;
-  readonly over: Ref | null;
-  readonly actor: string;
-  readonly why: string | null;
-}
-/** One the trail has. */
-interface Said extends Answer {
-  readonly seq: number;
-  readonly pair: Ref;
-  /** Not taken back. */
-  readonly counts: boolean;
-  /** It is what the store holds now. */
-  readonly stands: boolean;
-}
-
-interface Row {
-  seq: number; pair_id: string; how: string; holds: string | null; over: string | null; actor: string; why: string | null; at: number; undone: number; detail: string;
-}
-/** Every settle of these two the trail has, whichever pair it was made under. */
-export function saidOf(t: SyncTables, x: Ref, y: Ref): Said[] {
-  return t.db
-    .all<Row>("SELECT s.* FROM contradiction_settles s JOIN contradictions c ON c.id = s.pair_id WHERE s.action = 'settle' AND ((c.a = ? AND c.b = ?) OR (c.a = ? AND c.b = ?)) ORDER BY s.seq", x, y, y, x)
-    .map((r) => {
-      const name = nameInTrail(r);
-      return { ...name, seq: r.seq, pair: r.pair_id, how: r.how, holds: r.holds, over: r.over, actor: r.actor, why: r.why, stands: r.undone === 0, counts: (r.undone === 0 || isBeaten(r.detail)) && !settleBack(t, x, y, name) };
-    });
-}
 
 const sameAnswer = (x: Answer, y: Answer): boolean => x.how === y.how && x.holds === y.holds && x.over === y.over;
 /** Is this the same settle, told again? Where a computer isn't known, what was answered must be the same too. */
@@ -169,6 +139,31 @@ function apply(store: Store, t: SyncTables, id: Ref, s: Said): void {
     "UPDATE contradiction_settles SET at = ?, actor = ?, detail = json_set(detail, '$.first', json(?)) WHERE seq = (SELECT MAX(seq) FROM contradiction_settles WHERE pair_id = ? AND action = 'settle')",
     s.at, s.actor, JSON.stringify({ at: s.at, computer: s.computer }), id,
   );
+}
+
+/**
+ * ONE OF THE TWO IS ERASED, and something is heard of their answers all the same: from a computer that hadn't heard of it.
+ * What was answered is put back in the trail for as long as it takes to weigh it (`named.ts#noteEnded`), and the pair
+ * goes again with it, unless what stands now is that the erased one had changed or corrected the one that is left.
+ */
+export function withEnded<T>(store: Store, t: SyncTables, x: Ref, y: Ref, weigh: () => T): T {
+  // An entry may name only the one that is left (`needs`): the store is asked.
+  const erased = [x, y].filter((id) => store.isErased(id));
+  if (erased.length === 0 || x === y) return weigh();
+  const ended = endedOf(t, x, y).map((e) => ({ ...e, why: null })).filter((e) => !saidOf(t, x, y).some((s) => sameSettle(s, e)));
+  if (ended.length > 0) {
+    const pair = pairFor(store, t, pairId(x, y), x, y, "settle", store.now());
+    for (const e of ended) keepAnswer(t, pair, e, store.livedDay());
+    settleStands(store, t, x, y);
+  }
+  const out = weigh();
+  for (const id of erased) noteEnded(t, id);
+  for (const p of t.db.all<ContradictionRow>("SELECT * FROM contradictions WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)", x, y, y, x)) {
+    if (leftStanding(t, p, erased)) continue;
+    t.db.run("DELETE FROM contradiction_settles WHERE pair_id = ?", p.id);
+    t.db.run("DELETE FROM contradictions WHERE id = ?", p.id);
+  }
+  return out;
 }
 
 // ── questions nobody has answered ───────────────────────────────────────────
