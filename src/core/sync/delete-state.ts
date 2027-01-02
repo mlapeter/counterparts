@@ -30,7 +30,7 @@
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { correctedOrChanged } from "../store/joined-copies.js";
-import { DELETE_KEY, asSaid, keysUnder, onAccount } from "./delete-keys.js";
+import { DELETE_KEY, asNamed, asSaid, keysUnder, onAccount } from "./delete-keys.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, madeFromAll } from "./made-from.js";
 import { firstOf, forgetStands, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
@@ -419,6 +419,7 @@ export interface Undone {
  */
 export function neverSay(t: SyncTables, undone: readonly Undone[], at: Instant): void {
   for (const u of undone) {
+    t.set(`${DELETE_KEY.HOLD_SAID}${u.id}`, null);
     for (const name of [u.id, ...t.otherNames(u.id)]) {
       const told = toldOf(t, name);
       for (const ask of u.asks) {
@@ -443,17 +444,49 @@ export function holdDraftsSince(store: Store, from: number, but: Ref | null = nu
     // One put last again is no new delete (`addAsk`).
     .filter((r) => r.seq > from && r.stage === "held" && !all.some((x) => x.seq < r.seq && x.stage === "held" && x.memory_id === r.memory_id && x.at === r.at))
     .flatMap((r) => {
-      const why = plainReason(r.reason ?? "");
-      if (why.startsWith(LIKE)) return [];
-      const main = why.startsWith(WITH) ? why.slice(WITH.length) : null;
       const named = namedInHold(store, r.memory_id);
-      return namesOf(store, r.memory_id).flatMap((name, i): ActionDraft[] => {
-        if (name === but) return [];
+      return holdsOf(store, r, named).filter((d) => d.payload.id !== but).map((d): ActionDraft => {
         const id = newActionId();
-        store.syncStep((t) => setTold(t, name, { ...toldOf(t, name), [String(r.at)]: id }));
-        return [{ kind: "hold", id, at: r.at, payload: { id: name, heldAt: r.at, with: i === 0 ? main : r.memory_id, unnamed: why === UNNAMED, ...named } }];
+        store.syncStep((t) => {
+          setTold(t, d.payload.id, { ...toldOf(t, d.payload.id), [String(r.at)]: id });
+          noteSaidInHold(t, r.memory_id, named);
+        });
+        return { ...d, id };
       });
     });
+}
+type HoldDraft = Extract<ActionDraft, { kind: "hold" }>;
+/** A delete as it is told, once under every name of its memory. */
+function holdsOf(store: Store, r: { readonly memory_id: Ref; readonly at: Instant; readonly reason: string | null }, named: ReturnType<typeof namedInHold>): HoldDraft[] {
+  const why = plainReason(r.reason ?? "");
+  if (why.startsWith(LIKE)) return [];
+  const main = why.startsWith(WITH) ? why.slice(WITH.length) : null;
+  return namesOf(store, r.memory_id).map((name, i): HoldDraft => ({ kind: "hold", at: r.at, payload: { id: name, heldAt: r.at, with: i === 0 ? main : r.memory_id, unnamed: why === UNNAMED, ...named } }));
+}
+const noteSaidInHold = (t: SyncTables, id: Ref, named: ReturnType<typeof namedInHold>): void => t.set(`${DELETE_KEY.HOLD_SAID}${id}`, asNamed(named).join(" ") || null);
+
+/**
+ * WHAT SAYS A DELETED MEMORY AND WAS WRITTEN AFTER ITS DELETE, a reason say, goes out while the others never had the
+ * memory. So before a round sends, those deletes are told once more with the rows that say it now, by the same moment:
+ * who has it adds the names, and the 24 hours go on from the first one. Nothing where no delete of this computer's is
+ * open, nothing was queued since the last look, or nothing new says it.
+ */
+export function holdsNamingMore(store: Store): ActionDraft[] {
+  const open = store.holds();
+  const last = store.syncRead((t) => t.db.get<{ last: number | null }>("SELECT MAX(n) AS last FROM sync_queue"))?.last ?? null;
+  if (open.length === 0 || last === null || store.syncRead((t) => t.get(DELETE_KEY.HOLDS_LOOKED)) === String(last)) return [];
+  store.syncStep((t) => t.set(DELETE_KEY.HOLDS_LOOKED, String(last)));
+  return open.flatMap(({ id }) => {
+    const told = store.syncRead((t) => toldOf(t, id)) ?? {};
+    const rows = store.removalRecord(id).filter((r) => r.stage === "held" && told[String(r.at)] !== undefined);
+    const mine = asksOf(store, id).standing.flatMap((at) => rows.find((r) => r.at === at) ?? []);
+    if (mine.length === 0) return [];
+    const named = namedInHold(store, id);
+    const was = store.syncRead((t) => t.get(`${DELETE_KEY.HOLD_SAID}${id}`))?.split(" ") ?? [];
+    if (asNamed(named).every((x) => was.includes(x))) return [];
+    store.syncStep((t) => noteSaidInHold(t, id, named));
+    return mine.flatMap((r) => holdsOf(store, r, named));
+  });
 }
 
 /**
@@ -520,7 +553,7 @@ export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): vo
     // What it had changed or corrected while sync was off is in no entry, and stays so (`merge/rows.ts`, `settlesLeft`).
     if (t.get(`${DELETE_KEY.LEFT}${r}`) !== undefined && t.get(STATE.ROWS_OWED) === undefined && t.get(STATE.LOG_IDENTITY) === undefined && t.db.get("SELECT 1 FROM contradictions WHERE (a = ? OR b = ?) AND state = 'settled' AND via IS NULL", r, r) !== undefined) t.set(STATE.ROWS_OWED, "new");
     forgetStands(t, r);
-    for (const k of [DELETE_KEY.SINCE, DELETE_KEY.UNDID, DELETE_KEY.LEFT]) t.set(`${k}${r}`, null);
+    for (const k of [DELETE_KEY.SINCE, DELETE_KEY.UNDID, DELETE_KEY.LEFT, DELETE_KEY.HOLD_SAID]) t.set(`${k}${r}`, null);
     // Who was last with one of its tags: the tag is in the key.
     for (const k of keysUnder(t, tagsOf(r))) t.set(`${tagsOf(r)}${k.ref}`, null);
     t.set(`${DELETE_KEY.CUT}${r}`, null);

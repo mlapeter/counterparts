@@ -821,7 +821,7 @@ describe("a night that was shown the memory, and says its words", () => {
       assert.equal(await w.inLog(MARK), false);
     }));
 
-  test("online, a delete of a memory that never came isn't complete by its own clock while who had its words is away: what quotes it may be there", () =>
+  test("online, a delete of a memory that never came takes what quotes it at the end of the 24 hours, though who had its words is away: the delete named it", () =>
     world(async (w) => {
       const a = await w.add("laptop");
       const id = await save(a, WORDS);
@@ -834,7 +834,8 @@ describe("a night that was shown the memory, and says its words", () => {
         await w.turn();
         w.pass(HOUR);
       }
-      assert.deepEqual([w.online.isErased(id), holding(w.online.dir, MARK).length > 0, w.online.removalRecord(id).some((r) => r.stage === "complete")], [true, true, false]);
+      // Something nobody has named yet may still be on its way: not complete before it is heard of, or the days are over.
+      assert.deepEqual([w.online.isErased(id), holding(w.online.dir, MARK), w.online.removalRecord(id).some((r) => r.stage === "complete")], [true, [], false]);
       for (let i = 0; i < 3; i += 1) {
         await asTheDoor(w, a);
         w.pass(11 * HOUR);
