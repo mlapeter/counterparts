@@ -65,7 +65,7 @@ export interface ApplyContext<K extends ActionKind> {
 
 export type Outcome =
   /** `already`: this store held the effect under other ids, or it changes nothing. Both are finished. */
-  | { readonly is: "applied" | "already"; readonly clash?: { readonly what: string; readonly stands?: Ref | null; readonly other?: Ref | null } }
+  | { readonly is: "applied" | "already"; /** Kept with it in `sync_applied`, in place of `is`. */ readonly why?: string; readonly clash?: { readonly what: string; readonly stands?: Ref | null; readonly other?: Ref | null } }
   /** For a reason the envelope's `needs` couldn't say. Tried again each time something lands. */
   | { readonly is: "waiting"; readonly reason: string }
   /** `retry`: a newer build may manage it. */
@@ -302,7 +302,7 @@ class Run {
       this.keep(a.id, a, out, seq, receivedAt);
       return out.is;
     }
-    this.tables.markApplied(a.id, seq, this.store.now(), out.is);
+    this.tables.markApplied(a.id, seq, this.store.now(), out.why ?? out.is);
     if (out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
     this.counts[out.is] += 1;
     return out.is;

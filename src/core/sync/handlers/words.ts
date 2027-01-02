@@ -6,7 +6,8 @@ import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
 import { bear, byAnyName, metaHere, some } from "./birth.js";
 import { REPLACED, landFields, later, setStamps, stampsOf } from "./land.js";
-import { dropTakenBack, needing, noteUndone, ownAfter, takenBack } from "./order.js";
+import { noteRaised, raisedByUndone } from "./night-undone.js";
+import { TAKEN_BACK, dropTakenBack, needing, noteUndone, ownAfter, takenBack } from "./order.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { SettleHow } from "../../types.js";
 import type { Handler } from "../apply.js";
@@ -47,7 +48,8 @@ export const supersede: Handler<"supersede"> = ({ store, tables, action, payload
   const row = store.row(old);
   if (row === undefined) return { is: "waiting", reason: "not-here-yet" };
   const stood = row.superseded_by;
-  if (stood === by || takenBack(tables, action, old, by, seq)) return { is: "already" };
+  if (stood === by) return { is: "already" };
+  if (takenBack(tables, action, old, by, seq)) return { is: "already", why: TAKEN_BACK };
 
   const stamps = stampsOf(store, tables, old);
   const mine: Stamp = [action.at, action.computer];
@@ -89,7 +91,8 @@ export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action
 export const archive: Handler<"archive"> = ({ store, tables, action, payload, seq, here }) => {
   const id = here(payload.id);
   // Out of recall already, whatever took it out: the first reason is its own.
-  if (store.row(id)?.archived === 1 || takenBack(tables, action, id, null, seq)) return { is: "already" };
+  if (store.row(id)?.archived === 1) return { is: "already" };
+  if (takenBack(tables, action, id, null, seq)) return { is: "already", why: TAKEN_BACK };
   store.archive(id, payload.reason, { authoredAt: action.at });
   return { is: "applied" };
 };
@@ -113,10 +116,12 @@ export const journalAppend: Handler<"journal.append"> = ({ store, action, payloa
 };
 
 /** Two memories that disagree, found on another computer (`flag`). One pair of memories is one question. Builder D. */
-export const flag: Handler<"flag"> = ({ store, tables, payload, here, gone }) => {
+export const flag: Handler<"flag"> = ({ store, tables, action, payload, here, gone }) => {
   const [a, b] = [here(payload.a), here(payload.b)];
   if (gone.length > 0 || a === b) return { is: "already" };
+  if (raisedByUndone(tables, action)) return { is: "already", why: TAKEN_BACK };
   const out = store.flagContradiction({ id: payload.pair, x: a, y: b, source: payload.source, day: store.livedDay() });
+  if (out.created) noteRaised(tables, action, out.id);
   if (out.id !== payload.pair) tables.join(payload.pair, out.id, "same-pair", store.now());
   return { is: out.created ? "applied" : "already" };
 };

@@ -3,7 +3,8 @@ import { band } from "../../physics/index.js";
 import { normalizeTag } from "../../store/wave2.js";
 import { settingTravels } from "../defaults.js";
 import { addFeelings, addTags, addTraits } from "./birth.js";
-import { needing, ownTagsAfter, saying, spokenOver } from "./order.js";
+import { stillFelt } from "./night-undone.js";
+import { TAKEN_BACK, needing, ownTagsAfter, saying, spokenOver } from "./order.js";
 import type { Handler } from "../apply.js";
 
 /** What a memory is about, marked on another computer (`mark.about`): the last in the log stands. Builder D. */
@@ -27,9 +28,11 @@ export const markTags: Handler<"mark.tags"> = ({ store, tables, seq, payload: p,
 };
 
 /** Feelings recorded on another computer after the save (`mark.feelings`). Builder D. */
-export const markFeelings: Handler<"mark.feelings"> = ({ store, payload, here }) => ({
-  is: addFeelings(store, here(payload.id), payload.feelings) > 0 ? "applied" : "already",
-});
+export const markFeelings: Handler<"mark.feelings"> = ({ store, tables, action, payload, here }) => {
+  const feelings = stillFelt(tables, action.computer, payload.feelings);
+  if (feelings.length === 0 && payload.feelings.length > 0) return { is: "already", why: TAKEN_BACK };
+  return { is: addFeelings(store, here(payload.id), feelings) > 0 ? "applied" : "already" };
+};
 
 /** Nudges recorded on another computer after the save (`mark.traits`). Builder D. */
 export const markTraits: Handler<"mark.traits"> = ({ store, payload, here }) => ({
