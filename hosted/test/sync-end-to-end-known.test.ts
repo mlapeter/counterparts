@@ -374,6 +374,25 @@ known("K-13", "a person the laptop knows as a person is one too on a new compute
   const kinds = (p: Place): Promise<unknown[]> => p.look((s) => s.list({ type: "schema" }).filter((id) => s.row(id)?.title === "Odile").map((id) => s.row(id)?.subject_kind));
   assert.deepEqual(await Promise.all(everywhere.map(kinds)), everywhere.map(() => ["person"]));
 }, true);
+for (const where of ["on the laptop, away", "on the desk, while the laptop is away"] as const)
+  known("C-answer", `an answer whose reason quotes a third memory, deleted ${where}: the answer reaches everybody, and the words nobody`, async (h) => {
+    const { w, laptop, desk, everywhere } = h;
+    const [third, old, now] = [await save(laptop, "The juniper barrel leaks at the seam."), await save(laptop, "The cider press is at the mill."), await save(laptop, "The cider press went to the farm with the barrels.")];
+    await level(laptop, desk);
+    laptop.offline = true;
+    const out = await laptop.cli(["settle", "--holds", now, "--against", old, "--how", "changed", "--why", "since The juniper barrel leaks at the seam."]);
+    assert.equal(out.code, 0, out.text);
+    await forget(where.startsWith("on the laptop") ? laptop : desk, third);
+    await w.pass(26 * HOUR);
+    await desk.worker();
+    await laptop.worker();
+    laptop.offline = false;
+    await daysLater(h);
+    await is(everywhere, third, "erased");
+    const pairs = (p: Place): Promise<unknown[]> => p.look((s) => s.contradictions({ state: "settled" }).map((c) => [[c.a, c.b].sort(), c.how, c.holds]));
+    assert.deepEqual(await Promise.all(everywhere.map(pairs)), everywhere.map(() => [[[old, now].sort(), "changed", now]]));
+    await alike(...everywhere);
+  });
 known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
   await w.pass(2 * HOUR);
   const id = await save(laptop, ATTIC);

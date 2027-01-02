@@ -215,7 +215,10 @@ export class World {
   }
 
   heard(args: Said, out: Said): Said {
-    this.told.push({ words: JSON.stringify(args), id: typeof out["id"] === "string" ? out["id"] : null });
+    // An answer's reason may quote a memory: that is no other place where its words were said.
+    const { settle, ...rest } = args;
+    const said = settle === undefined ? args : { ...rest, settle: { ...(settle as Said), why: null } };
+    this.told.push({ words: JSON.stringify(said), id: typeof out["id"] === "string" ? out["id"] : null });
     return out;
   }
 

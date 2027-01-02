@@ -94,7 +94,11 @@ for (let seed = from; seed <= to; seed += 1) {
           const over = one(two.filter((x) => x !== holds));
           if (holds === undefined || over === undefined) continue;
           const how = one(["changed", "corrected", "corrected", "open"])!;
-          const why = `as step ${String(i)} has it`;
+          // From 401 on (the ones before stay as they were) every other reason quotes a third memory, which may be deleted later.
+          const q = dice(seed * 3571 + (i + 1) * 32_452_843);
+          const third = seed > 400 && q() < 0.5 ? [...short.keys()].filter((x) => x !== holds && x !== over)[Math.floor(q() * (short.size - 2))] : undefined;
+          const quote = third === undefined ? null : (await standing(p, third)).text;
+          const why = quote === null ? `as step ${String(i)} has it` : `since ${quote}`;
           const typed = p instanceof Machine && roll() < 0.8;
           let said: string;
           // Somebody settled it before: taken back first, as the answer then says to.
@@ -113,7 +117,7 @@ for (let seed = from; seed <= to; seed += 1) {
             const s = (out["settle"] ?? out["settled"] ?? out) as Said;
             said = s["ok"] === true || s["settled"] === true ? "" : ` -> ${JSON.stringify(s).slice(0, 120)}`;
           }
-          done.push(`${String(i)}. ${p.name}${typed ? " (typed)" : ""}: ${short.get(holds)!} holds over ${short.get(over)!} (${how})${said}`);
+          done.push(`${String(i)}. ${p.name}${typed ? " (typed)" : ""}: ${short.get(holds)!} holds over ${short.get(over)!} (${how})${quote === null ? "" : `, quoting ${short.get(third!)!}`}${said}`);
         } else if (what < 0.56) {
           const ids = wordings.get(thing)!;
           const pair = await m.look((s) => s.contradictions({ state: "settled" }).filter((c) => ids.includes(c.a) && ids.includes(c.b)).map((c) => ({ id: c.id, a: c.a, b: c.b })));
