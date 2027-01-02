@@ -44,6 +44,7 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { likenessTo } from "../likeness.js";
 import { unfade } from "../physics/index.js";
+import { NOT_CARD_FACT } from "./card-fact.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
@@ -613,7 +614,7 @@ const REDACTED_JOURNAL =
 
 /**
  * The words of the other live memories a LIKE pattern finds (`likeness.ts#elsewhere`): not the ones erased with it, not
- * an older wording that was replaced, and not a reflection's own entry, which may be the very quotation that is to go.
+ * an older wording that was replaced, and not what a night wrote from it: a reflection's own entry, or a person card's fact.
  */
 function saidByOthers(db: Db, erased: readonly string[]): (like: string) => string[] {
   return (like) =>
@@ -623,6 +624,7 @@ function saidByOthers(db: Db, erased: readonly string[]): (like: string) => stri
           WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND (body LIKE ? OR title LIKE ?)
             AND id NOT IN (${erased.map(() => "?").join(", ")})
             AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL)
+            AND ${NOT_CARD_FACT}
           LIMIT 50`,
         like,
         like,
