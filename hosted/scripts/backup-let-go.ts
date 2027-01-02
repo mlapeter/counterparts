@@ -126,6 +126,7 @@ async function main(): Promise<void> {
   let child: ChildProcess | null = null;
   // This run stopped short leaves no Litestream behind.
   process.on("exit", () => child?.kill("SIGKILL"));
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => process.exit(1));
   const sidecar = new LitestreamSidecar({
     spawnFn: (cmd, args, env) => (child = spawn(cmd, args, { stdio: ["ignore", "ignore", "inherit"], env })),
     binary: realLitestream({ dir: DIR, replicas, real: LITESTREAM, faster: FASTER, snapshot: SNAPSHOT }),
