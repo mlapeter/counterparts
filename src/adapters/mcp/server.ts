@@ -605,7 +605,7 @@ export class McpServer {
 
   constructor(opts: McpServerOptions) {
     this.counterpart = opts.counterpart;
-    this.counterpart.self.nightAlone = ((opts.env ?? process.env)[NIGHT_RUN_ENV] ?? "").trim().length > 0;
+    this.counterpart.self.nightRun = ((opts.env ?? process.env)[NIGHT_RUN_ENV] ?? "").trim() || null;
     this.launchedSession =
       opts.session !== undefined && opts.session.length > 0 ? opts.session : null;
     const scope = resolveScope(opts.scope, opts.counterpart.store.dir);

@@ -80,6 +80,65 @@ const NIGHT = "night.page";
 const NIGHT_MS = 12 * 3_600_000;
 const NOT_CUT: Pick<NightPage, "cut" | "unseen"> = { cut: [], unseen: [] };
 
+/**
+ * Each sentence some night was shown my page without: when last, and to which
+ * run, where that is known. It outlives the page's changes, the folder's and
+ * sync's: a write that lacks one of them didn't take it out (`keptFromNight`).
+ * It goes once another night is shown the page with it.
+ */
+const KEPT = "night.kept";
+interface NotShown {
+  readonly at: Instant;
+  readonly run: string | null;
+}
+/** Longer than a night waits, where it can't be told whether this is still the same one. */
+const KEPT_MS = 72 * 3_600_000;
+/** So that not every reading writes. */
+const AGAIN_MS = 600_000;
+/** Throws when it can't be read. */
+function notShown(store: Store): Readonly<Record<string, NotShown>> {
+  const json = store.syncRead((t) => t.get(KEPT)) ?? undefined;
+  if (json === undefined) return {};
+  const v: unknown = JSON.parse(json);
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("what a night wasn't shown can't be read");
+  return v as Record<string, NotShown>;
+}
+/** A night reads the page without `cut`, and with the rest. */
+function noteNotShown(store: Store, cut: readonly string[], run: string | null): void {
+  if (store.observer) return;
+  let was: Readonly<Record<string, NotShown>> | null = null;
+  try {
+    was = notShown(store);
+  } catch {
+    /* begun again below */
+  }
+  const now = store.now();
+  const old = (x: NotShown): boolean => (x.run === null || run === null ? now - x.at >= KEPT_MS : x.run !== run && now - x.at >= NIGHT_MS);
+  const gone = new Set(cut);
+  const next = Object.fromEntries(Object.entries(was ?? {}).filter(([k, x]) => gone.has(k) || !old(x)));
+  let changed = was === null || Object.keys(next).length < Object.keys(was).length;
+  for (const k of cut) {
+    const x = next[k];
+    if (x !== undefined && now - x.at < AGAIN_MS && (run === null || x.run === run)) continue;
+    next[k] = { at: now, run: run ?? x?.run ?? null };
+    changed = true;
+  }
+  if (changed) store.syncStep((t) => t.set(KEPT, Object.keys(next).length === 0 ? null : JSON.stringify(next)));
+}
+
+/**
+ * The sentences of my page as it stands that a night writing it now wasn't shown,
+ * or can't be told to have been. Throws when that can't be told.
+ */
+export function keptFromNight(store: Store): readonly string[] {
+  const id = findPageRow(store);
+  const body = id === null ? undefined : store.row(id)?.body;
+  if (body === undefined) return [];
+  const before = notShown(store);
+  const now = new Set(cutNow(store));
+  return [...new Set(pageClaims(body).map(claimKey))].filter((k) => now.has(k) || before[k] !== undefined);
+}
+
 /** What this night was shown the page `body` without, for the write that follows. */
 export function nightCut(store: Store, body: string): Pick<NightPage, "cut" | "unseen"> {
   const json = store.syncRead((t) => (t.on() ? t.get(NIGHT) : undefined));
@@ -88,7 +147,13 @@ export function nightCut(store: Store, body: string): Pick<NightPage, "cut" | "u
 }
 
 /** The sentences of my page that a night isn't shown: those that stay here. None with sync off. Written down, so every part of one night is shown the same. */
-export function cutForNight(store: Store): readonly string[] {
+export function cutForNight(store: Store, run: string | null = null): readonly string[] {
+  const cut = cutNow(store);
+  noteNotShown(store, cut, run);
+  return cut;
+}
+
+function cutNow(store: Store): readonly string[] {
   const t = store.syncRead((x) => (x.on() ? x : undefined)) ?? undefined;
   const id = findPageRow(store);
   const body = id === null ? undefined : store.row(id)?.body;
@@ -490,7 +555,11 @@ export function weave(ours: string, held: readonly string[], arrived: string): s
         const next = first(from.slice(head + 1).filter((y) => y.is === "heading").map(headingAt)) ?? to.length;
         to.splice(next, 0, ...(next > 0 && !isBlank(to[next - 1] as Item) ? [blank()] : []), { is: "heading", lines: [...over.lines], sentences: [] }, ...(next < to.length ? [blank()] : []));
       }
-      put(endOf(headingAt(over)), x, s);
+      // Nothing that stood beside it is left: as many paragraphs down as it was, so that it doesn't sink to the end night after night.
+      const above = from.slice(head + 1, i).filter((y) => y.is === "block").length;
+      const h = headingAt(over);
+      const here = to.slice(h + 1, endOf(h) + 1).flatMap((y, n) => (y.is === "block" ? [h + 1 + n] : []));
+      put(above === 0 ? h : (here[Math.min(above, here.length) - 1] ?? endOf(h)), x, s);
     });
   });
   return to.flatMap((x) => x.lines).join("\n");

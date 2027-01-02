@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { openAdapter } from "../src/adapters/claude-code/index.js";
+import { ClaudeCodeAdapter } from "../src/adapters/claude-code/index.js";
 import { runNight } from "../src/adapters/claude-code/night-run.js";
 import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
 import { McpServer, openServer } from "../src/adapters/mcp/index.js";
@@ -91,9 +91,8 @@ async function nightly(acts: Partial<Record<SeatAct, (call: Call) => Promise<voi
     async answer(ask) {
       asked.push(ask.act);
       heard.push(JSON.stringify(ask));
-      const hooks = openAdapter({ dataDir: a.dir, injectionBudgetBytes: 9_000 }, { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 1 }) as never, configPath: config, now: () => clock } as never);
+      const hooks = new ClaudeCodeAdapter({ counterpart: opened(), config: { dataDir: a.dir, injectionBudgetBytes: 9_000 }, command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 1 }) as never, configPath: config, now: () => clock } as never);
       try {
-        fenceStore(hooks.counterpart.store, config);
         const at = { sessionId: `child-${ask.act}-${String(clock)}`, scope: "/work/open", nightRun: true, at: new Date(clock).toISOString().slice(0, 10) };
         heard.push(JSON.stringify(hooks.sessionStart(at as never)), JSON.stringify(hooks.userPromptSubmit({ ...at, prompt: "What do I know about the kiln, and how long does it cool?" } as never)));
       } finally {
@@ -146,9 +145,11 @@ const looks = (adds: string): Partial<Record<SeatAct, (call: Call) => Promise<vo
 });
 
 /** The page with a sentence of the folder that is off by now, and the other computer without it. */
-async function kept(held = KILN): Promise<string> {
+async function kept(held = KILN, went = false): Promise<string> {
   folder("on");
   const id = String((await a.remember({ text: "What the zanzibar kiln needs is time." }))["id"]);
+  // One the account has: its folder's setting alone says whether what is new of it goes.
+  if (went) await rounds();
   pass(HOUR);
   folder("off");
   await a.server.call("self_page", {});
@@ -232,6 +233,16 @@ const between = (meanwhile: () => void | Promise<void>, how: { named?: boolean; 
     (how.out ?? ((r) => expect(r["stored"]).toBe(true)))(done);
   },
 });
+/** A night whose writer did run. */
+const written = async (acts: Parameters<typeof nightly>[0]): Promise<void> => {
+  const was = runs;
+  await nightly({ ...acts, writer: async (call) => {
+    await acts.writer?.(call);
+    runs += 1;
+  } });
+  expect(runs).toBe(was + 1);
+};
+let runs = 0;
 const unheard = (): void => expect(heard.filter((h) => SECRET.test(h)).map((h) => h.slice(0, 300))).toEqual([]);
 const sessionWrites = async (c: Computer, text: string, claims: unknown[] = []): Promise<void> => {
   expect((await c.server.call("self_page", { body: text, reason: "by hand", ...(claims.length === 0 ? {} : { claims }) })).structuredContent["stored"]).toBe(true);
@@ -240,7 +251,7 @@ const count = (text: string, s: string): number => text.split(s).length - 1;
 
 test("a session changes the page between a night's reading and its writing: what stays here is still there, what the session added of it too", async () => {
   const id = await kept();
-  await nightly(between(() => sessionWrites(a, `${body(a)} ${CLAY}`, [{ text: CLAY, cites: [id] }])));
+  await written(between(() => sessionWrites(a, `${body(a)} ${CLAY}`, [{ text: CLAY, cites: [id] }])));
   unheard();
   expect(pageClaims(body(a))).toContain(KILN);
   expect(pageClaims(body(a))).toContain(CLAY);
@@ -250,8 +261,8 @@ test("a session changes the page between a night's reading and its writing: what
 });
 
 test("the same, and the folder is turned on again meanwhile", async () => {
-  await kept();
-  await nightly(between(async () => {
+  await kept(KILN, true);
+  await written(between(async () => {
     folder("on");
     await sessionWrites(a, body(a).replace("Odile came by.", "Odile came by twice."));
   }));
@@ -260,7 +271,7 @@ test("the same, and the folder is turned on again meanwhile", async () => {
 
 test("a page from the other computer comes in between a night's reading and its writing", async () => {
   await kept();
-  await nightly(between(async () => {
+  await written(between(async () => {
     await sessionWrites(b, `${body(b)} The well was cleaned.`);
     await rounds();
     expect(body(a)).toContain("The well was cleaned.");
@@ -274,7 +285,7 @@ test("a page from the other computer comes in between a night's reading and its 
 
 test("another night's page comes in between", async () => {
   await kept();
-  await nightly(between(() => {
+  await written(between(() => {
     const own = a.server.counterpart.self;
     const read = own.nightPage()?.body ?? "";
     expect(read).not.toMatch(SECRET);
@@ -286,13 +297,13 @@ test("another night's page comes in between", async () => {
 });
 
 test("thirteen hours pass between a night's reading and its writing, the folder as it was or turned on again", async () => {
-  await kept();
-  await nightly(between(() => pass(13 * HOUR), { named: true }));
+  await kept(KILN, true);
+  await written(between(() => pass(13 * HOUR), { named: true }));
   expect(count(body(a), KILN)).toBe(1);
   nextDay();
   await saveOpen("The oars need a coat of oil.");
   nextDay();
-  await nightly(between(() => {
+  await written(between(() => {
     pass(13 * HOUR);
     folder("on");
   }, { named: true }));
@@ -301,7 +312,7 @@ test("thirteen hours pass between a night's reading and its writing, the folder 
 
 test("sync is turned off between a night's reading and its writing", async () => {
   await kept();
-  await nightly(between(() => a.store.syncStep((t) => t.turnOff()), { named: true }));
+  await written(between(() => a.store.syncStep((t) => t.turnOff()), { named: true }));
   expect(count(body(a), KILN)).toBe(1);
 });
 
@@ -313,7 +324,7 @@ test("a night is killed between its reading and its writing, and the next goes o
   await saveOpen("The oars need a coat of oil.");
   nextDay();
   heard = [];
-  await nightly(between(() => undefined));
+  await written(between(() => undefined));
   unheard();
   expect(count(body(a), KILN)).toBe(1);
 });
@@ -334,32 +345,36 @@ test("a part of the night that isn't the page's writer writes the page: what it 
 test("a session with a night's part under way is shown the page without it, and what it writes keeps it, and it is told", async () => {
   await kept();
   const s = a.server;
-  const dream = (await s.call("dream", { phase: "begin", session: "s_a" })).structuredContent["dream"];
+  // The first asks the account for the night.
+  await s.call("dream", { phase: "begin", session: "sess_a" });
+  await rounds();
+  const dream = (await s.call("dream", { phase: "begin", session: "sess_a" })).structuredContent["dream"];
   const at = (await s.call("self_page", {})).structuredContent;
   expect(at["body"]).not.toMatch(SECRET);
-  const end = await s.call("dream", { phase: "journal", dream, text: "A quiet one.", session: "s_a" });
+  const end = await s.call("dream", { phase: "journal", dream, text: "A quiet one.", session: "sess_a" });
   expect(end.isError).not.toBe(true);
   const done = (await s.call("self_page", { body: `${String(at["body"])} ${ADDS}`, reason: "the day" })).structuredContent;
   expect(done["stored"]).toBe(true);
   expect(count(body(a), KILN)).toBe(1);
-  expect(JSON.stringify(done)).toContain("stay on this computer");
+  expect(JSON.stringify(done)).toContain("1 sentence of the page stays on this computer");
 });
 
 test("what the person takes out while a night runs stays out", async () => {
   await kept();
-  await nightly(between(() => sessionWrites(a, body(a).replace(` ${KILN}`, ""))));
+  await written(between(() => sessionWrites(a, body(a).replace(` ${KILN}`, ""))));
   expect(body(a)).not.toMatch(SECRET);
   expect(body(a)).toContain(ADDS);
 });
 
 test("a later night that is shown the sentence, its folder on again, may take it out", async () => {
-  await kept();
-  await nightly(between(() => undefined));
+  await kept(KILN, true);
+  await written(between(() => undefined));
   folder("on");
   nextDay();
   await saveOpen("The oars need a coat of oil.");
   nextDay();
-  await nightly(between(() => undefined, { text: (read) => {
+  await rounds();
+  await written(between(() => undefined, { text: (read) => {
     expect(read).toContain(KILN);
     return read.replace(` ${KILN}`, "");
   } }));
@@ -369,9 +384,9 @@ test("a later night that is shown the sentence, its folder on again, may take it
 test("it can't be told what the night wasn't shown: the page stands as it was, and the record says why", async () => {
   await kept();
   const stood = body(a);
-  await nightly(between(() => a.store.syncStep((t) => t.set("night.kept", "{")), { out: (r) => expect(r["reason"]).toBe("held-unknown") }));
+  await written(between(() => a.store.syncStep((t) => t.set("night.kept", "{")), { out: (r) => expect(r["reason"]).toBe("held-unknown") }));
   expect(body(a)).toBe(stood);
-  expect(a.store.eventLog({ name: "self.page.refused", sinceDay: 0 }).map((e) => e.payload?.["reason"])).toContain("held-unknown");
+  expect(a.store.eventLog({ name: "self.page.refused", sinceDay: 0 }).map((e) => JSON.parse(String(e.payload))["reason"] as string)).toContain("held-unknown");
 });
 
 test("the page is over its room: the night's own words wait to be cut, never what stays here", async () => {
@@ -381,14 +396,14 @@ test("the page is over its room: the night's own words wait to be cut, never wha
   const answers: Record<string, unknown>[] = [];
   const own = (n: number): string => `## Core\n\nI keep the garden notes.\n\n## Lately\n\nOdile came by. ${"A plain day went on. ".repeat(n)}`;
   // Within the quarter it is always left: kept the first time.
-  await nightly(between(() => undefined, { text: () => own(30), out: (r) => void answers.push(r) }));
+  await written(between(() => undefined, { text: () => own(30), out: (r) => void answers.push(r) }));
   expect(answers[0]?.["stored"]).toBe(true);
   expect(body(a)).toContain(long);
   nextDay();
   await saveOpen("The oars need a coat of oil.");
   nextDay();
   // Past it, and never sent again: told by how much of its own, and kept at the run's end with the sentence in it.
-  await nightly(between(() => undefined, { text: () => own(80), out: (r) => void answers.push(r) }));
+  await written(between(() => undefined, { text: () => own(80), out: (r) => void answers.push(r) }));
   expect(answers[1]?.["reason"]).toBe("past-room");
   expect(answers[1]?.["room"]).toBe(1_150);
   expect(Number(answers[1]?.["bytes"])).toBeLessThan(2_000);
@@ -407,7 +422,7 @@ test("night after night of new words around them: none is lost, said twice, or s
     await rounds();
     heard = [];
     // Not one sentence under "Lately" is the one before's.
-    await nightly(between(() => undefined, { text: () => `## Core\n\nI keep the garden notes.\n\n## Lately\n\nDay ${String(i)} began well.\n\nDay ${String(i)} went on.\n\nDay ${String(i)} ended late.` }));
+    await written(between(() => undefined, { text: () => `## Core\n\nI keep the garden notes.\n\n## Lately\n\nDay ${String(i)} began well.\n\nDay ${String(i)} went on.\n\nDay ${String(i)} ended late.` }));
     unheard();
     expect(pageClaims(body(a))).toEqual(["I keep the garden notes.", CLAY, KILN, `Day ${String(i)} began well.`, `Day ${String(i)} went on.`, `Day ${String(i)} ended late.`]);
     await rounds();

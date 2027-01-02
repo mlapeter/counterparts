@@ -863,8 +863,8 @@ export class Counterpart {
                 ok: false,
                 reason: written.reason,
                 bytes: written.bytes,
-                limit: this.self.tunables.PAGE_ROOM_BYTES,
-                note: pastRoomWords(written.bytes, this.self.tunables.PAGE_ROOM_BYTES),
+                limit: written.overRoom ?? this.self.tunables.PAGE_ROOM_BYTES,
+                note: pastRoomWords(written.bytes, written.overRoom ?? this.self.tunables.PAGE_ROOM_BYTES),
               }
             : written.reason === "too-large"
             ? { ok: false, reason: written.reason, bytes: written.bytes, limit: this.self.tunables.PAGE_MAX_BYTES, note }
