@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 import { OLD_REFLECTION_WORDS_KEY } from "../src/core/store/reflection-words.js";
@@ -105,6 +106,65 @@ describe("a belief a dream proposed", () => {
       expect(JSON.stringify(r).includes(MARK)).toBe(!gone);
     });
   }
+});
+
+describe("in the day before the erase, through the memory server's own tools", () => {
+  let server: McpServer;
+  const call = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const r = await server.call(name as Parameters<McpServer["call"]>[0], args);
+    expect([name, args, r.isError === true ? r.structuredContent : false]).toEqual([name, args, false]);
+    return r.structuredContent;
+  };
+  /** Two memories, and a dream that proposed a belief from them. */
+  async function dreamt(): Promise<{ ids: string[]; dream: string }> {
+    server = new McpServer({ counterpart: c, session: "s", scope: dir, registryDir: dir, env: {} });
+    const ids: string[] = [];
+    for (const text of ["Zebulon skipped supper again and said work was easier.", "Zebulon stayed late at the yard the night his brother came."]) ids.push(String((await call("remember", { text }))["id"]));
+    const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+    await call("dream", { phase: "propose", dream, changes: [{ action: "belief-candidate", subject: "Zebulon", text: `${MARK} hours hide him.`, sources: ids }] });
+    await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard." });
+    return { ids, dream };
+  }
+  const begin = async (dream: string): Promise<{ reflection: string; offered: boolean }> => {
+    const r = await call("reflect", { phase: "begin", dream });
+    return { reflection: String(r["reflection"]), offered: JSON.stringify(r).includes(MARK) };
+  };
+  const finish = async (dream: string, reflection: string): Promise<string> => {
+    const r = await call("reflect", { phase: "finish", reflection, title: "Quiet", entry: "A quiet night.", cites: [], beliefs: { adopt: [{ candidate: `${dream}#1`, subject: "me", statement: "I see hiding in labour quickly." }] } });
+    return JSON.stringify((r["beliefs"] as Record<string, unknown>)["adopt"]);
+  };
+  const remove = async (id: string, undo = false): Promise<void> => {
+    if (!undo) await call("recall", { ids: [id] });
+    await call("remember", { remove: { id, ...(undo ? { undo } : {}) } });
+    expect(c.store.isHeld(id)).toBe(!undo);
+  };
+
+  test("a deleted memory's proposal is not offered, and an undo brings it back", async () => {
+    const { ids, dream } = await dreamt();
+    await remove(ids[0]!);
+    expect((await begin(dream)).offered).toBe(false);
+    await remove(ids[0]!, true);
+    const again = await begin(dream);
+    expect(again.offered).toBe(true);
+    expect(await finish(dream, again.reflection)).toContain('"written":1');
+  });
+
+  test("deleted once it was offered, it can't be adopted, and isn't let go either: after an undo it can", async () => {
+    const { ids, dream } = await dreamt();
+    const { reflection, offered } = await begin(dream);
+    expect(offered).toBe(true);
+    await remove(ids[1]!);
+    expect(await finish(dream, reflection)).toContain("candidate-not-shown");
+    await remove(ids[1]!, true);
+    expect(await finish(dream, reflection)).toContain('"written":1');
+  });
+
+  test("erased once it was offered, it can't be adopted in other words", async () => {
+    const { ids, dream } = await dreamt();
+    const { reflection } = await begin(dream);
+    erase(ids[0]!);
+    expect(await finish(dream, reflection)).toContain("candidate-not-shown");
+  });
 });
 
 describe("what earlier erases passed by", () => {
