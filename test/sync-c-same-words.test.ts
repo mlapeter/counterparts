@@ -263,6 +263,29 @@ describe("said again on a computer that has them from another", () => {
   });
 });
 
+test("a night let it go on one computer only, and there it is said again: the one the others have, and a delete takes it everywhere", async () => {
+  const [a, b, third] = [await add("laptop"), await add("desk"), await add("attic")];
+  const x = await save(a, OLD);
+  await rounds(a, b, third);
+  b.store.archive(x, "pruned");
+  pass(HOUR);
+  const y = await save(b, OLD);
+  await rounds(b, a, third);
+  expect(all([a, b, third])).toEqual(only([a, b, third], 1, 0));
+  await remove(b, y);
+  await rounds(b, a, third);
+  expect(all([a, b, third])).toEqual(only([a, b, third], 0, 0));
+});
+
+test("said with another capital and a space more, where it came by sync: a repeat, as on one computer", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  await save(a, OLD);
+  await rounds(a, b);
+  const other = OLD.toUpperCase().replace(" ", "  ");
+  expect(await again(b, other)).toBe(await again(a, other));
+  expect(await again(b, other)).not.toBeNull();
+});
+
 test("faded here and told anew elsewhere: it is in recall, nothing replaced it", async () => {
   const [a, b] = [await add("laptop"), await add("desk")];
   await save(a, "A quiet green barrel stood by the mill.");
