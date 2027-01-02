@@ -75,7 +75,8 @@ import { daySummaries } from "../../core/self/writer.js";
 import { drain, indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
-import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, nextHoldAt, noteBeside, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
+import type { BesideRounds, FilesMark } from "../../core/removal-hold.js";
+import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, besideWaiting, FILES_OWED_KEY, chasedUnsaid, claimHold, claimUnfinished, dueHolds, filesOwed, filesWaiting, nextHoldAt, noteBeside, noteFilesDue, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
 import type {
   EraseMark,
   Steps,
@@ -243,7 +244,8 @@ export interface RemovalOptions extends PlanOptions {
 interface Later {
   readonly ids: readonly string[];
   readonly left: readonly Left[];
-  readonly finish: (left: readonly Left[]) => number;
+  /** `files`: they are written anew later, by the caller. */
+  readonly finish: (left: readonly Left[], files?: boolean) => number;
 }
 
 /** Everything `planRemoval` can say instead of `ok`. */
@@ -1215,17 +1217,21 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
   // missed BEFORE the blanking nobody can try again, the words being gone, so
   // the count rides on the stage's own `reason`, beside the owner's: the
   // console's sentence is ephemeral and this is not.
-  const finish = (all: readonly Left[]): number => {
+  const finish = (all: readonly Left[], files = false): number => {
     const left = all.filter((l) => l.round === undefined);
     const rounds = besideRounds(all);
     const waits = ids.filter((id) => left.some((l) => l.id === undefined || l.id === id));
+    if (files) {
+      for (const id of ids) if (![...unfinished, ...waits].includes(id)) noteFilesDue(store, id, request.actor, { unless: saidSo(store, id), at: request.requestedAt });
+      if (waits.length === 0 && unfinished.length === 0) return soFar;
+    }
     // Done but for the write-ahead file: said for each, and a later look at that file alone ends it (`finishBeside`).
     if (rounds !== null) {
       for (const id of ids) if (![...unfinished, ...waits].includes(id)) noteBeside(store, id, request.actor, rounds, { unless: saidSo(store, id), at: request.requestedAt });
       emit("cli.removal.beside", { target: request.targetId, chased: chased.length, unchased: soFar });
       if (waits.length === 0 && unfinished.length === 0) return soFar;
     }
-    const over = rounds === null;
+    const over = rounds === null && !files;
     for (const t of targets) if (over && ![...unfinished, ...waits].includes(t.targetId)) append("complete", missedWords(missed), t.targetId);
     for (const e of earlierGone) if (over && !waits.includes(e.id)) store.appendRemovalRecord({ memoryId: e.id, stage: "complete", actor: request.actor, reason: withReason(`${request.reason} [with ${e.of}]`, missedWords(missed)) }, { unless: saidSo(store, e.id) });
     tellLeft(emit, waits, left);
@@ -1615,6 +1621,39 @@ export function finishBeside(store: Store, opts: { onEvent?: RemovalOptions["onE
   return [...still];
 }
 
+/**
+ * THE FILES WERE WRITTEN ANEW, each after its `marks` was read (`filesMark`): every erase that waited for that alone is
+ * complete; or, where a `-wal` could not be emptied, waits for that (`rounds`, by the file's name). Never throws.
+ */
+export function finishFiles(store: Store, opts: { marks: readonly FilesMark[]; rounds: BesideRounds; at?: number; onEvent?: RemovalOptions["onEvent"] }): void {
+  const upTo = Math.min(...opts.marks.map((m) => m.seq));
+  for (const w of filesDue(store)) {
+    if (w.seq > upTo) continue;
+    try {
+      if (Object.keys(opts.rounds).length > 0) noteBeside(store, w.id, w.actor, opts.rounds, { unless: saidSo(store, w.id), at: opts.at ?? store.now() });
+      else {
+        store.appendRemovalRecord({ memoryId: w.id, stage: "complete", actor: w.actor, reason: withReason(w.reason, w.missed ?? undefined) }, { unless: saidSo(store, w.id) });
+        opts.onEvent?.("cli.removal.stage", { stage: "complete", target: w.id });
+      }
+    } catch {
+      /* the next sweep comes back to it */
+    }
+  }
+  try {
+    store.updateMeta(FILES_OWED_KEY, (now) => (now !== undefined && opts.marks.every((m) => m.owed === now) ? null : undefined));
+  } catch {
+    /* written anew once more */
+  }
+}
+
+function filesDue(store: Store): ReturnType<typeof filesWaiting> {
+  try {
+    return filesWaiting(store);
+  } catch {
+    return [];
+  }
+}
+
 function waitingBeside(store: Store): ReturnType<typeof besideWaiting> {
   try {
     return besideWaiting(store);
@@ -1683,6 +1722,8 @@ export interface HoldSweepReport {
    * open. Whoever can empty or overwrite one does it after the sweep, then asks `finishBeside`.
    */
   readonly beside: readonly string[];
+  /** Some erase waits for the store's files to be written anew (`files: "later"`): whoever has that done says so with `finishFiles`. */
+  readonly files: boolean;
 }
 
 /**
@@ -1726,7 +1767,7 @@ export function sweepHeldRemovals(
  */
 export function* sweepSteps(
   store: Store,
-  opts: Pick<RemovalOptions, "onEvent" | "onStep" | "wait"> & { now?: number } = {},
+  opts: Pick<RemovalOptions, "onEvent" | "onStep" | "wait"> & { now?: number; /** The files are written anew by the caller, later (`HoldSweepReport.files`). */ files?: "later" } = {},
 ): Steps<HoldSweepReport> {
   const now = opts.now ?? store.now();
   const due = dueHolds(store, now);
@@ -1803,7 +1844,12 @@ export function* sweepSteps(
   const since = indexOwedSince(store);
   const owed = since !== null && now - since >= CLAIM_LEASE_MS;
   const left: Left[] = [];
-  if (erased.length > 0 || again.size > 0 || owed) {
+  const later = opts.files === "later";
+  // Left by a server this store came from, or it is none.
+  const unwritten = filesDue(store);
+  const asked = filesOwed(store);
+  const written: FilesMark = { seq: Math.max(0, ...unwritten.map((u) => u.seq)), owed: asked };
+  if (erased.length > 0 || again.size > 0 || owed || (!later && (unwritten.length > 0 || asked !== null))) {
     const pass = { store, ids: [...again], terms: "all" as const, chased: [], left, ...(opts.wait === undefined ? {} : { wait: opts.wait }), ...(opts.onStep === undefined ? {} : { onStep: opts.onStep }) };
     if (again.size > 0 || owed) {
       try {
@@ -1816,11 +1862,14 @@ export function* sweepSteps(
     // One that failed before and can't be finished now either has had its files rewritten: not again on every try, since
     // next to a backup that sends the whole store each time.
     const stuck = (u: (typeof over)[number]): boolean => u.tries > 0 && left.some((l) => l.id === undefined || l.id === u.id);
-    const fold = erased.length > 0 || over.some((u) => !stuck(u)) || (over.length === 0 && left.length === 0);
+    const fold = !later && (erased.length > 0 || unwritten.length > 0 || asked !== null || over.some((u) => !stuck(u)) || (over.length === 0 && left.length === 0));
     for (const file of AFTER.filter((step) => step.files === true && fold)) {
       yield* follow({ ...pass, mark: NOTHING_READ }, (step) => step === file);
       if (file !== AFTER.at(-1)) yield;
     }
+    if (fold && left.every((l) => l.round !== undefined)) finishFiles(store, { marks: [written], rounds: besideRounds(left) ?? {}, at: now, ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }) });
+    // The index was behind on an erase that no record names.
+    if (later && owed && again.size === 0 && asked === null) store.setMeta(FILES_OWED_KEY, String(now));
   }
   const rounds = besideRounds(left);
   const files = left.filter((l) => AFTER.some((step) => step.files === true && step.name === l.step));
@@ -1831,6 +1880,10 @@ export function* sweepSteps(
       continue;
     }
     try {
+      if (later) {
+        noteFilesDue(store, u.id, u.actor, { unless: saidSo(store, u.id), at: now });
+        continue;
+      }
       if (rounds !== null) {
         noteBeside(store, u.id, u.actor, rounds, { unless: saidSo(store, u.id), at: now });
         continue;
@@ -1845,7 +1898,7 @@ export function* sweepSteps(
     // One whose own steps were all done waits for the files alone.
     const its = (e.left ?? []).length > 0 ? left : files;
     try {
-      done.push({ id: e.id, unchased: e.finish(its) });
+      done.push({ id: e.id, unchased: e.finish(its, later) });
     } catch {
       // Erased, and its last record could not be written: counted, as anything left over is.
       done.push({ id: e.id, unchased: its.filter((l) => l.round === undefined).length + 1 });
@@ -1856,10 +1909,11 @@ export function* sweepSteps(
   const still = indexOwedSince(store);
   // What waits for a write-ahead file alone, this sweep's among them: looked at, and again in an hour; after a day, daily.
   const beside = finishBeside(store, opts.onEvent === undefined ? {} : { onEvent: opts.onEvent });
-  const waits = waitingBeside(store).map((w) => (now - w.at > BESIDE_OVERDUE_MS ? BESIDE_OVERDUE_MS : CLAIM_LEASE_MS));
+  const unsaid = filesDue(store);
+  const waits = [...waitingBeside(store), ...unsaid].map((w) => (now - w.at > BESIDE_OVERDUE_MS ? BESIDE_OVERDUE_MS : CLAIM_LEASE_MS));
   const nextAt = soonest(soonest(nextHoldAt(store), still === null ? null : Math.max(now, still + CLAIM_LEASE_MS)), waits.length === 0 ? null : now + Math.min(...waits));
   opts.onEvent?.("cli.removal.sweep", { due: due.length + taken, erased: done.length, failed: failed.length, skipped, waiting: active.length, ...(over.length === 0 ? {} : { again: over.length }), ...(waits.length === 0 ? {} : { beside: waits.length }) });
-  return { due: due.length + taken, erased: done, failed, skipped, nextAt, beside };
+  return { due: due.length + taken, erased: done, failed, skipped, nextAt, beside, files: later && (unsaid.length > 0 || filesOwed(store) !== null) };
 }
 
 /** For the files: no row is compared. */

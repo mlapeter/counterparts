@@ -599,6 +599,12 @@ export class Tenants {
     }
   }
 
+  /** How long nobody has used this store: 0 while somebody does. A closed one is quiet. */
+  quietFor(storeId: string): number {
+    const h = this.open.get(storeId);
+    return h === undefined ? Infinity : h.refs > 0 ? 0 : this.now() - h.lastUsed;
+  }
+
   /** Is this store held shut now (`hold`)? */
   isHeld(storeId: string): boolean {
     return this.holds.has(storeId);

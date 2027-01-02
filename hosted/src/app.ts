@@ -19,8 +19,9 @@ import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js
 // THE ERASE AFTER A CHAT'S HOLD (HD1, 2026-11-04): the console's own removal,
 // run by this file's timer — never by anything a model talks to. This is the
 // one file under hosted/src that may import it (`test/cli.test.ts` pins it).
-import { finishBeside, sweepSteps } from "../../src/adapters/cli/removal.js";
-import { overdueHolds } from "../../src/core/removal-hold.js";
+import { finishBeside, finishFiles, sweepSteps } from "../../src/adapters/cli/removal.js";
+import type { HoldSweepReport } from "../../src/adapters/cli/removal.js";
+import { eraseWaitsAt, filesOwed, filesWaiting, overdueHolds } from "../../src/core/removal-hold.js";
 
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
 import { Accounts } from "./accounts.js";
@@ -49,7 +50,8 @@ import { ResidentChat } from "./resident-chat.js";
 import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentEvent, ResidentsOptions } from "./residents.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
-import { Store } from "../../src/core/store/index.js";
+import { Store, indexOwedSince } from "../../src/core/store/index.js";
+import { walRound } from "../../src/core/store/write-ahead.js";
 import { vacuumInto } from "../../src/core/store/pre-migration.js";
 import { zipDirectory } from "./zip.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LET_GO_EVERY_MS, LET_GO_STEPS, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
@@ -57,6 +59,7 @@ import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./back
 import { LinkCounts } from "./link-counts.js";
 import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
 import type { startHelper } from "./clear-file.js";
+import { Rewrites } from "./rewrite.js";
 import { SideFiles } from "./side-file.js";
 import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
@@ -385,6 +388,8 @@ export interface App {
   finishDueHolds(): Promise<number>;
   /** The looks now due at files beside stores that may still hold erased words (`side-file.ts`): its own timer while serving, and tests. Returns how many are clear now. */
   clearSideFiles(): Promise<number>;
+  /** The files now due a writing anew after an erase (`rewrite.ts`): its own timer while serving, and tests. Returns how many were written. */
+  rewriteFiles(): Promise<number>;
   /** The tiny writes now due that make the backups let go of what was erased (`backup.ts#LET_GO_STEPS`): the timer while serving, and tests. Returns how many stores got one. */
   letGo(): Promise<number>;
   /** AR1: account events, and deleted accounts' tombstones, past `RETENTION_MS` erased (the timer once a day, and tests). */
@@ -1070,6 +1075,30 @@ export function createApp(opts: AppOptions): App {
     },
     ...(opts.startClearing === undefined ? {} : { startHelper: opts.startClearing }),
   });
+  // What an erase leaves in the store's files themselves (`rewrite.ts`).
+  const rewrites = new Rewrites({
+    accounts,
+    fileOf: (id, file) => paths[file === "store" ? "operational" : "cache"](join(tenantDir(tenants.root, id), "store")),
+    aside: (id, fn) => tenants.aside(id, fn),
+    quietFor: (id) => tenants.quietFor(id),
+    now: opts.now ?? Date.now,
+    onError: (id, err) => onError("tenant", storeTag(id), err),
+    onBeside: (id) => sideFiles.owe(id),
+    onDone: (id, marks, indexRound) =>
+      tenants.withTenant(id, {}, (t, server) =>
+        t.serial(async () => {
+          const { store } = server.counterpart;
+          // Cleared since the file was new: then nothing of it is left. Else its round now, which is no older.
+          const round = accounts.sideFile(id) === null ? null : walRound(paths.operational(store.dir));
+          finishFiles(store, { marks, rounds: { ...(round === null ? {} : { store: round }), ...(indexRound === null ? {} : { index: indexRound }) } });
+          if (filesWaiting(store).length > 0 || filesOwed(store) !== null) return false;
+          // The time of the next sweep, which had counted on this.
+          if (indexOwedSince(store) === null) accounts.setRemovalDue(id, eraseWaitsAt(store));
+          return true;
+        }),
+      ),
+    ...(opts.startClearing === undefined ? {} : { startHelper: opts.startClearing }),
+  });
   /** One pass at a time: it lets other calls in between its steps, so the timer can come round before it is done. */
   let duePass: Promise<number> | null = null;
   const finishDueHolds = (): Promise<number> =>
@@ -1083,22 +1112,14 @@ export function createApp(opts: AppOptions): App {
       // A store waiting for a restore can't open; it is left due, unaudited, until it is back.
       if (accounts.wasOpened(storeId) && !existsSync(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE))) continue;
       try {
-        const report = await tenants.withTenant(storeId, {}, (t, server) =>
-          t.serial(async () => {
-            const now = (opts.now ?? Date.now)();
-            // A step at a time: between two, everyone else's calls get in. This store's own wait, as they did.
-            // It never waits for a file the backup has open: everyone would (`wait`). What an erase then still waits for is
-            // its store's write-ahead file, `swept.beside` below.
-            const steps = sweepSteps(server.counterpart.store, { now, wait: false });
-            const others = (): Promise<unknown> => new Promise((r) => setImmediate(r));
-            // Before the first too: another person's sweep may have just ended.
-            await others();
-            let step = steps.next();
-            while (step.done !== true) {
-              await others();
-              step = steps.next();
-            }
-            const swept = step.value;
+        const report = await tenants.withTenant(storeId, {}, async (t, server) => {
+          const now = (opts.now ?? Date.now)();
+          // It never waits for a file the backup has open, or writes one anew here: everyone would wait (`wait`, `files`).
+          const steps = sweepSteps(server.counterpart.store, { now, wait: false, files: "later" });
+          const others = (): Promise<unknown> => new Promise((r) => setImmediate(r));
+          const last = (swept: HoldSweepReport): HoldSweepReport => {
+            // Only what was erased now begins it anew; a sweep that finds it owed already leaves it.
+            if (swept.files && (swept.erased.length > 0 || accounts.rewrite(storeId) === null)) rewrites.owe(storeId);
             // `swept.beside`: the databases whose `-wal` still has an erased memory's words, by path. The store's own is
             // cleared by `sideFiles` (`onClear` then says `complete`). Owed once: an erase swept again while it waits doesn't
             // begin that wait anew.
@@ -1120,8 +1141,24 @@ export function createApp(opts: AppOptions): App {
             // waiting for a wake.
             accounts.setRemovalDue(storeId, swept.nextAt);
             return swept;
-          }),
-        );
+          };
+          // A PIECE AT A TIME, and each in this store's queue for itself: between two, everybody's calls get in, this
+          // person's too. The last one and what it found are noted in one turn.
+          try {
+            for (;;) {
+              // Before the first too: another person's sweep may have just ended.
+              await others();
+              const swept = await t.serial(async () => {
+                const step = steps.next();
+                return step.done === true ? last(step.value) : null;
+              });
+              if (swept !== null) return swept;
+            }
+          } finally {
+            // Locked in between: what it was at stays claimed, and is taken up again.
+            steps.return(null as never);
+          }
+        });
         erased += report.erased.length;
         if (report.erased.length > 0) {
           const unchased = report.erased.reduce((n, e) => n + e.unchased, 0);
@@ -1672,6 +1709,7 @@ export function createApp(opts: AppOptions): App {
       // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).
       await residentChat?.reload();
       sideFiles.start(backups === null ? [] : accounts.liveStoreIds());
+      rewrites.start();
       if (retryTimer === null) {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
@@ -1738,6 +1776,7 @@ export function createApp(opts: AppOptions): App {
     finishPendingDeletes,
     finishDueHolds,
     clearSideFiles: () => sideFiles.run(),
+    rewriteFiles: () => rewrites.run(),
     letGo,
     pruneRetention,
     endExpiredReviewers,
@@ -1753,6 +1792,7 @@ export function createApp(opts: AppOptions): App {
       if (retryTimer !== null) clearInterval(retryTimer);
       retryTimer = null;
       await pruning?.catch(() => undefined);
+      await rewrites.stop();
       await sideFiles.stop();
       if (uploadsTimer !== null) clearInterval(uploadsTimer);
       uploadsTimer = null;
