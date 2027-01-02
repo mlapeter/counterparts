@@ -4026,6 +4026,12 @@ and a file that would not be written. The sign is the earlier version the cut ke
 - **What goes.** Six words in a row, unless three other memories have them; a sentence nearly the same; a title of six
   words or more. A heading stays when only its sentence goes, "## Core" and "## Lately" always. A sentence that only
   refers back ("He...") stays, unlike in a night. A page that says nothing else says so (`PAGE_CUT_BODY`).
-- **Cost** at 32,000 memories, a page of 50 sentences and 367 versions of which 120 quote it: the delete's look 0.17 s, the
-  first read of all versions after it 1.6 s (then 0.07 s), before the erase's write 0.46 s in pieces of 52 ms at most, in
-  the write 0.11 s. The page alone, as the wake reads it: 1 ms.
+- **Day's end's account of the day** (`page-words.ts#dayOn`), which the wake prints as "Yesterday", the same way: it is on a
+  line of the log that DEL1 only hid by the sentences found at the delete, and the erase never cut. Found by sending
+  both through a whole night in the hours (`test/del1-night.test.ts`).
+- **Nothing is set down of it.** A line the writer wasn't shown, or a set-down by name whose line, why or skill says it,
+  would be a new memory of the words, and no erase finds that one. Counted when it is written, as others who had an
+  everyday phrase may have been put away since the delete. The line itself is still set down, without the writer's why.
+- **Cost** at 32,000 memories, a page of 50 sentences and 120 versions that quote it: the wake's page 18 ms the first time
+  after a delete, the delete's own look 0.06 s, all versions 0.2 s the first time, then 10 ms; before the erase's write
+  0.3 s in pieces of 30 ms at most, in the write 0.05 s.
