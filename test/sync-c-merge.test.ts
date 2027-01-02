@@ -152,9 +152,9 @@ describe("two memories that lived apart", () => {
     await firstMerge(laptop, phone);
     const was = [laptop, phone].map(picture);
     const head = (await log.identity()).head;
-    // The one memory that was in both has a second title in its history now, so each side says it once more.
-    expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([1, 1]);
-    expect((await log.identity()).head).toBe(head + 2);
+    // The one memory that was in both has a second title in its history now, and my card another name: each side says them once more.
+    expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([2, 2]);
+    expect((await log.identity()).head).toBe(head + 4);
     expect([laptop, phone].map(picture)).toEqual(was);
     expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([0, 0]);
     expect([laptop, phone].map(picture)).toEqual(was);

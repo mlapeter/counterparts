@@ -298,8 +298,11 @@ class Reader {
     const strength = strengthAsWritten(this.store, row.id);
     if (written === null || strength === null) return false;
     const memory: MemoryAsWritten = { ...written, body: this.sayable(row.id, written.body) };
-    // A journal is appended to without a revision, so its length says it grew.
-    const now = `${row.id}${row.revision > 0 ? `.${String(row.revision)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}`;
+    // What other computers call it: once the entry that first said so has lost its words, only this one tells a later computer,
+    // and what is done to it under one of those names would wait there for good.
+    const names = (this.store.syncRead((t) => t.otherNames(row.id)) ?? []).filter((n) => !this.denied.has(n));
+    // A journal is appended to without a revision, so its length says it grew. Another name since is told of as well: an entry of its own.
+    const now = `${row.id}${row.revision > 0 ? `.${String(row.revision)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}`;
     const role = this.roleOf(row);
     if (role === HANDOFF_ROLE) return this.handoff(row, memory, now);
     const parts = this.inParts(row.id, { memory, strength });
@@ -309,7 +312,7 @@ class Reader {
     }
     parts.forEach((earlier, i) => {
       const what = `${now}${i === 0 ? "" : `_p${String(i + 1)}`}`;
-      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength };
+      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(names.length > 0 ? { names } : {}) };
       if (role === "entity") {
         const meta = bagOf(row.meta);
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
