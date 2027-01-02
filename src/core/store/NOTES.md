@@ -2881,7 +2881,10 @@ undo has, both were still read whole: recall "last night", a chat's start, the d
 - **The store's own reads give what is stored.** One reader with both answers would let sync send the cut text as the real
   one, and a second finish or a rewrite store it. So the cut is its own object, with no write methods, and what shows a
   night asks for it: recall, a chat's start, the dashboard, the terminal, the Markdown export, the next night's bundles.
-  **A new place that shows a night's words reads `store.asShown()`**; `night-in-the-undo-hours.test.ts` lists the places.
+  **A new place that shows a night's words reads `store.asShown()`.** What catches one that doesn't is
+  `every-door-in-the-undo-hours.test.ts`: a night that says a made-up word, the memory deleted, then every tool, command,
+  hook and dashboard page, named from the code, and the word may be in no answer. Reading the code for
+  doors had missed several; calling them found them. `night-in-the-undo-hours.test.ts` holds the undo, the erase and what may write.
 - **What goes** (`cut-night.ts`): the sentences the word test finds, in the fewest neighbouring ones that hold it; any
   sentence half of whose words of meaning are the memory's; the ones after it that point back ("That ...", "It ...").
   Where a paragraph isn't plainly English, pointing back can't be told, so the paragraph goes. A title, an own line or a
