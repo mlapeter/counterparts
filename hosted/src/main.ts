@@ -144,7 +144,7 @@ import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import { livedMemories } from "./move-in-stage.js";
-import { emptyLog, hasLog } from "./sync-copy.js";
+import { LOOK_APART_MS, clearBeside, emptyLog, hasLog } from "./sync-copy.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
@@ -497,20 +497,23 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * `main.ts sync-empty`: every word out of every account's sync log, now. For after `HOSTED_SYNC` is switched off, when
  * nothing of sync runs and so nothing empties them in time. Beside a running server or without one. The memories stay, and
  * so does each entry's place, and every delete; with sync on again a computer that had missed some is sent them from its online memory.
- * Says counts, and a store by its tag.
+ * With backups running the write-ahead files take two looks a minute apart, once the backup has begun them anew: it waits for
+ * that, `LOOKS` minutes at most. Says counts, and a store by its tag.
  */
-export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string; ok: boolean }> {
+export async function syncEmptyCommand(dataRoot: string, aMinute: () => Promise<unknown> = () => new Promise((r) => setTimeout(r, LOOK_APART_MS))): Promise<{ text: string; ok: boolean }> {
+  const LOOKS = 6;
   const accountsPath = join(dataRoot, "control", "accounts.sqlite");
   if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
   const accounts = new Accounts({ path: accountsPath });
   let emptied = 0;
   const inUse: string[] = [];
   const unread: string[] = [];
-  const beside: string[] = [];
+  let beside: string[] = [];
   const failed: string[] = [];
+  const dirOf = (storeId: string): string => join(tenantDir(join(dataRoot, "tenants"), storeId), "store");
   try {
     for (const storeId of accounts.liveStoreIds()) {
-      const dir = join(tenantDir(join(dataRoot, "tenants"), storeId), "store");
+      const dir = dirOf(storeId);
       // One set to be deleted is never opened, and goes whole within the day.
       if (accounts.storeLocked(storeId)) continue;
       try {
@@ -518,7 +521,7 @@ export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string
         const store = Store.open({ dir });
         try {
           const got = await emptyLog(store);
-          if (got !== "done") (got === "in use" ? inUse : got === "unread" ? unread : beside).push(storeTag(storeId));
+          if (got !== "done") (got === "in use" ? inUse : got === "unread" ? unread : beside).push(got === "backups read it" ? storeId : storeTag(storeId));
           emptied += 1;
         } finally {
           store.close();
@@ -527,13 +530,31 @@ export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string
         failed.push(storeTag(storeId));
       }
     }
+    for (let n = 0; n < LOOKS && beside.length > 0; n += 1) {
+      await aMinute();
+      const still: string[] = [];
+      for (const storeId of beside) {
+        if (accounts.storeLocked(storeId)) continue;
+        try {
+          const store = Store.open({ dir: dirOf(storeId) });
+          try {
+            if (!(await clearBeside(store))) still.push(storeId);
+          } finally {
+            store.close();
+          }
+        } catch {
+          still.push(storeId);
+        }
+      }
+      beside = still;
+    }
   } finally {
     accounts.close();
   }
   const text = [
     `emptied the words of ${String(emptied)} sync log${emptied === 1 ? "" : "s"}; the memories are as they were`,
     ...(inUse.length === 0 ? [] : [`in use just now, so their files still hold what was taken out (run this again): ${inUse.join(", ")}`]),
-    ...(beside.length === 0 ? [] : [`cleared, but the write-ahead files beside them still hold what was taken out, because backups are reading from them (run this again in a few minutes): ${beside.join(", ")}`]),
+    ...(beside.length === 0 ? [] : [`cleared, but the write-ahead files beside them still hold what was taken out, because backups are reading from them (run this again in a few minutes): ${beside.map((id) => storeTag(id)).join(", ")}`]),
     ...(unread.length === 0 ? [] : [`kept whole, entries their online memory was sent and hasn't read yet (HOSTED_SYNC on reads them): ${unread.join(", ")}`]),
     ...(failed.length === 0 ? [] : [`couldn't be opened (run this again): ${failed.join(", ")}`]),
   ].join("\n");

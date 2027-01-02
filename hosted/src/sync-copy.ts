@@ -36,7 +36,7 @@ import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
-import { clearFile } from "./clear-file.js";
+import { BOUNDS, type Bounds, emptyBeside, overwrite, rebuild, roundOf } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
 import { openReadOnly } from "./signups.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
@@ -164,7 +164,7 @@ export const SETTLE_RETRY_MS = 10 * 60 * 1000;
  * that erases; to empty entries whose words have been in the log long enough;
  * or to clear pages that couldn't be yet.
  */
-export async function settle(store: Store): Promise<number | null> {
+export async function settle(store: Store, bounds: Bounds = BOUNDS): Promise<number | null> {
   const log = new StoreLog(store);
   if (!log.started()) return null;
   const failed: unknown[] = [];
@@ -186,7 +186,7 @@ export async function settle(store: Store): Promise<number | null> {
     due.push(next);
   });
   await go(async () => due.push(await log.emptyOld(breathe)));
-  await go(async () => due.push(await reclaim(store)));
+  await go(async () => due.push(await reclaim(store, bounds)));
   if (failed.length > 0) throw failed[0];
   const at = due.filter((x) => x !== null);
   return at.length === 0 ? null : Math.min(...at);
@@ -233,9 +233,12 @@ export function hasLog(database: string): boolean {
 export async function emptyLog(store: Store): Promise<"done" | "in use" | "backups read it" | "unread"> {
   const log = new StoreLog(store);
   await log.emptyOld(breathe, { all: true });
-  if ((await reclaim(store, true)) !== null) return store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined ? "backups read it" : "in use";
+  if ((await reclaim(store, BOUNDS, true)) !== null) return store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined ? "backups read it" : "in use";
   return log.withWords() === 0 ? "done" : "unread";
 }
+
+/** One more look for a store `emptyLog` said `backups read it` of; it takes two that find the same, `LOOK_APART_MS` apart. Is it clear now? */
+export const clearBeside = async (store: Store): Promise<boolean> => (await reclaim(store, BOUNDS, true)) === null;
 
 /** How far each store's removals had been looked at. */
 const looked = new WeakMap<Store, number>();
@@ -274,46 +277,93 @@ function holdsAny(database: string, ids: readonly string[]): boolean {
 
 /** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
 const RECLAIM_KEYS = [RECLAIM_KEY, DELETE_KEY.RECLAIM] as const;
-/** In `sync_state`: the write-ahead file still holds what left the file. How often it was looked at since, when next, and its round then (`clear-file.ts`). */
+/**
+ * In `sync_state`: the write-ahead file still holds what left the rows. The round it was in when they left (`clear-file.ts`),
+ * and when the next look is due. Written only after a rebuild or a fault: a commit can begin another round.
+ */
 export const FOLD_KEY = "log.fold";
-const FOLD_RETRY_MAX_MS = 6 * 60 * 60 * 1000;
+/** Two looks that find one round are this far apart before anything is written over: a backup may be copying the last one (NOTES). */
+export const LOOK_APART_MS = 60 * 1000;
+/** After an overwrite that couldn't be done: too much at once, or a fault such as a full disk. */
+export const LOOK_REST_MS = 6 * 60 * 60 * 1000;
+/** What the last look found, by database file. In memory: after a restart it takes one look more. */
+const lastLook = new Map<string, { readonly round: string; readonly at: number }>();
 /** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
 const RECLAIM_REST = 50;
 
 /**
  * ERASED WORDS LEAVE THE FILES, not only the rows (store CONTRACT G17; the
- * console's removal does the same for its own): `clear-file.ts` has the how.
- * While backups run the write-ahead file needs a second look some minutes
- * later, so that is remembered by itself (`FOLD_KEY`), and the file isn't
- * rebuilt for it again.
+ * console's removal does the same for its own): `clear-file.ts` has the how,
+ * `hosted/CONTRACT.md` 52 says when they are gone from each place.
  *
- * It rewrites the whole file, and the backup sends all of it, so one store's
- * come spaced by what the last one took. Null: nothing left to clear. Otherwise
- * when to try again. `now`: a second look isn't put off.
+ * The rebuild rewrites the whole file, and the backup sends all of it, so one
+ * store's come spaced by what the last one took. Null: nothing left to clear.
+ * Otherwise when to try again. `now`: a look isn't put off.
  */
-async function reclaim(store: Store, now = false): Promise<number | null> {
+async function reclaim(store: Store, bounds: Bounds, now = false): Promise<number | null> {
   const asked = store.syncRead((t) => ({ file: RECLAIM_KEYS.some((k) => t.get(k) !== undefined), beside: t.get(FOLD_KEY) }));
-  if (asked === null || (!asked.file && asked.beside === undefined)) return null;
+  if (asked === null) return null;
+  if (!asked.file) return asked.beside === undefined ? null : await look(store, asked.beside, bounds, now);
   const began = store.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
-  const [tried = "0", next = "0", round = null] = asked.beside?.split(" ") ?? [];
-  if (!asked.file && !now && began < Number(next)) return Number(next);
   const from = performance.now();
   reclaimAfter.set(store, began + RECLAIM_RETRY_MS);
-  const got = await clearFile(paths.operational(store.dir), { rebuild: asked.file, round });
+  const database = paths.operational(store.dir);
+  const got = await rebuild(database);
   // The store's own worker was writing: a busy moment, not a fault.
   if (got.is === "busy") return began + RECLAIM_RETRY_MS;
-  // The longer it takes, the longer between two looks.
-  const times = asked.file ? 0 : Number(tried) + 1;
-  const again = got.is === "clear" ? null : began + Math.min(FOLD_RETRY_MAX_MS, RECLAIM_RETRY_MS * 2 ** times);
+  lastLook.delete(database);
+  const next = got.is === "clear" ? null : store.now() + LOOK_APART_MS;
   store.syncStep((t) => {
     RECLAIM_KEYS.forEach((k) => t.set(k, null));
-    t.set(FOLD_KEY, got.is === "clear" ? null : `${String(times)} ${String(again)} ${got.round}`);
+    t.set(FOLD_KEY, got.is === "clear" ? null : `${got.round} ${String(next)}`);
   });
   reclaimAfter.set(store, store.now() + RECLAIM_REST * Math.ceil(performance.now() - from));
-  return again;
+  return next;
+}
+
+/** One look at the write-ahead file, and the overwriting once it is time. When to look again, or null: the words are gone. */
+async function look(store: Store, kept: string, bounds: Bounds, now: boolean): Promise<number | null> {
+  const database = paths.operational(store.dir);
+  const [was = "", notBefore = "0"] = kept.split(" ");
+  const before = lastLook.get(database);
+  const at = store.now();
+  const due = before === undefined ? Number(notBefore) : before.at + LOOK_APART_MS;
+  if (!now && at < due) return due;
+  const round = roundOf(database);
+  // Nobody reads along: then it is empty, and that is all there is to do.
+  if (round === null || (await emptyBeside(database))) return gone(store, database);
+  // `was`: still the round they were written in, whose every frame is in use.
+  if (round === was || before?.round !== round || at - before.at < LOOK_APART_MS) {
+    // A look that came early (`now`) doesn't make the next one wait longer.
+    if (before?.round !== round) lastLook.set(database, { round, at });
+    return at + LOOK_APART_MS;
+  }
+  let fault: unknown;
+  try {
+    const got = await overwrite(database, round, bounds);
+    if (got.is === "clear") return gone(store, database);
+    if (got.is === "busy") {
+      lastLook.set(database, { round, at });
+      return at + LOOK_APART_MS;
+    }
+    fault = new Error(`clearing a store's write-ahead file: ${got.is === "failed" ? got.code : "more than is done at once"}`);
+  } catch (err) {
+    fault = err;
+  }
+  // Said once, and then not before a while: the lock isn't taken for nothing at every look.
+  lastLook.delete(database);
+  store.syncStep((t) => t.set(FOLD_KEY, `${was} ${String(at + LOOK_REST_MS)}`));
+  throw fault;
+}
+
+/** This is the small commit that goes after the large write that was taken back, too. */
+function gone(store: Store, database: string): null {
+  lastLook.delete(database);
+  store.syncStep((t) => t.set(FOLD_KEY, null));
+  return null;
 }
 
 function parsed(json: string): unknown {

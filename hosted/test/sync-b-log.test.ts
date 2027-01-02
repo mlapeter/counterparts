@@ -17,8 +17,8 @@ import { FakeLog } from "../../src/core/sync/fake-log.js";
 import type { AccountLog, LogPage, NightClaim, Receipt } from "../../src/core/sync/log.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
-import { clearFile } from "../src/clear-file.js";
-import { settle } from "../src/sync-copy.js";
+import { BOUNDS, overwrite, rebuild, roundOf } from "../src/clear-file.js";
+import { FOLD_KEY, LOOK_REST_MS, settle } from "../src/sync-copy.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
 import { RECLAIM_KEY, StoreLog } from "../src/sync-log.js";
 import { tempRoot } from "./helpers.js";
@@ -321,42 +321,138 @@ describe("the log in a person's store", () => {
       assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), "1");
     }));
 
-  test("words in the write-ahead file, which can't be emptied while backups read from it, aren't forgotten: tried again until they are gone", () =>
-    onStore(async ({ log, clock, store }) => {
-      const file = paths.operational(store.dir);
-      const holds = (f: string): boolean => existsSync(f) && readFileSync(f).includes("heron one");
-      await add(log, save("mem_a", "heron one"));
-      await settle(store);
-      // Litestream, as SQLite sees it: a read that stays open.
-      const reader = openDb(file);
+  /** Litestream, as SQLite sees it: a read that stays open, and now and then a fold, after which the file begins again at its start. */
+  function backupOf(file: string): { begins(): void; close(): void } {
+    const reader = openDb(file);
+    const readOn = (): void => {
       reader.exec("BEGIN");
       reader.get("SELECT COUNT(*) FROM sqlite_master");
-      await log.blank(await idOf(log), ["mem_a"]);
-      const due = await settle(store);
-      assert.ok(holds(`${file}-wal`));
-      assert.equal(due, NOON + HOUR / 6);
-      clock.at = due;
-      const later = (await settle(store))!;
-      assert.equal(later, due + HOUR / 3, "less often, the longer it takes");
-      assert.ok(holds(`${file}-wal`), "it is all still in use");
-      // It folds what it has read, begins at the file's start again, and reads on.
-      reader.exec("COMMIT");
-      reader.get("PRAGMA wal_checkpoint(PASSIVE)");
-      reader.exec("CREATE TABLE IF NOT EXISTS not_ours (x)");
-      reader.exec("BEGIN");
-      reader.get("SELECT COUNT(*) FROM not_ours");
-      const size = statSync(`${file}-wal`).size;
-      // Apple's own SQLite, which Bun uses on a Mac, cuts the file here by itself.
-      assert.ok(holds(`${file}-wal`) || ("Bun" in globalThis && process.platform === "darwin"), "behind the new beginning");
-      clock.at = later;
+    };
+    reader.exec("CREATE TABLE IF NOT EXISTS not_ours (x)");
+    readOn();
+    return {
+      begins: () => {
+        reader.exec("COMMIT");
+        reader.get("PRAGMA wal_checkpoint(PASSIVE)");
+        reader.exec("INSERT INTO not_ours VALUES (1)");
+        readOn();
+      },
+      close: () => {
+        reader.exec("COMMIT");
+        assert.equal(reader.get<{ integrity_check: string }>("PRAGMA integrity_check")!.integrity_check, "ok");
+        reader.close();
+      },
+    };
+  }
+  const MINUTE = HOUR / 60;
+  const hasHeron = (f: string): boolean => existsSync(f) && readFileSync(f).includes("heron one");
+  /** Apple's own SQLite, which Bun uses on a Mac, cuts the file where it begins again, so there is nothing behind that. */
+  const cutsIt = "Bun" in globalThis && process.platform === "darwin";
+
+  test("words in the write-ahead file, which can't be emptied while backups read from it: written over once it has begun again and stood so for two looks", () =>
+    onStore(async ({ log, clock, store }) => {
+      const file = paths.operational(store.dir);
+      await add(log, save("mem_a", "heron one"));
       await settle(store);
-      assert.deepEqual([holds(`${file}-wal`), statSync(`${file}-wal`).size], [false, size]);
-      // And the store is as sound as before, for the one that reads along too.
+      const backup = backupOf(file);
+      await log.blank(await idOf(log), ["mem_a"]);
+      const look = async (): Promise<number> => (clock.at = (await settle(store))!);
+      assert.equal(await settle(store), NOON + MINUTE);
+      clock.at += MINUTE;
+      for (let i = 0; i < 3; i += 1) assert.equal(await look(), NOON + (i + 2) * MINUTE, "as long as it is all still in use");
+      assert.ok(hasHeron(`${file}-wal`));
+      backup.begins();
+      assert.ok(hasHeron(`${file}-wal`) || cutsIt, "behind the new beginning");
+      await look();
+      assert.ok(hasHeron(`${file}-wal`) || cutsIt, "one look is not enough");
+      // It begins again between the two: they count from there.
+      backup.begins();
+      await look();
+      assert.ok(hasHeron(`${file}-wal`) || cutsIt);
+      const size = statSync(`${file}-wal`).size;
+      assert.equal(await settle(store), NOON + 24 * HOUR);
+      assert.deepEqual([hasHeron(file), hasHeron(`${file}-wal`)], [false, false]);
+      assert.ok(statSync(`${file}-wal`).size >= size, "written over, not cut");
+      assert.equal(store.syncRead((t) => t.get(FOLD_KEY)), undefined);
+      // Nothing of the large write that was taken back is in the store, which is as sound as before for the one that reads along too.
+      assert.equal(store.syncRead((t) => t.db.get("SELECT 1 FROM sqlite_master WHERE name LIKE 'clearing%'")), undefined);
       for (let i = 0; i < 30; i += 1) await add(log, save(`mem_on${String(i)}`, `The slip is dry. ${"Boat. ".repeat(300)}`));
       await settle(store);
-      reader.exec("COMMIT");
-      assert.equal(reader.get<{ integrity_check: string }>("PRAGMA integrity_check")!.integrity_check, "ok");
-      reader.close();
+      assert.equal(store.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_log WHERE action LIKE '%slip is dry%'")!.n), 30);
+      backup.close();
+    }));
+
+  /** A file whose erased words are behind its write-ahead file's new beginning, with a backup reading. */
+  async function behind(store: Store, log: StoreLog, long = ""): Promise<{ file: string; backup: ReturnType<typeof backupOf> }> {
+    const file = paths.operational(store.dir);
+    await add(log, save("mem_a", `heron one ${long}`));
+    await settle(store);
+    const backup = backupOf(file);
+    await log.blank(await idOf(log), ["mem_a"]);
+    await settle(store);
+    backup.begins();
+    return { file, backup };
+  }
+
+  test("a large write somebody took back, in the same round, doesn't keep the words there", () =>
+    onStore(async ({ log, store }) => {
+      const { file, backup } = await behind(store, log, "The boat is on the slip. ".repeat(20_000));
+      const other = openDb(file);
+      other.exec("PRAGMA cache_size = 1");
+      other.exec("BEGIN IMMEDIATE");
+      for (let i = 0; i < 40; i += 1) other.run("INSERT INTO not_ours VALUES (?)", "y".repeat(3_600));
+      other.exec("ROLLBACK");
+      other.close();
+      assert.ok(hasHeron(`${file}-wal`) || cutsIt);
+      assert.deepEqual(await overwrite(file, roundOf(file)!), { is: "clear" });
+      assert.equal(hasHeron(`${file}-wal`), false);
+      backup.close();
+    }));
+
+  test("it is not done in another round than the one looked at, nor while somebody writes; and nobody's save is lost to it", { skip: cutsIt }, () =>
+    onStore(async ({ log, store }) => {
+      const { file, backup } = await behind(store, log);
+      const round = roundOf(file)!;
+      const other = openDb(file);
+      other.exec("BEGIN IMMEDIATE");
+      other.run("INSERT INTO not_ours VALUES ('kept')");
+      assert.deepEqual(await overwrite(file, round), { is: "busy" });
+      other.exec("COMMIT");
+      backup.begins();
+      assert.deepEqual(await overwrite(file, round), { is: "busy" });
+      assert.ok(hasHeron(`${file}-wal`));
+      // One that saves all the while waits its turn.
+      const clearing = overwrite(file, roundOf(file)!);
+      let [saves, done] = [0, false];
+      void clearing.finally(() => (done = true));
+      while (!done) {
+        other.run("INSERT INTO not_ours VALUES ('kept')");
+        saves += 1;
+        await new Promise((r) => setTimeout(r, 2));
+      }
+      assert.deepEqual(await clearing, { is: "clear" });
+      assert.equal(other.get<{ n: number }>("SELECT COUNT(*) AS n FROM not_ours WHERE x = 'kept'")!.n, saves + 1);
+      other.close();
+      backup.close();
+    }));
+
+  test("more than is done at once is said once and left for hours, with the store as it was; then it is tried again", { skip: cutsIt }, () =>
+    onStore(async ({ log, clock, store }) => {
+      const { file, backup } = await behind(store, log, "The boat is on the slip. ".repeat(2_000));
+      const little = { ...BOUNDS, bytes: 8_192 };
+      clock.at += MINUTE;
+      await settle(store, little);
+      clock.at += MINUTE;
+      await assert.rejects(settle(store, little), /more than is done at once/);
+      assert.equal(await settle(store, little), clock.at + LOOK_REST_MS);
+      assert.ok(hasHeron(`${file}-wal`));
+      assert.deepEqual(await overwrite(file, roundOf(file)!, { ...BOUNDS, ms: 0 }), { is: "limit" }, "nor longer than is allowed");
+      clock.at += LOOK_REST_MS;
+      await settle(store);
+      clock.at += MINUTE;
+      await settle(store);
+      assert.equal(hasHeron(`${file}-wal`), false);
+      backup.close();
     }));
 
   test("a large file is rebuilt in a process of its own, so that others get in", () =>
@@ -368,7 +464,7 @@ describe("the log in a person's store", () => {
       await log.blank(await idOf(log), ["mem_a"]);
       let ticks = 0;
       const tick = setInterval(() => (ticks += 1), 1);
-      assert.deepEqual(await clearFile(file, { rebuild: true, round: null }), { is: "clear" });
+      assert.deepEqual(await rebuild(file), { is: "clear" });
       clearInterval(tick);
       assert.ok(ticks > 3, String(ticks));
       assert.equal(store.syncRead((t) => t.get("filler"))!.length, 12_000_000);
