@@ -207,7 +207,17 @@ export class World {
     time.pass(ms);
     // What the server's own ten-minute timer does.
     await this.r.app.finishDueHolds();
+    // And the one after it, which writes an erase's files anew: the store's own, then the index's (`src/rewrite.ts`).
+    for (let i = 0; i < 4 && (await this.r.app.rewriteFiles()) > 0; i += 1);
     sweepBefore(this.r.app.tenants.root, now());
+  }
+
+  /** A few quiet minutes, in which the server writes anew what an erase left in a store's files: the word index waits for one without a call. */
+  async quiet(): Promise<void> {
+    for (let i = 0; i < 4; i += 1) {
+      time.pass(61_000);
+      await this.r.app.rewriteFiles();
+    }
   }
 
   heard(args: Said, out: Said): Said {
@@ -972,6 +982,7 @@ export class Book {
       const went = this.w.requestsSaying(STAYS);
       if (went.length > 0) wrong.push(`what stays was sent: ${[...new Set(went)].join(", ")}`);
     }
+    await this.w.quiet();
     const account = searched(join(this.w.root, "hosted"), [...gone, STAYS]);
     const tell = (name: string, found: Map<string, string[]>): void => found.forEach((files, word) => void wrong.push(`${name}: "${word}" is still in ${files.join(", ")}`));
     tell("the account", account);

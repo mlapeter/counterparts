@@ -120,6 +120,8 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
         );
         r.app.accounts.noteRemovalDue(storeId(), Date.now() - 1);
         await r.app.finishDueHolds();
+        // The store's own file is written anew after it, by a timer of its own (`src/rewrite.ts`).
+        await r.app.rewriteFiles();
       },
     });
   } finally {

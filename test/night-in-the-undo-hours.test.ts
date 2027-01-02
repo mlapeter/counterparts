@@ -447,6 +447,7 @@ test("an update of a night's entry, sent with no title, asks for one and doesn't
 test("every file that reads the nights says how it leaves a deleted memory out", () => {
   const repo = join(import.meta.dir, "..");
   const files = ["src", "hosted/src"].flatMap((root) => (readdirSync(join(repo, root), { recursive: true }) as string[]).map((f) => `${root}/${f.replaceAll("\\", "/")}`));
-  const found = files.filter((f) => f.endsWith(".ts") && !f.startsWith("src/core/store/") && /\.(?:dreams?|dreamChanges|reflections?|reflectionsWithShare)\(/.test(readFileSync(join(repo, f), "utf8")));
+  // Sync's own read what is stored, always: `sync-j-stored-text.test.ts` holds that none of them asks for the shown store.
+  const found = files.filter((f) => f.endsWith(".ts") && !f.startsWith("src/core/store/") && !f.startsWith("src/core/sync/") && /\.(?:dreams?|dreamChanges|reflections?|reflectionsWithShare)\(/.test(readFileSync(join(repo, f), "utf8")));
   expect(found.sort()).toEqual(Object.keys(READERS).sort());
 });

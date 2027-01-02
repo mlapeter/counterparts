@@ -21,7 +21,8 @@ import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js
 // one file under hosted/src that may import it (`test/cli.test.ts` pins it).
 import { finishBeside, finishFiles, sweepSteps } from "../../src/adapters/cli/removal.js";
 import type { HoldSweepReport } from "../../src/adapters/cli/removal.js";
-import { eraseWaitsAt, filesOwed, filesWaiting, overdueHolds } from "../../src/core/removal-hold.js";
+import { eraseWaitsAt, filesOwed, filesWaiting, owingToSync, overdueHolds } from "../../src/core/removal-hold.js";
+import { DELETE_KEY } from "../../src/core/sync/delete-keys.js";
 
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
 import { Accounts } from "./accounts.js";
@@ -1197,7 +1198,8 @@ export function createApp(opts: AppOptions): App {
           // is in by now: nothing begins that one anew for it, and it would be waited for without end.
           const round = accounts.sideFile(id) === null ? null : rounds.store;
           finishFiles(store, { marks, at: (opts.now ?? Date.now)(), rounds: { ...(round === null ? {} : { store: round }), ...(rounds.index === null ? {} : { index: rounds.index }) } });
-          if (filesWaiting(store).length > 0 || filesOwed(store) !== null) return false;
+          // Another erase since, or words that sync took out meanwhile.
+          if (filesWaiting(store).length > 0 || filesOwed(store) !== null || owingToSync(store.syncRead((s) => s.get(DELETE_KEY.RECLAIM))) !== null) return false;
           // The time of the next sweep, which had counted on this.
           if (indexOwedSince(store) === null) accounts.setRemovalDue(id, eraseWaitsAt(store));
           return true;
