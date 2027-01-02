@@ -325,6 +325,7 @@ import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import type { StillSaid } from "../../core/other-words.js";
 import { remindersGoing, stillSaid } from "../../core/other-words.js";
+import { signInLost } from "../sync/state.js";
 import { deleteNews, undoWaitsWords } from "../../core/sync/deletes.js";
 import { noteFolder } from "../sync/folders.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
@@ -5675,7 +5676,8 @@ export class McpServer {
   /**
    * WHAT A DELETE OR AN UNDO CAME TO ON THE PERSON'S OTHER COMPUTERS (sync,
    * 2027-01-01, `core/sync/deletes.ts#deleteNews`), said once: in a wake made
-   * here, or beside the next recall, whichever comes first. `commits`: a wake
+   * here, or beside the next recall, whichever comes first. And that this
+   * computer's sign-in was lost (`signInLost`), the same way. `commits`: a wake
    * that may not be delivered says so after it was. Never throws.
    */
   private deleteNewsLines(commits: (() => void)[] | null): readonly string[] {
@@ -5683,14 +5685,16 @@ export class McpServer {
       const store = this.counterpart.store;
       if (this.observer || store.syncRead((t) => t.on()) !== true) return [];
       const news = deleteNews(store);
-      if (news.lines.length === 0) return [];
+      const lost = signInLost(store);
+      if (news.lines.length === 0 && lost === null) return [];
       const told = (): void => {
         this.giveIds(news.ids, []);
-        news.told();
+        if (news.lines.length > 0) news.told();
+        lost?.told();
       };
       if (commits === null) told();
       else commits.push(told);
-      return news.lines;
+      return lost === null ? news.lines : [lost.line, ...news.lines];
     } catch {
       return [];
     }

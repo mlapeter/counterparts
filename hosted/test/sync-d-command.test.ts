@@ -317,6 +317,29 @@ test("the worker ends a sign-in nobody answered in time, with sync off, and leav
   assert.deepEqual([readUnanswered(dir), w.asked], [null, ["/oauth/revoke"]]);
 });
 
+test("a lost sign-in is said once by itself, and again only after one that worked", async () => {
+  await cli("told", ["init"]);
+  await on("told");
+  const hears = async (): Promise<boolean> => {
+    const server = openServer({ dir: dirOf("told"), session: "sess_told", scope: dirOf("told"), timeZone: "UTC" });
+    try {
+      return words("Sync has stopped: this computer isn't signed in any more.").test(JSON.stringify(await server.call("recall", { question: "where is the oar?" })));
+    } finally {
+      server.counterpart.close();
+    }
+  };
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal(await hears(), false);
+    forgetSignIn(dirOf("told"));
+    await cli("told", ["sync", "--now"]);
+    assert.deepEqual([await hears(), await hears()], [true, false]);
+    // Found out again is not news.
+    await cli("told", ["sync", "--now"]);
+    assert.equal(await hears(), false);
+    assert.equal((await on("told")).code, 0);
+  }
+});
+
 test("this computer's name goes with the sign-in, where the person sees it, and with nothing after", async () => {
   await cli("named", ["init"]);
   const sent: { path: string; body: string }[] = [];
