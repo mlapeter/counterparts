@@ -15,6 +15,8 @@ import { dreamsView } from "../src/adapters/dashboard/web/views/dreams.js";
 import { todayView } from "../src/adapters/dashboard/web/views/today.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { CUT_MARK } from "../src/core/cut-night.js";
+import { CLAUDE_CODE_BUDGET_BYTES } from "../src/adapters/config.js";
+import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 
@@ -30,7 +32,9 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "counterparts-undo-hours-"));
   now = Date.UTC(2026, 11, 1, 12);
   c = Counterpart.open({ dir, now: () => now, timeZone: "UTC", identity: { name: "Mike" } });
+  c.store.setMeta(WAKE_SHAPE_KEY, "on");
   for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+  c.revisePage("# Who I am\n\nI keep the harbour book, and I like the early boats.", { reason: "first", by: "owner" });
   server = new McpServer({ counterpart: c, session: "s", scope: dir, registryDir: dir, env: {} });
 });
 afterEach(() => {
@@ -62,40 +66,56 @@ async function night(): Promise<{ id: string; dream: string; reflection: string;
   return { id, dream, reflection, entry };
 }
 /** Everywhere a person, or the next night, reads it. */
-async function read(n: { dream: string; reflection: string; entry: string }): Promise<string> {
+async function read(n: { id: string; dream: string; reflection: string; entry: string }): Promise<Record<string, string>> {
   const s = c.store;
-  const wake = new McpServer({ counterpart: c, session: "fresh", scope: dir, registryDir: dir, env: {} }).hookWake();
-  const dash = Dashboard.open({ dir, timeZone: "UTC" });
+  const dash = Dashboard.open({ dir });
   const src = dash.source;
   const target = mkdtempSync(join(tmpdir(), "counterparts-undo-export-"));
   expect(exportStore(s, { target, plaintext: true, markdown: true, versions: true }).ok).toBe(true);
   const markdown = (readdirSync(target, { recursive: true }) as string[]).sort().map((f) => join(target, f)).filter((f) => statSync(f).isFile()).map((f) => readFileSync(f, "utf8"));
   rmSync(target, { recursive: true, force: true });
-  const tools = [await call("recall", { handle: "last dream" }), await call("recall", { ids: [n.dream, n.reflection, n.entry] }), await call("recall", { question: "what about the boats and the harbour?" }), await call("recall", { question: "how was the night?", mode: "meaning" })];
-  const all = [tools, s.dream(n.dream), s.dreams(), s.reflection(n.reflection), s.reflections(), s.reflectionsWithShare("offered"), c.reflections.pendingShare({ session: "another" }), s.row(n.entry), s.readProse(n.entry), wake.result, c.wake(), dreamsView(src), todayView(src), markdown];
+  const places = {
+    "last dream": await call("recall", { handle: "last dream" }),
+    "recall by id": await call("recall", { ids: [n.dream, n.reflection, n.entry] }),
+    "recall, facts": await call("recall", { question: "what about the boats and the harbour?" }),
+    "a chat's start": c.wake(CLAUDE_CODE_BUDGET_BYTES, { date: "2026-12-01" }, { scope: dir, session: "fresh", exportsFrom: () => true }).text,
+    dream: s.dream(n.dream),
+    dreams: s.dreams(),
+    reflection: s.reflection(n.reflection),
+    reflections: s.reflections(),
+    "shares on offer": s.reflectionsWithShare("offered"),
+    "the next share": c.reflections.pendingShare({ session: "another" }),
+    "the entry's row": s.row(n.entry),
+    "the entry": s.readProse(n.entry),
+    "every memory's words": s.liveMemoryTexts().filter((m) => m.id !== n.id),
+    "the dashboard's nights": dreamsView(src),
+    "the dashboard's first page": todayView(src),
+    "the Markdown export": markdown,
+  };
   dash.close();
-  return JSON.stringify(all);
+  return Object.fromEntries(Object.entries(places).map(([k, v]) => [k, JSON.stringify(v)]));
 }
+const saying = (places: Record<string, string>): string[] => Object.keys(places).filter((k) => places[k]?.includes(MARK));
 
 describe("in the hours a delete can be undone", () => {
   test("no read says it, what didn't say it stays, and nothing stored changed: an undo brings back every byte", async () => {
     const n = await night();
     const before = raw();
     const whole = await read(n);
-    expect(whole).toContain(MARK);
+    expect(saying(whole)).toEqual(Object.keys(whole));
     const stored = raw();
     expect(holdForRemoval(c.store, n.id).ok).toBe(true);
     expect(c.store.dream(n.dream)).toMatchObject({ title: "(redacted)", journal: `Lamps over a yard. The boats were out.\n\n${CUT_MARK}` });
     expect(c.store.reflection(n.reflection)!.entry).toBe(`I like the harbour early. The kettle sang.\n\n${CUT_MARK}`);
     expect(c.store.row(n.entry)!.body).toBe(`I like the harbour early. The kettle sang.\n\n${CUT_MARK}`);
-    expect(await read(n)).not.toContain(MARK);
+    expect(saying(await read(n))).toEqual([]);
     expect(c.reflections.pendingShare({ session: "another" })).toBeNull();
     expect(JSON.parse(stored)[0]).toEqual(JSON.parse(before)[0]);
     expect(raw()).toBe(stored);
 
     expect(releaseHold(c.store, n.id).ok).toBe(true);
     expect(raw()).toBe(stored);
-    expect(await read(n)).toBe(whole);
+    expect(await read(n)).toEqual(whole);
   });
 
   test("the erase stores what was already seen", async () => {
@@ -116,7 +136,7 @@ describe("in the hours a delete can be undone", () => {
     await call("reflect", { phase: "finish", reflection: n.reflection, line: "A quiet one." });
     const seen = c.store.readProse(n.entry);
     c.store.revise(n.entry, { body: seen.body, title: seen.title, meta: { ...seen.meta, touched: true } });
-    expect(await read(n)).not.toContain(MARK);
+    expect(saying(await read(n))).toEqual([]);
 
     releaseHold(c.store, n.id);
     const is = c.store["ops"].get<Record<string, unknown>>("SELECT entry, share, share_state, cites, share_cites, detail FROM reflections WHERE id = ?", n.reflection)!;
