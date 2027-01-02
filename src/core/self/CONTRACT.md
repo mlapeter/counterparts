@@ -637,7 +637,9 @@ proposals and their archive; render and delivery telemetry.
     earlier version, from the delete on** (2027-01-02, `store/page-words.ts`): stored until the
     erase takes it, back after an undo, and put back into a page written from the shown one
     where its surroundings are unchanged. Day's end's account of the day is read and erased the same way. An erase that cuts
-    the page moves its version. It replaces the rotating identity list by
+    the page moves its version. Known limit: after `remove --now` in the terminal, a session that had read the
+    page before and writes it back without naming a version puts the words back (no version is
+    required on a page write, as that would trouble every session for a rare case). It replaces the rotating identity list by
     emptying the lane before the share, the trim order or the counts see it, so
     `counts.identity` and `elements=` state what the bundle actually carries and no
     `TrimEvent` is written for elements nothing dropped. It is furniture, like the day-0
