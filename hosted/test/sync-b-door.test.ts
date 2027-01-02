@@ -17,7 +17,9 @@ import { SYNC_TABLES } from "../../src/core/sync/tables.js";
 import { MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES, SYNC_PATHS, SYNC_VERSION_HEADER } from "../../src/core/sync/wire.js";
 import type { SyncRoute } from "../../src/core/sync/wire.js";
 import type { AppOptions } from "../src/app.js";
+import { SYNC_NOT_YET_WORDS } from "../src/pages.js";
 import { errorLine } from "../src/server.js";
+import { escapeHtml } from "../src/web.js";
 import { openReadOnly } from "../src/signups.js";
 import { RESTORED_MARKER } from "../src/tenants.js";
 import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
@@ -359,6 +361,35 @@ describe("signing a computer in", () => {
       refused(await call(r.origin, back.access, "read", { computer: "cmp_ann", log, after: 0 }), 409, "not-registered");
       assert.equal((await call(r.origin, back.access, "register", { computer: "cmp_ann", level: 1 })).status, 200);
       assert.deepEqual(await here(), [1]);
+    }));
+
+  test("the answer with its first token says whose account it is, to that computer alone; until it joins, the account page doesn't call it syncing", () =>
+    world(async ({ r }) => {
+      const s = (await signInComputer(r, { email: ANN })) as SignedIn;
+      assert.equal(s.account, ANN);
+      assert.match(s.accountId!, /^acc_[0-9a-f]{32}$/);
+      const again = (await signInComputer(r, { browser: s.browser })) as SignedIn;
+      const ben = (await signInComputer(r, { email: BEN })) as SignedIn;
+      assert.deepEqual([again.accountId, ben.account, ben.accountId === s.accountId], [s.accountId, BEN, false]);
+      assert.ok(!r.app.accounts.personByIdentity("email", ANN)!.includes(s.accountId!.slice(4)));
+      const fresh = (await (await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: s.refresh, client_id: s.clientId, resource: `${r.origin}/sync` }) })).json()) as Record<string, unknown>;
+      assert.ok(typeof fresh["access_token"] === "string" && !("account" in fresh) && !("account_id" in fresh));
+
+      const page = async (): Promise<string> => (await s.browser.go("/account")).text();
+      let html = await page();
+      assert.equal(html.split(escapeHtml(SYNC_NOT_YET_WORDS)).length, 3, "both of hers");
+      assert.ok(!html.includes("/account/computer-name"));
+      assert.deepEqual(Object.values(await inStore(r, ANN, syncRows)).flat(), [], "and nothing began");
+      assert.equal((await call(r.origin, String(fresh["access_token"]), "register", { computer: "cmp_ann", level: 1 })).status, 200);
+      html = await page();
+      assert.equal(html.split(escapeHtml(SYNC_NOT_YET_WORDS)).length, 2, "the other one");
+      assert.ok(html.includes("/account/computer-name"));
+    }));
+
+  test("an AI's sign-in says nothing of whose account it is", () =>
+    world(async ({ r }) => {
+      const ai = await connect(r, { email: ANN });
+      assert.ok(typeof ai.answer["access_token"] === "string" && !("account" in ai.answer) && !("account_id" in ai.answer));
     }));
 
   test("a page that named one person joins nobody else's account: signed in as another before the press, it is refused, as are their other forms", () =>

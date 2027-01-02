@@ -73,6 +73,8 @@ export interface ConnectionView {
   readonly active: boolean;
   /** A computer signed in to sync (`oauth.ts#SYNC_SCOPE`), not an AI. */
   readonly sync?: true;
+  /** A computer that is signed in and has never synced: its person hasn't said yes there yet, or it was cut off before that. */
+  readonly joined?: false;
 }
 
 export interface PagesOptions {
@@ -789,6 +791,8 @@ export const MOVE_IN_LEAD_APART =
 /** What a computer sent and this memory couldn't take in yet: waiting for something else to arrive, or from a newer version. */
 export const SYNC_WAITING_WORDS = (n: number, since: string): string =>
   `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "is" : "are"} waiting to be added to this memory, ${n === 1 ? "" : "the oldest "}since ${since}. ${n === 1 ? "It is" : "They are"} kept until then.`;
+/** A computer that is signed in and hasn't joined: that waits for a yes on the computer itself. */
+export const SYNC_NOT_YET_WORDS = "It isn't syncing yet. Nothing has been sent from it or to it.";
 /** Clearing them (`/account/waiting`): said, asked once more, done. */
 export const SYNC_CLEAR_WORDS = {
   link: (n: number, of: number): string => (n === of ? (n === 1 ? "Clear it" : "Clear them") : `Clear ${String(n)} of them`),
@@ -1866,7 +1870,7 @@ ${
 ${
   wayBack === null
     ? ""
-    : computers.length > 0
+    : computers.some((c) => c.joined !== false)
       ? `<p>${escapeHtml(MOVE_IN_UNDO_WORDS.offer(when(wayBack)))} ${escapeHtml(MOVE_IN_UNDO_WORDS.syncing)}</p>`
       : `<form method="post" action="/account/import/undo"><input type="hidden" name="csrf" value="${token}">
 <p>${escapeHtml(MOVE_IN_UNDO_WORDS.offer(when(wayBack)))}</p>
@@ -1922,8 +1926,8 @@ ${why(
           : `${waitingHtml}<ul class="cp-conns">${rows
               .map(
                 (c) =>
-                  `<li><strong>${c.sync === true ? "Sync: " : ""}${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
-${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}${c.sync === true ? `<details><summary>Rename</summary><form method="post" action="/account/computer-name"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><label>Name <input type="text" name="name" value="${escapeHtml(c.client)}" maxlength="60" required autocomplete="off"></label> <button type="submit">Save</button></form></details>` : ""}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
+                  `<li><strong>${c.sync === true ? "Sync: " : ""}${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— ${c.joined === false ? "signed in" : "connected"} ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
+${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}${c.active && c.joined === false ? `<p class="muted">${escapeHtml(SYNC_NOT_YET_WORDS)}</p>\n` : ""}${c.sync === true && c.joined !== false ? `<details><summary>Rename</summary><form method="post" action="/account/computer-name"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><label>Name <input type="text" name="name" value="${escapeHtml(c.client)}" maxlength="60" required autocomplete="off"></label> <button type="submit">Save</button></form></details>` : ""}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
               )
               .join("\n")}</ul>
 <p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
@@ -2319,7 +2323,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       }
       const { n, since } = waiting.clearable;
       const { when } = connectionTimes(opts.accounts.person(personId)!.timeZone);
-      const connected = ((await opts.connections?.computers?.(personId)) ?? []).some((c) => c.active);
+      const connected = ((await opts.connections?.computers?.(personId)) ?? []).some((c) => c.active && c.joined !== false);
       const say = [...(connected ? [SYNC_CLEAR_WORDS.connected] : []), SYNC_CLEAR_WORDS.how, ...(waiting.n > n ? [SYNC_CLEAR_WORDS.kept] : [])];
       page(res, 200, {
         title: SYNC_CLEAR_WORDS.title,

@@ -197,9 +197,9 @@ export class StoreLog implements AccountLog {
     });
   }
 
-  /** What the person's computers are called, by sign-in. */
-  names(): ReadonlyMap<string, string> {
-    return this.look((t) => new Map(t.db.all<{ id: string; name: string } & Row>("SELECT id, name FROM sync_computers WHERE left_at IS NULL AND name IS NOT NULL").flatMap((c) => {
+  /** The person's computers that have joined, by sign-in, and what each is called. */
+  names(): ReadonlyMap<string, string | null> {
+    return this.look((t) => new Map(t.db.all<{ id: string; name: string | null } & Row>("SELECT id, name FROM sync_computers WHERE left_at IS NULL").flatMap((c) => {
       const connection = t.get(SIGN_IN_KEY + c.id);
       return connection === undefined ? [] : [[connection, c.name] as const];
     })));

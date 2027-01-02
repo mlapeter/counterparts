@@ -20,7 +20,7 @@
  *
  * Every URL is built from `publicOrigin`, never from a request's Host.
  */
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as querystring from "node:querystring";
 
@@ -197,6 +197,9 @@ export function isOurResource(value: unknown, publicOrigin: string): boolean {
 
 /** The hosts RFC 8252 calls loopback, as `URL#hostname` spells them. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** What a computer knows an account by: never changes, and isn't the id we use. */
+export const syncAccountId = (personId: string): string => `acc_${createHash("sha256").update(`counterparts sync account\n${personId}`).digest("hex").slice(0, 32)}`;
 
 /** A redirect URI we let a client register: https, http on loopback only (RFC 8252 §7.3), or a native app's own scheme. */
 export function redirectUriAcceptable(uri: unknown): boolean {
@@ -644,6 +647,19 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       /* a note, not a gate */
     }
   });
+  // WHOSE ACCOUNT A COMPUTER HAS JOINED, told to that computer alone, in the answer that gives it its first token: it shows
+  // the address and asks its person before anything is sent. `account_id` is the same for that account for good.
+  if (opts.sync === true) {
+    interface Given { readonly oidc?: { readonly route?: string; readonly params?: { readonly grant_type?: unknown }; readonly entities?: { readonly AuthorizationCode?: { readonly accountId?: string; readonly scope?: string } } }; readonly status?: number; body?: unknown }
+    (provider.use as unknown as (mw: (ctx: Given, next: () => Promise<void>) => Promise<void>) => void).call(provider, async (ctx, next) => {
+      await next();
+      if (ctx.oidc?.route !== "token" || ctx.status !== 200 || ctx.oidc.params?.grant_type !== "authorization_code") return;
+      const code = ctx.oidc.entities?.AuthorizationCode;
+      if (code?.accountId === undefined || code.scope !== SYNC_SCOPE || ctx.body === null || typeof ctx.body !== "object") return;
+      const email = accounts.person(code.accountId)?.email ?? null;
+      if (email !== null) ctx.body = { ...ctx.body, account: email, account_id: syncAccountId(code.accountId) };
+    });
+  }
   if (opts.onSyncSignOut !== undefined) {
     const signedOut = opts.onSyncSignOut;
     interface Ended { readonly oidc?: { readonly route?: string; readonly client?: { readonly clientId: string }; readonly entities?: Record<string, { readonly clientId?: string; readonly accountId?: string; readonly scope?: string } | undefined> }; readonly status?: number }
