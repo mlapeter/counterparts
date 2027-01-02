@@ -169,6 +169,7 @@ for (let seed = from; seed <= to; seed += 1) {
       for (const m of machines) {
         m.offline = false;
         // K-12, until it is fixed: one killed as its sign-in was renewed, and not back within minutes, has to sign in again.
+        if (KILLS) await m.worker();
         const lost = KILLS && !off.has(m) && /isn't signed in/.test((await m.cli(["sync"])).text);
         if (lost) done.push(`${m.name} signs in again (K-12)`);
         if (off.has(m) || lost) await m.syncOn();

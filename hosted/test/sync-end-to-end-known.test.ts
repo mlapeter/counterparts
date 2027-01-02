@@ -361,6 +361,19 @@ async function onlyOnTheLaptop({ w, laptop, desk }: Home): Promise<string> {
   await level(laptop, desk);
   return id;
 }
+known("K-13", "a person the laptop knows as a person is one too on a new computer and online, after their first night", async ({ w, laptop, desk, everywhere, online }) => {
+  await laptop.worker();
+  await save(laptop, "Odile lent us the long saw.", { people: ["Odile"] });
+  await laptop.syncOn();
+  await desk.syncOn();
+  await online.tool("recall", { question: "what did Odile lend us?" });
+  for (let d = 0; d < 2; d += 1) {
+    await w.pass(26 * HOUR);
+    await level(laptop, desk);
+  }
+  const kinds = (p: Place): Promise<unknown[]> => p.look((s) => s.list({ type: "schema" }).filter((id) => s.row(id)?.title === "Odile").map((id) => s.row(id)?.subject_kind));
+  assert.deepEqual(await Promise.all(everywhere.map(kinds)), everywhere.map(() => ["person"]));
+}, true);
 known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
   await w.pass(2 * HOUR);
   const id = await save(laptop, ATTIC);
