@@ -21,6 +21,8 @@ import { isAbsolute } from "node:path";
 
 import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, cardToSend } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
+import { onAccount } from "./delete-keys.js";
+import { FORGOTTEN_REASONS } from "../recall/standing.js";
 import { aboutTold } from "./handlers/about.js";
 import { writtenAfter } from "./handlers/land.js";
 import { causesStanding, nameInTrail } from "./named.js";
@@ -37,7 +39,7 @@ import { clearedMarker } from "../self/page.js";
 import { saidAgain } from "./said-again.js";
 import { PLAIN_REASON, PageHistory, noteCopy, sentCopy } from "./page-cut.js";
 import type { SentCopy } from "./page-cut.js";
-import { NO_ADDRESS } from "./tables.js";
+import { NO_ADDRESS, STATE } from "./tables.js";
 import type { SubjectKind } from "../store/operational.js";
 import type { Name } from "./named.js";
 import type { SyncTables } from "./tables.js";
@@ -196,8 +198,16 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       return [{ kind: "journal.append", at: note.at, payload: { id: note.id, added: note.added, before: note.before, meta: travelMeta(note.meta), model: store.row(note.id)?.model ?? null } }];
     case "superseded":
       return [{ kind: "supersede", at: note.at, payload: { old: note.old, by: note.by, saw: note.saw, reason: note.reason } }];
-    case "restored":
+    case "restored": {
+      const row = store.row(note.old);
+      // Forgotten before sync was on, it wasn't among the rows that were read, and nobody has it: now it is.
+      if (FORGOTTEN_REASONS.has(note.reason) && row !== undefined && store.heldBack(row.id) === null && !store.othersHave(row)) {
+        if (onAccount(store)) return bornDrafts(store, tables, row.id);
+        if (tables.get(STATE.ROWS_OWED) === undefined) tables.set(STATE.ROWS_OWED, "new");
+        return [];
+      }
       return [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason, ...restoredFrom(store, tables, note.old, note.by, note.reason) } }];
+    }
     case "archived":
       // The librarian's reasons stay here whoever's door they came through: every computer comes to them by itself.
       if (mergeDayArchive(note.reason) !== "travels") return [];

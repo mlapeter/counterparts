@@ -1,5 +1,7 @@
 /** WHAT IS SAID AND CORRECTED: saves, corrections, replacements, archives, two that say one thing, a journal's additions, and what was settled. */
 import { CORRECTED_REASON, undo, withdrawSlot } from "../../reconsolidation.js";
+import { bringBackForgotten } from "../../bring-back.js";
+import { FORGOTTEN_REASONS } from "../../recall/standing.js";
 import { mergeDayArchive } from "../defaults.js";
 import { SAME_SAID } from "../../store/joined-copies.js";
 import { hashText } from "../../store/prose.js";
@@ -80,6 +82,8 @@ export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action
   const old = here(payload.old);
   const by = payload.by === null ? null : here(payload.by);
   // Each store puts these away by itself and nobody is told, so there is none to name: what went for that reason comes back.
+  // One that was forgotten there and said again is as strong here as it is there, whether or not it was forgotten here.
+  if (by === null && FORGOTTEN_REASONS.has(payload.reason)) return { is: bringBackForgotten(store, old, { via: "sync" }).ok ? "applied" : "already" };
   if (by === null && mergeDayArchive(payload.reason) !== "travels") return { is: store.row(old)?.superseded_by === null && store.restoreSuperseded(old, payload.reason, { authoredAt: action.at }) ? "applied" : "already" };
   if (payload.of === undefined) return { is: "already", clash: { what: UNDO_UNNAMED, stands: old, other: by } };
   const of = { ...payload.of, by };
