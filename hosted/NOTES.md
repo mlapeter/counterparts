@@ -960,6 +960,10 @@ diagnosis is the coordinator's pre-check of 2026-12-01, in the private notes. `h
   2027-01-02: the place was held until the zip was SENT, so one slow reader (Node, a 7 MB zip) got everybody else a
   `429` for as long as it read, up to the 30 minutes. It is for the making alone now. Holding it had also kept finished
   zips from piling up on the disk, so that has bounds of its own (`src/downloads.ts`).
+- **The SQLite file has such bounds too** (2027-01-02): 12 requests that were never read left 12 copies, 294 MB of a 24 MB
+  store; about 45 full ones would fill the volume, and then nobody can save. Bounded by bytes alone: with a bound of ten
+  accounts, ten small ones that never read and asked again in time kept everybody else out (70 of 70 refused, in review). And five minutes of nothing taken, not two: on
+  Linux a reader at 10 KB/s shows gaps of 197 s.
 - **Zip limits at the sentinels**: `>=`, since 0xFFFF / 0xFFFFFFFF in the classic records mean "see ZIP64". A failed
   zip removes its half-written file. Limits are a parameter so the test lowers them.
 - **Memory titles in the front matter are JSON strings** (`title: "…"`, valid YAML whatever the title holds), with every
