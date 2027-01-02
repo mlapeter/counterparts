@@ -9,8 +9,10 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ownerRemoval } from "../src/adapters/cli/removal.js";
-import { Store } from "../src/core/store/index.js";
+import { type HoldSweepReport, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
+import { indexDoc } from "../src/core/store/cache.js";
+import { INDEX_PENDING_META_KEY, REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
 
 let root: string;
 let clock: number;
@@ -123,6 +125,74 @@ describe("an erase, read off the raw files", () => {
   });
 });
 
+describe("what the index held that the rows don't say", () => {
+  test("words with no memory behind them, a live memory's old words, and an entry that waits: all gone after any erase", () => {
+    const s = store();
+    const { doomed, kept } = told(s);
+    const stale = put(s, "A plain line about the glaze kiln and its flue.");
+    const waits = put(s, "A plain line about the garden gate.");
+    const index = (id: string, text: string): void => void indexDoc(s["cache"], id, text, embed(text));
+    // What a process killed between the store and the index can leave, and what an older build did.
+    index("mem_000000000000", "orphanmarkqx and the quillfeather");
+    // As many words as the row has, so only the words tell.
+    index(stale, "A plain line about the zanzibarrow quillfeather and its flue.");
+    index(waits, "pendingmarkqx, of another length entirely than the row it is for");
+    s.setMeta(INDEX_PENDING_META_KEY, JSON.stringify([waits]));
+    s.setCacheNote("habit", JSON.stringify({ ids: [doomed] }));
+    erase(s, doomed);
+    expect(s.search("orphanmarkqx")).toEqual([]);
+    expect(s.search("quillfeather").map((h) => h.id)).not.toContain(stale);
+    expect(s.search("glaze").map((h) => h.id)).toEqual([stale]);
+    expect(s.search("garden").map((h) => h.id)).toEqual([waits]);
+    expect(s.search("tread").map((h) => h.id)).toEqual([kept]);
+    for (const m of ["orphanmarkqx", "pendingmarkqx"]) expect([m, holding(m)]).toEqual([m, []]);
+    expect(s.cacheNote("habit")).toBeNull();
+  });
+});
+
+describe("several due together", () => {
+  const held = (s: Store, tail = ""): string[] => {
+    for (let i = 0; i < 40; i++) put(s, `Note number ${String(i)} about the harbour.`);
+    const ids = ["firstmarkqx", "secondmarkqx", "thirdmarkqx"].map((m) => put(s, `Something that is to go.${tail} And ${m}.`));
+    for (const id of ids) expect(holdForRemoval(s, id).ok).toBe(true);
+    clock += REMOVAL_HOLD_MS + 60_000;
+    return ids;
+  };
+  const MARKS = ["firstmarkqx", "secondmarkqx", "thirdmarkqx"];
+  const stages = (s: Store, id: string): string[] => s["ops"].all<{ stage: string }>("SELECT stage FROM removal_record WHERE memory_id = ? ORDER BY seq", id).map((r) => r.stage);
+
+  test("each is a step, the files are folded once after them all, and only then does a record say complete", () => {
+    const s = store();
+    const ids = held(s);
+    const steps = sweepSteps(s, { now: clock });
+    for (let n = 1; n <= 3; n++) {
+      expect(steps.next().done).toBe(false);
+      expect(ids.filter((id) => s.row(id)!.body === "")).toHaveLength(n);
+      for (const m of MARKS) expect(s.search(m).length).toBeLessThanOrEqual(1);
+      expect(ids.flatMap((id) => stages(s, id)).filter((x) => x === "complete")).toEqual([]);
+    }
+    const end = steps.next();
+    expect(end.done).toBe(true);
+    expect((end.value as HoldSweepReport).erased).toEqual(ids.map(() => ({ id: expect.any(String), unchased: 0 })));
+    for (const id of ids) expect(stages(s, id).at(-1)).toBe("complete");
+    for (const m of MARKS) expect([m, holding(m)]).toEqual([m, []]);
+  });
+
+  test("a sweep that stops before the files are folded is finished by the next, with nothing due", () => {
+    const s = store();
+    // Long: their words lie on pages of their own, which stay legible once freed.
+    held(s, Array.from({ length: 4_000 }, (_, i) => ` x${String(i)}`).join(""));
+    const steps = sweepSteps(s, { now: clock });
+    for (let n = 0; n < 3; n++) steps.next();
+    s.close();
+    open = [];
+    const again = store();
+    expect(MARKS.flatMap(holding)).not.toEqual([]);
+    expect(sweepHeldRemovals(again, { now: clock }).due).toBe(0);
+    expect(MARKS.flatMap(holding)).toEqual([]);
+  });
+});
+
 describe("an erase cut short before the index", () => {
   test("the next one rebuilds all of it, so nothing the first rewrote is left", () => {
     const s = store();
@@ -140,5 +210,15 @@ describe("an erase cut short before the index", () => {
     expect(again.has(doomed)).toBe(true);
     // And the one after that is a small one again.
     expect(again.noteRows().whole).toBe(false);
+  });
+
+  test("or the next sweep does, with nothing due", () => {
+    const s = store();
+    const { entry } = told(s);
+    s.noteRows();
+    s["ops"].run("UPDATE memories SET title = 'Reflected: [redacted]', body = 'gone', content_hash = 'x' WHERE id = ?", entry);
+    expect(s.search("evening").map((h) => h.id)).toContain(entry);
+    expect(sweepHeldRemovals(s, { now: clock }).due).toBe(0);
+    expect(s.search("evening")).toEqual([]);
   });
 });

@@ -156,6 +156,7 @@ import {
   docFrequency,
   embeddingCount,
   indexDoc,
+  indexTerms,
   indexedDocCount,
   nearest,
   nearestVectors,
@@ -551,12 +552,14 @@ export interface CacheVacuumReport {
 /** Box 2 `meta`: ids whose index write found box 3 locked, for the worker (`Store#reindexPending`). A JSON array. */
 export const INDEX_PENDING_META_KEY = "cacheIndexPending";
 /** Set while an erase is between its first rewrite and the index (`Store#noteRows`): found already there, the whole index is rebuilt. */
-const ERASING_META_KEY = "cacheErasing";
+export const ERASING_META_KEY = "cacheErasing";
 
 /** `Store#noteRows`. */
 export interface EraseMark {
   readonly whole: boolean;
   readonly rows: ReadonlyMap<string, string>;
+  /** The index's words for what is being erased: its own entry may be missing. */
+  readonly words: readonly string[];
 }
 /** At most this many wait; beyond it the oldest fall to the vector backfill (and a rebuild for their words). */
 const INDEX_PENDING_MAX = 1000;
@@ -4566,10 +4569,10 @@ export class Store {
    * memory it replaced comes back), so it is the rows that are asked, not a list
    * somebody keeps. One cut short leaves its note, and the next rebuilds the lot.
    */
-  noteRows(): EraseMark {
+  noteRows(erasing = ""): EraseMark {
     const whole = this.getMeta(ERASING_META_KEY) !== undefined;
     if (!whole) this.setMeta(ERASING_META_KEY, String(this.nowFn()));
-    return { whole, rows: this.rowsAsIndexed() };
+    return { whole, rows: this.rowsAsIndexed(), words: indexTerms(erasing) };
   }
 
   /**
@@ -4597,12 +4600,15 @@ export class Store {
     }
     const now = this.rowsAsIndexed();
     const denied = new Set(this.deniedIds());
-    const changed = new Set<string>();
+    const changed = new Set<string>(this.pendingIndexIds());
     for (const [id, was] of mark.rows) if (now.get(id) !== was) changed.add(id);
     for (const id of now.keys()) if (!mark.rows.has(id)) changed.add(id);
+    for (const id of this.leftInIndex(denied, changed, mark.words)) changed.add(id);
     let reindexed = 0;
     this.cache.transaction(() => {
       for (const id of denied) forgetDoc(this.cache, id);
+      // Derived notes name memories by id; their writers make them again (`cacheNote`).
+      this.cache.run("DELETE FROM cache_meta WHERE key LIKE 'note:%'");
       for (const id of changed) {
         if (denied.has(id)) continue;
         forgetDoc(this.cache, id);
@@ -4617,6 +4623,39 @@ export class Store {
     this.updateMeta(ERASING_META_KEY, () => null);
     this.emit("cache.erased", undefined, { removed: denied.size, reindexed });
     return { rebuilt: false, removed: denied.size, reindexed };
+  }
+
+  /**
+   * WHAT THE INDEX HOLDS THAT THE ROWS DON'T SAY, as a rebuild would have found
+   * it: entries with no live row, and live rows whose entry is out of date (a
+   * process killed between its commit and its index write leaves one). Every
+   * live row's length is checked; and wherever the index has a word of what this
+   * erase touches, that the row still says it.
+   */
+  private leftInIndex(denied: ReadonlySet<string>, changed: ReadonlySet<string>, said: readonly string[]): Set<string> {
+    const left = new Set<string>();
+    const live = new Map<string, Set<string>>();
+    const lens = new Map(this.cache.all<{ id: string; len: number }>("SELECT memory_id AS id, len FROM doc_lens").map((r) => [r.id, r.len]));
+    for (const row of this.ops.all<{ id: string; title: string | null; body: string }>("SELECT id, title, body FROM memories WHERE archived = 0 AND superseded_by IS NULL")) {
+      const terms = indexTerms(indexTextOf(row.title, row.body));
+      live.set(row.id, new Set(terms));
+      if ((lens.get(row.id) ?? 0) !== terms.length) left.add(row.id);
+    }
+    for (const r of this.cache.all<{ id: string }>(
+      "SELECT memory_id AS id FROM doc_lens UNION SELECT memory_id FROM doc_tokens UNION SELECT memory_id FROM embeddings UNION SELECT memory_id FROM ranking",
+    )) {
+      if (!live.has(r.id)) left.add(r.id);
+    }
+    const words = new Set<string>(said);
+    for (const id of [...denied, ...changed, ...left]) {
+      for (const r of this.cache.all<{ token: string }>("SELECT token FROM doc_tokens WHERE memory_id = ?", id)) words.add(r.token);
+    }
+    for (const word of words) {
+      for (const r of this.cache.all<{ id: string }>("SELECT memory_id AS id FROM doc_tokens WHERE token = ?", word)) {
+        if (live.get(r.id)?.has(word) !== true) left.add(r.id);
+      }
+    }
+    return left;
   }
 
   private rowsAsIndexed(): Map<string, string> {
