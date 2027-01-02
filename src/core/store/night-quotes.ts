@@ -6,7 +6,7 @@ import { DELETE_KEY, onAccount, partOf } from "../sync/delete-keys.js";
 import { everyReason } from "../sync/tables.js";
 import { saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
-import type { Store } from "./index.js";
+import type { MemoryRow, Store } from "./index.js";
 
 /** What a redacted dream journal says instead, title and entry. */
 export const REDACTED_JOURNAL_TITLE = "(redacted)";
@@ -59,12 +59,13 @@ export function quotes(body: string, journal: string, window = RUN): boolean {
  * own (`sync/delete-state.ts#eraseDrafts`). Asked before the words go. What stays on this computer is nobody else's, and
  * isn't named; the account keeps nothing to itself. `inReasons`: the erase's own measure, for somebody's reason.
  */
-export function rowsSaying(store: Store, id: string, inReasons?: ((text: string) => boolean) | null): string[] {
+export function rowsSaying(store: Store, id: string, inReasons?: ((text: string) => boolean) | null, opts: { /** What waits to go too: it will have gone by then. */ readonly soon?: boolean } = {}): string[] {
   const row = store.row(id);
   if (row === undefined) return [];
   const says = sayer(row.title, row.body);
   const all = onAccount(store);
-  const told = (x: string): boolean => all || store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${x}`)) !== undefined;
+  const told = (x: string): boolean => all || store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${x}`) !== undefined || (opts.soon === true && t.queued(x))) === true;
+  const theyHave = (r: MemoryRow): boolean => store.heldBack(r.id) === null && (all || opts.soon === true || store.othersHave(r));
   const lists = (...json: readonly string[]): boolean => json.join(" ").includes(JSON.stringify(id));
   const dreams = store.dreams({ limit: EVERY }).filter((d) => lists(d.shown) || (d.journal !== REDACTED_JOURNAL && says(`${d.title ?? ""}\n${d.journal ?? ""}`)));
   const listed = new Set<string>();
@@ -74,13 +75,13 @@ export function rowsSaying(store: Store, id: string, inReasons?: ((text: string)
   });
   // By what it says now: it may have been rewritten since. Its title is made from its first text, and alone names nothing.
   const entries = entriesOf(store)
-    .filter((m) => store.heldBack(m.id) === null && (all || store.othersHave(store.row(m.id)!)))
+    .filter((m) => theyHave(store.row(m.id)!))
     .flatMap((m) => {
       if (m.cites.includes(id) || listed.has(m.reflection) || says(m.body)) return [m.id];
       const before = store.versions(m.id).some((v) => says(`${v.title ?? ""}\n${v.body}`));
       return [...(before ? [partOf("before", m.id)] : []), ...(says(m.title ?? "") ? [partOf("title", m.id)] : [])];
     });
-  const theirs = (x: string): boolean => ((r) => r !== undefined && store.heldBack(x) === null && (all || store.othersHave(r)))(store.row(x));
+  const theirs = (x: string): boolean => ((r) => r !== undefined && theyHave(r))(store.row(x));
   const pages = store.syncRead((t) => myPages(t.db)) ?? [];
   const reasons = (store.syncRead((t) => everyReason(t.db)) ?? [])
     .filter((r) => r.of !== id && (inReasons ?? says)(r.why))

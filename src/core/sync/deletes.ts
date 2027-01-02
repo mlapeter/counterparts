@@ -28,9 +28,10 @@ import type { Wording } from "./delete-keys.js";
 import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, calledElsewhere, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { stampsOf } from "./handlers/land.js";
 import { ONLY_HERE } from "./made-from.js";
-import { cutUnsent, emptyPages, emptyQuoted, landWaiting, likeThese, sendAfter, writtenUnsent } from "./quoted.js";
+import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
+import { likeThese, namesSaid, wordingOf } from "./says-it.js";
 import { introduce } from "./starters.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { heldCopies, placeHold, readUndo, releaseTogether, saidElsewhere, undoneBy, wordsAgain } from "../removal-hold.js";
@@ -115,7 +116,9 @@ function hideIt(store: Store, tables: SyncTables, p: Payloads["hold"], receivedA
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   const asks = asksOf(store, id);
-  if (asks.undone.has(p.heldAt) || asks.standing.includes(p.heldAt)) return DONE;
+  if (asks.undone.has(p.heldAt)) return DONE;
+  noteNamed(tables, id, p);
+  if (asks.standing.includes(p.heldAt)) return DONE;
   // Hidden here only for a likeness, and now deleted: that delete's own 24 hours are what counts.
   if (likeOf(store, id) !== null) dropAsks(store, id, asks.standing);
   const now = store.holdState(id);
@@ -391,19 +394,6 @@ function owesHanging(tables: SyncTables, id: Ref): void {
   owesFiles(tables);
 }
 
-/** Which wording of its text, or its title, stands here. */
-const wordingOf = (store: Store, tables: SyncTables, id: Ref, field: "title" | "body"): Wording =>
-  ((s) => (s === undefined ? { at: 0 } : { at: s[0], by: s[1], said: s[2] ?? s[0] }))(stampsOf(store, tables, id)[field]);
-
-/** What an erase here names, with the wording of a text or a title that stood then: a later one is somebody's new words. */
-export function namesSaid(store: Store, tables: SyncTables, named: readonly string[]): string[] {
-  return named.map((x) => {
-    const [id, part] = [rowNamed(x), partNamed(x)];
-    if (part?.what === "title") return partOf("title", id, wordingOf(store, tables, id, "title"));
-    return part === null && id.startsWith("mem_") ? partOf("text", id, wordingOf(store, tables, id, "body")) : x;
-  });
-}
-
 /**
  * WHAT ELSE SAYS THESE, for their `erase` to name, and kept for when the rows here are read again. With what was noted
  * before (`noteSaidAlso`): a row that another erase emptied here says nothing any more, and may be whole elsewhere.
@@ -416,6 +406,24 @@ export function nameWhatSays(store: Store, id: Ref, says: (text: string) => bool
     t.set(`${DELETE_KEY.ALSO}${id}`, null);
   });
   return rows;
+}
+
+type Named = Readonly<Record<string, readonly string[]>>;
+/** By the delete's own moment, so that those of one taken back count for nothing. */
+function noteNamed(tables: SyncTables, id: Ref, p: Payloads["hold"]): void {
+  const named = asNamed(p);
+  if (named.length === 0) return;
+  const had = JSON.parse(tables.get(`${DELETE_KEY.HOLDS}${id}`) ?? "{}") as Named;
+  tables.set(`${DELETE_KEY.HOLDS}${id}`, JSON.stringify({ ...had, [String(p.heldAt)]: [...new Set([...(had[String(p.heldAt)] ?? []), ...named])] }));
+}
+/** The memory goes: what its deletes that stand had named is what its erase names. */
+function namedByHolds(store: Store, tables: SyncTables, id: Ref): void {
+  const was = tables.get(`${DELETE_KEY.HOLDS}${id}`);
+  if (was === undefined) return;
+  const standing = new Set(asksOf(store, id).standing.map(String));
+  const all = Object.entries(JSON.parse(was) as Named).flatMap(([at, named]) => (standing.has(at) ? named : []));
+  if (all.length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...all])].join(" "));
+  tables.set(`${DELETE_KEY.HOLDS}${id}`, null);
 }
 
 /**
@@ -450,6 +458,7 @@ export function noteSaidAlso(store: Store, ids: readonly Ref[]): void {
  */
 export function namesHere(store: Store, tables: SyncTables, ids: readonly Ref[]): void {
   for (const id of ids) {
+    namedByHolds(store, tables, id);
     const named = tables.get(`${DELETE_KEY.ROWS}${id}`);
     if (named === undefined) continue;
     const out = named.split(" ").flatMap((x) => {

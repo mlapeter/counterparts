@@ -263,6 +263,9 @@ describe("a claimer that stops", () => {
     await call({ phase: "finish", reflection: r["reflection"], entry: "The tide table and the kiln, both about waiting.", cites: [ids.tide], share: null });
     const reflection = String(r["reflection"]);
     expect(a.store.reflection(reflection)?.dream_id).toBe(mine);
+    // And what was felt about the memory it merged, which nobody else will ever have.
+    a.did(() => a.store.addFeelings(merged(a)[0]!, [{ whose: "owner", core: "calm", emotion: "content", strength: 0.5, carriedBy: "it was a good night" }]));
+    expect(a.store.syncRead((t) => t.allUnsent().map((r) => r.kind))).toContain("mark.feelings");
     // Its claim runs out, and so does that of the next, which has dreamed and not told it yet. There is something this one
     // hasn't read: it isn't given the night again in this round.
     pass(CLAIM_MS + MINUTE);
@@ -274,7 +277,7 @@ describe("a claimer that stops", () => {
     expect((await logged()).map((x) => x.kind).filter((k) => k === "night" || k === "reflection")).toEqual([]);
     await rounds(b, a, b, c, a);
     expect([a.store.dream(mine)?.state, b.store.dream(mine)]).toEqual(["undone", undefined]);
-    for (const x of [a, b, c]) expect([x.name, x.store.reflection(reflection)?.entry, x.store.syncRead((t) => [t.waiting().length, t.allUnsent().length])]).toEqual([x.name, "The tide table and the kiln, both about waiting.", [0, 0]]);
+    for (const x of [a, b, c]) expect([x.name, x.store.reflection(reflection)?.entry, x.store.syncRead((t) => [t.waiting().length + t.aside().length, t.allUnsent().length])]).toEqual([x.name, "The tide table and the kiln, both about waiting.", [0, 0]]);
     same(a, b, c);
   });
 

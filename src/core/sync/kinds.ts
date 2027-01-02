@@ -30,6 +30,8 @@ const opt = (c: Check): Check => (v) => v === undefined || c(v);
 const list = (c: Check): Check => (v) => Array.isArray(v) && v.every(c);
 const one = (...of: readonly string[]): Check => (v) => typeof v === "string" && of.includes(v);
 const shape = (fields: Readonly<Record<string, Check>>): Check => (v) => plain(v) && Object.entries(fields).every(([k, c]) => c(v[k]));
+/** What else says a deleted memory, for who has nothing to find it by (`delete-keys.ts#asSaid`). */
+const SAYS_IT = { rows: opt(list(ref)), parts: opt(list(shape({ id: ref, what: one("text", "before", "title", "why"), at: opt(num), by: opt(text), said: opt(num) }))) };
 
 const feeling = shape({ id: ref, whose: text, core: text, emotion: text, otherWord: nul(text), strength: num, valence: nul(num), beneath: nul(ref), carriedBy: text, source: nul(text), model: nul(text), at: num, recordedLater: nul(day), from: opt(list(ref)) });
 const trait = shape({ id: ref, axis: text, toward: text, strength: num, carriedBy: text, source: nul(text), model: nul(text), at: num });
@@ -102,9 +104,9 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   },
   "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text), withdrawn: opt(flag), of: opt(name) }, needs: (p) => [p.a, p.b], words: (p) => (p.why === null ? [] : [p.a, p.b]), wrote: "reason" },
 
-  hold: { fields: { id: memoryRef, heldAt: num, with: nul(memoryRef), unnamed: flag }, needs: none, words: none, wrote: "none" },
+  hold: { fields: { id: memoryRef, heldAt: num, with: nul(memoryRef), unnamed: flag, ...SAYS_IT }, needs: none, words: none, wrote: "none" },
   release: { fields: { id: memoryRef, heldAt: num }, needs: none, words: none, wrote: "none" },
-  erase: { fields: { id: memoryRef, heldAt: nul(num), rows: opt(list(ref)), parts: opt(list(shape({ id: ref, what: one("text", "before", "title", "why"), at: opt(num), by: opt(text), said: opt(num) }))) }, needs: none, words: none, wrote: "none" },
+  erase: { fields: { id: memoryRef, heldAt: nul(num), ...SAYS_IT }, needs: none, words: none, wrote: "none" },
   "delete.found": { fields: { id: memoryRef, also: list(shape({ id: ref, how: one("copy", "gist", "version", "card", "journal", "only-there") })) }, needs: none, words: none, wrote: "none" },
 
   "handoff.write": {
