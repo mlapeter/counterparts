@@ -340,6 +340,11 @@ known("K-7", "a delete taken back with sync off, after the others erased it: it 
   await level(laptop, desk);
   assert.equal((await standing(laptop, id)).is, "live");
   for (const p of [desk, online]) assert.equal((await standing(p, id)).is, "erased", p.name);
+  // As she was told: said again, it is a new memory, and that one reaches them.
+  const again = await save(laptop, ATTIC);
+  assert.notEqual(again, id);
+  await level(laptop, desk);
+  for (const p of [laptop, desk, online]) assert.deepEqual(await standing(p, again), { is: "live", text: ATTIC }, p.name);
 });
 
 known("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
