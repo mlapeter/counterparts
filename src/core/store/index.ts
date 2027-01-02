@@ -1835,11 +1835,21 @@ export class Store {
    * Null: they can't be read just now. An opener that never says counts as that
    * too, so a forgotten line holds memories back and never sends one.
    */
-  fenceWith(fenced: (folder: string) => boolean | null): void {
+  fenceWith(fenced: (folder: string) => boolean | null, since: (folder: string) => number | null = () => null): void {
     this.fenced = fenced;
+    this.fencedSince = since;
     this.fenceGiven = true;
   }
   private fenceGiven = false;
+  /** Since when a folder has kept its memories here, as its setting says; null when it doesn't, or can't be told. */
+  private fencedSince: (folder: string) => number | null = () => null;
+  folderFencedSince(folder: string): number | null {
+    try {
+      return folder === "" ? null : this.fencedSince(folder);
+    } catch {
+      return null;
+    }
+  }
   private fenced: (folder: string) => boolean | null = () => null;
 
   /** Does this folder keep its memories here? Null when that can't be told now: nothing of it may be sent. */

@@ -4,17 +4,23 @@
  * sentence; the copy goes without those, in the page as it stands and in every
  * earlier version, and so do the ids, the short version and the reason.
  *
- * WHAT A SENTENCE RESTS ON is what the night that wrote it said (`trace`),
- * however often it was kept since. A night's sentence with nothing said of it
- * rests on all that night had before it: an id it gave for no sentence, what its
- * dream and reflection were shown, the memories of its day, and the page it
- * read. One written by the person or in a session, or that came from another
- * computer, rests on nothing here.
+ * WHAT A SENTENCE RESTS ON is what was said of it (`trace`) in any version it
+ * stands in. With nothing said of it, it rests on what the night that first
+ * wrote it had before it: an id that night gave for no sentence, what its dream
+ * and reflection were shown, the memories of its day, and the page it read.
+ * First written by the person or in a session, or come from another computer,
+ * it rests on nothing here.
+ *
+ * WHAT A NIGHT CAN'T HAVE HAD: since 0.3.42 a night isn't shown a folder that is
+ * off or read only (`dream/slices.ts`), and with settings that can't be read it
+ * doesn't run. So a memory of its day counts only if its folder was turned off
+ * that day or later, the night was an older build's, or that can't be told. What
+ * a night is written down as shown always counts.
  *
  * WHAT WAS SENT IS WRITTEN DOWN for each version (`page.copy.<print>`): the
  * print of its copy, and the sentences left out. Never worked out again for one
  * that went: what stays here changes with the folder settings. A sentence the
- * others have isn't taken from them when a folder is turned off later.
+ * others have, in any version, isn't held when a folder is turned off later.
  *
  * A PAGE THAT COMES BACK lacks those sentences because nobody there ever saw
  * them, never because somebody took them out: they are put back in their places
@@ -23,7 +29,7 @@
  * Two things are not looked at: a heading's own words, while anything under it
  * goes, and what stands in a code fence.
  */
-import { FENCE, HEADING, LIST_ENTRY, PAGE_META_BY, PAGE_META_REASON, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, claimKey, clearedMarker, cutSentences, findPageRow, pageClaims, storedTraceOf } from "../self/page.js";
+import { FENCE, HEADING, LIST_ENTRY, PAGE_META_BY, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, claimKey, clearedMarker, cutSentences, findPageRow, pageClaims, storedTraceOf } from "../self/page.js";
 import type { StoredTrace } from "../self/page.js";
 import { hashText } from "../store/prose.js";
 import { localDate } from "../time.js";
@@ -38,6 +44,10 @@ export interface SentCopy {
   readonly held: readonly string[];
 }
 
+/** What is written down of a version by its print. */
+type Sent = (full: WordsHash) => SentCopy | null;
+const NOT_SAID: Sent = () => null;
+
 export const COPY = "page.copy.";
 export function sentCopy(t: SyncTables, full: WordsHash): SentCopy | null {
   const json = t.get(`${COPY}${full}`);
@@ -46,6 +56,13 @@ export function sentCopy(t: SyncTables, full: WordsHash): SentCopy | null {
 export const noteCopy = (t: SyncTables, full: WordsHash, copy: SentCopy | null): void => t.set(`${COPY}${full}`, copy === null ? null : JSON.stringify(copy));
 /** What a version's copy is called, or its own print: nothing is written down of one that went whole before this was kept. */
 export const copyOf = (t: SyncTables, full: WordsHash): WordsHash => sentCopy(t, full)?.of ?? full;
+
+/** How many sentences of the page as it stands the others don't have, as they stay here. */
+export function pageHeld(store: Store, t: SyncTables): number {
+  const id = findPageRow(store);
+  const full = id === null ? undefined : store.row(id)?.body;
+  return full === undefined ? 0 : (sentCopy(t, hashText(full))?.held.length ?? 0);
+}
 
 /** On a page that came from another computer: tied to its words, as the trace is, so a page written here after it doesn't say so. */
 export const ARRIVED_META = "arrived";
@@ -101,6 +118,9 @@ export class PageHistory {
   readonly versions: readonly PageVersion[];
   private readonly all: readonly Read[];
   private readonly store: Store;
+  /** Each sentence: the versions that say it, oldest first. */
+  private readonly said = new Map<string, number[]>();
+  private readonly fencedFrom: number | null;
   private readonly nights = new Map<number, ReadonlySet<Ref>>();
   private readonly stays = new Map<Ref, boolean>();
   private readonly quiet: boolean;
@@ -120,6 +140,10 @@ export class PageHistory {
       return { ...r, hash, arrived, aside: arrived && mark.aside === true, keys: new Set(pageClaims(r.body).map(claimKey)), trace: storedTraceOf(r.meta, r.body) };
     });
     this.versions = this.all;
+    this.all.forEach((v, i) => {
+      for (const k of v.keys) this.said.set(k, [...(this.said.get(k) ?? []), i]);
+    });
+    this.fencedFrom = fencedFrom(store);
     // No folder here keeps anything, so nothing can rest on what stays.
     this.quiet = !store.foldersStay();
   }
@@ -137,19 +161,16 @@ export class PageHistory {
 
   /** The newest that says this sentence, or -1. */
   saying(key: string): number {
-    for (let i = this.last; i >= 0; i -= 1) if ((this.all[i] as Read).keys.has(key)) return i;
-    return -1;
+    return this.said.get(key)?.at(-1) ?? -1;
   }
 
   /** Every memory a sentence of version `i` rests on. */
-  restsOn(i: number, key: string): ReadonlySet<Ref> {
+  restsOn(i: number, key: string, sent: Sent = NOT_SAID): ReadonlySet<Ref> {
     const on = new Set<Ref>();
-    let born = i;
-    for (let j = i; j >= 0 && (this.all[j] as Read).keys.has(key); j = this.before(j)) {
-      born = j;
-      for (const c of (this.all[j] as Read).trace?.claims ?? []) if (c.of === key) for (const x of c.cites) on.add(x);
-    }
-    return on.size > 0 || !this.byNight(born) ? on : this.nightHad(born);
+    const upTo = (this.said.get(key) ?? []).filter((j) => j <= i);
+    const born = upTo[0] ?? i;
+    for (const j of upTo) for (const c of (this.all[j] as Read).trace?.claims ?? []) if (c.of === key) for (const x of c.cites) on.add(x);
+    return on.size > 0 || !this.byNight(born) ? on : this.nightHad(born, sent);
   }
 
   private byNight(i: number): boolean {
@@ -159,7 +180,7 @@ export class PageHistory {
   }
 
   /** What the night that wrote version `i` had before it, as far as it is written down. */
-  private nightHad(i: number): ReadonlySet<Ref> {
+  private nightHad(i: number, sent: Sent): ReadonlySet<Ref> {
     const known = this.nights.get(i);
     if (known !== undefined) return known;
     const { store } = this;
@@ -172,9 +193,18 @@ export class PageHistory {
     const days = [day, new Date(Date.parse(`${day}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10)];
     for (const d of store.dreams({ limit: 1_000_000 })) if (days.includes(d.date ?? localDate(d.started_at, store.zone()))) for (const x of ids(d.shown)) on.add(x);
     for (const r of store.reflections({ limit: 1_000_000 })) if (days.includes(r.date ?? localDate(r.started_at, store.zone()))) for (const l of [r.shown, r.cites, r.share_cites]) for (const x of ids(l)) on.add(x);
-    for (const { id } of store.syncRead((t) => t.db.all<{ id: string }>("SELECT id FROM memories WHERE learned_on IN (?, ?) AND type != 'schema'", ...days)) ?? []) on.add(id);
+    const lived = v.meta[PAGE_META_REVISED_DAY];
+    const fenced = this.fencedFrom !== null && typeof lived === "number" && lived > this.fencedFrom;
+    for (const m of store.syncRead((t) => t.db.all<{ id: string; folder: string | null; created_at: number | null }>("SELECT id, origin_scope AS folder, created_at FROM memories WHERE learned_on IN (?, ?) AND type != 'schema'", ...days)) ?? []) {
+      // Saved before its folder was turned off, and that on an earlier day. One saved after says the setting's date isn't the day it was turned off.
+      const off = fenced && m.folder !== null ? store.folderFencedSince(m.folder) : null;
+      const shut = off !== null && m.created_at !== null && m.created_at <= off && localDate(off, store.zone()) < day;
+      if (!shut) on.add(m.id);
+    }
     const b = this.before(i);
-    if (b >= 0) for (const key of (this.all[b] as Read).keys) for (const x of this.restsOn(b, key)) on.add(x);
+    // What of that page the others have tells them nothing new.
+    const shared = b < 0 ? null : this.shared(i, sent);
+    if (b >= 0) for (const key of (this.all[b] as Read).keys) if (shared?.has(key) !== true) for (const x of this.restsOn(b, key, sent)) on.add(x);
     this.nights.set(i, on);
     return on;
   }
@@ -185,11 +215,24 @@ export class PageHistory {
     return s;
   }
 
-  /** The sentences of version `i` that stay here, as things are set now. `had`: what went of `b`, the one it was written over. */
-  private heldOf(i: number, b: number, had: SentCopy | null): readonly string[] {
+  /** The sentences the others have from versions before `i`. */
+  private shared(i: number, sent: Sent): ReadonlySet<string> {
+    const on = new Set<string>();
+    for (let j = 0; j < i; j += 1) {
+      const v = this.all[j] as Read;
+      const went = sent(v.hash);
+      if (went !== null && went.of !== "") for (const k of v.keys) if (!went.held.includes(k)) on.add(k);
+    }
+    return on;
+  }
+
+  /** The sentences of version `i` that stay here, as things are set now. */
+  private heldOf(i: number, sent: Sent): readonly string[] {
     if (this.quiet) return [];
-    const shared = had === null || b < 0 ? null : new Set([...(this.all[b] as Read).keys].filter((k) => !had.held.includes(k)));
-    return [...(this.all[i] as Read).keys].filter((k) => shared?.has(k) !== true && [...this.restsOn(i, k)].some((x) => this.staysHere(x)));
+    const held = [...(this.all[i] as Read).keys].filter((k) => [...this.restsOn(i, k, sent)].some((x) => this.staysHere(x)));
+    if (held.length === 0) return held;
+    const shared = this.shared(i, sent);
+    return held.filter((k) => !shared.has(k));
   }
 
   /**
@@ -197,7 +240,7 @@ export class PageHistory {
    * written over. `held`: what was held of it already, when it went. `over`: the
    * print of that earlier one, where a door wrote the page twice.
    */
-  copy(i: number, sent: (full: WordsHash) => SentCopy | null, opts: { readonly held?: readonly string[] | undefined; readonly over?: WordsHash | null } = {}): PageCopy {
+  copy(i: number, sent: Sent, opts: { readonly held?: readonly string[] | undefined; readonly over?: WordsHash | null } = {}): PageCopy {
     const v = this.all[i] as Read;
     let b = this.before(i);
     if (typeof opts.over === "string") for (let j = b; j >= 0; j -= 1) if ((this.all[j] as Read).hash === opts.over) {
@@ -205,7 +248,7 @@ export class PageHistory {
       break;
     }
     const had = b < 0 ? null : sent((this.all[b] as Read).hash);
-    const stay = opts.held ?? this.heldOf(i, b, had);
+    const stay = opts.held ?? this.heldOf(i, sent);
     const body = withoutHeld(v.body, stay);
     const prev = b < 0 ? null : (this.all[b] as Read);
     const saw = prev === null ? null : had === null ? prev.hash : had.of === "" ? null : had.of;
@@ -213,7 +256,7 @@ export class PageHistory {
     const cleared = clearedMarker(v.meta) !== null;
     const touched = stay.length > 0 || (had?.held.length ?? 0) > 0;
     // A night's reason is its own words on what it had before it.
-    const told = cleared || (!touched && (this.quiet || !this.byNight(i) || ![...this.nightHad(i)].some((x) => this.staysHere(x))));
+    const told = cleared || (!touched && (this.quiet || !this.byNight(i) || ![...this.nightHad(i, sent)].some((x) => this.staysHere(x))));
     const same = touched && !cleared && prev !== null && had !== null && had.of !== "" && flat(withoutHeld(prev.body, had.held)) === flat(body);
     return {
       body, saw, held: stay, told, goes: body.trim() !== "" && !same,
@@ -231,6 +274,18 @@ export class PageHistory {
     const named = new Set((claims ?? []).flatMap((c) => c.cites));
     return { of: hashText(body), cites: trace.cites.filter((x) => named.has(x) || this.quiet || !this.staysHere(x)), claims };
   }
+}
+
+/** The last lived day a night here may have been run by a build that didn't close folders to it; null when it never did or can't be told. */
+function fencedFrom(store: Store): number | null {
+  const closes = (v: string): boolean => {
+    const [a = 0, b = 0, c = 0] = v.split("-")[0]?.split(".").map(Number) ?? [];
+    return a > 0 || b > 3 || (b === 3 && c >= 42);
+  };
+  const log = store.buildLog();
+  const older = log.map((l) => closes(l.build)).lastIndexOf(false);
+  const since = log[older + 1]?.since ?? null;
+  return since === null || older >= 0 ? since : since - 1;
 }
 
 const flat = (s: string): string => s.replace(/\s+/g, " ").trim();

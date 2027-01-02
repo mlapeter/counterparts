@@ -12,11 +12,12 @@ import { join } from "node:path";
 
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
-import { foldersFenced } from "../src/adapters/scopes.js";
+import { foldersFenced, foldersFencedSince } from "../src/adapters/scopes.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { claimKey, pageClaims, storedTraceOf } from "../src/core/self/page.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { weave, withoutHeld } from "../src/core/sync/page-cut.js";
+import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { pagesApart, pagesToJoin } from "../src/core/sync/page.js";
 import type { AnyAction } from "../src/core/sync/types.js";
 import { computer } from "./sync-d-fixture.js";
@@ -46,14 +47,14 @@ afterEach(() => {
 async function add(name: string): Promise<Computer> {
   const c = await computer(root, name, log, clock);
   folder(c, "off");
-  c.store.fenceWith(foldersFenced(join(root, `${name}.json`)));
+  c.store.fenceWith(foldersFenced(join(root, `${name}.json`)), foldersFencedSince(join(root, `${name}.json`)));
   for (const d of ["2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
   all.push(c);
   return c;
 }
 const nameOf = (c: Computer): string => c.dir.split("/").at(-1) as string;
-const folder = (c: Computer, mode: "on" | "off" | "broken"): void =>
-  writeFileSync(join(root, `${nameOf(c)}.json`), mode === "broken" ? "{ no" : JSON.stringify({ version: 1, scopes: { [`/work/${nameOf(c)}`]: { mode, since: "2026-12-01T00:00:00.000Z" } } }));
+const folder = (c: Computer, mode: "on" | "off" | "broken", since = "2026-12-01T00:00:00.000Z"): void =>
+  writeFileSync(join(root, `${nameOf(c)}.json`), mode === "broken" ? "{ no" : JSON.stringify({ version: 1, scopes: { [`/work/${nameOf(c)}`]: { mode, since } } }));
 function pass(ms = HOUR): void {
   clock += ms;
   for (const c of all) c.now = clock;
@@ -256,6 +257,83 @@ describe("the folder settings change", () => {
     expect(await sent()).not.toMatch(/zanzibar/i);
     expect(body(b)).toBe(`${SHED} Odile came by.`);
     expect(body(a)).toContain(KILN);
+  });
+});
+
+describe("a page of thirty sentences, one of them cited", () => {
+  const CITED = "The zanzibar kiln cools slowly.";
+  const thirty = [CITED, ...Array.from({ length: 29 }, (_, i) => `Plain sentence number ${String(i + 1)} stands.`)];
+  const more = ["A new plain thing.", "A second plain thing.", "A third plain thing."];
+  const went = (): number => pageClaims(body(b)).length;
+  const held = (): number => syncState(a.store).pageHeld;
+  const nextDay = (): void => {
+    pass(24 * HOUR);
+    for (const c of all) c.store.advanceClock(new Date(clock).toISOString().slice(0, 10));
+  };
+  const turnOff = (): void => folder(a, "off", new Date((a.now = clock)).toISOString());
+  /** The memory, and then the night that writes the page, the folder turned off before or after it. */
+  async function written(off: "before" | "after" | "after it went"): Promise<string> {
+    folder(a, "on");
+    const id = await save(a, "What the zanzibar kiln needs is time.");
+    pass();
+    if (off === "before") turnOff();
+    nextDay();
+    night(a, thirty.join(" "), [{ text: CITED, cites: [id] }]);
+    if (off === "after it went") await quiet();
+    pass();
+    if (off !== "before") turnOff();
+    await quiet();
+    return id;
+  }
+
+  test("off before the night: 29 go, and the status says one didn't", async () => {
+    await written("before");
+    expect([went(), held()]).toEqual([29, 1]);
+    expect(syncNotes({ ...syncState(a.store), signedIn: true }, a.store).filter((l) => l.startsWith("1 sentence of"))).toHaveLength(1);
+    expect(await sent()).not.toMatch(/zanzibar/i);
+    // The next night reads a page with that one in it, which it may have put in other words.
+    nextDay();
+    night(a, [...thirty, ...more].join(" "));
+    await quiet();
+    expect([went(), held()]).toEqual([29, 4]);
+  });
+
+  test("off after the night, before anything went: none goes", async () => {
+    await written("after");
+    expect([went(), held()]).toEqual([0, 30]);
+  });
+
+  test("off after the night went: all thirty stay shared, and the next night's new ones go; one that cites it stays here", async () => {
+    const id = await written("after it went");
+    expect([went(), held()]).toEqual([30, 0]);
+    nextDay();
+    night(a, [...thirty, ...more, KILN].join(" "), [{ text: KILN, cites: [id] }]);
+    await quiet();
+    expect([went(), held()]).toEqual([33, 1]);
+  });
+
+  test("off after a night whose page stood before the memory did: only what that night added stays", async () => {
+    folder(a, "on");
+    for (const c of [a, b]) c.store.syncStep((t) => t.turnOff());
+    night(a, thirty.slice(1).join(" "));
+    nextDay();
+    nextDay();
+    const id = await save(a, "What the zanzibar kiln needs is time.");
+    night(a, [...thirty, ...more].join(" "), [{ text: CITED, cites: [id] }]);
+    turnOff();
+    for (const c of [a, b]) turnOn(c.store, (await log.identity()).log);
+    await quiet();
+    expect([went(), held()]).toEqual([29, 4]);
+  });
+
+  test("a memory saved after the date the setting gives: the date is wrong, and the night may have had it", async () => {
+    folder(a, "on");
+    await save(a, "What the zanzibar kiln needs is time.");
+    nextDay();
+    night(a, thirty.join(" "));
+    folder(a, "off", "2026-11-20T00:00:00.000Z");
+    await quiet();
+    expect([went(), held()]).toEqual([0, 30]);
   });
 });
 
