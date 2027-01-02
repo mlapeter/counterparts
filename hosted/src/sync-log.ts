@@ -38,6 +38,8 @@ import { presence } from "../../src/core/sync/apply.js";
 import { ACTION_KINDS, deleteIn, reachedBy, readEnvelope, reasonCutFor, withoutReason, wroteIn } from "../../src/core/sync/kinds.js";
 import { newActionId } from "../../src/core/sync/record.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
+import { TOLD_SOURCE } from "../../src/core/told.js";
+import { onlyIntroduces } from "../../src/core/sync/starters.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
 import type { ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, Payloads, Ref } from "../../src/core/sync/types.js";
@@ -68,11 +70,11 @@ const EMPTY_BYTES = 4 * 1024 * 1024;
  * thing was undone, and the entry must still do it. So every delete stays whole, for a computer that joins late.
  */
 const WORDLESS = ACTION_KINDS.filter((k) => wroteIn(k) === "none");
-/** SQL: still has words. A kind of a newer build's counts as having them. */
-const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'${k}'`).join(", ")})`;
+/** SQL: still has words. A kind of a newer build's counts as having them. The last is `onlyIntroduces`. */
+const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'${k}'`).join(", ")}) AND NOT (kind = 'save' AND json_array_length(action, '$.words') = 0 AND json_extract(action, '$.payload.memory.source') IS '${TOLD_SOURCE}')`;
 /** An entry without somebody's words: its whole payload gone, or only the reason in it. Null: it has none of them. */
 function emptied(a: AnyAction): { readonly entry: AnyAction; readonly whole: boolean } | null {
-  const has = wroteIn(a.kind);
+  const has = onlyIntroduces(a) ? "none" : wroteIn(a.kind);
   return has === "none" ? null : has === "reason" ? { entry: withoutWhy(a), whole: false } : { entry: blanked(a), whole: true };
 }
 /** Never cleared by a person while it waits: a delete, or the undo of anything. */

@@ -350,3 +350,51 @@ test("done between turning sync on and the first round, which reads all rows twi
   expect([c.store.isErased(cw), b.store.isErased(bw)]).toEqual([true, true]);
   c.server.counterpart.close();
 });
+
+const erases = async (...cs: Computer[]): Promise<void> => {
+  clock += 2 * DAY;
+  for (const c of [a, b, ...cs]) c.now = clock;
+  for (const c of [...cs, ...cs, ...cs]) expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store, { now: clock }) })).stopped).toBeNull();
+};
+for (const did of ["nothing", "a tag", "other words"] as const) {
+  test(`deleted and erased on A, where it had ${did} on it, while B was off: gone on B too, and on one that joins after`, async () => {
+    await rounds(a, b);
+    const [x, y] = [which(a, TAKE), which(b, TAKE)];
+    if (did === "a tag") a.did(() => a.store.tagMemory(x, ["kiln"], "session"));
+    if (did === "other words") a.did(() => a.store.revise(x, { body: "Told, not lived: the zanzikiln is Odile's.", reason: "correction" }));
+    await rounds(a);
+    await remove(a, x);
+    await rounds(a);
+    await erases(a);
+    expect(a.store.isErased(x)).toBe(true);
+    b.did(() => b.store.tagMemory(y, ["garden"], "session"));
+    const c = await computer(root, "c", log, clock);
+    c.store.fenceWith(() => false);
+    plantV2(c.store, "local");
+    const z = which(c, TAKE);
+    await erases(b, c, a);
+    await erases(b, c, a);
+    expect([b.store.isErased(y), c.store.isErased(z)]).toEqual([true, true]);
+    for (const other of [b, c]) expect(live(other)).toEqual(live(a));
+    expect([waits(a), waits(b), waits(c)]).toEqual([0, 0, 0]);
+    c.server.counterpart.close();
+  });
+}
+
+test("deleted and erased on A, and B had put it in its person's words before it heard: those stay there, and come to A", async () => {
+  await rounds(a, b);
+  const [x, y] = [which(a, TAKE), which(b, TAKE)];
+  await remove(a, x);
+  await rounds(a);
+  await erases(a);
+  expect(a.store.isErased(x)).toBe(true);
+  b.did(() => b.store.revise(y, { body: "Told, not lived: the zanzikiln is Bram's.", reason: "correction" }));
+  await erases(b, a);
+  for (const c of [a, b]) expect(live(c).filter((t) => t.includes("zanzikiln")).length).toBe(1);
+  expect(live(a)).toEqual(live(b));
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
+  await remove(b, y);
+  await rounds(b, a);
+  await erases(b, a);
+  expect([live(a), live(b)].flat().filter((t) => t.includes("zanzikiln"))).toEqual([]);
+});
