@@ -69,7 +69,7 @@ describe.skipIf(process.platform !== "win32")("on Windows", () => {
 
   test("the key, and what is made where it belongs, is for this user, the system and administrators alone", () => {
     const allowed = (path: string): string[] =>
-      ran(powershell(`$ErrorActionPreference = 'Stop'; (Get-Acl -LiteralPath ${q(path)}).Access | Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }`)).split(/\s+/).filter((s) => s !== "");
+      ran(powershell(`$ErrorActionPreference = 'Stop'; [IO.File]::GetAccessControl(${q(path)}).Access | Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }`)).split(/\s+/).filter((s) => s !== "");
     const me = ran(powershell("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value")).trim();
     const ours = [me, "S-1-5-18", "S-1-5-32-544"];
     // The tests' place is a temporary folder, so the real one is asked with a file that has nothing in it.
