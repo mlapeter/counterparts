@@ -11,14 +11,14 @@
 import { asWritten } from "../as-written.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { isRef } from "../kinds.js";
-import { aboutThere, noteAboutGiven } from "./about.js";
+import { aboutOfRow, landAbout } from "./about.js";
 import { setStamps, stampsOf, stampsThere } from "./land.js";
 import { notOfAnUndoneNight } from "./night-undone.js";
 import { ownTagsAfter } from "./order.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionKind, ArchivedThere, ChangedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
+import type { AboutSaid, ActionKind, ArchivedThere, ChangedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
 
 /** Where an arriving memory keeps its project, as a git address: this computer may have no folder for it. */
 export const PROJECT_META = "projectAddress";
@@ -48,8 +48,8 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   }
   if (m.confidence !== null) store.setBeliefFields(id, { confidence: m.confidence });
   addMarks(store, tables, id, m);
-  const given = aboutThere(carried.changed, ctx.receivedAt);
-  if (given !== undefined) noteAboutGiven(tables, id, given);
+  const marks = (ctx.payload as { readonly marks?: AboutSaid } | null)?.marks;
+  if (marks !== undefined || id !== m.id) landAbout(store, tables, id, aboutOfRow(m, marks, action.at), ctx.receivedAt);
   if (m.type === "schema") linksWaitingFor(store, tables, id);
   if (carried.archived !== undefined) store.archive(id, carried.archived.reason, { authoredAt: carried.archived.at });
   return { is: "applied" };

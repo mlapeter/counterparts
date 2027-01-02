@@ -38,6 +38,7 @@ const strength = shape({ uses: num, reinforcedDays: count, consolidated: flag, p
 const salience = shape({ novelty: nul(num), relevance: num, emotional: num, predictive: num, claimed: opt(nul(num)) });
 const archived = shape({ reason: text, at: num });
 const changed = shape({ born: num, fields: list(shape({ field: text, at: num, computer: nul(ref), said: opt(num) })) });
+const marks = shape({ heads: list(shape({ name: text, at: num, about: text, by: text })), gone: list(text) });
 /** Which settle or replacement (`named.ts`). */
 const name = shape({ at: num, computer: nul(ref) });
 const first = shape({ at: num, computer: nul(ref), came: opt(num) });
@@ -64,7 +65,7 @@ interface KindSpec<P> {
 const none = (): readonly Ref[] => [];
 
 export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
-  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
+  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed), marks: opt(marks) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
   "journal.append": { fields: { id: memoryRef, added: text, before: text, meta: bag, model: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id] },
   same: { fields: { later: memoryRef, earlier: memoryRef, via: one("relay", "night") }, needs: (p) => [p.later, p.earlier], words: none },
 
@@ -111,7 +112,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   "card.revise": { fields: { id: memoryRef, saw: text, after: opt(num), title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id] },
   support: { fields: { belief: memoryRef, memory: memoryRef, stance: one("support", "contrary"), route: text, filed: flag }, needs: (p) => [p.belief, p.memory], words: none },
 
-  "mark.about": { fields: { id: memoryRef, about: text, by: text, why: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id] },
+  "mark.about": { fields: { id: memoryRef, about: text, by: text, why: nul(text), marks: opt(marks) }, needs: (p) => [p.id], words: (p) => [p.id] },
   "mark.tags": { fields: { id: memoryRef, added: list(tag), removed: list(text) }, needs: (p) => [p.id], words: (p) => [p.id] },
   "mark.feelings": { fields: { id: memoryRef, feelings: list(feeling) }, needs: (p) => [p.id], words: (p) => [p.id] },
   "mark.traits": { fields: { id: memoryRef, traits: list(trait) }, needs: (p) => [p.id], words: (p) => [p.id] },

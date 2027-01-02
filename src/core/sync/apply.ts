@@ -25,6 +25,7 @@
  */
 import { settledOverDeleted } from "./deletes.js";
 import { HANDLERS } from "./handlers/index.js";
+import { aboutOfRow } from "./handlers/about.js";
 import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
 import { ownCame } from "./handlers/words.js";
 import { idsIn, isActionKind, payloadFault, readEnvelope } from "./kinds.js";
@@ -363,7 +364,7 @@ class Run {
   private saidAll(a: AnyAction): boolean {
     if (!a.id.startsWith("mrg_") || (a.kind !== "save" && a.kind !== "card.save" && a.kind !== "handoff.write")) return false;
     const p = a.payload as Payloads["save"];
-    return saysAllOf(this.store, this.tables, p.memory, p.names ?? [], p.strength);
+    return saysAllOf(this.store, this.tables, p.memory, p.names ?? [], p.strength, aboutOfRow(p.memory, p.marks, a.at));
   }
 
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {

@@ -3,7 +3,7 @@ import { undo, withdrawSlot } from "../../reconsolidation.js";
 import { mergeDayArchive } from "../defaults.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
-import { aboutThere, ownAboutCame } from "./about.js";
+import { aboutOfRow, landAbout } from "./about.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { STANDS_AGAIN, TWO_REPLACEMENTS, TWO_SETTLES, UNDO_UNKNOWN, UNDO_UNNAMED } from "../stand-news.js";
 import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
@@ -15,7 +15,7 @@ import type { ContradictionRow, Store } from "../../store/index.js";
 import type { Handler, Outcome } from "../apply.js";
 import type { Cause } from "../named.js";
 import type { SyncTables } from "../tables.js";
-import type { AnyAction, ChangedThere, Instant, Ref } from "../types.js";
+import type { AnyAction, Instant, Payloads, Ref } from "../types.js";
 import type { Answer } from "./stands.js";
 
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
@@ -240,17 +240,20 @@ function standsAgain(store: Store, tables: SyncTables, a: Ref, b: Ref, all: bool
  */
 export function ownCame(store: Store, tables: SyncTables, a: AnyAction, receivedAt: Instant): Outcome | null {
   if ((a.kind === "save" || a.kind === "card.save") && a.payload !== null) {
-    const p = a.payload as { readonly memory: { readonly id: Ref }; readonly changed?: ChangedThere };
+    const p = a.payload as Payloads["save"];
     const id = tables.here(p.memory.id);
     noteBorn(tables, id, p.changed?.born ?? a.at, receivedAt);
     if (p.changed !== undefined) ownSent(store, tables, id, p.changed, receivedAt);
-    ownAboutCame(tables, id, aboutThere(p.changed, null), receivedAt);
+    landAbout(store, tables, id, aboutOfRow(p.memory, p.marks, a.at), receivedAt);
   }
   if ((a.kind === "revise" || a.kind === "card.revise") && a.payload !== null) {
     const p = a.payload as { readonly id: Ref; readonly after?: Instant };
     ownLanded(store, tables, tables.here(p.id), a.at, p.after, receivedAt);
   }
-  if (a.kind === "mark.about" && a.payload !== null) ownAboutCame(tables, tables.here((a.payload as { readonly id: Ref }).id), a.at, receivedAt);
+  if (a.kind === "mark.about" && a.payload !== null) {
+    const p = a.payload as Payloads["mark.about"];
+    if (p.marks !== undefined) landAbout(store, tables, tables.here(p.id), p.marks, receivedAt);
+  }
   if (a.kind === "mark.core" && a.payload !== null) {
     noteCame(tables, nameOf(a), receivedAt);
     coreStands(store, tables, tables.here((a.payload as { readonly id: Ref }).id));

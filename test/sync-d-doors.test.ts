@@ -202,7 +202,7 @@ test("status and doctor: silent until it is used, then plain, and a stop says wh
     store.syncStep((t) => t.set(ROUND.TROUBLE, JSON.stringify({ code: "offline", at: store.now(), since: store.now() })));
     expect(syncFindings(store)).toMatchObject([{ severity: "green" }]);
     store.syncStep((t) => t.set(ROUND.TROUBLE, JSON.stringify({ code: "token", at: store.now(), since: store.now() })));
-    expect(syncFindings(store)).toMatchObject([{ severity: "amber", fix: "Run `counterparts sync --on` to sign in again" }]);
+    expect(syncFindings(store)).toMatchObject([{ severity: "amber", fix: "Run `counterparts sync --on` to sign in again. If you set your account to be deleted, that's why" }]);
     expect(syncNotes(syncState(store), store).join(" ")).toContain("isn't signed in any more");
   } finally {
     store.close();
