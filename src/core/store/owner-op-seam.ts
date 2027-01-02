@@ -44,9 +44,10 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import { COPIED, cameFrom } from "../sync/made-from.js";
-import { DELETE_KEY, keysUnder, onAccount } from "../sync/delete-keys.js";
+import { DELETE_KEY, keysUnder } from "../sync/delete-keys.js";
 import { blankReasonsOn, blankWords, syncOn } from "../sync/tables.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
+import { REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, quotes } from "./night-quotes.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -642,53 +643,6 @@ function blankSaidCopies(store: Store, db: Db, id: string): number {
 /** The nights somebody else found quoting it (`erase`'s `rows`). */
 const nightsTold = (store: Store, id: string): ReadonlySet<string> =>
   new Set(store.syncRead((t) => t.get(`${DELETE_KEY.ROWS}${id}`))?.split(" ") ?? []);
-
-/**
- * The dreams and reflections that quote this memory and say nowhere that they had it, by id: a computer it never reached
- * can't find them by its words, and is told (`sync/delete-state.ts#eraseDrafts`). Asked before the words go.
- */
-export function quotedByNights(store: Store, id: string): string[] {
-  const row = GRANTS.get(store)?.rawRow(id);
-  if (row === undefined) return [];
-  const named = row.title !== null && row.title.trim().length >= 8 ? row.title.trim().toLowerCase() : null;
-  const quoted = (text: string): boolean => quotes(row.body, text) || (named !== null && text.toLowerCase().includes(named));
-  // One that stays on this computer is nobody else's, and isn't named. The account keeps nothing to itself.
-  const told = (x: string): boolean => onAccount(store) || store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${x}`)) !== undefined;
-  const nights = [
-    ...store.dreams({ limit: EVERY }).filter((d) => d.journal !== REDACTED_JOURNAL && quoted(`${d.title ?? ""}\n${d.journal ?? ""}`)),
-    ...store.reflections({ limit: EVERY }).filter((r) => quoted(`${r.entry ?? ""}\n${r.share ?? ""}\n${saidInDetail(r.detail)?.words ?? ""}`)),
-  ].filter((x) => !`${x.shown} ${"cites" in x ? `${x.cites} ${x.share_cites}` : ""}`.includes(JSON.stringify(id)) && told(x.id));
-  return nights.flatMap((x) => {
-    // The reflection's own memory as well, while what it says now quotes it: it may have been rewritten since.
-    const entry = "entry_id" in x && x.entry_id !== null && store.heldBack(String(x.entry_id)) === null ? store.row(String(x.entry_id)) : undefined;
-    return entry !== undefined && quoted(entry.body) ? [x.id, entry.id] : [x.id];
-  });
-}
-const EVERY = 1_000_000;
-
-/** What a redacted dream journal says instead, title and entry. */
-const REDACTED_JOURNAL_TITLE = "(redacted)";
-const REDACTED_JOURNAL =
-  "[This dream's journal was redacted: it was shown, changed or quoted a memory the owner removed.]";
-
-/** Lowercase words, the one normalization the quote check uses on both sides. */
-function wordsOf(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length > 0);
-}
-
-/** Does `journal` carry a run of `window` consecutive words of `body`? */
-function quotes(body: string, journal: string, window = 6): boolean {
-  const b = wordsOf(body);
-  const j = wordsOf(journal);
-  if (b.length < window || j.length < window) return false;
-  const seen = new Set<string>();
-  for (let i = 0; i + window <= j.length; i += 1) seen.add(j.slice(i, i + window).join(" "));
-  for (let i = 0; i + window <= b.length; i += 1) if (seen.has(b.slice(i, i + window).join(" "))) return true;
-  return false;
-}
 
 /**
  * Redact every dream journal that cites or quotes memory `id`: shown it (the
