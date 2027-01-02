@@ -259,6 +259,7 @@ export class World {
     for (const p of everywhere)
       for (const names of await p.look((s) => [...this.removed.keys()].map((id) => [id, ...(s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))]) ?? [])])))
         for (const x of names) same.set(x, new Set([...(same.get(x) ?? []), ...names]));
+    await this.quiet();
     const wrong: string[] = [];
     for (const p of places ?? everywhere) {
       if (p instanceof Online && !p.used) continue;
