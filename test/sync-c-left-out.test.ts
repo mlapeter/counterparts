@@ -223,3 +223,32 @@ for (const where of ["here", "on another computer"])
     await rounds(late, a, b);
     expect([...(said() as unknown[]), [late.store.row(y)?.body, late.store.row(y)?.archived]]).toEqual([[text, 0], [text, 0], [text, 0]]);
   });
+
+for (const where of ["here", "on another computer"])
+  for (const offline of [false, true])
+    test(`two deleted ${where}, and a third written like both${offline ? " offline, before this computer heard of the deletes or sent them" : ""}: the third goes to every computer`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const two = [await save(a, "The borrowed lantern from the attic was sold in the spring."), await save(a, "The borrowed anvil from the attic was sold in the autumn.")];
+      await rounds(a, b);
+      pass(60_000);
+      const text = "The borrowed lantern from the attic was sold in the spring, and the borrowed anvil from the attic was sold in the autumn.";
+      const c = where === "here" ? b : a;
+      let y = "";
+      if (offline) y = await save(b, text);
+      for (const x of two) await remove(c, x);
+      if (!offline) {
+        await rounds(a, b);
+        pass(60_000);
+        y = await save(b, text);
+      }
+      await rounds(b, a, b);
+      const said = (s: Computer): unknown => [s.name, s.store.row(y)?.body, s.store.row(y)?.archived, two.map((x) => s.store.isHeld(x))];
+      expect([a, b].map(said)).toEqual([["laptop", text, 0, [true, true]], ["desk", text, 0, [true, true]]]);
+      for (let i = 0; i < 3; i += 1) {
+        pass(20 * HOUR);
+        await rounds(a, b);
+      }
+      const late = await add("attic");
+      await rounds(late, a, b);
+      expect([a, b, late].map((s) => [s.name, s.store.row(y)?.body, s.store.row(y)?.archived, two.map((x) => s.store.row(x)?.body ?? "")])).toEqual(["laptop", "desk", "attic"].map((n) => [n, text, 0, ["", ""]]));
+    });
