@@ -79,14 +79,23 @@ export function heldSaying(store: Store, reason: string): string[] {
   return store["ops"].all<{ id: string }>("SELECT memory_id AS id FROM removal_record WHERE stage = 'held' AND reason = ? GROUP BY memory_id ORDER BY MAX(at), memory_id", reason).map((r) => r.id);
 }
 
-/** The last word on its removal is an undo: someone brought this one back. */
-const broughtBack = (store: Store, id: string): boolean => store.removalRecord(id).at(-1)?.stage === "released";
+/** The last word on its removal is an undo, later than `since` (a `seq`): someone brought this one back. */
+const broughtBack = (store: Store, id: string, since = 0): boolean => {
+  const last = store.removalRecord(id).at(-1);
+  return last?.stage === "released" && last.seq > since;
+};
+
+/** The last line of every removal's record together: what comes after it is new. */
+export const lastRecorded = (store: Store): number => store["ops"].get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM removal_record")?.seq ?? 0;
 
 /**
  * The exact copies that go when `id` is erased, through a chain of joins too (a copy of a copy). One on a
  * hold still counts: the erase that ends the hold takes it. One brought back while `id` is on its hold stays.
+ *
+ * `planned`: asked again in the erase's own write. Of these, one corrected or brought back since (`since`, `lastRecorded`)
+ * stays, and a copy joined to IT goes all the same: nobody changed that one, and it says what is being erased.
  */
-export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean } = {}): string[] {
+export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean; planned?: { readonly ids: readonly string[]; readonly since: number } } = {}): string[] {
   const root = store.row(id);
   if (root === undefined || root.type !== "memory" || root.body === "") return [];
   // Nothing was joined to it, as for most: no need to ask about every id ever erased.
@@ -101,11 +110,13 @@ export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean
     for (const j of joinedInto(store, at)) {
       if (seen.has(j.id) || !j.exact) continue;
       const row = store.row(j.id);
-      if (!stands(row, gone) || !stillJoined(row)) continue;
-      if (onHold && broughtBack(store, j.id)) continue;
-      if (!words.has(row.body) && !unchangedSince(store, row, j)) continue;
-      seen.add(j.id);
-      out.push(j.id);
+      const goes =
+        stands(row, gone) &&
+        stillJoined(row) &&
+        !broughtBack(store, j.id, onHold ? 0 : (opts.planned?.since ?? Infinity)) &&
+        (words.has(row.body) || unchangedSince(store, row, j));
+      if (goes) out.push(j.id);
+      if (goes || opts.planned?.ids.includes(j.id) === true) seen.add(j.id);
     }
   }
   return out;

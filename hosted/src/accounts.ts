@@ -164,6 +164,16 @@ CREATE TABLE IF NOT EXISTS side_files (
   next_at  INTEGER NOT NULL,
   said_at  INTEGER
 );
+-- A store whose files are to be written anew after an erase (rewrite.ts): since when, the next try, and for each file
+-- that is done what it covers (core/removal-hold.ts#FilesMark). No words.
+CREATE TABLE IF NOT EXISTS rewrites (
+  store_id   TEXT PRIMARY KEY,
+  since      INTEGER NOT NULL,
+  next_at    INTEGER NOT NULL,
+  store_mark TEXT,
+  index_mark TEXT,
+  said_at    INTEGER
+);
 -- SU1 (2026-11-10): the operator's settings, one row each: 'spots' (how
 -- many accounts hosted takes in all; absent ⇒ 0, closed) and, EC1,
 -- 'emails_per_hour' (the sign-in asks counted an hour while spots are open;
@@ -495,6 +505,16 @@ export interface AccountsOptions {
 export const NUDGE_AFTER_MS = 48 * 60 * 60 * 1000;
 /** EM1: and never later than this after sign-up (a suspension lifted on day 10, a long outage): settled unsent. */
 export const NUDGE_UNTIL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** A store's row in `rewrites`. */
+export interface RewriteRow {
+  readonly storeId: string;
+  readonly since: number;
+  readonly storeMark: string | null;
+  readonly indexMark: string | null;
+  readonly saidAt: number | null;
+}
+const REWRITES = "SELECT r.store_id AS storeId, r.since, r.store_mark AS storeMark, r.index_mark AS indexMark, r.said_at AS saidAt FROM rewrites r JOIN stores s ON s.id = r.store_id";
 
 export class Accounts {
   private readonly db: Db;
@@ -967,6 +987,47 @@ export class Accounts {
   /** Cleared, for the erases up to the one noted with this round. */
   sideFileClear(storeId: string, round: string): void {
     this.db.run("DELETE FROM side_files WHERE store_id = ? AND round = ?", storeId, round);
+  }
+
+  // ── files owed a writing anew (`rewrite.ts`) ──
+
+  /** An erase waits for this store's files. One owed already keeps its `since`, and begins again. */
+  rewriteOwed(storeId: string): void {
+    this.db.run(
+      "INSERT INTO rewrites (store_id, since, next_at) VALUES (?, ?, ?) ON CONFLICT (store_id) DO UPDATE SET next_at = excluded.next_at, store_mark = NULL, index_mark = NULL",
+      storeId, this.now(), this.now(),
+    );
+  }
+
+  /** What a store is owed, or null. */
+  rewrite(storeId: string): RewriteRow | null {
+    return this.db.get<RewriteRow>(`${REWRITES} WHERE r.store_id = ?`, storeId) ?? null;
+  }
+
+  /** The live, unlocked stores with a try due. */
+  rewritesDue(): RewriteRow[] {
+    return this.db.all<RewriteRow>(`${REWRITES} WHERE s.state = 'active' AND r.next_at <= ? ORDER BY r.next_at`, this.now());
+  }
+
+  /** When the next try of any of them is due, or null. */
+  rewriteNext(): number | null {
+    return this.db.get<{ at: number | null }>("SELECT MIN(r.next_at) AS at FROM rewrites r JOIN stores s ON s.id = r.store_id WHERE s.state = 'active'")?.at ?? null;
+  }
+
+  rewriteLater(storeId: string, at: number): void {
+    this.db.run("UPDATE rewrites SET next_at = ? WHERE store_id = ?", at, storeId);
+  }
+
+  rewriteDone(storeId: string, file: "store" | "index", mark: string): void {
+    this.db.run(`UPDATE rewrites SET ${file === "store" ? "store_mark" : "index_mark"} = ?, next_at = ? WHERE store_id = ?`, mark, this.now(), storeId);
+  }
+
+  rewriteSaid(storeId: string, at: number): void {
+    this.db.run("UPDATE rewrites SET said_at = ? WHERE store_id = ?", at, storeId);
+  }
+
+  rewriteClear(storeId: string): void {
+    this.db.run("DELETE FROM rewrites WHERE store_id = ?", storeId);
   }
 
   /** When this store's next erase is due (ms), or null. */
@@ -1677,6 +1738,7 @@ export class Accounts {
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
       this.hooksKeys.eraseOf(personId);
       this.db.run("DELETE FROM side_files WHERE store_id IN (SELECT id FROM stores WHERE person_id = ?)", personId);
+      this.db.run("DELETE FROM rewrites WHERE store_id IN (SELECT id FROM stores WHERE person_id = ?)", personId);
       this.db.run("DELETE FROM stores WHERE person_id = ?", personId);
       this.db.run("DELETE FROM people WHERE id = ?", personId);
       return true;
@@ -1907,6 +1969,7 @@ export class Accounts {
       this.db.run("DELETE FROM reviewer_codes WHERE person_id = ?", personId);
       this.hooksKeys.eraseOf(personId);
       this.db.run("DELETE FROM side_files WHERE store_id IN (SELECT id FROM stores WHERE person_id = ?)", personId);
+      this.db.run("DELETE FROM rewrites WHERE store_id IN (SELECT id FROM stores WHERE person_id = ?)", personId);
       this.db.run("DELETE FROM stores WHERE person_id = ?", personId);
       this.db.run("DELETE FROM people WHERE id = ?", personId);
       return true;

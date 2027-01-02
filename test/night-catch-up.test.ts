@@ -1106,8 +1106,9 @@ describe("`counterparts catch-up`: the night's catch-up on demand, through the s
   test("it clears every owed session while another session is still at work — and leaves that one alone", async () => {
     lived("old-1", proj, { at: YESTERDAY_10() - HOUR });
     lived("old-2", other);
-    // At work right now: it captured today and has not ended.
-    lived("live-1", proj, { at: Date.now() - 50 * MIN, end: false });
+    // At work right now: it captured today and has not ended. Its last words come 48 minutes after `at`, and just after
+    // midnight they have to be this side of it: a session last heard the day before is one left open overnight.
+    lived("live-1", proj, { at: Math.max(Date.now() - 50 * MIN, midnight() + 1_000 - 48 * MIN), end: false });
     expect(owes("old-1")).toBe(true);
     expect(owes("old-2")).toBe(true);
     expect(owes("live-1")).toBe(false);

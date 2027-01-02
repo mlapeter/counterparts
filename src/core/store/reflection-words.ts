@@ -53,6 +53,16 @@ export function saidInDetail(json: string, keep?: ReadonlySet<string>, goes: (wo
 /** Earlier erases emptied `line` already, so one there now was written after the erase. */
 const WRITTEN_SINCE: ReadonlySet<string> = new Set(["line"]);
 
+const listed = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const parsed = (json: string): Record<string, unknown> => {
+  try {
+    const v: unknown = JSON.parse(json);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
 /**
  * THE BELIEFS A DREAM PROPOSED (`belief-candidate`), the one change of a
  * dream's whose `detail` holds words: a statement, and who it is about. It
@@ -94,15 +104,6 @@ export function candidatesWithout(db: Db, gone: (id: string) => boolean, quoted:
     },
   };
 }
-const listed = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const parsed = (json: string): Record<string, unknown> => {
-  try {
-    const v: unknown = JSON.parse(json);
-    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-};
 
 /** Stores it, every dream's and reflection's. Inside the caller's transaction. Returns how many rows it emptied. */
 export function clearCandidates(db: Db, gone: (id: string) => boolean, quoted?: (text: string) => boolean): number {
@@ -129,6 +130,14 @@ export function clearErasedCandidates(db: Db): number {
   return erased.size === 0 ? 0 : clearCandidates(db, (id) => erased.has(id));
 }
 
+/**
+ * Meta: how many memories had been erased when the last one went by a build that takes those words along, as long as no
+ * other build erased one before it. A store can go back to an older version for a while (0.4.18 and before leave them):
+ * then there are more than this says, and the clean-up is done once again.
+ */
+export const ERASED_TO_KEY = "erase.night-words-to";
+export const erasedSoFar = (db: Db): string => String(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM removal_tombstone")?.n ?? 0);
+
 /** Meta: `log` once the words are out of the rows and maybe still in the write-ahead log, `done` after. */
 export const OLD_REFLECTION_WORDS_KEY = "erase.night-words";
 
@@ -147,4 +156,25 @@ export function clearRedactedDetails(db: Db): number {
     n += 1;
   }
   return n;
+}
+
+/**
+ * Meta: the files are to be written anew though no erase waits for it. Set here, by the clean-up above; whoever sweeps
+ * erases does it and takes the note away (the console's removal, `FILES_OWED_KEY`). A value of its own each time, so that what was asked
+ * for meanwhile isn't taken as done.
+ */
+export const FILES_OWED_KEY = "erase.files";
+
+/** Meta: this store was asked once whether its clean-up calls for that. */
+export const FILES_ASKED_KEY = "erase.files-asked";
+
+/** The mark's first name, in a store cleaned by the build of #1237: it emptied reflections, and this clean-up finds those done. */
+export const FIRST_MARK_KEY = "erase.reflection-words";
+
+/** For a store cleaned by a build that didn't ask: is there a row an erase has emptied? */
+export function emptiedBefore(db: Db): boolean {
+  return (
+    db.get("SELECT 1 FROM reflections WHERE entry = ? LIMIT 1", REDACTED_REFLECTION) !== undefined ||
+    db.get(`SELECT 1 FROM dream_changes WHERE action = 'belief-candidate' AND detail LIKE '%"statement":""%' LIMIT 1`) !== undefined
+  );
 }
