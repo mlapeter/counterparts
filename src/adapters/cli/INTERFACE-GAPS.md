@@ -450,6 +450,18 @@ the install → connect → wake → recall → night path:
 - **One folder typed two ways.** `c:\work` and `C:\Work` have one setting now (2027-01-01, `canonicalScopePath`), and
   so have `~/work` and `~/Work` on a Mac under Node. They can still be two projects: a memory and a handoff are filed
   under the path the session gave. Owed: one name for both, and for what was already filed under two.
+- **Do a terminal and the Claude desktop app find the same key?** Sync's sign-in has its key in
+  `%LOCALAPPDATA%\counterparts`, and Windows may give a packaged app a private copy of that folder. Not tried: it needs
+  a Windows computer with the desktop app. For a person to try, word for word:
+  1. In PowerShell: `counterparts sync --on`, sign in, and say yes. Then `counterparts sync`. It should say "Sync is on".
+  2. Open Claude Code in the Claude desktop app. Say: "Remember that the blue ladder is in the shed."
+  3. Wait two minutes. Then ask there: "What does your status tool say about sync?" It should say sync is on, and not that
+     this computer isn't signed in, or that the memory was copied or moved.
+  4. In PowerShell again: `counterparts sync`. It should say "last up to date" with a time after step 2.
+  5. There too: `dir "$env:LOCALAPPDATA\counterparts"` and
+     `dir "$env:LOCALAPPDATA\Packages\*Claude*\LocalCache\Local\counterparts"`. The second should find nothing.
+  If step 3 or 4 says something else, or step 5 finds a second folder, send those words back: then the place has to be one
+  both programs share.
 - **`~` shortening** in display text only knows `/`; Windows shows full paths.
 
 ## Sync: what it still owes (2027-01-02)
