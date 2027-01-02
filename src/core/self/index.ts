@@ -145,6 +145,7 @@ import {
   outlineText,
   pageOutline,
   readSelfPage,
+  readStoredPage,
   carryTrace,
   shortOf,
   splicePageLane,
@@ -219,7 +220,8 @@ import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
 import { openedAskedOff, recordSetDowns, setDownHolds, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
-import { MENTION_CUT_REVISE_REASON, pendingKeys } from "./mentions.js";
+import { MENTION_CUT_REVISE_REASON, NO_MENTIONS, mentionMatcher, pendingKeys, recordMentions, sayingIt } from "./mentions.js";
+import { withHidden } from "../store/page-words.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "./deleted-titles.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
@@ -1047,6 +1049,8 @@ export interface PageWriteOptions {
    * only; no door passes it.
    */
   readonly keepPastRoom?: boolean;
+  /** The body was made from the page as STORED (a cut, a restore), so nothing hidden is missing from it. Core only. */
+  readonly fromStored?: boolean;
   /**
    * WHAT THE PAGE RESTS ON, per claim (2026-10-20, `page.ts#PAGE_META_TRACE`):
    * the whole page's ids and passages with theirs, matched against the text
@@ -1173,6 +1177,8 @@ export function namedSetDowns(raw: unknown): SetDownNamed[] {
 
 export interface PageVersion {
   readonly seq: number;
+  /** The version its own write recorded (`SELF_PAGE_REVISED_EVENT`). */
+  readonly wroteAs: number;
   readonly day: number;
   readonly body: string | null;
   readonly bytes: number | null;
@@ -2320,7 +2326,11 @@ export class Self {
    * such sentence is on the page.
    */
   cutPage(keys: ReadonlySet<string>, opts: { by: "session" | "owner"; reason: string; deniedIds: readonly string[]; session?: string | null }): PageRevision | null {
-    const page = this.page();
+    return this.asOneWrite(() => this.cutPageNow(keys, opts));
+  }
+
+  private cutPageNow(keys: ReadonlySet<string>, opts: { by: "session" | "owner"; reason: string; deniedIds: readonly string[]; session?: string | null }): PageRevision | null {
+    const page = readStoredPage(this.store);
     if (page === null || keys.size === 0) return null;
     const drop = (s: string): boolean => keys.has(claimKey(s));
     const body = cutSentences(page.body, drop);
@@ -2344,6 +2354,7 @@ export class Self {
     if (pageClaims(body.body).length === 0) return null;
     return this.revisePage(body.body, {
       by: opts.by,
+      fromStored: true,
       reason: opts.reason,
       ...(opts.session === undefined ? {} : { session: opts.session }),
       ...(trace === undefined ? {} : { trace }),
@@ -2428,18 +2439,22 @@ export class Self {
       .versions(id)
       .slice()
       .sort((a, b) => b.seq - a.seq)
-      .map((v) => {
+      .map((v, i, all) => {
         let body: string | null = null;
         if (opts.bodies !== false) {
           try {
-            body = this.store.readVersion(id, v.seq).body;
+            body = this.store.asShown().readVersion(id, v.seq).body;
           } catch {
             body = null;
           }
         }
-        const wroteIt = wrote.get(v.seq - 1) ?? { reason: null, by: null };
+        // The write that made it is the one that archived the version before it, and carries that number: `seq - 1`, unless
+        // an erase moved the page's version in between (2027-01-02, `store/page-words.ts`), which no version is kept of.
+        const before = all[i + 1]?.seq ?? (wrote.has(v.seq - 1) ? v.seq - 1 : 0);
+        const wroteIt = wrote.get(before) ?? { reason: null, by: null };
         return {
           seq: v.seq,
+          wroteAs: before,
           day: v.version_day,
           body,
           bytes: body === null ? null : byteLength(body),
@@ -2458,6 +2473,10 @@ export class Self {
    * obvious redirect wrote the header into the page).
    */
   restorePage(seq: number, opts: { reason?: string; day?: number } = {}): PageRevision {
+    return this.asOneWrite(() => this.restorePageNow(seq, opts));
+  }
+
+  private restorePageNow(seq: number, opts: { reason?: string; day?: number }): PageRevision {
     const id = this.pageRowId();
     const none = {
       id: null,
@@ -2489,6 +2508,7 @@ export class Self {
     return this.revisePage(body, {
       reason: opts.reason ?? `restored version ${seq}`,
       by: "owner",
+      fromStored: true,
       ...(opts.day === undefined ? {} : { day: opts.day }),
       ...(short === null ? {} : { short }),
       // A version from before traces existed comes back untraced (`revisePage`
@@ -2584,7 +2604,6 @@ export class Self {
     return this.heldSince(this.store.now() - PAGE_HELD_NIGHT_MS).some((h) => h.by === by && h.session === session);
   }
 
-  /** The held pages on refusal rows written at or after `since`, newest first. Never throws. */
   /**
    * IS A PAGE HELD PAST ITS ROOM STILL WAITING TO BE KEPT (DEL1)? The newest
    * hold of the last `PAGE_HELD_KEEP_MS`, held against the version that still
@@ -2601,6 +2620,10 @@ export class Self {
     }
   }
 
+  /**
+   * The held pages on refusal rows written at or after `since`, newest first. Never throws. Of the log as stored: a page
+   * that says a memory deleted since is still one held tonight, and is kept whole, to be read cut (`store/page-words.ts`).
+   */
   private heldSince(since: number): HeldDraft[] {
     const out: HeldDraft[] = [];
     try {
@@ -2632,6 +2655,14 @@ export class Self {
    */
   keepHeldPage(opts: { sinceAt?: number; settledMs?: number } = {}): PageRevision | null {
     if (this.observer || !this.tunables.PAGE_HELD_TO_ROOM) return null;
+    try {
+      return this.asOneWrite(() => this.keepHeldPageNow(opts));
+    } catch {
+      return null;
+    }
+  }
+
+  private keepHeldPageNow(opts: { sinceAt?: number; settledMs?: number }): PageRevision | null {
     try {
       // THE RUN'S OWN START when the run's end calls (`sinceAt`), else the last
       // two days (`PAGE_HELD_KEEP_MS`) — never the calendar date, which a run
@@ -2740,10 +2771,21 @@ export class Self {
    * console writes `owner`, and `writer` is S2's.
    */
   revisePage(body: string, opts: PageWriteOptions): PageRevision {
-    return this.store.door(() => this.revisePageIn(body, opts));
+    return this.asOneWrite(() => this.revisePageNow(body, opts));
   }
 
-  private revisePageIn(body: string, opts: PageWriteOptions): PageRevision {
+  /**
+   * The page read and written with no erase in between (2027-01-02): what it finds hidden it puts back, and an erase that
+   * another process finished meanwhile would have its words back for good. What takes longest, the first look after a
+   * delete, is done before, so that nobody waits for it.
+   */
+  private asOneWrite<T>(fn: () => T): T {
+    if (this.observer) return fn();
+    readSelfPage(this.store);
+    return (this.store.door as (w: () => T) => T).call(this.store, () => this.store.inOneWrite(fn));
+  }
+
+  private revisePageNow(body: string, opts: PageWriteOptions): PageRevision {
     // The reason is kept with every version and on the log: scanned too (2026-12-22).
     opts = { ...opts, reason: redactSecrets(opts.reason) };
     const day = opts.day ?? this.store.livedDay();
@@ -2767,7 +2809,7 @@ export class Self {
     const unread = opts.by === "session" && opts.inNight === true && this.lastRead === null;
     const stood = !this.observer && (night || unread || (opts.by === "session" && (this.lastRead?.without.length ?? 0) > 0)) ? readSelfPage(this.store) : null;
     // Read before `keptFromNight`, which reads the page as a night does.
-    const unseen = stood === null || !night ? [] : nightUnseen(this.store, stood.body);
+    const unseen = stood === null || !night ? [] : nightUnseen(this.store, readStoredPage(this.store)?.body ?? "");
     let back: readonly string[] = [];
     let untold = false;
     if (stood !== null) {
@@ -2871,6 +2913,7 @@ export class Self {
     // loss, since every lost body is a version, but silent reversion of a page
     // every session reads, which is the same felt outcome and harder to notice.
     const before = readSelfPage(this.store);
+    const stands = readStoredPage(this.store);
     if (opts.ifVersion !== undefined) {
       // "I READ NO PAGE" HAS A VALUE, and it is `NO_PAGE_VERSION` (-1). With no
       // page, `version` is not a number at all, so every integer mismatched and
@@ -2908,7 +2951,7 @@ export class Self {
       );
     }
     // The GATE's text, never the draft: the battery may have redacted it.
-    const text = verdict.text !== undefined && verdict.text.length > 0 ? verdict.text : draft;
+    let text = verdict.text !== undefined && verdict.text.length > 0 ? verdict.text : draft;
     // ...and the writer is TOLD when that happened (m1).
     // An ACCEPTING verdict carries no gate name — the battery redacts in the
     // secrets gate and says so only when it refuses — so the class is named
@@ -2997,6 +3040,11 @@ export class Self {
     // only when this page is past its room — after the redaction, as the wake
     // will measure it. One that is not kept never costs the page.
     const sent = opts.short === undefined || opts.short.trim().length === 0 ? null : this.shortVerdict(opts.short, bytes, opts.by);
+
+    // WHAT THE WRITER COULDN'T SEE GOES BACK (2027-01-02): the page it read was shown without what says a memory deleted
+    // less than 24 hours ago, and an undo has to find that. Where its own words around it are unchanged; `bytes` stay what
+    // it sent, so nobody is asked to cut what they aren't shown.
+    if (opts.fromStored !== true) text = withHidden(text, stands?.body ?? "", before?.body ?? null);
 
     // THE PAGE'S ROW, cleared or not: a write after a clear revives the SAME row
     // and its whole version chain rather than minting a fresh one beside it.
@@ -3131,6 +3179,7 @@ export class Self {
       overRoom: bytes > room,
       short: sent?.outcome.reason ?? null,
     });
+    if (opts.by !== "owner") this.noteMentions(stored, trace);
     // The wake leads with this page, so it is now behind (`behind.ts`): the
     // next process with a budget re-renders rather than the next lived day.
     markWakeBehind(this.store, "page");
@@ -3153,26 +3202,33 @@ export class Self {
     // The owner's change to Core moves the reserve's base with it. A session's
     // does not: its additions count as spent, as the reflection's do (a night
     // child calling self_page is a session too, so moving there would ratchet).
-    if (opts.by === "owner") this.moveStoryBase(before?.body ?? null, stored);
+    if (opts.by === "owner") this.moveStoryBase(stands?.body ?? null, stored);
     // WHAT THIS WRITE SET DOWN (PG1, 2026-11-09, `set-down.ts`): a nightly
     // door's write only, against the page it replaced (as stored, after the
     // gate, so a redaction is not a drop). A record that fails never costs
     // the page: the page is written, and the ring says why.
     let setDown: SetDownRecord | undefined;
-    if (PAGE_HELD_DOORS.includes(opts.by) && before !== null && existing !== null) {
+    if (PAGE_HELD_DOORS.includes(opts.by) && stands !== null && existing !== null) {
       try {
+        // Of what says a deleted memory nothing is set down: that would be a new memory of the words, which no erase finds.
+        // Not what the writer wasn't shown, nor what it says of a line that does stay. Counted now, not as at the delete.
+        const seen = new Set(pageClaims(before?.body ?? "").map(claimKey));
+        const stood = pageClaims(stands.body);
+        const says = this.store.saysHidden(stood);
+        const hidden = stood.filter((s, i) => says[i] === true || !seen.has(claimKey(s))).map(claimKey);
+        const told = this.store.saysHidden((opts.setDown ?? []).map((n) => JSON.stringify(n)));
         setDown = recordSetDowns(this.store, {
-          before: { body: before.body, version: before.version, trace: prevTrace },
+          before: { body: stands.body, version: stands.version, trace: prevTrace },
           after: stored,
           version,
-          named: opts.setDown ?? [],
+          named: (opts.setDown ?? []).filter((_, i) => told[i] !== true),
           by: opts.by,
           session,
           date: this.calendarToday(),
           day,
           pageId: id,
           claim: defaultClaimFor({ about: "me", kind: "self" }).claim,
-          skip: pendingKeys(this.store).page,
+          skip: new Set([...pendingKeys(this.store).page, ...hidden]),
           ...(opts.model === undefined ? {} : { model: opts.model }),
         });
         if (setDown.ids.length > 0 || setDown.back.length > 0) {
@@ -3200,6 +3256,48 @@ export class Self {
       ...(carried === 0 ? {} : { carried }),
       ...(setDown === undefined ? {} : { setDown }),
     };
+  }
+
+  /**
+   * WHAT THE PAGE JUST WRITTEN SAYS ABOUT A DELETED MEMORY IN OTHER WORDS (2027-01-02): recorded as at the delete
+   * (`mentions.ts`), which found the page as it stood then. The wake leaves it out, the night cuts it, an undo drops the
+   * record. Never throws.
+   */
+  private noteMentions(body: string, trace: StoredTrace | null): void {
+    try {
+      for (const { id } of this.store.pendingHolds()) {
+        const hit = mentionMatcher(this.store, id, this.store.heldProse(id), body);
+        const cited = (trace?.claims ?? []).filter((c) => c.cites.includes(id)).map((c) => c.of);
+        // What says it in its own words is hidden without a record, and an undo has it, whatever night comes between.
+        const quoted = new Set(sayingIt(this.store, id, [body]));
+        const page = [...new Set([...pageClaims(body).filter(hit).map(claimKey), ...cited])].filter((k) => !quoted.has(k));
+        if (page.length > 0) recordMentions(this.store, id, { ...NO_MENTIONS, page }, this.store.now());
+      }
+    } catch {
+      /* the page is written; what is about it is found at the night's own look */
+    }
+  }
+
+  /**
+   * Before an undo: how many sentences that say this memory the page had since the delete and has no more, as somebody
+   * wrote that part anew meanwhile. Earlier versions have them, and the undo's answer says so. Never throws.
+   */
+  rewrittenWithout(id: string): number {
+    try {
+      const row = this.pageRowId();
+      const at = this.store.pendingHolds().find((h) => h.id === id)?.at;
+      if (row === null || at === undefined) return 0;
+      const was = this.store.versions(row).filter((v) => v.archived_at >= at).map((v) => v.body);
+      const left = this.store.pageTextsWithout(id, was);
+      const now = new Set(pageClaims(readStoredPage(this.store)?.body ?? "").map(claimKey));
+      const gone = was.flatMap((body, i) => {
+        const stays = new Set(pageClaims(left[i] ?? body).map(claimKey));
+        return pageClaims(body).map(claimKey).filter((k) => !stays.has(k) && !now.has(k));
+      });
+      return new Set(gone).size;
+    } catch {
+      return 0;
+    }
   }
 
   // ── the nightly page writer (S2) ───────────────────────────────────────────

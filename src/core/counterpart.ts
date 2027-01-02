@@ -235,7 +235,7 @@ import type {
 import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sleep/index.js";
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
-import { claimKey, cutSentences, pageClaims } from "./self/page.js";
+import { claimKey, cutSentences, pageClaims, readStoredPage } from "./self/page.js";
 import { noteJournalCopy, syncJournalCopy } from "./self/journal-file.js";
 import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
@@ -3276,11 +3276,12 @@ export class Counterpart {
    * leaves those sentences out from now on. Never throws: what fails finds
    * nothing.
    */
-  recordMentionsOf(id: string, doc: { title?: string | null; body: string } | null): Mentions {
+  recordMentionsOf(id: string, doc: { title?: string | null; body: string } | null, now = false): Mentions {
     try {
       if (this.observer) return NO_MENTIONS;
-      const found = findMentions(this.store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, this.self.page(), this.daysTold());
-      const item = recordMentions(this.store, id, found, this.nowFn());
+      const found = findMentions(this.store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, readStoredPage(this.store), this.daysTold());
+      // "Remove it now" cuts what says it in its own words too, which otherwise waits for the erase.
+      const item = recordMentions(this.store, id, now ? { ...found, page: [...found.page, ...(found.quoted ?? [])] } : found, this.nowFn());
       if (item !== null) markWakeBehind(this.store, "removal");
       return found;
     } catch {
@@ -3332,7 +3333,7 @@ export class Counterpart {
       // Looked for again while the words are there (a hold's window): the record only adds.
       for (const i of pending) {
         const doc = this.store.heldProse(i.id);
-        if (doc !== null) recordMentions(this.store, i.id, findMentions(this.store, i.id, { title: doc.title ?? null, body: doc.body }, this.self.page(), this.daysTold()), this.nowFn());
+        if (doc !== null) recordMentions(this.store, i.id, findMentions(this.store, i.id, { title: doc.title ?? null, body: doc.body }, readStoredPage(this.store), this.daysTold()), this.nowFn());
       }
       const ids = pending.map((i) => i.id);
       const items = readMentionItems(this.store).filter((i) => ids.includes(i.id));

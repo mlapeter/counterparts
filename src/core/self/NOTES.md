@@ -3726,7 +3726,8 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   ones it keeps, on one line; clumsy, the night smooths it. The page's trace is carried for
   the sentences that stay, less the deleted id. A summary left empty is archived
   (`deleted-mention`); a handoff left empty is retired.
-- **Not reached (named):** earlier page versions (until the ordinary version retention), chapter
+- **Not reached (named):** earlier page versions (until the ordinary version retention; since 2027-01-02 the erase takes the
+  sentences that say it in its own words from them too, `store/page-words.ts`), chapter
   bodies (the journal), Last here's excerpts, dream journals and reflections, set-downs written
   before, day's-end summaries already written (held back when they cite it), other memories.
 - Human-memory check: a friend asked to forget something stops repeating it at once, even in
@@ -3804,7 +3805,8 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   night. Headings stay. A journal cut to no sentence is blanked and archived.
 - **Found by its quoted title too** (`mentionMatcher`): a sentence holding the memory's title as
   a phrase (three words and 15 characters at least) mentions it, in a store of any size. The young
-  store's note says "cite it or quote its title".
+  store's note says "cite it or quote it" ("its title" until word-for-word
+  quotes were looked for too, 2027-01-02).
 - **Recall's "earlier:" lines** skip every version up to the last cut. A cut's version holds the
   words it took. This was DEL1's gap too, for a summary read after its cut.
 - **Fix round (review of #1003).**
@@ -4003,3 +4005,46 @@ Each boundary also compares the file of every chapter a delete ever cut, or gave
 (`journal-file.ts#syncCutCopies`). That covers a cut by an older build, a process killed between the row and the file,
 and a file that would not be written. The sign is the earlier version the cut keeps, with its reason. Versions go after
 90 lived days, so a file whose cut is older than that is not found this way.
+
+## My page is read without a deleted memory's words (2027-01-02, `store/page-words.ts`)
+
+- **The fault.** A night reads a memory, it is deleted, and then the page is written, or kept after it was held as too
+  long. DEL1 had looked at the page as it stood at the delete, so the words stood on the page after the erase, and in its
+  earlier versions for good. The same with a page that quoted it before, in everyday words or in a store of under 100
+  memories, where DEL1 asks only for its id and its title.
+- **Like a night's text.** For the 24 hours the page is stored whole and read without the sentences that say it
+  (`Store#asShown`, so `readSelfPage`, the wake, the tool, the versions, the dashboard, and what a writer is given). The
+  erase cuts the page and every earlier version the same way. An undo needs nothing. A first build wrote the page without
+  them and kept the whole one on a row in the log: two deletes, or a kill between the two writes, lost a sentence.
+- **DEL1's search is as it was**, by id, title and three rare words: the reason it asks so little (single words took
+  unrelated sentences, #983) says nothing against a whole phrase. What says it in its own words is counted in the answer
+  beside what DEL1 finds, and not recorded: no night cuts it, so an undo on the next day still has it. "Remove it now"
+  does cut it.
+- **Written from what was shown.** `revisePage` puts back what the writer couldn't see where its own words around it are
+  unchanged (`cut-night.ts#putBack`). Where it rewrote them, the sentence is gone from the page, and the undo's answer says
+  that an earlier version has it (`Self#rewrittenWithout`). The room is measured on what was sent: nobody is asked to cut
+  what they aren't shown.
+- **What goes.** Six words in a row, unless three other memories have them; a sentence nearly the same; a title of six
+  words or more. A heading stays when only its sentence goes, "## Core" and "## Lately" always. A sentence that only
+  refers back ("He...") stays, unlike in a night. A page that says nothing else says so (`PAGE_CUT_BODY`).
+- **Day's end's account of the day** (`page-words.ts#dayOn`), which the wake prints as "Yesterday", the same way: it is on a
+  line of the log that DEL1 only hid by the sentences found at the delete, and the erase never cut. Found by sending
+  both through a whole night in the hours (`test/del1-night.test.ts`).
+- **Nothing is set down of it.** A line the writer wasn't shown, or a set-down by name whose line, why or skill says it,
+  would be a new memory of the words, and no erase finds that one. Counted when it is written, as others who had an
+  everyday phrase may have been put away since the delete. The line itself is still set down, without the writer's why.
+- **Cost** at 32,000 memories, a page of 50 sentences and 120 versions that quote it: the wake's page 18 ms the first time
+  after a delete, the delete's own look 0.06 s, all versions 0.2 s the first time, then 10 ms; before the erase's write
+  0.3 s in pieces of 30 ms at most, in the write 0.05 s.
+- **An erase moves the page's version** when it cuts it, so a session or a night that read the page before can't write the
+  words back with the version it read. The numbers then have a gap, as no version is kept of what was erased. A page held
+  as too long goes along to the new number, or it would never be kept. A plain delete in the terminal also records the
+  quoted sentences, as a second net for a write that names no version, until the next night has cut them; `--now` settles
+  that record at once, as it always did.
+- **Read and written in one transaction** (`Store#inOneWrite`; the page written, cut, restored or kept): an erase another
+  process finished between the two had its words put back for good. The index comes after the
+  commit: inside, every set-down could wait for a busy index with the store locked, and with twelve of them another
+  session's save failed.
+- **A page sent back exactly as shown is the stored one**, also where two paragraphs look alike without the sentence.
+- **In a store under 100 memories** DEL1 doesn't look by words, and its answer sounded as if exact quotations had been
+  found. Chapters, summaries and handoffs that say the memory word for word are named there, and stay as written.

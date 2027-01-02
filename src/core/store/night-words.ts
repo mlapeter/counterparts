@@ -12,13 +12,15 @@
  * writes. Nothing it imports may lead back to the store, which imports it.
  */
 import { CUT_MARK, cutNight, givesAway } from "../cut-night.js";
-import { likenessTo } from "../likeness.js";
+import { likenessTo, titleSays } from "../likeness.js";
 import type { Likeness } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
 import { hasSynced } from "../sync/tables.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
 import type { Db } from "./db.js";
 import type { DreamChangeRow, DreamRow, MemoryRow, ReflectionRow, Store } from "./index.js";
+import { dayOn, pageTextWithout, pageWithout, pagesStored } from "./page-words.js";
+import type { PageWords } from "./page-words.js";
 import { reasonsOnRows } from "./reasons.js";
 import { REDACTED_REFLECTION, candidatesWithout, saidInDetail } from "./reflection-words.js";
 
@@ -34,6 +36,8 @@ export interface Quotes {
 }
 /** By a title and a text, what is left of the text and what was lost; null when nothing may stay. The words are the key, so one that changed is cut anew. */
 export type Cuts = Map<string, { readonly text: string; readonly lost: string; readonly kept: string } | null>;
+
+const NO_WORDS: ReadonlySet<string> = new Set();
 
 /** What a redacted dream journal says instead, title and entry. */
 export const REDACTED_JOURNAL_TITLE = "(redacted)";
@@ -74,6 +78,14 @@ export function quotesOf(store: Pick<Store, "list" | "docFrequency">, db: Db, me
  */
 export function quotedByReason(store: Pick<Store, "list" | "docFrequency">, db: Db, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): Likeness {
   return likenessTo(store, [memory.body], { title: memory.title, elsewhere: saidByOthers(db, gone), anyLength: true });
+}
+
+/**
+ * The same for my page (`page-words.ts`), which loses the sentence. A title counts from six words: a shorter one names
+ * something, and a page that walks along the Smith River says nothing of a memory called "Smith River".
+ */
+export function quotedOnPage(store: Pick<Store, "list" | "docFrequency">, db: Db, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): Likeness {
+  return likenessTo(store, [memory.body], { title: titleSays(memory.title ?? "") ? memory.title : null, elsewhere: saidByOthers(db, gone), anyLength: true });
 }
 
 /** A JSON id list without `id`, and whether it had it. */
@@ -224,6 +236,8 @@ export interface NightsAsked {
   readonly cuts: Cuts;
   /** And each reason (`quotedByReason`). */
   readonly reasons: Map<string, boolean>;
+  /** Of my page, which is asked another test (`quotedOnPage`): each text of it, and what was left of it. */
+  readonly page: { readonly said: Map<string, boolean>; readonly left: Map<string, string | null> };
 }
 
 /** What a decision asks the word test, answered a step at a time; its result once nothing it asked is unanswered. */
@@ -266,10 +280,12 @@ export function* askedOfNights(
   const changes = db.all<ProposedNight>("SELECT dream_id, seq, detail FROM dream_changes WHERE action = 'belief-candidate'");
   yield;
   const reasons = [...new Set(reasonsOnRows(db).map((r) => r.why))];
+  const pages: PageWords[] = pagesStored(db).map(({ body, meta }) => ({ body, meta }));
+  const texts = new Set<string>();
   yield;
   for (const m of memories) {
     const said = new Map<string, boolean>();
-    const asked: NightsAsked = { said, cuts: new Map(), reasons: new Map() };
+    const asked: NightsAsked = { said, cuts: new Map(), reasons: new Map(), page: { said: new Map(), left: new Map() } };
     answers.set(m.id, asked);
     const asking = quotesOf(store, db, m, ids);
     const changed = dreamsChanging(db, m.id);
@@ -305,6 +321,16 @@ export function* askedOfNights(
       asked.reasons.set(why, yield* byReason.steps(why));
       yield;
     }
+    const onPage = quotedOnPage(store, db, m, ids);
+    for (const [i, p] of pages.entries()) {
+      pageWithout(p, (text) => (texts.add(text), null));
+      for (const text of texts) {
+        if (!asked.page.left.has(text)) asked.page.left.set(text, yield* settled({ said: asked.page.said, cuts: new Map(), reasons: asked.reasons, page: asked.page }, Object.assign(onPage, { words: NO_WORDS }), (q) => pageTextWithout(text, q)));
+      }
+      texts.clear();
+      pages[i] = pageWithout(p, (text) => asked.page.left.get(text) ?? null) ?? p;
+      yield;
+    }
   }
   return answers;
 }
@@ -329,7 +355,20 @@ interface Gone {
   readonly id: string;
   readonly quotes: Quotes;
   readonly byReason: Likeness;
+  readonly onPage: (text: string) => boolean;
   readonly candidates: ReturnType<typeof candidatesWithout>;
+}
+
+/** The page's versions say mostly the same sentences, so each is asked about once. Of whole pages only the last is kept. */
+function eachOnce(says: (text: string) => boolean): (text: string) => boolean {
+  const known = new Map<string, boolean>();
+  let last: { readonly text: string; readonly is: boolean } | null = null;
+  return (text) => {
+    if (text.length > 1_000) return (last = last?.text === text ? last : { text, is: says(text) }).is;
+    let is = known.get(text);
+    if (is === undefined) known.set(text, (is = says(text)));
+    return is;
+  };
 }
 
 /**
@@ -360,7 +399,7 @@ export class SeenNights {
       const ids = here.map((r) => r.id);
       this.gone = here.map((r) => {
         const quotes = quotesOf(this.store, this.db, r, ids);
-        return { id: r.id, quotes, byReason: quotedByReason(this.store, this.db, r, ids), candidates: candidatesWithout(this.db, (x) => x === r.id, quotes) };
+        return { id: r.id, quotes, byReason: quotedByReason(this.store, this.db, r, ids), onPage: eachOnce(quotedOnPage(this.store, this.db, r, ids)), candidates: candidatesWithout(this.db, (x) => x === r.id, quotes) };
       });
       this.kept.clear();
       this.asOf = asOf;
@@ -381,6 +420,22 @@ export class SeenNights {
   says(text: string): boolean {
     const gone = this.without();
     return gone.length > 0 && this.once(`reason ${text}`, "", () => gone.some((g) => g.byReason(text)));
+  }
+
+  /** My page's row, or an earlier version of it. */
+  page<T extends PageWords>(p: T): T {
+    const gone = this.without();
+    if (gone.length === 0 || p.body === "") return p;
+    const now = this.once(`page ${p.body}`, p.meta, () =>
+      gone.reduce<PageWords>((was, g) => pageWithout(was, (text) => this.once(`page of ${g.id} ${text}`, "", () => pageTextWithout(text, g.onPage))) ?? was, p));
+    return now === p ? p : { ...p, body: now.body, meta: now.meta };
+  }
+
+  /** A line of the log: day's end's account of the day on it. */
+  event<T extends { readonly name: string; readonly payload: string | null }>(r: T): T {
+    const day = dayOn(r);
+    const now = day === null ? null : this.page<PageWords>(day);
+    return day === null || now === day || now === null ? r : { ...r, payload: day.as(now) };
   }
 
   dream(d: DreamRow): DreamRow {

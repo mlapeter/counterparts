@@ -39,7 +39,7 @@ import { basename } from "node:path";
 
 import { HANDOFF_META_SCOPE, HANDOFF_META_WRITTEN_AT, liveHandoffRows } from "../handoff/index.js";
 import type { Store } from "../store/index.js";
-import { claimKey, cutSentences, pageClaims } from "./page.js";
+import { claimKey, cutSentences, pageClaims, readStoredPage } from "./page.js";
 import type { SelfPage } from "./page.js";
 import { isChapterRow, normTitle } from "./deleted-titles.js";
 import { contentWords } from "./set-down.js";
@@ -119,6 +119,16 @@ export interface Mentions {
   readonly chapters: readonly { readonly id: string; readonly date: string; readonly keys: readonly string[] }[];
   /** Day's-end summaries, by the date each tells. */
   readonly days: readonly { readonly about: string; readonly keys: readonly string[] }[];
+  /**
+   * Keys of page sentences that say it in its own words (`store/page-words.ts`), and not in `page`. Counted, not recorded:
+   * the page is read without them from the delete on, and the erase takes them, or an undo shows them again.
+   */
+  readonly quoted?: readonly string[];
+  /**
+   * In a store too young to look by words: the chapters, summaries and handoffs that say it word for word. Named and
+   * left: each is a memory of its own, and can be deleted by itself.
+   */
+  readonly quotedIn?: Pick<Mentions, "summaries" | "handoffs" | "chapters">;
   /** True when the words were there to look by and the store is too young to (`MIN_WORD_STORE`): only citations were looked for. */
   readonly citationsOnly?: boolean;
 }
@@ -132,8 +142,10 @@ function handoffPlaces(m: Mentions): Mentions["handoffs"][number][] {
   return [...seen.values()];
 }
 
+const pageCount = (m: Mentions): number => m.page.length + (m.quoted?.length ?? 0);
+
 export function mentionCount(m: Mentions): number {
-  return m.page.length + m.summaries.length + handoffPlaces(m).length + m.chapters.length + m.days.length;
+  return pageCount(m) + m.summaries.length + handoffPlaces(m).length + m.chapters.length + m.days.length;
 }
 
 // ── the matcher ─────────────────────────────────────────────────────────────
@@ -250,6 +262,22 @@ export interface DayTold {
   readonly text: string;
 }
 
+/** The page's sentences that say it in its own words, its short version's too. */
+function quotedKeys(store: Store, id: string): string[] {
+  const page = readStoredPage(store);
+  if (page === null) return [];
+  return sayingIt(store, id, [page.body, ...(page.short === null ? [] : [page.short.body])]);
+}
+
+/** Keys of the sentences of these texts that say it in its own words. */
+export function sayingIt(store: Store, id: string, texts: readonly string[]): string[] {
+  const left = store.pageTextsWithout(id, texts);
+  return [...new Set(texts.flatMap((text, i) => {
+    const stays = new Set(pageClaims(left[i] ?? text).map(claimKey));
+    return pageClaims(text).map(claimKey).filter((k) => !stays.has(k));
+  }))];
+}
+
 /**
  * WHERE THE MEMORY IS MENTIONED NOW: the page's sentences (cited, or by its
  * words; its short version too), each live chapter summary and each live
@@ -267,15 +295,23 @@ export function findMentions(store: Store, id: string, doc: MemoryWords | null, 
       if (page.short !== null) for (const k of keysIn(page.short.body, hit)) pageKeys.add(k);
       for (const c of page.trace?.claims ?? []) if (c.cites.includes(id)) pageKeys.add(claimKey(c.text));
     }
+    let young = false;
+    try {
+      young = doc !== null && store.list({ type: "memory", archived: false }).length < MENTIONS_TUNABLES.MIN_WORD_STORE;
+    } catch {
+      young = false;
+    }
+    const quotedIn = { summaries: [] as Mentions["summaries"][number][], handoffs: [] as Mentions["handoffs"][number][], chapters: [] as Mentions["chapters"][number][] };
+    const quotes = (body: string): boolean => young && store.textsSaying(id, [body])[0] === true;
     const summaries: Mentions["summaries"][number][] = [];
     for (const sid of store.list({ type: "memory", source: "episode", archived: false })) {
       if (sid === id || denied.has(sid)) continue;
       const s = summaryOf(store, sid);
       if (s === null) continue;
       const keys = keysIn(s.body, hit);
-      if (keys.length === 0) continue;
+      if (keys.length === 0 && !quotes(s.body)) continue;
       const row = store.row(sid);
-      summaries.push({ id: sid, episodeId: s.episodeId, chapter: s.chapter, date: row?.learned_on ?? "", keys });
+      (keys.length === 0 ? quotedIn.summaries : summaries).push({ id: sid, episodeId: s.episodeId, chapter: s.chapter, date: row?.learned_on ?? "", keys });
     }
     const handoffs: Mentions["handoffs"][number][] = [];
     for (const h of liveHandoffRows(store)) {
@@ -287,7 +323,7 @@ export function findMentions(store: Store, id: string, doc: MemoryWords | null, 
         continue;
       }
       const keys = keysIn(body, hit);
-      if (keys.length > 0) handoffs.push({ id: h.id, scope: h.scope, keys });
+      if (keys.length > 0 || quotes(body)) (keys.length === 0 ? quotedIn.handoffs : handoffs).push({ id: h.id, scope: h.scope, keys });
     }
     // THE EARLIER VERSIONS OF ONE (2026-12-26): read by id, so found and cut like it.
     for (const h of store.earlierHandoffs()) {
@@ -310,21 +346,17 @@ export function findMentions(store: Store, id: string, doc: MemoryWords | null, 
       const row = store.row(eid);
       if (row === undefined || row.superseded_by !== null || row.body.length === 0) continue;
       const keys = keysIn(row.body, hit);
-      if (keys.length === 0) continue;
-      chapters.push({ id: eid, date: row.learned_on ?? "", keys });
+      if (keys.length === 0 && !quotes(row.body)) continue;
+      (keys.length === 0 ? quotedIn.chapters : chapters).push({ id: eid, date: row.learned_on ?? "", keys });
     }
     const told: Mentions["days"][number][] = [];
     for (const d of days) {
-      const keys = keysIn(d.text, hit);
+      const keys = [...new Set([...keysIn(d.text, hit), ...(doc === null ? [] : sayingIt(store, id, [d.text]))])];
       if (keys.length > 0) told.push({ about: d.about, keys });
     }
-    let young = false;
-    try {
-      young = doc !== null && store.list({ type: "memory", archived: false }).length < MENTIONS_TUNABLES.MIN_WORD_STORE;
-    } catch {
-      young = false;
-    }
-    return { page: [...pageKeys], summaries, handoffs, chapters, days: told, ...(young ? { citationsOnly: true } : {}) };
+    const quoted = doc === null ? [] : quotedKeys(store, id);
+    for (const k of quoted) pageKeys.delete(k);
+    return { page: [...pageKeys], ...(quoted.length === 0 ? {} : { quoted }), summaries, handoffs, chapters, days: told, ...(Object.values(quotedIn).some((l) => l.length > 0) ? { quotedIn } : {}), ...(young ? { citationsOnly: true } : {}) };
   } catch {
     return NO_MENTIONS;
   }
@@ -679,7 +711,7 @@ export function mentionPlaces(m: Mentions, opts: { here?: string } = {}): {
   const places = handoffPlaces(m);
   const named = places.filter((h) => namedHere(h.scope, opts.here));
   return {
-    page: m.page.length,
+    page: pageCount(m),
     summaries: m.summaries.map((s) => ({ chapter: `${s.episodeId}#${String(s.chapter)}`, date: s.date })),
     handoffs: named.map((h) => ({ folder: h.scope.length === 0 ? "" : basename(h.scope) })),
     handoffsElsewhere: places.length - named.length,
@@ -698,7 +730,7 @@ export function mentionPlacesWords(m: Mentions, opts: { here?: string } = {}): s
 /** "my page (2 sentences), one chapter summary (epi_…#2, 2026-12-08), one handoff (in counterparts) and the day's-end summary of 2026-12-09". */
 function placesWords(m: Mentions, here: string | undefined): string {
   const parts: string[] = [];
-  if (m.page.length > 0) parts.push(`my page (${count(m.page.length, "sentence", "sentences")})`);
+  if (pageCount(m) > 0) parts.push(`my page (${count(pageCount(m), "sentence", "sentences")})`);
   if (m.summaries.length > 0) {
     const shown = m.summaries.slice(0, 3).map((s) => `${s.episodeId}#${String(s.chapter)}${s.date === "" ? "" : `, ${s.date}`}`);
     const more = m.summaries.length - shown.length;
@@ -737,10 +769,16 @@ export const CUT_VERSIONS_NOTE = "earlier versions of my page, journal, summarie
  * Places only (the privacy fence): the deleted words and title are never in it.
  */
 /** What a young store's answer says of how it looked (`citationsOnly`). */
-export const CITATIONS_ONLY_NOTE = "I only looked for places that cite it or quote its title; text that mentions it in other words isn't found yet.";
+export const CITATIONS_ONLY_NOTE = "I only looked for places that cite it or quote it; text that mentions it in other words isn't found yet.";
+
+/** What only quotes it and stays (`Mentions.quotedIn`), in words; null when nothing does. */
+export function quotedInWords(m: Mentions, here?: string): string | null {
+  if (m.quotedIn === undefined) return null;
+  return `It's also quoted in ${placesWords({ ...NO_MENTIONS, ...m.quotedIn }, here)}. That stays as written: delete it too if the words should go everywhere.`;
+}
 
 export function mentionWords(m: Mentions, opts: { cut: boolean; ask?: string; here?: string; nightRuns?: boolean; pageWaits?: boolean }): string | null {
-  const said = mentionWordsFound(m, opts);
+  const said = [mentionWordsFound(m, opts), quotedInWords(m, opts.here)].filter((x) => x !== null).join(" ") || null;
   if (m.citationsOnly !== true) return said;
   return said === null ? CITATIONS_ONLY_NOTE : `${said} ${CITATIONS_ONLY_NOTE}`;
 }
@@ -757,7 +795,13 @@ function mentionWordsFound(m: Mentions, opts: { cut: boolean; ask?: string; here
 }
 
 /** What an undo adds about the text written about it. Null when there was nothing. */
-export function undoMentionWords(item: MentionItem | null): string | null {
+export function undoMentionWords(item: MentionItem | null, rewritten = 0): string | null {
+  const page = rewritten === 0 || (item !== null && (item.cutAt !== null || item.settledAt !== null)) ? null : `My page was written anew meanwhile, without ${count(rewritten, "sentence that said it", "sentences that said it")}: an earlier version has ${rewritten === 1 ? "it" : "them"}.`;
+  const rest = undoItemWords(item);
+  return page === null || rest === null ? (page ?? rest) : `${rest} ${page}`;
+}
+
+function undoItemWords(item: MentionItem | null): string | null {
   if (item === null) return null;
   return item.cutAt !== null || item.settledAt !== null
     ? `What was already cut from my page, journal, summaries or handoffs because of it isn't put back (${CUT_VERSIONS_NOTE}).`
