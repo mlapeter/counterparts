@@ -15,7 +15,9 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { NO_LONGER_KEPT, REASON_CODE, reachedBy, reasonCutFor } from "./kinds.js";
 import { SYNC_LEVEL } from "./types.js";
+import { hashText } from "../store/prose.js";
 import { USE_TIER_WEIGHT } from "../physics/index.js";
 import type { Db, Row } from "../store/db.js";
 import type { UseTier } from "../physics/index.js";
@@ -311,11 +313,33 @@ export function blankWords(db: Db, memory: Ref, at: Instant): number {
     const table = `sync_${place}`;
     const row = db.get<{ action: string }>(`SELECT action FROM ${table} WHERE action_id = ? AND blanked_at IS NULL`, id);
     if (row === undefined) continue;
+    // Only its reason speaks of this one: what it does is about another, and stands.
+    const a = readJson(row.action);
+    if (a !== null && Array.isArray(a.words) && !a.words.includes(memory)) {
+      const less = reasonCutFor(a, (x) => x === memory);
+      if (less === a) continue;
+      db.run(`UPDATE ${table} SET action = ?${place === "queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, JSON.stringify(less), id);
+      n += 1;
+      continue;
+    }
     db.run(`UPDATE ${table} SET action = ?, blanked_at = ?${place === "queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, withoutPayload(row.action), at, id);
     n += 1;
   }
   db.run("DELETE FROM sync_uses WHERE memory_id = ?", memory);
+  // Which of its tags was last put on or taken off: the tag is part of the key (`handlers/order.ts`).
+  const tags = `last.mark.tags.${memory}.`;
+  db.run("DELETE FROM sync_state WHERE substr(key, 1, ?) = ?", tags.length, tags);
   return n;
+}
+
+/**
+ * THE REASONS SOMEBODY WROTE ON ROWS, for an erase. Its own earlier wordings each say why it changed. Why another memory
+ * gave way to it is on the other: on its row, and on the wording it had then. A code stays, as undoing goes by it.
+ */
+export function blankReasonsOn(db: Db, memory: Ref): void {
+  const free = (r: string | null): boolean => r !== null && !REASON_CODE.test(r) && r !== NO_LONGER_KEPT;
+  for (const r of db.all<{ id: string; why: string | null }>("SELECT id, archived_reason AS why FROM memories WHERE superseded_by = ?", memory)) if (free(r.why)) db.run("UPDATE memories SET archived_reason = ? WHERE id = ?", NO_LONGER_KEPT, r.id);
+  for (const r of db.all<{ id: string; seq: number; why: string | null }>("SELECT memory_id AS id, seq, reason AS why FROM versions WHERE memory_id = ? OR successor_id = ?", memory, memory)) if (free(r.why)) db.run("UPDATE versions SET reason = ? WHERE memory_id = ? AND seq = ?", NO_LONGER_KEPT, r.id, r.seq);
 }
 
 /** An entry's JSON without its payload. One that won't read keeps nothing. */
@@ -595,8 +619,12 @@ export class SyncTables {
     return this.db.all(`SELECT action_id, action, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND kind IN (${kinds.map(() => "?").join()})`, ...kinds);
   }
 
+  /** Out of what waits. What is written down of a page that waited goes with it (`page-cut.ts`): that says what was held as it was to go, and it never went. */
   takeOut(rows: readonly { readonly action_id: string; readonly night: string | null }[], at: Instant): number {
     for (const { action_id: id } of rows) {
+      const page = this.db.get<{ action: string }>("SELECT action FROM sync_queue WHERE action_id = ? AND kind = 'page.write'", id);
+      const body = page === undefined ? undefined : (readJson(page.action)?.payload as { body?: unknown } | undefined)?.body;
+      if (typeof body === "string") this.db.run("DELETE FROM sync_state WHERE key LIKE 'page.copy.%' AND instr(value, ?) > 0", JSON.stringify(hashText(body)));
       this.db.run("DELETE FROM sync_refs WHERE place = 'queue' AND action_id = ?", id);
       this.db.run("DELETE FROM sync_queue WHERE action_id = ?", id);
       this.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'own'", id);
@@ -671,7 +699,7 @@ export class SyncTables {
   private keepRefs(place: Place, a: AnyAction): void {
     const put = this.db.prepare("INSERT OR IGNORE INTO sync_refs (place, action_id, ref, how) VALUES (?, ?, ?, ?)");
     for (const r of a.needs) put.run(place, a.id, r, "needs");
-    if (a.payload !== null) for (const r of a.words) put.run(place, a.id, r, "words");
+    for (const r of reachedBy(a)) put.run(place, a.id, r, "words");
   }
 }
 

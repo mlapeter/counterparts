@@ -960,6 +960,7 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
     typeof body === "string"
       ? server.counterpart.revisePage(body, {
           ...common,
+          ...(server["nightReading"]() ? { inNight: true } : {}),
           reason: said ?? "amended",
           ...(short === undefined ? {} : { short }),
           ...(cited.trace === null ? {} : { trace: cited.trace }),

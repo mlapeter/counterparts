@@ -5,6 +5,7 @@
  * before reading, and one that waited. Both are asked for here. Builder D.
  */
 import { settleDetail } from "../../reconsolidation.js";
+import { REASON_CODE } from "../kinds.js";
 import { readJson } from "../tables.js";
 import { normalizeTag } from "../../store/wave2.js";
 import type { ApplyContext } from "../apply.js";
@@ -73,8 +74,10 @@ interface Undone {
 }
 
 const undoneKey = (old: Ref, by: Ref): string => lastKey("supersede.undo", `${old}.${by}`);
+/** A reason as it is compared and kept here: a code as it is. Somebody's words all count as one, since nothing that is kept in a key goes with an erase. */
+const sortOf = (reason: string): string => (REASON_CODE.test(reason) ? reason : "(said)");
 /** Given back to recall, whatever had taken its place, after it went for this reason. */
-const backKey = (old: Ref, reason: string): string => lastKey("back", `${old}.${reason}`);
+const backKey = (old: Ref, reason: string): string => lastKey("back", `${old}.${sortOf(reason)}`);
 const unsettledKey = (x: Ref, y: Ref): string => lastKey("settle.undo", [x, y].sort().join("."));
 
 /**
@@ -126,12 +129,12 @@ export function givenBack(tables: SyncTables, a: Action<"archive">, id: Ref, seq
   return (
     ownAfter(tables, "supersede.undo", seq ?? 0).some((x) => {
       const p = (x as Action<"supersede.undo">).payload;
-      return p !== null && tables.here(p.old) === id && p.reason === reason;
+      return p !== null && tables.here(p.old) === id && sortOf(p.reason) === sortOf(reason);
     }) ||
     ownAfter(tables, "settle.undo", seq ?? 0).some((x) => {
       const p = (x as Action<"settle.undo">).payload;
       const out = p === null ? null : tookOut(tables, p.pair);
-      return out !== null && out.id === id && out.reason === reason;
+      return out !== null && out.id === id && sortOf(out.reason) === sortOf(reason);
     })
   );
 }

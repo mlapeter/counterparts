@@ -55,79 +55,91 @@ interface KindSpec<P> {
   readonly needs: (p: P) => readonly (Ref | null)[];
   /** Whose words it carries. */
   readonly words: (p: P) => readonly (Ref | null)[];
+  /** Whom its reason can speak of beside those. That one erased, the reason goes and the rest stands. */
+  readonly reasonOn?: (p: P) => readonly (Ref | null)[];
+  /**
+   * WHAT OF IT SOMEBODY WROTE, one list for an erase and for how long the account keeps words. `all`: its payload.
+   * `reason`: only its `reason` or `why`, and the entry must still do what it does without. `none`: ids, dates, codes, tag
+   * names and a project's address.
+   */
+  readonly wrote: "all" | "reason" | "none";
 }
 
 const none = (): readonly Ref[] => [];
 
 export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
-  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
-  "journal.append": { fields: { id: memoryRef, added: text, before: text, meta: bag, model: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id] },
-  same: { fields: { later: memoryRef, earlier: memoryRef, via: one("relay", "night") }, needs: (p) => [p.later, p.earlier], words: none },
+  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
+  "journal.append": { fields: { id: memoryRef, added: text, before: text, meta: bag, model: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
+  same: { fields: { later: memoryRef, earlier: memoryRef, via: one("relay", "night") }, needs: (p) => [p.later, p.earlier], words: none, wrote: "none" },
 
   revise: {
     fields: { id: memoryRef, saw: text, title: opt(nul(text)), body: opt(text), meta: opt(bag), learnedOn: opt(text), happenedOn: opt(text), eventDate: opt(nul(text)), occurredOn: opt(nul(text)), saidBy: opt(nul(text)), status: opt(nul(text)), model: nul(text), reason: text },
     needs: (p) => [p.id],
     words: (p) => [p.id],
+    wrote: "all",
   },
   // `saw` is the fingerprint of the old one's words: gone with them.
-  supersede: { fields: { old: memoryRef, by: memoryRef, saw: text, reason: text }, needs: (p) => [p.old, p.by], words: (p) => [p.old] },
-  "supersede.undo": { fields: { old: memoryRef, by: nul(memoryRef), reason: text }, needs: (p) => [p.old], words: none },
-  archive: { fields: { id: memoryRef, reason: text }, needs: (p) => [p.id], words: none },
+  supersede: { fields: { old: memoryRef, by: memoryRef, saw: text, reason: text }, needs: (p) => [p.old, p.by], words: (p) => [p.old], reasonOn: (p) => [p.by], wrote: "reason" },
+  "supersede.undo": { fields: { old: memoryRef, by: nul(memoryRef), reason: text }, needs: (p) => [p.old], words: (p) => [p.old], reasonOn: (p) => [p.by], wrote: "reason" },
+  archive: { fields: { id: memoryRef, reason: text }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "reason" },
 
-  flag: { fields: { pair: ref, a: memoryRef, b: memoryRef, source: text }, needs: (p) => [p.a, p.b], words: none },
+  flag: { fields: { pair: ref, a: memoryRef, b: memoryRef, source: text }, needs: (p) => [p.a, p.b], words: none, wrote: "none" },
   settle: {
     fields: { pair: ref, a: memoryRef, b: memoryRef, how: text, holds: nul(memoryRef), over: nul(memoryRef), actor: text, why: nul(text), archived: flag },
     needs: (p) => [p.a, p.b],
     words: (p) => [p.a, p.b],
+    wrote: "reason",
   },
-  "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text), withdrawn: opt(flag) }, needs: (p) => [p.a, p.b], words: (p) => [p.a, p.b] },
+  "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text), withdrawn: opt(flag) }, needs: (p) => [p.a, p.b], words: (p) => [p.a, p.b], wrote: "reason" },
 
-  hold: { fields: { id: memoryRef, heldAt: num, with: nul(memoryRef), unnamed: flag }, needs: none, words: none },
-  release: { fields: { id: memoryRef, heldAt: num }, needs: none, words: none },
-  erase: { fields: { id: memoryRef, heldAt: nul(num) }, needs: none, words: none },
-  "delete.found": { fields: { id: memoryRef, also: list(shape({ id: ref, how: one("copy", "gist", "version", "card", "journal") })) }, needs: none, words: none },
+  hold: { fields: { id: memoryRef, heldAt: num, with: nul(memoryRef), unnamed: flag }, needs: none, words: none, wrote: "none" },
+  release: { fields: { id: memoryRef, heldAt: num }, needs: none, words: none, wrote: "none" },
+  erase: { fields: { id: memoryRef, heldAt: nul(num) }, needs: none, words: none, wrote: "none" },
+  "delete.found": { fields: { id: memoryRef, also: list(shape({ id: ref, how: one("copy", "gist", "version", "card", "journal") })) }, needs: none, words: none, wrote: "none" },
 
   "handoff.write": {
     fields: { memory, project: text, session: nul(text), rewrite: nul(shape({ saw: text, earlier: nul(memory) })) },
     // None: a later computer may find the one it was written over gone from the log, and this is the handoff now.
     needs: none,
     words: (p) => [p.memory.id, p.rewrite?.earlier?.id ?? null],
+    wrote: "all",
   },
-  "handoff.retire": { fields: { id: memoryRef, project: text, reason: text }, needs: none, words: none },
+  "handoff.retire": { fields: { id: memoryRef, project: text, reason: text }, needs: none, words: (p) => [p.id], wrote: "reason" },
 
-  "remind.move": { fields: { id: memoryRef, from: nul(text), to: nul(text), successor: nul(memoryRef), meta: bag }, needs: (p) => [p.id, p.successor], words: (p) => [p.id, p.successor] },
-  "remind.done": { fields: { id: memoryRef, meta: bag }, needs: (p) => [p.id], words: (p) => [p.id] },
-  "remind.told": { fields: { id: memoryRef, window: text, on: day, state: one("fired", "suppressed", "expired"), beat: opt(text) }, needs: (p) => [p.id], words: none },
+  "remind.move": { fields: { id: memoryRef, from: nul(text), to: nul(text), successor: nul(memoryRef), meta: bag }, needs: (p) => [p.id, p.successor], words: (p) => [p.id, p.successor], wrote: "all" },
+  "remind.done": { fields: { id: memoryRef, meta: bag }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
+  "remind.told": { fields: { id: memoryRef, window: text, on: day, state: one("fired", "suppressed", "expired"), beat: opt(text) }, needs: (p) => [p.id], words: none, wrote: "none" },
 
   // The page's words are its own. A writer that knows it quotes a memory names it in the draft's `words`.
-  "page.write": { fields: { title: nul(text), body: text, saw: nul(text), by: text, reason: text, cleared: flag, meta: bag, model: nul(text) }, needs: none, words: none },
+  "page.write": { fields: { title: nul(text), body: text, saw: nul(text), by: text, reason: text, cleared: flag, meta: bag, model: nul(text) }, needs: none, words: none, wrote: "all" },
 
-  "card.save": { fields: { memory, names: opt(list(memoryRef)), name: text, aliases: list(text), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
-  "card.revise": { fields: { id: memoryRef, saw: text, title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id] },
-  support: { fields: { belief: memoryRef, memory: memoryRef, stance: one("support", "contrary"), route: text, filed: flag }, needs: (p) => [p.belief, p.memory], words: none },
+  "card.save": { fields: { memory, names: opt(list(memoryRef)), name: text, aliases: list(text), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
+  "card.revise": { fields: { id: memoryRef, saw: text, title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
+  support: { fields: { belief: memoryRef, memory: memoryRef, stance: one("support", "contrary"), route: text, filed: flag }, needs: (p) => [p.belief, p.memory], words: none, wrote: "none" },
 
-  "mark.about": { fields: { id: memoryRef, about: text, by: text, why: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id] },
-  "mark.tags": { fields: { id: memoryRef, added: list(tag), removed: list(text) }, needs: (p) => [p.id], words: (p) => [p.id] },
-  "mark.feelings": { fields: { id: memoryRef, feelings: list(feeling) }, needs: (p) => [p.id], words: (p) => [p.id] },
-  "mark.traits": { fields: { id: memoryRef, traits: list(trait) }, needs: (p) => [p.id], words: (p) => [p.id] },
-  "mark.core": { fields: { id: memoryRef, action: one("promoted", "demoted", "reaffirmed"), reason: nul(text), actor: text }, needs: (p) => [p.id], words: (p) => [p.id] },
-  "tag.merge": { fields: { alias: text, tag: text, via: text, undone: flag }, needs: none, words: none },
+  "mark.about": { fields: { id: memoryRef, about: text, by: text, why: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "reason" },
+  "mark.tags": { fields: { id: memoryRef, added: list(tag), removed: list(text) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "none" },
+  "mark.feelings": { fields: { id: memoryRef, feelings: list(feeling) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
+  "mark.traits": { fields: { id: memoryRef, traits: list(trait) }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "all" },
+  "mark.core": { fields: { id: memoryRef, action: one("promoted", "demoted", "reaffirmed"), reason: nul(text), actor: text }, needs: (p) => [p.id], words: (p) => [p.id], wrote: "reason" },
+  "tag.merge": { fields: { alias: text, tag: text, via: text, undone: flag }, needs: none, words: none, wrote: "none" },
 
-  use: { fields: { id: memoryRef, on: day, tier: one("referenced", "engaged", "surfaced", "footnoted", "shown", "ontopic", "useful"), session: nul(text), cued: flag, onDisplay: opt(flag) }, needs: (p) => [p.id], words: none },
+  use: { fields: { id: memoryRef, on: day, tier: one("referenced", "engaged", "surfaced", "footnoted", "shown", "ontopic", "useful"), session: nul(text), cued: flag, onDisplay: opt(flag) }, needs: (p) => [p.id], words: none, wrote: "none" },
 
-  "project.join": { fields: { address: text, project: memoryRef, via: text, joined: flag }, needs: (p) => [p.project], words: none },
+  "project.join": { fields: { address: text, project: memoryRef, via: text, joined: flag }, needs: (p) => [p.project], words: none, wrote: "none" },
 
   // A journal may tell of anything the night was shown, as the erase already assumes here (`redactDreamJournals`).
-  night: { fields: { id: ref, date: day, startedAt: num, finishedAt: nul(num), title: nul(text), journal: nul(text), shown: list(ref), model: nul(text), steps: count }, needs: none, words: (p) => p.shown },
+  night: { fields: { id: ref, date: day, startedAt: num, finishedAt: nul(num), title: nul(text), journal: nul(text), shown: list(ref), model: nul(text), steps: count }, needs: none, words: (p) => p.shown, wrote: "all" },
   reflection: {
     fields: { id: ref, dream: nul(ref), date: nul(day), startedAt: num, finishedAt: nul(num), questions: list(text), shown: list(ref), entry: nul(text), entryId: nul(memoryRef), cites: list(ref), share: nul(text), shareCites: list(ref), shareState: one("none", "offered", "carried", "told"), model: nul(text) },
     needs: (p) => [p.dream, p.entryId],
     words: (p) => [...p.shown, ...p.cites, ...p.shareCites, p.entryId],
+    wrote: "all",
   },
   // Needs nothing: the night's own entry may have been emptied by the time this is read (`handlers/night-undone.ts` remembers it).
-  "night.undone": { fields: { id: ref, date: day }, needs: none, words: none },
+  "night.undone": { fields: { id: ref, date: day }, needs: none, words: none, wrote: "none" },
 
-  setting: { fields: { key: text, value: nul(text) }, needs: none, words: none },
+  setting: { fields: { key: text, value: nul(text) }, needs: none, words: none, wrote: "all" },
 };
 
 export const ACTION_KINDS = Object.keys(KINDS) as readonly ActionKind[];
@@ -143,6 +155,32 @@ export function needsOf<K extends ActionKind>(kind: K, payload: Payloads[K]): Re
 export function wordsOf<K extends ActionKind>(kind: K, payload: Payloads[K]): Ref[] {
   return ids(KINDS[kind].words(payload));
 }
+
+// ── what somebody wrote, and whom it is about ───────────────────────────────
+
+/** What of an entry somebody wrote (`KindSpec.wrote`). Null: a newer build's kind, which counts as all of it. */
+export const wroteIn = (kind: string): "all" | "reason" | "none" | null => (isActionKind(kind) ? KINDS[kind].wrote : null);
+
+/** Whom its reason can speak of, and `words` doesn't name: for an entry without a payload that reads, nobody. */
+function reasonOn(a: AnyAction): Ref[] {
+  const on = isActionKind(a.kind) && payloadFault(a.kind, a.payload) === null ? (KINDS[a.kind].reasonOn as ((p: unknown) => readonly (Ref | null)[]) | undefined)?.(a.payload) : undefined;
+  return ids(on ?? []).filter((x) => !a.words.includes(x));
+}
+/** EVERY MEMORY WHOSE ERASE REACHES THIS ENTRY, for who keeps it. */
+export const reachedBy = (a: AnyAction): readonly Ref[] => (a.payload === null ? [] : [...new Set([...a.words, ...reasonOn(a)])]);
+
+/** A reason that is a code stays: screens and rules go by it. */
+export const REASON_CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
+export const NO_LONGER_KEPT = "(no longer kept)";
+/** An entry without the reason somebody wrote, and still doing what it does. The same one when it has none. */
+export function withoutReason(a: AnyAction): AnyAction {
+  const p = a.payload as unknown as Readonly<Record<string, unknown>> | null;
+  if (!plain(p)) return a;
+  const theirs = ["reason", "why"].filter((k) => typeof p[k] === "string" && !REASON_CODE.test(p[k]) && p[k] !== NO_LONGER_KEPT);
+  return theirs.length === 0 ? a : ({ ...a, payload: { ...p, ...Object.fromEntries(theirs.map((k) => [k, NO_LONGER_KEPT])) } } as unknown as AnyAction);
+}
+/** What is left of it once these are erased: without its reason where only that speaks of one of them. For one in its `words`, nothing is (`blanked`). */
+export const reasonCutFor = (a: AnyAction, erased: (id: Ref) => boolean): AnyAction => (a.payload !== null && reasonOn(a).some(erased) ? withoutReason(a) : a);
 
 // ── reading what arrived ────────────────────────────────────────────────────
 
