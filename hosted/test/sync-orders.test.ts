@@ -71,8 +71,8 @@ const two = process.env["SYNC_ORDERS_TWO"] === "1";
 const ends = process.env["SYNC_ORDERS_ENDS"];
 const online = process.env["SYNC_ORDERS_ONLINE"] === "1";
 
-/** Red on 0a8141203 or e12c58c43, each the shortest of its cause. */
-const ONCE_RED = ["own:qA.dA", "own:qA.rA.dA", "own:qA.dA.A.-A.day.A", "mark:qA.dA", "settle:qA.dA", "page:qA.dA", "away:qA.A.B.dA", "rich:qA.rA.dA"];
+/** Red on 0a8141203, e12c58c43, 6457d91e6 or 713cad605, each the shortest of its cause. */
+const ONCE_RED = ["own:qA.dA", "own:qA.rA.dA", "own:qA.dA.A.-A.day.A", "mark:qA.dA", "settle:qA.dA", "page:qA.dA", "away:qA.A.B.dA", "rich:qA.rA.dA", "settle:A.B.nB.qB.xB", "night:A.B.qB.nB.xB.B", "settle:A.B.nB.qB.dB.xB.B.-B.uO.day.B"];
 if (process.env["SYNC_ORDERS"] === undefined && process.env["SYNC_ORDERS_ONE"] === undefined)
   for (const which of ONCE_RED)
     test(`${which}: nothing of it anywhere`, { timeout: 60_000 }, async () => {
