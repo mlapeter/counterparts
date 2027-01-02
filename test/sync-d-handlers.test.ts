@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { supersede, undo } from "../src/core/reconsolidation.js";
 import { MAX_LANDED, applyIncoming, retryAside } from "../src/core/sync/apply.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
@@ -384,6 +385,57 @@ describe("a memory replaced, and one put away", () => {
       expect(x.store.search("Ottilie").map((h) => h.id)).not.toContain(old);
     }
     expect(picture(b)).toEqual(picture(a));
+  });
+});
+
+describe("a row that a computer reads again, which hadn't heard of an undo", () => {
+  /** As `merge/rows.ts` would tell it: a new id, and the instant it was done. */
+  const row = (c: Computer, what: string): string => `mrg_${c.store.syncRead((t) => t.computer())!}_${what}`;
+
+  for (const by of ["a replacement", "an archive"] as const) {
+    test(`${by}: in recall on every computer, the one that sent it too; one made after the undo stands`, async () => {
+      const [a, b, c] = [await add("a"), await add("b"), await add("c")];
+      const old = await save(a, { text: "The ferry leaves at seven." });
+      const next = await save(a, { text: "The ferry leaves at eight." });
+      const went = (at: number) => (by === "an archive" ? ({ kind: "archive", at, payload: { id: old, reason: "supersede" } } as const) : ({ kind: "supersede", at, payload: { old, by: next, saw: a.store.row(old)!.content_hash, reason: "supersede" } } as const));
+      const out = (x: Computer): void => (by === "an archive" ? x.store.archive(old, "supersede") : void x.store.supersedeInto(old, next, "supersede"));
+      a.did(() => out(a), () => [went(a.now)]);
+      const first = a.now;
+      await meet(a, b, c);
+      a.did(() => a.store.restoreSuperseded(old, "supersede"), () => [{ kind: "supersede.undo", payload: { old, by: by === "an archive" ? null : next, reason: "supersede" } }]);
+      await a.send();
+      // Not read yet when its rows go.
+      c.did(() => 0, () => [{ ...went(first), id: row(c, "first") }]);
+      await c.send();
+      await meet(c, b, a);
+      const live = (): boolean[] => [a, b, c].map((x) => x.store.row(old)!.archived === 0);
+      expect(live()).toEqual([true, true, true]);
+
+      b.now = a.now + HOUR;
+      b.did(() => out(b), () => []);
+      b.did(() => 0, () => [{ ...went(b.now), id: row(b, "since") }]);
+      await meet(b, a, c);
+      expect(live()).toEqual([false, false, false]);
+    });
+  }
+
+  test("a settle", async () => {
+    const [a, b, c] = [await add("a"), await add("b"), await add("c")];
+    const old = await save(a, { text: "The ferry leaves at seven." });
+    const next = await save(a, { text: "The ferry leaves at eight." });
+    a.did(() => supersede(a.store, { holds: next, over: old, how: "corrected", source: "settle", actor: "owner" }));
+    const first = a.now;
+    await meet(a, b, c);
+    const pair = a.store.contradictionBetween(old, next)!;
+    a.did(() => undo(a.store, { pair: pair.id, actor: "owner" }));
+    await a.send();
+    c.did(() => 0, () => [
+      { kind: "settle", at: first, id: row(c, "settle"), payload: { pair: pair.id, a: pair.a, b: pair.b, how: "corrected", holds: next, over: old, actor: "owner", why: null, archived: true } },
+      { kind: "archive", at: first, id: row(c, "archive"), payload: { id: old, reason: "corrected" } },
+    ]);
+    await c.send();
+    await meet(c, b, a);
+    expect([a, b, c].map((x) => [x.store.row(old)!.archived, x.store.contradictionBetween(old, next)?.state === "settled"])).toEqual([[0, false], [0, false], [0, false]]);
   });
 });
 
