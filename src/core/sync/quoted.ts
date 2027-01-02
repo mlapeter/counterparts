@@ -34,7 +34,8 @@ import { HANDOFF_ROLE } from "../handoff/index.js";
 import { NO_MENTIONS, recordMentions } from "../self/mentions.js";
 import { claimKey, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
 import { hashText } from "../store/prose.js";
-import { DELETE_KEY, keysUnder } from "./delete-state.js";
+import { earlierHandoffOf } from "../store/index.js";
+import { DELETE_KEY, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
@@ -178,6 +179,20 @@ class Sieve {
     return out;
   }
 
+  /**
+   * ITS WORDS IN EARLIER WORDINGS HERE, noted by their numbers while it can still be told which: a store that tells of its
+   * rows again (a new computer, a log begun anew) would send them, and nothing would know them by then.
+   */
+  noteEarlier(t: SyncTables, ids: readonly Ref[]): void {
+    for (const v of t.db.all<{ memory_id: string; seq: number; title: string | null; body: string; reason: string; meta: string }>("SELECT memory_id, seq, title, body, reason, meta FROM versions")) {
+      if (!ids.includes(v.memory_id) && this.said([v.title, v.body, v.reason, v.meta]).size > 0) cut(t, v.memory_id, v.seq);
+    }
+    for (const e of this.store.earlierHandoffs()) {
+      const row = this.store.row(e.id);
+      if (row !== undefined && !ids.includes(e.id) && earlierHandoffOf(row) !== null && this.said([row.title, row.body]).size > 0) cut(t, e.id, "whole");
+    }
+  }
+
   /** Does an entry that isn't a delete's own say it? */
   quotes(a: AnyAction | null): boolean {
     return a !== null && typeof a === "object" && a.payload !== null && !DELETES.has(a.kind) && this.said(a.payload).size > 0;
@@ -288,6 +303,7 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   const places = ["sync_queue", "sync_aside", ...(t.get(STATE.LOG_IDENTITY) === undefined ? [] : (["sync_log"] as const))] as const;
   noteErasedFrom(t, ids, store.today());
   const sieve = new Sieve(store, computer, ids, names);
+  sieve.noteEarlier(t, ids);
   const seen = new Set<ActionId>();
   // The log first: what is still in the queue comes after it.
   for (const table of [...places].reverse()) {

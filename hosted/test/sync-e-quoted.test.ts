@@ -17,6 +17,7 @@ import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { Store } from "../../src/core/store/index.js";
 import { hashText } from "../../src/core/store/prose.js";
+import { findPageRow } from "../../src/core/self/page.js";
 import { pagesApart, pagesToJoin } from "../../src/core/sync/page.js";
 import type { LogEntry } from "../../src/core/sync/log.js";
 import type { ActionDraft, AnyAction, Ref } from "../../src/core/sync/types.js";
@@ -358,6 +359,33 @@ describe("what the second review found", () => {
         // Still whole, under the entry it always had.
         assert.ok((await w.entries()).some((e) => e.seq === before?.seq && JSON.stringify(e.action).includes(near)), near);
         assert.equal(b.store.row(other)?.body, now);
+      }
+    }));
+
+  test("which earlier wordings said it is noted by number, whether or not they had an entry, so that nobody sends them from the rows later", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const other = await save(a, "A note on the garden: the gate sticks in winter.");
+      await page(a, `I look after the garden notes. ${WORDS}`);
+      await page(a, "I look after the garden notes, gladly.");
+      await w.rounds(a, b);
+      // Before sync had a say: a wording no entry ever had.
+      a.store.syncStep(() => void a.store.revise(other, { body: `A note on the garden. ${WORDS}`, reason: "said better" }), { applying: true });
+      a.store.syncStep(() => void a.store.revise(other, { body: "A note on the garden: oil the bolt.", reason: "said better" }), { applying: true });
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      const of = (s: Store, x: Ref): string[] => s.versions(x).filter((v) => v.body.includes(MARK)).map((v) => String(v.seq));
+      const noted = (s: Store, x: Ref): string | null | undefined => s.syncRead((t) => t.get(`row.cut.${x}`));
+      assert.deepEqual(of(a.store, other).length, 1);
+      assert.equal(noted(a.store, other), of(a.store, other).join(" "));
+      for (const s of [a.store, b.store, w.online]) {
+        const mine = findPageRow(s) ?? "";
+        assert.equal(of(s, mine).length, 1);
+        assert.equal(noted(s, mine), of(s, mine).join(" "));
       }
     }));
 
