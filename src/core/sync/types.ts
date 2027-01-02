@@ -207,8 +207,8 @@ export interface ArchivedThere {
 
 export interface Payloads {
   // Saving
-  /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. */
-  save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere };
+  /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. `aboutAt`: when it was said whose it is, where that was later than the memory. */
+  save: { readonly memory: MemoryAsWritten; readonly aboutAt?: Instant; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere };
   /** What was added at the end of a session's journal. `before` is the hash of the body it was added to. */
   "journal.append": { readonly id: Ref; readonly added: string; readonly before: WordsHash; readonly meta: Readonly<Record<string, unknown>>; readonly model: string | null };
   /** Two tellings of one thing. Joined whichever way round they arrive. */

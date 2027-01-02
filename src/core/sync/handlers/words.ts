@@ -3,6 +3,7 @@ import { undo, withdrawSlot } from "../../reconsolidation.js";
 import { mergeDayArchive } from "../defaults.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
+import { noteAboutGiven } from "./about.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { STANDS_AGAIN, TWO_REPLACEMENTS, TWO_SETTLES, UNDO_UNKNOWN, UNDO_UNNAMED } from "../stand-news.js";
 import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
@@ -21,7 +22,12 @@ import type { Answer } from "./stands.js";
 export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
   bornThere(ctx);
-  const out = byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed }));
+  const born = (): Outcome => {
+    const made = bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed });
+    if (made.is === "applied" && ctx.payload.aboutAt !== undefined) noteAboutGiven(ctx.tables, ctx.here(ctx.payload.memory.id), ctx.payload.aboutAt);
+    return made;
+  };
+  const out = byAnyName(ctx, () => meet(ctx) ?? born());
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
   return out;
 };

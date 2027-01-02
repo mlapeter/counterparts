@@ -66,7 +66,7 @@ const ENVELOPE_ROOM = 64 * 1024;
 
 export interface RoundReport {
   /** Null: it read to the end and sent everything it could. */
-  readonly stopped: StopCode | "off" | "stands-down" | "busy" | "out-of-time" | "failed" | null;
+  readonly stopped: StopCode | "off" | "stands-down" | "busy" | "out-of-time" | "here" | null;
   readonly read: number;
   readonly landed: number;
   readonly sent: number;
@@ -92,11 +92,13 @@ export async function syncRound(store: Store, log: () => AccountLog, opts: Round
   const lease = new Lease(store);
   if (!lease.take()) return end("busy");
   let stopped: RoundReport["stopped"];
+  let fault: Fault | null = null;
   try {
     await new Round(store, log(), lease, opts, did).run();
     stopped = null;
   } catch (err) {
-    stopped = err instanceof Stop ? err.why : err instanceof SyncStopped ? err.code : "failed";
+    stopped = err instanceof Stop ? err.why : err instanceof SyncStopped ? err.code : "here";
+    if (stopped === "here") fault = faultOf(err);
   }
   try {
     store.syncStep((t) => {
@@ -106,7 +108,9 @@ export async function syncRound(store: Store, log: () => AccountLog, opts: Round
         t.set(ROUND.LOST_TOLD, null);
       } else if (stopped !== "off" && stopped !== "busy" && stopped !== "out-of-time") {
         const was = troubleOf(t);
-        t.set(ROUND.TROUBLE, JSON.stringify({ code: stopped, at: store.now(), since: was?.code === stopped ? was.since : store.now() }));
+        const again = was?.code === stopped;
+        const same = again && was.fault?.kind === fault?.kind && was.fault?.place === fault?.place;
+        t.set(ROUND.TROUBLE, JSON.stringify({ code: stopped, at: store.now(), since: again ? was.since : store.now(), times: same ? (was.times ?? 1) + 1 : 1, ...(fault === null ? {} : { fault }) } satisfies Trouble));
       }
     });
   } finally {
@@ -119,6 +123,21 @@ export interface Trouble {
   readonly code: string;
   readonly at: number;
   readonly since: number;
+  /** Rounds in a row that stopped at just this. */
+  readonly times?: number;
+  readonly fault?: Fault;
+}
+/** An error of this computer's own: what sort, and where in our code. Never what it says, which may be a memory's words. */
+export interface Fault {
+  readonly kind: string;
+  readonly place: string | null;
+}
+function faultOf(err: unknown): Fault {
+  const { code, name, stack } = (err ?? {}) as { code?: unknown; name?: unknown; stack?: unknown };
+  const word = (x: unknown): string | null => (typeof x === "string" && /^[A-Za-z][A-Za-z0-9_]{1,60}$/.test(x) ? x : null);
+  // The message comes first in a stack, and may run over several lines.
+  const frame = typeof stack !== "string" ? undefined : stack.split("\n").filter((l) => /^\s*at .*:\d+:\d+\)?$/.test(l)).map((l) => /[\\/]src[\\/]([\w.\\/-]+\.ts:\d+):\d+\)?$/.exec(l)?.[1]).find((x) => x !== undefined);
+  return { kind: word(code) ?? word(name) ?? "unknown", place: frame?.replaceAll("\\", "/") ?? null };
 }
 
 export function troubleOf(t: SyncTables): Trouble | null {

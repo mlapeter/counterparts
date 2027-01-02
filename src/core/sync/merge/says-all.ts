@@ -20,7 +20,7 @@ export function saysAllOf(store: Store, t: SyncTables, m: MemoryAsWritten, names
     return here.every((x) => has.has(x));
   };
   return (
-    (row.about ?? null) === (m.about ?? null) &&
+    (row.about ?? null) === (m.about ?? null) && (row.about_by ?? null) === (m.aboutBy ?? null) &&
     all(store.tagsOf(id).map((x) => x.tag), m.tags.map((x) => x.tag)) &&
     all(store.feelingsFor(id).map((x) => x.id), m.feelings.map((x) => x.id)) &&
     all(store.traitsFor(id).map((x) => x.id), m.traits.map((x) => x.id)) &&

@@ -158,7 +158,7 @@ test("cut short while the rows are read anew, nothing that waited is lost", asyn
     const r = await round(w.a, {}, { append: () => Promise.reject(new SyncStopped("offline")) });
     w.a.store.syncStep = step as never;
     if (r.stopped === "offline") break;
-    expect(r.stopped).toBe("failed");
+    expect(r.stopped).toBe("here");
     cuts += 1;
     expect(ids()).toEqual(was);
   }

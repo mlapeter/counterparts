@@ -88,7 +88,7 @@ export function syncState(store: Store): SyncState {
  */
 export function inTheirWords(text: string, route: InstallRoute = installRoute(process.env)): string {
   if (route === "npm") return text;
-  return text.replaceAll(/`counterparts sync(?: --(on|off|now|yes \d+|no \d+))?`/g, (terminal: string, what?: string) => {
+  return text.replaceAll("`counterparts doctor`", route === "plugin" ? "`/counterparts:doctor`" : "`counterparts doctor` (or `/counterparts:doctor` in Claude Code)").replaceAll(/`counterparts sync(?: --(on|off|now|yes \d+|no \d+))?`/g, (terminal: string, what?: string) => {
     const typed = `\`/counterparts:sync${what === undefined ? "" : ` ${what}`}\``;
     return route === "plugin" ? typed : `${terminal} (or ${typed} in Claude Code)`;
   });
@@ -121,7 +121,16 @@ const OURS = { words: "something went wrong on this computer's side", fix: "If i
 
 export function stopped(code: string): { readonly words: string; readonly fix: string | null } {
   if (Object.hasOwn(STOPPED, code)) return STOPPED[code] as { words: string; fix: string | null };
-  return ["rate-limited", "in-flight", "auth-down", "restoring"].includes(code) || code === "failed" ? LATER : OURS;
+  // The server's own word for a fault on its side is `failed`; one of this computer's is `here` (`round.ts`).
+  return ["rate-limited", "in-flight", "auth-down", "restoring", "failed"].includes(code) ? LATER : OURS;
+}
+/** The same thing on this computer, round after round: it won't go on by itself. */
+const STANDS_STILL = 3;
+export const standsStill = (t: Trouble | null): boolean => t?.code === "here" && (t.times ?? 1) >= STANDS_STILL;
+/** What a person does about a stop, with how long it has lasted. Null: nothing but wait. */
+export function fixOf(t: Trouble): string | null {
+  if (t.code !== "here") return stopped(t.code).fix;
+  return standsStill(t) ? "Run `counterparts doctor`, and send its Sync line to support@counterparts.ai: it holds none of your memories' words" : null;
 }
 
 const n = (k: number, one: string, many: string): string => `${String(k)} ${k === 1 ? one : many}`;
@@ -149,8 +158,9 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   const out: string[] = syncs ? [] : [NO_SYNC_HERE];
   if (s.on && (s.moved || s.blocked)) out.push(`Stopped: ${stopped(s.moved ? "moved" : "blocked").words}. ${stopped(s.moved ? "moved" : "blocked").fix ?? ""}.`);
   else if (s.on && s.trouble !== null) {
-    const t = stopped(s.trouble.code);
-    out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
+    const t = { words: stopped(s.trouble.code).words, fix: fixOf(s.trouble) };
+    if (standsStill(s.trouble)) out.push(`Sync has stood still since ${when(s.trouble.since, store)}: ${t.words}, the same each time (${String(s.trouble.times)} times now). Nothing is lost, but nothing goes out or comes in. ${t.fix ?? ""}.`);
+    else out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
   } else if (s.on && !s.account && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
   // Some of them may be what waits for its folder, and not about to go.
   const held = s.heldForFolders + s.heldForOffFolders > 0;
@@ -190,7 +200,7 @@ export const syncStopped = (store: Store): boolean => store.syncRead((t) => t.on
 
 /** Does a person have something to do? */
 export function syncNeedsYou(s: SyncState): boolean {
-  return s.on && !s.account && (!s.signedIn || (s.trouble !== null && stopped(s.trouble.code).fix !== null));
+  return s.on && !s.account && (!s.signedIn || (s.trouble !== null && fixOf(s.trouble) !== null));
 }
 
 /**
