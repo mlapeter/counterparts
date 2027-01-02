@@ -2810,7 +2810,7 @@ Folder paths and the build stay. **A new key in `detail` that can hold one plain
 
 **Earlier erases' leftovers go once per store**, at a session's end: only rows whose entry is the redaction line, and
 all their words, since nothing says which memory each came from. The `line` stays there: earlier erases emptied it, so
-one found now was written since. The mark (`erase.reflection-words` in `meta`) goes `log` with the rows and `done` once
+one found now was written since. The mark (`erase.night-words` in `meta`) goes `log` with the rows and `done` once
 the log is clear (`Store#logCleared`, which never waits: a reader, or hosted's backup, can hold it). Until then each
 session's end tries the log alone again. Hosted runs this too, in the worker child its wakes start.
 
@@ -2825,3 +2825,13 @@ of up to 4,000 characters. Nothing that reads the store can see it, and the next
 **What this does not reach.** A reflection begun and never finished has no redaction line, so what an earlier erase left
 in its `detail` (a belief the dream proposed) can't be told from a live one's. A title sent again the same day, after the
 erase, goes with the old one. An older build erasing in this store after `done` leaves the title as it used to.
+
+**A belief a dream proposed** (the same day) was the other place. Its `dream_changes` row keeps a statement and who it is
+about, and no memory in `ref`, so an erase passed it by; the reflection that was shown it has a copy. Both are emptied when
+the erased row is one of its `sources`, or the belief it became (`candidatesDecided`), or when the statement quotes it. The
+erased id leaves `sources` too. Until then the next reflection was still offered it, and could adopt it: in the
+24 hours before the erase too, so a proposal that rests on a deleted memory is now neither offered, adopted nor let go
+(`reflect.ts#restsOnDeleted`), and an undo brings it back. No other dream
+change holds words. Earlier erases' leftovers go in the same one-time clean-up, known by `removal_tombstone`;
+one that only quoted an erased memory can't be told any more. The belief itself is a memory of its own and stays until it
+is erased. It all happens in the chase's own write, so `chased` and `complete` are only said after it.

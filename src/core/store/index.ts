@@ -125,7 +125,7 @@ import type {
   WakeDisplayRow,
 } from "./operational.js";
 import { grantOwnerOps } from "./owner-op-seam.js";
-import { OLD_REFLECTION_WORDS_KEY, clearRedactedDetails } from "./reflection-words.js";
+import { OLD_REFLECTION_WORDS_KEY, clearErasedCandidates, clearRedactedDetails } from "./reflection-words.js";
 import { rollbackHeld } from "./rollback-hold.js";
 import {
   DATABASE_FILE,
@@ -6824,13 +6824,14 @@ export class Store {
 
   /**
    * ONCE PER STORE (2027-01-01, `reflection-words.ts`): the words that erases
-   * before then left in a redacted reflection's `detail`. Out of the rows, with
+   * before then left in a redacted reflection's `detail`, and in the beliefs a
+   * dream proposed from an erased memory. Out of the rows, with
    * `secure_delete` ON so that SQLite writes zeros where they were, in one
    * transaction with the mark that says the log is next; then out of the log.
    * No VACUUM: on a hosted store it would send the whole database to the backup
    * again. The mark says `done` only once the log is clear; killed, refused or
    * busy before that, the next session's end tries the log alone again. Past the
-   * stance check it never throws. Returns how many reflections it emptied, null
+   * stance check it never throws. Returns how many rows it emptied, null
    * when there was nothing left to do or it could not.
    */
   clearOldReflectionWords(): number | null {
@@ -6843,7 +6844,7 @@ export class Store {
         this.ops.exec("PRAGMA secure_delete = ON");
         try {
           this.mutate("clearOldReflectionWords", () => {
-            n = clearRedactedDetails(this.ops);
+            n = clearRedactedDetails(this.ops) + clearErasedCandidates(this.ops);
             this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "log");
           });
         } finally {
