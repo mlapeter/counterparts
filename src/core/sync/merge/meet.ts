@@ -146,7 +146,7 @@ function isTwin(ctx: ApplyContext<"save">, x: Ref, m: MemoryAsWritten, { earlier
   if (row === undefined || row.type !== "memory" || row.body === "" || store.holdState(x) !== null || isCardFact(row)) return false;
   // Faded, or put away by a person: what comes is told anew. Gone to another one: it is that memory still, and what took its
   // place stands, unless whoever said it again had seen that (`said-again.ts`).
-  if (row.archived === 1 && (!gaveWay(store, ctx.tables, x) || (ctx.payload.again ?? []).some((y) => ctx.here(y) === x))) return false;
+  if ((ctx.payload.again ?? []).some((y) => ctx.here(y) === x) || (row.archived === 1 && !gaveWay(store, ctx.tables, x))) return false;
   const bag = bagOf(row.meta);
   if (bag["updates"] !== undefined || row.source === ACCOMMODATION_SOURCE) return false;
   // Two memories one computer kept apart are two here.
