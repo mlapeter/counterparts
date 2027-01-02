@@ -3020,6 +3020,11 @@ sentence was still in `contradiction_settles.why`. Nothing links a reason to wha
   100 ms (49 to 92 at most, by how busy the computer was; 79 with no reasons). Reading all 30,000 rows as shown, 1,000 of them put away
   with a reason: about 450 ms with nothing deleted and with one delete waiting. The list of 1,000 settles: 3 ms, the
   first time with one waiting 19.
+- **A long text pasted into many memories** (240 words in 100 others, 50 and 500 reasons quoting parts of it): each run of
+  six words was looked up in the whole store. The first read after a delete stood still for 2.0 s at 4,000 memories and
+  6.3 s at 30,000 (up to 475 lookups). Now what a lookup found answers for the next run: 0.07 to 0.15 s, 1 to 5 lookups.
+  The worst made on purpose, each six words in three other memories of their own, stops at 20 lookups: 0.1 and 0.5 s.
+  Which phrases were looked up before the stop goes by the order read, so there alone a reason shown can still go.
 - **Another memory's own words stay:** what a feeling was carried by, and what an open item waits for (`settlesWhen`).
 - **Left open:** `removal_record.reason`, which the owner types at `remove --reason` and is kept as the record of it; the
   notes of what my page set down (`setDown`: a line and why) and the memories made of them, which are memories of their

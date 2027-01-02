@@ -64,8 +64,10 @@ export function quotesOf(store: Pick<Store, "list" | "docFrequency">, db: Db, me
 }
 
 /**
- * The same for a reason on another row (`reasons.ts`), which goes whole: there any phrase that three others have is
- * everybody's, however long. "We will see how it goes." costs nobody a reason.
+ * The same for a reason on another row (`reasons.ts`), which goes whole: there a phrase that three others have is
+ * everybody's, however long, and a sentence that three others say whole. "We will see how it goes." then costs nobody a
+ * reason. It does with only two others, when those others are deleted too, when the memory's sentence goes on with
+ * something of its own ("... on weekdays, and the smith takes it"), and past so many searches (`likeness.ts#SEARCHES`).
  */
 export function quotedByReason(store: Pick<Store, "list" | "docFrequency">, db: Db, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): Likeness {
   return likenessTo(store, [memory.body], { title: memory.title, elsewhere: saidByOthers(db, gone), anyLength: true });
