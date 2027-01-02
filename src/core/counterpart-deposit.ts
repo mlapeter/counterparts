@@ -9,7 +9,7 @@ import { cueModeOf, recurrenceOf, dateWasPatch, DATE_FROM_META, DATE_LINEAGE_MAX
 import type { ReminderEnd } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
 import { MADE_OF_ONLY_HERE, ONLY_HERE, isOnlyHere } from "./sync/made-from.js";
-import { cameSaying } from "./sync/said-again.js";
+import { cameSaying } from "./sync/came-saying.js";
 import { contentHashOf, errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
@@ -779,7 +779,7 @@ function redates(cp: Counterpart, draft: unknown, sent: string | null | undefine
   }
 }
 
-/** Did sync bring these words here, in this folder (`core/sync/said-again.ts#cameSaying`)? With the exceptions the ledger's repeats have. Never throws: unknown reads as no. */
+/** Did sync bring these words here, in this folder (`core/sync/came-saying.ts#cameSaying`)? With the exceptions the ledger's repeats have. Never throws: unknown reads as no. */
 function cameFromElsewhere(cp: Counterpart, content: string, draft: unknown, ctx: SessionEndDepositContext): boolean {
   try {
     const updates = (draft as { updates?: unknown }).updates;

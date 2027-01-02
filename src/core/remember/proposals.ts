@@ -630,7 +630,7 @@ export interface SubmitContext {
   /**
    * Are these words here already without having been said here? The ledger has
    * only what this computer's own doors took in; a memory another computer sent
-   * is in no folder's (2027-01-02, `core/sync/said-again.ts#cameSaying`).
+   * is in no folder's (2027-01-02, `core/sync/came-saying.ts#cameSaying`).
    */
   known?: (content: string) => boolean;
 }
