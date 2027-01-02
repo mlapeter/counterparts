@@ -18,7 +18,7 @@ import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { AGAIN_WORDS, ERASED_ONCE_ONLINE, deleteNews } from "../src/core/sync/deletes.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
-import { ONLY_HERE } from "../src/core/sync/made-from.js";
+import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE } from "../src/core/sync/made-from.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
 import { DELETE_KEY, ROUND_DONE, owesFiles } from "../src/core/sync/delete-state.js";
@@ -1219,6 +1219,137 @@ describe("a computer that had sync off while the others went on", () => {
     expect(b.store.syncRead((t) => t.whyHere(id))).toBeNull();
     expect(c.store.feelingsFor(id).map((f) => f.carried_by)).toEqual(["it was behind the barrel"]);
     expect(deleteNews(b.store).lines).toEqual([]);
+  });
+
+  /** The copy that goes in place of an emptied entry is taken out by hand: whatever may lose it one day, the memory isn't lost with it. */
+  for (const when of ["before anything was sent", "once the empty one has gone"]) {
+    test(`an erase empties the entry of a memory that only quotes what it takes, and the one sent in its place is lost (${when}): the rows are read again, and the memory reaches the others`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      await rounds(a, b);
+      const QUOTES = `On Sunday she said it again: ${WORDS} And then we laughed.`;
+      const other = await save(a, QUOTES);
+      await confirm(a, id);
+      pass(1000);
+      const waits = (): { id: string; payload: unknown }[] =>
+        (a.store.syncRead((t) => t.db.all<{ action: string }>("SELECT action FROM sync_queue WHERE state = 'queued' AND kind = 'save' AND instr(action, ?) > 0", other)) ?? []).map((r) => JSON.parse(r.action) as { id: string; payload: unknown });
+      const [empty, whole] = [waits().filter((x) => x.payload === null), waits().filter((x) => x.payload !== null)];
+      expect([empty.length, whole.length]).toEqual([1, 1]);
+      const lose = (): void => a.store.syncStep((t) => void t.db.run("DELETE FROM sync_queue WHERE action_id = ?", whole[0]!.id));
+      if (when.startsWith("before")) lose();
+      else {
+        // Nothing left to look at from the erase itself: only the empty one's leaving says so.
+        lose();
+        a.store.syncStep((t) => t.set("delete.look", null));
+      }
+      await rounds(a, b);
+      await rounds(a, b);
+      expect(b.store.row(other)?.body).toBe(a.store.row(other)?.body as string);
+      expect(a.store.syncRead((t) => t.get("delete.look")) ?? null).toBeNull();
+    });
+  }
+
+  /** Deleted on the desk, erased everywhere else, and taken back on the desk, whose sync was off. `meanwhile`: done there before sync is on again. */
+  async function onlyOn(b: Computer, id: Ref, others: Computer[], meanwhile: () => Promise<void> = async () => {}): Promise<void> {
+    await remove(b, id);
+    await rounds(b, ...others);
+    off(b);
+    pass(2 * DAY);
+    await rounds(...others);
+    await remove(b, id, true);
+    await meanwhile();
+    await on(b);
+    await rounds(b, ...others);
+    expect(b.store.syncRead((t) => t.whyHere(id))).toBe(ONLY_HERE);
+  }
+  /** As a night's merge writes it. */
+  const byNight = (c: Computer, from: readonly Ref[], body: string, scope?: string): Ref =>
+    c.did(() => c.store.put({ type: "memory", kind: "fact", body, source: "dreamed", salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0.5 }, meta: { mergedFrom: [...from], dream: "drm_0123456789ab" }, ...(scope === undefined ? {} : { origin: { scope } }) }));
+
+  for (const when of ["once sync is on again", "before it is on again"]) {
+    test(`a newer wording of one that is only here, said in a conversation ${when}: it reaches the others as a memory of its own`, async () => {
+      const { a, b, id } = await known();
+      const NEW = "Odile gave that key to the harbour master.";
+      let now = "";
+      const say = async (): Promise<void> => {
+        now = await save(b, NEW, { updates: id, how: "changed" });
+      };
+      await onlyOn(b, id, [a], when.startsWith("before") ? say : undefined);
+      if (when.startsWith("once")) await say();
+      await rounds(b, a);
+      expect(a.store.row(now)?.body).toBe(NEW);
+      expect([a.store.readProse(now).meta["updates"], a.store.readProse(now).meta["updatesMethod"]]).toEqual([undefined, undefined]);
+      // It takes over no title and no tag from one that is gone there. Said before this computer knew, it had them already, and they are its own, as with any update.
+      expect([a.store.row(now)?.title ?? null, a.store.tagsOf(now).map((t) => t.tag)]).toEqual(when.startsWith("once") ? [null, []] : ["The spare key", ["greenhouse"]]);
+      expect(a.store.feelingsFor(now).map((f) => f.carried_by).filter((x) => x !== "")).toEqual([]);
+      expect(b.store.readProse(now).meta["updates"]).toBe(id);
+      expect(a.store.isErased(id)).toBe(true);
+      expect(holding(a.dir, MARK)).toEqual([]);
+      // And what is said of that one in turn.
+      const then = await save(b, "The harbour master lost it again.", { updates: now, how: "changed" });
+      await rounds(b, a);
+      expect([a.store.row(then)?.body, a.store.readProse(then).meta["updates"]]).toEqual(["The harbour master lost it again.", now]);
+    });
+  }
+
+  test("what a night makes of one that is only here stays there, is counted, and goes if it is said", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    const other = await save(a, "The rain butt is by the shed.");
+    await rounds(a, b);
+    await onlyOn(b, id, [a]);
+    const made = byNight(b, [id, other], "Keys and rain belong together at the shed.");
+    await rounds(b, a);
+    expect([a.store.row(made), b.store.heldBack(made)]).toEqual([undefined, MADE_OF_ONLY_HERE]);
+    expect(syncNotes(syncState(b.store), b.store).join("\n")).toMatch(/2 memories are only on this computer/);
+    expect(syncState(b.store).madeHeld).toBe(0);
+    const said = await save(b, "Keys belong at the shed, she says.", { updates: made, how: "changed" });
+    await rounds(b, a);
+    expect([a.store.row(said)?.body, a.store.row(made)]).toEqual(["Keys belong at the shed, she says.", undefined]);
+  });
+
+  /** first <- merged by a night <- a newer wording of that, and a merge of the newer one. The same chain twice. */
+  test("the look back for one that is only here stops at the first memory the others have; for a folder that keeps its own it goes all the way", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const KEPT = "/work/boathouse";
+    b.store.fenceWith((f) => f === KEPT);
+    const first = await save(a, WORDS);
+    await rounds(a, b);
+    const merged = byNight(b, [first], "Keys want to be near water.");
+    await rounds(b, a);
+    expect(a.store.row(merged)?.body).toBe("Keys want to be near water.");
+    await onlyOn(b, first, [a]);
+    const said = await save(b, "Keys want to be near a door.", { updates: merged, how: "changed" });
+    const again = byNight(b, [merged], "Water first, then the key.");
+    await rounds(b, a);
+    expect([said, again].map((x) => [a.store.row(x)?.body, b.store.heldBack(x)])).toEqual([["Keys want to be near a door.", null], ["Water first, then the key.", null]]);
+    // Directly of it, it stays, though one that they have is beside it.
+    const direct = byNight(b, [first, merged], "The can, and the water in it.");
+    await rounds(b, a);
+    expect([a.store.row(direct), b.store.heldBack(direct)]).toEqual([undefined, MADE_OF_ONLY_HERE]);
+
+    const own = b.did(() => b.store.put({ type: "memory", kind: "fact", body: "The boathouse lock sticks in the cold.", salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0.5 }, origin: { scope: KEPT } }));
+    const ownMerged = byNight(b, [own], "Cold makes locks stubborn.");
+    const ownSaid = await save(b, "Cold makes every lock stubborn.", { updates: ownMerged, how: "changed" });
+    const ownAgain = byNight(b, [ownSaid], "Stubborn things are often only cold.");
+    await rounds(b, a);
+    expect([own, ownMerged, ownSaid, ownAgain].map((x) => [a.store.row(x), b.store.heldBack(x)])).toEqual([[undefined, "fenced"], [undefined, MADE_OF_KEPT], [undefined, MADE_OF_KEPT], [undefined, MADE_OF_KEPT]]);
+    expect(await inLog("stubborn")).toBe(false);
+  });
+
+  test("one that is only here, and then its folder keeps its own: what is made of it stays for the folder, also a newer wording said in a conversation", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = b.did(() => b.store.put({ type: "memory", kind: "fact", body: WORDS, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0.5 }, origin: { scope: "/work/shed" } }));
+    await rounds(b, a);
+    expect(a.store.row(id)?.body).toBe(WORDS);
+    await onlyOn(b, id, [a]);
+    b.store.fenceWith((f) => f === "/work/shed");
+    const made = byNight(b, [id], "Cold makes cans stubborn.");
+    // The row a session in that folder writes.
+    const said = b.did(() => b.store.put({ type: "memory", kind: "fact", body: "Cold makes every can stubborn.", source: "authored", salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0.5 }, meta: { updates: id, updatesMethod: "declared" }, origin: { scope: "/work/elsewhere" } }));
+    await rounds(b, a);
+    expect([made, said].map((x) => [a.store.row(x), b.store.heldBack(x)])).toEqual([[undefined, MADE_OF_KEPT], [undefined, MADE_OF_KEPT]]);
+    expect(await inLog("stubborn")).toBe(false);
   });
 
   test("only here, and the others have the same words by another name: what is added here goes out by theirs, also what was added while alone, and a late erase of the old one doesn't mark it again", async () => {

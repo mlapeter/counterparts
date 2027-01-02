@@ -98,7 +98,8 @@ const NEWER_OF = ["updates", "revisedFrom"] as const;
 /** `meta` without its link to a memory that is only here: to the others that one is gone, or never was. */
 export function withoutOnlyHere(store: Store, meta: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   const gone = NEWER_OF.filter((k) => typeof meta[k] === "string" && isOnlyHere(store, meta[k]));
-  return gone.length === 0 ? meta : Object.fromEntries(Object.entries(meta).filter(([k]) => !(gone as readonly string[]).includes(k)));
+  const off: readonly string[] = gone.includes("updates") ? [...gone, "updatesMethod"] : gone;
+  return gone.length === 0 ? meta : Object.fromEntries(Object.entries(meta).filter(([k]) => !off.includes(k)));
 }
 /** Is it one the others had erased when it was brought back here, or made from one? Says nothing of its folder, which is asked by itself. */
 export const isOnlyHere = (store: Store, id: Ref): boolean => onlyHereFor(store.syncRead((t) => t.whyHere(id)));
