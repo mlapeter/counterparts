@@ -42,6 +42,14 @@ export function readSignIn(storeDir: string): SignIn | null {
 
 export const writeSignIn = (storeDir: string, s: SignIn): void => writeWhole(signInPath(storeDir), s);
 
+/** Where whoever talks to the account finds its sign-in, and keeps the next one. */
+export interface Kept {
+  read(): SignIn | null;
+  write(s: SignIn): void;
+  forget(): void;
+}
+export const keptIn = (storeDir: string): Kept => ({ read: () => readSignIn(storeDir), write: (s) => writeSignIn(storeDir, s), forget: () => forgetSignIn(storeDir) });
+
 function writeWhole(file: string, s: SignIn | Unanswered): void {
   mkdirPrivate(dirname(file));
   const tmp = `${file}.${String(process.pid)}.tmp`;
@@ -65,7 +73,11 @@ export interface Account {
   readonly email: string;
 }
 
-/** A sign-in the person hasn't said yes to yet, with no terminal to ask them in: nothing uses it until they do (`sync --yes <code>`). */
+/**
+ * A sign-in that isn't in use: the person hasn't said yes to it yet, with no
+ * terminal to ask them in, or they have and sync is being turned on with it.
+ * Nothing syncs with it, and one left behind is ended after its time.
+ */
 export interface Unanswered {
   readonly signIn: SignIn;
   readonly account: Account;

@@ -26,8 +26,10 @@ import { queueRows, switchOn } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
 import { ACCOUNT } from "./account.js";
+import { noteFolders } from "./folders.js";
 import { SyncStopped } from "./http-log.js";
 import type { StopCode } from "./http-log.js";
+import type { LeftBehind } from "../../core/sync/merge/rows.js";
 import type { AccountLog, Receipt } from "../../core/sync/log.js";
 import type { QueueRow, SyncTables } from "../../core/sync/tables.js";
 import type { AnyAction, LogId, Ref } from "../../core/sync/types.js";
@@ -39,6 +41,10 @@ export const ROUND = {
   ROWS_OWED: STATE.ROWS_OWED,
   /** The store's rows are in the queue, and this is how far the log had been read then. Gone once they are looked at again before sending (`freshRows`). */
   ROWS_AT: "round.rowsAt",
+  /** Sync was turned on, and which project each folder is hasn't been looked at yet. */
+  FOLDERS_OWED: "round.foldersOwed",
+  /** The id this computer registered with, while sync isn't on yet: the next try goes by the same one. */
+  COMPUTER_NEXT: "round.computerNext",
   LEASE: "round.lease",
   /** When a round last got to the end. */
   DONE_AT: "round.doneAt",
@@ -124,15 +130,27 @@ export function troubleOf(t: SyncTables): Trouble | null {
   }
 }
 
-/** Turn it on here, following this log. What the store already holds is queued by the first round. */
-export function turnOn(store: Store, log: LogId): void {
-  switchOn(store);
-  store.syncStep((t) => {
+/**
+ * TURN IT ON HERE, following this log: the switch, the log, what is owed to it,
+ * and whatever the caller ties to it (`first`, `last`) in ONE step, so that
+ * there is no moment, and no kill, that leaves sync on with a part missing. A
+ * throw from either leaves everything as it was. What the store already holds is
+ * queued by the first round. Answers what stays here (`switchOn`, whose look at
+ * the rows is inside the step too: how long, `core/sync/CONTRACT.md`, when a person
+ * turns it on).
+ */
+export function turnOn(store: Store, log: LogId, tie: { readonly first?: (t: SyncTables) => void; readonly last?: () => void } = {}): readonly LeftBehind[] {
+  return store.syncStep((t) => {
+    tie.first?.(t);
+    const stays = switchOn(store);
     if (t.log() !== log) startOver(t, log);
     // Off and on again: what was done meanwhile was not recorded, so the rows are read again.
     if (t.get(ROUND.ROWS_OWED) === undefined) t.set(ROUND.ROWS_OWED, "new");
+    t.set(ROUND.FOLDERS_OWED, "1");
     t.set(ROUND.TROUBLE, null);
     t.set(ROUND.LOST_TOLD, null);
+    tie.last?.();
+    return stays;
   });
 }
 
@@ -198,6 +216,11 @@ class Round {
     // A night this computer lost while it slept is taken back before the other's is read.
     this.go();
     await nightsBefore(this.store, this.log);
+    // Before the rows are read, which say where each was written.
+    if (this.store.syncRead((t) => t.get(ROUND.FOLDERS_OWED)) !== undefined) {
+      noteFolders(this.store);
+      this.store.syncStep((t) => t.set(ROUND.FOLDERS_OWED, null));
+    }
     this.rows();
     await this.receive();
     // After an update, what an older build couldn't read; and what waits for a folder or an undo, which no entry brings.

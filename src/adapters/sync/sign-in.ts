@@ -14,7 +14,7 @@ import type { AddressInfo } from "node:net";
 import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../core/sync/wire.js";
 import { REQUEST_MS, signInFrom } from "./http-log.js";
 import type { FetchLike } from "./http-log.js";
-import { forgetUnanswered, readUnanswered } from "./sign-in-file.js";
+import { forgetUnanswered, readSignIn, readUnanswered } from "./sign-in-file.js";
 import type { Account, SignIn } from "./sign-in-file.js";
 
 export const SIGN_IN_WAIT_MS = 10 * 60_000;
@@ -87,6 +87,8 @@ export async function endUnanswered(storeDir: string, fetch: FetchLike, now: num
   const u = readUnanswered(storeDir);
   if (u === null || (how.all !== true && now < u.until)) return;
   forgetUnanswered(storeDir);
+  // Sync was turned on with it, and stopped before this note went. Each sign-in is a client of its own.
+  if (readSignIn(storeDir)?.client === u.signIn.client) return;
   await signOut(u.signIn, fetch);
 }
 

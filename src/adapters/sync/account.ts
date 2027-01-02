@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 
 import { SYNC_LEVEL } from "../../core/sync/types.js";
 import { HttpLog, SyncStopped } from "./http-log.js";
-import { readSignIn } from "./sign-in-file.js";
+import { keptIn, readSignIn } from "./sign-in-file.js";
 import type { FetchLike } from "./http-log.js";
 import type { Account } from "./sign-in-file.js";
 import type { SyncTables } from "../../core/sync/tables.js";
@@ -50,5 +50,5 @@ export function accountLog(store: Store, fetch: FetchLike, signal?: AbortSignal)
   if (account === undefined) throw new SyncStopped("no-account");
   const computer = store.syncRead((t) => t.computer()) ?? null;
   if (computer === null) throw new SyncStopped("signed-out");
-  return new HttpLog({ dir: store.dir, computer, level: SYNC_LEVEL, account, fetch, ...(signal === undefined ? {} : { signal }) });
+  return new HttpLog({ kept: keptIn(store.dir), computer, level: SYNC_LEVEL, account, fetch, ...(signal === undefined ? {} : { signal }) });
 }

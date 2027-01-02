@@ -563,7 +563,7 @@ describe("rows read anew before they are sent", () => {
     await round(b);
     return { a, b, kept, fresh };
   }
-  const on = async (c: Computer): Promise<void> => turnOn(c.store, (await log.identity()).log);
+  const on = async (c: Computer): Promise<void> => void turnOn(c.store, (await log.identity()).log);
 
   test("cut when the old ones had gone and the new weren't there yet: the next round reads them, and nothing is missing", async () => {
     const { a, b, kept, fresh } = await offMeanwhile();

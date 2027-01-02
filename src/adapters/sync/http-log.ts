@@ -16,11 +16,10 @@
  * is meant for, which the server compares too.
  */
 import { SYNC_ACCOUNT_HEADER, SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_RESOURCE_PATH, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../core/sync/wire.js";
-import { forgetSignIn, readSignIn, writeSignIn } from "./sign-in-file.js";
 import type { AccountLog, Cursor, LogPage, NightClaim, OtherLog } from "../../core/sync/log.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, LogId, Ref } from "../../core/sync/types.js";
 import type { SyncAnswer, SyncAsk, SyncErrorCode, SyncRoute } from "../../core/sync/wire.js";
-import type { SignIn } from "./sign-in-file.js";
+import type { Kept, SignIn } from "./sign-in-file.js";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -47,7 +46,8 @@ export const REQUEST_MS = 60_000;
 const EARLY_MS = 60_000;
 
 export interface HttpLogOptions {
-  readonly dir: string;
+  /** Where the sign-in is: on disk (`sign-in-file.ts#keptIn`), or in memory while sync is being turned on. */
+  readonly kept: Kept;
   readonly computer: ComputerId;
   readonly level: number;
   /** The id of the account this store is tied to. */
@@ -111,7 +111,7 @@ export class HttpLog implements AccountLog {
     let renewed = false;
     let registered = route === "register";
     for (;;) {
-      const had = readSignIn(this.o.dir);
+      const had = this.o.kept.read();
       if (had === null) throw new SyncStopped("signed-out");
       const signIn = had.until - EARLY_MS > Date.now() ? had : await this.renew(had);
       const asking = this.ours !== signIn.access;
@@ -166,12 +166,12 @@ export class HttpLog implements AccountLog {
     if (res.status !== 200) {
       // Only when the server says so: it is no good any more (disconnected on the account page, or a month unused), and a person has to sign in.
       const over = ["invalid_grant", "invalid_client"].includes(String((said as Record<string, unknown> | null)?.["error"]));
-      if (over) forgetSignIn(this.o.dir);
+      if (over) this.o.kept.forget();
       throw new SyncStopped(over ? "token" : "offline");
     }
     const next = signInFrom(had.origin, had.client, said, had.refresh);
     if (next === null) throw new SyncStopped("unreadable");
-    writeSignIn(this.o.dir, next);
+    this.o.kept.write(next);
     return next;
   }
 

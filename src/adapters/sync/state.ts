@@ -167,7 +167,7 @@ export function signInLost(store: Store): { readonly line: string; told(): void 
   const lost = store.syncRead((t) => (t.on() && t.get(ROUND.LOST_TOLD) === undefined ? troubleOf(t)?.code : undefined));
   if (typeof lost !== "string" || !["token", "signed-out", "other-account", "no-account"].includes(lost)) return null;
   return {
-    line: inTheirWords(`Sync has stopped: ${stopped(lost).words}. Nothing is lost, and new memories stay here until you sign in again. Run \`counterparts sync --on\`.`),
+    line: inTheirWords(`Sync has stopped: ${stopped(lost === "signed-out" ? "token" : lost).words}. Nothing is lost, and new memories stay here until you sign in again. Run \`counterparts sync --on\`.`),
     told: () => store.syncStep((t) => t.set(ROUND.LOST_TOLD, String(store.now()))),
   };
 }
