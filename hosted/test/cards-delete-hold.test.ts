@@ -107,14 +107,7 @@ test("a memory deleted in chat takes the leftover card fact written from it: hel
       const byId = await call("recall", { session, ids: [fact] });
       const view = async (path: string): Promise<string> => (await me.browser.go(`/dashboard/api/${path}`)).text();
       const page = await (await me.browser.go("/account")).text();
-      const download = (): Promise<Response> => me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
-      let zip = await download();
-      // The one before can have arrived whole a moment before the server calls it ended (seen on bun).
-      for (let i = 0; i < 20 && zip.status === 429; i += 1) {
-        await zip.arrayBuffer();
-        await new Promise((r) => setTimeout(r, 100));
-        zip = await download();
-      }
+      const zip = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
       assert.equal(zip.status, 200);
       return {
         byId: JSON.stringify(byId).includes(FACT),
