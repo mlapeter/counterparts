@@ -48,6 +48,7 @@ import { copyOf } from "./page-cut.js";
 import { pagesApart, unprintPages } from "./page.js";
 import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
+import { onlyIntroduces } from "./starters.js";
 import type { AccountLog } from "./log.js";
 import type { SyncTables } from "./tables.js";
 import type { AnyAction, ActionDraft, ActionId, FeelingAsWritten, MemoryAsWritten, Ref, VersionAsWritten } from "./types.js";
@@ -333,11 +334,11 @@ class Sieve {
 
   /** Does an entry that isn't a delete's own say it? */
   quotes(a: AnyAction | null): boolean {
-    return a !== null && typeof a === "object" && a.payload !== null && !DELETES.has(a.kind) && this.said(a.payload).size > 0;
+    return a !== null && typeof a === "object" && a.payload !== null && !DELETES.has(a.kind) && !onlyIntroduces(a) && this.said(a.payload).size > 0;
   }
 
   take(a: AnyAction | null): void {
-    if (a === null || typeof a !== "object" || a.payload === null || typeof a.payload !== "object" || DELETES.has(a.kind)) return;
+    if (a === null || typeof a !== "object" || a.payload === null || typeof a.payload !== "object" || DELETES.has(a.kind) || onlyIntroduces(a)) return;
     const p = a.payload as Readonly<Record<string, unknown>>;
     if (a.kind === "page.write") this.lastPage = a.id;
     if (onlyAReason(a.kind)) this.last.set(oneOfThem(a), a.id);

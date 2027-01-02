@@ -4,10 +4,12 @@ import { test } from "node:test";
 
 import { Store } from "../../src/core/store/index.js";
 import { plantTold } from "../../src/core/told.js";
+import { StoreLog } from "../src/sync-log.js";
 import { HOUR, World, correct, forget, level, settled, standing } from "./sync-end-to-end-kit.js";
 import type { Place } from "./sync-end-to-end-kit.js";
 
 const TAKE = "Told: taking the memory with them";
+const WELL = "Told: how I use my memory well";
 const GUIDE = "Told: tips to offer once";
 const own = (p: Place, title: string): Promise<string | undefined> => p.look((s) => s.toldIds().find((id) => s.row(id)?.title === title));
 const saying = (p: Place, word: string): Promise<number> => p.look((s) => s.list({ type: "memory", archived: false }).filter((id) => (s.row(id)?.body ?? "").includes(word)).length);
@@ -49,6 +51,46 @@ test("a correction takes the place of everybody's own, a delete reaches it, and 
     assert.equal(await own(ann.online, GUIDE), undefined);
     for (const p of everywhere) assert.equal(await saying(p, "Offer one when it fits"), 0, p.name);
     for (const p of everywhere) await settled(p);
+  } finally {
+    await w.close();
+  }
+});
+
+test("one deleted and erased, and one let go of, while the desk was off: both are gone there when it comes back, and on a computer that joins later", { timeout: 60_000 }, async () => {
+  const w = await World.open("starters-away");
+  try {
+    const ann = w.person("ann@example.com");
+    const [laptop, desk, third] = [await ann.computer("laptop"), await ann.computer("desk"), await ann.computer("third")];
+    for (const m of [laptop, desk, third]) {
+      const s = Store.open({ dir: m.dir });
+      plantTold(s, "local");
+      s.close();
+    }
+    for (const m of [laptop, desk]) await m.syncOn();
+    await level(laptop, desk);
+    const [a, b, c] = [await own(laptop, WELL), await own(desk, WELL), await own(third, WELL)];
+    const [a2, b2, c2] = [await own(laptop, GUIDE), await own(desk, GUIDE), await own(third, GUIDE)];
+    assert.ok(a !== undefined && b !== undefined && c !== undefined && a2 !== undefined && b2 !== undefined && c2 !== undefined);
+    await forget(laptop, a);
+    const mine = Store.open({ dir: laptop.dir });
+    mine.withAction(() => mine.archive(a2, "let-go"));
+    mine.close();
+    await level(laptop);
+    await w.pass(30 * HOUR);
+    await laptop.worker();
+    await level(laptop);
+    assert.equal((await standing(laptop, a)).is, "erased");
+    // And everything that has somebody's words leaves the log.
+    await ann.online.look((s) => new StoreLog(s).emptyOld(async () => undefined, { all: true }));
+
+    await third.syncOn();
+    await level(desk, third, laptop);
+    await w.pass(30 * HOUR);
+    for (const m of [desk, third, laptop]) await m.worker();
+    await level(desk, third, laptop);
+    assert.deepEqual([(await standing(desk, b)).is, (await standing(third, c)).is], ["erased", "erased"]);
+    assert.deepEqual([(await standing(desk, b2)).is, (await standing(third, c2)).is], ["put away", "put away"]);
+    for (const p of [laptop, desk, third, ann.online]) await settled(p);
   } finally {
     await w.close();
   }

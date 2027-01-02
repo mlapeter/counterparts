@@ -109,16 +109,18 @@ export function meetStarter(ctx: ApplyContext<"save">): Outcome | null {
   const own = known?.id ?? called ?? (name === null ? undefined : ownStarter(store, tables, name));
   const row = own === undefined ? undefined : store.row(own);
   const held = own !== undefined && store.holdState(own) !== null;
-  const mine = own !== undefined && row !== undefined && !held && isReworded(store, own);
-  // None of that name here, or one in our person's own words, which theirs says nothing of.
-  if (own === undefined || (known === undefined && called === undefined && asPlanted && mine)) {
+  const gone = own !== undefined && (row === undefined || store.isErased(own));
+  const mine = !gone && own !== undefined && !held && isReworded(store, own);
+  // None of that name here, or one in our person's own words, which theirs says nothing of. Or the other way round: ours was
+  // erased, which says nothing of words a person gave theirs, unheard. Those stay there, so they come here, as a memory of their own.
+  if (own === undefined || (known === undefined && called === undefined && (asPlanted ? mine : gone))) {
     tables.set(`${NOT_HERE}${m.id}`, asPlanted ? "1" : null);
     return asPlanted ? { is: "already" } : null;
   }
   tables.set(`${NOT_HERE}${m.id}`, null);
   if (known === undefined) tables.join(m.id, own, "same-starter", store.now());
   // Gone here, or on its 24 hours: so is the other.
-  if (row === undefined) return { is: "already" };
+  if (gone || row === undefined) return { is: "already" };
   if (held) return payload.strength === undefined ? { is: "already" } : null;
   // What was put on it comes, and our build's words stay.
   if (asPlanted) return sameOne(ctx, own, { ...m, title: row.title, body: row.body }, { earlier: [], strength: payload.strength, changed: undefined });

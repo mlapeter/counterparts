@@ -18,7 +18,7 @@ import { needsOf, wordsOf } from "./kinds.js";
 import { STATE } from "./tables.js";
 import type { Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
-import type { ActionDraft, MemoryAsWritten, Ref, VersionAsWritten } from "./types.js";
+import type { ActionDraft, AnyAction, MemoryAsWritten, Payloads, Ref, VersionAsWritten } from "./types.js";
 
 export const NOT_HERE = "starter.nothere.";
 const MINE = "starter.mine.";
@@ -30,6 +30,13 @@ const NAMES: ReadonlyMap<string, string> = (() => {
   return new Map([...toldSet("demo").map((m) => [m.title, m.title] as const), ...pairs]);
 })();
 export const nameOf = (titles: readonly (string | null)[]): string | null => titles.map((t) => NAMES.get(t ?? "")).find((n) => n !== undefined) ?? null;
+
+/**
+ * AN ENTRY THAT ONLY SAYS WHICH STARTER AN ID IS: our own words and nobody's. It stays in the log whole, as the delete or
+ * the let-go after it does, when the starter is erased too: a computer that was away or joins late can't place those
+ * without it, and no row of the account's says it again.
+ */
+export const onlyIntroduces = (a: AnyAction): boolean => a.kind === "save" && a.payload !== null && a.words.length === 0 && (a.payload as Payloads["save"]).memory?.source === TOLD_SOURCE;
 
 type Worded = { readonly title: string | null; readonly body: string; readonly reason: string };
 /** Did somebody give it other words, here? An update's own words for it, a let-go and a replacement are not that. */
