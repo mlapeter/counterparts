@@ -226,7 +226,10 @@ describe("a cold first chat on claude.ai meets", () => {
   test("every other host's words are unchanged", () => {
     const base = { name: null, uninstall: "run counterparts uninstall in a terminal", home: "~/.counterparts", dreaming: "ask" as const, folders: false, plugin: false, state: "offered" as const };
     const desk = meetingInstructions(base);
-    expect(desk).toContain("stays on this computer");
+    expect(desk).toContain("a memory that's mine, kept on this computer, so I can");
+    // True with sync on too.
+    expect(desk).not.toContain("stays on this computer");
+    expect(desk).toContain("everything is in ~/.counterparts on this computer, and if you turn on sync, your online account keeps a copy of your memories too.");
     expect(desk).toContain(RETENTION_LINE);
     expect(desk).toContain("removing it: run counterparts uninstall in a terminal.");
     expect(offerLine("not_started")).toContain("They installed a memory plugin to be known");

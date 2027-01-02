@@ -67,8 +67,11 @@ thing and is safe to run again. It asks two things, and you can skip either of t
   Hooks and settings from other tools are left alone.
 
 There are no API keys. Search by meaning is turned on for you and runs on your machine,
-and your memory leaves it only through Claude Code itself. Counterparts makes one request
-of its own: once a day, the background worker that Claude Code's hooks start asks
+and your memory leaves it only through Claude Code itself, unless you turn on sync. Sync
+keeps one memory the same on all your computers, through an online account, and is off until
+you turn it on with `counterparts sync --on`;
+[what it sends, and what it doesn't](../README.md#what-leaves-your-machine). Apart from that,
+Counterparts makes one request of its own: once a day, the background worker that Claude Code's hooks start asks
 registry.npmjs.org for the newest version number, and sends nothing about you or your
 memory. To stop it, set `"updateCheck": false` in `~/.counterparts/claude-code.json`, or ask
 Claude to stop the update reminders. `COUNTERPARTS_UPDATE_CHECK=off` or Claude Code's
@@ -160,7 +163,8 @@ counterparts connect --host codex
 ```
 
 That appends four hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) after any other tool's, and
-adds a `counterparts` MCP server to `~/.codex/config.toml`; both files are backed up first.
+adds a `counterparts` MCP server to `~/.codex/config.toml`, and adds a short marked note to
+`~/.codex/AGENTS.md` telling Codex to use the memory; each file is backed up first.
 **Then one step is yours:** start Codex, type `/hooks`, approve the four Counterparts hooks, and
 restart Codex. Codex skips a hook until you approve it, and asks again if an update changes its
 command. `counterparts doctor` says which are approved.

@@ -1,34 +1,30 @@
 /**
- * DOES A TEXT SAY NEARLY WHAT A DELETED MEMORY SAID? (2027-01-01.) Asked only
+ * DOES A TEXT SAY WHAT A DELETED MEMORY SAID, OR NEARLY? (2027-01-01.) Asked only
  * where nothing links the two: a link (made from it, was shown it, changed it)
- * says more than any words do. A phrase that everybody uses is no answer.
+ * says more than any words do.
  *
- * STRONG, and nothing else counts:
- *   a run of six words that both have, two of them telling;
- *   or one sentence with half the words of meaning in one of the memory's, four
- *   or more of them, two of them telling.
- * A word is telling when it isn't one that everybody's sentences have: by a
- * short list (English), and, in a store large enough to know, by how many of
- * its memories have it.
+ * WORD FOR WORD comes first: somebody asked for the words to go, so a real
+ * quotation must not stay. Any six words in a row, the whole of a memory that is
+ * shorter (a name, a number, "I hate him"), or its title. Writing without spaces
+ * goes by its letters. But six to eight words, and a title, are everybody's when
+ * three other memories have them too, and then they quote none of them.
  *
- * MEASURED on 40 invented memories, each with a quotation, one lightly changed,
- * one retold, an everyday phrase of six words or more shared with something
- * unrelated, and a shared name (16 of the 40 written afterwards, and not tuned
- * on): 39 of 40 quotations and 39 of 40 changed ones found, none of the retold;
- * 2 of 40 everyday phrases taken wrongly, no name, and none of 19,960 other
- * pairs. Any six words in a row, which this takes the place of: 39, 18 and
- * none; 19 of 40 everyday phrases, and 89 other pairs.
+ * NEARLY: a sentence with half the words of meaning in one of the memory's, four
+ * or more of them, two of them telling. A word tells when it isn't one that
+ * everybody's sentences have: by a short list (English), and, in a store large
+ * enough to know, by how many of its memories have it.
+ *
+ * The numbers, on invented text only, are in `store/NOTES.md` (2027-01-01). Not
+ * found: a retelling, and in writing without spaces most light changes.
  */
 import { STOPWORDS } from "./recall/reference.js";
-import { contentWords } from "./self/set-down.js";
+import { contentWords } from "./self/content-words.js";
 import { sentencesOf } from "./time.js";
 import type { Store } from "./store/index.js";
 
 const RUN = 6;
 const TELLING = 2;
 const SHARED = 4;
-/** A whole text shorter than a run is a quotation only with more that tells in it: "the garden gate" is anybody's. */
-const SHORT_TELLING = 3;
 /** Below this many memories a store can't say which words are everybody's. */
 const KNOWS_WORDS = 100;
 const EVERYBODYS = 0.05;
@@ -41,19 +37,12 @@ const EVERYDAY: readonly string[] = (
   "honest opinion sorry forget remember care people person work home place part kind hours minutes while around back down out off away never always often " +
   "every each other such own same once until though although whether both either neither"
 ).split(" ");
-
 const wordsOf = (text: string): string[] =>
   text.toLowerCase().replace(/[’‘]/g, "'").split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/'s$|^'+|'+$/g, "")).filter((w) => w.length > 0);
 const stemmed = (words: Iterable<string>): Set<string> => new Set([...words].flatMap((w) => [...contentWords(w)]));
-/** Made when first asked: while the files load, what these come from may not be there yet. */
-let plainWords: { readonly words: ReadonlySet<string>; readonly stems: ReadonlySet<string> } | undefined;
-const plain = (): { readonly words: ReadonlySet<string>; readonly stems: ReadonlySet<string> } => {
-  if (plainWords === undefined) {
-    const words = new Set([...EVERYDAY, ...STOPWORDS]);
-    plainWords = { words, stems: stemmed(words) };
-  }
-  return plainWords;
-};
+/** Everybody's words, and their stems. */
+const PLAIN: ReadonlySet<string> = new Set([...EVERYDAY, ...STOPWORDS]);
+const PLAIN_STEMS: ReadonlySet<string> = stemmed(PLAIN);
 
 /** The stems among these that many of this store's memories have. None where it can't tell. */
 function everybodys(store: Pick<Store, "list" | "docFrequency">, words: ReadonlySet<string>): Set<string> {
@@ -67,39 +56,118 @@ function everybodys(store: Pick<Store, "list" | "docFrequency">, words: Readonly
   }
 }
 
-/** Which words tell, where these texts are in question: a run of six that has two of them, or a whole shorter text that has three, is a quotation. */
-function tellingIn(store: Pick<Store, "list" | "docFrequency">, all: readonly (readonly string[])[]): { readonly common: ReadonlySet<string>; readonly quotes: (run: readonly string[]) => boolean } {
-  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !plain().words.has(w))));
-  const tells = (w: string): boolean => w.length > 2 && !plain().words.has(w) && ![...contentWords(w)].some((s) => common.has(s) || plain().stems.has(s));
-  return { common, quotes: (run) => new Set(run.filter(tells)).size >= (run.length < RUN ? SHORT_TELLING : TELLING) };
+/** What likeness is asked about beside the texts themselves. */
+export interface LikenessOptions {
+  /** The memory's name for itself. A label more than words it said, so the whole of it has to be found. */
+  readonly title?: string | null;
+  /**
+   * Texts of OTHER live memories that may have a phrase: those this SQL LIKE pattern finds. A phrase that several have
+   * is everybody's. Left out, or thrown from: none, so the text is taken to quote this one. Asked only of a phrase that
+   * was found, and once; some are enough.
+   */
+  readonly elsewhere?: (like: string) => readonly string[];
 }
 
-/** Of these texts of deleted memories, does another say nearly the same? Made while they are still here. */
-export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[]): (text: string | null | undefined) => boolean {
-  const all = texts.map(wordsOf).filter((w) => w.length > 0);
-  const { common, quotes } = tellingIn(store, all);
+/** As long a run as this is a quotation, whatever its words: "what I said to her at the table was not". */
+const LONG = 9;
+/** This many other memories with the phrase, and it is everybody's. */
+const OTHERS = 3;
+/** A title shorter than this names anything (the rule since 2026-09-26). */
+const TITLE_CHARS = 8;
+/**
+ * Writing without spaces goes by its letters: about six words, `telling` of them not plain kana. `whole`: a short
+ * text that is all there is of the memory.
+ */
+const UNSPACED = [
+  { script: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u, content: /[\p{Script=Han}\p{Script=Katakana}\p{N}]/u, run: 10, telling: 3, whole: 4 },
+  { script: /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u, content: /./u, run: 20, telling: 0, whole: 8 },
+] as const;
+const lettersOf = (text: string): string[] => [...text.normalize("NFKC").toLowerCase()].filter((c) => /[\p{L}\p{M}\p{N}]/u.test(c));
 
-  const runs = new Map<number, Set<string>>();
-  for (const w of all) {
-    const n = Math.min(w.length, RUN);
-    for (let i = 0; i + n <= w.length; i += 1) {
-      const run = w.slice(i, i + n);
-      if (quotes(run)) runs.set(n, (runs.get(n) ?? new Set()).add(run.join(" ")));
+/** Each run of `n` in `list`. */
+function* runsOf(list: readonly string[], n: number): Generator<readonly string[]> {
+  for (let i = 0; i + n <= list.length; i += 1) yield list.slice(i, i + n);
+}
+
+/**
+ * Of these texts of deleted memories, does another say nearly the same? Made while they are still here. Two ways:
+ * WORD FOR WORD, so that what somebody asked to have gone doesn't stay (`quoted` below), or NEARLY (`near`).
+ */
+export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[], opts: LikenessOptions = {}): (text: string | null | undefined) => boolean {
+  const all = texts.map(wordsOf).filter((w) => w.length > 0);
+  const title = opts.title ?? "";
+  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
+  // Two letters are a word in Korean, and a whole number tells at any length.
+  const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !PLAIN.has(w) && ![...contentWords(w)].some((s) => PLAIN_STEMS.has(s));
+  const asked = new Map<string, boolean>();
+  const others = (phrase: readonly string[], unspaced: boolean): boolean => {
+    const key = phrase.join(" ");
+    const known = asked.get(key);
+    if (known !== undefined) return known;
+    const is = ask(phrase, unspaced);
+    asked.set(key, is);
+    return is;
+  };
+  const ask = (phrase: readonly string[], unspaced: boolean): boolean => {
+    try {
+      const maybe = opts.elsewhere?.(`%${phrase.join(unspaced ? "" : "%").replace(/'/g, "_")}%`) ?? [];
+      const has = (t: string): boolean => (unspaced ? lettersOf(t).join("").includes(phrase.join("")) : ` ${wordsOf(t).join(" ")} `.includes(` ${phrase.join(" ")} `));
+      return maybe.filter(has).length >= OTHERS;
+    } catch {
+      return false;
+    }
+  };
+
+  // WORD FOR WORD. By the length of the run: whether it can be everybody's, and has to be asked about.
+  const runs = new Map<string, { words: readonly string[]; ask: boolean }>();
+  const add = (words: readonly string[], ask: boolean): void => void (runs.get(words.join(" "))?.ask === false || runs.set(words.join(" "), { words, ask }));
+  const letters = new Map<string, { words: readonly string[]; ask: boolean; script: RegExp }>();
+  for (const t of texts) {
+    const w = wordsOf(t);
+    for (const run of runsOf(w, LONG)) add(run, false);
+    for (const s of sentencesOf(t).map(wordsOf)) if (s.length >= RUN) add(s, false);
+    for (const run of runsOf(w, RUN)) add(run, true);
+    // All there is of the memory: a name, a number, "I hate him". One or two words only when they tell, and ask.
+    if (w.length > 0 && w.length < RUN && (w.length > 2 || w.some(tells))) add(w, w.length <= 2);
+  }
+  const name = wordsOf(title);
+  if (title.trim().length >= TITLE_CHARS && name.length > 0 && !runs.has(name.join(" "))) add(name, name.length < LONG);
+  for (const u of UNSPACED) {
+    for (const t of [...texts, title]) {
+      if (!u.script.test(t)) continue;
+      const l = lettersOf(t);
+      const whole = l.length < u.run;
+      if (whole && l.length < (t === title && !texts.includes(t) ? TITLE_CHARS : u.whole)) continue;
+      for (const run of runsOf(l, whole ? l.length : u.run)) {
+        if (run.filter((c) => u.script.test(c)).length * 2 < run.length) continue;
+        if (!whole && run.filter((c) => u.content.test(c)).length < u.telling) continue;
+        letters.set(run.join(""), { words: run, ask: !(whole && texts.includes(t)), script: u.script });
+      }
     }
   }
-  const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => contentWords(s)).filter((s) => s.size >= SHARED);
+  const sizes = new Set([...runs.values()].map((r) => r.words.length));
+  const quoted = (text: string): boolean => {
+    const w = wordsOf(text);
+    for (const n of sizes) {
+      for (const run of runsOf(w, n)) {
+        const of = runs.get(run.join(" "));
+        if (of !== undefined && !(of.ask && others(of.words, false))) return true;
+      }
+    }
+    if (letters.size === 0) return false;
+    const l = lettersOf(text).join("");
+    for (const [run, of] of letters) if (l.includes(run) && !(of.ask && others(of.words, true))) return true;
+    return false;
+  };
 
+  // NEARLY: a sentence with half the words of meaning in one of the memory's.
+  const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => contentWords(s)).filter((s) => s.size >= SHARED);
   const near = (sentence: string): boolean => {
     const has = contentWords(sentence);
     return sentences.some((of) => {
       const shared = [...of].filter((w) => has.has(w));
-      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !plain().stems.has(w) && !common.has(w)).length >= TELLING;
+      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !PLAIN_STEMS.has(w) && !common.has(w)).length >= TELLING;
     });
   };
-  return (text) => {
-    if (text === null || text === undefined || text === "") return false;
-    const w = wordsOf(text);
-    for (const [n, known] of runs) for (let i = 0; i + n <= w.length; i += 1) if (known.has(w.slice(i, i + n).join(" "))) return true;
-    return sentencesOf(text).some(near);
-  };
+  return (text) => text !== null && text !== undefined && text !== "" && (quoted(text) || sentencesOf(text).some(near));
 }

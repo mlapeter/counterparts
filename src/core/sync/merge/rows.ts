@@ -21,6 +21,7 @@
  */
 import { changedAsWritten } from "../handlers/land.js";
 import { pairId } from "../handlers/stands.js";
+import { handedAtNight, nightDays } from "../handed.js";
 import { HANDOFF_META_SESSION, HANDOFF_ROLE, handoffAuthorship } from "../../handoff/index.js";
 import { unfade } from "../../physics/index.js";
 import { CORRECTED_REASON, provisionalOf, settleDetail } from "../../reconsolidation.js";
@@ -38,8 +39,8 @@ import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { aboutTold } from "../handlers/about.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
-import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason } from "../delete-state.js";
-import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
+import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf } from "../delete-state.js";
+import { MADE_OF_KEPT, madeFrom, ONLY_HERE } from "../made-from.js";
 import { MADE_BY_A_SETTLE, OUT, backIsTold, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
 import { undoneApart } from "../tag-words.js";
 import { STATE } from "../tables.js";
@@ -415,7 +416,12 @@ class Reader {
     const gone = new Map<string, Instant>();
     for (const r of this.store.removalRecord()) if (["dark", "chased", "complete"].includes(r.stage) && !gone.has(r.memory_id)) gone.set(r.memory_id, r.at);
     // Erased and brought back (an undo taken in time elsewhere) is not erased.
-    for (const [id, at] of gone) if (this.store.isErased(id)) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null } });
+    for (const [id, at] of gone) {
+      if (!this.store.isErased(id)) continue;
+      const ends = endsOf(this.store, id);
+      if (ends === null) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null } });
+      else for (const heldAt of ends) this.put(`erase_${id}_${String(heldAt)}`, at, { kind: "erase", payload: { id, heldAt } });
+    }
     // Taken back: who heard of the delete has to hear of that too, or erases it when its day is over.
     for (const id of new Set(this.store.removalRecord().map((r) => r.memory_id))) {
       if (this.store.isErased(id)) continue;
@@ -552,7 +558,9 @@ class Reader {
    * memory's. Written down (`keep`), so that what is done to it later doesn't send it either.
    */
   private madeOfKept(row: MemoryRow): boolean {
-    return madeOfKept(this.store, row, (x) => this.isKept(x));
+    // One that is only here since its undo keeps back what nobody else has, and not what they have from it (`Store#othersHave`).
+    const theirs = this.store.othersHave(row);
+    return madeOfKept(this.store, row, (x) => this.isKept(x) && !(theirs && this.store.syncRead((t) => t.whyHere(x)) === ONLY_HERE));
   }
   private keepWhatWasMade(id: Ref): void {
     // It went before, or came from another computer: what becomes of it has to follow, so it goes on as it was.
@@ -576,10 +584,10 @@ class Reader {
       if (from) this.nightsHere.set(id, MADE_OF_KEPT);
       else if (known.length === 0) this.nightsHere.set(id, FROM_UNKNOWN);
     };
-    for (const d of store.dreams({ limit: NO_LIMIT })) if (d.journal !== null) of(d.id, [...idsIn(d.shown), ...store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2])], null);
+    for (const d of store.dreams({ limit: NO_LIMIT })) if (d.journal !== null) of(d.id, [...idsIn(d.shown), ...handedAtNight(store, nightDays(d.date)), ...store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2])], null);
     for (const r of store.reflections({ limit: NO_LIMIT })) {
       if (r.entry === null && r.share === null) continue;
-      of(r.id, [...idsIn(r.shown), ...idsIn(r.cites), ...idsIn(r.share_cites)], r.dream_id);
+      of(r.id, [...idsIn(r.shown), ...handedAtNight(store, nightDays(r.date)), ...idsIn(r.cites), ...idsIn(r.share_cites)], r.dream_id);
       if (r.entry_id !== null && this.nightsHere.has(r.id) && !this.kept.has(r.entry_id)) this.keepWhatWasMade(r.entry_id);
     }
   }
@@ -916,14 +924,14 @@ class Reader {
       const copy = this.toComputers ? history.copy(i, sent, { held: sent(v.hash)?.held }) : { body: v.body, meta: v.meta, goes: true, held: [], told: true };
       const body = keys.size === 0 ? copy.body : cutSentences(copy.body, (s) => keys.has(claimKey(s))).body;
       const meta: Record<string, unknown> = { ...copy.meta };
-      // It was written because of a memory erased since, and says so.
-      if (cut?.at.has(at) === true) meta["reason"] = TAKEN_OUT;
       if (!copy.goes) {
         // The others have all there is of it, or nothing of it may go.
         this.pages.set(v.hash, { of: saw ?? "", held: copy.held });
         if (copy.body.trim() === "") this.stays(id, "quotes-what-stays");
         continue;
       }
+      // It was written because of a memory erased since, and says so.
+      if (cut?.at.has(at) === true) meta["reason"] = TAKEN_OUT;
       if (body.trim() === "" || this.tellsOfHeld(body)) {
         this.stays(id, "names-a-deleted-memory");
         continue;

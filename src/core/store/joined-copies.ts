@@ -110,7 +110,7 @@ export function exactCopiesOf(store: Store, id: string, opts: { finish?: boolean
 
 /**
  * `same`: the same sentence, standing on its own (or the memory this one was joined to). `joined`: joined to it, and
- * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one. `source`: this one was
+ * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one, or a belief rests on it. `source`: this one was
  * written by a dream from it. `earlier`: one that this one
  * updated, which stays as an earlier version. `corrected`: one it corrected, kept out of recall. `replaced`: a row
  * whose place it took, kept the same way.
@@ -179,6 +179,10 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
       add(r.id, "made-from");
     }
   }
+  // And a belief that rests on it: put in other words, and maybe these.
+  for (const at of [id, ...taken]) {
+    for (const r of store["ops"].all<{ id: string }>(`SELECT id FROM memories WHERE type = 'schema' AND archived = 0 AND CASE WHEN json_valid(meta) THEN EXISTS (SELECT 1 FROM json_each(meta, '$.groundedIn') WHERE value = ?) END ORDER BY id`, at)) add(r.id, "made-from");
+  }
   for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
   return [...out].map(([x, how]) => ({ id: x, how }));
 }
@@ -215,4 +219,23 @@ export function copiesLeftBehind(store: Store): LeftCopy[] {
   };
   for (const id of erased) walk(id, id, true);
   return [...out.values()];
+}
+
+/**
+ * A person card's facts written from these (2026-12-23) are their words again: out of sight now, and erased by the sweep
+ * as anything deleted in chat is. Returns how many it put away; one that is already is left as it is, and so is one
+ * somebody brought back after the erase: a clean-up asks this again.
+ */
+export function holdCardFacts(store: Store, ids: readonly string[]): number {
+  let n = 0;
+  for (const id of ids) {
+    const erased = store.removalRecord(id).find((r) => r.stage === "chased")?.seq ?? Infinity;
+    for (const fact of store.cardFactsCiting(id, true)) {
+      const last = store.removalRecord(fact).at(-1);
+      if (store.holdState(fact) !== null || (last?.stage === "released" && last.seq > erased)) continue;
+      store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
+      n += 1;
+    }
+  }
+  return n;
 }

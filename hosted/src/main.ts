@@ -144,6 +144,7 @@ import type { SharedEmbedder } from "./tenants.js";
 import { MoveIn } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import { livedMemories } from "./move-in-stage.js";
+import { LOOK_APART_MS, SideFiles } from "./side-file.js";
 import { emptyLog, hasLog } from "./sync-copy.js";
 import { STORE_QUOTA_BYTES } from "./limits.js";
 import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recoverySealerFromEnv, volumeWrapperFromEnv } from "./keys.js";
@@ -493,32 +494,54 @@ export async function restoreCommand(dataRoot: string, backup: AppBackupOptions,
  * Into a store that already holds memories it is refused. With `HOSTED_SYNC=1` and `--together` (the person's own
  * choice, asked for) the two are put together; `import <email> --undo` takes that back, for a day, switch or no switch.
  */
+/** A little over the time between two looks, so each finds the next one due. */
+const LOOK_MS = LOOK_APART_MS + 5_000;
+
 /**
  * `main.ts sync-empty`: every word out of every account's sync log, now. For after `HOSTED_SYNC` is switched off, when
  * nothing of sync runs and so nothing empties them in time. Beside a running server or without one. The memories stay, and
  * so does each entry's place, and every delete; with sync on again a computer that had missed some is sent them from its online memory.
- * Says counts, and a store by its tag.
+ * With backups running the write-ahead files beside the stores are cleared as after an erase (`side-file.ts`), by this process:
+ * it waits for that, `LOOKS` looks at most, about six minutes. One still owed then is the server's from its next start. Says counts, and a store by its tag.
  */
-export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string; ok: boolean }> {
+export async function syncEmptyCommand(dataRoot: string, time: { readonly now: () => number; readonly aLook: () => Promise<unknown> } = { now: Date.now, aLook: () => new Promise((r) => setTimeout(r, LOOK_MS)) }): Promise<{ text: string; ok: boolean }> {
+  const LOOKS = 12;
   const accountsPath = join(dataRoot, "control", "accounts.sqlite");
   if (!existsSync(accountsPath)) return { text: "refused: no accounts database here.", ok: false };
-  const accounts = new Accounts({ path: accountsPath });
+  const accounts = new Accounts({ path: accountsPath, now: time.now });
   let emptied = 0;
   const inUse: string[] = [];
   const unread: string[] = [];
-  const beside: string[] = [];
+  const beside = new Set<string>();
   const failed: string[] = [];
+  const dirOf = (storeId: string): string => join(tenantDir(join(dataRoot, "tenants"), storeId), "store");
+  const sideFiles = new SideFiles({
+    accounts,
+    databaseOf: (id) => join(dirOf(id), DATABASE_FILE),
+    // No queue here: a running server's calls are another process's, which wait for the lock (`clear-file.ts#BOUNDS`).
+    aside: (_id, fn) => fn(),
+    now: time.now,
+    // Still owed, and said below.
+    onError: () => undefined,
+  });
   try {
     for (const storeId of accounts.liveStoreIds()) {
-      const dir = join(tenantDir(join(dataRoot, "tenants"), storeId), "store");
+      const dir = dirOf(storeId);
       // One set to be deleted is never opened, and goes whole within the day.
       if (accounts.storeLocked(storeId)) continue;
       try {
         if (!hasLog(join(dir, DATABASE_FILE))) continue;
-        const store = Store.open({ dir });
+        const store = Store.open({ dir, now: time.now });
         try {
-          const got = await emptyLog(store);
-          if (got !== "done") (got === "in use" ? inUse : got === "unread" ? unread : beside).push(storeTag(storeId));
+          const got = await emptyLog(store, () => sideFiles.owe(storeId));
+          if (got === "in use") inUse.push(storeTag(storeId));
+          if (got === "unread") unread.push(storeTag(storeId));
+          // Also what the last run of this, or an erase, left.
+          if (accounts.sideFile(storeId) !== null) {
+            beside.add(storeId);
+            // Now, whenever the server would have come back to it.
+            accounts.sideFileLater(storeId, time.now());
+          }
           emptied += 1;
         } finally {
           store.close();
@@ -527,17 +550,22 @@ export async function syncEmptyCommand(dataRoot: string): Promise<{ text: string
         failed.push(storeTag(storeId));
       }
     }
+    for (let n = 0; n < LOOKS && beside.size > 0; n += 1) {
+      if (n > 0) await time.aLook();
+      await sideFiles.run();
+      for (const id of beside) if (accounts.sideFile(id) === null) beside.delete(id);
+    }
   } finally {
     accounts.close();
   }
   const text = [
     `emptied the words of ${String(emptied)} sync log${emptied === 1 ? "" : "s"}; the memories are as they were`,
     ...(inUse.length === 0 ? [] : [`in use just now, so their files still hold what was taken out (run this again): ${inUse.join(", ")}`]),
-    ...(beside.length === 0 ? [] : [`cleared, but the write-ahead files beside them still hold what was taken out, because backups are reading from them (run this again in a few minutes): ${beside.join(", ")}`]),
+    ...(beside.size === 0 ? [] : [`cleared, but the write-ahead files beside them still hold what was taken out, because backups are reading from them (run this again in a few minutes): ${[...beside].map((id) => storeTag(id)).join(", ")}`]),
     ...(unread.length === 0 ? [] : [`kept whole, entries their online memory was sent and hasn't read yet (HOSTED_SYNC on reads them): ${unread.join(", ")}`]),
     ...(failed.length === 0 ? [] : [`couldn't be opened (run this again): ${failed.join(", ")}`]),
   ].join("\n");
-  return { text, ok: inUse.length + unread.length + beside.length + failed.length === 0 };
+  return { text, ok: inUse.length + unread.length + beside.size + failed.length === 0 };
 }
 
 /** The page's question, as the operator meets it. */
@@ -851,10 +879,12 @@ export function eventLine(name: string, store: string, detail?: string): string 
   if (name === "retention.waiting") return `[hosted] ${name} n=${store}: deleted accounts past their 365 days are waiting to be forgotten (uploads not proven landing yet, or the bucket not clean). A stale-uploads line is the thing to fix\n`;
   if (name === "backup.ensure.failed") return `[hosted] ${name} storeTag=${store}: this store is NOT backed up yet (its key or its place in litestream.yml failed; the audit has it). It is tried again every ten minutes once it has a key, and at the next restart, which retries it, and gives it a key if the bucket holds nothing of it\n`;
   if (name === "backup.ensure.finished") return `[hosted] ${name} storeTag=${store}: a store whose backup set-up had failed is backed up now\n`;
-  if (name === "removal.overdue") return `[hosted] ${name} storeTag=${store}: a memory deleted in chat is overdue: more than 48 h past its erase, or claimed by an erase that didn't finish (it keeps failing, or the timer never reached it). It stays hidden; the audit has removal.failed. Said once per hold\n`;
+  if (name === "removal.overdue") return `[hosted] ${name} storeTag=${store}: a memory deleted in chat is overdue: more than 48 h past its erase, or claimed by an erase that didn't finish (it keeps failing, or the timer never reached it), or erased with its words still in the store's write-ahead file a day later. It stays hidden; the audit has removal.failed. Said once per hold\n`;
   if (name === "mail.welcome.failed" || name === "mail.nudge.failed") return `[hosted] ${name} storeTag=${store}: a new account's ${name === "mail.welcome.failed" ? "welcome" : "day-two nudge"} (EM1) didn't send. It is not tried again (each goes at most once). The audit has it\n`;
   if (name === "delete.mail.failed") return `[hosted] ${name} storeTag=${store}: a delete's email (R9) didn't send. The delete stands; the person saw its page. The audit has it\n`;
   if (name === "backup.key.minted") return `[hosted] ${name} storeTag=${store}: this store served with no backup key, here or in the bucket, and the bucket holds nothing of it. It has a key now; backed up once this start is serving\n`;
+  if (name === "backup.waits") return `[hosted] ${name} storeTag=${store}: a database of this store is held, and has to be folded before Litestream reads it (read on as it is, its copy could go wrong), so it is left out of the backups for now. Tried again every 15 seconds and said again every hour; /readyz says backups: waits. If it lasts, something holds it open: a restart of the server lets go of it\n`;
+  if (name === "backup.back") return `[hosted] ${name} storeTag=${store}: the database that was left out of the backups is streamed again, from a full copy\n`;
   if (name === "backup.host.set-aside") return `[hosted] ${name} storeTag=${store}: a forced restore moved a product database aside (*.pre-restore-*, swept after a day) and put the bucket's in its place. The audit has it\n`;
   if (name === "backup.host.outside") return `[hosted] ${name} storeTag=${store}: a product database's folder resolves outside its tenant's dir (a symlink): it is NOT backed up or restored. Said once per start\n`;
   if (name === "backup.server.set-aside") return `[hosted] ${name}: a forced control restore moved a server database aside (*.pre-restore-*, swept after a day) and put the bucket's in its place. The restore's output names its path\n`;

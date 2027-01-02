@@ -258,7 +258,7 @@ import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
 import type { CoreDecision, CoreDecisionActor } from "./sleep/index.js";
 import type { CyclePartial, CycleReport } from "./sleep/index.js";
-import { earlierHandoffOf, ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, assertSafeDataDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
+import { earlierHandoffOf, ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, chosenDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
 import type {
   AboutMark,
   AddFeelingsResult,
@@ -568,14 +568,10 @@ export class Counterpart {
   private deliveryWalk: { day: number; chapters: Map<string, ChapterHere> } | null = null;
 
   private constructor(opts: CounterpartOptions) {
-    // THE PATH GUARD, BEFORE ANYTHING OPENS (scar §2.13). `dataDir()` asserts
-    // this for the environment-resolved path, but an EXPLICIT `dir` reaches
-    // `Store.open` unchecked — so a caller who passes one aims straight at v1's
-    // live memory with nothing in the way. Found live while writing
-    // `test/counterpart.test.ts`, which created a directory under `~/.bansai`
-    // before this line existed. Filed in `INTERFACE-GAPS.md` §2: the assertion
-    // belongs in `Store.open` too, and this is not a substitute for that.
-    if (opts.dir !== undefined) assertSafeDataDir(opts.dir);
+    // THE PATH GUARD, BEFORE ANYTHING OPENS (scar §2.13), and the folder read
+    // from the caller's own options (`paths.ts#chosenDir`): what reaches the
+    // store below is rebuilt, and a mistake in the argument would be gone.
+    const dir = chosenDir(opts);
     this.observer = isObserver(opts);
     this.pageWriterModeOpt = opts.pageWriterMode ?? "session";
     this.sameLinksOn = opts.sameLinks !== "off";
@@ -592,12 +588,13 @@ export class Counterpart {
       // recall, self, prospective and span-buffer halves already got, and a
       // seeded or replayed brain stops stamping the run day on every row.
       now: this.nowFn,
-      ...(opts.dir === undefined ? {} : { dir: opts.dir }),
+      dir,
       ...(opts.embed === undefined ? {} : { embed: opts.embed }),
       ...(opts.retentionDays === undefined ? {} : { retentionDays: opts.retentionDays }),
       ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),
       ...(opts.timeZone === undefined ? {} : { timeZone: opts.timeZone }),
       ...(opts.personCards === "off" ? { personCards: "off" as const } : {}),
+      ...(opts.walPages === undefined ? {} : { walPages: opts.walPages }),
       onEvent: (e: StoreEvent) => this.relay("store", e),
     });
 
@@ -864,8 +861,8 @@ export class Counterpart {
                 ok: false,
                 reason: written.reason,
                 bytes: written.bytes,
-                limit: this.self.tunables.PAGE_ROOM_BYTES,
-                note: pastRoomWords(written.bytes, this.self.tunables.PAGE_ROOM_BYTES),
+                limit: written.overRoom ?? this.self.tunables.PAGE_ROOM_BYTES,
+                note: pastRoomWords(written.bytes, written.overRoom ?? this.self.tunables.PAGE_ROOM_BYTES),
               }
             : written.reason === "too-large"
             ? { ok: false, reason: written.reason, bytes: written.bytes, limit: this.self.tunables.PAGE_MAX_BYTES, note }
@@ -880,8 +877,8 @@ export class Counterpart {
     if (opts.identity !== undefined) this.self.ensureIdentityCore(opts.identity);
   }
 
-  static open(opts: CounterpartOptions = {}): Counterpart {
-    return new Counterpart(opts);
+  static open(opts?: CounterpartOptions): Counterpart {
+    return new Counterpart(arguments.length === 0 ? {} : (opts as CounterpartOptions));
   }
 
   close(): void {
@@ -6482,7 +6479,8 @@ export class Counterpart {
     try {
       this.nightClosed = on === undefined ? NOTHING_CLOSED : closedToNight(this.store, on);
       // A night that reads my page without what stays here (`Self#nightPage`) reads no memory that stays either, whatever its folder.
-      const stays = this.self.nightCuts() ? this.store.keptHere() : [];
+      // Nor does the nightly run ever, page or not.
+      const stays = this.self.nightAlone || this.self.nightCuts() ? this.store.keptHere() : [];
       if (stays.length > 0) this.nightClosed = new Set([...this.nightClosed, ...stays]);
     } catch {
       this.nightClosed = NOTHING_CLOSED;

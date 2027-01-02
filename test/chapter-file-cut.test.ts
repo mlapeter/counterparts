@@ -11,9 +11,12 @@ import { dirname, join } from "node:path";
 
 import { runNight } from "../src/adapters/claude-code/index.js";
 import { run as cliRun } from "../src/adapters/cli/index.js";
+import { ownerRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { journalFilesFor, renderJournalCopy } from "../src/core/self/journal-file.js";
+import { journalFilesFor, renderJournalCopy, syncCutCopies } from "../src/core/self/journal-file.js";
+import { MENTION_CUT_REVISE_REASON } from "../src/core/self/mentions.js";
+import { REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
 
 const SCOPE = "/proj/boats";
 const DAY_MS = 86_400_000;
@@ -173,6 +176,49 @@ describe("a file that was left behind", () => {
     }
     boundary();
     same(y.episode);
+  });
+
+  test("a chapter erased by another process while its file is being written leaves none", async () => {
+    const y = yesterday();
+    await deleteInChat(y.id, { now: true });
+    writeFileSync(fileOf(y.episode), y.uncut);
+    const c = open();
+    const real = c.store.readProse.bind(c.store);
+    let erased = false;
+    c.store.readProse = (id) => {
+      const doc = real(id);
+      if (id === y.episode && !erased) {
+        erased = true;
+        const other = Store.open({ dir, snapshotsDir: join(root, "snaps") });
+        ownerRemoval(other, { targetId: id, actor: "owner", reason: "asked", requestedAt: Date.now() });
+        expect(journalFilesFor(dir, id)).toEqual([]);
+        other.close();
+      }
+      return doc;
+    };
+    expect(syncCutCopies(c.store, [MENTION_CUT_REVISE_REASON]).map((r) => r.outcome)).toEqual(["removed"]);
+    expect([erased, journalFilesFor(dir, y.episode)]).toEqual([true, []]);
+    c.close();
+  });
+
+  test("the memory erased, and then the chapter: the files follow each, and a boundary in between brings nothing back", async () => {
+    const y = yesterday();
+    await deleteInChat(y.id, { now: true });
+    const erase = (id: string): void => {
+      const s = Store.open({ dir, snapshotsDir: join(root, "snaps") });
+      sweepHeldRemovals(s, { now: Date.now() + REMOVAL_HOLD_MS + 60_000 });
+      if (s.row(id)!.body !== "") ownerRemoval(s, { targetId: id, actor: "owner", reason: "asked", requestedAt: Date.now() });
+      expect(s.removalRecord(id).at(-1)!.stage).toBe("complete");
+      s.close();
+    };
+    erase(y.id);
+    writeFileSync(fileOf(y.episode), y.uncut);
+    // Still found once the memory itself is gone for good.
+    boundary();
+    same(y.episode);
+    erase(y.episode);
+    boundary();
+    expect(journalFilesFor(dir, y.episode)).toEqual([]);
   });
 
   test("a deleted chapter's file is not written again", async () => {

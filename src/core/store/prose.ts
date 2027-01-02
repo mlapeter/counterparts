@@ -20,6 +20,7 @@
  *     and v1's named incident (a parser silently dropping tier, frequency,
  *     provenance and aliases on rewrite) is the reason it is checked at all.
  */
+import type { MemoryRow } from "./operational.js";
 import { createHash } from "node:crypto";
 import { StoreError } from "./errors.js";
 
@@ -169,4 +170,11 @@ export function bodyForStorage(body: unknown, id: string): string {
     throw new StoreError("PROSE_BODY_INVALID", { id, reason: "empty" });
   }
   return stored;
+}
+
+/** The folder a row was written in; a handoff keeps its own in its meta. "" when it has none. */
+export function folderOf(row: Pick<MemoryRow, "id" | "type" | "meta" | "origin_scope">): string {
+  if (typeof row.origin_scope === "string") return row.origin_scope;
+  const scope = row.type === "schema" ? parseMeta(row.meta, row.id)["scope"] : undefined;
+  return typeof scope === "string" ? scope : "";
 }

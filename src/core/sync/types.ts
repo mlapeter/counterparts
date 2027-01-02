@@ -103,6 +103,8 @@ export interface FeelingAsWritten {
   readonly at: Instant;
   /** The date it was recorded after the moment, or null. */
   readonly recordedLater: CalendarDate | null;
+  /** The memories it was copied from, when it has words: theirs, so they go with their erase (`made-from.ts#copiedFrom`). */
+  readonly from?: readonly Ref[];
 }
 
 export interface TraitAsWritten {

@@ -30,7 +30,7 @@ const list = (c: Check): Check => (v) => Array.isArray(v) && v.every(c);
 const one = (...of: readonly string[]): Check => (v) => typeof v === "string" && of.includes(v);
 const shape = (fields: Readonly<Record<string, Check>>): Check => (v) => plain(v) && Object.entries(fields).every(([k, c]) => c(v[k]));
 
-const feeling = shape({ id: ref, whose: text, core: text, emotion: text, otherWord: nul(text), strength: num, valence: nul(num), beneath: nul(ref), carriedBy: text, source: nul(text), model: nul(text), at: num, recordedLater: nul(day) });
+const feeling = shape({ id: ref, whose: text, core: text, emotion: text, otherWord: nul(text), strength: num, valence: nul(num), beneath: nul(ref), carriedBy: text, source: nul(text), model: nul(text), at: num, recordedLater: nul(day), from: opt(list(ref)) });
 const trait = shape({ id: ref, axis: text, toward: text, strength: num, carriedBy: text, source: nul(text), model: nul(text), at: num });
 const tag = shape({ tag: text, via: text });
 const version = shape({ reason: text, title: nul(text), body: text, meta: bag, learnedOn: text, happenedOn: nul(text), eventDate: nul(text), occurredOn: nul(text), saidBy: nul(text), status: nul(text), model: nul(text), writtenAt: nul(num), archivedAt: num });
