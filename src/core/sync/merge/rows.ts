@@ -725,6 +725,10 @@ class Reader {
   private isGone(id: Ref): boolean {
     return this.store.isErased(id);
   }
+  /** On a delete the others hear of. What is hidden here for its likeness to a deleted one, or kept here, isn't named to anybody. */
+  private onDelete(id: Ref): boolean {
+    return this.denied.has(id) && !this.isGone(id) && likeOf(this.store, id) === null && this.store.syncRead((t) => t.staysHere(id)) !== true;
+  }
   private named(n: Name): First {
     return this.store.syncRead((t) => firstOf(t, n)) ?? n;
   }
@@ -817,7 +821,7 @@ class Reader {
       const other = a ? c.b : c.a;
       // One on a delete: this one gave way to it all the same, and is told so, by ids alone, as where it is erased. What had given
       // way to the one on a delete waits for its undo, or its erase.
-      const held = !both && (a || b) && this.denied.has(other) && !this.isGone(other);
+      const held = !both && (a || b) && this.onDelete(other);
       if (!both && !held && !((a || b) && this.isGone(other))) {
         if (!withdrawn) this.stays(c.id, "other-side-left");
         continue;
@@ -894,7 +898,7 @@ class Reader {
     for (const c of all.reverse()) {
       const [a, b] = [goes(c.a), goes(c.b)];
       const other = a ? c.b : c.a;
-      if (!(a && b) && !((a || b) && (this.isGone(other) || this.denied.has(other)))) continue;
+      if (!(a && b) && !((a || b) && (this.isGone(other) || this.onDelete(other)))) continue;
       for (const f of this.cutBy(c, stands.get(c.id) ?? [], a && b)) cuts.set(f.id, [...(cuts.get(f.id) ?? []), f.factor]);
     }
     return cuts;
