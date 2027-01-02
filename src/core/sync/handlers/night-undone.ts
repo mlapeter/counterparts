@@ -10,8 +10,9 @@
  */
 import { readJson } from "../tables.js";
 import { TAKEN_BACK } from "./order.js";
+import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
-import type { Action, AnyAction, ComputerId, FeelingAsWritten, Instant } from "../types.js";
+import type { Action, AnyAction, ComputerId, FeelingAsWritten, Instant, Ref } from "../types.js";
 import type { Handler } from "../apply.js";
 
 /** What a dream's feelings carry as their source. */
@@ -31,6 +32,13 @@ export function stillFelt(tables: SyncTables, computer: ComputerId, feelings: re
   if (!feelings.some((f) => f.source === DREAMT)) return feelings;
   const nights = undoneNights(tables);
   return feelings.filter((f) => f.source !== DREAMT || !nights.some((n) => within(n, computer, f.at)));
+}
+
+/** The same for a memory told whole, which doesn't say whose night it was: by the undone nights here that were shown it. */
+export function notOfAnUndoneNight(store: Store, id: Ref, feelings: readonly FeelingAsWritten[]): readonly FeelingAsWritten[] {
+  if (!feelings.some((f) => f.source === DREAMT)) return feelings;
+  const nights = store.dreams({ limit: 1_000_000_000 }).filter((d) => (d.state === "undone" || d.undone_at !== null) && (JSON.parse(d.shown) as string[]).includes(id));
+  return feelings.filter((f) => f.source !== DREAMT || !nights.some((d) => f.at >= d.started_at && f.at <= (d.finished_at ?? d.started_at)));
 }
 
 export const nightUndone: Handler<"night.undone"> = ({ store, tables, action, payload: p }) => {

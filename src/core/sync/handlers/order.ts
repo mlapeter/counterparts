@@ -4,6 +4,7 @@
  * arrive in the log's order but for two: this computer's own, which it did
  * before reading, and one that waited. Both are asked for here. Builder D.
  */
+import { settleDetail } from "../../reconsolidation.js";
 import { readJson } from "../tables.js";
 import { normalizeTag } from "../../store/wave2.js";
 import type { ApplyContext } from "../apply.js";
@@ -18,6 +19,7 @@ const ABOUT: Readonly<Record<string, string>> = { "mark.about": "id", "mark.core
 /** The log took one of this computer's own: after this its words are gone from the queue, and this is how it is known. */
 export function noteSent(tables: SyncTables, a: AnyAction, seq: number): void {
   if (a.kind === "supersede.undo") noteUndone(tables, a as Action<"supersede.undo">, seq);
+  if (a.kind === "settle.undo") noteUnsettled(tables, a as Action<"settle.undo">, seq);
   // Its words go once it is sent, and with them what sort of undo it was.
   if (a.kind === "settle.undo" && (a as Action<"settle.undo">).payload?.withdrawn === true) tables.set(withdrewKey(a.id), "1");
   const marks = a.kind === "mark.tags" ? (a as Action<"mark.tags">).payload : null;
@@ -68,11 +70,32 @@ interface Undone {
   readonly seq: number;
   readonly at: Instant;
   readonly computer: ComputerId;
-  readonly reason: string;
 }
 
-/** `by` null: an archive. */
-const undoneKey = (old: Ref, by: Ref | null): string => lastKey("supersede.undo", `${old}.${by ?? ""}`);
+const undoneKey = (old: Ref, by: Ref): string => lastKey("supersede.undo", `${old}.${by}`);
+/** Given back to recall, whatever had taken its place, after it went for this reason. */
+const backKey = (old: Ref, reason: string): string => lastKey("back", `${old}.${reason}`);
+const unsettledKey = (x: Ref, y: Ref): string => lastKey("settle.undo", [x, y].sort().join("."));
+
+/**
+ * A ROW READ AGAIN AS AN ENTRY (`../merge/rows.ts`): it has a new id and a new
+ * number, and tells what was so when `at` says, by a computer that may not have
+ * heard what came after. So what it says gives way to a later undo, wherever
+ * in the log the two are. Any other entry goes by the log.
+ */
+const isRow = (a: AnyAction): boolean => a.id.startsWith("mrg_");
+
+const noted = (tables: SyncTables, key: string): Undone | null => JSON.parse(tables.get(key) ?? "null") as Undone | null;
+function noteLast(tables: SyncTables, key: string, a: AnyAction, seq: number | null): void {
+  const had = noted(tables, key);
+  if (had !== null && had.seq > (seq ?? 0)) return;
+  tables.set(key, JSON.stringify({ seq: seq ?? 0, at: a.at, computer: a.computer } satisfies Undone));
+}
+/** After: later in the log, or later on the one computer that did both, whose undo may overtake it (a night's entries wait for the whole night). */
+const isAfter = (u: Undone | null, a: AnyAction, seq: number | null): boolean => u !== null && ((seq !== null && seq < u.seq) || ((a.computer === u.computer || isRow(a)) && a.at < u.at));
+
+/** Of this computer's own (`ownAfter`), is one a word since `undo`? A row it read again tells what was so before. */
+export const saidSince = (own: readonly AnyAction[], undo: AnyAction): boolean => own.some((a) => !isRow(a) || a.at > undo.at);
 
 /**
  * AN UNDO IS REMEMBERED, whether or not there was anything to undo: what it
@@ -81,28 +104,55 @@ const undoneKey = (old: Ref, by: Ref | null): string => lastKey("supersede.undo"
  */
 export function noteUndone(tables: SyncTables, a: Action<"supersede.undo">, seq: number | null): void {
   if (a.payload === null) return;
-  const key = undoneKey(tables.here(a.payload.old), a.payload.by === null ? null : tables.here(a.payload.by));
-  const had = JSON.parse(tables.get(key) ?? "null") as Undone | null;
-  if (had !== null && had.seq > (seq ?? 0)) return;
-  tables.set(key, JSON.stringify({ seq: seq ?? 0, at: a.at, computer: a.computer, reason: a.payload.reason } satisfies Undone));
+  const old = tables.here(a.payload.old);
+  if (a.payload.by !== null) noteLast(tables, undoneKey(old, tables.here(a.payload.by)), a, seq);
+  noteLast(tables, backKey(old, a.payload.reason), a, seq);
 }
 
-/**
- * Was this replacement (`by`), or this archive (null), taken back after it was
- * made? After: later in the log, or later on the one computer that did both,
- * whose undo may overtake it (a night's entries wait for the whole night).
- * One made again after the undo is neither, and stands.
- */
-export function takenBack(tables: SyncTables, a: Action<"supersede"> | Action<"archive">, old: Ref, by: Ref | null, seq: number | null): boolean {
-  const reason = by === null ? (a.payload?.reason ?? "") : null;
-  const u = JSON.parse(tables.get(undoneKey(old, by)) ?? "null") as Undone | null;
-  if (u !== null && (reason === null || u.reason === reason) && ((seq !== null && seq < u.seq) || (a.computer === u.computer && a.at < u.at))) return true;
+/** Was this replacement taken back after it was made? One made again after the undo stands. */
+export function takenBack(tables: SyncTables, a: Action<"supersede">, old: Ref, by: Ref, seq: number | null): boolean {
+  if (isAfter(noted(tables, undoneKey(old, by)), a, seq)) return true;
   // This computer's own, still to send.
   return ownAfter(tables, "supersede.undo", seq ?? 0).some((x) => {
     const p = (x as Action<"supersede.undo">).payload;
-    return p !== null && tables.here(p.old) === old && (p.by === null ? null : tables.here(p.by)) === by && (reason === null || p.reason === reason);
+    return p !== null && p.by !== null && tables.here(p.old) === old && tables.here(p.by) === by;
   });
 }
+
+/** Was this memory given back to recall after this archive? By the undo of an archive or a replacement for the same reason, or of the settle that took it out. */
+export function givenBack(tables: SyncTables, a: Action<"archive">, id: Ref, seq: number | null): boolean {
+  const reason = a.payload?.reason ?? "";
+  if (isAfter(noted(tables, backKey(id, reason)), a, seq)) return true;
+  return (
+    ownAfter(tables, "supersede.undo", seq ?? 0).some((x) => {
+      const p = (x as Action<"supersede.undo">).payload;
+      return p !== null && tables.here(p.old) === id && p.reason === reason;
+    }) ||
+    ownAfter(tables, "settle.undo", seq ?? 0).some((x) => {
+      const p = (x as Action<"settle.undo">).payload;
+      const out = p === null ? null : tookOut(tables, p.pair);
+      return out !== null && out.id === id && out.reason === reason;
+    })
+  );
+}
+
+/** What the settle of this pair that was last undone here had taken out of recall, and for what reason it went. */
+function tookOut(tables: SyncTables, pair: Ref): { readonly id: Ref; readonly reason: string } | null {
+  const r = tables.db.get<{ detail: string }>("SELECT detail FROM contradiction_settles WHERE pair_id = ? AND action = 'settle' AND undone = 1 ORDER BY seq DESC LIMIT 1", tables.here(pair));
+  const d = r === undefined ? null : settleDetail(r.detail);
+  return d === null || d.archived === null ? null : { id: d.archived, reason: d.archivedReason };
+}
+
+/** A settle taken back, here or there: for the pair, and for the memory that came back with it. Asked once it is undone here. */
+export function noteUnsettled(tables: SyncTables, a: Action<"settle.undo">, seq: number | null): void {
+  if (a.payload === null || a.payload.withdrawn === true) return;
+  noteLast(tables, unsettledKey(tables.here(a.payload.a), tables.here(a.payload.b)), a, seq);
+  const out = tookOut(tables, a.payload.pair);
+  if (out !== null) noteLast(tables, backKey(out.id, out.reason), a, seq);
+}
+
+/** Was this settle taken back after it was made, as far as is noted? This computer's own is `ownUnsettled`. */
+export const unsettledSince = (tables: SyncTables, a: Action<"settle">, x: Ref, y: Ref, seq: number | null): boolean => isAfter(noted(tables, unsettledKey(x, y)), a, seq);
 
 /** The replacements of `old` that wait for the newer memory and were taken back: finished with, and why is kept. Any other goes on waiting. */
 export function dropTakenBack(tables: SyncTables, old: Ref, now: Instant): void {
