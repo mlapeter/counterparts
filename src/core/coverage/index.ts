@@ -596,19 +596,23 @@ export function workSince(
     lastAt,
     overFloor: floor,
     writtenUpTo: upTo,
-    writtenUpBy: latest === null ? null : writtenUpWords(writerOf(latest.claim, latest.session, proposalSession(buffer, latest.scope, latest.claim))),
+    writtenUpBy: latest === null ? null : writtenUpWords(writerOf(latest.claim, latest.session, proposalSession(buffer, latest.scope, latest.claim, latest.session))),
     unwrittenAfter: upTo === null ? unwritten : unwrittenAt.filter((at) => at > upTo).length,
   };
 }
 
 /** The session a `prp_` claim's proposal was written under, so a later
- *  session's write-up reads as one (review of #300 MINOR-7). */
-function proposalSession(buffer: SpanBuffer, scope: string, claim: string): string | undefined {
+ *  session's write-up reads as one (review of #300 MINOR-7). `own`, the claimed
+ *  words' session, when it is among them: a memory that came back when it was
+ *  said again has a record from each time (`bring-back.ts`, 2027-01-02). */
+function proposalSession(buffer: SpanBuffer, scope: string, claim: string, own: string): string | undefined {
   if (!claim.startsWith("prp_")) return undefined;
   try {
-    for (const p of buffer.proposalRecords<{ id?: unknown; session?: unknown }>(scope)) {
-      if (p?.id === claim && typeof p.session === "string") return p.session;
-    }
+    const by = buffer
+      .proposalRecords<{ id?: unknown; session?: unknown }>(scope)
+      .filter((p) => p?.id === claim && typeof p.session === "string")
+      .map((p) => p.session as string);
+    return by.includes(own) ? own : by[0];
   } catch {
     /* unknown reads as the session's own */
   }

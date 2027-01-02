@@ -9,17 +9,20 @@
  * dir per test.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { openStaticEmbedder } from "../src/adapters/claude-code/embed-client.js";
+import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { CODEX_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { BROUGHT_BACK_EVENT, bringBackForgotten } from "../src/core/bring-back.js";
+import { workSince } from "../src/core/coverage/index.js";
 import { strength } from "../src/core/physics/index.js";
+import { REMOVAL_HOLD_MS } from "../src/core/store/index.js";
 import { rowToPhysics } from "../src/core/store/operational.js";
 
 const DAY = 86_400_000;
@@ -237,6 +240,37 @@ describe("said again, awake: the forgotten memory is back", () => {
     expect(again).toMatchObject({ stored: true, reason: "minted" });
     expect(again["id"]).not.toBe(id);
   });
+
+  test("said again in a later session: that session's words read as written up by itself, not by the first one", async () => {
+    const s = server();
+    await saidAndForgotten(s);
+    const since = clock - 1;
+    clock += 1000;
+    const scope = (s as unknown as { scope: string }).scope;
+    s.counterpart.captureSpans({ session: B, scope, turns: [{ role: "user", text: `Write this down. ${NOTE}` }] });
+    const out = sc(await server({ session: B }).call("session_end", { session: B, memories: [{ content: NOTE, kind: "fact" }] }));
+    expect((out["outcomes"] as Out[])[0]).toMatchObject({ reason: "brought-back" });
+    const work = workSince(s.counterpart.spans, scope, since);
+    expect(work.pieces).toBeGreaterThan(0);
+    expect(work.writtenUpBy).toBe("memories");
+  });
+
+  test("erased after it came back: neither telling of it is left in any file", async () => {
+    const s = server();
+    const id = await saidAndForgotten(s);
+    await say(s, { text: NOTE });
+    const holdsWords = (): string[] =>
+      (readdirSync(dir, { recursive: true, encoding: "utf8" }) as string[])
+        .map((f) => join(dir, f))
+        .filter((f) => statSync(f).isFile() && !/\.sqlite|\.db|-wal|-shm/u.test(f) && readFileSync(f, "utf8").includes("tide chart"));
+    expect(holdsWords().length).toBeGreaterThan(0);
+    await s.call("recall", { ids: [id] });
+    expect(sc(await s.call("remember", { remove: { id } }))["remove"]).toMatchObject({ ok: true });
+    const swept = sweepHeldRemovals(s.counterpart.store, { now: s.counterpart.store.now() + REMOVAL_HOLD_MS + 1 });
+    expect(swept.erased.map((e) => e.id)).toEqual([id]);
+    expect(row(s, id).body).toBe("");
+    expect(holdsWords()).toEqual([]);
+  });
 });
 
 describe("what it is not for", () => {
@@ -292,6 +326,15 @@ describe("what it is not for", () => {
     expect(bringBackForgotten(s.counterpart.store, id, { via: "test" })).toEqual({ ok: false, why: "replaced" });
   });
 
+  test("one archived for any other reason, with nothing standing over it", async () => {
+    const s = server();
+    const id = String((await say(s, { text: NOTE }))["id"]);
+    s.counterpart.store.archive(id, "test");
+    expect(bringBackForgotten(s.counterpart.store, id, { via: "test" })).toEqual({ ok: false, why: "not-forgotten" });
+    expect(await say(s, { text: NOTE })).toMatchObject({ stored: false, reason: "duplicate-content" });
+    expect(row(s, id).archived_reason).toBe("test");
+  });
+
   test("one corrected", async () => {
     const s = server();
     const id = String((await say(s, { text: NOTE, title: TITLE }))["id"]);
@@ -307,6 +350,7 @@ test("opened by id, a forgotten memory says it was let go; a live one says nothi
   const id = await saidAndForgotten(s);
   const opened = async (): Promise<Out> => (sc(await s.call("recall", { ids: [id] }))["memories"] as Out[])[0]!;
   expect(String((await opened())["letGo"])).toMatch(/^let go on 2026-\d\d-\d\d, unused/u);
+  expect(String((sc(await s.call("recall", { handle: id }))["memories"] as Out[])[0]!["letGo"])).toContain("let go on");
   await say(s, { text: NOTE });
   expect((await opened())["letGo"]).toBeUndefined();
 });
