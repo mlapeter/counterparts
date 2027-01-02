@@ -860,6 +860,30 @@ for (const cite of [true, false])
       await alike(...all, online);
       for (const p of [...all, online]) await settled(p, ["undone", "erased", "too-late"]);
     });
+// "No, it was right before", said of a correction that is on its 24 hours: that is her last word on the old wording.
+for (const late of [true, false])
+  (late ? known : holds)("K-21", `a correction is deleted on the desk; the laptop, which heard so, says the old wording was right, and turns sync off before that is told${late ? "; it takes the delete back there once the others have erased it" : ""}: with sync on again the old wording is in recall everywhere`, async (h) => {
+    const { w, laptop, desk, everywhere } = h;
+    const old = await save(laptop, ATTIC);
+    const next = await correct(laptop, old, "The heron kettle is in the hall.");
+    await level(laptop, desk);
+    await forget(desk, next);
+    await level(desk, laptop);
+    laptop.offline = true;
+    await takeBack(laptop, old, next);
+    await is([laptop], old, "live");
+    await laptop.syncOff();
+    laptop.offline = false;
+    for (let d = 0; d < 2; d += 1) {
+      await w.pass(26 * HOUR);
+      await desk.worker();
+    }
+    await is([desk], next, "erased");
+    if (late) await undo(laptop, next);
+    await laptop.syncOn();
+    await daysLater(h);
+    await is(everywhere, old, "live");
+  });
 known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
   await w.pass(2 * HOUR);
   const id = await save(laptop, ATTIC);
