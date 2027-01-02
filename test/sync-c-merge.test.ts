@@ -352,6 +352,45 @@ describe("a whole life", () => {
     expect(queued.filter((q) => q.includes("/work/"))).toEqual([]);
   });
 
+  test("a topic, a tag pair or a project known only from a folder kept here doesn't go; the same ones known elsewhere do", async () => {
+    const c = await lived("a");
+    const { store } = c;
+    const put = (i: number, tags: string[], scope: string): Ref => {
+      const id = store.put({ type: "memory", kind: "fact", title: `Note ${i}`, body: `An invented note, number ${i}.`, origin: { scope, session: `s${i}`, spanHash: null, ref: null }, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } } as never);
+      store.tagMemory(id, tags, "write");
+      return id;
+    };
+    for (let i = 0; i < 14; i += 1) {
+      c.now += 24 * HOUR;
+      store.advanceClock(store.today());
+      put(i, ["pottery", "potting"], "/work/kept");
+    }
+    put(20, ["sailing", "sails"], "/work/a");
+    expect(c.server.counterpart.schemas.birthsFromTags(store.livedDay()).born.length).toBeGreaterThan(0);
+    store.recordTagMerge("potting", "pottery", "owner");
+    store.recordTagMerge("sails", "sailing", "owner");
+    store.setMeta("schemas.tags.notSame.glazing|pottery", "1");
+    store.setMeta("schemas.tags.notSame.rowing|sailing", "1");
+    const project = (name: string, folder: string): Ref => {
+      const id = store.put({ type: "schema", kind: "entity", title: name, body: `${name}: a project.`, subjectKind: "project", meta: { role: "entity", name, aliases: [] }, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } } as never);
+      store.setFolderProject(folder, id, "owner");
+      store.syncStep((t) => t.setAddress(folder, `github.com/someone${folder}`, c.now));
+      return id;
+    };
+    project("Hushwork", "/work/kept");
+    project("Openwork", "/work/a");
+    const fenced = (f: string): boolean => f === "/work/kept";
+    store.fenceWith(fenced);
+    const { drafts, left } = readRows(store, { computer: "cmp_invented", heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
+    const all = JSON.stringify(drafts);
+    for (const no of ["pottery", "potting", "Hushwork", "work/kept"]) expect([no, all.includes(no)]).toEqual([no, false]);
+    for (const yes of ["sails", "rowing|sailing", "Openwork", "github.com/someone/work/a"]) expect([yes, all.includes(yes)]).toEqual([yes, true]);
+    expect([...new Set(left.map((l) => l.why))].filter((w) => w !== "starter").sort()).toEqual(["fenced", "named-by-what-stays", "tag-of-what-stays", "topic"]);
+    for (const id of store.topicCards().values()) expect(draftsOf(store, id, { computer: "cmp_invented" })).toEqual([]);
+    // A file the person makes of everything still has them.
+    expect(JSON.stringify(readRows(store, { computer: "cmp_invented" }).drafts)).toContain("a topic");
+  });
+
   test("arrives whole on a side that lived its own", async () => {
     const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
     const { corrected, folded } = await whole(a);

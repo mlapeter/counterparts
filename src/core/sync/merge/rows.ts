@@ -22,6 +22,7 @@
 import { HANDOFF_META_SESSION, HANDOFF_ROLE, handoffAuthorship } from "../../handoff/index.js";
 import { pendingKeys, shownBody } from "../../self/mentions.js";
 import { claimKey, clearedMarker, cutSentences, findPageRow } from "../../self/page.js";
+import { NOT_SAME_PREFIX } from "../../schemas/tags.js";
 import { isCardFact } from "../../store/card-fact.js";
 import { earlierHandoffOf } from "../../store/index.js";
 import { createHmac, randomBytes } from "node:crypto";
@@ -94,12 +95,42 @@ export interface ReadOptions {
    * file the person makes of their whole memory: that is everything they have.
    */
   readonly heldBack?: (id: Ref) => string | null;
+  /** With `heldBack`: is this folder kept here? Null: can't be told, which also means don't send. */
+  readonly folderFenced?: (folder: string) => boolean | null;
   /** Tests: a smaller entry. */
   readonly roomBytes?: number;
 }
 
 export function readRows(store: Store, opts: ReadOptions): RowsRead {
+  return atOnce(readingRows(store, opts));
+}
+
+/**
+ * The same, stopping whenever it has run for `STEP_MS`, for a server whose
+ * other people wait meanwhile. The store must not change between two steps:
+ * only inside its own turn.
+ */
+export function readingRows(store: Store, opts: ReadOptions): Generator<void, RowsRead> {
   return new Reader(store, opts).read();
+}
+
+/** How long one step of a long read or write may hold everyone else up. */
+const STEP_MS = 25;
+/** True when it is time to stop for the others; the clock then starts again. */
+export function stepClock(): () => boolean {
+  let from = performance.now();
+  return () => {
+    if (performance.now() - from < STEP_MS) return false;
+    from = performance.now();
+    return true;
+  };
+}
+/** Every step, one after the other. */
+export function atOnce<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const s = steps.next();
+    if (s.done === true) return s.value;
+  }
 }
 
 /**
@@ -108,7 +139,7 @@ export function readRows(store: Store, opts: ReadOptions): RowsRead {
  * here (its folder's say is asked), or there is nothing to read. Its links to others aren't among them.
  */
 export function draftsOf(store: Store, id: Ref, opts: ReadOptions): readonly ActionDraft[] {
-  return new Reader(store, { heldBack: (x) => store.heldBack(x), ...opts }).readOne(id);
+  return new Reader(store, { heldBack: (x) => store.heldBack(x), folderFenced: (f) => store.folderFenced(f), ...opts }).readOne(id);
 }
 
 /** Does this action bring only more of a long history, the memory itself having gone in the first part? */
@@ -132,9 +163,14 @@ class Reader {
   private readonly computer: ComputerId;
   private readonly room: number;
   private readonly heldBack: (id: Ref) => string | null;
+  private readonly folderFenced: (folder: string) => boolean | null;
+  /** To the person's other computers, not into a file of everything. */
+  private readonly toComputers: boolean;
   /** What its folder keeps here. */
   private readonly kept = new Set<Ref>();
   private secret: string | undefined;
+  private whole = false;
+  private readonly timeUp = stepClock();
   private keptSentences: readonly string[] | undefined;
 
   constructor(store: Store, opts: ReadOptions) {
@@ -142,6 +178,8 @@ class Reader {
     this.computer = opts.computer;
     this.room = opts.roomBytes ?? ENTRY_ROOM_BYTES;
     this.heldBack = opts.heldBack ?? ((): null => null);
+    this.toComputers = opts.heldBack !== undefined;
+    this.folderFenced = opts.folderFenced ?? ((): false => false);
     this.denied = new Set(store.deniedIds());
     this.held = store.holds().map((h) => {
       const doc = store.heldProse(h.id);
@@ -149,34 +187,45 @@ class Reader {
     });
   }
 
-  read(): RowsRead {
+  *read(): Generator<void, RowsRead> {
+    this.whole = true;
     this.deletes();
-    const rows = this.store
-      .list()
-      .flatMap((id) => {
-        const row = this.readable(id);
-        return row === null ? [] : [row];
-      })
-      .sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
+    const rows: MemoryRow[] = [];
+    yield* this.each(this.store.list(), (id) => {
+      const row = this.readable(id);
+      if (row !== null) rows.push(row);
+    });
+    rows.sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
     const page = findPageRow(this.store);
-    for (const row of rows) {
-      if (row.id === page || this.roleOf(row) === "entity") continue;
+    yield* this.each(rows, (row) => {
+      if (row.id === page || this.roleOf(row) === "entity") return;
       const why = this.mayGo(row);
-      if (why === null) continue;
+      if (why === null) return;
       this.kept.add(row.id);
       this.stays(row.id, why);
-    }
+    });
     const sent: MemoryRow[] = [];
     for (const cards of [true, false]) {
-      for (const row of rows) if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
+      yield* this.each(rows, (row) => {
+        if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
+      });
     }
-    for (const row of sent) this.whatBecameOf(row);
-    for (const row of sent) this.marks(row);
-    this.pairs();
+    yield* this.each(sent, (row) => this.whatBecameOf(row));
+    yield* this.each(sent, (row) => this.marks(row));
+    yield* this.pairs();
     if (page !== null) this.page(page);
+    yield;
     this.nights();
-    this.settings();
+    yield;
+    yield* this.settings();
     return { drafts: this.drafts, left: this.left };
+  }
+
+  private *each<T>(all: Iterable<T>, f: (x: T) => void): Generator<void> {
+    for (const x of all) {
+      f(x);
+      if (this.timeUp()) yield;
+    }
   }
 
   readOne(id: Ref): readonly ActionDraft[] {
@@ -277,7 +326,11 @@ class Reader {
     const here = this.store.syncRead((t) => t.whyHere(row.id)) ?? null;
     const role = this.roleOf(row);
     if (role === "entity") {
-      if ((here !== null || this.kept.size > 0) && this.onlyKeptName(row.id, here !== null)) return "named-by-what-stays";
+      // Made by a night from tags, and every computer's nights make their own from the tags that travel. This one may be
+      // of tags only memories kept here carry, and its title is the tag.
+      if (this.toComputers && row.subject_kind === "topic") return "topic";
+      if (this.toComputers && this.onlyKeptFolders(row.id)) return "named-by-what-stays";
+      if (this.toComputers && this.onlyKeptName(row.id, here !== null)) return "named-by-what-stays";
     } else if (here !== null && !(here === NO_ADDRESS && role === HANDOFF_ROLE)) return here;
     // A starter as it was planted. One whose words somebody changed is theirs, and goes.
     if (row.source === TOLD_SOURCE && !this.store.versions(row.id).some((v) => !TOLD_REVISE_REASONS.includes(v.reason))) return "starter";
@@ -299,7 +352,27 @@ class Reader {
   /** A person or project that only memories staying here name: the card would say a name from them. */
   private onlyKeptName(card: Ref, unnamed: boolean): boolean {
     const by = this.store.memoriesNaming(card, { archived: true });
-    return by.length === 0 ? unnamed : by.every((id) => this.kept.has(id));
+    return by.length === 0 ? unnamed : by.every((id) => this.isKept(id));
+  }
+
+  /** Reading one thing alone, nothing has been gone through: the store is asked. */
+  private isKept(id: Ref): boolean {
+    return this.kept.has(id) || (!this.whole && this.heldBack(id) !== null);
+  }
+
+  /** A project nothing names, known only from folders kept here. */
+  private onlyKeptFolders(card: Ref): boolean {
+    const folders = this.store.foldersOfProject(card);
+    return folders.length > 0 && folders.every((f) => this.folderFenced(f) !== false) && this.store.memoriesNaming(card, { archived: true }).every((id) => this.isKept(id));
+  }
+
+  /** Of this pair of tags, is one carried by memories kept here and by nothing that goes? A pair that can't be read is taken to be. */
+  private onlyKeptTags(pair: readonly string[]): boolean {
+    if (this.kept.size === 0) return false;
+    return pair.length !== 2 || pair.some((tag) => {
+      const by = this.store.memoriesTagged(tag, { archived: true });
+      return by.some((id) => this.kept.has(id)) && !by.some((id) => this.going.has(id));
+    });
   }
 
   /** A row's words without the sentences a delete's 24 hours hide. */
@@ -416,7 +489,7 @@ class Reader {
 
   // ── two memories and what is between them ─────────────────────────────────
 
-  private pairs(): void {
+  private *pairs(): Generator<void> {
     const { store } = this;
     for (const [id, links] of store.sameLinksOf([...this.going])) {
       for (const l of links) {
@@ -426,7 +499,9 @@ class Reader {
       }
     }
     const settles = store.contradictionSettles({ limit: NO_LIMIT });
+    yield;
     for (const c of store.contradictions({ limit: NO_LIMIT }).reverse()) {
+      if (this.timeUp()) yield;
       if (c.state === "withdrawn") continue;
       if (!this.going.has(c.a) || !this.going.has(c.b)) {
         this.stays(c.id, "other-side-left");
@@ -551,21 +626,28 @@ class Reader {
 
   // ── the rest ──────────────────────────────────────────────────────────────
 
-  private settings(): void {
+  private *settings(): Generator<void> {
     const { store } = this;
     for (const key of SETTINGS_THAT_TRAVEL) {
       const one = store.getMeta(key);
       const found: [string, string][] = key.endsWith(".") ? [...store.metaWithPrefix(key)] : one === undefined ? [] : [[key, one]];
       // No row says when a setting was made, so it goes as the oldest thing there is: one made since stands.
-      for (const [k, value] of found) this.put(`setting_${this.markOf(k, value)}`, 0, { kind: "setting", payload: { key: k, value } });
+      for (const [k, value] of found) {
+        if (k.startsWith(NOT_SAME_PREFIX) && this.onlyKeptTags(k.slice(NOT_SAME_PREFIX.length).split("|"))) this.stays("tags", "tag-of-what-stays");
+        else this.put(`setting_${this.markOf(k, value)}`, 0, { kind: "setting", payload: { key: k, value } });
+      }
     }
-    for (const t of store.tagMerges()) this.put(`tags_${this.markOf(t.alias, t.tag)}`, t.created_at, { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: false } });
+    for (const t of store.tagMerges()) {
+      if (this.onlyKeptTags([t.alias, t.tag])) this.stays("tags", "tag-of-what-stays");
+      else this.put(`tags_${this.markOf(t.alias, t.tag)}`, t.created_at, { kind: "tag.merge", payload: { alias: t.alias, tag: t.tag, via: t.via, undone: false } });
+    }
     for (const f of store.folderProjects()) {
       const address = store.syncRead((t) => t.addressOf(f.folder)) ?? null;
-      if (address !== null && this.going.has(f.project_id)) this.put(`project_${this.markOf(address)}_${f.project_id}`, f.created_at, { kind: "project.join", payload: { address, project: f.project_id, via: f.via, joined: true } });
+      if (address !== null && this.folderFenced(f.folder) === false && this.going.has(f.project_id)) this.put(`project_${this.markOf(address)}_${f.project_id}`, f.created_at, { kind: "project.join", payload: { address, project: f.project_id, via: f.via, joined: true } });
     }
     type Use = { memory_id: string; date: string; tier: Payloads["use"]["tier"]; session: string | null; cued: number; at: number };
     for (const u of store.syncRead((t) => t.db.all<Use>("SELECT * FROM sync_uses ORDER BY date, memory_id")) ?? []) {
+      if (this.timeUp()) yield;
       if (this.going.has(u.memory_id)) this.put(`use_${u.memory_id}_${u.date}_${u.tier}`, u.at, { kind: "use", payload: { id: u.memory_id, on: u.date, tier: u.tier, session: u.session, cued: u.cued === 1 } });
     }
   }
