@@ -25,6 +25,7 @@ import { CLAUDE_AI_TOOLS, DESKTOP_TOOLS, TOOLS } from "../src/adapters/mcp/tools
 import { NIGHT_CHILD_ENV, NIGHT_RUN_ENV } from "../src/adapters/spawn.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
+import { CUT_MARK } from "../src/core/cut-night.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { holdForRemoval } from "../src/core/removal-hold.js";
 
@@ -32,6 +33,9 @@ import { holdForRemoval } from "../src/core/removal-hold.js";
 const WORD = "quaggarine";
 const SAID = `Zebulon sold the ${WORD} saddle to pay the vet.`;
 const says = (x: string): boolean => x.toLowerCase().includes(WORD);
+
+/** No door starts a program here. */
+const NO_PROGRAM = { spawner: () => ({ pid: 1 }) };
 
 type Args = Record<string, unknown>;
 interface World {
@@ -74,7 +78,7 @@ async function world(deleted: boolean, host?: string): Promise<World> {
   c.revisePage("# Who I am\n\nI keep the harbour book, and I like the early boats.", { reason: "first", by: "owner" });
   const install = join(home, ".counterparts");
   writeFileSync(join(install, "claude-code.json"), JSON.stringify({ dataDir: dir, injectionBudgetBytes: 20_000, identity: { name: "Mike" }, timeZone: "UTC" }));
-  const server = new McpServer({ counterpart: c, session: "night", scope: dir, registryDir: dir, scopesFile: join(install, "scopes.json"), env: {}, ...(host === undefined ? {} : { host }) });
+  const server = new McpServer({ counterpart: c, session: "night", scope: dir, registryDir: dir, scopesFile: join(install, "scopes.json"), env: {}, lifecycle: NO_PROGRAM, ...(host === undefined ? {} : { host }) });
   const call = async (name: string, args: Args): Promise<Args> => {
     const r = await server.call(name as Parameters<McpServer["call"]>[0], args);
     expect([name, args["phase"], r.isError === true ? r.structuredContent : false]).toEqual([name, args["phase"], false]);
@@ -392,7 +396,7 @@ async function everyTool(w: World, host: string, tools: readonly { name: string 
   // The nightly run's own children, which are handed the day, the tags and the people to write from.
   for (const [kind, phase] of [["writer", "writer"], ["dream", "begin"], ["reflection", "begin"], ["tags", "tags"], ["cards", "cards"]] as const) {
     w.tick(86_400_000 * 2);
-    const child = new McpServer({ counterpart: w.c, session: `child-${kind}`, scope: w.dir, registryDir: w.dir, env: { [NIGHT_CHILD_ENV]: kind, [NIGHT_RUN_ENV]: "1" } });
+    const child = new McpServer({ counterpart: w.c, session: `child-${kind}`, scope: w.dir, registryDir: w.dir, lifecycle: NO_PROGRAM, env: { [NIGHT_CHILD_ENV]: kind, [NIGHT_RUN_ENV]: "1" } });
     const r = await child.call(kind === "reflection" ? "reflect" : "dream", { phase });
     out[`${host}'s nightly ${kind}`] = { text: JSON.stringify(r), refused: r.isError === true };
   }
@@ -416,7 +420,12 @@ describe("every door, in the hours a delete can be undone", () => {
       w.c.close();
       for (const [host, tools, id] of HOSTS) {
         const t = await world(deleted, id);
+        const night = (): string => JSON.stringify([t.c.store.dream(t.n.dream)?.journal, t.c.store.dream(t.n.dream)?.title, t.c.store.reflection(t.n.reflection)?.entry, t.c.store.reflection(t.n.reflection)?.share]);
+        const before = night();
         said = { ...said, ...(await everyTool(t, host, tools)) };
+        // What a door is shown cut, no door writes back: an undo still has every word to bring back.
+        if (!deleted || host === "Claude Code") expect([host, night()]).toEqual([host, before]);
+        if (deleted) expect([host, JSON.stringify(t.c.store["ops"].all("SELECT title, body FROM versions UNION ALL SELECT title, body FROM memories")).includes(CUT_MARK)]).toEqual([host, false]);
         t.c.close();
       }
       if (deleted) held = said;

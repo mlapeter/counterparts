@@ -19,6 +19,7 @@ import { CUT_MARK } from "../src/core/cut-night.js";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../src/adapters/config.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { heldView } from "../src/core/reconsolidation.js";
 import { requestsOf } from "../src/core/recall/standing.js";
 import type { Store } from "../src/core/store/index.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
@@ -307,6 +308,15 @@ test("the other lists of the shown store leave it out too", async () => {
   holdForRemoval(c.store, n.id);
   expect(lists(c.store.asShown())).not.toContain(MARK);
   expect(lists(c.store)).toContain(MARK);
+});
+
+test("what a writer is handed of the memory a close one would change is as it is shown", async () => {
+  const n = await night();
+  expect(JSON.stringify(heldView(c.store, c.store.row(n.entry)!))).toContain(MARK);
+  holdForRemoval(c.store, n.id);
+  const view = heldView(c.store, c.store.row(n.entry)!);
+  expect(view.text).toContain("I like the harbour early.");
+  expect(JSON.stringify(view)).not.toContain(MARK);
 });
 
 test("an update of a night's entry, sent with no title, asks for one and doesn't take the old one", async () => {
