@@ -499,7 +499,7 @@ export interface AssembleRequest
   /** The hash of the bundle published now (`hashText`): a record written
    *  beside another bundle is not this one's. */
   readonly publishedHash: string;
-  /** Assemble even with no record for that bundle (an older build's): its rotation and hints are left out, all else is read now. */
+  /** Assemble even where no record speaks for that bundle: from the last one kept (a damaged bundle's), else without its rotation and hints (an older build's). */
   readonly withoutRecord?: boolean;
   readonly horizon?: readonly HorizonItem[];
   readonly horizonMore?: readonly string[];
@@ -1735,7 +1735,7 @@ export class Self {
     const record = wakeShown(this.store);
     const speaks = record !== null && record.hash === req.publishedHash && record.ceiling !== null && record.ceiling === req.ceilingBytes;
     if (!speaks && req.withoutRecord !== true) return null;
-    const shown: WakeShown = speaks
+    const shown: WakeShown = record !== null
       ? record
       : { v: 1, hash: req.publishedHash, ceiling: req.ceilingBytes, budget: req.ceilingBytes, lend: 0, handoffLend: 0, handoffKeep: 0, identity: [], craft: [], hints: [], more: { identity: [], craft: [], hints: [] } };
     const day = req.day;

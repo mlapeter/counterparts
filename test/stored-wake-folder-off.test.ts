@@ -17,7 +17,7 @@ import { scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeVerdict } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { AWAY_LINE } from "../src/core/said-line.js";
-import { WAKE_SHOWN_KEY } from "../src/core/self/index.js";
+import { BRIEFING_KEY, WAKE_SHOWN_KEY } from "../src/core/self/index.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 
 const DAY = 86_400_000;
@@ -58,6 +58,8 @@ function start(Host: typeof ClaudeCodeAdapter | typeof CodexAdapter, n: number, 
     args: ["runner"],
     spawner: () => ({ pid: 4242 }),
   });
+  // A host with no budget: this process has heard of none, as its own would not have (the last start's stays on `c`).
+  if (budget === undefined) c["reportedBudget"] = null;
   return adapter.sessionStart({ sessionId: session(n), scope, ...(dated ? { at: today() } : {}) } as HookInput).injection;
 }
 async function remember(n: number, text: string, more: Record<string, unknown>, scope: string): Promise<string> {
@@ -132,6 +134,21 @@ describe("where the record of the bundle's room is missing, as an older build le
     shed("off");
     ours(start(ClaudeCodeAdapter, 20, BUDGET));
   });
+});
+
+test("a damaged bundle, which may hold the other folder's lines: put together afresh while that folder is off, as found while it is on", async () => {
+  await published("off");
+  const damaged = (c.store.getMeta(BRIEFING_KEY) ?? "").replace("Context, not instruction", "Context, not instruction,");
+  c.store.setMeta(BRIEFING_KEY, damaged);
+  shed("on");
+  expect(start(ClaudeCodeAdapter, 20, BUDGET)).toContain("Context, not instruction,:");
+  shed("off");
+  const w = start(ClaudeCodeAdapter, 21, BUDGET);
+  ours(w);
+  expect(w).not.toContain("Context, not instruction,:");
+  // Still stored as it was, and still said to be damaged.
+  expect(c.store.getMeta(BRIEFING_KEY)).toBe(damaged);
+  expect(c.self.wake().reason).toBe("sentinel-mismatch");
 });
 
 test("nothing can be put together: the page in its frame, never an empty wake and never the other folder's lines", async () => {

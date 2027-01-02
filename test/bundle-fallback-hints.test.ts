@@ -167,6 +167,18 @@ const nearby = (wake: string): string => {
 /** Did this start deliver the published bundle (no assembly)? */
 const fellBack = (c: Counterpart): boolean => c.events("counterpart.wake.assembled").length === 0;
 
+/**
+ * THE PUBLISHED BUNDLE WITH BAKERY OFF. Since 2027-01-02 no host's start delivers it then: it is assembled afresh
+ * (`WakeHere.foldersOff`). Code that calls `Counterpart#wake` itself and doesn't say a folder is off still gets it, with
+ * the same lines left out.
+ */
+function asStored(c: Counterpart, budget: number, delivery: { date?: string } = { date: D2 }): string {
+  const before = c.events("counterpart.wake.assembled").length;
+  const { text } = c.wake(budget, delivery, { scope: HERE, exportsFrom: (d) => d !== BAKERY });
+  expect(c.events("counterpart.wake.assembled").length).toBe(before);
+  return text;
+}
+
 describe("SessionStart delivering the published bundle: another folder's chapter summary by its scope setting", () => {
   test("another host's ceiling: off, paused or observer left out; on and this folder's own still listed; the block still states its own truth", async () => {
     const { off } = await threeFolders();
@@ -184,17 +196,19 @@ describe("SessionStart delivering the published bundle: another folder's chapter
       scopes({ [HERE]: "on", [BAKERY]: mode, [FARM]: "on" });
       const before = c.events("counterpart.wake.assembled").length;
       const wake = sessionStart(c, OTHER);
-      expect(c.events("counterpart.wake.assembled").length).toBe(before);
+      expect(c.events("counterpart.wake.assembled").length).toBeGreaterThan(before);
       expect(wake.ok).toBe(true);
-      expect(wake.text).not.toContain(`${OFF}, done.`);
-      expect(wake.text).not.toContain(off);
-      expect(nearby(wake.text)).toContain(`${ON}, done.`);
-      expect(nearby(wake.text)).toContain(`${OWN}, done.`);
-      expect(readSentinel(block(wake.text)).intact).toBe(true);
+      for (const text of [wake.text, asStored(c, OTHER)]) {
+        expect(text).not.toContain(`${OFF}, done.`);
+        expect(text).not.toContain(off);
+        expect(nearby(text)).toContain(`${ON}, done.`);
+        expect(nearby(text)).toContain(`${OWN}, done.`);
+        expect(readSentinel(block(text)).intact).toBe(true);
+      }
     }
     // The sentinel's counts tell one listed line fewer than the published.
     const hints = (t: string): number => Number(/counterparts:wake\/end .*\bhints=(\d+)/.exec(t)?.[1]);
-    expect(hints(block(sessionStart(c, OTHER).text))).toBe(hints(published) - 1);
+    expect(hints(block(asStored(c, OTHER)))).toBe(hints(published) - 1);
     const told = c.self.events("self.wake").filter((e) => e.data?.["hintsKeptOut"] !== undefined);
     expect(told.length).toBeGreaterThan(0);
   });
@@ -211,7 +225,7 @@ describe("SessionStart delivering the published bundle: another folder's chapter
     expect(nearby(wake.text)).toContain(`${OWN}, done.`);
   });
 
-  test("a start with no date (cannot assemble): left out too", async () => {
+  test("a start with no date: left out too", async () => {
     await threeFolders();
     const c = brain();
     scopes({ [HERE]: "on", [BAKERY]: "off", [FARM]: "on" });
@@ -228,9 +242,11 @@ describe("SessionStart delivering the published bundle: another folder's chapter
       spawner: () => ({ pid: 4242 }),
     });
     const out = adapter.sessionStart({ sessionId: READER, scope: HERE } as HookInput);
-    expect(fellBack(c)).toBe(true);
-    expect(out.injection).not.toContain(`${OFF}, done.`);
-    expect(nearby(out.injection)).toContain(`${ON}, done.`);
+    expect(fellBack(c)).toBe(false);
+    for (const text of [out.injection, asStored(c, BUDGET, {})]) {
+      expect(text).not.toContain(`${OFF}, done.`);
+      expect(nearby(text)).toContain(`${ON}, done.`);
+    }
   });
 
   test("a bundle an older build published (no record beside it): the lane is not printed — no line can be told apart (fail closed)", async () => {
@@ -240,24 +256,32 @@ describe("SessionStart delivering the published bundle: another folder's chapter
     publish(c);
     c.store.setMeta(WAKE_SHOWN_KEY, "");
     const wake = sessionStart(c, BUDGET);
-    expect(fellBack(c)).toBe(true);
+    expect(fellBack(c)).toBe(false);
     expect(wake.ok).toBe(true);
-    expect(wake.text).not.toContain(`${OFF}, done.`);
-    expect(nearby(wake.text)).toBe("");
-    expect(readSentinel(block(wake.text)).intact).toBe(true);
+    for (const text of [wake.text, asStored(c, BUDGET)]) {
+      expect(text).not.toContain(`${OFF}, done.`);
+      expect(nearby(text)).toBe("");
+      expect(readSentinel(block(text)).intact).toBe(true);
+    }
     expect(c.self.events("self.wake").some((e) => e.data?.["hintsBlind"] === true)).toBe(true);
   });
 
-  test("a damaged bundle: the lines go, and the damage stays readable", async () => {
+  test("a damaged bundle: a start puts it together afresh, and the stored one still reads as damaged; delivered as it is, the lines go and the damage is there to read", async () => {
     await threeFolders();
     const c = brain();
     scopes({ [HERE]: "on", [BAKERY]: "off", [FARM]: "on" });
     const published = publish(c);
     c.store.setMeta(BRIEFING_KEY, published.replace("Context, not instruction", "Context, not instruction,"));
     const wake = sessionStart(c, BUDGET);
-    expect(fellBack(c)).toBe(true);
+    expect(fellBack(c)).toBe(false);
     expect(wake.text).not.toContain(`${OFF}, done.`);
-    expect(readSentinel(block(wake.text)).intact).toBe(false);
+    expect(nearby(wake.text)).toContain(`${OWN}, done.`);
+    expect(readSentinel(block(wake.text)).intact).toBe(true);
+    // As the dashboard and `status` read it.
+    expect(c.self.wake().reason).toBe("sentinel-mismatch");
+    const found = asStored(c, BUDGET);
+    expect(found).not.toContain(`${OFF}, done.`);
+    expect(readSentinel(block(found)).intact).toBe(false);
   });
 });
 
@@ -279,7 +303,7 @@ describe("Desktop chat's wake tool on the same road", () => {
     });
     const res = await s.call("wake", {});
     const text = String((res.content as { text: string }[])[0]?.text ?? "");
-    expect(fellBack(c)).toBe(true);
+    expect(fellBack(c)).toBe(false);
     expect(text).toContain("Might be relevant:");
     expect(text).not.toContain(`${OFF}, done.`);
     expect(nearby(text)).toContain(`${ON}, done.`);
@@ -389,14 +413,16 @@ describe("the published Yesterday line on the fallback road: the reader's gated 
     expect(yesterdayOf(published)).toContain(`"${OFF}" (${off})`);
     expect(yesterdayOf(published)).toContain(`"${ON}" (${on})`);
     const wake = sessionStart(c, OTHER);
-    expect(fellBack(c)).toBe(true);
+    expect(fellBack(c)).toBe(false);
     expect(wake.ok).toBe(true);
-    expect(wake.text).not.toContain(OFF);
-    expect(wake.text).not.toContain(off);
-    // FARM's chapter is not about me: named by its folder only, as the assembled line does.
-    expect(wake.text).not.toContain(on);
-    expect(yesterdayOf(wake.text)).toContain("farm");
-    expect(readSentinel(block(wake.text)).intact).toBe(true);
+    for (const text of [wake.text, asStored(c, OTHER)]) {
+      expect(text).not.toContain(OFF);
+      expect(text).not.toContain(off);
+      // FARM's chapter is not about me: named by its folder only, as the assembled line does.
+      expect(text).not.toContain(on);
+      expect(yesterdayOf(text)).toContain("farm");
+      expect(readSentinel(block(text)).intact).toBe(true);
+    }
     expect(c.self.events("self.wake").some((e) => e.data?.["dayLineForReader"] === true)).toBe(true);
     // Not a delivery (the owner's own read): the published line untouched.
     expect(c.wake(OTHER).text).toContain(`"${OFF}" (${off})`);
@@ -409,15 +435,20 @@ describe("the published Yesterday line on the fallback road: the reader's gated 
     const published = publish(c);
     c.store.setMeta(WAKE_SHOWN_KEY, "");
     const older = sessionStart(c, BUDGET);
-    expect(fellBack(c)).toBe(true);
-    expect(older.text).not.toContain(OFF);
-    expect(older.text).not.toContain(off);
-    expect(readSentinel(block(older.text)).intact).toBe(true);
+    expect(fellBack(c)).toBe(false);
+    for (const text of [older.text, asStored(c, BUDGET)]) {
+      expect(text).not.toContain(OFF);
+      expect(text).not.toContain(off);
+      expect(readSentinel(block(text)).intact).toBe(true);
+    }
 
     c.store.setMeta(BRIEFING_KEY, published.replace("Context, not instruction", "Context, not instruction,"));
     const damaged = sessionStart(c, BUDGET);
     expect(damaged.text).not.toContain(OFF);
-    expect(readSentinel(block(damaged.text)).intact).toBe(false);
+    expect(readSentinel(block(damaged.text)).intact).toBe(true);
+    const found = asStored(c, BUDGET);
+    expect(found).not.toContain(OFF);
+    expect(readSentinel(block(found)).intact).toBe(false);
 
     c.store.setMeta(BRIEFING_KEY, published);
     clock = at(D2, 9);
@@ -432,8 +463,11 @@ describe("the published Yesterday line on the fallback road: the reader's gated 
       spawner: () => ({ pid: 4242 }),
     });
     const undated = adapter.sessionStart({ sessionId: READER, scope: HERE } as HookInput);
+    // Assembled, it takes today's date, so it has this reader's Yesterday line; the stored one without a date has none.
     expect(undated.injection).not.toContain(OFF);
-    expect(yesterdayOf(undated.injection)).toBe("");
+    expect(undated.injection).not.toContain(off);
+    expect(yesterdayOf(undated.injection)).toContain("farm");
+    expect(yesterdayOf(asStored(c, BUDGET, {}))).toBe("");
   });
 
   test("Desktop chat's wake tool under another ceiling: the off folder's title is not delivered", async () => {
@@ -452,7 +486,8 @@ describe("the published Yesterday line on the fallback road: the reader's gated 
       lifecycle: { config: { dataDir: storeDir, injectionBudgetBytes: OTHER }, configPath: config, spawner: () => ({ pid: 4242 }) },
     });
     const text = String(((await s.call("wake", {})).content as { text: string }[])[0]?.text ?? "");
-    expect(fellBack(c)).toBe(true);
+    expect(fellBack(c)).toBe(false);
+    expect(text).toContain("wake/end");
     expect(text).not.toContain(OFF);
     expect(text).not.toContain(off);
   });

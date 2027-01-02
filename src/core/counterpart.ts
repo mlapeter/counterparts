@@ -1003,7 +1003,7 @@ export class Counterpart {
       const published = fenced && assembled === null ? (this.store.getMeta(BRIEFING_KEY) ?? "") : "";
       const least = published.length === 0 ? undefined : this.self.leastWake(published, "The wake couldn't be put together for this folder; recall still reaches everything else.").text;
       let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text ?? least, keptOut, dayForms, coming?.lane);
-      const lean = delivery === undefined || assembled === null ? null : this.leanerWake(result, assembled, delivery, here, relaxed);
+      const lean = delivery === undefined || assembled === null ? null : this.leanerWake(result, assembled, delivery, here, relaxed, fenced);
       if (delivery !== undefined && lean !== null) {
         assembled = lean;
         this.namesAlone = true;
@@ -1150,7 +1150,10 @@ export class Counterpart {
    * embedding, no write — a ring event says what it cost. Null when there is
    * nothing to assemble from or anything throws; the caller then delivers the
    * published bundle, exactly as before. A damaged published bundle is
-   * delivered as found, so its damage stays readable.
+   * delivered as found, so its damage stays readable; while another folder is
+   * off (`fenced`, 2027-01-02) it is assembled afresh all the same, since it
+   * may hold that folder's lines, and the stored one is left as it is: the
+   * dashboard and `status` go on reading it as damaged.
    */
   private assembleWake(delivery: WakeDelivery, here?: WakeHere, relaxed = false, fenced = false): BriefingResult | null {
     // RELAXED (WS1): for a published bundle older than a hold or a removal,
@@ -1165,7 +1168,7 @@ export class Counterpart {
     const started = performance.now();
     try {
       const stored = this.store.getMeta(BRIEFING_KEY);
-      if (stored === undefined || stored.length === 0 || !readSentinel(stored).intact) return null;
+      if (stored === undefined || stored.length === 0 || (!fenced && !readSentinel(stored).intact)) return null;
       const day = this.store.livedDay();
       // Read today, so a plain reminder is due today only on its own date
       // (2026-10-20, `horizonFor`'s `readToday`), not the day before it too.
@@ -1685,7 +1688,7 @@ export class Counterpart {
    * taken when it lists more, keeps more of the page or leaves room for more of
    * what is spliced. Null: the first stands. Reads only (rings aside); never throws.
    */
-  private leanerWake(result: WakeResult, first: BriefingResult, delivery: WakeDelivery, here: WakeHere | undefined, relaxed: boolean): BriefingResult | null {
+  private leanerWake(result: WakeResult, first: BriefingResult, delivery: WakeDelivery, here: WakeHere | undefined, relaxed: boolean, fenced: boolean): BriefingResult | null {
     const budget = this.reportedBudget;
     if (budget === null || !result.ok || budget - result.bytes >= this.self.tunables.HINTS_FILL_LEAVES) return null;
     const alone = <T>(make: () => T): T => {
@@ -1722,7 +1725,7 @@ export class Counterpart {
       const a = carries(first);
       // Nothing trimmed and all of it fits: no second assembly.
       if (a.all && first.trimmed.length === 0) return null;
-      const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)));
+      const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed, fenced)));
       if (lean === null || lean.text === first.text) return null;
       // Taken for an item more only when it costs none (review of ed2c1db23).
       if (!listsAsMany(lean, first)) return null;
