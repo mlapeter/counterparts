@@ -262,6 +262,9 @@ export async function sessionEnd(cp: Counterpart, input: SessionEndInput = {}): 
     }
   }
 
+  // Once per store: what erases before 2027-01-01 left in a reflection's title.
+  if (!cp.observer && cycle.held === undefined) cp.store.clearOldReflectionWords();
+
   cp["emit"]("counterpart.sessionEnd", undefined, {
     day: cycle.day,
     sweeps: sweeps.length,

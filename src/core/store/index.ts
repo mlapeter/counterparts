@@ -125,6 +125,7 @@ import type {
   WakeDisplayRow,
 } from "./operational.js";
 import { grantOwnerOps } from "./owner-op-seam.js";
+import { OLD_REFLECTION_WORDS_KEY, clearRedactedDetails } from "./reflection-words.js";
 import { rollbackHeld } from "./rollback-hold.js";
 import {
   DATABASE_FILE,
@@ -6443,6 +6444,36 @@ export class Store {
     const built = buildReadIndexesIn(this.ops);
     memoryReads.forgetSchemaIndex(this);
     return { built, ms: built.length === 0 ? 0 : Math.round(performance.now() - started) };
+  }
+
+  /**
+   * ONCE PER STORE (2027-01-01, `reflection-words.ts`): the words that erases
+   * before then left in a redacted reflection's `detail`. Out of the rows first,
+   * then out of the file's freed pages and its log, as a removal does (G17): a
+   * file that is busy is tried again at the next night, and nothing else is.
+   * Never throws. Returns how many reflections it emptied, null when there was
+   * nothing left to do.
+   */
+  clearOldReflectionWords(): number | null {
+    this.assertWritable("clearOldReflectionWords");
+    try {
+      const at = this.getMeta(OLD_REFLECTION_WORDS_KEY);
+      if (at === "done") return null;
+      let n = 0;
+      if (at !== "pages") {
+        this.transaction(() => {
+          n = clearRedactedDetails(this.ops);
+          this.setMeta(OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "pages");
+        });
+        if (n === 0) return 0;
+      }
+      this.ops.exec("VACUUM");
+      const busy = Object.values(this.ops.get<Record<string, number>>("PRAGMA wal_checkpoint(TRUNCATE)") ?? { busy: 1 })[0];
+      if (busy === 0) this.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
+      return n;
+    } catch {
+      return null;
+    }
   }
 
   /**
