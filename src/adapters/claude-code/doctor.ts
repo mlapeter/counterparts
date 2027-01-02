@@ -2238,9 +2238,11 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
   const behind = late.filter((h) => h.blanked === true).length;
   // AND ONE THAT ONLY WAITS FOR THE WRITE-AHEAD FILE, for more than a day: something keeps the store open.
   const beside = late.filter((h) => h.beside === true).length;
-  const held = late.length - behind - beside;
+  // AND ONE CUT SHORT BEFORE THAT, wherever it was asked for: in chat, or in a terminal, on no hold at all.
+  const cut = late.filter((h) => h.unfinished === true && h.blanked !== true && h.beside !== true).length;
+  const held = late.length - behind - beside - cut;
   const one = held === 1;
-  const tried = late.filter((h) => h.claims > 0 && h.blanked !== true && h.beside !== true).length;
+  const tried = late.filter((h) => h.claims > 0 && h.unfinished !== true).length;
   // One cut short has gone dark, so the console has nothing left to remove: only the sweep finishes it.
   const byHand = late.filter((h) => h.unfinished !== true);
   const log = `\`counterparts log\` shows why an erase failed (cli.removal.sweep, ${behind > 0 ? "cli.removal.left, " : ""}holds.threw).`;
@@ -2248,6 +2250,9 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
     held === 0
       ? null
       : `${String(held)} ${one ? "deletion" : "deletions"} overdue: ${one ? "a memory" : "memories"} deleted in chat ${one ? "is" : "are"} still not erased${tried > 0 ? ` (${String(tried)} tried and failed; tried again later)` : ", more than 48 hours after the erase was due (no session has run it since)"}. ${one ? "It stays" : "They stay"} hidden, and can no longer be undone from chat once tried.`,
+    cut === 0
+      ? null
+      : `${String(cut)} ${cut === 1 ? "deletion" : "deletions"} cut short: the ${cut === 1 ? "memory is" : "memories are"} hidden for good, but the words are still in the store.`,
     behind === 0
       ? null
       : `${String(behind)} ${behind === 1 ? "deletion" : "deletions"} not finished: the ${behind === 1 ? "memory is" : "memories are"} erased, but some of the words may still be in the search index, in a chapter's file under journal/ or in unused parts of the store's files.`,
@@ -2264,7 +2269,7 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
       byHand.length === 0
         ? `The background worker finishes ${late.length === 1 ? "it" : "them"} by itself. ${log}`
         : `Erase ${byHand.length === 1 ? "it" : "them"} now: ${byHand.map((h) => `counterparts remove ${h.id} --confirm`).join(" · ")}. ${log}`,
-      { overdue: late.length, tried, ...(behind === 0 ? {} : { behind }), ...(beside === 0 ? {} : { beside }) },
+      { overdue: late.length, tried, ...(cut === 0 ? {} : { cut }), ...(behind === 0 ? {} : { behind }), ...(beside === 0 ? {} : { beside }) },
     ),
   ];
 }

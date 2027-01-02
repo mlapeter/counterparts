@@ -53,6 +53,7 @@ owner owns the data.
   The record says `complete` only when every step after the blanking was done (`removal.ts#AFTER`); one that
   was not keeps it at `chased`, and a sweep does them all again.
   One that only waits for a `-wal` somebody else has open is at `chased` too, says so, and is only looked at.
+  So is one whose files a server will have written anew (`files: "later"`); `finishFiles` ends it.
 - **Removal targets are restricted to memory-bearing roots.** [v1] §16 G16 — the archive,
   backups, the graph, and the removal record itself are never nameable targets, so a typo
   cannot point removal at the record of removal.

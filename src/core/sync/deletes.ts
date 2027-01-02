@@ -158,7 +158,7 @@ function hideIt(store: Store, tables: SyncTables, p: Payloads["hold"], receivedA
   return { is: "applied" };
 }
 
-const HOW = { same: "copy", joined: "copy", "made-from": "gist", source: "gist", earlier: "version", corrected: "version", replaced: "version" } as const;
+const HOW = { same: "copy", joined: "copy", "made-from": "gist", source: "gist", earlier: "version", corrected: "version", replaced: "version", says: "gist", feels: "gist", settles: "gist" } as const;
 
 /** WHAT ELSE SAYS IT, looked for on every computer: each has joined, summed up and told things of its own. Ids, never words. */
 function lookHere(store: Store, tables: SyncTables, id: Ref, called: Ref, chapters: readonly Ref[]): void {

@@ -20,7 +20,7 @@
  * told share is read off the reflection's own row. Nothing is written under
  * observer stance; every read answers "not in reach" rather than throw.
  */
-import type { DreamRow, Store } from "../store/index.js";
+import type { DreamRow, ReadOnlyStore, Store } from "../store/index.js";
 import { DREAM_TUNABLES } from "./tunables.js";
 
 /** The event a dream's recall writes (one per dream per lived day). */
@@ -71,7 +71,7 @@ export interface DreamReach {
  * morning after, within a day of it). Never throws: a read that fails answers
  * out of reach, so a broken log never floods an answer with old dreams.
  */
-export function dreamReach(store: Store, dream: Pick<DreamRow, "id" | "day">, today: number = store.livedDay()): DreamReach {
+export function dreamReach(store: ReadOnlyStore, dream: Pick<DreamRow, "id" | "day">, today: number = store.livedDay()): DreamReach {
   const t = DREAM_TUNABLES;
   try {
     const days = new Set<number>();

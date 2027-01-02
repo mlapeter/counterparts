@@ -19,8 +19,9 @@ import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js
 // THE ERASE AFTER A CHAT'S HOLD (HD1, 2026-11-04): the console's own removal,
 // run by this file's timer — never by anything a model talks to. This is the
 // one file under hosted/src that may import it (`test/cli.test.ts` pins it).
-import { finishBeside, sweepSteps } from "../../src/adapters/cli/removal.js";
-import { overdueHolds } from "../../src/core/removal-hold.js";
+import { finishBeside, finishFiles, sweepSteps } from "../../src/adapters/cli/removal.js";
+import type { HoldSweepReport } from "../../src/adapters/cli/removal.js";
+import { eraseWaitsAt, filesOwed, filesWaiting, overdueHolds } from "../../src/core/removal-hold.js";
 
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
 import { Accounts } from "./accounts.js";
@@ -46,6 +47,7 @@ import { openaiChallengeRoute } from "./openai-challenge.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, storeTag, tenantDir } from "./tenants.js";
+import { Downloads } from "./downloads.js";
 import { DEMO_SITE_ORIGIN, DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
 import { adminAllowlist, adminDemoRoute } from "./admin-demo.js";
 import type { DemoEvent, DemoOptions } from "./demo.js";
@@ -54,7 +56,7 @@ import { ResidentChat } from "./resident-chat.js";
 import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentEvent, ResidentsOptions } from "./residents.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
-import { Store } from "../../src/core/store/index.js";
+import { Store, indexOwedSince } from "../../src/core/store/index.js";
 import { vacuumInto } from "../../src/core/store/pre-migration.js";
 import { zipDirectory } from "./zip.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LET_GO_EVERY_MS, LET_GO_STEPS, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
@@ -62,6 +64,7 @@ import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./back
 import { LinkCounts } from "./link-counts.js";
 import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
 import type { startHelper } from "./clear-file.js";
+import { Rewrites } from "./rewrite.js";
 import { SideFiles } from "./side-file.js";
 import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
@@ -140,6 +143,8 @@ export interface AppOptions {
   readonly spawner?: Spawner;
   /** For tests: how the process that clears a file beside a store is started (`clear-file.ts`). */
   readonly startClearing?: typeof startHelper;
+  /** The same for the one that writes a store's files anew (`rewrite.ts`). */
+  readonly startRewriting?: typeof startHelper;
   /** The OAuth library's cookie keys, newest first; the first also seeds the forms' CSRF key (`keys.ts#csrfKey`). */
   readonly cookieKeys?: readonly string[];
   readonly cimdFetch?: CimdFetch;
@@ -152,6 +157,8 @@ export interface AppOptions {
   /** `/mcp`'s per-account limits (`limits.ts`); each absent number is that file's default. */
   /** `PagesOptions.exportSendMs`: a download's sending deadline (OWN1). Absent: `EXPORT_SEND_MS`. */
   readonly exportSendMs?: number;
+  /** `PagesOptions.exportIdleMs`. Absent: `EXPORT_IDLE_MS`. */
+  readonly exportIdleMs?: number;
   readonly mcpLimits?: { readonly perMinute?: number; readonly perHour?: number; readonly inFlight?: number; readonly quotaBytes?: number };
   /**
    * Limit refusals and stores waiting for a restore, by hashed store tag (the
@@ -400,6 +407,8 @@ export interface App {
   finishDueHolds(): Promise<number>;
   /** The looks now due at files beside stores that may still hold erased words (`side-file.ts`): its own timer while serving, and tests. Returns how many are clear now. */
   clearSideFiles(): Promise<number>;
+  /** The files now due a writing anew after an erase (`rewrite.ts`): its own timer while serving, and tests. Returns how many were written. */
+  rewriteFiles(): Promise<number>;
   /** The tiny writes now due that make the backups let go of what was erased (`backup.ts#LET_GO_STEPS`): the timer while serving, and tests. Returns how many stores got one. */
   letGo(): Promise<number>;
   /** AR1: account events, and deleted accounts' tombstones, past `RETENTION_MS` erased (the timer once a day, and tests). */
@@ -578,20 +587,24 @@ export function createApp(opts: AppOptions): App {
   // Export's plaintext copy is made on the data volume (swept at start-up after
   // a crash), never in the container's /tmp.
   const scratchRoot = join(opts.dataRoot, "scratch");
+  const downloads = new Downloads();
   const exportStore = async (personId: string): Promise<{ path: string; filename: string; cleanup: () => void }> => {
     const storeId = accounts.person(personId)?.storeId;
     if (storeId === null || storeId === undefined || tenantsRef === null) throw new Error("no store");
     mkdirSync(scratchRoot, { recursive: true, mode: 0o700 });
     const scratch = mkdtempSync(join(scratchRoot, "export-"));
-    const target = join(scratch, "out");
-    const report = await tenantsRef.withTenant(storeId, {}, (t, server) => t.serial(async () => exportCoreStore(server.counterpart.store, { target, plaintext: true })));
-    const file = report.ok ? readdirSync(target).find((n) => n.endsWith(".sqlite")) : undefined;
-    if (file === undefined) {
-      rmSync(scratch, { recursive: true, force: true });
-      throw new Error("export failed");
+    const cleanup = (): void => rmSync(scratch, { recursive: true, force: true });
+    try {
+      const target = join(scratch, "out");
+      const report = await tenantsRef.withTenant(storeId, {}, (t, server) => t.serial(async () => exportCoreStore(server.counterpart.store, { target, plaintext: true })));
+      const file = report.ok ? readdirSync(target).find((n) => n.endsWith(".sqlite")) : undefined;
+      if (file === undefined) throw new Error("export failed");
+      return { path: join(target, file), filename: `counterparts-${new Date().toISOString().slice(0, 10)}.sqlite`, cleanup };
+    } catch (err) {
+      // Also when the store is locked or gone by the time its turn comes.
+      cleanup();
+      throw err;
     }
-    const day = new Date().toISOString().slice(0, 10);
-    return { path: join(target, file), filename: `counterparts-${day}.sqlite`, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
   };
 
   // THE READABLE DOWNLOAD (OWN1): the tree `counterparts export --markdown
@@ -625,6 +638,8 @@ export function createApp(opts: AppOptions): App {
       const name = `counterparts-${new Date().toISOString().slice(0, 10)}`;
       const zip = join(scratch, `${name}.zip`);
       zipDirectory(join(scratch, "out"), zip, name);
+      // Only the zip waits for its reader.
+      for (const made of [copyDir, join(scratch, "out")]) rmSync(made, { recursive: true, force: true });
       try {
         opts.onEvent?.("export.readable", storeTag(storeId));
       } catch {
@@ -676,6 +691,11 @@ export function createApp(opts: AppOptions): App {
   };
   const pages = accountPages({
     accounts,
+    downloads,
+    storeSize: (personId: string): number => {
+      const storeId = accounts.person(personId)?.storeId;
+      return storeId === null || storeId === undefined || tenantsRef === null ? 0 : storeBytes(tenantDir(tenantsRef.root, storeId));
+    },
     mailer: opts.mailer,
     publicOrigin,
     // The forms' key from the current cookie key, so a restart keeps them (H1); none named: random per process.
@@ -780,6 +800,7 @@ export function createApp(opts: AppOptions): App {
         }
       : {}),
     ...(opts.exportSendMs === undefined ? {} : { exportSendMs: opts.exportSendMs }),
+    ...(opts.exportIdleMs === undefined ? {} : { exportIdleMs: opts.exportIdleMs }),
     deleteAccount: (personId: string) => (deleteRef === null ? Promise.reject(new Error("not ready")) : deleteRef(personId)),
     scheduleDelete: (personId: string) => (scheduleRef === null ? Promise.reject(new Error("not ready")) : scheduleRef(personId)),
     keepAccount: (personId: string) => (keepRef === null ? false : keepRef(personId)),
@@ -828,6 +849,7 @@ export function createApp(opts: AppOptions): App {
   };
   const tenants = new Tenants({
     root: join(opts.dataRoot, "tenants"),
+    ...(opts.now === undefined ? {} : { now: opts.now }),
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
     ...(opts.spawner === undefined ? {} : { spawner: opts.spawner }),
     ...(opts.maxOpenStores === undefined ? {} : { maxOpen: opts.maxOpenStores }),
@@ -1029,7 +1051,8 @@ export function createApp(opts: AppOptions): App {
    * DELETE EVERYTHING NOW, AND THE ERASE AT A DEADLINE (design §5.4). In order,
    * each step audited by code:
    *   1. every session and connection stops (the person is marked deleting —
-   *      durably, the store turns `deleting` — and every grant is revoked);
+   *      durably, the store turns `deleting` — and every grant is revoked),
+   *      and a download under way ends, its file gone;
    *   2. the store is retired (never re-opened in this process) and its handle
    *      drains and closes;
    *   3. backups: out of the sidecar, the key file, the local wrapped DEK, the
@@ -1044,6 +1067,8 @@ export function createApp(opts: AppOptions): App {
   const runDelete = async (personId: string): Promise<void> => {
     accounts.markDeleting(personId);
     revokeAll(personId);
+    // What is being downloaded is a copy of the memory: it stops, and the file goes with the rest.
+    downloads.end(personId);
     const stores = accounts.storesToDelete(personId);
     // Retired before anything is awaited, so a move-in about to swap (`move-in.ts`, its last check) sees it.
     for (const storeId of stores) tenants.retire(storeId);
@@ -1148,12 +1173,37 @@ export function createApp(opts: AppOptions): App {
     // has one due there, which a waiting erase always leaves: a start looks at every store.
     onClear: async (id) => {
       if (accounts.removalDueAt(id) === null) return;
-      await tenants.withTenant(id, {}, (t, server) =>
+      await tenants.withTenant(id, { ours: true }, (t, server) =>
         // What is due stays: the sweep works out its next time itself.
         t.serial(async () => void finishBeside(server.counterpart.store, { overwritten: [paths.operational(server.counterpart.store.dir)] })),
       );
     },
     ...(opts.startClearing === undefined ? {} : { startHelper: opts.startClearing }),
+  });
+  // What an erase leaves in the store's files themselves (`rewrite.ts`).
+  const rewrites = new Rewrites({
+    accounts,
+    fileOf: (id, file) => paths[file === "store" ? "operational" : "cache"](join(tenantDir(tenants.root, id), "store")),
+    aside: (id, fn) => tenants.aside(id, fn),
+    quietFor: (id) => tenants.quietFor(id),
+    now: opts.now ?? Date.now,
+    onError: (id, err) => onError("tenant", storeTag(id), err),
+    onBeside: (id) => sideFiles.owe(id),
+    onDone: (id, marks, rounds) =>
+      tenants.withTenant(id, { ours: true }, (t, server) =>
+        t.serial(async () => {
+          const { store } = server.counterpart;
+          // Cleared since the file was new: then nothing of it is left. Else the round it was written in, and never the one it
+          // is in by now: nothing begins that one anew for it, and it would be waited for without end.
+          const round = accounts.sideFile(id) === null ? null : rounds.store;
+          finishFiles(store, { marks, at: (opts.now ?? Date.now)(), rounds: { ...(round === null ? {} : { store: round }), ...(rounds.index === null ? {} : { index: rounds.index }) } });
+          if (filesWaiting(store).length > 0 || filesOwed(store) !== null) return false;
+          // The time of the next sweep, which had counted on this.
+          if (indexOwedSince(store) === null) accounts.setRemovalDue(id, eraseWaitsAt(store));
+          return true;
+        }),
+      ),
+    ...(opts.startRewriting === undefined ? {} : { startHelper: opts.startRewriting }),
   });
   /** One pass at a time: it lets other calls in between its steps, so the timer can come round before it is done. */
   let duePass: Promise<number> | null = null;
@@ -1170,22 +1220,14 @@ export function createApp(opts: AppOptions): App {
       // A computer whose sign-in ran out told nobody. Nothing is opened for a store that has no log.
       if (personId !== null) await noteComputersLeft(personId);
       try {
-        const report = await tenants.withTenant(storeId, {}, (t, server) =>
-          t.serial(async () => {
-            const now = (opts.now ?? Date.now)();
-            // A step at a time: between two, everyone else's calls get in. This store's own wait, as they did.
-            // It never waits for a file the backup has open: everyone would (`wait`). What an erase then still waits for is
-            // its store's write-ahead file, `swept.beside` below.
-            const steps = sweepSteps(server.counterpart.store, { now, wait: false });
-            const others = (): Promise<unknown> => new Promise((r) => setImmediate(r));
-            // Before the first too: another person's sweep may have just ended.
-            await others();
-            let step = steps.next();
-            while (step.done !== true) {
-              await others();
-              step = steps.next();
-            }
-            const swept = step.value;
+        const report = await tenants.withTenant(storeId, { ours: true }, async (t, server) => {
+          const now = (opts.now ?? Date.now)();
+          // It never waits for a file the backup has open, or writes one anew here: everyone would wait (`wait`, `files`).
+          const steps = sweepSteps(server.counterpart.store, { now, wait: false, files: "later" });
+          const others = (): Promise<unknown> => new Promise((r) => setImmediate(r));
+          const last = (swept: HoldSweepReport): HoldSweepReport => {
+            // Only what was erased now begins it anew; a sweep that finds it owed already leaves it.
+            if (swept.files && (swept.erased.length > 0 || accounts.rewrite(storeId) === null)) rewrites.owe(storeId);
             // `swept.beside`: the databases whose `-wal` still has an erased memory's words, by path. The store's own is
             // cleared by `sideFiles` (`onClear` then says `complete`). Owed once: an erase swept again while it waits doesn't
             // begin that wait anew.
@@ -1207,8 +1249,24 @@ export function createApp(opts: AppOptions): App {
             // waiting for a wake.
             accounts.setRemovalDue(storeId, swept.nextAt);
             return swept;
-          }),
-        );
+          };
+          // A PIECE AT A TIME, and each in this store's queue for itself: between two, everybody's calls get in, this
+          // person's too. The last one and what it found are noted in one turn.
+          try {
+            for (;;) {
+              // Before the first too: another person's sweep may have just ended.
+              await others();
+              const swept = await t.serial(async () => {
+                const step = steps.next();
+                return step.done === true ? last(step.value) : null;
+              });
+              if (swept !== null) return swept;
+            }
+          } finally {
+            // Locked in between: what it was at stays claimed, and is taken up again.
+            steps.return(null as never);
+          }
+        });
         erased += report.erased.length;
         if (report.erased.length > 0) {
           sideFiles.owe(storeId);
@@ -1775,6 +1833,7 @@ export function createApp(opts: AppOptions): App {
       // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).
       await residentChat?.reload();
       sideFiles.start(backups === null ? [] : accounts.liveStoreIds());
+      rewrites.start();
       if (retryTimer === null) {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
@@ -1842,6 +1901,7 @@ export function createApp(opts: AppOptions): App {
     finishPendingDeletes,
     finishDueHolds,
     clearSideFiles: () => sideFiles.run(),
+    rewriteFiles: () => rewrites.run(),
     letGo,
     pruneRetention,
     endExpiredReviewers,
@@ -1857,6 +1917,7 @@ export function createApp(opts: AppOptions): App {
       if (retryTimer !== null) clearInterval(retryTimer);
       retryTimer = null;
       await pruning?.catch(() => undefined);
+      await rewrites.stop();
       await sideFiles.stop();
       if (uploadsTimer !== null) clearInterval(uploadsTimer);
       uploadsTimer = null;

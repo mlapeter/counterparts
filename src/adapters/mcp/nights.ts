@@ -28,7 +28,7 @@ import { dreamReach } from "../../core/dream/recalled.js";
 import { DREAM_TUNABLES } from "../../core/dream/tunables.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { rowTombstoned } from "../../core/store/index.js";
-import type { DreamChangeRow, DreamRow, ReflectionRow, Store } from "../../core/store/index.js";
+import type { DreamChangeRow, DreamRow, ReadOnlyStore, ReflectionRow } from "../../core/store/index.js";
 import { addDays } from "../../core/time.js";
 
 /** How many memory ids a summary names per kind of change before it counts the rest. */
@@ -178,7 +178,7 @@ function kindOf(c: DreamChangeRow): string {
 }
 
 function dreamSummary(counterpart: Counterpart, dream: DreamRow, changes: readonly DreamChangeRow[], journalMax: number = NIGHT_JOURNAL_CHARS): DreamSummary {
-  const store = counterpart.store;
+  const store = counterpart.store.asShown();
   const standing = changes.filter((c) => c.undone !== 1);
   const byKind = new Map<string, string[]>();
   for (const c of standing) {
@@ -221,7 +221,7 @@ function dreamSummary(counterpart: Counterpart, dream: DreamRow, changes: readon
   };
 }
 
-function reflectionSummary(store: Store, r: ReflectionRow, entryMax: number = NIGHT_ENTRY_CHARS): ReflectionSummary {
+function reflectionSummary(store: ReadOnlyStore, r: ReflectionRow, entryMax: number = NIGHT_ENTRY_CHARS): ReflectionSummary {
   const d = detailOf(r.detail);
   const list = stringList;
   const title = typeof d["title"] === "string" && d["title"].length > 0 ? d["title"] : null;
@@ -255,7 +255,7 @@ function reflectionSummary(store: Store, r: ReflectionRow, entryMax: number = NI
  */
 export function readNight(counterpart: Counterpart, id: string, opts: { readonly whole?: boolean } = {}): NightRead {
   const kind = nightKindOf(id);
-  const store = counterpart.store;
+  const store = counterpart.store.asShown();
   const whole = opts.whole === true;
   try {
     if (kind === "dream") {
@@ -326,7 +326,7 @@ export const LAST_NIGHT_WIRE_CHARS = 36_000;
  * or by id alone; its id read as a handle opens it whole on its own.
  */
 export function readLastNight(counterpart: Counterpart, room: number = LAST_NIGHT_WIRE_CHARS, readable?: DreamReadable): LastNight {
-  const store = counterpart.store;
+  const store = counterpart.store.asShown();
   try {
     // The folder rule (D1): a dream from a folder this session may not read is
     // not its last night — filtered before the limit, so twenty unreadable
@@ -423,7 +423,7 @@ function journaled(d: DreamRow): boolean {
  * rows that came were not readable. Absent rule: the newest `n`. Throws only
  * as the store does.
  */
-export function readableDreams(store: Store, readable: DreamReadable | undefined, n: number): DreamRow[] {
+export function readableDreams(store: ReadOnlyStore, readable: DreamReadable | undefined, n: number): DreamRow[] {
   if (readable === undefined) return store.dreams({ limit: n });
   for (let limit = n; ; limit *= 4) {
     const rows = store.dreams({ limit });
@@ -433,7 +433,7 @@ export function readableDreams(store: Store, readable: DreamReadable | undefined
 }
 
 /** The newest night `want` takes that finished or was undone; never one the engine closed because it changed nothing (marked undone too). */
-function newestFinished(store: Store, readable: DreamReadable | undefined, want: (d: DreamRow) => boolean): DreamRow | undefined {
+function newestFinished(store: ReadOnlyStore, readable: DreamReadable | undefined, want: (d: DreamRow) => boolean): DreamRow | undefined {
   for (let limit = 20; ; limit *= 4) {
     const rows = store.dreams({ limit });
     const found = rows.find((d) => (d.state === "journaled" || (d.state === "undone" && (d.finished_at !== null || store.dreamChanges(d.id).length > 0))) && readableBy(readable, d.scope) && want(d));
@@ -449,7 +449,7 @@ function newestFinished(store: Store, readable: DreamReadable | undefined, want:
  * `halfDone` is a newer one left unfinished whose changes stand: it is as
  * likely the one meant, so the caller takes back neither until one is named.
  */
-export function nightToUndo(store: Store, readable?: DreamReadable, running?: string | null): { newest?: DreamRow; standing?: DreamRow; halfDone?: DreamRow } {
+export function nightToUndo(store: ReadOnlyStore, readable?: DreamReadable, running?: string | null): { newest?: DreamRow; standing?: DreamRow; halfDone?: DreamRow } {
   const newest = newestFinished(store, readable, (d) => d.id !== running);
   const standing = newest?.state === "journaled" ? newest : newestFinished(store, readable, (d) => d.id !== running && d.state === "journaled");
   // Only the few newest: an unfinished one is resumed or closed by the next night's `begin`.
@@ -491,7 +491,7 @@ const REFLECTION_CHANGES = ["feelings", "about", "core", "traits", "selfClosed",
  * "" when the night had neither.
  */
 export function staysAfterUndo(counterpart: Counterpart, night: DreamRow): string {
-  const store = counterpart.store;
+  const store = counterpart.store.asShown();
   const reflections = store.reflections({ dreamId: night.id }).filter((r) => r.state === "reflected");
   const ids = new Set(reflections.map((r) => r.id));
   const details = reflections.map((r): Record<string, unknown> => {
@@ -512,7 +512,7 @@ export function staysAfterUndo(counterpart: Counterpart, night: DreamRow): strin
 }
 
 /** Did the reflection put anything on a memory this night made, which its undo has archived: a feeling, a trait, a mark, a core decision, a settle, a thread closed? */
-function addedToMade(store: Store, night: DreamRow, details: readonly Record<string, unknown>[], pairs: readonly string[]): boolean {
+function addedToMade(store: ReadOnlyStore, night: DreamRow, details: readonly Record<string, unknown>[], pairs: readonly string[]): boolean {
   const made = store
     .dreamChanges(night.id)
     .filter((c) => (c.action === "merge" || c.action === "gist") && c.undone === 1 && c.ref !== null)
@@ -528,7 +528,7 @@ function addedToMade(store: Store, night: DreamRow, details: readonly Record<str
 }
 
 /** The newest reflection this session may read, by the same rule. */
-function readableReflection(store: Store, readable: DreamReadable | undefined): ReflectionRow | undefined {
+function readableReflection(store: ReadOnlyStore, readable: DreamReadable | undefined): ReflectionRow | undefined {
   if (readable === undefined) return store.reflections({ limit: 1 })[0];
   for (let limit = 20; ; limit *= 4) {
     const rows = store.reflections({ limit });
@@ -549,7 +549,7 @@ function readableReflection(store: Store, readable: DreamReadable | undefined): 
  * throws.
  */
 export function dreamCandidates(counterpart: Counterpart, naming: boolean, readable?: DreamReadable): DreamRow[] {
-  const store = counterpart.store;
+  const store = counterpart.store.asShown();
   try {
     const today = store.livedDay();
     return readableDreams(store, readable, QUESTION_NIGHTS_LOOKBACK).filter(
@@ -640,7 +640,7 @@ export function nightsForQuestion(
   words: (text: string) => Set<string>,
   opts: QuestionNightsOptions = {},
 ): QuestionNight[] {
-  const store = counterpart.store;
+  const store = counterpart.store.asShown();
   const t = DREAM_TUNABLES;
   try {
     const recent = readableDreams(store, opts.readable, QUESTION_NIGHTS_LOOKBACK).filter((d) => d.state !== "undone");

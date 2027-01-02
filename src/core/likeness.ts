@@ -37,8 +37,13 @@ const EVERYDAY: readonly string[] = (
   "honest opinion sorry forget remember care people person work home place part kind hours minutes while around back down out off away never always often " +
   "every each other such own same once until though although whether both either neither"
 ).split(" ");
-const wordsOf = (text: string): string[] =>
+export const wordsOf = (text: string): string[] =>
   text.toLowerCase().replace(/[’‘]/g, "'").split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/'s$|^'+|'+$/g, "")).filter((w) => w.length > 0);
+/** The last text asked about, taken apart: one text is asked about once for each deleted memory. */
+let last: { readonly text: string; readonly words: readonly string[]; sentences: readonly ReadonlySet<string>[] | null } = { text: "", words: [], sentences: null };
+const apart = (text: string): typeof last => (last.text === text ? last : (last = { text, words: wordsOf(text), sentences: null }));
+const wordsAgain = (text: string): readonly string[] => apart(text).words;
+const sentencesAgain = (text: string): readonly ReadonlySet<string>[] => (apart(text).sentences ??= sentencesOf(text).map((s) => contentWords(s)).filter((s) => s.size >= SHARED));
 const stemmed = (words: Iterable<string>): Set<string> => new Set([...words].flatMap((w) => [...contentWords(w)]));
 /** Everybody's words, and their stems. */
 const PLAIN: ReadonlySet<string> = new Set([...EVERYDAY, ...STOPWORDS]);
@@ -66,12 +71,33 @@ export interface LikenessOptions {
    * was found, and once; some are enough.
    */
   readonly elsewhere?: (like: string) => readonly string[];
+  /**
+   * Any phrase may be everybody's then, a long one and a whole sentence too; and a sentence that is makes nothing nearly
+   * the same. For a text that goes whole on one phrase (`store/reasons.ts`).
+   */
+  readonly anyLength?: boolean;
+}
+
+/**
+ * The answer, and the same a step at a time: each step at most one reading of the whole store for a phrase
+ * (`LikenessOptions.elsewhere`), which in a large one is most of the work.
+ */
+export interface Likeness {
+  (text: string | null | undefined): boolean;
+  steps(text: string): Generator<void, boolean>;
+  /** The others' texts for which a phrase found so far was let go as everybody's, of those that were read. */
+  letGo(): readonly string[];
 }
 
 /** As long a run as this is a quotation, whatever its words: "what I said to her at the table was not". */
 const LONG = 9;
 /** This many other memories with the phrase, and it is everybody's. */
 const OTHERS = 3;
+/**
+ * So many searches of the store at most where any phrase may be everybody's: a text can be put together from pieces that
+ * three others each have. A phrase after that, not seen in three, is the memory's own: rather too much found than too little.
+ */
+const SEARCHES = 20;
 /** A title shorter than this names anything (the rule since 2026-09-26). */
 const TITLE_CHARS = 8;
 /**
@@ -82,7 +108,11 @@ const UNSPACED = [
   { script: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u, content: /[\p{Script=Han}\p{Script=Katakana}\p{N}]/u, run: 10, telling: 3, whole: 4 },
   { script: /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u, content: /./u, run: 20, telling: 0, whole: 8 },
 ] as const;
-const lettersOf = (text: string): string[] => [...text.normalize("NFKC").toLowerCase()].filter((c) => /[\p{L}\p{M}\p{N}]/u.test(c));
+export const lettersOf = (text: string): string[] => [...text.normalize("NFKC").toLowerCase()].filter((c) => /[\p{L}\p{M}\p{N}]/u.test(c));
+
+/** Is a title long enough to say something, and not only to call it something? "The harbour book" isn't. */
+export const titleSays = (title: string): boolean =>
+  wordsOf(title).length >= RUN || UNSPACED.some((u) => lettersOf(title).filter((c) => u.script.test(c)).length >= u.run);
 
 /** Each run of `n` in `list`. */
 function* runsOf(list: readonly string[], n: number): Generator<readonly string[]> {
@@ -93,26 +123,47 @@ function* runsOf(list: readonly string[], n: number): Generator<readonly string[
  * Of these texts of deleted memories, does another say nearly the same? Made while they are still here. Two ways:
  * WORD FOR WORD, so that what somebody asked to have gone doesn't stay (`quoted` below), or NEARLY (`near`).
  */
-export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[], opts: LikenessOptions = {}): (text: string | null | undefined) => boolean {
+export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[], opts: LikenessOptions = {}): Likeness {
   const all = texts.map(wordsOf).filter((w) => w.length > 0);
   const title = opts.title ?? "";
-  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
+  // Counted over the whole store, so only once a sentence is near enough to ask.
+  let counted: ReadonlySet<string> | null = null;
+  const common = (): ReadonlySet<string> => (counted ??= everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w)))));
   // Two letters are a word in Korean, and a whole number tells at any length.
   const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !PLAIN.has(w) && ![...contentWords(w)].some((s) => PLAIN_STEMS.has(s));
   const asked = new Map<string, boolean>();
-  const others = (phrase: readonly string[], unspaced: boolean): boolean => {
+  const others = function* (phrase: readonly string[], unspaced: boolean): Generator<void, boolean> {
     const key = phrase.join(" ");
     const known = asked.get(key);
     if (known !== undefined) return known;
     const is = ask(phrase, unspaced);
     asked.set(key, is);
+    yield;
     return is;
   };
+  // The others' texts a search has found so far. Those that share one phrase mostly share the next, which then needs no
+  // search: one reading of the store for a long text pasted into many, not one for each of its runs (2027-01-02).
+  let searched = 0;
+  const read = new Map<string, { readonly text: string; readonly words: string; letters?: string }>();
   const ask = (phrase: readonly string[], unspaced: boolean): boolean => {
+    const as = unspaced ? phrase.join("") : ` ${phrase.join(" ")} `;
+    const several = (): boolean => {
+      let n = 0;
+      for (const [t, of] of read) if ((unspaced ? (of.letters ??= lettersOf(t).join("")) : of.words).includes(as) && (n += 1) >= OTHERS) return true;
+      return false;
+    };
     try {
-      const maybe = opts.elsewhere?.(`%${phrase.join(unspaced ? "" : "%").replace(/'/g, "_")}%`) ?? [];
-      const has = (t: string): boolean => (unspaced ? lettersOf(t).join("").includes(phrase.join("")) : ` ${wordsOf(t).join(" ")} `.includes(` ${phrase.join(" ")} `));
-      return maybe.filter(has).length >= OTHERS;
+      if (several()) return true;
+      // Fewer than three here says nothing yet: a search gives some, not all.
+      if (opts.anyLength === true && (searched += 1) > SEARCHES) return false;
+      // Two memories with the same text are two that have it.
+      const found = new Map<string, number>();
+      for (const t of opts.elsewhere?.(`%${phrase.join(unspaced ? "" : "%").replace(/'/g, "_")}%`) ?? []) {
+        const n = (found.get(t) ?? 0) + 1;
+        found.set(t, n);
+        read.set(n === 1 ? t : `${t}\n${" ".repeat(n)}`, { text: t, words: ` ${wordsOf(t).join(" ")} ` });
+      }
+      return several();
     } catch {
       return false;
     }
@@ -120,7 +171,7 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
 
   // WORD FOR WORD. By the length of the run: whether it can be everybody's, and has to be asked about.
   const runs = new Map<string, { words: readonly string[]; ask: boolean }>();
-  const add = (words: readonly string[], ask: boolean): void => void (runs.get(words.join(" "))?.ask === false || runs.set(words.join(" "), { words, ask }));
+  const add = (words: readonly string[], short: boolean, ask = short || opts.anyLength === true): void => void (runs.get(words.join(" "))?.ask === false || runs.set(words.join(" "), { words, ask }));
   const letters = new Map<string, { words: readonly string[]; ask: boolean; script: RegExp }>();
   for (const t of texts) {
     const w = wordsOf(t);
@@ -141,33 +192,63 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
       for (const run of runsOf(l, whole ? l.length : u.run)) {
         if (run.filter((c) => u.script.test(c)).length * 2 < run.length) continue;
         if (!whole && run.filter((c) => u.content.test(c)).length < u.telling) continue;
-        letters.set(run.join(""), { words: run, ask: !(whole && texts.includes(t)), script: u.script });
+        letters.set(run.join(""), { words: run, ask: opts.anyLength === true || !(whole && texts.includes(t)), script: u.script });
       }
     }
   }
-  const sizes = new Set([...runs.values()].map((r) => r.words.length));
-  const quoted = (text: string): boolean => {
-    const w = wordsOf(text);
-    for (const n of sizes) {
-      for (const run of runsOf(w, n)) {
-        const of = runs.get(run.join(" "));
-        if (of !== undefined && !(of.ask && others(of.words, false))) return true;
+  // By a run's first two words, so that a text is put together only where one can begin.
+  const pair = (w: readonly string[], i: number): string => `${w[i] ?? ""} ${w[i + 1] ?? ""}`;
+  const sizes = new Map<number, Set<string>>();
+  for (const { words } of runs.values()) sizes.set(words.length, (sizes.get(words.length) ?? new Set()).add(words.length === 1 ? (words[0] ?? "") : pair(words, 0)));
+  const quoted = function* (text: string): Generator<void, boolean> {
+    const w = wordsAgain(text);
+    for (const [n, starts] of sizes) {
+      for (let i = 0; i + n <= w.length; i += 1) {
+        if (!starts.has(n === 1 ? (w[i] ?? "") : pair(w, i))) continue;
+        const of = runs.get(w.slice(i, i + n).join(" "));
+        if (of !== undefined && !(of.ask && (yield* others(of.words, false)))) return true;
       }
     }
     if (letters.size === 0) return false;
     const l = lettersOf(text).join("");
-    for (const [run, of] of letters) if (l.includes(run) && !(of.ask && others(of.words, true))) return true;
+    for (const [run, of] of letters) if (l.includes(run) && !(of.ask && (yield* others(of.words, true)))) return true;
     return false;
   };
 
   // NEARLY: a sentence with half the words of meaning in one of the memory's.
-  const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => contentWords(s)).filter((s) => s.size >= SHARED);
-  const near = (sentence: string): boolean => {
-    const has = contentWords(sentence);
-    return sentences.some((of) => {
+  const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => ({ of: contentWords(s), words: wordsOf(s) })).filter((s) => s.of.size >= SHARED);
+  const near = (has: ReadonlySet<string>): { readonly telling: string[]; readonly words: readonly string[] }[] =>
+    sentences.flatMap(({ of, words }) => {
       const shared = [...of].filter((w) => has.has(w));
-      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !PLAIN_STEMS.has(w) && !common.has(w)).length >= TELLING;
+      if (shared.length < SHARED || shared.length * 2 < of.size) return [];
+      const telling = shared.filter((w) => !PLAIN_STEMS.has(w));
+      return telling.length >= TELLING ? [{ telling, words }] : [];
     });
+  const steps = function* (text: string): Generator<void, boolean> {
+    if (text === "") return false;
+    if (yield* quoted(text)) return true;
+    const like = sentences.length === 0 ? [] : sentencesAgain(text).flatMap(near);
+    if (like.length === 0) return false;
+    if (counted === null) {
+      yield;
+      common();
+      yield;
+    }
+    for (const { telling, words } of like) {
+      if (telling.filter((w) => !common().has(w)).length < TELLING) continue;
+      if (opts.anyLength !== true || !(yield* others(words, false))) return true;
+    }
+    return false;
   };
-  return (text) => text !== null && text !== undefined && text !== "" && (quoted(text) || sentencesOf(text).some(near));
+  const now = (text: string | null | undefined): boolean => {
+    for (const asking = steps(text ?? ""); ; ) {
+      const step = asking.next();
+      if (step.done === true) return step.value;
+    }
+  };
+  const letGo = (): string[] => {
+    const as = [...asked].filter(([, is]) => is).map(([k]) => ({ words: ` ${k} `, letters: k.replaceAll(" ", "") }));
+    return [...read.values()].filter((of) => as.some((p) => of.words.includes(p.words) || of.letters?.includes(p.letters) === true)).map((of) => of.text);
+  };
+  return Object.assign(now, { steps, letGo });
 }

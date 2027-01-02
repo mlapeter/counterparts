@@ -11,7 +11,7 @@ import { NO_PAGE_VERSION, PAGE_FORM_KEY, pageFormOf } from "../../core/self/inde
 import { REFLECTED_FEELING_KEY } from "../../core/sleep/index.js";
 import { CLAIMS_ERA_CUTOFF_KEY, storeExists } from "../../core/store/index.js";
 // The twin cards' undo is an owner op (2026-10-22): the store has no general un-archive.
-import { TWIN_RECORD_PREFIX, chaseRemoved, unarchiveTwin } from "../../core/store/owner-op-seam.js";
+import { TWIN_RECORD_PREFIX, unarchiveTwin } from "../../core/store/owner-op-seam.js";
 // The ONE rule for "which host configuration": the console resolves it with the
 // same function the hook, the worker and the MCP server do.
 import { CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
@@ -21,12 +21,12 @@ import type { AdapterConfig } from "../config.js";
 import { BIN, DEFAULT_STORE_DIR } from "./install.js";
 import { bodyFrom, writeLines, versionLines, NO_PAGE_LINES, pageLines } from "./self-page.js";
 import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } from "./dream-core.js";
-import { chaseWriteAheadLog } from "./removal.js";
+import { eraseCardFacts } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
 import { cardReadCommand } from "./card-read.js";
 import { Heard, bringBack, cardPeople, cardsWriting, outOfSight, ownerCoreId, readPersonCard, setCardsWriting, setOut, topLine } from "../../core/person-card.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, forgetCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
@@ -457,27 +457,6 @@ export function wakeShapeCommand(dir: string, io: Io, parsed: Parsed, observer: 
   }
 }
 
-/**
- * EVERY CARD GONE FROM A STORE (decision 19): the facts erased, on a card or
- * off it, and what the nights kept about cards. The memories they came from
- * stay, and so does what was told in confidence and who was hidden, for a
- * day the cards are written again. Not undoable. How many facts it erased.
- */
-function clearCards(store: Counterpart["store"]): number {
-  const ids = [...store.cardFactIds()].filter((id) => store.row(id)?.body !== "").sort();
-  for (const id of ids) {
-    const note = { memoryId: id, actor: "owner" as const, reason: "every person card cleared" };
-    store.appendRemovalRecord({ ...note, stage: "requested" });
-    // Dark first, as every removal goes: stopped here, the fact is out of reach already, and the next clear finishes it.
-    store.appendRemovalRecord({ ...note, stage: "dark" });
-    chaseRemoved(store, id);
-    store.appendRemovalRecord({ ...note, stage: "complete" });
-  }
-  forgetCards(store);
-  if (ids.length > 0) store.rebuildCache({ keepVectors: true });
-  return ids.length;
-}
-
 /** One person's card out of sight or back (decision 16), or every card gone (19). The memories stay as they are. */
 function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear", who: string, observer: boolean): number {
   if ((word === "clear") !== (who.length === 0)) {
@@ -492,12 +471,9 @@ function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear
   try {
     const { store } = counterpart;
     if (word === "clear") {
-      const n = clearCards(store);
-      // The words out of the files too, as a removal does it.
-      const unchased: string[] = [];
-      if (n > 0) chaseWriteAheadLog(store.dir, [], unchased);
+      const { erased: n, left } = eraseCardFacts(store);
       io.out(`Cleared every person card: ${String(n)} ${n === 1 ? "fact" : "facts"} erased. The memories they were written from are as they were.`);
-      for (const line of unchased) io.out(`  Not cleaned: ${line}`);
+      for (const line of left) io.out(`  Not cleaned yet, and tried again in the background: ${line}`);
       io.out("  Snapshots taken before now still hold them.");
       if (cardsWriting(store) === "on") io.out("  The night still writes cards: counterparts dream --cards off stops it.");
       return EXIT.ok;

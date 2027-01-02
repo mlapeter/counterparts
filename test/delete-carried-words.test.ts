@@ -141,3 +141,46 @@ describe("erasing a memory takes its feelings' words from the copies an update m
     expect(store.feelingsFor(merged)).toHaveLength(1);
   });
 });
+
+describe("erasing a memory takes its nudges' words from the memory a dream merged it into (2027-01-02)", () => {
+  const OTHER = "the kettle put on twice";
+  const nudges = (id: string): string[] => s.counterpart.store.traitsFor(id).map((t) => t.carried_by).sort();
+  /** Two memories, each with a nudge that carries words, and the one a dream merged them into. */
+  async function merged(): Promise<{ x: string; z: string; m: string }> {
+    const store = s.counterpart.store;
+    store.advanceClock("2026-09-01");
+    const x = await remember({ text: "Orrin rehearsed the marmalade speech at breakfast." });
+    tick += 1;
+    const z = await remember({ text: "Orrin rehearsed the marmalade speech again at noon." });
+    store.addTraits(x, [{ axis: "serious-playful", toward: "playful", strength: 0.4, carriedBy: WORDS }]);
+    store.addTraits(z, [{ axis: "guarded-open", toward: "open", strength: 0.4, carriedBy: OTHER }]);
+    tick += 1;
+    const dream = ((await s.call("dream", { phase: "begin", session: SESSION })).structuredContent as Record<string, unknown>)["dream"];
+    await s.call("dream", { phase: "propose", session: SESSION, dream, changes: [{ action: "merge", ids: [x, z], text: "Orrin rehearsed the marmalade speech at breakfast and again at noon." }] });
+    const m = store.dreamChanges(String(dream)).find((c) => c.action === "merge")?.ref ?? "";
+    expect(nudges(m)).toEqual([WORDS, OTHER].sort());
+    return { x, z, m };
+  }
+
+  test("the merged memory keeps both nudges, and only the other one's words", async () => {
+    const { x, z, m } = await merged();
+    expect(erase(x).neutralized).toContainEqual({ surface: "operational.traits.copies", count: 1 });
+    expect(nudges(m)).toEqual(["", OTHER]);
+    expect(nudges(z)).toEqual([OTHER]);
+  });
+
+  test("erasing the merged one leaves the nudges it came from alone", async () => {
+    const { x, z, m } = await merged();
+    erase(m);
+    expect([nudges(x), nudges(z)]).toEqual([[WORDS], [OTHER]]);
+  });
+
+  test("the same words recorded afresh on another memory stay", async () => {
+    const { x } = await merged();
+    tick += 1;
+    const other = await remember({ text: "Petra planted leeks behind the shed." });
+    s.counterpart.store.addTraits(other, [{ axis: "serious-playful", toward: "playful", strength: 0.4, carriedBy: WORDS }]);
+    erase(x);
+    expect(nudges(other)).toEqual([WORDS]);
+  });
+});

@@ -28,6 +28,7 @@ import {
   titleEcho,
   factsEcho,
   tagsEcho,
+  broughtBackEcho,
   readPeople,
   peopleEcho,
   cardEcho,
@@ -571,6 +572,7 @@ export async function depositEntries(
       // Review of #822: an entry with no words (often a close — `{updates, unresolved: false}`
       // alone) is refused; say what to send rather than leave the author to guess.
       ...(malformed === "CONTENT_MISSING" || malformed === "CONTENT_EMPTY" ? { detail: ENTRY_CONTENT_REQUIRED } : {}),
+      ...broughtBackEcho(result, (id) => server["folderShut"](id)),
       ...server["recordFeelings"](result, reader.feelings, model, false),
       ...server["readerOwnNote"](reader),
       ...server["readerHeldNote"](result),

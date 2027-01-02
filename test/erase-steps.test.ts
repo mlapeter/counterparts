@@ -284,7 +284,7 @@ test("a handoff's earlier versions are complete when it is: after the index and 
   s.writeCueEdges([{ token: "tarnbrookvz", memoryId: other, weight: 1, lastDay: s.livedDay(), source: "use" }]);
   holdForRemoval(s, earlier.of);
   const steps = sweepSteps(s, { now: Date.now() + REMOVAL_HOLD_MS + 60_000 });
-  steps.next();
+  while (s.removalRecord(earlier.of).at(-1)?.stage !== "chased") steps.next();
   expect([s.row(earlier.id)!.body, last(s, earlier.id), last(s, earlier.of)]).toEqual(["", "chased", "chased"]);
   while (steps.next().done !== true);
   expect([last(s, earlier.id), last(s, earlier.of), holding("tarnbrookvz"), s.cueEdgesOf(other)]).toEqual(["complete", "complete", [], []]);

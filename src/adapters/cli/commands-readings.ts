@@ -736,7 +736,7 @@ export function statusCommand(
       if (row.protected === 1 || row.promoted_identity === 1) {
         let title = "(untitled)";
         try {
-          title = store.readProse(id).title ?? "(untitled)";
+          title = store.asShown().readProse(id).title ?? "(untitled)";
         } catch {
           title = "(prose unreadable)";
         }

@@ -371,6 +371,7 @@ describe("the fence and the removal", () => {
     c.store.appendRemovalRecord({ memoryId: late, stage: "dark", actor: "owner", reason: "test" });
     chaseRemoved(c.store, late);
     expect(detail(c, reflection)["line"]).toBe("");
-    expect(c.store.reflection(reflection)?.entry).toContain("redacted");
+    // Only the line said it (2027-01-02: the night itself stays).
+    expect(c.store.reflection(reflection)?.entry).toBe("A short look back at the week in the garden.");
   });
 });

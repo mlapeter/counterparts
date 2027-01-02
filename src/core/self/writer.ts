@@ -1007,7 +1007,8 @@ export function dayMemories(
     if (isSetDownRow(store, row)) continue;
     let statement: string;
     try {
-      statement = store.read(id).doc.body;
+      // As it is shown: the page is written from it, so a night's entry comes without a memory just deleted.
+      statement = store.asShown().readProse(id).body;
     } catch {
       // A memory whose prose will not read is skipped, never a throw — the same
       // direction `identity.ts#scanActive` takes for the same reason (§5 G7).

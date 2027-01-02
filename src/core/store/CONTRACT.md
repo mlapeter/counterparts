@@ -165,9 +165,10 @@ ended up with canonical state spread across a prose store plus half a dozen side
      VACUUMed for this (Litestream would ship the whole rewrite).
      **A write's index is lag, never a lost write** (same day, the step's review): every
      write commits box 2 first, so `indexOne` no longer throws when box 3's lock outlasts
-     the busy timeout (a VACUUM, a slow disk). The id goes on a pending list in box 2's
+     half a second (a VACUUM, a slow disk; five until 2027-01-02). The id goes on a pending list in box 2's
      `meta` (`cacheIndexPending`, at most 1,000) and the worker indexes it — words, vector,
-     neighbours — before its sweep (`Store#reindexPending`, runner step 0b'). Until then the
+     neighbours — before its sweep (`Store#reindexPending`, runner step 0b'); the process that
+     saved tries by itself a second later, and before its next search (`indexAgainSoon`). Until then the
      memory is saved and readable by id, and missing from search. Any other cache error
      still throws, as before.
 - **The markdown parser is gone, and with it the "refuses ambiguity" guarantee it carried**
@@ -261,6 +262,10 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    transaction, and erases nothing (constitution 7). It is also the one owner-op that
    touches box 3 — `OwnerOpAccess.reindexLexical`, the LEXICAL half only, so a restored row
    is findable again while its embedding is neither recomputed at cost nor dropped.*
+   *Third (2027-01-02): there is still no general `unarchive`. A FORGOTTEN memory
+   (`FORGOTTEN_REASONS`) comes back through new use, never through a repair:
+   `core/bring-back.ts#bringBackForgotten`, one door over `restoreSuperseded`, which refuses
+   every other reason, a replaced memory and a denied one.*
 3. **[M] No structured mutable state is hand-serialized by more than one writer** (scar
    §2.1). Box 2 is transactional, and since the floor there is no non-transactional
    canonical state left at all — the words moved inside the transaction with everything
@@ -304,7 +309,9 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    chase blanks the row's body, hash and `meta` (its `origin.spanHash`) — which address a span.
    An exact copy the night joined to the memory goes in the same transaction, on the same hold
    and undo (2026-12-23, `joined-copies.ts`); one reworded, brought back or joined for another
-   reason stays and is named.
+   reason stays and is named. So is any other belief or memory that still says it in its own words, unless
+   three or more others have the phrase too (2027-01-02, `joined-copies.ts#sayingIt`). Only memories held now
+   count as others: not one put away, replaced, or deleted and not erased yet; after an undo it counts again.
    `origin_ref` stays, on purpose: it holds a proposal's id, and the authored door reads it so
    that words said again after a delete are kept again. The deposit rows in `events` keep their
    id and counts and lose the saved text's hash, in the same transaction (2026-12-23). The
@@ -313,6 +320,11 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    guarantee answers "could not" instead of "did" — said in the report, never passed over.
    A reflection it redacts loses every word its `detail` held too, its title with them (2027-01-01,
    `reflection-words.ts`); what erases before that left there, a session's end clears once per store.
+   A night that only quotes the memory loses those sentences and stays (2027-01-02, `night-words.ts`).
+   What hangs on a reflection's entry goes the same way: with a whole entry, every tag and every feeling's and nudge's
+   words; with a cut one, those that say it. The feeling stays (`night-words.ts#besideWithout`).
+   A reason somebody wrote on another row goes whole when it quotes the memory, and what was decided stands (`reasons.ts`).
+   From the hold on, `asShown()` gives both that way to whatever shows them; the store's own reads give what is stored.
    Copies taken BEFORE a removal still hold the memory, and the report says so rather than
    implying the machine is clean (G19's `VACUUM INTO` is why no copy taken AFTER one does).
 8. **[M] Box 3 is behaviorally rebuildable**: a test deletes it, rebuilds from canonical,

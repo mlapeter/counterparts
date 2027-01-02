@@ -347,7 +347,7 @@ function newestOverIn(pairs: readonly ContradictionRow[], id: string): Contradic
   return mine[mine.length - 1];
 }
 
-function newestOver(store: HeadStore, id: string): ContradictionRow | undefined {
+export function newestOver(store: HeadStore, id: string): ContradictionRow | undefined {
   return newestOverIn(store.contradictionsOf([id]).get(id) ?? [], id);
 }
 
@@ -517,11 +517,11 @@ const REQUESTS = new WeakMap<object, Map<string, { readonly of: string; readonly
  * worked out once, and again only when one of them was written since. Recall's
  * lists read dozens a call, and one of 58 KB takes some 15 ms to search.
  */
-export function requestsOf(store: HeadStore, id: string): readonly string[] {
+export function requestsOf(store: HeadStore & Pick<Store, "removalSeq">, id: string): readonly string[] {
   const row = store.row(id);
   if (row === undefined) return [];
   const newer = newerThan(store, id);
-  const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}`).join(" ");
+  const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}`).join(" ") + ` ${String(store.removalSeq())}`; // a shown night changes with a delete (`store/shown.ts`)
   let kept = REQUESTS.get(store);
   if (kept === undefined) REQUESTS.set(store, (kept = new Map()));
   const had = kept.get(id);

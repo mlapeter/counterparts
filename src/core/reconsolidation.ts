@@ -509,7 +509,7 @@ function doorRefusal(store: Store, id: string, opts: { beliefMay?: boolean } = {
   if (row.superseded_by !== null) {
     return refuse("moved-on", `${id} was replaced by ${row.superseded_by}; settle with that one.`);
   }
-  if (row.archived === 1) return refuse("archived", `${id} is archived (${row.archived_reason ?? "archived"}), so it is out of recall already.`);
+  if (row.archived === 1) return refuse("archived", `${id} is archived (${store.asShown().row(id)?.archived_reason ?? "archived"}), so it is out of recall already.`);
   return null;
 }
 
@@ -2396,12 +2396,14 @@ export function writeNeighbours(
       if (h === undefined) continue;
     }
     const mark = earlierMarkOf(store, s.id);
+    // Found by its stored words, said as it is shown: a night's entry, without a memory just deleted (`store/shown.ts`).
+    const said = store.asShown().row(s.id) ?? s.row;
     out.push({
       id: s.id,
       ...(mark === null ? {} : { standing: mark }),
-      title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
+      title: said.title === null || said.title.trim().length === 0 ? lineOf({ body: said.body }) || null : said.title,
       // A chapter's summary can be one: less its sentences about a deleted memory (DEL1), as every reader is shown it.
-      excerpt: headShown(shownBody(store, s.id, s.row.body), T.EXCERPT_CHARS),
+      excerpt: headShown(shownBody(store, s.id, said.body), T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
       ...(theySaid(s.row) === null ? {} : { saidBy: THEY_SAID }),
       ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
@@ -2646,7 +2648,8 @@ export interface HeldUpdate {
 }
 
 /** A held memory's title and text, shaped for the writer (`HeldUpdate`); a chapter's summary less its sentences about a deleted memory. */
-export function heldView(store: Store, row: Pick<MemoryRow, "id" | "title" | "body">): { title: string | null; text: string | null } {
+export function heldView(store: Store, held: Pick<MemoryRow, "id" | "title" | "body">): { title: string | null; text: string | null } {
+  const row = store.asShown().row(held.id) ?? held;
   const title = row.title === null || row.title.trim().length === 0 ? lineOf({ body: row.body }) || null : row.title;
   return { title, text: headShown(shownBody(store, row.id, row.body), CONTRADICTION_TUNABLES.HELD_TEXT_CHARS) };
 }

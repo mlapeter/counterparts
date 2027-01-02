@@ -15,7 +15,7 @@ import { deliberateRecall, embedQuestion } from "../mcp/deliberate.js";
 import { factsRecall, renderFacts } from "../mcp/facts.js";
 import { meaningRecall, renderMeaning } from "../mcp/meaning.js";
 // Tags read the way `remember` reads them (v14, lane B): one screen, one door.
-import { readTags } from "../mcp/server-args.js";
+import { knownBeforeNote, readTags } from "../mcp/server-args.js";
 // The ONE rule for "which host configuration": the console resolves it with the
 // same function the hook, the worker and the MCP server do.
 import { CONFIG_FLAG, implicitConfigRefusal, resolveConfigPath } from "../config-path.js";
@@ -135,9 +135,13 @@ export async function noteCommand(
       io.err(
         `not stored: ${deposit.reason}${deposit.gate === null ? "" : ` (${deposit.gate})`}`,
       );
+      const known = knownBeforeNote(deposit, true);
+      if (known !== null) io.err(`  ${known}`);
       return EXIT.refused;
     }
     io.out(`Remembered ${deposit.memoryId ?? "(no id)"} — ${deposit.reason}.`);
+    const known = knownBeforeNote(deposit);
+    if (known !== null) io.out(`  ${known}`);
     if (deposit.tags !== undefined && deposit.tags.tags.length > 0) io.out(`  Tags: ${deposit.tags.tags.join(", ")}.`);
     const dropped = [...tags.dropped, ...(deposit.tags?.dropped ?? [])];
     if (dropped.length > 0) io.out(`  Tags left off: ${dropped.join("; ")}.`);
@@ -417,7 +421,7 @@ export async function recallCommand(
       let felt = "";
       try {
         const born = counterpart.store.physicsOf(m.id).birthDay;
-        felt = feelingsLine(counterpart.store.feelingsFor(m.id), counterpart.store.livedDay() - born);
+        felt = feelingsLine(counterpart.store.asShown().feelingsFor(m.id), counterpart.store.livedDay() - born);
       } catch {
         felt = "";
       }

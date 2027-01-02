@@ -141,7 +141,7 @@ export function mindRanked(store: Store, input: MindInput): { items: MindItem[];
     scored.push({ item, score, order: scored.length });
   };
   const words = (id: string): string | null => {
-    const row = store.row(id);
+    const row = store.asShown().row(id);
     if (row === undefined || !input.showable(row)) return null;
     return lineOf({ title: row.title, body: row.body }, T.TEXT_CHARS);
   };

@@ -76,7 +76,7 @@ import {
   statusOf,
 } from "../store/index.js";
 import { dreamStep, dreamUndone, dreamWritten, dreamedBy, mayDream, nightElsewhere, nightIs, shownErased } from "../sync/night-door.js";
-import type { AboutMark, AboutSetter, DreamChangeRow, DreamRow, DreamShownRow, FeelingInput, MemoryRow, MemoryStatus, ProseDoc, SaidBy, Store } from "../store/index.js";
+import type { AboutMark, AboutSetter, DreamChangeRow, DreamRow, DreamShownRow, FeelingInput, MemoryRow, MemoryStatus, ProseDoc, SaidBy, ReadOnlyStore, Store } from "../store/index.js";
 import { TUNABLES as PHYSICS } from "../physics/index.js";
 import { addDays, isDay } from "../time.js";
 import { dateLeftOnOf, DATE_LEFT_ON_META_KEY, DONE_CARRIED_META_KEY, doneCarried, livedOn } from "../types.js";
@@ -2340,7 +2340,7 @@ export class Dreams {
           ...(occurredOn === null ? {} : { occurredOn }),
         });
         for (const r of rs) {
-          const feelings = this.store.feelingsFor(r.id);
+          const feelings = this.shown.feelingsFor(r.id);
           if (feelings.length > 0) {
             this.store.addFeelings(
               newId,
@@ -2366,7 +2366,7 @@ export class Dreams {
           // a merge does not make it new.
           // A row today's vocabulary would refuse is left on the original (it
           // stays there, superseded) rather than failing the merge half-way.
-          const traits = this.store.traitsFor(r.id).filter((t) => {
+          const traits = this.shown.traitsFor(r.id).filter((t) => {
             try {
               checkTraits([{ axis: t.axis, toward: t.toward, strength: t.strength, carriedBy: t.carried_by }]);
               return true;
@@ -2761,7 +2761,7 @@ export class Dreams {
 
   /** The marked hand-back line of a journaled dream, or null. The reflection's hand-back opens with it. */
   handBackOf(id: string): string | null {
-    const dream = this.store.dream(id);
+    const dream = this.shown.dream(id);
     if (dream === undefined || dream.state !== "journaled") return null;
     return this.handBack(id, dream.title ?? "", this.counts(id));
   }
@@ -2822,13 +2822,18 @@ export class Dreams {
     return out;
   }
 
+  /** What a night is shown, or a reader of one: without a memory deleted and not yet erased (`store/shown.ts`). Never for a write. */
+  private get shown(): ReadOnlyStore {
+    return this.store.asShown();
+  }
+
   list(limit = 20): { dream: DreamRow; counts: Record<string, number> }[] {
-    return this.store.dreams({ limit }).map((dream) => ({ dream, counts: this.counts(dream.id) }));
+    return this.shown.dreams({ limit }).map((dream) => ({ dream, counts: this.counts(dream.id) }));
   }
 
   show(id: string): { dream: DreamRow; changes: DreamChangeRow[] } | null {
-    const dream = this.store.dream(id);
-    return dream === undefined ? null : { dream, changes: this.store.dreamChanges(id) };
+    const dream = this.shown.dream(id);
+    return dream === undefined ? null : { dream, changes: this.shown.dreamChanges(id) };
   }
 
   /**
@@ -3245,11 +3250,11 @@ export class Dreams {
    * (unreadable, the self page, a handoff).
    */
   private view(id: string): { row: MemoryRow; whole: string; line: string } | null {
-    const row = this.store.row(id);
+    const row = this.shown.row(id);
     if (row === undefined) return null;
     let doc: ProseDoc;
     try {
-      doc = this.store.readProse(id);
+      doc = this.shown.readProse(id);
     } catch {
       return null;
     }
@@ -3385,7 +3390,7 @@ export class Dreams {
     const felt: { id: string; felt: number }[] = [];
     for (const mid of this.store.list({ type: "memory", archived: false })) {
       if (queued.has(mid) || denied.has(mid)) continue;
-      const row = this.store.row(mid);
+      const row = this.shown.row(mid);
       if (row === undefined || row.birth_day < lo || row.birth_day > hi || !this.showable(row)) continue;
       const f = emotionalIntensity(this.store.physicsOf(mid));
       if (f > 0) felt.push({ id: mid, felt: f });
@@ -3480,7 +3485,7 @@ export class Dreams {
 
     const owner = ownerNames(this.store);
     const aboutHim = Object.keys(memories).filter((mid) => {
-      const row = this.store.row(mid);
+      const row = this.shown.row(mid);
       return row !== undefined && (row.about === "owner" || namesOwner(this.store, row, owner));
     });
     const offeredMem = offeredOf(fitted.placed);
@@ -3576,7 +3581,7 @@ export class Dreams {
     const closed = this.ctx.closed?.();
     for (const eid of this.store.list({ type: "episode", archived: false })) {
       if (closed?.has(eid) === true) continue;
-      const row = this.store.row(eid);
+      const row = this.shown.row(eid);
       if (row === undefined) continue;
       const at = row.updated_at ?? row.created_at ?? 0;
       // `>=`: an episode written in the same millisecond the last dream began is read again (its index says how far).
@@ -3624,7 +3629,7 @@ export class Dreams {
     // title and first line, through the token index.
     let doc: ProseDoc;
     try {
-      doc = this.store.readProse(id);
+      doc = this.shown.readProse(id);
     } catch {
       return [];
     }
@@ -3643,7 +3648,7 @@ export class Dreams {
     const p = this.store.physicsOf(row.id);
     let feeling: string | null = null;
     try {
-      const top = [...this.store.feelingsFor(row.id)].sort((a, b) => b.strength - a.strength)[0];
+      const top = [...this.shown.feelingsFor(row.id)].sort((a, b) => b.strength - a.strength)[0];
       if (top !== undefined) feeling = top.emotion === "other" && top.other_word !== null ? top.other_word : top.emotion;
     } catch {
       feeling = null;
@@ -3807,7 +3812,7 @@ export class Dreams {
         continue;
       }
       const [, eid, at] = key.split(":") as [string, string, string];
-      const row = this.ctx.closed?.().has(eid) === true ? undefined : this.store.row(eid);
+      const row = this.ctx.closed?.().has(eid) === true ? undefined : this.shown.row(eid);
       const ch = chapters.get(eid) ?? { id: eid, title: row?.title ?? null, entries: [] };
       chapters.set(eid, ch);
       const raw = row === undefined ? undefined : chapterEntries(row.body)[Number(at)];

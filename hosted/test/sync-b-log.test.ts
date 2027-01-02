@@ -395,7 +395,7 @@ describe("the log in a person's store", () => {
       await log.blank(await idOf(log), ["mem_a"]);
       let ticks = 0;
       const tick = setInterval(() => (ticks += 1), 1);
-      assert.equal(await rebuild(file), "clear");
+      assert.deepEqual(await rebuild(file), { is: "done", round: null });
       clearInterval(tick);
       assert.ok(ticks > 3, String(ticks));
       assert.equal(store.syncRead((t) => t.get("filler"))!.length, 12_000_000);

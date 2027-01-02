@@ -46,7 +46,7 @@ import { MADE_BY_A_SETTLE, OUT, allEnded, backIsTold, causeBack, causesOf, cause
 import { undoneApart } from "../tag-words.js";
 import { DELETE_KEY, asSaid, keysUnder, rowNamed } from "../delete-keys.js";
 import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
-import { REDACTED_JOURNAL } from "../../store/night-quotes.js";
+import { REDACTED_JOURNAL } from "../../store/night-words.js";
 import { STATE } from "../tables.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";

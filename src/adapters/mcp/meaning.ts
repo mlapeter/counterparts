@@ -78,7 +78,7 @@ import type { FeelingWhose, SemanticSource } from "../../core/recall/index.js";
 import { chapterAddress, chapterAt, chapterTimesOf, findIdentityCore, identityCoreName } from "../../core/self/index.js";
 import type { ChapterTimes } from "../../core/self/index.js";
 import { RECURRING_META, feelingValence, feltDay, tokenize } from "../../core/store/index.js";
-import type { FeelingRow, MemoryRow } from "../../core/store/index.js";
+import type { FeelingRow, MemoryRow, ReadOnlyStore } from "../../core/store/index.js";
 import { calendarOverlaps, daysBetween, isDay, isRecurrence, localDate, occurrenceOnOrAfter, readableRecurrence } from "../../core/time.js";
 import { RECALL_RESULT_CHARS, hasFaded } from "./deliberate.js";
 import { TOLD_SOURCE, isTold } from "../../core/told.js";
@@ -385,7 +385,7 @@ interface Entry {
  */
 export function meaningRecall(ctx: MeaningContext, question: string, opts: { page?: number; roomChars?: number } = {}): MeaningResult {
   const c = ctx.counterpart;
-  const store = c.store;
+  const store = c.store.asShown();
   const day = ctx.day ?? safe(() => store.livedDay(), 0);
   const zone = safe(() => store.zone(), undefined);
   const today = safe(() => store.today(), localDate(Date.now(), zone));
@@ -916,7 +916,7 @@ function showEntry(
     day: number;
   },
 ): MeaningEntry {
-  const store = c.store;
+  const store = c.store.asShown();
   // The subject's moments, the ones holding it most first, then the stronger.
   const own = [...e.moments].sort(
     (a, b) =>
@@ -982,7 +982,7 @@ function showEntry(
 
 /** Faded: one rule for both question modes (`deliberate.ts#hasFaded`: below physics' `REACH`, 2026-10-10). */
 /** An earlier version says so, in the arc and among the faded (`recall/standing.ts#labelHead`); one that stands is left as it is. */
-function sayEarlier(store: Counterpart["store"], usable: (id: string) => MemoryRow | null, m: MeaningMoment): MeaningMoment {
+function sayEarlier(store: ReadOnlyStore, usable: (id: string) => MemoryRow | null, m: MeaningMoment): MeaningMoment {
   const after = safe(() => labelHead(store, m.id), null);
   if (after === null) return m;
   if (after.erased === true) return { ...m, standing: EARLIER_ERASED };
@@ -1048,7 +1048,7 @@ function readingsFor(
   usable: (id: string) => MemoryRow | null,
   zone: string | undefined,
 ): MeaningReading[] {
-  const store = c.store;
+  const store = c.store.asShown();
   const out = new Map<string, MemoryRow>();
   for (const id of linked) {
     const r = usable(id);
@@ -1342,7 +1342,7 @@ export function renderMeaning(r: MeaningResult): string {
 
 /** Every live, readable episode: its session, title and chapters. */
 function episodeIndex(c: Counterpart, denied: ReadonlySet<string>): EpisodeInfo[] {
-  const store = c.store;
+  const store = c.store.asShown();
   const ids = safe(() => store.list({ type: "episode", archived: false }), [] as string[]).filter((id) => !denied.has(id));
   // A chapter's sentences about a deleted memory, left out until the night cuts them (DEL2).
   const pending = safe(() => pendingKeys(store), null);
@@ -1709,7 +1709,7 @@ function namedCount(text: string, re: RegExp): number {
  * Returns how many memories it held.
  */
 function holdByWords(
-  store: Counterpart["store"],
+  store: ReadOnlyStore,
   topic: TopicWords,
   usable: (id: string) => MemoryRow | null,
   hold: (id: string, weight: number) => void,

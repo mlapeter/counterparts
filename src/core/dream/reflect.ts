@@ -85,11 +85,12 @@ import {
   rowToPhysics,
   splitNote,
 } from "../store/index.js";
+import { REDACTED_REFLECTION } from "../store/reflection-words.js";
 import { draftsOfReflection } from "../sync/night-drafts.js";
 import { shownErased } from "../sync/night-door.js";
 import { pagesToJoin } from "../sync/page.js";
 import type { ActionDraft } from "../sync/types.js";
-import type { AboutMark, DreamRow, FeelingInput, MemoryRow, ProseDoc, ReflectionRow, Store } from "../store/index.js";
+import type { AboutMark, DreamRow, FeelingInput, MemoryRow, ProseDoc, ReflectionRow, ReadOnlyStore, Store } from "../store/index.js";
 import type { Kind } from "../types.js";
 import { AliasMap, FIT_TUNABLES, TOOL_RESULT_CEILING, clipWire, fit, leanNumber, lineOf, offeredInPart, offeredOf, plainValue, readIndex, wireChars, writeIndex } from "../fit/index.js";
 import type { Fidelity, FitCandidate, FitOutcome, NightAliases, Placed } from "../fit/index.js";
@@ -1796,7 +1797,7 @@ export class Reflections {
       entryId = this.store.put({
         type: "memory",
         kind: "self",
-        title: `Reflected: ${title}`,
+        title: reflectedTitle(title),
         body: entryText,
         salience: { novelty: null, relevance: 0.5, emotional: 0.3, predictive: 0.5 },
         physics: { birthDay: day, lastUsedDay: day },
@@ -2459,8 +2460,8 @@ export class Reflections {
     const candidatesNow = new Map(decidedPairs(parseDetail(row.detail)["candidatesDecided"]));
     for (const [cid, bid] of candidatesAdopted) candidatesNow.set(cid, bid);
     if (input.beliefs !== undefined && input.beliefs !== null && this.ctx.schemas !== undefined && SCHEMAS_TUNABLES.BELIEFS_BIRTH) {
-      for (const [cid] of stringIdsPairs(parseDetail(row.detail)["beliefCandidates"])) {
-        if (!candidatesNow.has(cid) && !candidatesTried.has(cid)) candidatesNow.set(cid, "let-go");
+      for (const [cid, c] of stringIdsPairs(parseDetail(row.detail)["beliefCandidates"])) {
+        if (!candidatesNow.has(cid) && !candidatesTried.has(cid) && !this.candidateGone(cid, c.sources)) candidatesNow.set(cid, "let-go");
       }
     }
     if (candidatesNow.size > 0) detail["candidatesDecided"] = [...candidatesNow];
@@ -2553,14 +2554,16 @@ export class Reflections {
     const sentBack = [...new Set([...stringIds(prior["sentBack"]).filter((p) => !sentAgain(p)), ...missed.map((m) => /^[a-z]+/.exec(m)?.[0] ?? "unnamed")])];
     if (sentBack.length > 0) this.store.updateReflection(row.id, { detail: { ...detail, sentBack, sentBackAt: this.store.now() } });
 
-    const how = shareStands
+    const how = shareStands && this.shown.reflection(row.id)?.share !== null
       ? [
           this.closeHow(row.id, proposed, said.map((x) => x.id)),
           coreLine === null ? null : coreHow(decidedAll, this.ctx.ownerName() ?? "the owner"),
           joinProposed === null ? null : joinHow(row.id, joinProposed, this.ctx.ownerName() ?? "the owner"),
         ].filter((x): x is string => x !== null)
       : [];
-    const handBack = this.handBack(row, !shareLocked && share.offered ? shareText : null, nothingMuch, pageStands, [...tellAlso, ...coreTell], how.length > 0 ? how.join(" ") : null);
+    // A share that says a memory deleted since an earlier finish is off while the delete can be undone (`store/shown.ts`).
+    const offer = !shareLocked && share.offered && this.shown.reflection(row.id)?.share_state === "offered";
+    const handBack = this.handBack(row, offer ? shareText : null, nothingMuch, pageStands, [...tellAlso, ...coreTell], how.length > 0 ? how.join(" ") : null);
     return {
       ok: true,
       outcome: {
@@ -2641,6 +2644,24 @@ export class Reflections {
     return out;
   }
 
+  /** A dream's proposal that rests on a deleted memory, or says one (`store/shown.ts`): out of sight, as `restsOnDeleted` has it. */
+  private candidateGone(cid: string, sources: readonly string[]): boolean {
+    if (this.restsOnDeleted(sources)) return true;
+    const cut = cid.lastIndexOf("#");
+    const change = this.shown.dreamChanges(cid.slice(0, cut)).find((c) => String(c.seq) === cid.slice(cut + 1));
+    return change !== undefined && (parseDetail(change.detail)["statement"] ?? "") === "";
+  }
+
+  /**
+   * Is a memory among these deleted? What rests on it goes with the erase a day later (a proposal:
+   * `reflection-words.ts#clearCandidates`); until then it is out of sight like the memory: a proposal is neither offered
+   * nor adopted nor let go, and no new belief rests on it. An undo brings it back.
+   */
+  private restsOnDeleted(sources: readonly string[]): boolean {
+    const denied = new Set(this.store.deniedIds());
+    return sources.some((id) => denied.has(id));
+  }
+
   private beliefsInPlay(day: number, memoryIds: readonly string[], dreamId: string | null = null): ReflectBeliefs | null {
     const schemas = this.ctx.schemas;
     if (schemas === undefined || !SCHEMAS_TUNABLES.BELIEFS_BIRTH) return null;
@@ -2694,7 +2715,7 @@ export class Reflections {
     const candidates =
       dreamId === null
         ? []
-        : this.store
+        : this.shown
             .dreamChanges(dreamId)
             .filter((c) => c.action === "belief-candidate" && c.undone === 0)
             .map((c) => {
@@ -2706,7 +2727,7 @@ export class Reflections {
                 sources: stringIds(d["sources"]),
               };
             })
-            .filter((c) => c.statement.length > 0 && !decided.has(c.id));
+            .filter((c) => c.statement.length > 0 && !decided.has(c.id) && !this.restsOnDeleted(c.sources));
     // HELD TO ITS SHARE OF THE ROOM, ROUND-ROBIN (review of #577): the subject
     // showing the most gives up its weakest belief to `more`, until the
     // section fits — every subject keeping `BELIEFS_KEPT_PER_SUBJECT` while
@@ -2774,7 +2795,8 @@ export class Reflections {
     const lived = (id: unknown): string | null => {
       if (typeof id !== "string" || !ctx.shown.has(id)) return "not-shown-or-gone";
       const r = this.store.row(id);
-      if (r === undefined || !this.showable(r)) return "not-shown-or-gone";
+      // Nor one deleted since it was shown: it is out of sight at once, and an undo lets it back a belief again.
+      if (r === undefined || !this.showable(r) || this.restsOnDeleted([id])) return "not-shown-or-gone";
       if (r.source === "dreamed" || r.source === "reflection") return "not-lived";
       // Never a belief's lived cite (CX2): another model's note about itself.
       if (isReaderHostRow(r)) return "not-lived";
@@ -2959,7 +2981,7 @@ export class Reflections {
       }
       const sch = schemas as Schemas;
       const cand = cid === null ? undefined : offered.get(cid);
-      if (cid === null || cand === undefined) {
+      if (cid === null || cand === undefined || cand.statement === "" || this.candidateGone(cid, cand.sources)) {
         out.adopt.push({ id: cid, ok: false, reason: "candidate-not-shown", detail: "candidate is an id from beliefs.candidates (tonight's dream's)." });
         continue;
       }
@@ -3316,7 +3338,7 @@ export class Reflections {
     if (this.ctx.observer || this.sharesOff()) return null;
     // By state (2026-09-28, build B): an offered share older than the newest
     // five reflections is still found.
-    const row = this.store.reflectionsWithShare("offered", 1)[0];
+    const row = this.store.asShown().reflectionsWithShare("offered", 1)[0];
     if (row === undefined || row.share === null || row.session === input.session) return null;
     return row;
   }
@@ -3339,7 +3361,9 @@ export class Reflections {
   carryLine(input: { session: string; reflection: string }): string | null {
     if (this.ctx.observer || this.sharesOff()) return null;
     const row = this.store.reflection(input.reflection);
-    if (row === undefined || row.share_state !== "offered" || row.share === null) return null;
+    // The share is told as it is shown; the row written below is the stored one.
+    const told = this.store.asShown().reflection(input.reflection);
+    if (row === undefined || told === undefined || told.share_state !== "offered" || told.share === null) return null;
     // A CLAIM, not a read then a write (review of #256, S5): two prompts
     // racing both read "offered"; only the one whose write still finds it
     // offered carries it.
@@ -3362,7 +3386,7 @@ export class Reflections {
     const join = asked === null || d["joined"] !== undefined ? null : joinHow(row.id, asked, who);
     return (
       `Counterparts: after reflecting on ${when}, you left a morning share for ${who} that was never told. At a natural moment — not mid-task — tell it in your own words, as a telling ("When I last reflected…"), tentatively where it is about ${who}. ` +
-      `${CARRIED_TOLD_NOTE}${close === null ? "" : ` ${close}`}${core === null ? "" : ` ${core}`}${join === null ? "" : ` ${join}`} The share: ${row.share}`
+      `${CARRIED_TOLD_NOTE}${close === null ? "" : ` ${close}`}${core === null ? "" : ` ${core}`}${join === null ? "" : ` ${join}`} The share: ${told.share}`
     );
   }
 
@@ -3402,12 +3426,17 @@ export class Reflections {
 
   // ── reading ───────────────────────────────────────────────────────────────
 
+  /** What a night is shown, or a reader of one: without a memory deleted and not yet erased (`store/shown.ts`). Never for a write. */
+  private get shown(): ReadOnlyStore {
+    return this.store.asShown();
+  }
+
   list(limit = 20): ReflectionRow[] {
-    return this.store.reflections({ limit });
+    return this.shown.reflections({ limit });
   }
 
   show(id: string): ReflectionRow | null {
-    return this.store.reflection(id) ?? null;
+    return this.shown.reflection(id) ?? null;
   }
 
   // ── internals ─────────────────────────────────────────────────────────────
@@ -3450,7 +3479,7 @@ export class Reflections {
     const views = new Map<string, { row: MemoryRow; whole: string; line: string } | null>();
     const see = (mid: string): { row: MemoryRow; whole: string; line: string } | null => {
       if (!views.has(mid)) {
-        const row = denied.has(mid) ? undefined : this.store.row(mid);
+        const row = denied.has(mid) ? undefined : this.shown.row(mid);
         // Its own entries come as words (`earlier`), never as a memory — not
         // even when a dream nominated one or it is on my mind (review of #256, B1).
         // Nor a starter memory (S1): told, not lived, it is never the self's evidence.
@@ -3468,10 +3497,10 @@ export class Reflections {
     // The dream, marked as dreamed: its journal, its gists, its nominations.
     let dreamed: ReflectBundle["dreamed"] = null;
     if (dreamId !== null) {
-      const dream = this.store.dream(dreamId);
-      const changes = this.store.dreamChanges(dreamId).filter((c) => c.undone === 0);
+      const dream = this.shown.dream(dreamId);
+      const changes = this.shown.dreamChanges(dreamId).filter((c) => c.undone === 0);
       const gists = changes.filter((c) => c.action === "gist" && c.ref !== null).map((c) => c.ref as string).filter(take(P.dreamed));
-      const nominations = this.store
+      const nominations = this.shown
         .coreEvents({ action: "nominated" })
         .filter((e) => e.dream_id === dreamId && take(P.dreamed)(e.memory_id))
         .map((e) => ({ id: e.memory_id, why: e.reason }));
@@ -3497,7 +3526,7 @@ export class Reflections {
     const reflectedOpen = acceptsReflectedFeeling(this.store);
     for (const mid of this.store.list({ type: "memory", archived: false })) {
       if (denied.has(mid)) continue;
-      const row = this.store.row(mid);
+      const row = this.shown.row(mid);
       // A dream's gists come through the dream, marked; a reflection's own
       // entries come through `earlier`, as words — neither as a memory to
       // return to, feel or mark here.
@@ -3573,7 +3602,7 @@ export class Reflections {
       .filter((r) => r.id !== id)
       .slice(0, CORE_ASK_LOOKBACK)
       .map((r) => new Set(stringIds(parseDetail(r.detail)["coreOffered"])));
-    const reconsidering = coreAsks(this.store, day, (mid) => see(mid) !== null, offeredLately)
+    const reconsidering = coreAsks(this.shown, day, (mid) => see(mid) !== null, offeredLately)
       .filter((r) => take(6)(r.id))
       .map((r): CoreAsk => (r.pair === undefined || take(6)(r.pair.other) ? r : { id: r.id, reason: r.reason, waited: r.waited }));
 
@@ -3598,7 +3627,7 @@ export class Reflections {
     );
     // And the store's person cards (`schemas/`), a name and its aliases each.
     for (const cid of this.store.list({ type: "schema", kind: "person", archived: false })) {
-      const card = this.store.row(cid);
+      const card = this.shown.row(cid);
       if (card !== undefined) people.push({ title: card.title, meta: card.meta });
     }
     const unmarkedIds = orderUnmarked(unmarked, { owner: owners, people: personNames(people, owners) }, lately, T.UNMARKED).filter(take(2));
@@ -3639,16 +3668,16 @@ export class Reflections {
       // tonight's new ones, which come in through `recent` — at most
       // `SAW_OLDER`. Nothing here is shown twice: not the long view, and the
       // shared fit below leaves these out.
-      const dream = this.store.dream(dreamId);
+      const dream = this.shown.dream(dreamId);
       const fresh = this.dreamFresh(dreamId, dream, day);
       const skip = new Set(longView);
       const changed: string[] = [];
-      for (const c of this.store.dreamChanges(dreamId)) {
+      for (const c of this.shown.dreamChanges(dreamId)) {
         if (c.undone !== 0 || !SAW_CHANGED.has(c.action)) continue;
         for (const ref of [c.ref, c.ref2]) if (ref !== null && !changed.includes(ref)) changed.push(ref);
       }
       for (const mid of changed) {
-        if (skip.has(mid) || fresh.has(mid) || this.store.row(mid)?.archived === 1) continue;
+        if (skip.has(mid) || fresh.has(mid) || this.shown.row(mid)?.archived === 1) continue;
         const line = this.sawLine(mid, denied);
         if (line === null) continue;
         dreamSaw.push(line);
@@ -3665,9 +3694,9 @@ export class Reflections {
         older += 1;
       }
     } else if (dreamId !== null) {
-      const dream = this.store.dream(dreamId);
+      const dream = this.shown.dream(dreamId);
       const ids = dream === undefined ? [] : parseIds(dream.shown);
-      for (const c of this.store.dreamChanges(dreamId)) {
+      for (const c of this.shown.dreamChanges(dreamId)) {
         if ((c.action === "merge" || c.action === "gist") && c.undone === 0 && c.ref !== null) ids.push(c.ref);
       }
       for (const mid of [...new Set(ids)]) {
@@ -3713,6 +3742,7 @@ export class Reflections {
         ? null
         : setDownsBackLines(setDownsTouched(this.store, { page, lane: SELF_TUNABLES.PAGE_SPLIT ? "core" : null, core: PAGE_CORE_HEADING }), (x) => x.replace(/\s+/g, " ").trim());
     const earlier = this.store
+      .asShown()
       .reflections({ limit: T.EARLIER + 4 })
       .filter((r) => r.state === "reflected" && r.entry !== null && r.id !== id)
       .slice(0, T.EARLIER)
@@ -3863,7 +3893,7 @@ export class Reflections {
   private view(row: MemoryRow): { row: MemoryRow; whole: string; line: string } | null {
     let doc: ProseDoc;
     try {
-      doc = this.store.readProse(row.id);
+      doc = this.shown.readProse(row.id);
     } catch {
       return null;
     }
@@ -3880,11 +3910,11 @@ export class Reflections {
    */
   private sawLine(id: string, denied: ReadonlySet<string>): { id: string; text: string } | null {
     if (denied.has(id)) return null;
-    const row = this.store.row(id);
+    const row = this.shown.row(id);
     if (row === undefined || !this.showable(row) || row.source === "reflection") return null;
     let doc: ProseDoc;
     try {
-      doc = this.store.readProse(id);
+      doc = this.shown.readProse(id);
     } catch {
       return null;
     }
@@ -3969,7 +3999,7 @@ export class Reflections {
     for (const e of this.store.coreEvents({ action: "promoted", limit: 50 })) {
       const said = this.store.getMeta(`${CORE_MENTIONED_PREFIX}${e.memory_id}`);
       if (said !== undefined && said !== mine) continue;
-      const row = this.store.row(e.memory_id);
+      const row = this.shown.row(e.memory_id);
       if (row === undefined || row.promoted_identity !== 1 || !this.showable(row)) continue;
       if (!this.promotedThroughReflection(e.memory_id)) continue;
       if (!out.includes(e.memory_id)) out.push(e.memory_id);
@@ -4008,7 +4038,7 @@ export class Reflections {
     const closed = this.ctx.closed?.();
     for (const id of this.store.list({ type: "episode", archived: false })) {
       if (closed?.has(id) === true) continue;
-      const row = this.store.row(id);
+      const row = this.shown.row(id);
       if (row === undefined) continue;
       // Begun in the last few lived days, or written to in the last few
       // calendar days (a chapter grows while its session runs).
@@ -4108,7 +4138,7 @@ export class Reflections {
       const closed = this.ctx.closed?.();
       for (const id of this.store.list({ type: "episode", archived: false })) {
         if (closed?.has(id) === true) continue;
-        const row = this.store.row(id);
+        const row = this.shown.row(id);
         if (row === undefined || row.superseded_by !== null || row.body.length === 0) continue;
         const at = row.updated_at ?? row.created_at;
         if (at === null || localDate(at, zone) < oldest) continue;
@@ -4146,7 +4176,7 @@ export class Reflections {
     // dream's new reach back a week, and one older than the window shown
     // nowhere else is one of the older it saw.
     const inWindow = (mid: string): boolean => {
-      const row = this.store.row(mid);
+      const row = this.shown.row(mid);
       return row !== undefined && row.birth_day >= day - REFLECT_TUNABLES.CHAPTER_DAYS;
     };
     if (index !== null && index.ref === dreamId && index.fresh !== undefined) return new Set(index.fresh.filter(inWindow));
@@ -4162,7 +4192,7 @@ export class Reflections {
 
   /** One memory as the reflection is shown it, at the fidelity its fit gave it. */
   private item(row: MemoryRow, placed: Pick<Placed, "fidelity" | "text" | "chars">): ReflectItem {
-    const feelings = this.store
+    const feelings = this.shown
       .feelingsFor(row.id)
       .sort((a, b) => b.strength - a.strength)
       .slice(0, REFLECT_TUNABLES.FEELINGS_SHOWN)
@@ -4229,7 +4259,7 @@ export class Reflections {
     if (all.length === 0) return { all, fresh: 0 };
     const before = new Set<string>();
     try {
-      for (const r of this.store.reflections({ limit: 60 })) {
+      for (const r of this.shown.reflections({ limit: 60 })) {
         if (r.id === id || r.share === null) continue;
         if (r.share_state !== "offered" && r.share_state !== "carried" && r.share_state !== "told") continue;
         for (const x of stringIds(parseDetail(r.detail)["notCarried"])) before.add(x);
@@ -4271,7 +4301,7 @@ export class Reflections {
       let settles: string | null = null;
       try {
         // Reopened by the owner after a reflection closed it (2026-10-20): it may only be asked about.
-        const meta = this.store.readProse(mid).meta;
+        const meta = this.shown.readProse(mid).meta;
         reopened = typeof meta[THREAD_REOPENED_BY_META_KEY] === "string";
         // What would settle it, when named (S1, 2026-10-27).
         settles = settlesWhenOf(meta);
@@ -4329,7 +4359,7 @@ export class Reflections {
     const pool: (LookBackItem & { id: string })[] = [];
     for (const mid of this.store.list({ type: "memory", archived: false })) {
       if (onPage.has(mid) || setDown.has(mid)) continue;
-      const row = this.store.row(mid);
+      const row = this.shown.row(mid);
       if (row === undefined || row.promoted_identity === 1 || row.birth_day > day - T.MIN_AGE_DAYS) continue;
       const about = row.about ?? null;
       const why: LookBackItem["why"] | null = nominated.has(mid) ? "nominated" : about === "me" || about === "us" ? about : null;
@@ -4393,7 +4423,7 @@ export class Reflections {
       if (skip.has(mid)) continue;
       let meta: Record<string, unknown>;
       try {
-        meta = this.store.readProse(mid).meta;
+        meta = this.shown.readProse(mid).meta;
       } catch {
         continue;
       }
@@ -4535,9 +4565,11 @@ export class Reflections {
   }
 
   private handle(id: string): string {
-    const row = this.store.row(id);
+    const row = this.shown.row(id);
     if (row === undefined) return id;
-    const line = ((row.title ?? "").trim() || (row.body.split("\n").find((l) => l.trim().length > 0) ?? "")).replace(/\s+/g, " ").trim();
+    // It is written into a share, and a title cut for a delete would stay there after the undo: its first words then.
+    const title = row.title === this.store.row(id)?.title ? (row.title ?? "").trim() : "";
+    const line = (title || (row.body === REDACTED_REFLECTION ? "" : row.body.split("\n").find((l) => l.trim().length > 0) ?? "")).replace(/\s+/g, " ").trim();
     return line.length > 80 ? `${line.slice(0, 79)}…` : line || id;
   }
 
@@ -5315,9 +5347,13 @@ interface LaterPart {
   readonly s: string[];
 }
 
-function firstLine(text: string): string {
+/** A text's first line with words in it, as an automatic title. */
+export function firstLine(text: string): string {
   return (text.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? "").slice(0, 120);
 }
+
+/** The title a reflection's memory gets; with none given, `title` is its text's first line. */
+export const reflectedTitle = (title: string): string => `Reflected: ${title}`;
 
 /** A journal chapter's memory copy (`meta.episodeId`): never work, never offered to be marked. */
 function isJournalCopy(row: MemoryRow): boolean {

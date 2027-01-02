@@ -14,7 +14,7 @@ import { type HoldSweepReport, ownerRemoval, sweepHeldRemovals, sweepSteps } fro
 import { CLAIM_LEASE_MS, holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
 import { indexDoc } from "../src/core/store/cache.js";
-import { INDEX_PENDING_META_KEY, REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
+import { INDEX_PENDING_META_KEY, REMOVAL_HOLD_MS, Store, drain, indexOwedSince } from "../src/core/store/index.js";
 
 let root: string;
 let clock: number;
@@ -185,18 +185,24 @@ const MARKS = ["firstmarkqx", "secondmarkqx", "thirdmarkqx"];
   test("each is a step, the files are folded once after them all, and only then does a record say complete", () => {
     const s = store();
     const ids = held(s);
-    const steps = sweepSteps(s, { now: clock });
-    for (let n = 1; n <= 3; n++) {
-      expect(steps.next().done).toBe(false);
-      expect(ids.filter((id) => s.row(id)!.body === "")).toHaveLength(n);
+    const files: string[] = [];
+    const steps = sweepSteps(s, { now: clock, onStep: (at) => void (at.endsWith(" file") && files.push(at)) });
+    const blank = new Set<number>();
+    let end: HoldSweepReport | null = null;
+    while (end === null) {
+      const step = steps.next();
+      if (step.done === true) {
+        end = step.value;
+        continue;
+      }
+      blank.add(ids.filter((id) => s.row(id)!.body === "").length);
       for (const m of MARKS) expect(s.search(m).length).toBeLessThanOrEqual(1);
       expect(ids.flatMap((id) => stages(s, id)).filter((x) => x === "complete")).toEqual([]);
     }
-    // The store's own file, then the index's.
-    expect(steps.next().done).toBe(false);
-    const end = steps.next();
-    expect(end.done).toBe(true);
-    expect((end.value as HoldSweepReport).erased).toEqual(ids.map(() => ({ id: expect.any(String), unchased: 0 })));
+    // One after the other, and a stop after each.
+    expect([...blank]).toEqual([0, 1, 2, 3]);
+    expect(files).toEqual(["store file", "index file"]);
+    expect(end.erased).toEqual(ids.map(() => ({ id: expect.any(String), unchased: 0 })));
     for (const id of ids) expect(stages(s, id).at(-1)).toBe("complete");
     for (const m of MARKS) expect([m, holding(m)]).toEqual([m, []]);
   });
@@ -206,7 +212,7 @@ const MARKS = ["firstmarkqx", "secondmarkqx", "thirdmarkqx"];
     // Long: their words lie on pages of their own, which stay legible once freed.
     const ids = held(s, Array.from({ length: 4_000 }, (_, i) => ` x${String(i)}`).join(""));
     const steps = sweepSteps(s, { now: clock });
-    for (let n = 0; n < 3; n++) steps.next();
+    while (ids.some((id) => s.row(id)!.body !== "")) steps.next();
     s.close();
     open = [];
     const again = store();
@@ -249,7 +255,9 @@ describe("what could not be done is come back for", () => {
     clock += REMOVAL_HOLD_MS + 60_000;
     const now = clock;
     const steps = sweepSteps(s, { now });
-    steps.next();
+    while (s.search("firstmarkqx").length > 0 || s.row(swept)!.body !== "") steps.next();
+    // Out of the index, and its last piece done.
+    while (indexOwedSince(s) !== null) steps.next();
     let end: HoldSweepReport | null = null;
     busy("cache/cache.sqlite", () => {
       for (let step = steps.next(); ; step = steps.next()) if (step.done === true) return void (end = step.value);
@@ -263,8 +271,8 @@ describe("what could not be done is come back for", () => {
     const real = s.reindexSince.bind(s);
     // The index is done, and then somebody takes its file.
     let other: ReturnType<typeof openDb> | null = null;
-    s.reindexSince = (mark) => {
-      const out = real(mark);
+    s.reindexSince = function* (mark) {
+      const out = yield* real(mark);
       other = openDb(join(root, "store", "cache/cache.sqlite"));
       other.exec("BEGIN IMMEDIATE");
       return out;
@@ -352,8 +360,8 @@ describe("a memory edited by a process with no embedder", () => {
     expect(holding(old)).not.toEqual([]);
     const all: boolean[] = [];
     const real = s.reindexSince.bind(s);
-    s.reindexSince = (mark) => {
-      const out = real(mark);
+    s.reindexSince = function* (mark) {
+      const out = yield* real(mark);
       all.push(out.rebuilt);
       return out;
     };
@@ -387,7 +395,7 @@ describe("an erase cut short before the index", () => {
     const { doomed, entry } = told(s);
     const other = put(s, "Something else to let go of.");
     // Killed after the entry was blanked: the index still has its old words.
-    s.noteRows();
+    drain(s.noteRows());
     s["ops"].run("UPDATE memories SET title = 'Reflected: [redacted]', body = 'gone', content_hash = 'x' WHERE id = ?", entry);
     s.close();
     open = [];
@@ -397,13 +405,13 @@ describe("an erase cut short before the index", () => {
     expect(again.search("quillfeather").map((h) => h.id)).not.toContain(entry);
     expect(again.has(doomed)).toBe(true);
     // And the one after that is a small one again.
-    expect(again.noteRows().whole).toBe(false);
+    expect(drain(again.noteRows()).whole).toBe(false);
   });
 
   test("or the next sweep does, with nothing due", () => {
     const s = store();
     const { entry } = told(s);
-    s.noteRows();
+    drain(s.noteRows());
     s["ops"].run("UPDATE memories SET title = 'Reflected: [redacted]', body = 'gone', content_hash = 'x' WHERE id = ?", entry);
     expect(s.search("evening").map((h) => h.id)).toContain(entry);
     clock += CLAIM_LEASE_MS;
@@ -419,7 +427,7 @@ describe("one removal whose process is killed once the words are out of the row"
   const points: Record<string, string> = {
     "as the row was blanked": `onEvent = (n, d) => { if (n === "cli.removal.stage" && d.stage === "chased") die(); };`,
     "half-way into the index": `const c = s["cache"]; const t = c.transaction.bind(c); c.transaction = (fn) => t(() => { fn(); die(); });`,
-    "before the files were cleaned": `const r = s.reindexSince.bind(s); s.reindexSince = (m) => { r(m); die(); };`,
+    "before the files were cleaned": `const r = s.reindexSince.bind(s); s.reindexSince = function* (m) { yield* r(m); die(); };`,
   };
   for (const [name, arm] of Object.entries(points)) {
     for (const old of [false, true]) {

@@ -4155,7 +4155,7 @@ export class Counterpart {
         let what = "";
         let asks: readonly string[] = [];
         try {
-          const doc = this.store.readProse(due.memoryId);
+          const doc = this.store.asShown().readProse(due.memoryId);
           what = plainWhat(doc, due.eventDate);
           asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
         } catch {
@@ -4275,7 +4275,7 @@ export class Counterpart {
         let asks: readonly string[] = [];
         let settles = "";
         try {
-          const doc = this.store.readProse(due.memoryId);
+          const doc = this.store.asShown().readProse(due.memoryId);
           title = doc.title?.trim() ?? "";
           what = plainWhat(doc, due.eventDate);
           asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
@@ -6144,10 +6144,10 @@ export class Counterpart {
     for (const id of this.store.list({ archived: false })) {
       const row = this.store.row(id);
       if (row === undefined || row.promoted_identity !== 1) continue;
-      const promoted = this.store.coreEvents({ memoryId: id, action: "promoted", limit: 1 })[0];
+      const promoted = this.store.asShown().coreEvents({ memoryId: id, action: "promoted", limit: 1 })[0];
       let body: string | null = null;
       try {
-        const doc = this.store.readProse(id);
+        const doc = this.store.asShown().readProse(id);
         body = (doc.title ?? doc.body).split("\n")[0] ?? "";
       } catch {
         body = null;
@@ -6161,6 +6161,7 @@ export class Counterpart {
       });
     }
     const nominated = this.store
+      .asShown()
       .coreEvents({ action: "nominated" })
       .map((e) => ({ id: e.memory_id, day: e.day, reason: e.reason, dream: e.dream_id }));
     // Each retired memory once, by its latest retire, and not one put back
@@ -6168,6 +6169,7 @@ export class Counterpart {
     // retire, was listed twice).
     const seenDemoted = new Set<string>();
     const demoted = this.store
+      .asShown()
       .coreEvents({ action: "demoted" })
       .filter((e) => {
         if (seenDemoted.has(e.memory_id)) return false;
@@ -6175,7 +6177,7 @@ export class Counterpart {
         return this.store.coreDemoted(e.memory_id);
       })
       .map((e) => ({ id: e.memory_id, day: e.day, reason: e.reason }));
-    const reconsidering = this.store.coreReconsidering().map((r) => ({ id: r.id, day: r.day, reason: r.reason }));
+    const reconsidering = this.store.asShown().coreReconsidering().map((r) => ({ id: r.id, day: r.day, reason: r.reason }));
     return { core, nominated, demoted, reconsidering };
   }
 

@@ -2411,7 +2411,7 @@ export class Self {
       // past it the newest versions — the ones anyone opens — read as
       // unattributed. Versions are kept for a window of lived days, so the
       // ceiling is far past what one page's revisions reach.
-      for (const row of this.store.eventLog({ name: SELF_PAGE_REVISED_EVENT, ref: id, order: "desc", limit: PAGE_REVISION_ROWS })) {
+      for (const row of this.store.asShown().eventLog({ name: SELF_PAGE_REVISED_EVENT, ref: id, order: "desc", limit: PAGE_REVISION_ROWS })) {
         const payload = JSON.parse(row.payload ?? "{}") as Record<string, unknown>;
         const v = payload["version"];
         if (typeof v !== "number" || wrote.has(v)) continue;
@@ -2424,6 +2424,7 @@ export class Self {
       /* a log that will not read leaves every version unattributed, not wrong */
     }
     return this.store
+      .asShown()
       .versions(id)
       .slice()
       .sort((a, b) => b.seq - a.seq)
@@ -4872,7 +4873,7 @@ export class Self {
     let doc = docs.get(id);
     if (doc === undefined) {
       try {
-        doc = this.store.readProse(id);
+        doc = this.store.asShown().readProse(id);
       } catch {
         return { statement: id };
       }
