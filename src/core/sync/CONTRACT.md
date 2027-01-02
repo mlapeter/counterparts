@@ -200,6 +200,8 @@ A reason that is a code ("user-deleted") stays, since undoing goes by it. Free t
 
 **Starter notes** (`core/told.ts`, `starters.ts`). Each computer planted its own, and an update writes those nobody changed anew, as the store opens and outside any door. Of those nothing is sent. Before the first entry that names one, the log is told which starter it is, and there the two are one: a corrected one takes the place of the other's untouched one, and a let-go, a delete, a tag or a use reaches it. Corrected on both, both wordings stand, as for any memory corrected on two computers. One that a store doesn't have, or has in words its person wrote over it, is left as it is there, and what names it is done with, so nothing waits for it. `test/sync-a-starters.test.ts`.
 
+**A store that joins** runs its once-per-store repair of card kinds first, so it only ever touches its own old cards.
+
 ## 9. FILE OWNERSHIP
 
 Five builders, no file with two. What isn't listed belongs to nobody: ask before editing. `docs/`, `CHANGELOG`, `test/sync-shape.test.ts` and this file are the integration pass's. New tests go in your own files, `test/sync-<letter>-*.test.ts` (B and C: `hosted/test/sync-<letter>-*.test.ts` too).
