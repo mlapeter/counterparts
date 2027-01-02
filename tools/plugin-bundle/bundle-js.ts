@@ -53,7 +53,7 @@
  * the server looks for on disk, three.js) stays a file of its own, imported
  * by its path from the file that now holds the import.
  *
- * CORE, BUNDLED AS THE `.ts` TREE IT WAS (2027-01-01, for file room: 497 files).
+ * CORE, BUNDLED AS THE `.ts` TREE IT WAS (2027-01-01: fewer and smaller files).
  * A tree of `.js` modules IS the directory flavor to the code that runs in it
  * (`runtime.ts#TRANSPILED`: it never reads `~/.claude.json`, makes no update
  * check) and to an npm install's doctor (`host-wiring.ts#pluginStandsDown`, by
@@ -116,10 +116,15 @@ export function entryOutput(rel: string, entryDir?: string): string {
   return entryDir === undefined ? js : js.replace(/^src\//, `${entryDir}/`);
 }
 
+/** How the file at `from` imports the one at `to`. Pure. */
+function specifierTo(from: string, to: string): string {
+  const rel = posix.relative(posix.dirname(from), to);
+  return rel.startsWith(".") ? rel : `./${rel}`;
+}
+
 /** The file at a script's own `.ts` path in a tree whose JavaScript is under `entryDir`: one import of it. Pure. */
 export function entryStub(rel: string, entryDir: string): string {
-  const to = posix.relative(posix.dirname(rel), entryOutput(rel, entryDir));
-  return `// ${rel}, bundled: its JavaScript is in the file below (tools/plugin-bundle/bundle-js.ts).\nimport ${JSON.stringify(to.startsWith(".") ? to : `./${to}`)};\n`;
+  return `// ${rel}, bundled: its JavaScript is in the file below (tools/plugin-bundle/bundle-js.ts).\nimport ${JSON.stringify(specifierTo(rel, entryOutput(rel, entryDir)))};\n`;
 }
 
 /** What an external module's specifier becomes before bundling. */
@@ -400,10 +405,7 @@ export async function bundle(req: BundleRequest): Promise<BundleResult> {
     const promote: string[] = [];
     const stuck: string[] = [];
     const over: [string, Meta["outputs"][string]][] = Object.entries(built.meta.outputs)
-      // The page has no 256 KiB line to keep (core, the flavor that bundles it,
-      // is not the directory's), and a module promoted there would be a file
-      // at its own path nothing loads: no split for the browser.
-      .filter(([, o]) => opts.target !== "browser" && o.bytes > TARGET)
+      .filter(([, o]) => o.bytes > TARGET)
       .sort(([a], [b]) => a.localeCompare(b));
     for (const [out, o] of over) {
       const sizes = Object.fromEntries(Object.entries(o.inputs).map(([m, v]) => [m, v.bytesInOutput]));
@@ -425,6 +427,17 @@ export async function bundle(req: BundleRequest): Promise<BundleResult> {
         if (out.includes(MARK)) problems.push(`${path} still holds a module-URL mark the build did not resolve`);
         if (out.includes(EXTERNAL)) problems.push(`${path} still holds an external import the build did not resolve`);
         outputs[path] = out;
+      }
+      // In the page a promoted module is loaded through its chunk, and nothing
+      // starts a script by its path: the file at its own path goes, unless another imports it.
+      if (opts.target === "browser") {
+        for (const e of [...entries].filter((x) => !req.entries.includes(x))) {
+          const at = entryOutput(e, opts.entryDir);
+          const from = (path: string): string => JSON.stringify(specifierTo(path, at));
+          if (Object.entries(outputs).some(([path, js]) => path !== at && js.includes(from(path)))) continue;
+          delete outputs[at];
+          entries.delete(e);
+        }
       }
       for (const e of entries) {
         const at = entryOutput(e, opts.entryDir);

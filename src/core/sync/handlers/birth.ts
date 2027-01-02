@@ -8,9 +8,12 @@
  * lived day: uses travel as marks, and the first merge sends what was gathered
  * before (`strength`).
  */
+import { asWritten } from "../as-written.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { isRef } from "../kinds.js";
 import { setStamps, stampsOf } from "./land.js";
+import { notOfAnUndoneNight } from "./night-undone.js";
+import { ownTagsAfter } from "./order.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
@@ -48,6 +51,41 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   return { is: "applied" };
 }
 
+/** What a memory may say nothing of, and is filled in from another telling of it under another id (`../merge/meet.ts`). */
+const MAY_BE_EMPTY = ["happenedOn", "eventDate", "occurredOn", "saidBy", "status"] as const;
+
+/**
+ * Without what was taken off it since: a tag this computer took off later in
+ * the log, a feeling of a night that is undone here, a date that was cleared
+ * here after it was last set there, a place in the core it was let go from. Rows sent again (`../merge/rows.ts`) tell
+ * them as they were.
+ */
+export function asItStands<K extends "save" | "card.save">(ctx: ApplyContext<K>): ApplyContext<K> {
+  const { memory } = ctx.payload;
+  const id = ctx.here(memory.id);
+  const mine = memory.tags.length === 0 ? null : ownTagsAfter(ctx.tables, id, ctx.seq ?? 0);
+  const tags = mine === null ? memory.tags : memory.tags.filter((t) => mine(t.tag) !== "off");
+  const feelings = notOfAnUndoneNight(ctx.store, id, memory.feelings);
+  // Let go from the core here: what it had gathered elsewhere doesn't put it back. A keep since is an entry of its own.
+  const strength = ctx.payload.strength?.promotedIdentity === true && ctx.store.row(id)?.promoted_identity === 0 && ctx.store.coreDemoted(id) ? { strength: { ...ctx.payload.strength, promotedIdentity: false } } : {};
+  const cleared = id === memory.id ? {} : clearedSince(ctx, id);
+  if (tags.length === memory.tags.length && feelings.length === memory.feelings.length && Object.keys(cleared).length === 0 && strength.strength === undefined) return ctx;
+  return { ...ctx, payload: { ...ctx.payload, ...strength, memory: { ...memory, tags, feelings, ...cleared } } };
+}
+
+/** Under its own id each field's later change stands (`land.ts`). Under another, what is empty here is filled in, so what was emptied here is told apart. */
+function clearedSince<K extends "save" | "card.save">({ store, tables, action, payload }: ApplyContext<K>, id: Ref): Partial<Pick<MemoryAsWritten, (typeof MAY_BE_EMPTY)[number]>> {
+  const now = asWritten(store, id);
+  if (now === null) return {};
+  const stamps = stampsOf(store, tables, id);
+  const states = [...(payload.earlier ?? []), payload.memory];
+  const setAt = (f: (typeof MAY_BE_EMPTY)[number]): number => {
+    for (let i = states.length - 1; i > 0; i -= 1) if (states[i - 1]?.[f] !== states[i]?.[f]) return (payload.earlier ?? [])[i - 1]?.archivedAt ?? action.at;
+    return action.at;
+  };
+  return Object.fromEntries(MAY_BE_EMPTY.filter((f) => now[f] === null && payload.memory[f] !== null && (stamps[f]?.[0] ?? -1) > setAt(f)).map((f) => [f, null]));
+}
+
 /**
  * A memory that goes by other ids too, two computers having each had it: its
  * row here is found by any of them, and all of them mean it from then on, so
@@ -64,6 +102,7 @@ export function byAnyName<K extends "save" | "card.save">(ctx: ApplyContext<K>, 
   const out = take();
   const id = here(memory.id);
   if ((out.is === "applied" || out.is === "already") && store.row(id) !== undefined) {
+    if (out.is === "already") tables.toldOf(id, store.now());
     for (const n of names) if (here(n) !== id && store.row(here(n)) === undefined) tables.join(n, id, "told-same", store.now());
   }
   return out;

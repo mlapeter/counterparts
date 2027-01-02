@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 
+import { run } from "../../src/adapters/cli/commands.js";
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
 import { holdForRemoval } from "../../src/core/removal-hold.js";
@@ -53,10 +54,12 @@ afterEach(async () => {
 /** A memory kept on a computer. */
 class Laptop {
   readonly dir = join(tmp.root, "laptop", "store");
-  readonly server: McpServer = openServer({ dir: this.dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+  readonly server: McpServer;
   private n = 0;
   readonly files: string[] = [];
-  constructor() {
+  /** `off`: how far its clock is from right, in ms. */
+  constructor(off = 0) {
+    this.server = openServer({ dir: this.dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null, ...(off === 0 ? {} : { storeNow: () => Date.now() + off }) });
     closers.push(() => this.server.counterpart.close());
   }
   async remember(args: Record<string, unknown>): Promise<string> {
@@ -149,8 +152,8 @@ async function* bytes(b: Buffer): AsyncGenerator<Buffer> {
 }
 
 const KEY = "The spare key is with the neighbour at number nine.";
-async function twoLives(sync = true): Promise<{ laptop: Laptop; online: Online; kiln: string; choir: string }> {
-  const laptop = new Laptop();
+async function twoLives(sync = true, off = 0): Promise<{ laptop: Laptop; online: Online; kiln: string; choir: string }> {
+  const laptop = new Laptop(off);
   const online = await Online.open(sync);
   const kiln = await laptop.remember({ title: "The kiln flue", text: "The glaze kiln needs a new flue; the landlord said yes in writing." });
   await laptop.remember({ title: "Spare key", text: KEY });
@@ -225,6 +228,19 @@ describe("a memory brought into an online one that has been lived in", () => {
     } finally {
       there.close();
     }
+  });
+
+  test("a handoff comes from a folder where nothing else was ever saved", async () => {
+    const { laptop, online } = await twoLives();
+    const NEXT = "Next: ask the quarry for the smaller stones before Friday.";
+    const quarry = openServer({ dir: laptop.dir, session: "sess_quarry", scope: join(tmp.root, "quarry"), host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+    const r = (await quarry.call("session_end", { handoff: NEXT, noDeposits: "nothing new" })).structuredContent;
+    quarry.counterpart.close();
+    assert.equal((r["handoff"] as { written: boolean }).written, true, JSON.stringify(r));
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(/couldn't be brought/.test(JSON.stringify(res.body)), false, JSON.stringify(res.body));
+    assert.ok((await online.rows()).said.includes(NEXT));
   });
 
   test("two pages and two nights on one date: both nights are there, the later page stands, and the other is in its history", async () => {
@@ -737,6 +753,47 @@ describe("a delete brought by a merge, then taken back on the computer, and the 
       assert.ok((await online.recall("Odile moving coast spring")).includes("moving to the coast"));
     });
 
+  for (const undo of [true, false])
+    test(`deleted online, corrected on the computer, brought: ${undo ? "the correction lands once the delete is taken back and the computer is brought again" : "erased, no word of it is left"}`, async () => {
+      const { laptop, online } = await twoLives();
+      const id = await laptop.remember({ title: "The ferry", text: "The ferry leaves at nine." });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      await online.call("recall", { handle: id });
+      const gone = await online.call("delete_memory", { id });
+      const NEW = "The ferry leaves at ten, since the summer.";
+      laptop.server.counterpart.store.revise(id, { body: NEW, reason: "corrected" });
+      const inside = async <T>(fn: (s: Store) => T): Promise<T> => {
+        await online.r.app.tenants.close(online.storeId);
+        const s = Store.open({ dir: join(online.tenant, "store") });
+        try {
+          return fn(s);
+        } finally {
+          s.close();
+        }
+      };
+      const res = await online.bring(await laptop.exported());
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.ok(await inside((s) => s.holdState(id) !== null), `a move-in takes no delete back: ${JSON.stringify(gone)}`);
+      if (undo) {
+        await online.call("recall", { handle: "deleted" });
+        const back = await online.call("delete_memory", { id, undo: true });
+        assert.equal(back["reason"], "released", JSON.stringify(back));
+        for (let twice = 0; twice < 2; twice += 1) {
+          assert.equal((await online.bring(await laptop.exported())).status, 200);
+          assert.deepEqual(await inside((s) => [s.holdState(id), s.row(id)?.body, s.versions(id).length]), [null, NEW, 1]);
+        }
+      } else {
+        await inside((s) => sweepHeldRemovals(s, { now: Date.now() + LATER }));
+        assert.ok(await inside((s) => s.isErased(id)));
+        const db = openDb(online.db);
+        try {
+          for (const t of ["memories", "versions", "sync_aside", "sync_queue"]) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${t}`)).includes("The ferry leaves"), t);
+        } finally {
+          db.close();
+        }
+      }
+    });
+
   test("one erased at once online stays erased: that was final", async () => {
     const { laptop, online } = await twoLives();
     const local = await laptop.remember({ title: "Odile's move", text: MOVE });
@@ -769,6 +826,134 @@ describe("what was deleted, and is an earlier version online", () => {
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.ok(JSON.stringify(res.body).includes("also an earlier version of a memory here"), JSON.stringify(res.body));
     assert.ok((await online.recall("bakery corner opens")).includes("opens at seven"));
+  });
+});
+
+describe("a correction taken back on the computer after a move-in, and the computer brought again", () => {
+  const [NINE, TEN] = ["The ferry leaves at nine in the morning.", "The ferry leaves at ten in the morning."];
+  /** One correction made on the computer and brought; `id`s are the same online. */
+  const corrected = async (): Promise<{ laptop: Laptop; online: Online; nine: string; pair: string }> => {
+    const { laptop, online } = await twoLives();
+    const nine = await laptop.remember({ title: "Ferry time", text: NINE });
+    const ten = await laptop.remember({ title: "Ferry time now", text: TEN });
+    for (const id of [nine, ten]) await laptop.server.call("recall", { session: "s1", handle: id });
+    await laptop.server.call("remember", { session: "s1", settle: { holds: ten, over: nine, how: "corrected", why: "the board at the pier" } });
+    const pair = laptop.server.counterpart.store.contradictions()[0]!;
+    assert.deepEqual([pair.state, laptop.server.counterpart.store.row(nine)!.archived], ["settled", 1]);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+    return { laptop, online, nine, pair: pair.id };
+  };
+  const live = async (online: Online, nine: string): Promise<{ nine: boolean; state: string }> => {
+    await online.r.app.tenants.close(online.storeId);
+    const s = Store.open({ dir: join(online.tenant, "store") });
+    try {
+      return { nine: s.row(nine)!.archived === 0, state: s.contradictions()[0]?.state ?? "none" };
+    } finally {
+      s.close();
+    }
+  };
+  /** The person's own command. */
+  const settle = async (dir: string, ...args: string[]): Promise<void> => {
+    const said: string[] = [];
+    const code = await run(["settle", ...args, "--dir", dir], { io: { out: (l: string) => void said.push(l), err: (l: string) => void said.push(l) } as never, env: { HOME: tmp.root } });
+    assert.equal(code, 0, said.join("\n"));
+  };
+  const onlineSettle = async (online: Online, ...args: string[]): Promise<void> => {
+    await online.r.app.tenants.close(online.storeId);
+    await settle(join(online.tenant, "store"), ...args);
+  };
+
+  test("`counterparts settle --undo` reaches the online memory: the first is in recall again there, and a third time changes nothing", async () => {
+    const { laptop, online, nine, pair } = await corrected();
+    await settle(laptop.dir, "--undo", pair);
+    assert.equal(laptop.server.counterpart.store.row(nine)!.archived, 0);
+    for (let i = 0; i < 2; i += 1) {
+      const r = await online.bring(await laptop.exported());
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const now = await live(online, nine);
+      assert.equal(now.nine, true);
+      assert.notEqual(now.state, "settled");
+    }
+    assert.ok((await online.recall("when does the ferry leave in the morning")).includes("leaves at nine"));
+  });
+
+  test("one that only weakened the older: as weak online as on the computer, once, and as strong again when it is taken back", async () => {
+    const { laptop, online } = await twoLives();
+    const nine = await laptop.remember({ title: "Ferry time", text: NINE });
+    await laptop.remember({ title: "Ferry time now", text: TEN, updates: nine });
+    const store = laptop.server.counterpart.store;
+    const fade = async (): Promise<number[]> => {
+      await online.r.app.tenants.close(online.storeId);
+      const s = Store.open({ dir: join(online.tenant, "store"), observer: true });
+      try {
+        return [store.row(nine)!.fade, s.row(nine)!.fade];
+      } finally {
+        s.close();
+      }
+    };
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await fade(), [0.5, 0.5]);
+    await settle(laptop.dir, "--undo", store.contradictions()[0]!.id);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await fade(), [1, 1]);
+  });
+
+  test("what the online side settled by itself since stands, also when it was the same answer", async () => {
+    const { laptop, online, nine, pair } = await corrected();
+    await onlineSettle(online, "--undo", pair);
+    const store = laptop.server.counterpart.store;
+    const ten = store.list({ type: "memory" }).find((id) => store.row(id)!.body === TEN)!;
+    assert.equal((await live(online, nine)).nine, true);
+    await onlineSettle(online, "--holds", ten, "--against", nine, "--how", "corrected", "--why", "asked at the harbour");
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+    await settle(laptop.dir, "--undo", pair);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+  });
+
+  test("what the online side had settled by itself before the computer's answer came stands as well", async () => {
+    const { laptop, online } = await twoLives();
+    const nine = await laptop.remember({ title: "Ferry time", text: NINE });
+    const ten = await laptop.remember({ title: "Ferry time now", text: TEN });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const answer = ["--holds", ten, "--against", nine, "--how", "corrected", "--why", "the board at the pier"];
+    await onlineSettle(online, ...answer);
+    await settle(laptop.dir, ...answer);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    await settle(laptop.dir, "--undo", laptop.server.counterpart.store.contradictions()[0]!.id);
+    assert.equal(laptop.server.counterpart.store.row(nine)!.archived, 0);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+  });
+
+  test("taken back and answered the other way: the new answer is the online one too", async () => {
+    const { laptop, online, nine, pair } = await corrected();
+    const store = laptop.server.counterpart.store;
+    const ten = store.list({ type: "memory" }).find((id) => store.row(id)!.body === TEN)!;
+    await settle(laptop.dir, "--undo", pair);
+    await settle(laptop.dir, "--holds", nine, "--against", ten, "--how", "corrected", "--why", "the new board says nine");
+    assert.equal(store.row(ten)!.archived, 1);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await live(online, nine), { nine: true, state: "settled" });
+    assert.equal((await online.recall("when does the ferry leave in the morning")).includes("leaves at nine"), true);
+  });
+
+  test("one taken back online between two move-ins stays taken back after an undo of them", async () => {
+    const { laptop, online } = await twoLives();
+    const nine = await online.remember({ title: "Ferry time", text: NINE });
+    const ten = await online.remember({ title: "Ferry time now", text: TEN });
+    for (const id of [nine, ten]) await online.call("recall", { handle: id });
+    await online.call("remember", { settle: { holds: ten, over: nine, how: "corrected", why: "the board at the pier" } });
+    assert.deepEqual(await live(online, nine), { nine: false, state: "settled" });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const s = Store.open({ dir: join(online.tenant, "store"), observer: true });
+    const pair = s.contradictions()[0]!.id;
+    s.close();
+    await onlineSettle(online, "--undo", pair);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.ok((await online.door().undo(online.personId)).ok);
+    assert.equal((await live(online, nine)).nine, true);
   });
 });
 
@@ -868,6 +1053,119 @@ describe("the way back", () => {
     assert.ok(!(await online.recall("green touring bicycle canal")).includes(bicycle));
     assert.ok(!(await online.recall("spare key neighbour")).includes("blue tin"));
     assert.ok(!(await online.recall("bins Monday night")).includes("go out on Monday"), "deleted on the computer: still deleted");
+  });
+
+  const feltOnline = async (online: Online, id: string): Promise<void> => {
+    await online.recall("glaze kiln flue landlord");
+    const r = await online.call("remember", { feelingsNow: [{ id, emotion: "relieved", core: "joy", strength: 0.7, carried_by: "the landlord's yes", whose: "owner" }] });
+    assert.equal((r["feelingsNow"] as { recorded: number }).recorded, 1, JSON.stringify(r));
+  };
+  const inside = async <T>(online: Online, f: (s: Store) => T): Promise<T> => {
+    await online.r.app.tenants.close(online.storeId);
+    const s = Store.open({ dir: join(online.tenant, "store") });
+    try {
+      return f(s);
+    } finally {
+      s.close();
+    }
+  };
+
+  for (const both of [false, true]) {
+    test(`a feeling said online between two move-ins stays, though the computer changed that memory later; ${both ? "the online memory had it before them" : "the first brought it"}`, async () => {
+      const { laptop, online, kiln } = await twoLives();
+      if (both) {
+        // There before the copy that an undo goes back to is made.
+        assert.equal((await online.bring(await laptop.exported())).status, 200);
+        await online.r.app.tenants.close(online.storeId);
+        sweepBefore(join(tmp.root, "data"), Date.now() + BEFORE_MERGE_MS + 1);
+        await laptop.remember({ title: "Shelf", text: "The shelf in the hall needs two screws." });
+      }
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      await feltOnline(online, kiln);
+      const store = laptop.server.counterpart.store;
+      await laptop.server.call("recall", { session: "s1", handle: kiln });
+      const proud = (await laptop.server.call("remember", { session: "s1", feelingsNow: [{ id: kiln, emotion: "proud", core: "joy", strength: 0.6, carried_by: "fitted it", whose: "owner" }] })).structuredContent;
+      assert.equal((proud["feelingsNow"] as { recorded: number }).recorded, 1, JSON.stringify(proud));
+      store.revise(kiln, { body: "The glaze kiln has its new flue.", reason: "corrected" });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      const felt = (s: Store): string[] => s.feelingsFor(kiln).map((f) => f.emotion).sort();
+      assert.deepEqual(await inside(online, felt), ["proud", "relieved"]);
+      assert.ok((await online.door().undo(online.personId)).ok);
+      assert.deepEqual(await inside(online, felt), ["relieved"], "what was said online, and nothing the computer said");
+      const now = await online.rows();
+      assert.ok(now.said.includes("The glaze kiln needs a new flue; the landlord said yes in writing."));
+      assert.equal(now.said.includes("The glaze kiln has its new flue."), false);
+    });
+  }
+
+  test("two the computer brought that were both spoken of online stay, and what was settled between them stays too", async () => {
+    const { laptop, online } = await twoLives();
+    const nine = await laptop.remember({ title: "Ferry time", text: "The ferry leaves at nine in the morning." });
+    const ten = await laptop.remember({ title: "Ferry time now", text: "The ferry leaves at ten in the morning.", updates: nine });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    for (const id of [nine, ten]) {
+      await online.call("recall", { handle: id });
+      const r = await online.call("remember", { feelingsNow: [{ id, emotion: "amused", core: "joy", strength: 0.4, carried_by: "the old board", whose: "owner" }] });
+      assert.equal((r["feelingsNow"] as { recorded: number }).recorded, 1, JSON.stringify(r));
+    }
+    const see = (s: Store): unknown => [s.row(nine)?.fade, s.row(ten)?.archived, s.contradictions()[0]?.state, s.feelingsFor(nine).length];
+    const was = await inside(online, see);
+    assert.deepEqual(was, [0.5, 0, "settled", 1]);
+    assert.ok((await online.door().undo(online.personId)).ok);
+    assert.deepEqual(await inside(online, see), was);
+  });
+
+  for (const min of [10, -10]) {
+    test(`the computer's clock ${Math.abs(min)} minutes ${min > 0 ? "ahead" : "behind"}: after an undo what it brought is gone, its delete stands, and what was said online is there`, async () => {
+      const { laptop, online, kiln, choir } = await twoLives(true, min * 60_000);
+      const ODILE = "Odile is moving to the coast in the spring.";
+      const odile = await laptop.remember({ title: "Odile", text: ODILE });
+      const same = await online.remember({ title: "Odile and the coast", text: ODILE });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      const lighthouse = await online.remember({ title: "Lighthouse", text: "The lighthouse keeper on the north point is called Ada." });
+      await laptop.remove(odile);
+      await laptop.remember({ title: "New bicycle", text: "Bought a green touring bicycle from the shop by the canal." });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      assert.ok((await online.door().undo(online.personId)).ok);
+      const see = await inside(online, (s) => ({ kiln: s.row(kiln) === undefined, choir: s.row(choir)?.archived, lighthouse: s.row(lighthouse)?.archived, deleted: s.holdState(same) !== null || s.isErased(same) }));
+      assert.deepEqual(see, { kiln: true, choir: 0, lighthouse: 0, deleted: true });
+      assert.equal((await online.rows()).said.includes("Bought a green touring bicycle from the shop by the canal."), false);
+      assert.equal((await online.recall("Odile coast spring")).includes("moving to the coast"), false);
+    });
+  }
+
+  test("handoffs: after a second move-in and an undo, the online one stands and neither of the computer's is there", async () => {
+    const { laptop, online } = await twoLives();
+    const next = (what: string): string => `Next on the kiln, ${what}: sweep the shelf under the window and check the burner hose before anybody lights it again on Saturday.`;
+    const write = (c: { handoffs: { write: (h: { scope: string; body: string; session: string }) => { written: boolean } } }, session: string, body: string): void => assert.equal(c.handoffs.write({ scope: "/work/kiln", body, session }).written, true);
+    laptop.server.counterpart.store.put({ type: "memory", kind: "fact", title: "Cones", body: "The cones are in the red tin.", source: "authored", origin: { scope: "/work/kiln" } });
+    write(laptop.server.counterpart, "s1", next("first at the computer"));
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    await online.r.app.tenants.close(online.storeId);
+    const there = openServer({ dir: join(online.tenant, "store"), host: "claude-code", env: {}, scopesFile: join(tmp.root, "there.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+    write(there.counterpart, "o1", next("said online"));
+    there.counterpart.close();
+    write(laptop.server.counterpart, "s2", next("second at the computer"));
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.ok((await online.rows()).said.includes(next("second at the computer")));
+    assert.ok((await online.door().undo(online.personId)).ok);
+    const said = (await online.rows()).said.filter((w) => w.startsWith("Next on the kiln"));
+    assert.deepEqual(said, [next("said online")]);
+  });
+
+  test("something erased since is out of the note the way back goes by, too", async () => {
+    const { laptop, online, kiln } = await twoLives();
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    const noted = (): string => readFileSync(beforeOf(online.tenant, Date.now())!.noted!, "utf8");
+    assert.ok(noted().includes(kiln));
+    assert.equal(noted().includes("landlord"), false, "no words in it");
+    await inside(online, (s) => {
+      holdForRemoval(s, kiln);
+      sweepHeldRemovals(s, { now: Date.now() + 25 * 3_600_000 });
+      assert.equal(s.isErased(kiln), true);
+    });
+    assert.equal(sweepBefore(online.r.app.tenants.root, Date.now()), 0, "the copy from before never had it, and stays");
+    assert.equal(Object.keys((JSON.parse(noted()) as { rows: Record<string, unknown> }).rows).includes(kiln), false);
   });
 
   test("something erased at once since then isn't kept in the copy: the copy goes at the next look", async () => {
