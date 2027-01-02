@@ -1293,9 +1293,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **A computer learns whose account it joined** from the answer to its first code exchange alone: the email, and an
       id that says nothing by itself (`oauth.ts#syncAccountId`). Until it registers, which is after its person's yes
       there, nothing is sent either way and the account page says it isn't syncing yet.
-    - **Nothing lands in an account it isn't meant for.** Every answer after the token check, a refusal too, says whose
-      account the token is for (that same id, `SYNC_ACCOUNT_HEADER`), and each `append` names the account it is meant
-      for: another one is a 403 (`other-account`), no name is a 400, and nothing is written. The refusal doesn't say
+    - **Nothing lands in an account it isn't meant for, or is read from one.** Every answer after the token check, a refusal too, says whose
+      account the token is for (that same id, `SYNC_ACCOUNT_HEADER`), and each call but `identity` names the account it is
+      meant for: another one is a 403 (`other-account`), no name is a 400, and nothing is read or written. The refusal doesn't say
       whose account it is. The computer asks before it sends anything (`src/core/sync/CONTRACT.md`), and either end
       alone is enough (`test/sync-d-account.test.ts`).
     - **The log lives in the person's store file**, so it is locked, backed up, downloaded and erased with it, and
