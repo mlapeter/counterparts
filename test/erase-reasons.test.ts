@@ -223,6 +223,29 @@ test.each([3, 0])("a phrase that three other memories have costs nobody a reason
   w.c.close();
 });
 
+test.each([
+  ["We will see how it goes.", "I asked her twice. We will see how it goes."],
+  ["Nobody knows the harbour like the old ferry pilot who lives by the mill.", "Nobody knows the harbour like the old ferry pilot who lives by the mill, so he holds."],
+  ["I hate him.", "I hate him, she said."],
+  ["港の鐘が鳴る", "港の鐘が鳴ると彼は言った"],
+])("everybody's phrase, a whole sentence and a long one too: %s", async (said, why) => {
+  for (const others of [3, 2]) {
+    const w = open();
+    const id = w.put(said);
+    for (const day of ["Monday", "Tuesday", "Sunday"].slice(0, others)) w.put(`${said} (${day})`);
+    const out = w.c.settleContradiction({ holds: w.put("The gate is shut at six."), over: w.put("The gate is shut at eight."), how: "corrected", why, actor: "session", actorId: "chat" });
+    const shown = (): string | null | undefined => (out.ok ? w.c.store.asShown().contradictionSettles({ pairId: out.pair })[0]?.why : undefined);
+    await w.call("recall", { ids: [id] });
+    expect(await remove(w, id)).toBe(true);
+    const expected = others === 3 ? why : TAKEN_OUT;
+    expect([others, shown()]).toEqual([others, expected]);
+    w.later(25 * HOUR);
+    expect(sweepHeldRemovals(w.c.store, { now: w.now() })?.erased.map((e) => e.id)).toEqual([id]);
+    expect([others, shown()]).toEqual([others, expected]);
+    w.c.close();
+  }
+});
+
 test("every reason is asked before the erase's write, and a code is no reason", async () => {
   const w = open();
   const n = await reasonsEverywhere(w, WHY);
@@ -231,7 +254,7 @@ test("every reason is asked before the erase's write, and a code is no reason", 
   while (step.done !== true) step = asking.next();
   const whys = [...new Set(reasonsOnRows(w.c.store["ops"]).map((r) => r.why))];
   expect(whys.includes(WHY)).toBe(true);
-  for (const id of [n.id, n.away]) expect(whys.filter((why) => step.value?.of.get(id)?.asked.said.has(why) !== true)).toEqual([]);
+  for (const id of [n.id, n.away]) expect(whys.filter((why) => step.value?.of.get(id)?.asked.reasons.has(why) !== true)).toEqual([]);
   expect(whys.filter((why) => /^[a-z-]+$/.test(why))).toEqual([]);
   w.c.close();
 });

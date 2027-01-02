@@ -46,8 +46,9 @@ import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
 import { reasonsOnRows, takeReasonsOut } from "./reasons.js";
 import type { Reason } from "./reasons.js";
+import type { Likeness } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
-import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
+import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotedByReason, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
 import type { EntryWords, NightsAsked, Quotes } from "./night-words.js";
 import { ERASED_TO_KEY, REDACTED_REFLECTION, clearCandidates, erasedSoFar } from "./reflection-words.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
@@ -184,7 +185,7 @@ export function* readNights(store: Store, ids: readonly string[]): Generator<voi
     step = asked.next();
   }
   const answers = step.value;
-  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, asked: answers.get(id) ?? { said: new Map<string, boolean>(), cuts: new Map() } }])) };
+  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, asked: answers.get(id) ?? { said: new Map<string, boolean>(), cuts: new Map(), reasons: new Map<string, boolean>() } }])) };
 }
 
 /** Was a memory erased since, other than those it was asked for? Inside the write. */
@@ -343,7 +344,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // The beliefs a dream proposed from it, or that became it, or that quote it (2027-01-01).
     const proposed = clearCandidates(db, (x) => x === id, quoted);
     // And each reason somebody wrote on a row that quotes it: the reason goes whole, what was decided stands (2027-01-02).
-    const reasons = takeReasonsOut((onRows ??= reasonsOnRows(db)), quoted);
+    let byReason: Likeness | null = null;
+    const reasons = takeReasonsOut((onRows ??= reasonsOnRows(db)), (why) => known?.reasons.get(why) ?? (byReason ??= quotedByReason(store, db, its, all))(why));
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words

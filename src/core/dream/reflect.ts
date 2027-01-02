@@ -3571,7 +3571,7 @@ export class Reflections {
       .filter((r) => r.id !== id)
       .slice(0, CORE_ASK_LOOKBACK)
       .map((r) => new Set(stringIds(parseDetail(r.detail)["coreOffered"])));
-    const reconsidering = coreAsks(this.store, day, (mid) => see(mid) !== null, offeredLately)
+    const reconsidering = coreAsks(this.shown, day, (mid) => see(mid) !== null, offeredLately)
       .filter((r) => take(6)(r.id))
       .map((r): CoreAsk => (r.pair === undefined || take(6)(r.pair.other) ? r : { id: r.id, reason: r.reason, waited: r.waited }));
 

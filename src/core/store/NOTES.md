@@ -3004,19 +3004,23 @@ sentence was still in `contradiction_settles.why`. Nothing links a reason to wha
   a page held in the log as too long (`self.page.refused`), which goes as one, text and reason; and `open.mayBeDone`. The
   last four weren't in the report; writing a reason at every door and then searching every column found them, and a look
   at every line the log is given. What a reflection's `detail` repeats of them goes with the night (`reflection-words.ts`). **A new place that keeps a reason goes on this list**, and in `erase-reasons.test.ts#WHERE`.
-- **The same measure as the nights'** (`night-words.ts#quotesOf`), with its exception: what three other live memories say
-  too is a common phrase and costs nobody a reason. Asked before the write, like the nights.
+- **The nights' measure, with a wider exception** (`night-words.ts#quotedByReason`): what three other live memories say too
+  is a common phrase and costs nobody a reason, and here however long it is. A night loses one sentence by a whole
+  sentence or nine words in a row; a reason would go whole for "We will see how it goes.", which five others said. That a
+  reason goes which says nearly the same in other words is meant. Asked before the write, like the nights.
 - **Whole, not cut.** A computer the memory never reached can't tell which words were its, and two computers would keep
   different reasons for good. What was decided is in other columns and stands.
 - **A mark's front stays** (`us (was unmarked): `): the doctor counts by it. **A code is no reason** (`merged`,
   `thread-closed`): undoing goes by it. So a reason of one lower-case word is taken for a code and not asked.
 - **In the undo hours** it is hidden by `asShown()` like a night, in every row that shows one; the dashboard's activity,
-  flow and event pages, the terminal's `self-page`, `core` and `settle`, and a nomination's reason handed to the
-  reflection did show it. Recall by id names no such reason. Nothing stored changes.
+  flow and event pages, the terminal's `self-page`, `core` and `settle`, what a reflection is asked (a nomination, a core
+  memory in question) and the refusal to settle over a memory put away did show it. Recall by id names no such reason.
+  Nothing stored changes.
 - **Cost** at 30,000 memories and 3,000 reasons of 30 words: the list takes 20 ms, and the erase's own pieces stay under
   100 ms (92 at most, on a busy computer; 79 with no reasons). Reading all 30,000 rows as shown, 1,000 of them put away
   with a reason: about 450 ms with nothing deleted and with one delete waiting. The list of 1,000 settles: 3 ms, the
   first time with one waiting 19.
+- **Another memory's own words stay:** what a feeling was carried by, and what an open item waits for (`settlesWhen`).
 - **Left open:** `removal_record.reason`, which the owner types at `remove --reason` and is kept as the record of it; the
   notes of what my page set down (`setDown`: a line and why) and the memories made of them, which are memories of their
   own; and a reason left by an erase before this, whose memory's words are gone, so nothing can be compared.

@@ -63,6 +63,14 @@ export function quotesOf(store: Pick<Store, "list" | "docFrequency">, db: Db, me
   return Object.assign(likenessTo(store, [memory.body], { title: memory.title, elsewhere: saidByOthers(db, gone) }), { words: contentWords(memory.body) });
 }
 
+/**
+ * The same for a reason on another row (`reasons.ts`), which goes whole: there any phrase that three others have is
+ * everybody's, however long. "We will see how it goes." costs nobody a reason.
+ */
+export function quotedByReason(store: Pick<Store, "list" | "docFrequency">, db: Db, memory: { readonly title: string | null; readonly body: string }, gone: readonly string[]): Likeness {
+  return likenessTo(store, [memory.body], { title: memory.title, elsewhere: saidByOthers(db, gone), anyLength: true });
+}
+
 /** A JSON id list without `id`, and whether it had it. */
 function without(json: string, id: string): { json: string; had: boolean } {
   try {
@@ -182,6 +190,8 @@ export const dreamsChanging = (db: Db, id: string): ReadonlySet<string> =>
 export interface NightsAsked {
   readonly said: Map<string, boolean>;
   readonly cuts: Cuts;
+  /** And each reason (`quotedByReason`). */
+  readonly reasons: Map<string, boolean>;
 }
 
 /** What a decision asks the word test, answered a step at a time; its result once nothing it asked is unanswered. */
@@ -226,7 +236,7 @@ export function* askedOfNights(
   yield;
   for (const m of memories) {
     const said = new Map<string, boolean>();
-    const asked: NightsAsked = { said, cuts: new Map() };
+    const asked: NightsAsked = { said, cuts: new Map(), reasons: new Map() };
     answers.set(m.id, asked);
     const asking = quotesOf(store, db, m, ids);
     const changed = dreamsChanging(db, m.id);
@@ -254,8 +264,9 @@ export function* askedOfNights(
       const detail = yield* settled(asked, asking, (q) => ((quotes = q), candidates.reflection(r.row.detail)));
       if (detail !== null) r.row = { ...r.row, detail };
     }
+    const byReason = quotedByReason(store, db, m, ids);
     for (const why of reasons) {
-      if (!said.has(why)) said.set(why, yield* asking.steps(why));
+      asked.reasons.set(why, yield* byReason.steps(why));
       yield;
     }
   }
@@ -272,6 +283,7 @@ export function hiddenRows(db: Db, denied: (id: string) => boolean): { id: strin
 interface Gone {
   readonly id: string;
   readonly quotes: Quotes;
+  readonly byReason: Likeness;
   readonly candidates: ReturnType<typeof candidatesWithout>;
 }
 
@@ -303,7 +315,7 @@ export class SeenNights {
       const ids = here.map((r) => r.id);
       this.gone = here.map((r) => {
         const quotes = quotesOf(this.store, this.db, r, ids);
-        return { id: r.id, quotes, candidates: candidatesWithout(this.db, (x) => x === r.id, quotes) };
+        return { id: r.id, quotes, byReason: quotedByReason(this.store, this.db, r, ids), candidates: candidatesWithout(this.db, (x) => x === r.id, quotes) };
       });
       this.kept.clear();
       this.asOf = asOf;
@@ -323,7 +335,7 @@ export class SeenNights {
   /** Does this text, somebody's reason on a row (`reasons.ts`), say a deleted memory? */
   says(text: string): boolean {
     const gone = this.without();
-    return gone.length > 0 && this.once(`reason ${text}`, "", () => gone.some((g) => g.quotes(text)));
+    return gone.length > 0 && this.once(`reason ${text}`, "", () => gone.some((g) => g.byReason(text)));
   }
 
   dream(d: DreamRow): DreamRow {

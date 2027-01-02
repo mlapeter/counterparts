@@ -118,6 +118,11 @@ async function world(deleted: boolean, host?: string): Promise<World> {
   c.store.setAbout(other, "us", { by: "owner", why });
   c.store.revise(kept, { body: "The mill closes at ten on Fridays and Saturdays.", reason: why });
   for (const action of ["promoted", "demoted", "nominated", "reconsidering"] as const) c.store.appendCoreEvent({ memoryId: kept, action, day: 3, reason: why, actor: "owner" });
+  // At the core, and long enough in question for a night to be asked.
+  const core = put("I like the gulls in the morning.");
+  c.store.updatePhysics(core, { promotedIdentity: true });
+  c.store.setAbout(core, "me", { by: "owner", why });
+  c.store.appendCoreEvent({ memoryId: core, action: "reconsidering", day: c.store.livedDay() - 8, reason: why, actor: "sleep" });
   const open = put("Ask whether the mill opens on Sundays.");
   c.store.revise(open, { meta: { unresolved: true }, reason: "thread-opened" });
   c.store.setMeta("open.mayBeDone", JSON.stringify({ day: 3, items: [{ id: open, why }] }));
@@ -180,13 +185,19 @@ const TOOL_CALLS: ((w: World, seen: Seen) => [string, Args] | "the next morning"
   ({ n }) => ["dream", { phase: "tags", tagged: [{ id: n.entry, tags: ["harbour"] }], merges: [], kinds: [] }],
   (_w, seen) => ["dream", { phase: "journal", dream: seen("dream", "dream"), title: "A quay", text: "The quay at dawn, and nobody on it." }],
   () => ["reflect", { phase: "launch" }],
-  (_w, seen) => ["reflect", { phase: "begin", dream: seen("dream", "dream") }],
+  ({ c, n }, seen) => {
+    const dream = String(seen("dream", "dream"));
+    // (No world when only the calls' names are read, below.)
+    (c as Counterpart | undefined)?.store.appendCoreEvent({ memoryId: n.old, action: "nominated", day: 3, reason: `I asked at the market: ${SAID}`, actor: "dream", dreamId: dream });
+    return ["reflect", { phase: "begin", dream }];
+  },
   (_w, seen) => ["reflect", { phase: "part", reflection: seen("reflect", "reflection"), part: 2 }],
   ({ n }, seen) => ["reflect", { phase: "settle", reflection: seen("reflect", "reflection"), holds: n.near, over: n.entry, how: "changed", why: "The later one holds." }],
   ({ n }, seen) => ["reflect", { phase: "finish", reflection: seen("reflect", "reflection"), title: "A quay", entry: "I thought of the quay, and of who was there.", cites: [n.near], share: { text: "I thought of the quay.", cites: [n.near] }, beliefs: {}, feelings: [], about: [], core: [], traits: [], closeNow: [], page: { text: "" } }],
   () => ["dream", { phase: "decline" }],
   () => ["recall", { handle: "last night" }],
   ({ n }) => ["remember", { text: "I like the harbour early; the kettle sang, and that was the best of it.", kind: "self", updates: n.entry, how: "corrected" }],
+  ({ n }) => ["remember", { settle: { holds: n.kept, over: n.away, how: "corrected", why: "The later one holds." } }],
   ({ n }) => ["remember", { remove: { id: n.near } }],
   ({ n }) => ["remember", { remove: { id: n.near, undo: true } }],
   ({ n }) => ["delete_memory", { id: n.near }],
@@ -458,9 +469,9 @@ describe("every door, in the hours a delete can be undone", () => {
   test("and they do say it when nothing is deleted, so the test above can fail", () => {
     const saying = Object.entries(whole).filter(([, r]) => says(r.text)).map(([k]) => k);
     if (process.env["DOORS_SHOW"] === "1") console.log(saying.join("\n"));
-    // The reasons by their own words, which the memory hasn't: a pair's page and the lists. (What a night is asked: `erase-reasons.test.ts`.)
+    // The reasons by their own words, which the memory hasn't: a pair's page, the lists, what a night is asked, a refusal.
     const reasons = Object.entries(whole).filter(([, r]) => r.text.includes("asked at the market")).map(([k]) => k);
-    for (const door of ["page /api/memory?id=", "page /api/mind", "terminal settle", "terminal core", "terminal self-page"]) expect([door, reasons.some((k) => k.startsWith(door))]).toEqual([door, true]);
+    for (const door of ["page /api/memory?id=", "page /api/mind", "terminal settle", "terminal core", "terminal self-page", 'Claude Code\'s reflect {"phase":"begin"', 'Claude Code\'s remember {"settle"']) expect([door, reasons.some((k) => k.startsWith(door))]).toEqual([door, true]);
     expect(saying.length).toBeGreaterThan(100);
     // The ones that said it in the undo hours when this was written (2027-01-02).
     for (const door of ["terminal doctor", "terminal remove harbour kettle", "hook user-prompt-submit, open: good morning", "Claude Code's nightly tags", "terminal settle", "terminal core", "terminal self-page --versions", "page /api/activity"]) expect(saying).toContain(door);
@@ -471,8 +482,8 @@ describe("every door, in the hours a delete can be undone", () => {
 
   test("the tools answer: what they refuse is known", () => {
     const refusals = Object.entries(held).filter(([k, r]) => r.refused && k.startsWith("Claude Code's")).map(([k, r]) => `${k.slice(14).split(" ")[0] ?? ""} ${/"phase":"([a-z]+)"/.exec(k)?.[1] ?? ""}: ${/"reason":"([a-z-]+)"/.exec(r.text)?.[1] ?? "?"}`);
-    // One part only, a child's own phase, nothing proposed or closed, a memory not shown that night, not of the core, no write-up owed.
-    expect([...new Set(refusals)].sort()).toEqual(["dream part: no-such-part", "dream tags: night-run-only", "reflect close: nothing-proposed", "reflect join: nothing-proposed", "reflect part: no-such-part", "reflect reopen: nothing-closed", "reflect settle: unknown-memory", "remember : core-only", "session_end : owes-nothing"]);
+    // One part only, a child's own phase, nothing proposed or closed, a memory not shown that night, not of the core, one put away, no write-up owed.
+    expect([...new Set(refusals)].sort()).toEqual(["dream part: no-such-part", "dream tags: night-run-only", "reflect close: nothing-proposed", "reflect join: nothing-proposed", "reflect part: no-such-part", "reflect reopen: nothing-closed", "reflect settle: unknown-memory", "remember : core-only", "remember : settle-only", "session_end : owes-nothing"]);
   });
 
   test("every tool, field, phase, command, hook and page of the code is called", () => {

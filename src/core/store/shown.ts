@@ -93,6 +93,8 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
   // A method is bound once: a search asks for the same few tens of thousands of times.
   const bound = new Map<PropertyKey, { readonly of: unknown; readonly call: unknown }>();
   return new Proxy(store, {
+    // What is set on the view is the view's: on the store, a reader put before one of these would call itself.
+    set: (_target, name, value: unknown) => Reflect.set(shown, name, value),
     get(target, name) {
       if (Object.hasOwn(shown, name)) return shown[name as keyof typeof shown];
       if (writes.has(name) || NOT_A_READ.has(name)) throw new StoreError("OBSERVER_REFUSED", { site: String(name) });

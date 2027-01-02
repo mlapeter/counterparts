@@ -71,6 +71,11 @@ export interface LikenessOptions {
    * was found, and once; some are enough.
    */
   readonly elsewhere?: (like: string) => readonly string[];
+  /**
+   * Any phrase may be everybody's then, a long one and a whole sentence too; and a sentence that is makes nothing nearly
+   * the same. For a text that goes whole on one phrase (`store/reasons.ts`).
+   */
+  readonly anyLength?: boolean;
 }
 
 /**
@@ -137,7 +142,7 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
 
   // WORD FOR WORD. By the length of the run: whether it can be everybody's, and has to be asked about.
   const runs = new Map<string, { words: readonly string[]; ask: boolean }>();
-  const add = (words: readonly string[], ask: boolean): void => void (runs.get(words.join(" "))?.ask === false || runs.set(words.join(" "), { words, ask }));
+  const add = (words: readonly string[], short: boolean, ask = short || opts.anyLength === true): void => void (runs.get(words.join(" "))?.ask === false || runs.set(words.join(" "), { words, ask }));
   const letters = new Map<string, { words: readonly string[]; ask: boolean; script: RegExp }>();
   for (const t of texts) {
     const w = wordsOf(t);
@@ -158,7 +163,7 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
       for (const run of runsOf(l, whole ? l.length : u.run)) {
         if (run.filter((c) => u.script.test(c)).length * 2 < run.length) continue;
         if (!whole && run.filter((c) => u.content.test(c)).length < u.telling) continue;
-        letters.set(run.join(""), { words: run, ask: !(whole && texts.includes(t)), script: u.script });
+        letters.set(run.join(""), { words: run, ask: opts.anyLength === true || !(whole && texts.includes(t)), script: u.script });
       }
     }
   }
@@ -182,9 +187,10 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
   };
 
   // NEARLY: a sentence with half the words of meaning in one of the memory's.
-  const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => contentWords(s)).filter((s) => s.size >= SHARED);
+  let sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => ({ of: contentWords(s), words: wordsOf(s) })).filter((s) => s.of.size >= SHARED);
+  let sifted = opts.anyLength !== true;
   const near = (has: ReadonlySet<string>): string[][] =>
-    sentences.flatMap((of) => {
+    sentences.flatMap(({ of }) => {
       const shared = [...of].filter((w) => has.has(w));
       if (shared.length < SHARED || shared.length * 2 < of.size) return [];
       const telling = shared.filter((w) => !PLAIN_STEMS.has(w));
@@ -193,8 +199,15 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
   const steps = function* (text: string): Generator<void, boolean> {
     if (text === "") return false;
     if (yield* quoted(text)) return true;
-    const telling = sentences.length === 0 ? [] : sentencesAgain(text).flatMap(near);
+    let telling = sentences.length === 0 ? [] : sentencesAgain(text).flatMap(near);
     if (telling.length === 0) return false;
+    if (!sifted) {
+      const own: typeof sentences = [];
+      for (const s of sentences) if (!(yield* others(s.words, false))) own.push(s);
+      [sentences, sifted] = [own, true];
+      telling = sentencesAgain(text).flatMap(near);
+      if (telling.length === 0) return false;
+    }
     if (counted === null) {
       yield;
       common();
