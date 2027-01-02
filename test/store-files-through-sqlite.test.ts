@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 /** What opens a file without SQLite, and its arguments as far as the line goes. */
@@ -45,7 +45,7 @@ describe("a store's files are opened by SQLite alone", () => {
   for (const dir of ["src", "hosted/src"]) {
     for (const f of readdirSync(join(ROOT, dir), { recursive: true }) as string[]) {
       if (!/\.m?ts$|\.mjs$/.test(f)) continue;
-      for (const arg of opens(readFileSync(join(ROOT, dir, f), "utf8"))) found.add(`${dir}/${f}: ${arg}`);
+      for (const arg of opens(readFileSync(join(ROOT, dir, f), "utf8"))) found.add(`${dir}/${f.replaceAll(sep, "/")}: ${arg}`);
     }
   }
 

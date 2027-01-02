@@ -23,12 +23,16 @@ import { inflateRawSync } from "node:zlib";
 
 import { openDb } from "../../src/core/store/db.js";
 import { storeTag, tenantDir } from "../src/tenants.js";
-import { EXPORT_BUSY_WORDS, READABLE_EXPORT_WORDS } from "../src/pages.js";
-import { ReadableDownloads } from "../src/downloads.js";
+import { EXPORT_BUSY_WORDS, EXPORT_WAITING_WORDS, READABLE_EXPORT_WORDS } from "../src/pages.js";
+import { Downloads } from "../src/downloads.js";
+import type { DownloadPlace } from "../src/downloads.js";
 import { ZipTooLarge, crc32, zipDirectory } from "../src/zip.js";
 import { tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
 import type { Browser, Rig } from "./oauth-rig.js";
+
+/** For the tests that fill a store: bun's own limit of 5 s is too short for them on a busy computer. */
+const LONG = { timeout: 60_000 };
 
 let tmp: { root: string; remove: () => void };
 const closers: (() => unknown)[] = [];
@@ -159,8 +163,8 @@ const fill = (me: { r: Rig; storeId: string }): Promise<unknown> =>
   );
 
 /** A download begun and then not read: its first bytes have come. */
-async function slowReader(me: { r: Rig; browser: Browser }, csrf: string): Promise<{ socket: Socket; closed: Promise<void> }> {
-  const socket = rawPost(me.r.origin, "/account/export-readable", me.browser, { csrf });
+async function slowReader(me: { r: Rig; browser: Browser }, csrf: string, path = "/account/export-readable"): Promise<{ socket: Socket; closed: Promise<void> }> {
+  const socket = rawPost(me.r.origin, path, me.browser, { csrf });
   const closed = new Promise<void>((done) => socket.once("close", () => done()));
   const head = await new Promise<string>((got) => socket.once("data", (b: Buffer) => got(b.toString("latin1"))));
   socket.pause();
@@ -377,7 +381,7 @@ describe("OWN1: the readable download", () => {
     await third.arrayBuffer();
   });
 
-  test("one account's slow reader keeps no other account waiting; asked again by the same person, the earlier one is let go", async () => {
+  test("one account's slow reader keeps no other account waiting; asked again by the same person, the earlier one is let go", LONG, async () => {
     const me = await connected();
     await fill(me);
     const other = await connect(me.r, { email: "bert@example.com" });
@@ -400,7 +404,7 @@ describe("OWN1: the readable download", () => {
     slow.socket.destroy();
   });
 
-  test("a hang-up while it is being sent: its file and its place are free at once on Node, after a while of nothing taken on bun", async () => {
+  test("a hang-up while it is being sent: its file and its place are free at once on Node, after a while of nothing taken on bun", LONG, async () => {
     const onBun = process.versions.bun !== undefined;
     const me = await connected([], undefined, onBun ? 400 : undefined);
     await fill(me);
@@ -411,7 +415,7 @@ describe("OWN1: the readable download", () => {
     assert.deepEqual(exportedRows(me.personId), [], "not audited: it never went whole");
   });
 
-  test("a reader that takes nothing is let go and the file with it; one that is only slow gets all of it", async () => {
+  test("a reader that takes nothing is let go and the file with it; one that is only slow gets all of it", LONG, async () => {
     const me = await connected([], undefined, 1_000);
     await fill(me);
     const csrf = csrfOf(await (await me.browser.go("/account")).text());
@@ -448,26 +452,130 @@ describe("OWN1: the readable download", () => {
     socket.destroy();
   });
 
-  test("how many are kept for their readers: one an account, a few in all, and not too much together", () => {
-    const d = new ReadableDownloads({ count: 2, bytes: 100 });
+  test("the SQLite file: asked for again and again and never read, one copy is kept; and another account has its own", LONG, async () => {
+    const me = await connected();
+    await fill(me);
+    const other = await connect(me.r, { email: "bert@example.com" });
+    await tool(`${me.r.origin}/mcp`, "wake", {}, bearer(other.access));
+    const mine = csrfOf(await (await me.browser.go("/account")).text());
+    const theirs = csrfOf(await (await other.browser.go("/account")).text());
+    const slow: Socket[] = [];
+    for (let i = 0; i < 4; i++) slow.push((await slowReader(me, mine, "/account/export")).socket);
+    for (let i = 0; i < 100 && underWay() > 1; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(underWay(), 1, "the last one's copy");
+    // And a store's size is counted from the start.
+    const sizes: number[] = [];
+    const begin = Downloads.prototype.begin;
+    Downloads.prototype.begin = function (...a) {
+      sizes.push(a[2]);
+      return begin.apply(this, a);
+    };
+    const res = await other.browser.form("/account/export", { csrf: theirs }).finally(() => (Downloads.prototype.begin = begin));
+    assert.equal(res.status, 200);
+    const length = (await res.arrayBuffer()).byteLength;
+    assert.equal(length, Number(res.headers.get("content-length")));
+    assert.ok(sizes.length === 1 && sizes[0]! >= length / 2, `${String(sizes[0])} of ${String(length)}`);
+    for (const s of slow) s.destroy();
+  });
+
+  test("deleting everything now ends the downloads under way, and their files are gone when it says so; another account's goes on", LONG, async () => {
+    const me = await connected();
+    await fill(me);
+    const other = await connect(me.r, { email: "bert@example.com" });
+    await tool(`${me.r.origin}/mcp`, "wake", {}, bearer(other.access));
+    const otherId = me.r.app.accounts.sessionPerson([...other.browser.jar].find(([k]) => k.startsWith("cp_session|"))?.[1].v ?? null)!;
+    await fill({ r: me.r, storeId: me.r.app.accounts.person(otherId)!.storeId! });
+    const csrf = csrfOf(await (await me.browser.go("/account")).text());
+    const closed = [await slowReader(me, csrf), await slowReader(me, csrf, "/account/export")];
+    const theirs = await slowReader({ r: me.r, browser: other.browser }, csrfOf(await (await other.browser.go("/account")).text()));
+    assert.equal(underWay(), 3);
+    await me.r.app.deleteAccount(me.personId);
+    assert.equal(underWay(), 1, "only the other's");
+    for (const c of closed) c.socket.resume();
+    await Promise.all(closed.map((c) => c.closed));
+    assert.deepEqual(exportedRows(me.personId), []);
+    theirs.socket.resume();
+    assert.deepEqual(await scratchEmpty(), []);
+    assert.deepEqual(exportedRows(otherId), ["readable"], "it got all of it");
+  });
+
+  test("an account deleted while its download is being made: nothing is sent and nothing is left", LONG, async () => {
+    const me = await connected();
+    const csrf = csrfOf(await (await me.browser.go("/account")).text());
+    for (const route of ["/account/export-readable", "/account/export"]) assert.equal((await me.browser.form(route, { csrf })).status, 200);
+    assert.deepEqual(await scratchEmpty(), []);
+    const gate = gateFirstDoor(me.r);
+    const asked = me.browser.form("/account/export", { csrf });
+    await gate.entered;
+    await me.r.app.deleteAccount(me.personId);
+    gate.release();
+    assert.ok((await asked).status >= 400);
+    gate.restore();
+    assert.deepEqual(await scratchEmpty(), []);
+  });
+
+  test("how much is kept for the readers: one an account, and not too much together, however many accounts", () => {
+    const d = new Downloads({ readable: 100, sqlite: 100 });
     const gone: string[] = [];
-    const send = (who: string, bytes: number): (() => void) => {
-      assert.equal(d.begin(who), true, who);
-      assert.equal(d.begin("z"), false, "one is being made");
-      d.made();
-      return d.send(who, bytes, () => gone.push(who));
+    const begin = (who: string, kind: "readable" | "sqlite" = "readable", size = 0): DownloadPlace => {
+      const place = d.begin(who, kind, size);
+      assert.ok(typeof place !== "string", `${who}: ${String(place)}`);
+      return place;
+    };
+    const send = (who: string, bytes: number, kind: "readable" | "sqlite" = "readable"): DownloadPlace => {
+      const place = begin(who, kind, bytes);
+      if (kind === "readable") assert.equal(d.begin("z", kind, 1), "making");
+      place.made();
+      place.send(bytes, () => gone.push(who), () => gone.push(`${who}'s file`));
+      return place;
     };
     const a = send("a", 10);
-    send("a", 20);
-    assert.deepEqual([gone, d.underWay], [["a"], 1]);
-    a(); // the earlier one's end doesn't free the newer one's place
+    const a2 = send("a", 20);
+    assert.deepEqual(gone, ["a"]);
+    a.done(); // the earlier one's end doesn't free the newer one's place
     assert.equal(d.underWay, 1);
-    const b = send("b", 20);
-    assert.equal(d.begin("c"), false, "two in all");
-    send("a", 90)(); // but a's own can be replaced, and then ends
-    b();
-    send("b", 100);
-    assert.equal(d.begin("c"), false, "too much together");
+    const b = send("b", 80);
+    assert.equal(d.begin("c", "readable", 1), "waiting", "too much together");
+    const a3 = send("a", 90); // but a's own can be replaced, and then ends
+    a2.done();
+    a3.done();
+    b.done();
+
+    // Many accounts that never read and ask again and again: nobody else is refused for it (review of #1258).
+    for (const kind of ["readable", "sqlite"] as const) {
+      for (let round = 0; round < 3; round++) for (let i = 0; i < 40; i++) send(`idle ${String(i)}`, 1, kind);
+      begin("somebody", kind, 50).done();
+    }
+
+    // The SQLite one: several are made at a time, and a store counts from the start. Asked for many times at once, it counts once.
+    const e = new Downloads({ readable: 100, sqlite: 100 });
+    for (let i = 0; i < 12; i++) e.begin("c", "sqlite", 40);
+    const f = e.begin("f", "sqlite", 60);
+    assert.ok(typeof f !== "string");
+    assert.equal(e.begin("g", "sqlite", 1), "waiting");
+    f.done();
+    assert.notEqual(e.begin("g", "sqlite", 1), "waiting");
+
+    // An account deleted: its files go, one being made is told, and nobody else's is touched.
+    gone.length = 0;
+    send("h", 10);
+    const [k, l] = [begin("h", "sqlite"), begin("k", "sqlite")];
+    d.end("h");
+    assert.deepEqual([gone, k.ended, l.ended], [["h", "h's file"], true, false]);
+  });
+
+  test("where enough downloads wait for their readers, the answer says so", async () => {
+    const me = await connected();
+    const csrf = csrfOf(await (await me.browser.go("/account")).text());
+    const real = Downloads.prototype.begin;
+    Downloads.prototype.begin = () => "waiting";
+    try {
+      const res = await me.browser.form("/account/export", { csrf });
+      assert.equal(res.status, 429);
+      assert.ok((await res.text()).includes(EXPORT_WAITING_WORDS));
+    } finally {
+      Downloads.prototype.begin = real;
+    }
   });
 
   test("zip limits: at a ZIP64 sentinel (entries or bytes) it refuses by name and leaves no half-written file", () => {
