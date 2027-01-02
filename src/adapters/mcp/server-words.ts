@@ -767,9 +767,11 @@ export const PROVIDER_NOTE = "Our hosting provider also keeps short-term snapsho
 
 export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete.";
 
-export function deletedNote(title: string | null, erasedBy: "hosted" | "local", stillHere = false): string {
+/** `onceOnline`: this computer can't reach the account, and has to hear it before it erases this one (`core/sync/deletes.ts#ERASED_ONCE_ONLINE`). */
+export function deletedNote(title: string | null, erasedBy: "hosted" | "local", stillHere = false, onceOnline: string | null = null): string {
   // Not named: one an earlier delete's answer gave by id only.
   const what = title === null ? "" : `: "${title}"`;
+  if (onceOnline !== null) return `Deleted${what}. It's hidden now. ${onceOnline} Say "undo that" in the first 24 hours to bring it back.`;
   // "Gone from our backups" is said only of what is gone: with other memories still saying it, they are in the backups
   // too, and the list of them comes next.
   if (stillHere) return `Deleted${what}. It's hidden now and erased ${erasedBy === "hosted" ? "in 24 hours" : "at the first session after 24 hours"}; say "undo that" before then to bring it back.`;

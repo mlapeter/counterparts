@@ -14,7 +14,9 @@ import type { Io } from "../src/adapters/cli/index.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
-import { deleteNews } from "../src/core/sync/deletes.js";
+import { AGAIN_WORDS, ERASED_ONCE_ONLINE, deleteNews } from "../src/core/sync/deletes.js";
+import { SyncStopped } from "../src/adapters/sync/http-log.js";
+import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
 import { ROUND_DONE } from "../src/core/sync/delete-state.js";
@@ -436,6 +438,35 @@ describe("each delete has a name of its own", () => {
     expect(gone([a, b], id)).toEqual([true, true]);
   });
 
+  test("what the person reads: a second ask, an undo of two, and a computer that can't reach the account", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    const plain = String((await remove(a, id))["note"]);
+    expect(plain).toContain("erased at the first session after 24 hours");
+    expect(plain).not.toContain("deleted already");
+    await rounds(a, b);
+    pass(HOUR);
+    const second = String((await again(b, id))["note"]);
+    expect(second).toContain(AGAIN_WORDS);
+    await rounds(b, a);
+    const undo = String((await remove(a, id, true))["detail"]);
+    expect(undo).toContain("That is 2 deletes of it: one from ");
+    expect([undo.includes("one from this computer on 2026-12-01"), undo.includes("one from another computer on 2026-12-01")]).toEqual([true, true]);
+    await rounds(a, b);
+    expect(await back([a, b], id)).toEqual([true, true]);
+
+    // Heard by the others, and then the line goes down.
+    await remove(a, id);
+    await rounds(a, b);
+    await syncRound(a.store, () => { throw new SyncStopped("offline"); });
+    expect(String((await again(a, id))["note"])).toContain(ERASED_ONCE_ONLINE);
+    const notes = syncNotes(syncState(a.store), a.store, true).join("\n");
+    expect(notes).toContain(`1 deleted memory is hidden here and not erased yet. ${ERASED_ONCE_ONLINE}`);
+    await rounds(a, b);
+    expect(syncNotes(syncState(a.store), a.store, true).join("\n")).not.toContain("not erased yet");
+  });
+
   test("an undo after a delete on each says it took back both, and everything comes back, for a computer that joins later too", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);
@@ -525,6 +556,22 @@ describe("each delete has a name of its own", () => {
     pass(DAY + HOUR);
     await rounds(a, b);
     expect(gone([a, b], id)).toEqual([true, true]);
+  });
+
+  test("two memories deleted in the same second are two deletes by name, and an undo of one leaves the other deleted", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const [id, other] = [await save(a, WORDS), await save(a, OTHER)];
+    await rounds(a, b);
+    for (const x of [id, other]) {
+      await a.server.call("recall", { ids: [x] });
+      a.now = clock;
+      await a.server.call("remember", { remove: { id: x } });
+    }
+    expect(a.store.holdState(id)!.at).not.toBe(a.store.holdState(other)!.at);
+    await rounds(a, b);
+    await remove(b, id, true);
+    await rounds(b, a);
+    expect([...(await back([a, b], id)), a.store.isHeld(other), b.store.isHeld(other)]).toEqual([true, true, true, true]);
   });
 
   test("a clock set back a day: the later delete has the earlier moment, and the undo of the first still doesn't take it back", async () => {
