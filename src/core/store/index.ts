@@ -554,8 +554,19 @@ export interface CacheVacuumReport {
 
 /** Box 2 `meta`: ids whose index write found box 3 locked, for the worker (`Store#reindexPending`). A JSON array. */
 export const INDEX_PENDING_META_KEY = "cacheIndexPending";
-/** Set while an erase is between its first rewrite and the index (`Store#noteRows`): found already there, the whole index is rebuilt. */
+/**
+ * THE INDEX IS OWED AN ERASE, said in box 2 `meta` for all of them together, by a value no two writes share: since when,
+ * and a random tail (`indexOwedSince`). Written as an erase begins (`Store#noteRows`) and again in the very write that
+ * blanks a row (`chaseRemoved`). Found already there, the whole index is rebuilt. It goes only when it still says what it
+ * said before the rows were read for the index (`Store#reindexSince`): a row blanked since then has changed it, whoever
+ * blanked it, and whoever finishes first.
+ */
 export const ERASING_META_KEY = "cacheErasing";
+/** Since when the index has been owed an erase; null when it isn't. 0: owed, and nothing says since when. */
+export function indexOwedSince(store: Pick<Store, "getMeta">): number | null {
+  const v = store.getMeta(ERASING_META_KEY);
+  return v === undefined ? null : Number.parseInt(v, 10) || 0;
+}
 
 /** `Store#noteRows`. */
 export interface EraseMark {
@@ -648,6 +659,7 @@ export const WRITE_METHODS = [
   "pruneSupersededVersions",
   "appendRemovalRecord",
   "rebuildCache",
+  "noteRows",
   "reindexSince",
   "pruneDeadIndex",
   // v7 cache (2026-10-19, an experiment): the worker's re-stem of the word index.
@@ -1155,6 +1167,7 @@ export class Store {
         this.assertWritable(site);
         return this.ops.transaction(() => fn(this.ops));
       },
+      oweIndex: () => this.setMeta(ERASING_META_KEY, this.owedNow()),
       rawRow: (id) => this.row(id),
       isDenied: (id) => this.isDenied(id),
       // The narrowest possible route to box 3, and the LEXICAL half only: it
@@ -4571,11 +4584,30 @@ export class Store {
    * the erased one (a reflection that quoted it is blanked by plain SQL, an old
    * memory it replaced comes back), so it is the rows that are asked, not a list
    * somebody keeps. One cut short leaves its note, and the next rebuilds the lot.
+   *
+   * ONE WRITE, the note and the reading: another erase's rows are blanked before it, and then its note is here to be
+   * found, or after it, and then the comparison finds the rows.
    */
   noteRows(erasing = ""): EraseMark {
-    const whole = this.getMeta(ERASING_META_KEY) !== undefined;
-    if (!whole) this.setMeta(ERASING_META_KEY, String(this.nowFn()));
-    return { whole, rows: this.rowsAsIndexed(), words: indexTerms(erasing) };
+    const words = indexTerms(erasing);
+    return this.mutate("noteRows", () => {
+      const whole = this.getMeta(ERASING_META_KEY) !== undefined;
+      this.setMeta(ERASING_META_KEY, this.owedNow());
+      return { whole, rows: this.rowsAsIndexed(), words };
+    });
+  }
+
+  private owedNow(): string {
+    return `${String(this.nowFn())}.${randomBytes(8).toString("hex")}`;
+  }
+
+  /** The index has every erase up to when `was` was read; one since then has changed the note, and it stands. Never throws: left behind, the work is only done again. */
+  private indexPaid(was: string | undefined): void {
+    try {
+      this.updateMeta(ERASING_META_KEY, (now) => (now === was ? null : undefined));
+    } catch {
+      this.emit("cache.erased.note", undefined, {});
+    }
   }
 
   /**
@@ -4595,25 +4627,27 @@ export class Store {
    */
   reindexSince(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     this.assertWritable("reindexSince");
+    // Before any row is read: what it says now is what this pays (`ERASING_META_KEY`).
+    const owed = this.getMeta(ERASING_META_KEY);
     const terms = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", TERMS_META_KEY)?.value;
-    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache)) return this.reindexAll();
+    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache)) return this.reindexAll(owed);
     try {
-      return this.reindexChanged(mark);
+      return this.reindexChanged(mark, owed);
     } catch (err) {
       // Busy is for a later try (the note stands). Anything else is an index that can't be read: made again.
       if (isLocked(err)) throw err;
-      return this.reindexAll();
+      return this.reindexAll(owed);
     }
   }
 
   /** In one transaction: one cut short leaves the index as it was, and its note. */
-  private reindexAll(): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+  private reindexAll(owed: string | undefined): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     const report = this.cache.transaction(() => this.rebuildCache());
-    this.updateMeta(ERASING_META_KEY, () => null);
+    this.indexPaid(owed);
     return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
   }
 
-  private reindexChanged(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+  private reindexChanged(mark: EraseMark, owed: string | undefined): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     const now = this.rowsAsIndexed();
     const denied = new Set(this.deniedIds());
     const changed = new Set<string>(this.pendingIndexIds());
@@ -4636,7 +4670,7 @@ export class Store {
         reindexed += 1;
       }
     });
-    this.updateMeta(ERASING_META_KEY, () => null);
+    this.indexPaid(owed);
     this.emit("cache.erased", undefined, { removed: denied.size, reindexed });
     return { rebuilt: false, removed: denied.size, reindexed };
   }

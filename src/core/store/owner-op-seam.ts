@@ -97,6 +97,8 @@ export type OwnerOpSite = "chaseRemoved" | "unarchiveMerged" | "unarchiveTwin";
 export interface OwnerOpAccess {
   readonly dir: string;
   ownerMutate<T>(site: OwnerOpSite, fn: (db: Db) => T): T;
+  /** The index is owed what this write does to the rows (`store/index.ts#ERASING_META_KEY`). Inside the write. */
+  oweIndex(): void;
   rawRow(id: string): MemoryRow | undefined;
   isDenied(id: string): boolean;
   /**
@@ -529,6 +531,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   };
   // The memory and its joined copies, all or none.
   const report = access.ownerMutate("chaseRemoved", (db) => {
+    // In this write and no other: from the moment a row is blank, the index is known to be behind it.
+    access.oweIndex();
     const own = one(db, id);
     return { ...own, copies: all.slice(1).map((c) => one(db, c)) };
   });
