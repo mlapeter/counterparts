@@ -254,7 +254,7 @@ function landed(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Car
   const now = wordsHere(row);
   const states: Words[] = [...earlier, m];
   const ours = new Set([row.body, ...store.versions(id).map((v) => v.body)]);
-  const apart = row.body !== m.body && !ours.has(m.body) && !earlier.some((v) => v.body === row.body);
+  const apart = !isEmptied(row, m) && row.body !== m.body && !ours.has(m.body) && !earlier.some((v) => v.body === row.body);
   if (changed !== undefined) {
     landWhole(ctx, id, m, earlier, stampsThere(changed, action.computer, ctx.receivedAt));
     return apart ? { what: "two-corrections", stands: id } : null;
@@ -328,7 +328,8 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Car
   const stamps = stampsOf(store, tables, id);
   const mine: Stamp = stamps["body"] ?? [row.created_at ?? 0, tables.computer() ?? ""];
   // Words for a row an erase emptied: only those somebody wrote since (`handlers/land.ts`), not the same ones told again.
-  const again = row.body === REDACTED_REFLECTION ? 0 : action.at;
+  const emptied = isEmptied(row, m);
+  const again = emptied ? 0 : action.at;
   const theirs: Stamp = (changed === undefined ? undefined : stampsThere(changed, action.computer, ctx.receivedAt)["body"]) ?? [earlier.at(-1)?.archivedAt ?? again, action.computer];
   const bodies = now.body !== m.body && m.body !== REDACTED_REFLECTION;
   // The later correction's words; with the same words, the title of the one written first.
@@ -336,7 +337,7 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Car
   // Words somebody wrote stand over those a card is born with; of two births, the first.
   const wins = stub !== theirStub ? stub : stub ? isEarlierBirth(action.at, m, row) : later(theirs, mine);
   // Two births can read the same, so that one is a version here says nothing.
-  const take = (!bodies && m.title === row.title) || (!(stub && theirStub) && heldWording(store, id, m)) ? false : bodies ? wins : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
+  const take = (!bodies && m.title === row.title) || (!(stub && theirStub) && heldWording(store, id, m)) || m.body === REDACTED_REFLECTION ? false : bodies ? wins : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
   const patch: Record<string, unknown> = {};
   for (const f of FIELDS) {
     if (f === "learnedOn" || f === "body" || f === "title") continue;
@@ -360,7 +361,7 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Car
   if (Object.keys(patch).length > 0) {
     store.revise(id, { ...(patch as FieldPatch), ...(take && m.model !== null ? { model: m.model } : {}), reason, authoredAt: Math.max(theirs[0], mine[0]) } as Parameters<Store["revise"]>[1]);
   }
-  if (!take && (bodies || (m.title !== null && m.title !== row.title)) && !heldWording(store, id, m)) {
+  if (!take && !emptied && (bodies || (m.title !== null && m.title !== row.title)) && !heldWording(store, id, m)) {
     store.keepVersion(id, {
       reason, title: m.title, body: m.body, meta: metaHere(m.meta, ctx.here), learnedOn: m.learnedOn, happenedOn: m.happenedOn, eventDate: m.eventDate, occurredOn: m.occurredOn,
       saidBy: m.saidBy, status: m.status, model: m.model, writtenAt: action.at, archivedAt: Math.max(theirs[0], mine[0]),
@@ -371,6 +372,8 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Car
   return bodies && row.type === "schema" && !stub && !theirStub ? { what: "two-cards", stands: id, other: m.id } : null;
 }
 
+/** Is one of the two the line an erase leaves of a reflection? Then nobody wrote two wordings, and the other's isn't kept beside it. */
+const isEmptied = (row: MemoryRow, m: MemoryAsWritten): boolean => row.body === REDACTED_REFLECTION || m.body === REDACTED_REFLECTION;
 /** Is this wording, title and words, a version here already? */
 const heldWording = (store: Store, id: Ref, m: MemoryAsWritten): boolean => store.versions(id).some((v) => v.body === m.body && v.title === m.title);
 

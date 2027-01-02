@@ -1967,6 +1967,8 @@ describe("observer mode is enforced at the store seam", () => {
     linkSubjects: [[{ memoryId: "mem_x", subjectId: "sch_x" }], "birth"],
     // v13 (2026-10-10, the turn-down): derived bookkeeping and box 3.
     dropRanking: [["mem_000000000000"]],
+    dropTakenOver: ["mem_000000000000", { title: null, tags: [], trigger: false }],
+    dropTakenOver: (s) => s.dropTakenOver("x", []),
     setNextChangeDays: [[{ id: "mem_000000000000", day: 1 }]],
     clearNextChangeDays: [],
     setCacheNote: ["habituation", "{}"],

@@ -1438,6 +1438,29 @@ describe("a computer that had sync off while the others went on", () => {
     expect([b.store.reflection("rfl_late")?.entry, b.store.reflection("rfl_words"), b.store.syncRead((t) => t.waiting().length)]).toEqual([REDACTED_REFLECTION, undefined, 1]);
   });
 
+  test("nor do they come back under the name another computer gave the same reflection, and nobody is asked which of the two is right", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    const put = (c: typeof a): string => c.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: `rfl_${c.name}`, cites: [id] }, source: "reflection", learnedOn: "2026-12-01" });
+    const mine = put(b);
+    const theirs = a.did(() => put(a), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+    await a.send();
+    await b.receive();
+    expect([b.store.syncRead((t) => t.here(theirs)), b.store.row(theirs)]).toEqual([mine, undefined]);
+    await remove(b, id);
+    await rounds(b);
+    pass(DAY + HOUR);
+    await rounds(b);
+    expect(b.store.row(mine)?.body).toBe(REDACTED_REFLECTION);
+    a.did(() => null, () => [{ kind: "save", payload: { memory: asWritten(a.store, theirs)! } }]);
+    await a.send();
+    await b.receive();
+    expect([b.store.row(mine)?.body, b.store.versions(mine).filter((v) => v.body.includes(MARK))]).toEqual([REDACTED_REFLECTION, []]);
+    await rounds(a, b);
+    for (const c of [a, b]) expect([c.name, c.store.row(c === a ? theirs : mine)?.body, holding(c.dir, MARK), c.store.syncRead((t) => t.db.all("SELECT what FROM sync_clashes WHERE what LIKE 'two-%'"))]).toEqual([c.name, REDACTED_REFLECTION, [], []]);
+  });
+
   test("the line an erase leaves of a reflection is no earlier wording of it: one sent again by a computer that still has the words doesn't bring them back", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);
