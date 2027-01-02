@@ -28,7 +28,7 @@ import { isSelfPageRow as isPageRow } from "./sleep/types.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying, otherWordsOf } from "./store/joined-copies.js";
 import { draftsOf } from "./sync/merge/rows.js";
-import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, LIKE_MAYBE, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, leftOut, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds } from "./sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, LIKE_MAYBE, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, leftOut, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds, wasTold } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
 import type { ActionDraft } from "./sync/types.js";
 import type { Store } from "./store/index.js";
@@ -246,7 +246,7 @@ export interface UndidOne {
 }
 
 export type ReleaseOutcome =
-  | { readonly ok: true; readonly reason: "released"; readonly id: string; /** The joined copies that came back with it. */ readonly copies: readonly string[]; readonly title: string; /** The deletes of it that were undone, when there were several or one came from another computer. */ readonly undid?: readonly UndidOne[] }
+  | { readonly ok: true; readonly reason: "released"; readonly id: string; /** The joined copies that came back with it. */ readonly copies: readonly string[]; readonly title: string; /** The deletes of it that were undone, when there were several or one came from another computer. */ readonly undid?: readonly UndidOne[]; /** Sync is off here, and the person's other computers heard of the delete: what they do about it. */ readonly others?: "will-erase" | "may-have-erased" }
   | { readonly ok: false; readonly reason: "unknown-id" | "not-held" | "already-removed" | "already-erasing" | "deleted-with-its-handoff"; readonly id: string }
   /**
    * ASKED FOR, AND NOT DONE (Mike, 2027-01-01): another computer may have heard of this delete, so the undo counts once
@@ -273,10 +273,12 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
   // just called back. With sync on, whether the delete has left is asked inside it too.
   return store.removalStep(() => {
     if (!syncIsOn(store)) {
+      const now = store.holdState(id);
+      const others = now === null || !wasTold(store, id) ? null : store.now() < countsFrom(store, { id, at: now.at }) + REMOVAL_HOLD_MS ? ("will-erase" as const) : ("may-have-erased" as const);
       const out = releaseTogether(store, id, opts);
       // Sync was on here and is off: a delete made elsewhere meanwhile comes when it is on again, and then the person hears so too.
       if (out.ok && store.syncRead((t) => t.computer()) != null) store.syncStep((t) => t.set(`${DELETE_KEY.UNDID}${id}`, String(store.now())));
-      return out;
+      return out.ok && others !== null ? { ...out, others } : out;
     }
     if (store.isHeld(id) && heardElsewhere(store, id)) return askUndo(store, id);
     // Hidden here only, and nobody was told.

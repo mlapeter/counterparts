@@ -22,7 +22,8 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
+import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, undoTaken } from "./delete-state.js";
+import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
@@ -216,7 +217,10 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   // Undone in time, and erased by a computer that hadn't heard.
-  if (p.heldAt !== null && asksOf(store, askedAs(store, id)).undone.has(p.heldAt)) return DONE;
+  if (p.heldAt !== null && asksOf(store, askedAs(store, id)).undone.has(p.heldAt)) {
+    onlyHere(store, tables, id, p.heldAt, action);
+    return DONE;
+  }
   const row = store.row(id);
   if (row !== undefined && isSelfPageRow(store, id)) return { is: "aside", reason: "is-the-self-page", retry: false };
   // What waits here for it says what its erase has to take off others: on it first, then out of what waits.
@@ -233,11 +237,28 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
     holdMade(store, tables, id, p.id, p.heldAt ?? at, action);
     tell(store, tables, holdDraftsSince(store, from, p.id));
     lookHere(store, tables, id, p.id, hideAround(store, id));
+    // Brought back here, and asked to go for good elsewhere, which counts whatever else was said: the person hears so.
+    if (p.heldAt === null && tables.get(`${DELETE_KEY.UNDID}${id}`) !== undefined) tables.clash({ action, what: NEWS.LATE, stands: id, at: store.now() });
   }
   sayErased(store, id, p.heldAt === null ? ELSEWHERE_FOR_GOOD : ERASED_ELSEWHERE);
   if (!onAccount(store)) nothingLeaves(store, tables, id);
   clearStaleWake(store);
   return { is: "applied" };
+}
+
+/**
+ * ERASED EVERYWHERE ELSE, AND BACK HERE: the undo was answered while sync was off, and the account never took it. It was
+ * the person's later word, and they were told it is back, so it stays, whole, on this computer alone. It doesn't go out
+ * by itself, and neither does what hangs on it: the others were told it is gone. The person hears so once, with the way
+ * to have it everywhere.
+ */
+function onlyHere(store: Store, tables: SyncTables, id: Ref, heldAt: Instant, action: string): void {
+  if (onAccount(store) || store.row(id) === undefined || store.holdState(id) !== null || undoTaken(tables, namesOf(store, id), heldAt)) return;
+  if (tables.whyHere(id) === ONLY_HERE) return;
+  tables.keepHere(id, ONLY_HERE, store.now());
+  tables.takeBack(id, store.now());
+  // What went with it, a copy or a fact, is told with it.
+  if (tables.get(`${DELETE_KEY.UNDID}${id}`) !== undefined) tables.clash({ action, what: NEWS.ONLY, stands: id, at: store.now() });
 }
 
 /** On the record once, whatever a sweep here is doing with it: cut short, that one is taken up again without waiting for anybody. */
@@ -444,12 +465,20 @@ function about(e: LogEntry): readonly Ref[] {
 
 // ── what the person hears ───────────────────────────────────────────────────
 
-const NEWS = { FOUND: "delete.found:", LIKE: "delete.like:", NEWER: "delete.newer:", UNDONE: "undo.done", LATE: "undo.late", STANDS: "undo.stands" } as const;
+const NEWS = { FOUND: "delete.found:", LIKE: "delete.like:", NEWER: "delete.newer:", UNDONE: "undo.done", LATE: "undo.late", STANDS: "undo.stands", ONLY: "undo.only" } as const;
 
 /** What an undo that waits for the account is answered with. */
 export function undoWaitsWords(title: string | null, until: string): string {
   const it = title === null ? "It" : `"${title}"`;
   return `Not back yet. ${it} was deleted on all your computers, so the undo counts once it reaches your account. I've asked for it: it goes as soon as this computer is online. If that is before ${until}, the memory comes back everywhere; after that it may already be erased. I'll tell you which it was.`;
+}
+
+/** What an undo with sync off is answered with, where the others heard of the delete. */
+export function backHereWords(others: "will-erase" | "may-have-erased" | undefined): string | null {
+  if (others === undefined) return null;
+  return others === "may-have-erased"
+    ? "Back on this computer. Sync is off here, and your other computers may have erased it already."
+    : "Back on this computer. Sync is off here, so your other computers don't hear of this, and erase it 24 hours after it was deleted. Turn sync on before then to have it back there too.";
 }
 
 /** Of a delete the others have heard of, on a computer that can't reach the account (`delete-state.ts#mayBeUndone`). */
@@ -514,8 +543,11 @@ export function deleteNews(store: Store): DeleteNews {
       ids.push(r.other);
       continue;
     }
+    // Deleted again since, or by another delete.
+    if (r.what === NEWS.ONLY && denied.has(id)) continue;
     ids.push(id);
-    if (r.what === NEWS.UNDONE) lines.push(`The undo of ${id} reached the account in time: it's a memory again, on every computer.`);
+    if (r.what === NEWS.ONLY) lines.push(`${id} was brought back here while sync was off, and your other computers had erased it by then: it's only on this computer. To have it on the others too, say it again: that makes a new memory, and a new one reaches them.`);
+    else if (r.what === NEWS.UNDONE) lines.push(`The undo of ${id} reached the account in time: it's a memory again, on every computer.`);
     else if (r.what === NEWS.LATE) lines.push(`The undo of ${id} reached the account too late: it stays deleted.`);
     else lines.push(`The undo of ${id} was taken, but it was also deleted on another computer, and that delete stands. Undo it again to bring it back.`);
   }
