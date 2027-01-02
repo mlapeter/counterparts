@@ -547,7 +547,7 @@ describe("a whole life", () => {
       into.close();
       const db = openDb(join(root, `phone-${n}`, DATABASE_FILE));
       const all: Record<string, unknown[]> = {};
-      for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) all[name] = JSON.parse(JSON.stringify(db.all(`SELECT * FROM "${name}" WHERE ${name === "sync_state" ? "key <> 'merge.secret'" : "1"} ORDER BY rowid`)).replace(/\.m[0-9a-f]{24}/g, "")) as unknown[];
+      for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) all[name] = JSON.parse(JSON.stringify(db.all(`SELECT * FROM "${name}" WHERE ${name === "sync_state" ? "key NOT IN ('merge.secret', 'index.lastDoor')" : "1"} ORDER BY rowid`)).replace(/\.m[0-9a-f]{24}/g, "")) as unknown[];
       db.close();
       return all;
     };

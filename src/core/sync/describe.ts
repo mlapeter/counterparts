@@ -19,7 +19,7 @@
  */
 import { isAbsolute } from "node:path";
 
-import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten } from "./as-written.js";
+import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, withoutKeptNames } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
@@ -27,6 +27,7 @@ import type { MemoryStatus, SaidBy } from "../store/marks.js";
 import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { hashText } from "../store/prose.js";
 import { EARLIER_OF_META } from "../store/operational.js";
+import { NO_ADDRESS } from "./tables.js";
 import type { SubjectKind } from "../store/operational.js";
 import type { SyncTables } from "./tables.js";
 import type { ActionDraft, Instant, MemoryAsWritten, Payloads, ProjectAddress, Ref, WordsHash } from "./types.js";
@@ -300,7 +301,7 @@ function handoffDraft(store: Store, tables: SyncTables, id: Ref, saw: WordsHash 
   if (memory === null || typeof memory.meta[EARLIER_OF_META] === "string") return [];
   const project = projectOf(store, tables, id);
   if (project === null) {
-    tables.keepHere(id, "no-git-address", store.now());
+    tables.keepHere(id, NO_ADDRESS, store.now());
     return [];
   }
   const session = memory.meta["session"];
@@ -344,7 +345,8 @@ function revisedDraft(store: Store, note: Extract<Note, { did: "revised" }>): Ac
     return { kind: "remind.move", at, payload: { id, from: note.from, to: patch.eventDate, successor, meta: bag } };
   }
   if (row?.type === "schema" && meta !== undefined && meta["role"] === "entity" && Array.isArray(meta["aliases"])) {
-    return { kind: "card.revise", at, payload: { id, saw, ...(patch.title === undefined ? {} : { title: patch.title }), ...(patch.body === undefined ? {} : { body: patch.body }), aliases: meta["aliases"] as string[], model, reason } };
+    const card = withoutKeptNames(store, id, { body: patch.body ?? "", meta });
+    return { kind: "card.revise", at, payload: { id, saw, ...(patch.title === undefined ? {} : { title: patch.title }), ...(patch.body === undefined ? {} : { body: card.body }), aliases: card.meta["aliases"] as string[], model, reason } };
   }
   const { meta: _meta, ...rest } = patch;
   void _meta;

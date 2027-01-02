@@ -32,6 +32,7 @@ import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, strengthAsWritten } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { asksOf, cutFrom } from "../delete-state.js";
+import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
 import type { Store } from "../../store/index.js";
@@ -86,14 +87,7 @@ export function secretOf(store: Store): string {
 }
 
 const NO_ADDRESS = "no-git-address";
-const MADE_OF_KEPT = "made-from-what-stays";
 const FROM_UNKNOWN = "made-from-not-known";
-
-/** The memories a row says it was made from: a merge's, a gist's or a fold's, a reflection's, a belief's new wording's. */
-function madeFrom(row: MemoryRow | undefined): Ref[] {
-  const bag = bagOf(row?.meta ?? "{}");
-  return ["mergedFrom", "sources", "cites", "revisedFrom", "groundedIn"].flatMap((k) => (Array.isArray(bag[k]) ? textsOf(bag[k]) : typeof bag[k] === "string" ? [bag[k] as string] : []));
-}
 
 /**
  * WHAT STAYED because of what a night made it from, for the person, where sync is turned on. Null: nothing did.
@@ -430,7 +424,7 @@ class Reader {
   private madeOfKept(row: MemoryRow): boolean {
     const seen = new Set<Ref>([row.id]);
     for (const at of seen) {
-      for (const x of madeFrom(at === row.id ? row : this.store.row(at))) {
+      for (const x of madeFrom(this.store, at === row.id ? row : this.store.row(at))) {
         if (this.isKept(x)) return true;
         seen.add(x);
       }

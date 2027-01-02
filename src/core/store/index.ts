@@ -197,8 +197,9 @@ import { Doing, bornDrafts, isCard } from "../sync/describe.js";
 import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
+import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
 import { recorderOver } from "../sync/record.js";
-import { FOLDERS_UNREAD, STATE, SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
+import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
 import type { ActionDraft, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
@@ -1635,6 +1636,7 @@ export class Store {
       // is written down nowhere yet.
       const recorder = recorderOver(tables, this.nowFn, (r) => this.heldBack(r) !== null);
       for (const draft of draftsOf(mine)) {
+        if (this.saysKept(draft)) continue;
         for (const card of this.release(tables, draft)) recorder.record(card);
         recorder.record(draft);
       }
@@ -1852,22 +1854,61 @@ export class Store {
    * so one that couldn't be told is asked again; and one whose folder was set
    * to keep while its entries waited to go has them taken back. Settings that
    * can't be read take nothing back: it was asked when it was queued.
+   *
+   * ITS OWN FOLDER, AND WHAT IT WAS MADE FROM (`sync/made-from.ts`): a night's
+   * merge of a memory that stays has its words, whatever folder it is filed in.
    */
   heldBack(id: string): string | null {
     const kept = this.syncRead((t) => t.whyHere(id)) ?? null;
     if (kept !== null) return kept;
     const row = this.row(id);
-    const fenced = row === undefined ? false : this.folderFenced(folderOf(row));
-    if (row === undefined || fenced === false) return null;
-    if (typeof parseMeta(row.meta, id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => (fenced === null ? t.queued(id) : t.travelled(id))) === true) return null;
-    const why = fenced === null ? FOLDERS_UNREAD : "fenced";
+    if (row === undefined) return null;
+    const own = this.folderFenced(folderOf(row));
+    const made = own === true ? null : this.madeOfKept(row);
+    const why = own === true ? "fenced" : made === MADE_OF_KEPT ? made : own === null ? FOLDERS_UNREAD : made;
+    if (why === null || this.wentAlready(row, why)) return null;
     if (!this.observer && syncOn(this.ops)) {
       this.syncStep((t) => {
         t.keepHere(id, why, this.nowFn());
-        if (fenced === true) t.takeBack(id, this.nowFn());
+        if (why !== FOLDERS_UNREAD) t.takeBack(id, this.nowFn());
       });
     }
     return why;
+  }
+
+  /** It came from another computer, or the account may have it: what becomes of it has to follow. */
+  private wentAlready(row: MemoryRow, why: string): boolean {
+    return typeof parseMeta(row.meta, row.id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => (why === FOLDERS_UNREAD ? t.queued(row.id) : t.travelled(row.id))) === true;
+  }
+
+  /** Was it made from a memory that stays here, or (`FOLDERS_UNREAD`) from one of which that can't be told now? Whether or not it went itself. */
+  private madeOfKept(row: MemoryRow): typeof MADE_OF_KEPT | typeof FOLDERS_UNREAD | null {
+    let unread = false;
+    for (const x of madeFromAll(this, row)) {
+      let why = this.syncRead((t) => t.whyHere(x)) ?? null;
+      const from = why === null ? this.row(x) : undefined;
+      if (from !== undefined) {
+        const fenced = this.folderFenced(folderOf(from));
+        why = fenced === false ? null : fenced ? "fenced" : FOLDERS_UNREAD;
+        if (why !== null && this.wentAlready(from, why)) why = null;
+      }
+      if (why === FOLDERS_UNREAD) unread = true;
+      // A handoff kept for want of a git address is no secret of its folder's.
+      else if (why !== null && why !== NO_ADDRESS) return MADE_OF_KEPT;
+    }
+    return unread ? FOLDERS_UNREAD : null;
+  }
+
+  /**
+   * A change that says words of a memory made from one that stays: a belief or a
+   * merge the others have already, given a new wording from it. They keep the
+   * wording they had. A change that only names it (a use, an archive) goes.
+   */
+  private saysKept(draft: ActionDraft): boolean {
+    return (draft.words ?? wordsOf(draft.kind, draft.payload as never)).some((id) => {
+      const row = this.row(id);
+      return row !== undefined && this.madeOfKept(row) === MADE_OF_KEPT;
+    });
   }
 
   /** A card first written for a memory that stays says a name from it, so it stays too, until something that travels names it (`release`). */
@@ -1923,18 +1964,19 @@ export class Store {
     return this.syncStep((t) => {
       let gone = 0;
       const cards: string[] = [];
+      const asked: string[] = [];
       for (const id of t.heldUnread()) {
         const row = this.row(id);
         if (row !== undefined && isCard(row)) {
           cards.push(id);
           continue;
         }
-        const fenced = row === undefined ? true : this.folderFenced(folderOf(row));
-        if (fenced === null) continue;
+        // Each is asked afresh below, and may have been made from another of these.
         t.unkeep(id);
-        if (fenced) t.keepHere(id, "fenced", this.nowFn());
-        else gone += 1;
+        if (row === undefined) t.keepHere(id, "fenced", this.nowFn());
+        else asked.push(id);
       }
+      for (const id of asked) if (this.heldBack(id) === null) gone += 1;
       for (const id of cards) {
         const whys = this.ops.all<{ memory_id: string }>("SELECT memory_id FROM memory_subjects WHERE subject_id = ?", id).map((m) => t.whyHere(m.memory_id));
         if (whys.some((w) => w === null)) t.unkeep(id);

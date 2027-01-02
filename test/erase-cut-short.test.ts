@@ -166,8 +166,19 @@ describe("with sync on", () => {
     const s = store();
     s.syncStep((t) => void t.turnOn());
     const id = put(s, "The zanzibarrow ledger is under the stairs.");
-    expect(() => ownerRemoval(s, { targetId: id, actor: "owner", reason: "asked", requestedAt: clock }, diesAt("dark"))).toThrow("killed");
-    expect(erases(s)).toBe(1);
+    const ask = { targetId: id, actor: "owner" as const, reason: "asked", requestedAt: clock };
+    // Dark and the telling are one write: cut short inside it, there is neither.
+    expect(() => ownerRemoval(s, ask, diesAt("dark"))).toThrow("killed");
+    expect([erases(s), stages(s, id), s.isErased(id)]).toEqual([0, ["requested"], false]);
+    // And just after it.
+    const real = s.withAction.bind(s) as (...a: unknown[]) => unknown;
+    (s as { withAction: unknown }).withAction = (...a: unknown[]) => {
+      real(...a);
+      throw new Error("killed");
+    };
+    expect(() => ownerRemoval(s, ask)).toThrow("killed");
+    (s as { withAction: unknown }).withAction = real;
+    expect([erases(s), stages(s, id).at(-1)]).toEqual([1, "dark"]);
     clock += CLAIM_LEASE_MS * 2;
     expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ erased: [{ id, unchased: 0 }], failed: [] });
     expect([erases(s), s.row(id)!.body, holding("zanzibarrow")]).toEqual([1, "", []]);
