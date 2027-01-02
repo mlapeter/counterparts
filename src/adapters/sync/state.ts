@@ -166,7 +166,8 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   } else if (s.on && !s.account && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
   // Some of them may be what waits for its folder, and not about to go.
   const held = s.heldForFolders + s.heldForOffFolders > 0;
-  if (s.toSend > 0) out.push(held ? `${n(s.toSend, "change", "changes")} on this computer ${s.toSend === 1 ? "hasn't" : "haven't"} been sent, what waits for its folder included.` : `${n(s.toSend, "change", "changes")} on this computer still to send.`);
+  if (s.toSend > 0 && !s.on) out.push(`${n(s.toSend, "change", "changes")} made here ${s.toSend === 1 ? "hasn't" : "haven't"} been sent, and ${s.toSend === 1 ? "goes" : "go"} if you turn sync on again.`);
+  else if (s.toSend > 0) out.push(held ? `${n(s.toSend, "change", "changes")} on this computer ${s.toSend === 1 ? "hasn't" : "haven't"} been sent, what waits for its folder included.` : `${n(s.toSend, "change", "changes")} on this computer still to send.`);
   if (s.heldForFolders > 0) {
     const file = scopesPath(join(store.dir, "..", "claude-code.json"));
     out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: ${existsSync(file) ? `the folder settings (${file}) can't be read` : `this memory has no settings beside it (${join(dirname(file), "claude-code.json")})`}, so which folders keep theirs here can't be told. Nothing new of ${s.heldForFolders === 1 ? "it" : "them"} was sent. Once ${existsSync(file) ? "that file is right" : "it has some (`counterparts install` writes them)"}, ${s.heldForFolders === 1 ? "it goes, or stays if its folder keeps its" : "they go, or stay if their folder keeps its"} memories here.`);
@@ -192,7 +193,7 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   const newer = (s.aside["newer-format"] ?? 0) + (s.aside["unknown-kind"] ?? 0);
   if (newer > 0) out.push(`${n(newer, "change was", "changes were")} made by a newer Counterparts. ${newer === 1 ? "It is" : "They are"} kept, and will be read once this computer is updated.`);
   const odd = sum(s.aside) - newer - (s.aside[OVERFLOW] ?? 0);
-  if (odd > 0) out.push(`${n(odd, "change", "changes")} from your other computers couldn't be used here. ${odd === 1 ? "It is" : "They are"} kept, with the reason.`);
+  if (odd > 0) out.push(`${n(odd, "change", "changes")} from your other computers couldn't be used here. ${odd === 1 ? "It is" : "They are"} kept, and tried again when Counterparts is updated.`);
   if (s.clashes > 0) out.push(`${n(s.clashes, "time", "times")} two computers changed the same thing. One version is in use; the other is kept.`);
   return out.map((l) => (l === NO_SYNC_HERE ? l : inTheirWords(l, route)));
 }

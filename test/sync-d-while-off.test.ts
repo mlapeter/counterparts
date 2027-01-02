@@ -168,6 +168,25 @@ describe("whose a memory is, said differently on both while sync was off", () =>
       });
 });
 
+test("whose it is, said again later with sync off: it reads the same, and stands over what another said in between", async () => {
+  const [laptop, desk] = all as [Computer, Computer];
+  const says = (c: Computer, mark: "work" | "us"): void => {
+    c.now = now += HOUR;
+    c.store.setAbout(ids[0]!, mark, { by: "owner" });
+  };
+  desk.store.syncStep((t) => t.turnOff());
+  for (const last of [false, true]) {
+    laptop.store.syncStep((t) => t.turnOff());
+    says(laptop, "work");
+    turnOn(laptop.store, (await log.identity()).log);
+    await rounds([laptop], 2);
+    if (!last) says(desk, "us");
+  }
+  turnOn(desk.store, (await log.identity()).log);
+  await rounds(all, 3);
+  for (const c of all) expect([c.name, c.store.row(ids[0]!)?.about]).toEqual([c.name, "work"]);
+});
+
 test("noted with sync off and still to send, while another computer deletes that memory and takes it back: it goes all the same", async () => {
   const [laptop, , third] = all as [Computer, Computer, Computer];
   laptop.store.syncStep((t) => t.turnOff());

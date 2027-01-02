@@ -146,7 +146,7 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
     tell(store, io, sends);
     if (sends && !syncState(store).on) io.out("  `counterparts sync --on` keeps it the same on all your computers. Its text is then also kept in your online account.");
     const u = readUnanswered(store.dir);
-    if (sends && u !== null && store.now() < u.until) for (const line of ask(u)) io.out(`  ${line}`);
+    if (sends && u !== null && store.now() < u.until) for (const line of ask(u, tied(store))) io.out(`  ${line}`);
     return EXIT.ok;
   } finally {
     counterpart.close();
@@ -250,10 +250,12 @@ const ANSWER_WAIT_MS = 30 * 60_000;
 const newCode = (): string => String(randomInt(1_000, 10_000));
 const NOT_MINE = "Not turned on. This computer is signed out again, and nothing was sent or changed.";
 
-const joining = (account: Account): string =>
-  `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. What was saved in folders you turned off or set to read only stays here. Nothing has been sent yet.`;
-const ask = (u: Unanswered): readonly [string, string] => [
-  joining(u.account),
+/** `again`: this memory was in that account before, and most of it is there. */
+const joining = (account: Account, again: boolean): string =>
+  `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. What was saved in folders you turned off or set to read only stays here. ${again ? "Nothing new has been sent yet." : "Nothing has been sent yet."}`;
+const tied = (store: Store): boolean => store.syncRead(tieOf)?.is === "tied";
+const ask = (u: Unanswered, again: boolean): readonly [string, string] => [
+  joining(u.account, again),
   `If that is your account, run \`counterparts sync --yes ${u.code}\`. If it isn't, run \`counterparts sync --no ${u.code}\`, which signs this computer out. This waits 30 minutes.`,
 ];
 
@@ -274,7 +276,7 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
   const wrong = notFor(store.syncRead(tieOf), account);
   if (wrong !== null) return await no(wrong, EXIT.refused);
   io.out("");
-  io.out(joining(account));
+  io.out(joining(account, tied(store)));
   if (io.prompt !== undefined) {
     if ((await io.prompt("Is that your account? Type yes to go on: ")).trim().toLowerCase() !== "yes") return await no(NOT_MINE, EXIT.refused);
     return await goOn(store, io, s, account, fetch, config);
@@ -282,7 +284,7 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
   const code = newCode();
   const u = { signIn: s, account, code, until: store.now() + ANSWER_WAIT_MS };
   writeUnanswered(store.dir, u);
-  io.out(ask(u)[1]);
+  io.out(ask(u, tied(store))[1]);
   return EXIT.ok;
 }
 
