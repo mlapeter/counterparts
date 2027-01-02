@@ -451,3 +451,19 @@ the install → connect → wake → recall → night path:
   so have `~/work` and `~/Work` on a Mac under Node. They can still be two projects: a memory and a handoff are filed
   under the path the session gave. Owed: one name for both, and for what was already filed under two.
 - **`~` shortening** in display text only knows `/`; Windows shows full paths.
+
+## `counterparts sync --go-back` (2027-01-02, to build once people can turn sync on)
+
+For two weeks `sync` prints the `counterparts import "<the copy>"` that puts back the memory as it was before sync. A
+command of its own would be better: no path to copy, and one place that does it in order.
+
+- It finds the copy itself (`wayBacks`), and says so where there is none, or its day has passed.
+- With sync on, it runs a round first. If that doesn't get through, it says what hasn't reached the account, deletes
+  apart (`went-back.ts#leavesWords`), before it asks.
+- Then the import that exists, its question and its look for what else is open included.
+
+Estimate: 60 to 100 lines and their tests. It still needs a terminal, and every other app that uses the memory closed, so
+a plugin-only install is no better off than with the printed command.
+
+Left as it is until then: with sync off nothing is counted, so what is unsent is said in general words; and a copy put
+back by hand isn't noticed, so turning sync on again doesn't say that it was an older one.
