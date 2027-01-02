@@ -1007,7 +1007,7 @@ export class McpServer {
     try {
       this.noteProject();
       // What the night's session was told before this call (`sync/handed.ts`).
-      if (night) noteHanded(this.counterpart.store, this.handedTo(), null, true);
+      if (night && !this.observer) noteHanded(this.counterpart.store, this.handedTo(), null, true);
       try {
         result = await this.dispatch(name, args);
       } catch (err) {
@@ -1024,7 +1024,7 @@ export class McpServer {
       const out = this.withinCeiling(name, args, this.withUpdateNotice(name, served));
       this.writePart(out);
       const sent = this.sendOnce(out);
-      noteHanded(this.counterpart.store, this.handedTo(), [sent.structuredContent, sent.content], night || this.nightReading());
+      if (!this.observer) noteHanded(this.counterpart.store, this.handedTo(), [sent.structuredContent, sent.content], night || this.nightReading());
       return sent;
     } finally {
       this.recordWrites();
