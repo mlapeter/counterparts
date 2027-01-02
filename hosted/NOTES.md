@@ -1767,11 +1767,26 @@ on the disk until the file grows over it. `side-file.ts` decides when, `clear-fi
 - **Also tried:** retrying the truncating checkpoint (Litestream's read is always there), `journal_size_limit` (only works
   for the connection that writes first in a round), `secure_delete` (pages, not old frames).
 
-@TIMES@
+**How long it takes**, from the erase until the `-wal` has none of the words: the real code and timer, a real erase, the real
+Litestream 0.5.17 on its default times, on a laptop. Ten runs, saving for one to three minutes before the erase too:
+
+| a save every | seconds, each run | longest |
+|---|---|---|
+| 10 s | 52, 52, 53, 55, 56 | 56 s |
+| 2 minutes | 53, 81, 81, 84, 108 | 108 s |
+
+Thirteen earlier runs, where the saving began with the erase, took 53 to 56 s, and one 161 s: a save every two minutes, and the
+next round began only 124 s after the erase. Each backup restored the same as the store, and no save failed.
+
+**Six of fourteen runs before those never cleared it**, in the quarter hour they were watched. The laptop was very busy (load
+about 60), the process was killed 4 s after it was asked for, before it had begun, and the next try was six hours off. So
+the 4 s now count from when the process says it has begun (it gets 10 s for its start), and a try that failed is made again
+after 1, 5, 15 and 60 minutes, and only then every six hours. Held back 6 s at its start it clears the file; held back 12 s it
+is killed at 10 s. The ten runs above have both changes, on a quieter laptop; the busy one was not made again.
 
 How long a save can be held up, on a laptop with Node 24.22.1, another process saving every 3 ms: the slowest save took 22 ms
 with 5 MB to write over, 122 ms with 63 MB, 364 ms with 211 MB. The rebuild an erase does (`VACUUM`) held one 359 ms at 48 MB,
-where the overwriting held it 121 ms. It stops itself after 2 s, and its process is killed 4 s after it started; a save from
+where the overwriting held it 121 ms. It stops itself after 2 s, and its process is killed 4 s after it began; a save from
 another process waits 5 s, then fails. **Owed: one measurement of both on the server's own disk.**
 
 - **The limit, 1 GB**, is above what Litestream lets a `-wal` grow to (about 500 MB), so in practice the 2 s are the limit. What
