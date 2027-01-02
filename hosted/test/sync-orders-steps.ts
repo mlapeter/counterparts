@@ -42,7 +42,8 @@ export function mayFollow(order: readonly Step[], s: Step, online: boolean, felt
   if (kind(s) === "h" && !felt) return false;
   if (!online && place(s) === "O") return false;
   const n = order.filter((x) => kind(x) === kind(s) && (kind(s) !== "-" && kind(s) !== "+" ? true : place(x) === place(s))).length;
-  if (n >= (MOST[kind(s)] ?? 99)) return false;
+  // Undone and deleted again, where two memories are asked for: those orders go on from a given beginning.
+  if (n >= (two && ["u", "x", "v"].includes(kind(s)) ? 2 : (MOST[kind(s)] ?? 99))) return false;
   if (s === "day" && !deletes(order)) return false;
   const last = order.at(-1);
   // A computer that is off or on.

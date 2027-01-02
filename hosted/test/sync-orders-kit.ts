@@ -70,13 +70,14 @@ const MARKED = "Ines carries the spare oars down to the slipway herself.";
  * `rich`    as `own`, with a feeling about it whose words say M and a tag that is it
  * `late`    what was felt about M itself, later, by somebody who may not have heard (by the tool)
  * `felt`    what was felt about another memory (by the tool)
+ * `tag`     a newer wording of M without the word, where one of M's tags is the word
  * `away`    why a reflection's own memory, in clean words, was put away (NO DOOR): the words stand, the reason goes
  * `all`     settle, mark, page, night and late at once, for the longer orders: what one of them makes an erase do may hide
  *           another's fault, so the shorter ones are run of each alone
  *
  * The marked memory and one of the pair were saved on both computers before they met, so that they have two ids.
  */
-export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late", "felt", "away", "all"] as const;
+export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late", "felt", "tag", "away", "all"] as const;
 export type Carrier = (typeof CARRIERS)[number];
 /** Made of store calls: no tool, command or night that is known makes or rewords these so. Every other order is made of doors alone. */
 export const NO_DOOR: ReadonlySet<Carrier> = new Set(["own", "rich", "away"]);
@@ -332,7 +333,8 @@ export class Orders {
   async saveM(n: Name): Promise<void> {
     // An open item, so that it stands in the wake the worker saves.
     const more: Said = { settles: "when it is mended", title: this.carrier === "update" ? "The quimbel kettle and its pans" : "Where a kettle stands" };
-    if (this.carrier === "feeling") more["feelings"] = [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "how the zorblat lid caught the light that evening" }];
+    if (this.carrier === "feeling") more["feelings"] = [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: `how the zorblat lid caught the light that evening${this.two ? `. ${N_SAYS}` : ""}` }];
+    if (this.carrier === "tag") more["tags"] = [WORD, "boats"];
     const id = await this.save(this.at(n), M_WHOLE, more);
     this.m.set(n, id);
     if (this.deleted.size > 0) this.later.add(id);
@@ -469,6 +471,7 @@ export class Orders {
       }
       case "update":
       case "feeling":
+      case "tag":
         this.q = await this.save(p, "It was sold to a neighbour last week, lid and all.", { updates: id, how: "changed" });
         break;
     }
@@ -536,7 +539,7 @@ export class Orders {
     if (who === "N") {
       const all = this.saying(p, N_WORD);
       // What was felt about a memory that stands isn't looked through for another memory's words: `felt`, and the head of `NOT_CHASED`.
-      return this.carrier === "late" && this.stands(p) !== "gone" ? all.filter((x) => !NOT_CHASED.test(x)) : all;
+      return (this.carrier === "late" || this.carrier === "feeling") && this.stands(p) !== "gone" ? all.filter((x) => !NOT_CHASED.test(x)) : all;
     }
     return [...this.saying(p, WORD), ...(this.carrier === "update" && !this.titleStays ? this.saying(p, TITLE_WORD).map((x) => `M's title in ${x}`) : [])];
   }
