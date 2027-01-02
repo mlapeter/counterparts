@@ -3410,7 +3410,7 @@ export class Reflections {
   /** The questions for tonight: `QUESTIONS` in a row, continuing where the last night stopped. */
   private questionsFor(afterDream: boolean): string[] {
     const pool = REFLECT_QUESTIONS.filter((q) => afterDream || q.afterDream !== true);
-    const n = this.shown.reflections({ limit: 1_000 }).length;
+    const n = this.store.reflections({ limit: 1_000 }).length;
     const who = this.ctx.ownerName() ?? "the owner";
     const out: string[] = [];
     const start = (n * REFLECT_TUNABLES.QUESTIONS) % pool.length;
@@ -4476,7 +4476,7 @@ export class Reflections {
   private weakShows(item: MemoryRow, shows: string | null): string | null {
     if (shows === null) return "I named no memory that shows it";
     if (shows === item.id) return "the memory I pointed to is the open item itself";
-    const r = this.shown.row(shows);
+    const r = this.store.row(shows);
     if (r === undefined) return "I named no memory that shows it";
     const older = r.created_at !== null && item.created_at !== null ? r.created_at < item.created_at : r.birth_day < item.birth_day;
     return older ? "the memory I pointed to is older than the open item" : null;
@@ -4570,7 +4570,7 @@ export class Reflections {
     },
   ): PartResult {
     const id = typeof f.id === "string" ? f.id : null;
-    const r = id !== null && o.shown.has(id) ? this.shown.row(id) : undefined;
+    const r = id !== null && o.shown.has(id) ? this.store.row(id) : undefined;
     if (r === undefined || !this.showable(r)) {
       const detail =
         o.source === "awake" && id !== null && !o.shown.has(id)

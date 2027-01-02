@@ -3111,7 +3111,7 @@ export class Dreams {
     let stopped = false;
     for (const id of read) {
       if (dreamed.has(id) || denied.has(id)) continue;
-      const row = this.shown.row(id);
+      const row = this.store.row(id);
       if (row === undefined || !this.showable(row)) continue;
       // NOT THE JOURNAL'S OWN MEMORIES (2026-10-15): a chapter's summary (or
       // a frozen full copy) reaches the dream as its chapter's line in the
@@ -3198,7 +3198,7 @@ export class Dreams {
    * curve is the clock (`replayPriorityOf`).
    */
   private replayPriority(id: string, day: number, mind: ReadonlySet<string>): number {
-    const row = this.shown.row(id);
+    const row = this.store.row(id);
     if (row === undefined) return 0;
     return replayPriorityOf(rowToPhysics(row), day, { dated: row.event_date !== null, onMind: mind.has(id) });
   }
@@ -3808,7 +3808,7 @@ export class Dreams {
   /** A dream this session may still write to. */
   private openFor(id: string, session: string | undefined): { ok: true; dream: DreamRow } | { ok: false; reason: DreamRefusal } {
     if (this.ctx.observer) return { ok: false, reason: "observer" };
-    const dream = this.shown.dream(id);
+    const dream = this.store.dream(id);
     if (dream === undefined) return { ok: false, reason: "unknown-dream" };
     if (session !== undefined && dream.session !== null && dream.session !== session) return { ok: false, reason: "not-this-session" };
     if (dream.state !== "begun") return { ok: false, reason: "dream-closed" };
@@ -3963,7 +3963,7 @@ export class Dreams {
     }
     if (want === undefined) return null;
     const mine = new Set<string>();
-    for (const c of this.shown.dreamChanges(dreamId)) {
+    for (const c of this.store.dreamChanges(dreamId)) {
       if (c.action !== "feeling-now" || c.undone === 1 || c.ref !== memoryId) continue;
       const ids = parseDetail(c.detail)["feelings"];
       if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") mine.add(id);
@@ -3976,7 +3976,7 @@ export class Dreams {
   }
 
   private archiveQuietly(id: string): void {
-    const row = this.shown.row(id);
+    const row = this.store.row(id);
     if (row === undefined || row.archived === 1) return;
     try {
       this.store.archive(id, DREAM_UNDONE_REASON);
@@ -3989,7 +3989,7 @@ export class Dreams {
   private ownerName(): string | null {
     for (const id of this.store.list({ type: "schema", kind: "self", archived: false })) {
       try {
-        const meta = this.shown.readProse(id).meta;
+        const meta = this.store.readProse(id).meta;
         if (meta["role"] === "entity" && typeof meta["name"] === "string" && meta["name"].trim().length > 0) {
           return meta["name"].trim();
         }

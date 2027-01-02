@@ -251,6 +251,55 @@ describe("in the hours a delete can be undone", () => {
       // Both are given the night before, with or without it.
       for (const x of [begun, reflecting]) expect(JSON.stringify(x)).toContain("I like the harbour early.");
       expect([begun, reflecting].map((x) => JSON.stringify(x).includes(MARK))).toEqual(held ? [false, false] : [true, true]);
+      if (!held) return;
+      // What that night then writes, a word on the night before's entry included, leaves the stored night as it was.
+      const stored = (): unknown => [c.store.dream(n.dream), c.store.dreamChanges(n.dream), c.store.reflection(n.reflection), c.store.readProse(n.entry), c.store.versions(n.entry)];
+      const before = stored();
+      await call("reflect", { phase: "finish", reflection: reflecting["reflection"], title: "A frame", entry: "I like a wet morning.", cites: [n.entry], feelings: [{ id: n.entry, feeling: "calm", intensity: 0.4 }] });
+      expect(stored()).toEqual(before);
+      releaseHold(c.store, n.id);
+      expect(saying({ dream: JSON.stringify(c.store.asShown().dream(n.dream)), entry: JSON.stringify(c.store.asShown().readProse(n.entry)) })).toEqual(["dream", "entry"]);
     });
   }
+});
+
+/**
+ * EVERY FILE THAT READS THE NIGHTS, and how it keeps a deleted memory's words out of sight: `shown`, it reads
+ * `store.asShown()` or is handed it; or what it reads, which has no words. A new one has to say.
+ */
+const READERS: Readonly<Record<string, string>> = {
+  "hosted/src/resident-chat.ts": "shown",
+  "src/adapters/claude-code/doctor-self-page.ts": "dates and states",
+  "src/adapters/claude-code/doctor.ts": "counts, states and ids",
+  "src/adapters/claude-code/night-run.ts": "ids and states",
+  "src/adapters/cli/commands-self.ts": "ids",
+  "src/adapters/cli/dream-core.ts": "shown",
+  "src/adapters/cli/export.ts": "shown",
+  "src/adapters/cli/settle.ts": "a date",
+  "src/adapters/dashboard/web/views/dreams.ts": "shown",
+  "src/adapters/dashboard/web/views/mechanism-panel.ts": "shown",
+  "src/adapters/dashboard/web/views/mind.ts": "shown",
+  "src/adapters/dashboard/web/views/today.ts": "shown",
+  "src/adapters/mcp/nights.ts": "shown",
+  "src/adapters/mcp/server-self-tools.ts": "dates and states, and whether a share was told",
+  "src/adapters/mcp/server.ts": "sessions and states",
+  "src/adapters/mechanism-evidence.ts": "counts and states",
+  "src/core/counterpart-wake-news.ts": "times and states",
+  "src/core/counterpart-wake-shape.ts": "shown",
+  "src/core/counterpart.ts": "dates, states and ids; the line's titles come from counterpart-wake-shape.ts",
+  "src/core/dream/cards.ts": "a session and a state",
+  "src/core/dream/index.ts": "shown, where a night is handed it or it is listed; what writes reads what is stored",
+  "src/core/dream/night-line.ts": "names it is handed",
+  "src/core/dream/recalled.ts": "which memories a night returned to",
+  "src/core/dream/reflect.ts": "shown, where a night is handed it or it is listed; what writes reads what is stored",
+  "src/core/fit/index.ts": "states",
+  "src/core/open-close.ts": "ids",
+  "src/core/self/index.ts": "cited ids",
+  "src/core/self/measures.ts": "cited ids",
+};
+test("every file that reads the nights says how it leaves a deleted memory out", () => {
+  const repo = join(import.meta.dir, "..");
+  const files = ["src", "hosted/src"].flatMap((root) => (readdirSync(join(repo, root), { recursive: true }) as string[]).map((f) => `${root}/${f.replaceAll("\\", "/")}`));
+  const found = files.filter((f) => f.endsWith(".ts") && !f.startsWith("src/core/store/") && /\.(?:dreams?|dreamChanges|reflections?|reflectionsWithShare)\(/.test(readFileSync(join(repo, f), "utf8")));
+  expect(found.sort()).toEqual(Object.keys(READERS).sort());
 });
