@@ -2720,18 +2720,29 @@ keeps it now:
   row the erase changed (a reflection blanked, an old memory back) is indexed again as it stands. It compares the
   rows before and after, so nobody has to list them.
 - **The bytes.** They were never the rebuild's: a VACUUM and a TRUNCATE checkpoint on both files, as before. A sweep
-  does it once, at its end, a file a step, and each erase's `complete` waits for it. Killed before that, or the files
-  were busy, the next sweep does it and says `complete` for what was left at `chased` (`meta` `removalReclaimOwed`,
-  set before every erase, the console's too); killed before the index, the next erase or sweep rebuilds the lot
-  (`cacheErasing`). While either stands a sweep asks to be run again in an hour, so a hosted store stays due. Nothing is
-  taken over sooner than that: another worker's erase, running now, looks the same (four sweeps at once each said
-  `complete`, and could each have rebuilt the index).
+  does it once, at its end, a file a step, and each erase's `complete` waits for it.
+- **`complete` is said when nothing is left to do, and not before** (second review). What an erase does once the row is
+  blank is one list, `removal.ts#AFTER`, and each step needs only the store and the id. A kill, or a step that could not
+  be done, leaves the record at `chased`; a later sweep does the whole list again (`removal-hold.ts#chasedUnsaid`) and
+  says it. The record is the only sign, so an erase an older build left at `chased` is among them, however old. Until
+  now a busy file or index was said as `complete [1 surface unchased]`. That is left for what was missed before the
+  blanking (a capture file that could not be reached), which nobody can try again. A sweep takes one over after an hour,
+  then after 2, 4, and so on up to a day; from its first try doctor tells of it.
+- **Its words as learned cues.** The erase asks about its own words. Whoever finishes it doesn't have them, so then every
+  cue word no memory holds goes, a faded memory's with them.
+- **The index is owed, in one note for all** (`meta` `cacheErasing`). Two erases at once shared it, and the first to
+  finish cleared it for the other, whose words could stay for good. Now the write that blanks a row also changes the
+  note, to a value nobody wrote before, and a finisher clears it only if it still says what it said before the rows were
+  read. So with no note, every row blanked so far is in the index as it stands. One that finds a note there as it
+  begins rebuilds the whole index: two at once cost a rebuild. `test/erase-two-at-once.test.ts` has two and three real
+  processes, killed and not.
 - **A busy index** is left for the next sweep. **One that can't be read** is rebuilt whole, as before. Where its pages are
   damaged the rebuild fails too, as it did: the erase says `cache` wasn't reached, and each sweep tries again.
 - **What was left over in the index.** An entry with no live row goes, and so does a pending one. See below for the
   rest. `test/erase-index.test.ts` reads the raw files for all of it.
 
-**With no embedder, the other memories keep their vectors**: a rebuild dropped every one of them.
+**With no embedder, the other memories keep their vectors**: a rebuild dropped every one of them. Not where the whole
+index is rebuilt: at a store's first erase with this build (below), or after one cut short. The backfill makes them again.
 
 **A vector follows its words** (outside review of c0de50bf7). An edit in a process with no embedder kept the vector of
 the old words: the night cuts a deleted memory's sentences from a chapter that way, so the chapter was still found by

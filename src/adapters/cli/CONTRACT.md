@@ -50,6 +50,8 @@ owner owns the data.
   decision with its own id.
 - **No silent partial success**, and a contamination scan returns **ids only** — printing
   the matches would re-leak exactly what is being erased. [v1] §16 G15.
+  The record says `complete` only when every step after the blanking was done (`removal.ts#AFTER`); one that
+  was not keeps it at `chased`, and a sweep does them all again.
 - **Removal targets are restricted to memory-bearing roots.** [v1] §16 G16 — the archive,
   backups, the graph, and the removal record itself are never nameable targets, so a typo
   cannot point removal at the record of removal.

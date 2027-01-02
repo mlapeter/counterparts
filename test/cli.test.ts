@@ -2847,12 +2847,12 @@ describe("remove — the span buffer is CHASED, and what it cannot reach it name
       expect(printed).not.toContain("unchased (dark via the deny-list, never silently dropped): nothing");
       // AND THE DURABLE RECORD SAYS SO TOO. The console's sentence is
       // ephemeral; the record is what a reader has months later, and
-      // `complete` on its own would read as "everything was reached".
+      // `complete` would read as "everything was reached": it isn't said, and
+      // a clean-up that gets the file says it (2027-01-01).
       const after = Store.open({ dir, observer: true });
       try {
-        const done = after.removalRecord(id).filter((r) => r.stage === "complete");
-        expect(done.length).toBe(1);
-        expect(done[0]?.reason).toContain("surface unchased");
+        expect(after.removalRecord(id).map((r) => r.stage)).toEqual(["requested", "dark", "chased"]);
+        expect(printed).toContain("not finished yet");
       } finally {
         after.close();
       }

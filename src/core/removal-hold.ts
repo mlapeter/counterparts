@@ -75,9 +75,9 @@ function ownHolds(store: Store): ReturnType<Store["holds"]> {
   return store.holds().filter((h) => heldWith(store, h.id) === null);
 }
 
-/** When the sweep may next act on any hold, or on an erase cut short (epoch ms), or null when there is neither. */
+/** When the sweep may next act on any hold, or on an erase cut short before the blanking or after it (epoch ms), or null when there is neither. */
 export function nextHoldAt(store: Store): number | null {
-  const at = [...ownHolds(store).map(holdNextAt), ...unfinishedErases(store).map((u) => u.nextAt)];
+  const at = [...ownHolds(store).map(holdNextAt), ...unfinishedErases(store).map((u) => u.nextAt), ...chasedUnsaid(store).map((u) => u.nextAt)];
   return at.length === 0 ? null : Math.min(...at);
 }
 
@@ -281,7 +281,7 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
   ) > 0;
 }
 
-/** An erase that began and never reached the memory's words (`unfinishedErases`). */
+/** An erase that began and never reached the memory's words (`unfinishedErases`), or nothing after them (`chasedUnsaid`). */
 export interface UnfinishedErase {
   readonly id: string;
   readonly actor: "owner" | "self";
@@ -327,31 +327,41 @@ export function unfinishedErases(store: Store): UnfinishedErase[] {
   });
 }
 
+/** An erase whose row is blank and whose record hasn't come to `complete` (`chasedUnsaid`). */
+export interface ChasedUnsaid extends UnfinishedErase {
+  /** What its `chased` says wasn't reached, and can't be any more: it goes on the record's last line too. */
+  readonly missed: string | null;
+}
+
 /**
- * Erases whose words are gone and whose record stops at `chased`: the process
- * died before the files were folded, or before it could say so. The sweep that
- * folds them next says `complete`, for the reason and the actor of the erase.
- * One running now looks the same: `at` is when it was chased.
+ * Erases whose row is blank and whose record hasn't come to `complete`: the process died, or a step that follows the
+ * blanking could not be done (the console's `AFTER`). Words of theirs may be anywhere those steps clean, so a
+ * sweep does every one of them again before it says `complete`, for the reason and the actor of the erase. This is the
+ * record alone, so one a build from before this left at `chased` is among them, however long ago. One running now looks
+ * the same, and is left alone as long as an unfinished one is.
  */
-export function chasedUnsaid(store: Store): { readonly id: string; readonly actor: "owner" | "self"; readonly reason: string; readonly at: number }[] {
+export function chasedUnsaid(store: Store): ChasedUnsaid[] {
   return store["ops"]
-    .all<{ id: string; actor: string; reason: string | null; at: number }>(
-      `SELECT r.memory_id AS id, r.actor AS actor, r.at AS at, d.reason AS reason
-         FROM removal_record r
-         JOIN memories m ON m.id = r.memory_id
-         JOIN removal_record d ON d.seq = (SELECT MIN(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id AND x.stage = 'dark')
-        WHERE r.stage = 'chased' AND m.body = '' AND m.content_hash = ''
-          AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id)
-        ORDER BY r.seq`,
+    .all<{ id: string; actor: string; reason: string | null; missed: string | null; at: number; last: number; tries: number }>(
+      `WITH s AS (SELECT memory_id AS id, MAX(at) AS last,
+                         MIN(CASE WHEN stage = 'dark' THEN seq END) AS dark,
+                         MAX(CASE WHEN stage = 'chased' THEN seq END) AS chased,
+                         MAX(CASE WHEN stage = 'complete' THEN seq END) AS said
+                    FROM removal_record GROUP BY memory_id)
+       SELECT s.id AS id, c.actor AS actor, d.reason AS reason, c.reason AS missed, c.at AS at, s.last AS last,
+              (SELECT COUNT(*) FROM removal_record r WHERE r.memory_id = s.id AND r.stage = 'erasing' AND r.seq > s.chased) AS tries
+         FROM s JOIN memories m ON m.id = s.id JOIN removal_record c ON c.seq = s.chased JOIN removal_record d ON d.seq = s.dark
+        WHERE m.body = '' AND m.content_hash = '' AND s.chased > COALESCE(s.said, 0)
+        ORDER BY c.seq`,
     )
-    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", at: r.at }));
+    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", missed: r.missed, tries: r.tries, at: r.at, last: r.last, nextAt: r.last + claimRetryAfter(r.tries + 1) }));
 }
 
 /** Take up one erase cut short: true for one caller only, as `claimHold` is. */
 export function claimUnfinished(store: Store, id: string, now: number): boolean {
   return store.appendRemovalRecord(
     { memoryId: id, stage: "erasing", actor: "self", reason: "an erase cut short, taken up again" },
-    { unless: () => !unfinishedErases(store).some((u) => u.id === id && u.nextAt <= now), at: now },
+    { unless: () => ![...unfinishedErases(store), ...chasedUnsaid(store)].some((u) => u.id === id && u.nextAt <= now), at: now },
   ) > 0;
 }
 
