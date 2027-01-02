@@ -981,8 +981,11 @@ export function ownerRemoval(
     if (stage === "complete") store.appendRemovalRecord(note, { unless: saidSo(store, memoryId) });
     else store.appendRemovalRecord(note);
     notes.push(note);
-    emit("cli.removal.stage", { stage, target: memoryId });
+    if (told === null) emit("cli.removal.stage", { stage, target: memoryId });
+    else told.push({ stage, target: memoryId });
   };
+  /** What is recorded in one write is said after it. */
+  let told: { stage: string; target: string }[] | null = null;
 
   const plan = planRemoval(store, request.targetId, {
     ...(opts.crossScopeContent === undefined ? {} : { crossScopeContent: opts.crossScopeContent }),
@@ -1008,13 +1011,11 @@ export function ownerRemoval(
   }
 
   // The memory, then the exact copies joined to it (2026-12-23): one removal.
-  const targets = [plan, ...plan.copies];
-  const copyIds = plan.copies.map((c) => c.targetId);
+  let targets = [plan, ...plan.copies];
 
   // 3. REQUESTED — if this throws, nothing has moved and nothing will (§16 G10).
   //    One being finished has both on its record already.
   if (opts.finish !== true) append("requested");
-  for (const c of copyIds) append("requested", undefined, c);
 
   // Read the body BEFORE `dark`, and keep it local: it is the strike's fallback
   // predicate for a memory whose mint recorded no span hash, and after the chase
@@ -1044,8 +1045,18 @@ export function ownerRemoval(
   const before = store.noteRows(doomedText);
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
-  if (opts.finish !== true) append("dark");
-  for (const c of copyIds) append("dark", undefined, c);
+  //    THE COPIES ARE ASKED FOR AGAIN IN THE SAME WRITE: in a large memory it is a while since the plan, and one
+  //    brought back or corrected by then is a memory of its own, and stays.
+  const said: { stage: string; target: string }[] = (told = []);
+  store.removalStep(() => {
+    const copies = new Set(plan.copies.length === 0 ? [] : exactCopiesOf(store, request.targetId, opts.finish === true ? { finish: true } : {}));
+    targets = [plan, ...plan.copies.filter((c) => copies.has(c.targetId))];
+    if (opts.finish !== true) append("dark");
+    for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
+  });
+  told = null;
+  for (const t of said) emit("cli.removal.stage", t);
+  const copyIds = targets.slice(1).map((c) => c.targetId);
 
   const chased: string[] = [];
   const unchased: string[] = [...new Set(targets.flatMap((t) => t.unchasable))];
