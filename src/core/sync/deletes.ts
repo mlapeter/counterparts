@@ -29,6 +29,7 @@ import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { heldCopies, placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
 import { markWakeBehind } from "../self/behind.js";
+import { clearStaleWake } from "../self/index.js";
 import { cutTitles, restoreTitles } from "../self/deleted-titles.js";
 import { dropMentions, findMentions, recordMentions } from "../self/mentions.js";
 import { isSelfPageRow, readSelfPage } from "../self/page.js";
@@ -94,6 +95,12 @@ const NEWS_AFTER_MS = 2 * REMOVAL_HOLD_MS;
  * back with it, in whatever order the two are heard.
  */
 export function takeHold(store: Store, tables: SyncTables, p: Payloads["hold"], receivedAt: Instant | null, action: string): Outcome {
+  const out = hideIt(store, tables, p, receivedAt, action);
+  clearStaleWake(store);
+  return out;
+}
+
+function hideIt(store: Store, tables: SyncTables, p: Payloads["hold"], receivedAt: Instant | null, action: string): Outcome {
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   const asks = asksOf(store, id);
@@ -227,6 +234,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   // Its own sweep may be on it already: that one finishes it.
   if (hold === null || hold.claims === 0) store.appendRemovalRecord({ memoryId: id, stage: "erasing", actor: "self", reason: ERASED_ELSEWHERE });
   if (!onAccount(store)) nothingLeaves(store, tables, id);
+  clearStaleWake(store);
   return { is: "applied" };
 }
 

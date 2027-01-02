@@ -93,6 +93,7 @@ import { exactCopiesOf, otherWordsOf } from "../../core/store/joined-copies.js";
 import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import { forgetOwedItems } from "../../core/counterpart-wake-shape.js";
+import { clearStaleWake } from "../../core/self/index.js";
 
 export interface RemovalPlan {
   readonly targetId: string;
@@ -1245,6 +1246,8 @@ export function ownerRemoval(
   // the owner" items, titles and weighed words, kept in meta for the day. Let
   // go whole, before the checkpoint below; the next turn builds them again.
   if (forgetOwedItems(store)) chased.push("meta wake.owner.items (the turn lane's cached lists)");
+  // The saved wake, where nothing composed it again since: nobody saves on this computer, or the delete came from another one.
+  if (syncIsOn(store) && clearStaleWake(store)) chased.push("meta self.briefing (the saved wake)");
 
   // THE WRITE-AHEAD LOG IS A SURFACE, and the floor is what made it one.
   //
