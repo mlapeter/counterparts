@@ -1,1 +1,0 @@
-- **Hosted: backups are renewed more often.** After an account is erased, its email leaves our backups sooner than it did.
