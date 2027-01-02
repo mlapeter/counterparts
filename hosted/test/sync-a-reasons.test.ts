@@ -82,7 +82,7 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
         for (let after = 0; ; ) {
           const p = await log.read((await log.identity()).log, after);
           assert.ok(p.ok);
-          out.push(...p.entries.filter((e) => JSON.stringify(e).toLowerCase().includes(MARK)).map((e) => String((e as unknown as { kind: string }).kind)));
+          out.push(...p.entries.filter((e) => JSON.stringify(e).toLowerCase().includes(MARK)).map((e) => (e.action as AnyAction).kind));
           if (!p.more) return out;
           after = p.through;
         }
@@ -115,7 +115,7 @@ describe("a reason goes with the memory it hangs on", () => {
     "why it is back": { act: (s, x, y) => (s.supersedeInto(x, y, WHY), void s.restoreSuperseded(x, WHY)), kinds: ["supersede", "supersede.undo"], y: "live" },
   };
   for (const [name, d] of Object.entries(did))
-    test(`${name}: nowhere as plain bytes once the erase says complete, and the other memory is where it was`, () =>
+    test(`${name}: nowhere as plain bytes once the erase says complete, and the other memory stays as it was`, () =>
       world(async (w) => {
         const [a, b] = [await w.add("laptop"), await w.add("desk")];
         const x = await save(a, "The kettle hangs on the left hook.");
@@ -135,10 +135,10 @@ describe("a reason goes with the memory it hangs on", () => {
           assert.deepEqual([who, holding(s.dir)], [who, []]);
           assert.equal(s.row(y)?.archived, d.y === "live" ? 0 : 1, who);
         }
-        // One that joins now finds the other memory as it stands everywhere.
         const c = await w.add("attic");
         await w.rounds(c);
-        assert.equal(c.store.row(y)?.archived ?? 1, d.y === "live" ? 0 : 1, "attic");
+        // One whose successor is erased is live where the replacement was never seen: older than this, and noted (CONTRACT, section 16).
+        assert.equal(c.store.row(y)?.archived, 0, "attic");
         assert.deepEqual(holding(c.dir), []);
       }));
 
@@ -213,6 +213,7 @@ describe("every kind of entry, with somebody's words in each place for some", ()
     for (const [i, payload] of (all ?? []).entries())
       test(`${kind}${i === 0 ? "" : ` (${String(i + 1)})`}: the log has none of them after the erase`, () =>
         world(async (w) => {
+          await w.add("laptop");
           const id = (await w.log.identity()).log;
           const own = entry(kind, payload);
           const sent = await w.log.append(id, [own, hold(X, w.online.now())]);
@@ -222,7 +223,7 @@ describe("every kind of entry, with somebody's words in each place for some", ()
           assert.deepEqual(await w.inLog(), []);
           // What it does to another memory it still does.
           const left = await w.log.read(id, 0);
-          const now = left.ok ? (left.entries[0] as unknown as AnyAction).payload : null;
+          const now = left.ok ? (left.entries[0]?.action as AnyAction).payload : null;
           if (kind.startsWith("supersede") && (payload as { old: Ref }).old === Y) assert.deepEqual(now, { ...payload, reason: NO_LONGER_KEPT });
           else assert.equal(now, null);
         }));
