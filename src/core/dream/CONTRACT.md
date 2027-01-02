@@ -262,6 +262,14 @@ dreamer is the model (a background agent the session launches), outside this pro
   Facts are what one would want to know before talking with the person; an AI's card says it is one (`calledOnCard`).
   A fact is never written from a memory told in confidence (`../confided.ts`, or the answer's `confided`, kept in
   `person.held`): in a fact's own words the condition would be lost.
+  PERSONAL IS NOT SECRET (2026-12-31, lightly held). A memory whose only confided-sounding sentences are bare
+  not-public forms, and that says of nobody who knows or was told (`../confided.ts#notPublicOnly`, a closed list),
+  may be a fact's source (`CardChecks#secret` is the gate; `confided` still reads both kinds for every other
+  reader). Code ends that fact's stored text with `NOT_PUBLIC_NOTE` ("Not for public sharing."), once, and a
+  session's card does not count the note against a fact's length. Everything else that sounds confided is a secret,
+  with whatever the night lists in `confided`, a newer version of a secret, and personal words in somebody else's
+  telling: unsure is a secret, and code is the only gate. A relation or an ending is not read from a personal
+  memory, nor is a best memory one. No new mark or key.
   NOTHING IS HELD BACK (2026-12-28; before it, a card was hidden for news no night had read, and a loss or a doubt took
   one night or two to lift). A card shows as it is, with one line at its top (`../person-card.ts#topLine`) when a note or the
   record suggests it: they have died, or may have; you have parted ways, or may have; the owner asked not to bring them up; some of

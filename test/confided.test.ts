@@ -7,7 +7,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { statesRelation } from "../src/core/dream/cards.js";
-import { Confidences, holdAsk, soundsConfided, tellingWords } from "../src/core/confided.js";
+import { Confidences, holdAsk, notPublicOnly, soundsConfided, tellingWords } from "../src/core/confided.js";
+import { askedOff } from "../src/core/self/set-down.js";
 
 const CONFIDED = [
   "Wennick is leaving the bakery in spring, and I don't want to tell Pell.",
@@ -125,6 +126,135 @@ const ORDINARY = [
   "It came as no surprise that Pell won.",
   "Pell is training for a half marathon in June.",
 ];
+
+/**
+ * FALSE ALARMS TAKEN OUT (2026-12-31), each as narrow as the sentence that was one. `STILL_HELD` is every sentence of
+ * nearly the same words that is a secret: it reads as one for every reader of the list.
+ */
+const NOW_ORDINARY = [
+  // I or we not having known, till somebody said
+  "I didn't know for sure until she told us.",
+  "We weren't sure until Pell mentioned it.",
+  "We never knew until she told us.",
+  // a secret that is a key
+  "The API secret goes in the env file.",
+  "Rotate the GitHub secrets after the deploy.",
+  "Add the env secrets before the build runs.",
+  "The file secrets.ts holds the patterns.",
+  "Set the client id and client secret in the dashboard.",
+  "Turn on secrets scanning for the repository.",
+  // a surprise one got
+  "I got a surprise yesterday at the market.",
+  "We had a surprise visit from Orla.",
+  // "never public" is three bare forms, not any "never ... public"
+  "Ottoline never made public speeches.",
+  "Pell was never public-spirited.",
+];
+const STILL_HELD = [
+  "Ottoline has got a surprise party planned for Brannoch at the boathouse.",
+  "We had a surprise trip booked for Brannoch.",
+  "I'm getting a surprise gift for Brannoch.",
+  "It's a surprise: Brannoch thinks it's the dentist.",
+  "Planning the surprise this week for Brannoch.",
+  "Ottoline has bought Brannoch a dinghy. He won't know till we tell him on Saturday.",
+  "Brannoch can't know until I've told her mum.",
+  "I'd rather Brannoch not know until I tell him myself.",
+  "Ottoline has a secret key to Brannoch's flat.",
+  "Her client secret is that the firm is going under.",
+  "It was a secret token of love.",
+  "She keeps a secret gist of Brannoch's mistakes.",
+  "We aren't saying anything until Pell has told her parents.",
+  "I won't say anything until she tells Brannoch herself.",
+  "I don't know for sure, and don't tell Pell until she asks.",
+  "Nobody is to mention it to Pell until dinner.",
+  "A surprise visit from her old choir is set for Saturday.",
+  "We're planning a surprise visit from her old choir.",
+  "I've got a surprise lined up for Pell.",
+  "I have got a surprise for Wennick.",
+  "The trip is a surprise for Pell.",
+  "The API secret is that Wennick wrote it.",
+  "Wennick keeps the API change a secret from Pell.",
+  "The key under the mat is our secret.",
+  "Wennick and Pell have secrets from the family.",
+];
+/** Left as they were, on purpose: they could be either, and a false alarm costs a card one line. */
+const LEFT_HELD = [
+  "Nobody was sure until Pell mentioned it at dinner.",
+  "Saved the notes as a secret gist.",
+  "The secret key is read from the environment.",
+  "The client secret was rotated.",
+  "Got a surprise visit from Aunt Orla on Sunday.",
+  "I got a surprise today: a letter from Wennick.",
+  "It is such a surprise to hear from Pell.",
+  "The surprise gift from Wennick arrived.",
+];
+
+/** Personal: one of the bare forms, with nothing else in the sentence. Each sounds confided, as before. */
+const NOT_PUBLIC = [
+  "Ottoline is saving for a narrowboat. That's private.",
+  "Pell writes poems. This is never public.",
+  "Pell writes poems. Don't share this publicly.",
+  "Pell writes poems. Never mention it online.",
+  "Pell writes poems. Not for public sharing.",
+  "Pell writes poems. Not for sharing.",
+  "Wennick earns well. This is personal, never public.",
+  "Pell writes poems. (Not public.)",
+];
+/** A secret, or one that can't be told from one: never only personal. */
+const SECRET_ALL_THE_SAME = [
+  "Ottoline is selling the clock shed. Don't tell Brannoch or share it online.",
+  "Ottoline is expecting a baby. It's not public yet.",
+  "Ottoline is expecting a baby. It isn't yet public.",
+  "Ottoline is expecting a baby. It's not public until Friday.",
+  "Ottoline is saving for a boat. That's private, even from Brannoch.",
+  "Ottoline is saving for a boat. That's private. Brannoch doesn't know.",
+  "Ottoline is saving for a boat. That's private from Brannoch.",
+  "Ottoline is saving for a boat. Not for sharing with Brannoch.",
+  "Ottoline is saving for a boat. Don't share it online or with her mum.",
+  "Ottoline is saving for a boat. It's private between her and Brannoch.",
+  "Ottoline is saving for a boat. It's not public and under embargo.",
+  "That's private, so don't tell Pell.",
+  "Wennick's pay is not public. Between us, he hates the job.",
+  "Don't share this with Pell publicly.",
+  "It's private. Pell doesn't know yet.",
+  "Pell writes poems. Keep it quiet.",
+  "Pell writes poems. Family only for now.",
+  "Wennick's news is not official yet.",
+  "We are planning a surprise party for Wennick. It's private.",
+  // A name beside the words is no bare form.
+  "Wennick's pay is not public.",
+  "Pell writes poems; don't share this publicly.",
+];
+
+describe("the word list, loosened only where it was plainly wrong", () => {
+  for (const text of NOW_ORDINARY) test(`ordinary now: ${text}`, () => expect(soundsConfided(text)).toBe(false));
+  for (const text of [...STILL_HELD, ...LEFT_HELD]) {
+    test(`still held: ${text}`, () => {
+      expect(soundsConfided(text)).toBe(true);
+      expect(notPublicOnly(text)).toBe(false);
+    });
+  }
+  test("the other readers of the list still take every secret: a set-down line, and a request that says only \"that\"", () => {
+    for (const held of [...STILL_HELD, ...LEFT_HELD, ...SECRET_ALL_THE_SAME]) expect([held, askedOff({ line: held, why: "room", named: false })]).toEqual([held, true]);
+    for (const ordinary of NOW_ORDINARY) expect([ordinary, askedOff({ line: ordinary, why: "room", named: false })]).toEqual([ordinary, false]);
+    const at = { day: "2026-05-14", zone: "UTC" };
+    expect(holdAsk("Keep what I told you yesterday a secret.", at)).toEqual({ days: { from: "2026-05-13", to: "2026-05-13" }, about: null });
+    expect(holdAsk("Don't tell anyone what I said until Friday.", at)).not.toBeNull();
+    expect(holdAsk("What I told you is a surprise, so not a word.", at)).not.toBeNull();
+    expect(holdAsk("The API secret goes in the env file.", at)).toBeNull();
+  });
+});
+
+describe("notPublicOnly: personal, or a secret", () => {
+  for (const text of NOT_PUBLIC) {
+    test(`personal: ${text}`, () => {
+      expect(soundsConfided(text)).toBe(true);
+      expect(notPublicOnly(text)).toBe(true);
+    });
+  }
+  for (const text of [...SECRET_ALL_THE_SAME, ...CONFIDED]) test(`secret: ${text}`, () => expect([soundsConfided(text), notPublicOnly(text)]).toEqual([true, false]));
+  for (const text of ORDINARY) test(`neither: ${text}`, () => expect(notPublicOnly(text)).toBe(false));
+});
 
 describe("soundsConfided", () => {
   for (const text of CONFIDED) test(`held: ${text}`, () => expect(soundsConfided(text)).toBe(true));

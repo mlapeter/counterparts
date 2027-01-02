@@ -1838,3 +1838,57 @@ run. A memory longer than one part of a tool result is not opened (said in the a
 hosted one, still write no cards.
 
 Tests: `test/person-cards-full-read.test.ts` (whole nights with a scripted seat, and `dream --card` through the CLI).
+
+## 2026-12-31 — person cards: personal is not secret (the owner's call 12-30, lightly held)
+
+**Why the gate was one gate.** From the first day (12-23) a card left out anything that sounded confided, and the
+list errs toward yes on purpose: a wrong yes costs a card a line, a wrong no shows someone's secret to whoever is in
+the room. The night's facts are in new words, and a fact in new words has lost "don't tell Pell", so on 12-28, when
+every other hold came off and a card began to show with one line at its top, this one stayed ("still not written from
+a confidence"). The same day a request not to hear about someone had got past the lists and an old fact was shown
+with the request under it; what answers that is the line "asked not to bring them up" and the start leaving that
+person out (`wayOut`, `person.out`). None of that is touched here.
+
+**What the gate mixed.** "That's private" and "don't tell Pell" both read as confided, and the owner mostly means
+the first: family, money, health, feelings that are no secret from anyone in particular and are not for the public.
+Those were kept off cards with the secrets.
+
+**What changed.** `confided.ts#notPublicOnly` is a closed list. A memory is personal only when every sentence of
+it that sounds confided is one of a few bare forms with nothing else in the sentence ("That's private.", "Not
+public.", "This is personal, never public.", "Not for public sharing.", "Don't share this publicly."), and no
+sentence of the memory says who knows or was told. The card's write gates ask `CardChecks#secret` where they asked
+`confided`: `Night.original`, a fact's sources, a fact's own words, and a fact written in a session. A night's fact
+from a personal memory ends with "Not for public sharing." (`person-card.ts#NOT_PUBLIC_NOTE`), added by code, once,
+whatever form the writer put it in; a session's fact is the memory itself and says it in its own words. The card's
+top line about a confidence speaks of secrets only, for facts. The child's prompt says which of the two `confided`
+is for; code is the only gate all the same, since a night may list nothing.
+
+**Unsure is a secret.** After the first review (it put real secrets on a card through the code gate alone): a name
+or any other word beside the not-public words ("private, even from Pell", "not public yet", "not for sharing with
+Pell", "online or with her mum"), embargoed news, any other condition in the memory, any sentence about who knows,
+an id the night lists, an earlier version that was a secret, personal words in somebody else's telling
+(`heardFrom`), and a session's memory that is personal only by an earlier version. Best memories still refuse both
+kinds, and a relation or an ending is never read from a personal memory (`Night.plain`): none of those carries a note.
+
+**The word list, where it was plainly wrong**, each taken out before the conditions are asked
+(`confided.ts#NOT_A_CONFIDENCE`, `RECEIVED`) and as narrow as the sentence that was a false alarm: I or we not having
+known or been sure until somebody said ("I didn't know for sure until she told us"; never of anyone else, never
+present or future); a secret in a technical compound (API, GitHub, Actions, env, webhook, signing, OAuth, AWS or CI
+before it; "secrets manager", "secrets scanning", a file's name; "client secret" beside an id, key or token; never
+with "from", "to", "of" or "is that" after); a surprise I or we got or had, in a sentence that plans none, names
+nobody it is for and has no colon. Tried and taken out again as unsafe: "until" anywhere after a "not", a bare
+"secret key", "secret gist" or "client secret", "such a surprise to hear", "a surprise gift from". "Never public"
+now reads as "not public" does, in three bare forms: the one place the list grew, for every reader of it.
+
+**The note and the 200 bytes.** A session's card counts a fact without its note (`person-cards-show.ts#usable`), so
+the note never costs a fact its place; a fact is shown whole or not at all, so the note is never cut off. A recall
+excerpt keeps it too: `excerpt.ts#limitsSharing` reads the note as a sentence that limits sharing.
+
+**Going back.** No new key. A build before this one shows such a fact with its note, since the note is the fact's
+text, and its own word list reads both the note and the source as told in confidence, so its card says that at the
+top too. What that build's night does with such a fact was not run.
+
+**Known limits.** Only the bare forms count, so "Her pay is not public" in one sentence is still a secret and stays
+off. Topics that are personal by what they are (health, money) with no such words get no note, as before. English only.
+
+Tests: `test/person-cards-not-public.test.ts` (MCP `remember`, whole nights, the real hooks), `test/confided.test.ts`.

@@ -59,7 +59,7 @@ const CONDITIONS: readonly RegExp[] = [
   /\b(?:stays?|staying) (?:here|between|with (?:us|you|me)|in this room|private)\b|\bgo(?:es)? no further\b|\bleave (?:this|the) room\b|\blips are sealed\b/iu,
   /(?<!\bno )\bsecrets?\b(?! (?:meaning|ingredient|sauce|recipe|santa|garden|agent|to ))|\bsecret(?:ly|ive)\b|\bsecrecy\b|\bhush\b|\bunder wraps\b|\boff the record\b|\bon the quiet\b|\bon the down ?low\b|\bmum's the word\b|\b(?:keep|stay)(?:ing)? mum\b|\bsw(?:ore|orn|ears?) (?:[\p{L}'-]+ )?to silence\b/iu,
   /\b(?:plan\p{L}*|is|it's|as|for|have|got) (?:\w+ )?(?:a|the|her|his|their|our) surprise\b(?! (?:that|to (?:me|us|him|her|them)|when|how)\b)(?<!\bas a surprise)|\bsurprise (?:party|trip|gift|present|visit|birthday)\b|\bspoil the surprise\b|\bact surprised\b/iu,
-  /\b(?:it|this|that)(?:'s| is| was| has to stay| must stay)(?: \w+)? (?:private|sensitive)\b|\bin private\b|(?:n't|\bnot)(?: yet)? (?:public|common knowledge|official)(?: yet)?\b/iu,
+  /\b(?:it|this|that)(?:'s| is| was| has to stay| must stay)(?: \w+)? (?:private|sensitive)\b|\bin private\b|(?:n't|\bnot)(?: yet)? (?:public|common knowledge|official)(?: yet)?\b|\bnever public\b(?![- ]\p{L})|\bnever to be (?:made )?public\b|\bnever make (?:it|this|that) public\b/iu,
   // keep it quiet, to yourself, from X
   /\bk(?:eep|ept|eeping)\b[^.!?\n]{0,40}?\bto (?:my|your|him|her|them|our)sel(?:f|ves)\b|\bk(?:eep|ept|eeping) (?:it |this |that |things |them |very |really |the (?:news|whole thing|matter) )*(?:quiet|private|hidden|secret)(?: about)?(?=\s*(?:[.,;:!)]|about|that|for now|until|from|$))/iu,
   new RegExp(`\\b[Kk](?:eep|ept|eeping) (?:[\\p{L}'-]+ ){0,5}(?<!\\b(?:away|off|out|distance|home|back|far|up|\\p{L}+ing) )from ${UNTOLD}(?! \\p{L}+ing\\b)`, "u"),
@@ -91,6 +91,25 @@ const NOT_GIVEN: readonly RegExp[] = [
   /\b(?:[Hh]e|[Ss]he|[Tt]hey|(?!(?:I|We|You|And|But|So|Then|Or|Just|Still)\b)\p{Lu}[\p{L}'-]+) (?:didn't|did not) say (?:why|where)\b(?![^.!?\n]*\bto (?:anyone|anybody|people|him|her|them|me|us|my|his|their|the|\p{Lu}))/gu,
 ];
 
+/**
+ * FALSE ALARMS, TAKEN OUT BEFORE THE CONDITIONS ARE ASKED (2026-12-31), each as narrow as the sentence that was one:
+ *   - I or we not having known, or been sure, until somebody said: "I didn't know for sure until she told us".
+ *     Never of anybody else ("Pell can't know until I've told her mum"), never in the present or the future.
+ *   - a secret that is a key: "API secret", "GitHub secrets", "env secrets", "secrets manager", "secrets.ts",
+ *     "client secret" beside an id, key or token. Never with "from", "to", "of" or "is that" after it.
+ */
+const NOT_A_CONFIDENCE: readonly RegExp[] = [
+  /\b(?:I|[Ww]e) (?:(?:didn't|did not|never) (?:really |quite )?(?:know|knew)(?: (?:it|this|that))?(?: for (?:sure|certain))?|(?:wasn't|weren't|was not|were not) (?:really |quite )?(?:sure|certain)(?: of (?:it|this|that))?) (?:until|till) (?:he|she|they|\p{Lu}[\p{L}'-]+) (?:said|told|mentioned)\b/gu,
+  /\b(?:api|github|actions|env|webhook|signing|oauth|aws|ci) secrets?\b(?! (?:from|to|of|is that)\b)(?: (?:keys?|tokens?|gists?)\b)?|\bsecrets? (?:manager|scanning)\b|\bsecrets?\.[a-z]{1,5}\b|\b(?:oauth|api) client secret\b(?! (?:from|to|of|is that)\b)|\bclient secret(?= (?:and|or) (?:the )?(?:client )?(?:id|key|token)\b)|(?<=\bclient (?:id|key|token) (?:and|or) (?:the )?)client secret\b(?! (?:from|to|of|is that)\b)/giu,
+];
+/**
+ * A SURPRISE ONE GOT, not one being kept: "I got a surprise yesterday", "we had a surprise visit from Orla". Only
+ * of I or we, and never in a sentence that plans one, names whom it is for, or reveals it after a colon.
+ */
+const RECEIVED = /\b(?:I|[Ww]e) (?:just )?(?:got|had) (?:quite |such )?a (?:\p{L}+ )?surprise(?: visit from)?\b/gu;
+const PLANNED = /:|\b(?:for|plan\p{L}*|book\p{L}*|lined|getting|buying|bought|arrang\p{L}*|organi[sz]\p{L}*|ready|in store|waiting|keep\p{L}*|kept|party|trip|gift|present|birthday)\b/iu;
+const received = (sentence: string): string => (PLANNED.test(sentence) ? sentence : sentence.replace(RECEIVED, " "));
+
 /** Curly quotes and odd spaces out, so "don’t" is "don't". */
 function plain(text: string): string {
   return text.normalize("NFKC").replace(/[’‘ʼ`´]/gu, "'").replace(/[^\S\n]+/gu, " ");
@@ -103,8 +122,37 @@ function conditional(sentence: string): boolean {
   if (!ANY.test(sentence)) return false;
   // Looking forward to something isn't a condition ("can't wait to hear it"); to telling someone, it may be.
   const t = sentence.replace(/\bcan(?:'t|not) wait (?:to (?!tell|share|announce|say)|for\b)/giu, "");
-  const said = NOT_GIVEN.reduce((x, re) => x.replace(re, " "), t);
+  const said = [...NOT_GIVEN, ...NOT_A_CONFIDENCE].reduce((x, re) => x.replace(re, " "), received(t));
   return CONDITIONS.some((re) => re.test(said));
+}
+
+/**
+ * NOT FOR THE PUBLIC, AND NOTHING MORE (2026-12-31): a closed list. A sentence is personal only when it is one of
+ * these bare forms, or a few of them in a row, WITH NOTHING ELSE IN IT: "That's private.", "Not public.",
+ * "This is personal, never public.", "Not for public sharing.", "Don't share this publicly." No name, no "from",
+ * "with", "yet", "until", "or", "between": any of those beside the words makes a different sentence, and that one is a secret.
+ */
+const BARE_FORM =
+  "(?:(?:(?:it|this|that)(?:'s| is| stays| has to stay| must stay) )?(?:private|personal|sensitive|(?:not|never) public|never to be (?:made )?public|not for (?:public sharing|sharing|public|the public))" +
+  "|(?:please )?(?:do not|don't|never) (?:share|mention|repeat|post) (?:it|this|that) (?:publicly|in public|online)|(?:please )?never make (?:it|this|that) public)";
+const BARE = new RegExp(`^\\W*${BARE_FORM}(?:(?:, (?:and )?| and | - |: |; )${BARE_FORM})*\\W*$`, "iu");
+/** Who knows, who was told, an embargo: said anywhere in a memory, what is private there is kept from somebody. */
+const AUDIENCE =
+  /\b(?:know|knows|knew|knowing|known|aware|told|tell|tells|telling|hear|hears|heard|find out|finds out|found out|embargo\p{L}*|announc\p{L}*|surprise|secret\p{L}*|confid\p{L}*)\b/iu;
+
+/**
+ * IS IT ONLY PERSONAL: not for the public, with no secret in it? True only when every sentence that sounds
+ * confided is one of the bare forms (`BARE`), and no sentence of the memory says who knows or was told
+ * (`AUDIENCE`). Everything else that sounds confided is a secret: "don't tell Pell", "not public yet", "private,
+ * even from Pell", a surprise, and whatever can't be told apart. A card may carry the first kind, with its note
+ * (`person-card.ts#NOT_PUBLIC_NOTE`), and never the second. Code is the only gate: no night is asked.
+ */
+export function notPublicOnly(text: string | null | undefined): boolean {
+  if (text === null || text === undefined || text.length === 0) return false;
+  const parts = sentencesOf(plain(text));
+  const held = parts.filter(conditional);
+  if (held.length === 0 || !held.every((s) => BARE.test(s.trim()))) return false;
+  return !parts.some((s) => !BARE.test(s.trim()) && AUDIENCE.test(s));
 }
 
 /** Does this text say it was told in confidence, or put a condition on who may hear it? Errs toward yes. */
