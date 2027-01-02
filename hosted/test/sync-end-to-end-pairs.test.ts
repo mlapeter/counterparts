@@ -168,7 +168,10 @@ for (let seed = from; seed <= to; seed += 1) {
       done.push("everyone hears everyone");
       for (const m of machines) {
         m.offline = false;
-        if (off.has(m)) await m.syncOn();
+        // K-12, until it is fixed: one killed as its sign-in was renewed, and not back within minutes, has to sign in again.
+        const lost = KILLS && !off.has(m) && /isn't signed in/.test((await m.cli(["sync"])).text);
+        if (lost) done.push(`${m.name} signs in again (K-12)`);
+        if (off.has(m) || lost) await m.syncOn();
       }
       await level(...machines);
       // Past every delete's day, by the slowest clock too.

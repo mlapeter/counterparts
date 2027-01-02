@@ -361,6 +361,16 @@ async function onlyOnTheLaptop({ w, laptop, desk }: Home): Promise<string> {
   await level(laptop, desk);
   return id;
 }
+known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
+  await w.pass(2 * HOUR);
+  const id = await save(laptop, ATTIC);
+  await laptop.workerKilled("/oauth/token", "after");
+  await w.pass(10 * HOUR);
+  await laptop.worker();
+  assert.doesNotMatch((await laptop.cli(["sync"])).text, /Stopped/);
+  await level(laptop, desk);
+  await is([desk], id, "live");
+});
 /** Two months in which she asks for other things: the laptop, used every day, has let these go, and the desk, used on Saturdays, has not. */
 async function letGoOnTheLaptop({ w, laptop, desk, online }: Home, ...ids: string[]): Promise<void> {
   for (let d = 1; d <= 62; d += 1) {
