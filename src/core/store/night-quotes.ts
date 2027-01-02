@@ -98,7 +98,9 @@ const EVERY = 1_000_000;
  * them (`sync/deletes.ts#noteSaidAlso`), for after it nobody here can tell. By the measure of `rowsSaying`, but the rows'
  * words are taken apart once and each memory held against them: the other way round is seconds in a large memory.
  */
-export function unknownSaidIn(store: Store, rows: ReadonlySet<string>, but: ReadonlySet<string>): string[] {
+export function unknownSaidIn(store: Store, named: ReadonlySet<string>, but: ReadonlySet<string>): string[] {
+  // My page goes by a name of its own among them (`MY_PAGE`).
+  const rows = new Set([...named, ...(named.has(MY_PAGE) ? (store.syncRead((t) => myPages(t.db)) ?? []) : [])]);
   const texts = [
     ...store.dreams({ limit: EVERY }).filter((d) => rows.has(d.id)).map((d) => `${d.title ?? ""}\n${d.journal ?? ""}`),
     ...store.reflections({ limit: EVERY }).filter((r) => rows.has(r.id)).map((r) => `${r.entry ?? ""}\n${r.share ?? ""}\n${saidInDetail(r.detail)?.words ?? ""}`),
