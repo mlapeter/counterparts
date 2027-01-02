@@ -9,6 +9,9 @@
  *   A B       that computer's turn: a round with the account if sync is on, erases that are due, its worker
  *   -A -B     sync is turned off there      +A +B  and on again, which is a turn too
  *   day       25 hours go by, the server's own timer with them
+ *   nA nB     a second memory, N, saved there, before Q: Q quotes both then, where both can be read
+ *   xA xB xO  N is deleted there      vA vB vO  and that is taken back
+ *   eA eB     N is erased there at once, by the command, on a delete already or not
  *   C         a third computer joins, and has a turn                   c  another turn of it
  *
  * LEFT OUT, as the same order or no order:
@@ -17,13 +20,14 @@
  *   - two steps side by side on two places that don't touch what the other does: only one way round is run
  *   - turns, and sync turned on, at the very end: `Orders.finish` begins with them, A before B
  *   - a day that goes by before anything is deleted
+ *   - N, unless it is asked for (`SYNC_ORDERS_TWO=1`, or an order that begins with it)
  *   - orders with no delete (run only to see what can follow)
  */
 import type { Name, Orders } from "./sync-orders-kit.js";
 
-export const STEPS = ["tB", "qA", "qB", "qO", "rA", "rB", "rO", "hA", "hB", "dA", "dB", "dO", "uA", "uB", "uO", "-A", "-B", "+A", "+B", "A", "B", "day", "C", "c"] as const;
+export const STEPS = ["tB", "qA", "qB", "qO", "rA", "rB", "rO", "hA", "hB", "dA", "dB", "dO", "uA", "uB", "uO", "nA", "nB", "xA", "xB", "xO", "vA", "vB", "vO", "eA", "eB", "-A", "-B", "+A", "+B", "A", "B", "day", "C", "c"] as const;
 export type Step = (typeof STEPS)[number];
-const MOST: Partial<Record<string, number>> = { t: 1, q: 1, r: 1, h: 1, d: 2, u: 1, "-": 1, "+": 1, day: 2, C: 1, c: 1 };
+const MOST: Partial<Record<string, number>> = { t: 1, q: 1, r: 1, h: 1, d: 2, u: 1, n: 1, x: 1, v: 1, e: 1, "-": 1, "+": 1, day: 2, C: 1, c: 1 };
 
 const kind = (s: Step): string => (s === "day" ? "day" : s === "A" || s === "B" ? "turn" : s[0]!);
 const place = (s: Step): string => (s === "day" ? "*" : s === "C" || s === "c" ? "C" : s.length === 1 ? s : s[1]!);
@@ -31,7 +35,10 @@ const place = (s: Step): string => (s === "day" ? "*" : s === "C" || s === "c" ?
 const local = (s: Step): boolean => s !== "day" && place(s) !== "O" && !["turn", "+", "C", "c"].includes(kind(s));
 
 /** Can this follow, going by the order alone? */
-export function mayFollow(order: readonly Step[], s: Step, online: boolean, felt = false): boolean {
+export function mayFollow(order: readonly Step[], s: Step, online: boolean, felt = false, two = false): boolean {
+  if (kind(s) === "n" && (!two || order.some((x) => kind(x) === "q"))) return false;
+  if (["x", "v", "e"].includes(kind(s)) && !order.some((x) => kind(x) === "n")) return false;
+  if (kind(s) === "v" && !order.some((x) => kind(x) === "x")) return false;
   if (kind(s) === "h" && !felt) return false;
   if (!online && place(s) === "O") return false;
   const n = order.filter((x) => kind(x) === kind(s) && (kind(s) !== "-" && kind(s) !== "+" ? true : place(x) === place(s))).length;
@@ -53,7 +60,7 @@ export function mayFollow(order: readonly Step[], s: Step, online: boolean, felt
     const news = (x: Step): boolean => x === "day" || (place(x) === mine && x !== `-${mine}`) || (!off(mine) && !local(x));
     if (!since.some(news)) return at === -1 && !off(mine) && mine === "A";
     // With sync off a turn only erases what is due.
-    if (off(mine) && (!since.includes("day") || !order.some((x) => kind(x) === "d"))) return false;
+    if (off(mine) && (!since.includes("day") || !order.some((x) => ["d", "x"].includes(kind(x))))) return false;
   }
   if (last !== undefined) {
     // Side by side on two computers, and neither hears of the other: A's first, then B's, then the online memory's.
@@ -70,9 +77,11 @@ export function mayFollow(order: readonly Step[], s: Step, online: boolean, felt
 /** Is the end of it already the beginning of `finish`? */
 export function endsIdle(order: readonly Step[]): boolean {
   const last = order.at(-1);
-  return last !== undefined && (["turn", "+"].includes(kind(last)) || last === "c");
+  // A turn with sync off erases by its own clock, and the one `finish` begins with is a round.
+  const off = (p: string): boolean => order.filter((x) => x === `-${p}`).length > order.filter((x) => x === `+${p}`).length;
+  return last !== undefined && ((kind(last) === "turn" && !off(place(last))) || kind(last) === "+" || last === "c");
 }
-export const deletes = (order: readonly Step[]): boolean => order.some((x) => kind(x) === "d");
+export const deletes = (order: readonly Step[]): boolean => order.some((x) => ["d", "x", "e"].includes(kind(x)));
 
 /** Can it be done there and then? */
 export function possible(w: Orders, s: Step): boolean {
@@ -82,9 +91,18 @@ export function possible(w: Orders, s: Step): boolean {
       // Once M is there, by any id, the same words again are a repeat.
       return w.stands(w.at(p)) === "gone" && ![...w.m.values()].some((id) => w.at(p).store.isErased(id));
     case "q":
+      return w.seen(p) !== null && (w.n.size === 0 || w.seen(p, "N") !== null);
     case "h":
     case "d":
       return w.seen(p) !== null;
+    case "n":
+      return w.n.size === 0;
+    case "x":
+      return w.seen(p, "N") !== null;
+    case "v":
+      return w.held(p, "N") !== null;
+    case "e":
+      return w.seen(p, "N") !== null || w.held(p, "N") !== null;
     case "r":
       return w.rewordable(p);
     case "u":
@@ -113,6 +131,18 @@ export async function take(w: Orders, s: Step): Promise<boolean> {
       return true;
     case "u":
       await w.undo(p);
+      return true;
+    case "n":
+      await w.saveN(p);
+      return true;
+    case "x":
+      await w.remove(p, "N");
+      return true;
+    case "v":
+      await w.undo(p, "N");
+      return true;
+    case "e":
+      await w.erase(p, "N");
       return true;
     case "-":
       w.off(p);

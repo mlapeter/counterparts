@@ -39,6 +39,12 @@ const TITLE_WORD = "quimbel";
 export const M_SAYS = "The zorblat kettle stands behind seven copper pans on the third shelf of the boathouse.";
 /** M whole: long enough to fill pages of its own in the database file, which a row that is emptied leaves behind there. */
 const M_WHOLE = `${M_SAYS} ${Array.from({ length: 110 }, (_, i) => `Hook ${String(i)} holds ladle number ${String(i * 7 + 3)}.`).join(" ")} The last ladle is the zorblat one.`;
+/** The second memory, N, that the same row may quote (`sync-orders-steps.ts`: n, x, v, e). Its word is in it and in what quotes it. */
+const N_WORD = "plimsook";
+const N_SAYS = "Old Farrow wound the plimsook clock eleven turns before walking down to chapel.";
+const N_WHOLE = `${N_SAYS} ${Array.from({ length: 60 }, (_, i) => `Weight ${String(i)} drops after ${String(i * 3 + 2)} minutes.`).join(" ")} Nobody else winds the plimsook one.`;
+/** Which of the two: each is looked at by what became of it. */
+export type Who = "M" | "N";
 /** Shares a phrase of five words with M, and is to be as it was whatever happens. */
 const CONTROL = "Tomas wants the third shelf of the larder painted before the frost.";
 const CONTROL_WHY = "he said so beside the third shelf of the larder";
@@ -58,13 +64,14 @@ const MARKED = "Ines carries the spare oars down to the slipway herself.";
  * `feeling` a newer wording of M without the word, with M's feeling copied, whose words have it
  * `rich`    as `own`, with a feeling about it whose words say M and a tag that is it
  * `late`    what was felt about M itself, later, by somebody who may not have heard (by the tool)
+ * `felt`    what was felt about another memory (by the tool)
  * `away`    why a reflection's own memory, in clean words, was put away (NO DOOR): the words stand, the reason goes
  * `all`     settle, mark, page, night and late at once, for the longer orders: what one of them makes an erase do may hide
  *           another's fault, so the shorter ones are run of each alone
  *
  * The marked memory and one of the pair were saved on both computers before they met, so that they have two ids.
  */
-export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late", "away", "all"] as const;
+export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late", "felt", "away", "all"] as const;
 export type Carrier = (typeof CARRIERS)[number];
 /** Made of store calls: no tool, command or night that is known makes or rewords these so. Every other order is made of doors alone. */
 export const NO_DOOR: ReadonlySet<Carrier> = new Set(["own", "rich", "away"]);
@@ -140,6 +147,10 @@ export class Orders {
   private readonly t: Template | null;
   /** M's ids, by where each was saved. */
   readonly m = new Map<Name, string>();
+  /** N's, if there is one. */
+  readonly n = new Map<Name, string>();
+  private readonly of = (who: Who): Map<Name, string> => (who === "M" ? this.m : this.n);
+  private readonly both = (): Who[] => (this.n.size === 0 ? ["M"] : ["M", "N"]);
   /** Every id that quotes, or took something of M over. */
   q: string | null = null;
   qs: string[] = [];
@@ -148,6 +159,10 @@ export class Orders {
   private readonly said = new Map<Name, Set<string>>();
   /** Deletes that were asked, and those taken back with an answer that says so. */
   readonly deleted = new Map<string, "asked" | "undone">();
+  private readonly deletedN = new Map<string, "asked" | "undone">();
+  private readonly askedOf = (who: Who): Map<string, "asked" | "undone"> => (who === "M" ? this.deleted : this.deletedN);
+  /** Where one of them was erased, `<place> <who>`: it may come back there, undone elsewhere. */
+  private readonly erasedAt = new Set<string>();
   private controlWas = "";
 
   private constructor(root: string, gone: () => void, carrier: Carrier, t: Template | null) {
@@ -315,51 +330,64 @@ export class Orders {
     this.m.set(n, id);
     if (this.deleted.size > 0) this.later.add(id);
   }
-  /** What M says there, and the id it is under; null when nobody there can read it. */
-  seen(n: Name): string | null {
+  async saveN(n: Name): Promise<void> {
+    this.n.set(n, await this.save(this.at(n), N_WHOLE, { title: "Who winds a clock" }));
+  }
+  /** What M (or N) says there, and the id it is under; null when nobody there can read it. */
+  seen(n: Name, who: Who = "M"): string | null {
     const s = this.at(n).store;
-    for (const id of this.m.values()) {
+    for (const id of this.of(who).values()) {
       const here = s.syncRead((t) => t.here(id)) ?? id;
       const row = s.row(here);
-      if (row !== undefined && row.body.includes(WORD) && s.holdState(here) === null && !s.isErased(here)) return here;
+      if (row !== undefined && row.body.includes(wordOf(who)) && s.holdState(here) === null && !s.isErased(here)) return here;
     }
     return null;
   }
-  held(n: Name): string | null {
+  held(n: Name, who: Who = "M"): string | null {
     const s = this.at(n).store;
-    for (const id of this.m.values()) {
+    for (const id of this.of(who).values()) {
       const here = s.syncRead((t) => t.here(id)) ?? id;
-      if (s.row(here)?.body.includes(WORD) === true && s.holdState(here) !== null && !s.isErased(here)) return here;
+      if (s.row(here)?.body.includes(wordOf(who)) === true && s.holdState(here) !== null && !s.isErased(here)) return here;
     }
     return null;
   }
-  async remove(n: Name): Promise<void> {
-    const id = this.seen(n)!;
+  /** Online too by `remember`: its `delete_memory` is a name the hosted door gives to this. */
+  async remove(n: Name, who: Who = "M"): Promise<void> {
+    const id = this.seen(n, who)!;
     if (this.qs.some((x) => this.at(n).store.row(x) !== undefined)) this.titleStays = true;
     time.pass(1_000);
     await this.at(n).server.call("recall", { ids: [id] });
-    const r = sc(await this.at(n).server.call(n === "O" ? "delete_memory" : "remember", n === "O" ? { id } : { remove: { id } }));
-    const got = (n === "O" ? r : r["remove"]) as Said;
+    const r = sc(await this.at(n).server.call("remember", { remove: { id } }));
+    const got = r["remove"] as Said;
     if (got["ok"] !== true) throw new Error(`remove: ${JSON.stringify(r).slice(0, 400)}`);
-    this.deleted.set(`${n} ${id}`, "asked");
+    this.askedOf(who).set(`${n} ${id}`, "asked");
   }
-  async undo(n: Name): Promise<void> {
-    const id = this.held(n)!;
+  /** At once, by the command, whether or not it was on a delete already. */
+  async erase(n: Name, who: Who): Promise<void> {
+    const id = this.seen(n, who) ?? this.held(n, who)!;
+    time.pass(1_000);
+    const told: string[] = [];
+    const code = await cli(["remove", id, "--confirm", "--dir", this.at(n).dir], { io: { out: (l) => void told.push(l), err: (l) => void told.push(l), prompt: async () => id } });
+    if (code !== 0) throw new Error(`erase: ${told.join(" ").slice(0, 400)}`);
+    this.askedOf(who).set(`${n} ${id}`, "asked");
+  }
+  async undo(n: Name, who: Who = "M"): Promise<void> {
+    const id = this.held(n, who)!;
     time.pass(1_000);
     await this.at(n).server.call("recall", { handle: "deleted" });
-    const r = sc(await this.at(n).server.call(n === "O" ? "delete_memory" : "remember", n === "O" ? { id, undo: true } : { remove: { id, undo: true } }));
-    this.deleted.set(`${n} ${id}`, "undone");
-    void r;
+    const r = sc(await this.at(n).server.call("remember", { remove: { id, undo: true } }));
+    if ((r["remove"] as Said | undefined)?.["ok"] !== true) throw new Error(`undo: ${JSON.stringify(r).slice(0, 400)}`);
+    this.askedOf(who).set(`${n} ${id}`, "undone");
   }
 
   /** Something felt about M, where it can be read. */
   async feel(n: Name): Promise<void> {
-    await this.felt(this.at(n), this.seen(n)!);
+    await this.felt(this.at(n), this.seen(n)!, `the zorblat lid rattled on ${n} that day`);
   }
-  private async felt(p: Place, id: string): Promise<void> {
+  private async felt(p: Place, id: string, words: string): Promise<void> {
     time.pass(1_000);
     await p.server.call("recall", { ids: [id] });
-    const r = sc(await p.server.call("remember", { feelingsNow: [{ id, emotion: "glad", core: "happy", strength: 0.6, whose: "mine", carried_by: `the zorblat lid rattled on ${p.name} that day` }] }));
+    const r = sc(await p.server.call("remember", { feelingsNow: [{ id, emotion: "glad", core: "happy", strength: 0.6, whose: "mine", carried_by: words }] }));
     if (!p.store.feelingsFor(id).some((f) => (f.carried_by ?? "").includes(WORD))) throw new Error(`felt: ${JSON.stringify(r).slice(0, 400)}`);
   }
   private async reflect(p: Place, entry: string, cites: readonly string[]): Promise<boolean> {
@@ -382,10 +410,15 @@ export class Orders {
     time.pass(1_000);
     await p.server.call("recall", { ids: [id] });
     const before = new Set(p.store.list());
-    const tells = `What stays with me this week: ${M_WHOLE}`;
+    // With N there, the one row says both.
+    const says = this.n.size === 0 ? M_SAYS : `${M_SAYS} ${N_SAYS}`;
+    const tells = `What stays with me this week: ${M_WHOLE}${this.n.size === 0 ? "" : ` ${N_WHOLE}`}`;
     switch (as) {
       case "late":
-        await this.feel(n);
+        await this.felt(p, id, this.n.size === 0 ? `the zorblat lid rattled on ${n} that day` : says);
+        break;
+      case "felt":
+        await this.felt(p, this.ids(p).marked, says);
         break;
       case "own":
       case "rich": {
@@ -413,17 +446,17 @@ export class Orders {
       case "settle": {
         const [holds, over] = this.ids(p).pair;
         await p.server.call("recall", { ids: [holds, over] });
-        const r = sc(await p.server.call("remember", { settle: { holds, over, how: "corrected", why: `she told me so: ${M_SAYS}` } }));
+        const r = sc(await p.server.call("remember", { settle: { holds, over, how: "corrected", why: `she told me so: ${says}` } }));
         if (!/"(?:ok|settled)":true/.test(JSON.stringify(r))) return false;
         break;
       }
       case "page":
-        await this.page(p, `## Core\n\nI keep the boat notes, and ${n} adds to them.`, `because ${M_SAYS}`);
+        await this.page(p, `## Core\n\nI keep the boat notes, and ${n} adds to them.`, `because ${says}`);
         break;
       case "mark": {
         const { marked } = this.ids(p);
         await p.server.call("recall", { ids: [marked] });
-        const r = sc(await p.server.call("remember", { remark: { id: marked, about: "us", why: `since ${M_SAYS}` } }));
+        const r = sc(await p.server.call("remember", { remark: { id: marked, about: "us", why: `since ${says}` } }));
         if (JSON.stringify(r).includes('"ok":false')) return false;
         break;
       }
@@ -441,7 +474,7 @@ export class Orders {
   /** Q told again without the word, where it was quoted or where it came to. */
   rewordable(n: Name): boolean {
     const s = this.at(n).store;
-    if (this.q === null || this.carrier === "late" || this.carrier === "away") return false;
+    if (this.q === null || ["late", "felt", "away"].includes(this.carrier)) return false;
     if (this.carrier === "settle") return s.contradictionBetween(...this.ids(this.at(n)).pair)?.state === "settled";
     if (["page", "mark", "all"].includes(this.carrier)) return true;
     const here = s.syncRead((t) => t.here(this.q!)) ?? this.q;
@@ -492,7 +525,8 @@ export class Orders {
   // ── looking ───────────────────────────────────────────────────────────────
 
   /** Where the word is in a place: `table.column [row's kind]`, or `file` with why no row says it. */
-  words(p: Place): string[] {
+  words(p: Place, who: Who = "M"): string[] {
+    if (who === "N") return this.saying(p, N_WORD);
     return [...this.saying(p, WORD), ...(this.carrier === "update" && !this.titleStays ? this.saying(p, TITLE_WORD).map((x) => `M's title in ${x}`) : [])];
   }
   /**
@@ -534,16 +568,19 @@ export class Orders {
       const now = p.store.syncRead((t) => t.db.all<{ k: string; id: string }>("SELECT seq AS k, memory_id AS id FROM removal_record WHERE stage = 'complete'")) ?? [];
       const fresh = now.filter((r) => !had.has(String(r.k)));
       for (const r of fresh) had.add(String(r.k));
-      const ours = new Set([...this.m.values()].flatMap((id) => [id, p.store.syncRead((t) => t.here(id)) ?? id]));
-      if (!fresh.some((r) => ours.has(r.id)) || this.stands(p) !== "gone") continue;
-      // What is due to others stays in the log till they have read it, and waits for its time there (`sync/CONTRACT.md` 12).
-      for (const where of this.words(p)) this.found.push({ what: "complete was said with the word there", where: `${p.name}: ${where}` });
+      for (const who of this.both()) {
+        const ours = [...this.of(who).values()].flatMap((id) => [id, p.store.syncRead((t) => t.here(id)) ?? id]);
+        if (ours.some((id) => p.store.isErased(id))) this.erasedAt.add(`${p.name} ${who}`);
+        if (!fresh.some((r) => ours.includes(r.id)) || this.stands(p, who) !== "gone") continue;
+        // What is due to others stays in the log till they have read it, and waits for its time there (`sync/CONTRACT.md` 12).
+        for (const where of this.words(p, who)) this.found.push({ what: `complete was said with ${theWord(who)} there`, where: `${p.name}: ${where}` });
+      }
     }
   }
   /** M there, whichever id it has: one that can be read, one on a delete, one that is only on this computer, or none. */
-  stands(p: Place): "here" | "held" | "only here" | "gone" {
+  stands(p: Place, who: Who = "M"): "here" | "held" | "only here" | "gone" {
     let out: "here" | "held" | "only here" | "gone" = "gone";
-    for (const id of this.m.values()) {
+    for (const id of this.of(who).values()) {
       const here = p.store.syncRead((t) => t.here(id)) ?? id;
       const row = p.store.row(here);
       if (row === undefined || row.body === "" || p.store.isErased(here)) continue;
@@ -581,48 +618,63 @@ export class Orders {
     return this.found;
   }
   private look(early: boolean): void {
+    for (const who of this.both()) this.lookAt(who, early);
     const all = [...this.places.values()];
-    const is = all.map((p) => [p.name, this.stands(p)] as const);
-    const anywhere = is.filter(([, s]) => s !== "gone");
-    const say = (what: string, where: string): void => void this.found.push({ what, where });
-    if (anywhere.length === 0) {
-      for (const p of all)
-        for (const where of this.words(p)) {
-          // An entry that quotes and names nobody waits in the log for its time, and goes then.
-          if (early && /^sync_(?:log|aside)\./.test(where)) continue;
-          say(early ? "the word is there two days after" : "the word is there at the end", `${p.name}: ${where}`);
-        }
-    } else if (!early) {
-      const only = anywhere.filter(([, s]) => s === "only here");
-      if (only.length === anywhere.length) {
-        for (const p of all) if (this.stands(p) === "gone") for (const where of this.words(p)) say("only on one computer, and the word is on another", `${p.name}: ${where}`);
-      } else {
-        if (anywhere.length < all.length || anywhere.some(([, s]) => s !== "here")) say("M stands in some places and not in others", is.map(([n, s]) => `${n} ${s}`).join(", "));
-        else if (this.deleted.size > 0 && [...this.deleted.values()].every((x) => x === "asked") && !this.laterStands(all[0]!)) say("M was deleted, never undone, and is there", is.map(([n, s]) => `${n} ${s}`).join(", "));
-        const body = (p: Place, id: string): string =>
-          ((here) => ((r) => (r === undefined ? "never here" : `${r.title ?? ""} | ${r.body} | ${p.store.feelingsFor(here).map((f) => f.carried_by ?? "").sort().join(" + ")}`))(p.store.row(here)))(p.store.syncRead((t) => t.here(id)) ?? id);
-        for (const id of new Set([...this.m.values(), ...this.qs])) {
-          // One was said again and stays, and the one that was deleted went, with what quoted it then.
-          if (this.laterStands(all[0]!) && !this.later.has(id)) continue;
-          const texts = new Map(all.map((p) => [p.name, body(p, id)]));
-          if (new Set(texts.values()).size > 1) say("undone, and not the same words everywhere", `${kindOf(id, this)}: ${[...texts].map(([n, t]) => `${n} "${t.slice(0, 60)}"`).join("; ")}`);
-          else if (/redacted|taken out/i.test([...texts.values()][0]!)) say("undone, and its words are gone", kindOf(id, this));
-        }
-        // One that joins once the log has let its words go gets a reason's place without the reason, with no delete at all.
-        if (!this.laterStands(all[0]!)) for (const p of all.filter((x) => x.name !== "C" && x.name !== "D")) for (const t of ["taken out with a deleted memory", "no longer kept"]) if (p.store.syncRead((x) => JSON.stringify(x.db.all("SELECT why AS w FROM contradiction_settles UNION ALL SELECT reason FROM core_events UNION ALL SELECT reason FROM versions UNION ALL SELECT meta FROM memories")).includes(t)) === true) say("undone, and a reason is gone", p.name);
-      }
-    }
     if (!early && this.clean !== null)
       for (const p of all) {
         const { id, text } = this.clean;
         const now = id === "page" ? p.server.counterpart.self.page()?.body : p.store.row(p.store.syncRead((t) => t.here(id)) ?? id)?.body;
-        if (now !== text) say("the clean new text of Q doesn't stand", `${p.name}: ${now === undefined ? "never here" : `"${now.slice(0, 70)}"`}`);
+        if (now !== text) this.found.push({ what: "the clean new text of Q doesn't stand", where: `${p.name}: ${now === undefined ? "never here" : `"${now.slice(0, 70)}"`}` });
       }
-    if (!early) for (const p of all) if (this.control(p) !== this.controlWas) say("what only shared a phrase was changed", `${p.name}: ${this.control(p)} was ${this.controlWas}`);
+    if (!early) for (const p of all) if (this.control(p) !== this.controlWas) this.found.push({ what: "what only shared a phrase was changed", where: `${p.name}: ${this.control(p)} was ${this.controlWas}` });
+  }
+  private lookAt(who: Who, early: boolean): void {
+    const all = [...this.places.values()];
+    const is = all.map((p) => [p.name, this.stands(p, who)] as const);
+    const laterStands = who === "M" && this.laterStands(all[0]!);
+    // The other one went, and took its words out of what says both.
+    const otherWent = this.both().some((x) => x !== who && all.every((p) => this.stands(p, x) === "gone"));
+    /**
+     * A KNOWN LIMIT (`sync/CONTRACT.md` 13, known difference 2): erased there by its own clock, and undone elsewhere. It
+     * comes back there, and what that erase emptied in other rows doesn't, on that computer alone.
+     */
+    const emptied = (p: Place): boolean => this.both().some((x) => this.erasedAt.has(`${p.name} ${x}`) && this.stands(p, x) !== "gone");
+    const anywhere = is.filter(([, s]) => s !== "gone");
+    const say = (what: string, where: string): void => void this.found.push({ what, where });
+    if (anywhere.length === 0) {
+      for (const p of all)
+        for (const where of this.words(p, who)) {
+          // An entry that quotes and names nobody waits in the log for its time, and goes then.
+          if (early && /^sync_(?:log|aside)\./.test(where)) continue;
+          say(early ? `${theWord(who)} is there two days after` : `${theWord(who)} is there at the end`, `${p.name}: ${where}`);
+        }
+    } else if (!early) {
+      const only = anywhere.filter(([, s]) => s === "only here");
+      if (only.length === anywhere.length) {
+        for (const p of all) if (this.stands(p, who) === "gone") for (const where of this.words(p, who)) say("only on one computer, and the word is on another", `${p.name}: ${where}`);
+      } else {
+        if (anywhere.length < all.length || anywhere.some(([, s]) => s !== "here")) say(`${who} stands in some places and not in others`, is.map(([n, s]) => `${n} ${s}`).join(", "));
+        else if (this.askedOf(who).size > 0 && [...this.askedOf(who).values()].every((x) => x === "asked") && !laterStands) say(`${who} was deleted, never undone, and is there`, is.map(([n, s]) => `${n} ${s}`).join(", "));
+        const body = (p: Place, id: string): string =>
+          ((here) => ((r) => (r === undefined ? "never here" : `${r.title ?? ""} | ${r.body} | ${p.store.feelingsFor(here).map((f) => f.carried_by ?? "").sort().join(" + ")}`))(p.store.row(here)))(p.store.syncRead((t) => t.here(id)) ?? id);
+        for (const id of new Set([...this.of(who).values(), ...this.qs, ...(this.carrier === "felt" ? [this.t!.ids.marked] : [])])) {
+          const isQ = ![...this.of(who).values()].includes(id);
+          // One was said again and stays, and the one that was deleted went, with what quoted it then.
+          if (laterStands && !this.later.has(id)) continue;
+          const texts = new Map(all.filter((p) => !isQ || !emptied(p)).map((p) => [p.name, body(p, id)]));
+          if (new Set(texts.values()).size > 1) say("undone, and not the same words everywhere", `${kindOf(id, this)}: ${[...texts].map(([n, t]) => `${n} "${t.slice(0, 60)}"`).join("; ")}`);
+          else if (!(isQ && otherWent) && /redacted|taken out/i.test([...texts.values()][0] ?? "")) say("undone, and its words are gone", kindOf(id, this));
+        }
+        // One that joins once the log has let its words go gets a reason's place without the reason, with no delete at all.
+        if (!laterStands && !otherWent) for (const p of all.filter((x) => x.name !== "C" && x.name !== "D" && !emptied(x))) for (const t of ["taken out with a deleted memory", "no longer kept"]) if (p.store.syncRead((x) => JSON.stringify(x.db.all("SELECT why AS w FROM contradiction_settles UNION ALL SELECT reason FROM core_events UNION ALL SELECT reason FROM versions UNION ALL SELECT meta FROM memories")).includes(t)) === true) say("undone, and a reason is gone", p.name);
+      }
+    }
   }
 }
+const wordOf = (who: Who): string => (who === "M" ? WORD : N_WORD);
+const theWord = (who: Who): string => (who === "M" ? "the word" : "N's word");
 
-const kindOf = (id: string, w: Orders): string => ([...w.m.values()].includes(id) ? "M" : id === w.q || w.qs.includes(id) ? "Q" : "another");
+const kindOf = (id: string, w: Orders): string => ([...w.m.values()].includes(id) ? "M" : [...w.n.values()].includes(id) ? "N" : id === w.q || w.qs.includes(id) ? "Q" : "another");
 
 /** A clone where the disk can, so that it costs no room. */
 function copyDir(from: string, to: string): void {

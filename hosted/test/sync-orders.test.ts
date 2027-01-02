@@ -5,6 +5,7 @@
  *   SYNC_ORDERS=own:5,night:4     every order of up to so many steps after the first save, for these carriers
  *   SYNC_ORDERS_PART=1/2          a half of them (by what the second and third steps are)
  *   SYNC_ORDERS_ONLINE=1          with the steps done at the online memory (qO, rO, dO, uO)
+ *   SYNC_ORDERS_TWO=1             with a second memory, N, that Q quotes too (nA, nB, and then xA, vA, eA and so on)
  *   SYNC_ORDERS_STEPS=qA,dA,A     with these steps alone, for longer ones
  *   SYNC_ORDERS_FROM=qA.dA        only those that begin so
  *   SYNC_ORDERS_ONE=own:qA.dA.A   this one, told
@@ -38,7 +39,7 @@ async function ran(carrier: Carrier, order: readonly Step[], look: boolean, tell
   const w = Orders.open(start, carrier);
   spent.open += performance.now() - t0;
   const say = (s: string): void => {
-    if (tell) console.log(`${s}\n${[...w.places.values()].map((p) => `    ${p.name} M ${w.stands(p)}; ${w.words(p).join(", ")}`).join("\n")}`);
+    if (tell) console.log(`${s}\n${[...w.places.values()].map((p) => `    ${p.name} M ${w.stands(p)}; ${w.words(p).join(", ")}${w.n.size === 0 ? "" : `\n      N ${w.stands(p, "N")}; ${w.words(p, "N").join(", ")}`}`).join("\n")}`);
   };
   try {
     await w.saveM("A");
@@ -47,7 +48,7 @@ async function ran(carrier: Carrier, order: readonly Step[], look: boolean, tell
       if (!(await take(w, s))) return { found: null, next: [] };
       say(s);
     }
-    const next = STEPS.filter((s) => (only === undefined || only.includes(s)) && mayFollow(order, s, online, carrier === "update" || carrier === "feeling") && possible(w, s));
+    const next = STEPS.filter((s) => (only === undefined || only.includes(s)) && mayFollow(order, s, online, carrier === "update" || carrier === "feeling", two) && possible(w, s));
     spent.steps += performance.now() - t0;
     const t1 = performance.now();
     const found = look ? await w.finish() : [];
@@ -64,6 +65,7 @@ async function ran(carrier: Carrier, order: readonly Step[], look: boolean, tell
 const spent = { open: 0, steps: 0, finish: 0 };
 const out = (x: unknown): void => void (process.env["SYNC_ORDERS_OUT"] !== undefined && appendFileSync(process.env["SYNC_ORDERS_OUT"], `${JSON.stringify(x)}\n`));
 const only = process.env["SYNC_ORDERS_STEPS"]?.split(",");
+const two = process.env["SYNC_ORDERS_TWO"] === "1";
 const online = process.env["SYNC_ORDERS_ONLINE"] === "1";
 
 /** Red on 0a8141203 or e12c58c43, each the shortest of its cause. */
