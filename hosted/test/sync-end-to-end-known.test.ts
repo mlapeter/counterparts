@@ -754,6 +754,25 @@ for (const back of [true, false])
     await level(laptop, desk);
     for (const p of everywhere) assert.equal(await p.look((s) => s.contradictionBetween(a, b)?.how), "open", p.name);
   });
+for (const off of [true, false])
+  (off ? known : holds)("K-19", `a night was shown two memories and told one; the other is deleted and erased ${off ? "with sync off, before the night was sent" : "with sync on"}: the reflection reads the same everywhere`, async (h) => {
+    const { w, laptop, desk, everywhere } = h;
+    const ids = [await save(laptop, BARREL), await save(desk, PRESS)];
+    await level(laptop, desk);
+    assert.ok(await nightQuoting(desk, [ids[1]!], { cite: true }));
+    if (off) await desk.syncOff();
+    await forget(desk, ids[0]!);
+    for (let d = 0; d < 2; d += 1) {
+      await w.pass(26 * HOUR);
+      await desk.worker();
+    }
+    await is([desk], ids[0]!, "erased");
+    if (off) await desk.syncOn();
+    await daysLater(h);
+    await is(everywhere, ids[0]!, "erased");
+    await alike(...everywhere);
+    await w.nothingOfErased();
+  });
 known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
   await w.pass(2 * HOUR);
   const id = await save(laptop, ATTIC);

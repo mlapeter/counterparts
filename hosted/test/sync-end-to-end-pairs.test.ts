@@ -16,7 +16,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DAY, HOUR, MINUTE, Machine, World, alike, correct, feel, forget, level, nightQuoting, onlyHere, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
+import { DAY, HOUR, MINUTE, Machine, World, alike, correct, feel, forget, level, nightQuoting, onlyHere, save, settled, standing, time, undo } from "./sync-end-to-end-kit.js";
 import type { Place, Said } from "./sync-end-to-end-kit.js";
 import { dice, range } from "./sync-end-to-end-dice.js";
 
@@ -31,6 +31,8 @@ const WHERE = ["in the attic", "behind the stove", "under the stairs", "at the b
  * then and there, every file of it, for the words of what is erased there. Two computers save the same words, often before
  * they have met; and a night tells what only another computer has as a memory (she told them to both).
  */
+/** Gone for so long that its sign-in, renewed some days before, may have run out. */
+const AWAY = 24 * DAY;
 const FULLER = 401;
 const KILLS = process.env["SYNC_E2E_KILLS"] === "1";
 const TAKE_BACKS = Number(process.env["SYNC_E2E_TAKE_BACKS"] ?? "1000");
@@ -90,6 +92,8 @@ for (let seed = from; seed <= to; seed += 1) {
         for (const id of wordings.get(thing)!) if (is.includes((await standing(p, id)).is)) out.push(id);
         return out;
       };
+      const since = new Map<Machine, number>();
+      const away = new Set<Machine>();
       for (let i = 0; i < 110; i += 1) {
         // Each step rolls its own, so that a failure can be tried again with fewer.
         if (only !== undefined && !only.has(i)) continue;
@@ -158,6 +162,8 @@ for (let seed = from; seed <= to; seed += 1) {
           done.push(`${String(i)}. ${p.name}: feels something about ${short.get(id)!}`);
         } else if (what < 0.83) {
           m.offline = !m.offline;
+          if (m.offline) since.set(m, time.now());
+          else if (time.now() - since.get(m)! > AWAY) away.add(m);
           done.push(`${String(i)}. ${m.name} goes ${m.offline ? "offline" : "online"}`);
         } else if (what < 0.89) {
           if (m.offline) continue;
@@ -239,11 +245,14 @@ for (let seed = from; seed <= to; seed += 1) {
 
       done.push("everyone hears everyone");
       for (const m of machines) {
+        if (m.offline && time.now() - (since.get(m) ?? time.now()) > AWAY) away.add(m);
         m.offline = false;
+        // A sign-in ends by itself 30 days after its last renewal (`REFRESH_TTL_S`), and the command says so.
         // K-12, until it is fixed: one killed as its sign-in was renewed, and not back within minutes, has to sign in again.
         if (KILLS) await m.worker();
-        const lost = KILLS && !off.has(m) && /isn't signed in/.test((await m.cli(["sync"])).text);
-        if (lost) done.push(`${m.name} signs in again (K-12)`);
+        if (away.has(m) && !off.has(m)) await m.cli(["sync", "--now"]);
+        const lost = (KILLS || away.has(m)) && !off.has(m) && /isn't signed in/.test((await m.cli(["sync"])).text);
+        if (lost) done.push(`${m.name} signs in again (${away.has(m) ? "weeks away" : "K-12"})`);
         if (off.has(m) || lost) await m.syncOn();
       }
       await level(...machines);

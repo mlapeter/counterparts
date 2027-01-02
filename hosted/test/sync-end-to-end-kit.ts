@@ -843,6 +843,8 @@ export async function pictured(p: Place): Promise<Record<string, unknown>> {
     const out: Record<string, unknown> = {};
     for (const [id, m] of Object.entries(all)) {
       if (held(id) || s.isErased(id)) continue;
+      // What a night made of a memory that is only here stays with it, also once that one is erased (CONTRACT, "what hangs on a memory that is only here").
+      if (s.syncRead((t) => t.whyHere(t.here(id))) === "made-from-what-is-only-here") continue;
       // The print of the words it was first made from goes where a delete was heard of (`quoted.ts`): nobody is shown it.
       const meta = m["meta"] as { readonly origin?: object } | undefined;
       const origin = { ...meta?.origin, spanHash: undefined };
@@ -865,9 +867,9 @@ async function prints(p: Place): Promise<Map<string, { readonly session: string;
   });
 }
 
-/** What is on this computer and, by decision, on no other, by name. */
+/** What is on this computer and, by decision, on no other, by name: taken back once the others had erased it (K-7), and what a night here made of such a one (CONTRACT, "what hangs on a memory that is only here"). */
 export async function onlyHere(p: Place): Promise<string[]> {
-  return await p.look((s) => s.list().filter((id) => s.syncRead((t) => t.whyHere(t.here(id))) === "erased-elsewhere-and-back-here").map((id) => s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))].sort()[0]) ?? id));
+  return await p.look((s) => s.list().filter((id) => s.syncRead((t) => t.whyHere(t.here(id))) !== null && ["erased-elsewhere-and-back-here", "made-from-what-is-only-here"].includes(s.syncRead((t) => t.whyHere(t.here(id))) ?? "")).map((id) => s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))].sort()[0]) ?? id));
 }
 
 /** What is in recall, the same in every one of these places: words, tags, feelings, dates, people, marks. Leaves out what CONTRACT section 4 leaves to each store: what its own librarian archived and the tags its own nights took from people's cards, my page and `Me`, and the starters; what stays on a computer (`STAYS`); and handoffs, which the online memory has no folder for. */
