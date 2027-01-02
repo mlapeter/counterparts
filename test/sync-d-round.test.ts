@@ -650,6 +650,27 @@ describe("a folder by its git address", () => {
     return at;
   };
 
+  test("a short name only this computer knows is spelled out, a token in the path is no address, and a home folder kept in git names no folder", () => {
+    const was = process.env["HOME"];
+    const home = join(root, "me");
+    mkdirSync(join(home, ".ssh"), { recursive: true });
+    process.env["HOME"] = home;
+    try {
+      writeFileSync(join(home, ".gitconfig"), '[user]\n\tname = Somebody\n[url "https://github.com/"]\n\tinsteadOf = gh:\n');
+      writeFileSync(join(home, ".ssh", "config"), "Host other github-work\n  User git\n  HostName github.com\nHost github.com\n  User git\n");
+      ["gh:someone/kiln", "git@github-work:Someone/Kiln.git", "ssh://git@github-work/someone/kiln.git", "git@github.com:someone/kiln.git"].forEach((url, i) => expect([url, gitAddress(repo(`short${String(i)}`, `[remote "origin"]\n\turl = ${url}\n`))]).toEqual([url, "github.com/someone/kiln"]));
+      mkdirSync(join(home, ".git"));
+      writeFileSync(join(home, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/someone/dotfiles\n');
+      expect(gitAddress(home)).toBe("github.com/someone/dotfiles");
+      expect(gitAddress(join(home, "clients", "kiln"))).toBeNull();
+    } finally {
+      if (was === undefined) delete process.env["HOME"];
+      else process.env["HOME"] = was;
+    }
+    for (const path of ["token/abc/me/kiln", "me/q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7/kiln", `ghp_${"a1B2".repeat(9)}/me/kiln`]) expect([path, normalAddress(`https://host.example/${path}`)]).toEqual([path, null]);
+    expect(normalAddress("https://host.example/token-service/kiln")).toBe("host.example/token-service/kiln");
+  });
+
   test("every way of writing one remote is one address, and a secret in it is dropped", () => {
     for (const url of ["git@github.com:Someone/Kiln.git", "https://github.com/someone/kiln", "https://me:s3cret@github.com/someone/kiln.git", "ssh://git@github.com:22/someone/kiln.git/"]) expect(normalAddress(url)).toBe("github.com/someone/kiln");
     for (const url of ["/srv/git/kiln.git", "file:///srv/git/kiln.git", "../kiln", "C:\\work\\kiln"]) expect(normalAddress(url)).toBeNull();
