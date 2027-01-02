@@ -88,6 +88,7 @@ export type { StdioOptions } from "./stdio.js";
 
 import { Counterpart } from "../../core/counterpart.js";
 import type { CounterpartEvent } from "../../core/counterpart.js";
+import { chosenDir } from "../../core/store/index.js";
 import type { Embedder } from "../../core/store/index.js";
 import type { ToldSurface } from "../../core/told.js";
 import { McpServer } from "./server.js";
@@ -154,11 +155,13 @@ function embedOf(embedder: OpenServerOptions["embedder"]): Embedder | undefined 
  * ARGUMENTS, never as ambient state this file reads for itself (scar §2.13).
  */
 export function openServer(opts: OpenServerOptions = {}): McpServer {
+  // The caller's own options, so a mistake in them is refused and not dropped.
+  const dir = chosenDir(opts);
   const embed = opts.embed ?? embedOf(opts.embedder);
   let server: McpServer | undefined;
   const counterpart = Counterpart.open({
     ...(embed === undefined ? {} : { embed }),
-    ...(opts.dir === undefined ? {} : { dir: opts.dir }),
+    dir,
     ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),
     ...(opts.timeZone === undefined ? {} : { timeZone: opts.timeZone }),
     ...(opts.pageWriterMode === undefined ? {} : { pageWriterMode: opts.pageWriterMode }),
