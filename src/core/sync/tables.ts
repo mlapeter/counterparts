@@ -197,6 +197,8 @@ export const STATE = {
   WRITER_LEVEL: "writerLevel",
   /** Since when an older build has written here without recording it. The next send reads the rows again. */
   GAP_SINCE: "gapSince",
+  /** `<n> <m>`: how many memories waited for the folder settings, and how many for a folder that is off, when a round last looked. */
+  FOLDERS_WAITING: "folders.waiting",
   /** The account's side: its log's own identity. */
   LOG_IDENTITY: "log.identity",
 } as const;
@@ -323,7 +325,9 @@ function withoutPayload(json: string): string {
 
 /** The tables, for code that is inside a write (`Store#syncStep`) or only reading (`Store#syncRead`). */
 /** Of a `sync_queue` row: it has never left, and may still be taken back. */
-const NOT_GONE = "tried_at IS NULL AND json_extract(CASE WHEN json_valid(action) THEN action ELSE '{}' END, '$.night') IS NULL";
+const NOT_GONE = "state IN ('queued', 'night') AND tried_at IS NULL";
+/** The night it is a result of, or null. */
+const NIGHT_IN = "json_extract(CASE WHEN json_valid(action) THEN action ELSE '{}' END, '$.night')";
 
 /** Of a `sync_queue` row: not a delete. Those are an id and a moment, told of memories that stay as well, so one that went says nothing of whether its memory did. */
 const SAYS_WORDS = "kind NOT IN ('hold', 'release', 'erase')";
@@ -331,9 +335,12 @@ const SAYS_WORDS = "kind NOT IN ('hold', 'release', 'erase')";
 export class SyncTables {
   /** For a builder's own SQL on `sync_*` tables, in that builder's own file (`nights.ts`, the account's log). Nothing else is touched through it. */
   readonly db: Db;
+  private readonly waits: (enough: number) => ReadonlyMap<ActionId, unknown>;
 
-  constructor(db: Db) {
+  /** `waits`: the entries that mustn't go now (`waiting.ts`), found among as many as hold `enough` that may. The store says, and everyone who sends gets these from the store. */
+  constructor(db: Db, waits: (enough: number) => ReadonlyMap<ActionId, unknown> = () => new Map()) {
     this.db = db;
+    this.waits = waits;
   }
 
   // ── state ─────────────────────────────────────────────────────────────────
@@ -403,8 +410,16 @@ export class SyncTables {
     return true;
   }
 
-  /** What is still to send, oldest first. */
+  /** What is to send now, oldest first: not what waits for its folder, and as many as asked for beside that. */
   unsent(limit = 200): QueueRow[] {
+    const wait = this.waits(limit);
+    if (wait.size === 0) return this.allUnsent(limit);
+    const ids = this.db.all<{ id: ActionId }>("SELECT action_id AS id FROM sync_queue WHERE state = 'queued' ORDER BY n").filter((r) => !wait.has(r.id)).slice(0, limit);
+    return ids.flatMap(({ id }) => this.db.get<QueueRow>("SELECT * FROM sync_queue WHERE action_id = ?", id) ?? []);
+  }
+
+  /** Everything that hasn't gone, what waits included. Not for sending. */
+  allUnsent(limit = 1_000_000): QueueRow[] {
     return this.db.all<QueueRow>("SELECT * FROM sync_queue WHERE state = 'queued' ORDER BY n LIMIT ?", limit);
   }
 
@@ -526,11 +541,11 @@ export class SyncTables {
    * most of all. The log took something that names it, or was sent it and never
    * answered (`tried_at` is set before the request leaves). One only waiting to
    * go has not travelled, nor has one an account since lost had (its `seq` is
-   * cleared). A delete that went says nothing (`SAYS_WORDS`). A night's entries go whole or not at all, so they count.
+   * cleared). A delete that went says nothing (`SAYS_WORDS`).
    */
   travelled(memory: Ref): boolean {
     return this.db.get(
-      `SELECT 1 FROM sync_queue WHERE ((state = 'sent' AND seq IS NOT NULL) OR (state IN ('queued', 'night') AND NOT (${NOT_GONE}))) AND ${SAYS_WORDS} AND instr(action, ?) > 0 LIMIT 1`,
+      `SELECT 1 FROM sync_queue WHERE ((state = 'sent' AND seq IS NOT NULL) OR (state IN ('queued', 'night') AND tried_at IS NOT NULL)) AND ${SAYS_WORDS} AND instr(action, ?) > 0 LIMIT 1`,
       JSON.stringify(memory),
     ) !== undefined;
   }
@@ -543,19 +558,28 @@ export class SyncTables {
   /**
    * It stays after all: what waited to go and names it is taken back, but for
    * deletes, which carry no word. What else those entries told of is read from
-   * the rows again. Answers how many.
+   * the rows again, but for a night's: it is told of without what stays, as one
+   * dreamed on a memory already kept is. Answers how many.
    */
   takeBack(memory: Ref, at: Instant): number {
-    const rows = this.db.all<{ action_id: string }>(
-      `SELECT action_id FROM sync_queue WHERE state = 'queued' AND ${NOT_GONE} AND ${SAYS_WORDS} AND instr(action, ?) > 0`,
-      JSON.stringify(memory),
+    return this.takeOut(
+      this.db.all<{ action_id: string; night: string | null }>(`SELECT action_id, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND ${SAYS_WORDS} AND instr(action, ?) > 0`, JSON.stringify(memory)),
+      at,
     );
+  }
+
+  /** What never left, of these kinds. */
+  notGone(kinds: readonly string[]): { action_id: string; night: string | null; action: string }[] {
+    return this.db.all(`SELECT action_id, action, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND kind IN (${kinds.map(() => "?").join()})`, ...kinds);
+  }
+
+  takeOut(rows: readonly { readonly action_id: string; readonly night: string | null }[], at: Instant): number {
     for (const { action_id: id } of rows) {
       this.db.run("DELETE FROM sync_refs WHERE place = 'queue' AND action_id = ?", id);
       this.db.run("DELETE FROM sync_queue WHERE action_id = ?", id);
       this.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'own'", id);
     }
-    if (rows.length > 0 && this.get(STATE.GAP_SINCE) === undefined) this.set(STATE.GAP_SINCE, String(at));
+    if (rows.some((r) => r.night === null) && this.get(STATE.GAP_SINCE) === undefined) this.set(STATE.GAP_SINCE, String(at));
     return rows.length;
   }
 

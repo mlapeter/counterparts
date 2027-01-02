@@ -113,7 +113,7 @@ export function mergeStores(from: Store, into: Store, opts: MergeStoresOptions):
       // Their words aren't kept here twice over: they are still in the store they came from, and a later try sends them again.
       if (!had.on) for (const r of kept) t.letGo(r.action_id);
       // Said to a log that isn't there.
-      if (!had.on) for (const q of t.unsent(1_000_000)) if (!queued.has(q.action_id)) t.db.run("DELETE FROM sync_queue WHERE action_id = ?", q.action_id);
+      if (!had.on) for (const q of t.allUnsent()) if (!queued.has(q.action_id)) t.db.run("DELETE FROM sync_queue WHERE action_id = ?", q.action_id);
       // Applied, and in no log: if the one it came into syncs, its other computers have still to hear of them (`queueRows`).
       for (const id of ours) t.db.run("UPDATE sync_applied SET seq = NULL WHERE action_id = ?", id);
       restore(t, had.state);

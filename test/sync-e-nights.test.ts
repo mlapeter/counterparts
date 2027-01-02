@@ -13,6 +13,7 @@ import { runNight } from "../src/adapters/claude-code/night-run.js";
 import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
+import { NO_FOLDER_SETTINGS } from "../src/adapters/scopes.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundReport } from "../src/adapters/sync/round.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -403,7 +404,12 @@ interface Ran {
 /** `l` null: signed out. */
 async function nightly(c: Computer, acts: Acts, l: (() => AccountLog) | null = () => through(log)): Promise<Ran> {
   const asked: SeatAct[] = [];
-  const opened = (): Counterpart => Counterpart.open({ dir: c.dir, snapshotsDir: join(root, "snaps"), now: () => c.now, budgetBytes: 9_000, timeZone: "UTC" });
+  const opened = (): Counterpart => {
+    const own = Counterpart.open({ dir: c.dir, snapshotsDir: join(root, "snaps"), now: () => c.now, budgetBytes: 9_000, timeZone: "UTC" });
+    // As the nightly run's own opener gives them (`night-run.ts`): with none, everything waits.
+    own.store.fenceWith(NO_FOLDER_SETTINGS);
+    return own;
+  };
   const seat: Seat<NightAnswer> = {
     name: "test",
     async answer(ask) {

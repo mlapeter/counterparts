@@ -199,7 +199,9 @@ import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
 import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
 import { recorderOver } from "../sync/record.js";
-import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
+import { SAYS_UNNAMED, saysUnnamed, waitingNow } from "../sync/waiting.js";
+import type { Staying, Waiting } from "../sync/waiting.js";
+import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
 import type { ActionDraft, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
@@ -1834,17 +1836,24 @@ export class Store {
    */
   fenceWith(fenced: (folder: string) => boolean | null): void {
     this.fenced = fenced;
+    this.fenceGiven = true;
   }
+  private fenceGiven = false;
   private fenced: (folder: string) => boolean | null = () => null;
 
   /** Does this folder keep its memories here? Null when that can't be told now: nothing of it may be sent. */
   folderFenced(folder: string): boolean | null {
     if (folder === "") return false;
+    const read = this.foldersRead?.get(folder);
+    if (read !== undefined) return read;
+    let now: boolean | null = null;
     try {
-      return this.fenced(folder);
+      now = this.fenced(folder);
     } catch {
-      return null;
+      /* it can't be told */
     }
+    this.foldersRead?.set(folder, now);
+    return now;
   }
 
   /**
@@ -1853,7 +1862,7 @@ export class Store {
    * whoever sends, and the recorder. With sync on, the answer is written down,
    * so one that couldn't be told is asked again; and one whose folder was set
    * to keep while its entries waited to go has them taken back. Settings that
-   * can't be read take nothing back: it was asked when it was queued.
+   * can't be read take nothing back: its entries wait (`staying`).
    *
    * ITS OWN FOLDER, AND WHAT IT WAS MADE FROM (`sync/made-from.ts`): a night's
    * merge of a memory that stays has its words, whatever folder it is filed in.
@@ -1870,10 +1879,60 @@ export class Store {
     if (!this.observer && syncOn(this.ops)) {
       this.syncStep((t) => {
         t.keepHere(id, why, this.nowFn());
-        if (why !== FOLDERS_UNREAD) t.takeBack(id, this.nowFn());
+        if (why === FOLDERS_UNREAD) return;
+        t.takeBack(id, this.nowFn());
+        // And what said a word of it without naming it: another name on a card, a tag only it has.
+        t.takeOut(t.notGone(SAYS_UNNAMED).filter((r) => ((a) => a !== null && saysUnnamed(this, t, a) === "kept")(readJson(r.action))), this.nowFn());
       });
     }
     return why;
+  }
+
+  /**
+   * Does it stay here, or does what is new about it wait, as its folder and the
+   * memories it was made from are set now (`sync/waiting.ts`)? Asked also of one
+   * the account has, which `heldBack` lets go.
+   */
+  staying(id: string): Staying {
+    const row = this.row(id);
+    const held = this.heldBack(id);
+    if (held !== null) return held === FOLDERS_UNREAD ? "unread" : "kept";
+    if (row === undefined) return null;
+    const own = this.folderFenced(folderOf(row));
+    let off = own === true;
+    if (own === null) return "unread";
+    for (const x of madeFromAll(this, row)) {
+      const kept = this.syncRead((t) => t.whyHere(x)) ?? null;
+      const from = kept === null ? this.row(x) : undefined;
+      const fenced = kept === null ? from !== undefined && this.folderFenced(folderOf(from)) : kept === FOLDERS_UNREAD ? null : kept !== NO_ADDRESS;
+      if (fenced === null) return "unread";
+      off ||= fenced;
+    }
+    return off ? "off" : null;
+  }
+
+  /** Is there a folder here that doesn't plainly send, or a memory that waits since one couldn't be told of? */
+  foldersStay(): boolean {
+    return (this.syncRead((t) => t.db.get("SELECT 1 FROM sync_local LIMIT 1")) ?? undefined) !== undefined || this.ops
+      .all<{ folder: string | null }>("SELECT DISTINCT COALESCE(origin_scope, CASE WHEN type = 'schema' AND json_valid(meta) THEN json_extract(meta, '$.scope') END) AS folder FROM memories")
+      .some(({ folder }) => typeof folder === "string" && this.folderFenced(folder) !== false);
+  }
+
+  /** Each folder's setting is read once while `fn` runs. */
+  foldersOnce<T>(fn: () => T): T {
+    if (this.foldersRead !== null) return fn();
+    this.foldersRead = new Map();
+    try {
+      return fn();
+    } finally {
+      this.foldersRead = null;
+    }
+  }
+  private foldersRead: Map<string, boolean | null> | null = null;
+
+  private syncTables(): SyncTables {
+    const t: SyncTables = new SyncTables(this.ops, (enough) => waitingNow(this, t, enough).entries);
+    return t;
   }
 
   /** It came from another computer, or the account may have it: what becomes of it has to follow. */
@@ -1948,9 +2007,38 @@ export class Store {
     return here.flatMap((id) => bornDrafts(this, tables, id));
   }
 
-  /** How many memories wait because the folder settings couldn't be read. For status: nothing of them was sent. */
+  /**
+   * How many memories wait because the folder settings couldn't be read, or have
+   * something new that wasn't sent for it. For status. An opener with no settings
+   * of its own (doctor) hears what the last round found: asked by it, no folder
+   * could be told.
+   */
   heldForFolders(): number {
-    return this.syncRead((t) => t.heldUnread().filter((id) => ((r) => r !== undefined && !isCard(r))(this.row(id))).length) ?? 0;
+    return this.waitForFolders()[0];
+  }
+  /** And how many the account has, with something new that waits here because their folder has been turned off since. */
+  heldForOffFolders(): number {
+    return this.waitForFolders()[1];
+  }
+  private waitForFolders(): readonly [unread: number, off: number] {
+    return this.syncRead((t) => {
+      if (!this.fenceGiven) return [0, 1].map((i) => Number((t.get(STATE.FOLDERS_WAITING) ?? "").split(" ")[i]) || 0) as [number, number];
+      const unread = new Set(t.heldUnread().filter((id) => ((r) => r !== undefined && !isCard(r))(this.row(id))));
+      let off = 0;
+      for (const [id, why] of waitingNow(this, t).memories) if (why === "unread") unread.add(id);
+      else off += 1;
+      return [unread.size, off] as const;
+    }) ?? [0, 0];
+  }
+  /** Once a round, before it sends: the count for who can't ask, and a night told of without what waits for a folder that is off. */
+  private noteWaiting(): void {
+    const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));
+    const said = ((n) => (n[0] + n[1] === 0 ? null : n.join(" ")))(this.waitForFolders());
+    const off = [...(all?.entries ?? [])].filter(([, why]) => why === "off").map(([id]) => id);
+    this.syncStep((t) => {
+      if ((t.get(STATE.FOLDERS_WAITING) ?? null) !== said) t.set(STATE.FOLDERS_WAITING, said);
+      for (const id of off) t.db.run("UPDATE sync_queue SET action = json_remove(action, '$.night'), rev = rev + 1 WHERE action_id = ? AND json_extract(action, '$.night') IS NOT NULL", id);
+    });
   }
 
   /**
@@ -1960,7 +2048,12 @@ export class Store {
    * rows. Answers how many were let go.
    */
   settleHeldFolders(): number {
-    if (this.observer || !syncOn(this.ops) || (this.syncRead((t) => t.heldUnread().length) ?? 0) === 0) return 0;
+    if (this.observer || !syncOn(this.ops)) return 0;
+    const gone = (this.syncRead((t) => t.heldUnread().length) ?? 0) === 0 ? 0 : this.askHeldAgain();
+    this.noteWaiting();
+    return gone;
+  }
+  private askHeldAgain(): number {
     return this.syncStep((t) => {
       let gone = 0;
       const cards: string[] = [];
@@ -2001,7 +2094,7 @@ export class Store {
     return this.together("syncStep", () => {
       this.applying = was || opts.applying === true;
       try {
-        return fn(new SyncTables(this.ops));
+        return fn(this.syncTables());
       } finally {
         this.applying = was;
       }
@@ -2010,7 +2103,7 @@ export class Store {
 
   /** Sync's tables, to read. Null for a file from before format 16: sync is off there. */
   syncRead<T>(fn: (tables: SyncTables) => T): T | null {
-    return this.hasTable("sync_state") ? fn(new SyncTables(this.ops)) : null;
+    return this.hasTable("sync_state") ? fn(this.syncTables()) : null;
   }
 
   /** What is being written came from another computer (`syncStep`). */

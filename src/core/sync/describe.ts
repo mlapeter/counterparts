@@ -218,7 +218,8 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     case "core":
       return [{ kind: "mark.core", payload: { id: note.id, action: note.action, reason: note.reason, actor: note.actor } }];
     case "folder": {
-      if (store.folderFenced(note.folder) !== false) return [];
+      // One whose setting can't be read waits in the queue (`waiting.ts`).
+      if (store.folderFenced(note.folder) === true) return [];
       // By git address or not at all: a folder's path never leaves.
       const address = tables.addressOf(note.folder);
       return address === null || address === undefined ? [] : [{ kind: "project.join", payload: { address, project: note.project, via: note.via, joined: note.joined } }];

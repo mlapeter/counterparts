@@ -149,7 +149,7 @@ test("a process killed halfway through a save leaves neither the memory nor its 
   const cp = again.counterpart;
   try {
     expect(cp.store.list({ type: "memory" }).map((id) => cp.store.readProse(id).body)).toEqual(["The boat is moored at the north pier."]);
-    expect((cp.store.syncRead((t) => t.unsent(100)) ?? []).map((q) => q.kind)).toEqual(["save"]);
+    expect((cp.store.syncRead((t) => t.allUnsent(100)) ?? []).map((q) => q.kind)).toEqual(["save"]);
     const found = (await again.call("recall", { question: "the glaze kiln flue" })).structuredContent;
     expect(JSON.stringify(found["items"] ?? [])).not.toContain("glaze");
     // Saved again, it is as new as it would have been: nothing the killed one left in the index is taken for a memory.
@@ -243,7 +243,7 @@ test("two processes writing one session's handoff at once, sync on: both are kep
     // Each is a row: the one that stands, and the nine before it, all its own.
     expect(new Set(handoffs.map((id) => cp.store.readProse(id).body)).size).toBe(10);
     expect(handoffs.map((id) => cp.store.earlierHandoffs(id).length).filter((n) => n > 0)).toEqual([9]);
-    expect((cp.store.syncRead((t) => t.unsent(100)) ?? []).length).toBe(10);
+    expect((cp.store.syncRead((t) => t.allUnsent(100)) ?? []).length).toBe(10);
     expect(cp.store.syncRead((t) => t.get("gapSince"))).toBeUndefined();
   } finally {
     cp.close();
