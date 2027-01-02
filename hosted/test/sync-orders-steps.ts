@@ -1,0 +1,117 @@
+/**
+ * THE STEPS AND THEIR ORDERS (`sync-orders.test.ts`). M is saved on A, and then any of these, each as often as it says.
+ *
+ *   tB        the same words saved on B (a second id where B hasn't heard of M)
+ *   qA qB qO  Q quotes M there, where M can be read
+ *   rA rB rO  Q is told again without the word, where Q is
+ *   hA hB     something is felt about M there, its words with the word (carriers `update` and `feeling`)
+ *   dA dB dO  M is deleted there, by whichever id it has there        uA uB uO  and that is taken back
+ *   A B       that computer's turn: a round with the account if sync is on, erases that are due, its worker
+ *   -A -B     sync is turned off there      +A +B  and on again, which is a turn too
+ *   day       25 hours go by, the server's own timer with them
+ *   C         a third computer joins, and has a turn                   c  another turn of it
+ *
+ * LEFT OUT, as the same order or no order:
+ *   - what can't be done there and then (asked of the store: `Orders.seen`, `held`, `rewordable`)
+ *   - a turn at which that computer can have nothing to hear, to send or to erase
+ *   - two steps side by side on two places that don't touch what the other does: only one way round is run
+ *   - turns, and sync turned on, at the very end: `Orders.finish` begins with them, A before B
+ *   - orders with no delete (run only to see what can follow)
+ */
+import type { Name, Orders } from "./sync-orders-kit.js";
+
+export const STEPS = ["tB", "qA", "qB", "qO", "rA", "rB", "rO", "hA", "hB", "dA", "dB", "dO", "uA", "uB", "uO", "-A", "-B", "+A", "+B", "A", "B", "day", "C", "c"] as const;
+export type Step = (typeof STEPS)[number];
+const MOST: Partial<Record<string, number>> = { t: 1, q: 1, r: 1, h: 1, d: 2, u: 1, "-": 1, "+": 1, day: 2, C: 1, c: 1 };
+
+const kind = (s: Step): string => (s === "day" ? "day" : s === "A" || s === "B" ? "turn" : s[0]!);
+const place = (s: Step): string => (s === "day" ? "*" : s === "C" || s === "c" ? "C" : s.length === 1 ? s : s[1]!);
+/** Touches only its own computer. */
+const local = (s: Step): boolean => s !== "day" && place(s) !== "O" && !["turn", "+", "C", "c"].includes(kind(s));
+
+/** Can this follow, going by the order alone? */
+export function mayFollow(order: readonly Step[], s: Step, online: boolean, felt = false): boolean {
+  if (kind(s) === "h" && !felt) return false;
+  if (!online && place(s) === "O") return false;
+  const n = order.filter((x) => kind(x) === kind(s) && (kind(s) !== "-" && kind(s) !== "+" ? true : place(x) === place(s))).length;
+  if (n >= (MOST[kind(s)] ?? 99)) return false;
+  const last = order.at(-1);
+  // A computer that is off or on.
+  const off = (p: string): boolean => order.filter((x) => x === `-${p}`).length > order.filter((x) => x === `+${p}`).length;
+  if (kind(s) === "-" && off(place(s))) return false;
+  if (kind(s) === "+" && !off(place(s))) return false;
+  if (s === "c" && !order.includes("C")) return false;
+  if (kind(s) === "r" && !order.some((x) => kind(x) === "q")) return false;
+  if (kind(s) === "u" && !order.some((x) => kind(x) === "d")) return false;
+  if (kind(s) === "turn" || s === "c") {
+    // Since its own last turn: something done there, time gone by, or something that reached the account.
+    const mine = place(s);
+    const at = order.reduce((n, x, i) => (x === s || (s === "c" && x === "C") || x === `+${mine}` ? i : n), -1);
+    const since = order.slice(at + 1);
+    const news = (x: Step): boolean => x === "day" || (place(x) === mine && x !== `-${mine}`) || (!off(mine) && !local(x));
+    if (!since.some(news)) return at === -1 && !off(mine) && mine === "A";
+    // With sync off a turn only erases what is due.
+    if (off(mine) && (!since.includes("day") || !order.some((x) => kind(x) === "d"))) return false;
+  }
+  if (last !== undefined) {
+    // Side by side on two computers, and neither hears of the other: A's first, then B's, then the online memory's.
+    const own = (x: Step): boolean => local(x) || (place(x) === "O" && kind(x) !== "turn");
+    if (own(last) && own(s) && place(last) > place(s)) return false;
+    // A turn and something on another computer that isn't the account.
+    if (local(last) && !local(s) && s !== "day" && place(s) !== "O" && place(s) !== place(last) && !local(s) && place(last) > place(s)) return false;
+    if (!local(last) && last !== "day" && place(last) !== "O" && local(s) && place(s) !== place(last) && place(last) > place(s)) return false;
+    // Two days on end are one, but for the one that ends the 24 hours of nothing.
+    if (last === "day" && s === "day") return false;
+  }
+  return true;
+}
+/** Is the end of it already the beginning of `finish`? */
+export function endsIdle(order: readonly Step[]): boolean {
+  const last = order.at(-1);
+  return last !== undefined && (["turn", "+"].includes(kind(last)) || last === "c");
+}
+export const deletes = (order: readonly Step[]): boolean => order.some((x) => kind(x) === "d");
+
+/** Do it. False: it can't be done there now. */
+export async function take(w: Orders, s: Step): Promise<boolean> {
+  const p = place(s) as Name;
+  switch (kind(s)) {
+    case "t":
+      // Once M is there, by any id, the same words again are a repeat.
+      if (w.seen(p) !== null || w.stands(w.at(p)) !== "gone" || [...w.m.values()].some((id) => w.at(p).store.isErased(id))) return false;
+      await w.saveM(p);
+      return true;
+    case "q":
+      return w.seen(p) !== null && (await w.quote(p));
+    case "r":
+      return w.rewordable(p) && (await w.reword(p));
+    case "h":
+      if (w.seen(p) === null) return false;
+      await w.feel(p);
+      return true;
+    case "d":
+      if (w.seen(p) === null) return false;
+      await w.remove(p);
+      return true;
+    case "u":
+      if (w.held(p) === null) return false;
+      await w.undo(p);
+      return true;
+    case "-":
+      w.off(p);
+      return true;
+    case "+":
+    case "C":
+      await w.join(p);
+      return true;
+    case "turn":
+      await w.turn(p);
+      return true;
+    case "c":
+      await w.turn("C");
+      return true;
+    default:
+      await w.pass(25 * 3_600_000);
+      return true;
+  }
+}
