@@ -34,6 +34,8 @@ export const release = (id: string, heldAt: number): AnyAction => action("releas
 export const LOOPBACK = "http://127.0.0.1/callback";
 
 export interface SignInAsk {
+  /** A client known by its address, in place of one that registers. */
+  readonly clientId?: string;
   /** The computer's name. */
   readonly name?: string;
   readonly scope?: string;
@@ -73,7 +75,7 @@ export async function switchTo(r: Rig, browser: Browser, email: string): Promise
 export async function signInComputer(r: Rig, ask: SignInAsk = {}): Promise<SignedIn | { readonly refused: string; readonly html: string }> {
   const redirectUri = ask.redirectUri ?? LOOPBACK;
   const resource = ask.resource ?? `${r.origin}/sync`;
-  const reg = (await (await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: "none", client_name: ask.name ?? "Anns-Laptop", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }) })).json()) as { client_id: string };
+  const reg = ask.clientId !== undefined ? { client_id: ask.clientId } : (await (await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: "none", client_name: ask.name ?? "Anns-Laptop", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }) })).json()) as { client_id: string };
   const verifier = randomBytes(32).toString("base64url");
   const browser = ask.browser ?? new Browser(r.origin);
   const query = new URLSearchParams({

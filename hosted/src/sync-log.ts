@@ -78,6 +78,11 @@ const WORDS_IN: Readonly<Record<ActionKind, "all" | "why" | "none">> = {
 const WORDLESS = Object.entries(WORDS_IN).flatMap(([k, w]) => (w === "none" ? [k] : []));
 /** SQL: still has words. A kind of a newer build's counts as having them. */
 const HAS_WORDS = `blanked_at IS NULL AND kind NOT IN (${WORDLESS.map((k) => `'${k}'`).join(", ")})`;
+/** An entry without somebody's words: its whole payload gone, or only the reason in it. Null: it has none of them. */
+function emptied(a: AnyAction): { readonly entry: AnyAction; readonly whole: boolean } | null {
+  const has = (WORDS_IN as Readonly<Record<string, string | undefined>>)[a.kind];
+  return has === "none" ? null : has === "why" ? { entry: withoutWhy(a), whole: false } : { entry: blanked(a), whole: true };
+}
 /** A reason that is a code stays: screens and rules go by it. */
 const CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
 const NO_LONGER_KEPT = "(no longer kept)";
@@ -184,22 +189,30 @@ export class StoreLog implements AccountLog {
     });
   }
 
-  /** These are the person's sign-ins that still stand: a computer whose last one isn't among them has left. It joins again by registering. */
-  stillSignedIn(connections: readonly string[]): void {
+  /**
+   * These are the person's sign-ins that still work: a computer whose last one isn't among them has left, and is waited
+   * for no more. It joins again by registering. `listed`: those their account page still shows, a dead one too, which
+   * keeps the name they know it by until they take it off.
+   */
+  stillSignedIn(working: readonly string[], listed: readonly string[] = working): void {
     this.store.syncStep((t) => {
-      for (const c of t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL")) {
-        if (connections.includes(t.get(SIGN_IN_KEY + c.id) ?? "")) continue;
-        t.db.run("UPDATE sync_computers SET left_at = ?, name = NULL WHERE id = ?", this.store.now(), c.id);
+      for (const c of t.db.all<{ id: string; left_at: number | null } & Row>("SELECT id, left_at FROM sync_computers")) {
+        const connection = t.get(SIGN_IN_KEY + c.id) ?? "";
+        if (c.left_at === null && !working.includes(connection)) {
+          t.db.run("UPDATE sync_computers SET left_at = ? WHERE id = ?", this.store.now(), c.id);
+          // The last one: nobody is left to read the words, so they go at the end of this turn.
+          if (!connected(t)) t.set(WORDS.LOOKED, LOOK_NOW);
+        }
+        if (listed.includes(connection) || (c.left_at !== null && connection === "")) continue;
+        t.db.run("UPDATE sync_computers SET name = NULL WHERE id = ?", c.id);
         t.set(SIGN_IN_KEY + c.id, null);
-        // The last one: nobody is left to read the words, so they go at the end of this turn.
-        if (!connected(t)) t.set(WORDS.LOOKED, LOOK_NOW);
       }
     });
   }
 
   /** The person's computers that have joined, by sign-in, and what each is called. */
   names(): ReadonlyMap<string, string | null> {
-    return this.look((t) => new Map(t.db.all<{ id: string; name: string | null } & Row>("SELECT id, name FROM sync_computers WHERE left_at IS NULL").flatMap((c) => {
+    return this.look((t) => new Map(t.db.all<{ id: string; name: string | null } & Row>("SELECT id, name FROM sync_computers").flatMap((c) => {
       const connection = t.get(SIGN_IN_KEY + c.id);
       return connection === undefined ? [] : [[connection, c.name] as const];
     })));
@@ -208,7 +221,7 @@ export class StoreLog implements AccountLog {
   /** The person calls the computer signed in by `connection` something else. False: it isn't here. */
   rename(connection: string, name: string): boolean {
     return this.store.syncStep((t) => {
-      const c = t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL").find((x) => t.get(SIGN_IN_KEY + x.id) === connection);
+      const c = t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers").find((x) => t.get(SIGN_IN_KEY + x.id) === connection);
       if (c !== undefined) t.db.run("UPDATE sync_computers SET name = ? WHERE id = ?", name, c.id);
       return c !== undefined;
     });
@@ -342,18 +355,26 @@ export class StoreLog implements AccountLog {
       t.db.run("DELETE FROM sync_log WHERE action_id = ?", a.id);
       t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND action_id = ? AND how IN ('old', 'words')", a.id);
     }
-    t.db.run("INSERT INTO sync_log (action_id, computer, kind, at, received_at, bytes, action) VALUES (?, ?, ?, ?, ?, ?, ?)", a.id, a.computer, a.kind, a.at, receivedAt, bytes, json);
+    // The person cleared it while it waited, and the log has begun again since: it takes its place, and its words stay out.
+    const cleared = a.payload !== null && t.db.get("SELECT 1 FROM sync_applied WHERE action_id = ? AND outcome = 'cleared'", a.id) !== undefined;
+    // Done online with no computer connected: nobody is there to read the words, and the online memory's rows say them to one that comes.
+    const unread = !cleared && a.computer === t.computer() && !connected(t) ? emptied(a) : null;
+    const out = cleared || unread?.whole === true;
+    const kept = JSON.stringify(cleared ? blanked(a) : (unread?.entry ?? a));
+    t.db.run("INSERT INTO sync_log (action_id, computer, kind, at, received_at, bytes, blanked_at, action) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", a.id, a.computer, a.kind, a.at, receivedAt, Buffer.byteLength(kept, "utf8"), out || unread !== null ? receivedAt : null, kept);
     const seq = headOf(t);
+    if (unread?.whole === true) this.wentFor(t, a.id, seq);
+    if (out) return { id: a.id, state: "accepted", seq, receivedAt };
     if (a.payload !== null) for (const w of a.words) this.ref(t, a.id, w, "words");
     if (del?.kind === "hold") this.ref(t, a.id, del.id, "hold");
     if (del?.kind === "erase" && !this.undone(t, del.id, del.heldAt)) this.erase(t, [del.id]);
     return { id: a.id, state: "accepted", seq, receivedAt };
   }
 
-  /** What is set aside or waiting here, still whole. `may`: a person may clear it. */
+  /** What is set aside or waiting here, still whole; not what is only carried for other computers. `may`: a person may clear it. */
   private kept(t: SyncTables): { readonly id: ActionId; readonly seq: number | null; readonly since: Instant; readonly may: boolean }[] {
     return t.db
-      .all<{ action_id: string; seq: number | null; since: number; action: string } & Row>("SELECT action_id, seq, since, action FROM sync_aside WHERE blanked_at IS NULL")
+      .all<{ action_id: string; seq: number | null; since: number; action: string } & Row>("SELECT action_id, seq, since, action FROM sync_aside WHERE blanked_at IS NULL AND state <> 'carried'")
       .map((r) => ({ id: r.action_id, seq: r.seq, since: r.since, may: clearable(readJson(r.action)) }));
   }
 
@@ -437,15 +458,19 @@ export class StoreLog implements AccountLog {
     );
     for (const r of rows) {
       const a = readJson(r.action);
-      const only = WORDS_IN[r.kind as ActionKind] === "why";
-      const json = a === null ? "{}" : JSON.stringify(only ? withoutWhy(a) : blanked(a));
+      const less = a === null ? null : emptied(a);
+      const json = JSON.stringify(less?.entry ?? {});
       t.db.run("UPDATE sync_log SET action = ?, bytes = ?, blanked_at = ? WHERE seq = ?", json, Buffer.byteLength(json, "utf8"), now, r.seq);
-      if (only) continue;
-      this.ref(t, r.action_id, "", "old");
-      if (r.seq > Number(t.get(WORDS.EMPTIED) ?? 0)) t.set(WORDS.EMPTIED, String(r.seq));
+      if (less?.whole !== false) this.wentFor(t, r.action_id, r.seq);
     }
     if (rows.length > 0) t.set(RECLAIM_KEY, "1");
     return rows.length;
+  }
+
+  /** This entry's payload isn't here, but what it said is still so: a computer that needs it is told again from the rows. */
+  private wentFor(t: SyncTables, id: ActionId, seq: number): void {
+    this.ref(t, id, "", "old");
+    if (seq > Number(t.get(WORDS.EMPTIED) ?? 0)) t.set(WORDS.EMPTIED, String(seq));
   }
 
   /** Has a computer that reads on from here missed entries that were emptied, with the account's rows not sent again since? */

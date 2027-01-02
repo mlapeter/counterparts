@@ -25,7 +25,7 @@ import { RESTORED_MARKER } from "../src/tenants.js";
 import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
 import { Browser, bearer, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
-import { HOUR, action, asWritten, call, computer, hold, release, save, signInComputer, switchTo } from "./sync-b-kit.js";
+import { HOUR, LOOPBACK, action, asWritten, call, computer, hold, release, save, signInComputer, switchTo } from "./sync-b-kit.js";
 import type { Answered, Computer, SignedIn } from "./sync-b-kit.js";
 
 interface World {
@@ -417,6 +417,10 @@ describe("signing a computer in", () => {
       await refusal({ scope: "memory" });
       await refusal({ scope: "sync", resource: `${r.origin}/mcp` });
       await refusal({ scope: "sync", resource: `${r.origin}/other` });
+      // Nor one that is known by an address, even when it says it is on this computer: ours registers.
+      const clientId = "https://apps.example/client.json";
+      r.cimd.set(clientId, { client_id: clientId, client_name: "Anns-Laptop", redirect_uris: [LOOPBACK], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
+      assert.equal(await refusal({ clientId }), "access_denied");
       // And nobody is told it is there to ask for.
       for (const doc of ["oauth-authorization-server", "oauth-protected-resource", "oauth-protected-resource/mcp", "openid-configuration"]) {
         assert.ok(!/"sync|\/sync"/.test(await (await fetch(`${r.origin}/.well-known/${doc}`)).text()), doc);
@@ -477,6 +481,12 @@ describe("the switch", () => {
           assert.deepEqual([got.status, got.headers.get(SYNC_VERSION_HEADER)], [404, null]);
         }
         assert.ok("refused" in (await signInComputer(r, { browser: ai.browser })));
+        // The account page's own two addresses for it are like any that isn't there.
+        const csrf = csrfOf(await (await ai.browser.go("/account")).text());
+        const none = await ai.browser.form("/account/no-such-page", { csrf });
+        const pages = [await ai.browser.go("/account/waiting"), await ai.browser.form("/account/waiting", { csrf, shown: "x" }), await ai.browser.form("/account/computer-name", { csrf, id: "x", name: "y" })];
+        const body = await none.text();
+        for (const got of pages) assert.deepEqual([got.status, await got.text()], [404, body]);
         const rows = await inStore(r, ANN, syncRows);
         assert.equal(Object.keys(rows).length, SYNC_TABLES.length);
         assert.deepEqual(Object.values(rows).flat(), []);
@@ -523,7 +533,7 @@ describe("what a computer is called", () => {
           db.close();
         }
       };
-      const ann = await computer(r, "cmp_ann", { email: ANN, name: "Anns-<b>Mac</b>\u202e" });
+      const ann = await computer(r, "cmp_ann", { email: ANN, name: "Anns-\u2028\ufeff<b>Mac\u2029</b>\u202e\u061c" });
       assert.ok(ann.signedIn.html.includes("it will be called <strong>Anns-&lt;b&gt;Mac&lt;/b&gt;</strong>"));
       const account = async (c: Computer): Promise<string> => (await c.signedIn.browser.go("/account")).text();
       const nameOf = async (): Promise<unknown> => ((await call(r.origin, ann.token, "computers")).body as { computers: { name: string }[] }).computers[0]!.name;

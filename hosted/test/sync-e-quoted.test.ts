@@ -17,9 +17,10 @@ import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { Store } from "../../src/core/store/index.js";
 import { hashText } from "../../src/core/store/prose.js";
+import { findPageRow } from "../../src/core/self/page.js";
 import { pagesApart, pagesToJoin } from "../../src/core/sync/page.js";
 import type { LogEntry } from "../../src/core/sync/log.js";
-import type { Ref } from "../../src/core/sync/types.js";
+import type { ActionDraft, AnyAction, Ref } from "../../src/core/sync/types.js";
 import { computer } from "../../test/sync-d-fixture.js";
 import type { Computer } from "../../test/sync-d-fixture.js";
 import { settle } from "../src/sync-copy.js";
@@ -303,6 +304,120 @@ describe("the prints of words that went", () => {
         assert.equal(told.includes(MARK), false);
       }
     }));
+});
+
+describe("what the second review found", () => {
+  const aside = (s: Store): string => JSON.stringify(s.syncRead((t) => t.db.all("SELECT action FROM sync_aside"))).toLowerCase();
+  const queueUp = (c: Computer, drafts: readonly ActionDraft[]): void => c.did(() => undefined, () => drafts);
+
+  test("what the online memory set aside goes too, whatever it is about: a kind it doesn't know, a change to a memory it hasn't got", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      await w.rounds(a, b);
+      const shelf = { id: "act_shelf", computer: "cmp_laptop", at: a.now, format: 1, kind: "shelf.write", needs: [], words: [], payload: { id: "mem_0123456789ac", text: `For the shelf: ${WORDS}` } } as unknown as AnyAction;
+      assert.ok((await w.log.append((await w.log.identity()).log, [shelf])).ok);
+      queueUp(a, [
+        { kind: "revise", payload: { id: "mem_0123456789ab", saw: "", body: `The shed. ${WORDS}`, model: null, reason: "said better" } },
+        { kind: "revise", payload: { id: "mem_0123456789ad", saw: "", body: "The gate sticks in winter.", model: null, reason: "said better" } },
+      ]);
+      await w.rounds(a, b);
+      for (const s of [w.online, b.store]) assert.equal(aside(s).split(MARK).length - 1, 2);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      for (const s of [w.online, b.store]) {
+        assert.equal(aside(s).includes(MARK), false);
+        assert.ok(aside(s).includes("the gate sticks in winter"));
+      }
+    }));
+
+  test("a quote in Japanese, in Chinese and in Thai is found, and a text that only shares a common turn of phrase is left", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      for (const [said, quoting, now, near, mark] of [
+        ["温室の予備の鍵は、青いじょうろの下に置いてあります。", "庭の覚え書き。温室の予備の鍵は青いじょうろの下に置いてあると聞いた。", "庭の覚え書き。門は冬に固くなる。", "物置の脚立は、裏口の横に置いてあります。", "青いじょうろの下"],
+        ["温室的备用钥匙一直放在蓝色浇水壶的下面。", "花园笔记：温室的备用钥匙一直放在蓝色浇水壶的下面，别忘了。", "花园笔记：大门冬天很难打开。", "梯子一直放在后门旁边的角落里。", "蓝色浇水壶"],
+        ["กุญแจสำรองของเรือนกระจกเก็บไว้ใต้บัวรดน้ำสีฟ้า", "บันทึกเรื่องสวน กุญแจสำรองของเรือนกระจกเก็บไว้ใต้บัวรดน้ำสีฟ้าเสมอ", "บันทึกเรื่องสวน ประตูฝืดในหน้าหนาว", "บันไดเก็บไว้ข้างประตูหลังบ้านเสมอ", "บัวรดน้ำสีฟ้า"],
+      ] as const) {
+        // `remember` counts words by the spaces between them, and refuses a sentence of these: a card or an import has one.
+        const put = (body: string): Ref => a.did(() => a.store.put({ type: "memory", kind: "fact", body }));
+        const [id, other, left] = [put(said), put(quoting), put(near)];
+        await w.rounds(a, b);
+        reword(a, other, now);
+        await w.rounds(a, b);
+        assert.equal(await w.inLog(mark), true);
+        const before = (await w.entries()).find((e) => JSON.stringify(e.action).includes(left));
+        await removeIt(a, id);
+        await w.rounds(a, b);
+        w.pass(DAY + HOUR);
+        await w.turn();
+        await w.rounds(a, b);
+        assert.equal(await w.inLog(mark), false, mark);
+        // Still whole, under the entry it always had.
+        assert.ok((await w.entries()).some((e) => e.seq === before?.seq && JSON.stringify(e.action).includes(near)), near);
+        assert.equal(b.store.row(other)?.body, now);
+      }
+    }));
+
+  test("which earlier wordings said it is noted by number, whether or not they had an entry, so that nobody sends them from the rows later", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const other = await save(a, "A note on the garden: the gate sticks in winter.");
+      await page(a, `I look after the garden notes. ${WORDS}`);
+      await page(a, "I look after the garden notes, gladly.");
+      await w.rounds(a, b);
+      // Before sync had a say: a wording no entry ever had.
+      a.store.syncStep(() => void a.store.revise(other, { body: `A note on the garden. ${WORDS}`, reason: "said better" }), { applying: true });
+      a.store.syncStep(() => void a.store.revise(other, { body: "A note on the garden: oil the bolt.", reason: "said better" }), { applying: true });
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      const of = (s: Store, x: Ref): string[] => s.versions(x).filter((v) => v.body.includes(MARK)).map((v) => String(v.seq));
+      const noted = (s: Store, x: Ref): string | null | undefined => s.syncRead((t) => t.get(`row.cut.${x}`));
+      assert.deepEqual(of(a.store, other).length, 1);
+      assert.equal(noted(a.store, other), of(a.store, other).join(" "));
+      for (const s of [a.store, b.store, w.online]) {
+        const mine = findPageRow(s) ?? "";
+        assert.equal(of(s, mine).length, 1);
+        assert.equal(noted(s, mine), of(s, mine).join(" "));
+      }
+    }));
+
+  for (const behind of [25, 24 * 30])
+    test(`a computer whose clock is ${String(behind)} hours behind deletes: nobody erases before the 24 hours are over, and an undo in time brings it back`, () =>
+      world(async (w) => {
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        const [id, other] = [await save(a, WORDS), await save(a, "Odile repaints the garden gate every third spring.")];
+        await w.rounds(a, b);
+        a.now -= behind * HOUR;
+        await removeIt(a, id);
+        await removeIt(a, other);
+        await w.rounds(a, b);
+        await w.turn();
+        const erased = (x: Ref): boolean[] => [w.online, a.store, b.store].map((s) => s.isErased(x));
+        assert.deepEqual(erased(id), [false, false, false]);
+        for (const s of [w.online, b.store]) assert.ok(s.isHeld(id));
+        w.pass(23 * HOUR);
+        a.now -= behind * HOUR;
+        await w.turn();
+        await w.rounds(b);
+        assert.deepEqual(erased(id), [false, false, false]);
+        await a.server.call("recall", { handle: "deleted" });
+        await a.server.call("remember", { remove: { id, undo: true } });
+        await w.rounds(a, b);
+        for (const s of [w.online, a.store, b.store]) assert.equal(s.row(id)?.body, WORDS);
+        // The other, which nobody undid, goes on the account's own clock though its computer is never heard of again.
+        w.pass(2 * HOUR);
+        await w.turn();
+        await w.rounds(b);
+        assert.ok(w.online.isErased(other) && b.store.isErased(other));
+      }));
 });
 
 describe("a night that was shown the memory, and says its words", () => {

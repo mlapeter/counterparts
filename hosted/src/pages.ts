@@ -2312,6 +2312,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       });
       return true;
     }
+    // Sync switched off: these two addresses are nobody's.
+    if ((p === "/account/waiting" && opts.connections?.waiting === undefined) || (p === "/account/computer-name" && opts.connections?.renameComputer === undefined)) return false;
     if (p === "/account/waiting" && req.method === "GET") {
       req.resume();
       const browser = browserOf(req, res);

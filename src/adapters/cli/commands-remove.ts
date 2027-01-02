@@ -1,5 +1,6 @@
 /** `remove`: by id, or by search and pick, through the removal plan (moved out of `commands.ts`, 2026-10-11). */
 import { ID_PREFIX, REMOVAL_HOLD_MS, Store, storeExists } from "../../core/store/index.js";
+import { countsFrom } from "../../core/sync/delete-state.js";
 // `removalRefusal` is step 1 of a plan on its own — the console's picker asks it
 // of every search hit before it offers one, and of every pick before it asks the
 // one question. It is an extraction from `planRemoval`, never a second rule.
@@ -134,7 +135,7 @@ async function removeByIdCommand(
   try {
     plan = planRemoval(planning, targetId, planOpts);
     const hold = planning.pendingHolds().find((h) => h.id === targetId);
-    if (hold !== undefined) heldUntil = hold.at + REMOVAL_HOLD_MS;
+    if (hold !== undefined) heldUntil = countsFrom(planning, hold) + REMOVAL_HOLD_MS;
     if (plan.valid) said = stillSaidOf(planning, plan, on);
   } finally {
     planning.close();

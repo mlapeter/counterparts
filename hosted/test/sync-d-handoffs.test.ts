@@ -138,7 +138,8 @@ test("carried for 30 days and no longer, though nothing else happens", () =>
     const before = await online(endCarried);
     assert.equal(before.ended, 0);
     assert.ok(before.next !== null && before.next - Date.now() < DAY + 60_000);
+    // Let go of at the end of that turn.
     await older(1);
-    assert.deepEqual(await online(endCarried), { ended: 1, next: null });
+    assert.deepEqual(await online(endCarried), { ended: 0, next: null });
     assert.ok(!(await online(asideOf)).includes("flue"));
   }));
