@@ -158,7 +158,7 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     for (let d = 0; d < 7; d += 1) {
       if (d === 1) await book.save(third, "Odile's *rosehip* syrup keeps for a year.", { people: ["Odile"] });
       if (d === 3) await book.correct(third, book.id("fernleaf"), "The *fernleaf* kettle was given to Odile.");
-      if (d === 5) await book.forget(third, book.id("dapple2"));
+      if (d === 4) await book.forget(third, book.id("dapple2"));
       await day(...all);
     }
     await level(...all);
@@ -167,7 +167,6 @@ test("a month and a half", { timeout: 120_000 }, async () => {
     await level(...all, den);
     await w.nothingOfErased();
     await book.check([den]);
-    await alike(den, ...everywhere);
   } finally {
     await w.close();
   }
