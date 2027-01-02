@@ -14,6 +14,7 @@ import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { Store } from "../../src/core/store/index.js";
 import type { AccountLog } from "../../src/core/sync/log.js";
 import { queueingRows } from "../../src/core/sync/merge/queue.js";
+import { STATE } from "../../src/core/sync/tables.js";
 import { computer as machine } from "../../test/sync-d-fixture.js";
 import type { Computer as Machine } from "../../test/sync-d-fixture.js";
 import { sendAgain, settle } from "../src/sync-copy.js";
@@ -96,7 +97,7 @@ describe("two ids, one memory", () => {
     readonly m: Machine;
     round(): Promise<void>;
   }
-  async function world(run: (w: { online<T>(fn: (s: Store) => T): Promise<T>; join(name: string): Promise<Mine>; wordsGo(): Promise<void>; log(): Promise<string> }) => Promise<void>): Promise<void> {
+  async function world(run: (w: { online<T>(fn: (s: Store) => T | Promise<T>): Promise<T>; join(name: string): Promise<Mine>; wordsGo(): Promise<void>; log(): Promise<string> }) => Promise<void>): Promise<void> {
     const r = await rig(tmp.root, { sync: true });
     const machines: Machine[] = [];
     let browser: Browser | undefined;
@@ -198,9 +199,10 @@ describe("two ids, one memory", () => {
       await w.wordsGo();
       const late = await w.join("late");
       // Done to the archived one where it is still live, before the late one reads and after.
-      desk.m.did(() => desk.m.store.setAbout(x, "the kelp rail", { by: "session" }));
+      desk.m.did(() => desk.m.store.setAbout(x, "work", { by: "session" }));
       await all(desk, late);
       assert.deepEqual([late.m.store.row(x)?.archived, late.m.store.row(x)?.archived_reason], [1, "dream-merge"]);
+      assert.equal(late.m.store.row(x)?.about, "work");
       assert.deepEqual(live(late, x, y), [y]);
       assert.equal(late.m.store.search("kelp dries lower rail").some((h) => h.id === x), false);
       assert.equal(late.m.store.row(gone), undefined);
@@ -211,9 +213,9 @@ describe("two ids, one memory", () => {
       assert.equal(late.m.store.row(x)?.body, "Kelp dries on the top rail.");
       assert.deepEqual([late.m.store.syncRead((t) => t.waiting())!.length, late.m.store.syncRead((t) => t.aside())!.length], [0, 0]);
       // The night that joined them is taken back online.
-      await w.online((s) => {
-        s.restoreSuperseded(x, "dream-merge");
-        s.archive(y, "dream-undone");
+      await w.online(async (s) => {
+        s.withAction(() => void [s.restoreSuperseded(x, "dream-merge"), s.archive(y, "deleted-mention")], (_out, noted) => noted());
+        await settle(s);
       });
       await all(late);
       assert.deepEqual(live(late, x), [x], "brought back there, it comes back here");
@@ -229,7 +231,7 @@ describe("two ids, one memory", () => {
       await w.online((s) => s.supersedeInto(x, y, "merged"));
       await w.wordsGo();
       // It starts over, as one that was away for longer than the words stay.
-      late.m.store.syncStep((t) => t.setCursor(0));
+      late.m.store.syncStep((t) => t.set(STATE.CURSOR, "0"));
       await all(late, desk, late);
       assert.deepEqual(live(late, x, y, own), [x, own]);
       assert.deepEqual(await w.online((s) => [x, y, own].filter((id) => s.row(id)?.archived === 0)), [y, own]);
