@@ -17,7 +17,8 @@
  * THE OLD ROW, not a new one: its history, links and dates are about this
  * memory, and another computer's use names it by this id.
  */
-import { FORGOTTEN_REASONS, SAME_SAID_SOURCES, labelHead } from "./recall/standing.js";
+import { FORGOTTEN_REASONS, HEAD_MAX_STEPS, SAME_SAID_SOURCES, labelHead, newestOver } from "./recall/standing.js";
+import type { LabelHead } from "./recall/standing.js";
 import type { ReadOnlyStore, Store } from "./store/index.js";
 import { localDate } from "./time.js";
 
@@ -51,18 +52,41 @@ export function whyNotBroughtBack(store: Store, id: string): NotBroughtBack | nu
   if (row.archived === 0) return "live";
   if (!FORGOTTEN_REASONS.has(row.archived_reason ?? "")) return "not-forgotten";
   // Even when that newer one was forgotten or deleted since: this one was out of date by then.
-  return labelHead(store, id) === null && !replacedByHeld(store, id) ? null : "replaced";
+  return inItsPlace(store, id) === null ? null : "replaced";
 }
 
+/** What holds in a memory's place. `same`: it only says the same again (a fold, a merge, a retelling), and nothing changed. */
+export type InItsPlace = LabelHead & { readonly same?: true };
+
 /**
- * Did a memory now held for deletion change or correct this one? `labelHead` names no such memory once it was let go
- * too, and the one it replaced would read as standing until that delete is done or undone.
+ * WHAT TOOK THIS MEMORY'S PLACE, for its words said again: `labelHead`, and on through two things a label stops at.
+ *   - Folds and copies: folded into F, and F changed to N, it was replaced by N, whether F is still there or not.
+ *   - One let go and now held for deletion: said as `held`, or this one would read as standing until that delete is done.
+ * Null when it stands. One that is live with no label reads as current already, whatever became of its fold.
+ * Each memory is followed once, `HEAD_MAX_STEPS` at most.
  */
-export function replacedByHeld(store: Store, id: string): boolean {
-  const denied = new Set(store.deniedIds());
-  return (store.contradictionsOf([id]).get(id) ?? []).some(
-    (p) => p.state === "settled" && p.how !== "open" && p.over === id && p.holds !== null && !SAME_SAID_SOURCES.has(p.source) && denied.has(p.holds),
-  );
+export function inItsPlace(store: Store, id: string, seen: Set<string> = new Set()): InItsPlace | null {
+  const own = labelHead(store, id);
+  let at = id;
+  for (; seen.size < HEAD_MAX_STEPS && !seen.has(at); ) {
+    seen.add(at);
+    const p = newestOver(store, at);
+    if (p === undefined || p.holds === null || !SAME_SAID_SOURCES.has(p.source) || seen.has(p.holds)) break;
+    at = p.holds;
+  }
+  if (at !== id && own === null && store.row(id)?.archived === 0) return null;
+  const newer = at === id ? own : labelHead(store, at);
+  if (newer === null) {
+    const over = newestOver(store, at);
+    if (over !== undefined && over.holds !== null && !SAME_SAID_SOURCES.has(over.source) && store.deniedIds().includes(over.holds)) return { id: over.holds, faded: false, folded: false, held: true };
+    return own === null ? null : { ...own, same: true };
+  }
+  // Let go: a fold or a copy of it may have been changed in turn, or may still hold.
+  const after = newer.faded && !seen.has(newer.id) ? inItsPlace(store, newer.id, seen) : null;
+  if (after === null) return newer;
+  const { same: _same, ...holds } = after;
+  void _same;
+  return holds;
 }
 
 /** The calendar day a forgotten memory was last let go, off its event; null when none says. Never throws. */

@@ -4,7 +4,7 @@
  * (`core/bring-back.ts`). Before, they were refused `duplicate-content` while
  * no search found anything.
  *
- * Every memory here is let go by real nights on a moved clock, never by hand,
+ * Memories here are let go by real nights on a moved clock (but for a fold's parts),
  * and every save goes through `remember` or `session_end`. Hermetic: one temp
  * dir per test.
  */
@@ -23,6 +23,7 @@ import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { BROUGHT_BACK_EVENT, bringBackForgotten } from "../src/core/bring-back.js";
 import { ledger, workSince } from "../src/core/coverage/index.js";
+import { supersede } from "../src/core/reconsolidation.js";
 import { strength } from "../src/core/physics/index.js";
 import { REMOVAL_HOLD_MS } from "../src/core/store/index.js";
 import { rowToPhysics } from "../src/core/store/operational.js";
@@ -496,27 +497,70 @@ describe("old words said again after a newer memory took their place", () => {
     expect(await say(s, { text: NOTE, updates: newer, how: "changed" })).toMatchObject({ stored: true });
   });
 
+  /** NOTE and a neighbour put together by a night, through the dream tool. */
+  async function dreamt(s: McpServer, source: string): Promise<{ old: string; made: string }> {
+    const old = String((await say(s, { text: NOTE, salience: 0.7 }))["id"]);
+    const other = String((await say(s, { text: "The boathouse spare key is the brass one on a red string.", salience: 0.7 }))["id"]);
+    clock += DAY;
+    const by = "b8b8b8b8-0000-4000-8000-0000000000ab";
+    const d = server({ session: by, env: { COUNTERPARTS_NIGHT_CHILD: "dream", COUNTERPARTS_NIGHT_RUN: "1" } });
+    const dream = String(sc(await d.call("dream", { phase: "begin", session: by }))["dream"]);
+    const text = "The spare boathouse key, brass on a red string, hangs in the mudroom.";
+    const change = source === "fold" ? { action: "gist", fold: true, sources: [old, other], title: TITLE, text } : { action: "merge", ids: [old, other], text };
+    expect(sc(await d.call("dream", { phase: "propose", session: by, dream, changes: [change] }))["refused"] ?? []).toEqual([]);
+    await d.call("dream", { phase: "close", session: by, dream, title: "A quiet night", journal: "Put two things together." });
+    const over = (s.counterpart.store.contradictionsOf([old]).get(old) ?? []).filter((p) => p.over === old);
+    expect(over.map((p) => p.source)).toEqual([source]);
+    return { old, made: String(over[0]!.holds) };
+  }
+
   for (const source of ["fold", "dream-merge"]) {
     test(`a dream's ${source} stands over them: it says the same, so a plain repeat`, async () => {
       const s = server();
-      const old = String((await say(s, { text: NOTE, salience: 0.7 }))["id"]);
-      const other = String((await say(s, { text: "The boathouse spare key is the brass one on a red string.", salience: 0.7 }))["id"]);
-      clock += DAY;
-      const night = "b8b8b8b8-0000-4000-8000-0000000000ab";
-      const d = server({ session: night, env: { COUNTERPARTS_NIGHT_CHILD: "dream", COUNTERPARTS_NIGHT_RUN: "1" } });
-      const dream = String(sc(await d.call("dream", { phase: "begin", session: night }))["dream"]);
-      const text = "The spare boathouse key, brass on a red string, hangs in the mudroom.";
-      const change = source === "fold" ? { action: "gist", fold: true, sources: [old, other], title: TITLE, text } : { action: "merge", ids: [old, other], text };
-      const made = sc(await d.call("dream", { phase: "propose", session: night, dream, changes: [change] }));
-      expect(made["refused"] ?? []).toEqual([]);
-      await d.call("dream", { phase: "close", session: night, dream, title: "A quiet night", journal: "Put two things together." });
-      const over = (s.counterpart.store.contradictionsOf([old]).get(old) ?? []).filter((p) => p.over === old);
-      expect(over.map((p) => p.source)).toEqual([source]);
+      await dreamt(s, source);
       const out = await say(s, { text: NOTE });
       expect(out).toMatchObject({ stored: false, reason: "duplicate-content" });
       expect(out["replaced"]).toBeUndefined();
     });
   }
+
+  for (const letGo of [true, false]) {
+    test(`folded, and the fold changed since (the two ${letGo ? "let go" : "still there"}): what changed the fold is what holds`, async () => {
+      const s = server();
+      for (const text of ["The ferry timetable changes on the first Sunday of every month.", "The heron on the north pond came back with two young ones."]) await say(s, { text, salience: 1 });
+      const { old, made } = await dreamt(s, "fold");
+      clock += 60_000;
+      const newer = String((await say(s, { text: MOVED, title: "Nail by the door", salience: 1 }))["id"]);
+      expect(await say(s, { settle: { holds: newer, over: made, how: "changed" } })).toMatchObject({ settle: { ok: true } });
+      for (let i = 0; i < 2; i++) await night(s);
+      // By hand: a fold keeps its parts for longer than a test's nights.
+      if (letGo) for (const id of [old, made]) s.counterpart.store.archive(id, "pruned");
+      expect(row(s, newer).archived).toBe(0);
+
+      expect(await say(s, { text: NOTE })).toMatchObject({ stored: false, reason: "duplicate-content", replaced: { id: old, now: { id: newer } } });
+      await remove(s, newer);
+      const held = await say(s, { text: NOTE });
+      expect(held).toMatchObject({ stored: false, reason: "duplicate-content", replaced: { id: old } });
+      expect(JSON.stringify(held)).not.toContain(newer);
+      sweepHeldRemovals(s.counterpart.store, { now: s.counterpart.store.now() + REMOVAL_HOLD_MS + 1 });
+      const again = await say(s, { text: NOTE });
+      expect(again).toMatchObject({ stored: true, reason: "minted" });
+      for (let i = 0; i < 2; i++) await night(s);
+      expect(row(s, String(again["id"])).archived).toBe(0);
+      expect(await line(s, String(again["id"]))).toContain("CURRENT");
+      expect(await say(s, { text: NOTE })).toMatchObject({ stored: false });
+    });
+  }
+
+  test("memories settled over each other in a ring, through a fold: the walk ends", async () => {
+    const s = server();
+    const { old, made } = await dreamt(s, "fold");
+    const third = String((await say(s, { text: MOVED }))["id"]);
+    const store = s.counterpart.store;
+    for (const [holds, over] of [[third, made], [old, third]] as const) expect(supersede(store, { holds, over, how: "changed", source: "settle", actor: "owner" })).toMatchObject({ ok: true });
+    for (const id of [old, made, third]) store.archive(id, "pruned");
+    expect(["brought-back", "minted", "duplicate-content"]).toContain(String((await say(s, { text: NOTE }))["reason"]));
+  });
 
   test("a retelling stands over them: a plain repeat too", async () => {
     const s = server({ embedder: openStaticEmbedder({ env: {} }) });

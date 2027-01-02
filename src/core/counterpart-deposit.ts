@@ -3,7 +3,7 @@ import { batteryGate } from "./bridge.js";
 import { CLAIMED_DEFAULT_META_KEY, mintProposal, NOT_CARRIED_REMIND_META, settlesWhenOf, THREAD_MOVED_TO_META_KEY, THREAD_REOPENED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
-import { BROUGHT_BACK_EVENT, bringBackForgotten, replacedByHeld, whyNotBroughtBack } from "./bring-back.js";
+import { BROUGHT_BACK_EVENT, bringBackForgotten, inItsPlace, whyNotBroughtBack } from "./bring-back.js";
 import { screenTags } from "./tag-screen.js";
 import { lineOf } from "./fit/index.js";
 import { CUE_MODE_META, RECURRING_META, cueModeOf, recurrenceOf, dateWasPatch, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
@@ -32,7 +32,7 @@ import type { Recurrence } from "./time.js";
 import { markWakeBehind } from "./self/index.js";
 import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
-import { SAME_SAID_SOURCES, headOf, labelHead, notCurrent } from "./recall/standing.js";
+import { headOf, notCurrent } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
 import { dateLeftOnOf, doneCarried, holdsUntilOf, livedOn } from "./types.js";
 import { relayHolds, sameMemoryOf } from "./same-links.js";
@@ -640,7 +640,7 @@ function forgottenOf(cp: Counterpart, proposalId: string): string | null {
  */
 function freedOfNewer(cp: Counterpart, proposalId: string, draft: unknown): "gone" | "named" | null {
   try {
-    const newer = mintedFrom(cp, proposalId).map((id) => labelHead(cp.store, id));
+    const newer = mintedFrom(cp, proposalId).map((id) => inItsPlace(cp.store, id));
     const gone = (h: (typeof newer)[number]): boolean => h !== null && h.held !== true && (h.faded || h.erased === true);
     const named = (h: (typeof newer)[number]): boolean => h !== null && h.held !== true && !gone(h) && (draft as { updates?: unknown }).updates === h.id;
     if (newer.length === 0 || !newer.every((h) => named(h) || gone(h))) return null;
@@ -648,19 +648,6 @@ function freedOfNewer(cp: Counterpart, proposalId: string, draft: unknown): "gon
   } catch {
     return null;
   }
-}
-
-/** Does `to` only say again what `id` says: reached through folds and near-copies alone (`SAME_SAID_SOURCES`)? */
-function sameSaidAs(cp: Counterpart, id: string, to: string): boolean {
-  const seen = new Set<string>();
-  for (let at = id; at !== to; ) {
-    if (seen.has(at)) return false;
-    seen.add(at);
-    const p = (cp.store.contradictionsOf([at]).get(at) ?? []).find((x) => x.state === "settled" && x.how !== "open" && x.over === at);
-    if (p === undefined || p.holds === null || !SAME_SAID_SOURCES.has(p.source)) return false;
-    at = p.holds;
-  }
-  return true;
 }
 
 /** What stands in place of the memory these repeated words made, newest telling first; null when they are simply known. Never throws. */
@@ -678,14 +665,13 @@ function replacedOf(cp: Counterpart, scope: string, contentHash: string): Deposi
       .flatMap((p) => mintedFrom(cp, p.id))
       .filter((id) => !denied.has(id))
       .reverse();
-    // Replaced by one let go and now held: no label names it, and it is said as any held one.
-    const over = ids.map((id) => ({ id, newer: labelHead(cp.store, id) ?? (replacedByHeld(cp.store, id) ? { id: "", held: true as const } : null) }));
+    const over = ids.map((id) => ({ id, newer: inItsPlace(cp.store, id) }));
     // One of them stands: the words are in recall already.
     if (over.some((x) => x.newer === null && cp.store.row(x.id)?.archived === 0)) return null;
     const it = over.find((x) => x.newer !== null);
     if (it === undefined || it.newer === null) return null;
     // A fold or a near-copy says the same: known, and nothing to set right.
-    if (it.newer.id !== "" && sameSaidAs(cp, it.id, it.newer.id)) return null;
+    if (it.newer.same === true) return null;
     const pair = (cp.store.contradictionsOf([it.id]).get(it.id) ?? []).find((p) => p.state === "settled" && p.over === it.id);
     const at = pair === undefined ? undefined : cp.store.contradictionSettles({ pairId: pair.id }).filter((s) => s.action === "settle").pop()?.at;
     // A title carried over says what the old one's said: then its words say what changed.

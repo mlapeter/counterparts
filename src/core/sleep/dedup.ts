@@ -371,6 +371,9 @@ export function runDedup(ctx: PhaseCtx, source?: DedupCandidateSource): DedupRes
   return { ...out, merged, leftAlone, degradedToLexical };
 }
 
+/** How many folds and copies of one memory are followed. */
+const LINE_MAX = 50;
+
 /**
  * WERE THESE WORDS SAID AGAIN after something else had taken the original's place (2027-01-02, `counterpart-deposit.ts`)?
  * Joined into the original, which reads as earlier, the later telling would be lost; and what it was written over would
@@ -382,10 +385,16 @@ function saidAgainSince(store: SleepStore, candidate: string, original: string):
   if (pairs === undefined || pairs.size === 0) return false;
   const born = (id: string): number => store.row(id)?.created_at ?? 0;
   const moved = (p: { state: string; how: string | null; source: string }): boolean => p.state === "settled" && p.how !== "open" && !SAME_SAID.has(p.source);
-  return (
-    (pairs.get(original) ?? []).some((p) => moved(p) && p.over === original && (p.created_at ?? Infinity) < born(candidate)) ||
-    (pairs.get(candidate) ?? []).some((p) => moved(p) && p.holds === candidate && typeof p.over === "string" && p.over !== original && born(p.over) > born(original))
-  );
+  // Through what it was folded or copied into, too: changed there, it was changed.
+  const line = new Set([original]);
+  for (const id of line) {
+    for (const p of store.contradictionsOf?.([id]).get(id) ?? []) {
+      if (p.state !== "settled" || p.over !== id || (p.created_at ?? Infinity) >= born(candidate)) continue;
+      if (moved(p)) return true;
+      if (SAME_SAID.has(p.source) && typeof p.holds === "string" && p.holds !== candidate && line.size < LINE_MAX) line.add(p.holds);
+    }
+  }
+  return (pairs.get(candidate) ?? []).some((p) => moved(p) && p.holds === candidate && typeof p.over === "string" && p.over !== original && born(p.over) > born(original));
 }
 
 /**
