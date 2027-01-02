@@ -31,7 +31,7 @@ import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, strengthAsWritten } from "../as-written.js";
 import { SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
-import { cutFrom } from "../delete-state.js";
+import { asksOf, cutFrom } from "../delete-state.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
 import type { Store } from "../../store/index.js";
@@ -270,6 +270,12 @@ class Reader {
     for (const r of this.store.removalRecord()) if (["dark", "chased", "complete"].includes(r.stage) && !gone.has(r.memory_id)) gone.set(r.memory_id, r.at);
     // Erased and brought back (an undo taken in time elsewhere) is not erased.
     for (const [id, at] of gone) if (this.store.isErased(id)) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null } });
+    // Taken back: who heard of the delete has to hear of that too, or erases it when its day is over.
+    for (const id of new Set(this.store.removalRecord().map((r) => r.memory_id))) {
+      if (this.store.isErased(id)) continue;
+      const back = this.store.removalRecord(id).filter((r) => r.stage === "released").at(-1)?.at ?? 0;
+      for (const heldAt of asksOf(this.store, id).undone) this.put(`release_${id}_${String(heldAt)}`, back, { kind: "release", payload: { id, heldAt } });
+    }
     // One deleted, undone and deleted again is a new delete: its own moment is in the id, and an undo is matched by it.
     for (const h of this.store.holds()) this.put(`hold_${h.id}_${String(h.at)}`, h.at, { kind: "hold", payload: { id: h.id, heldAt: h.at, with: null, unnamed: false } });
   }
