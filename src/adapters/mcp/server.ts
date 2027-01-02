@@ -2859,7 +2859,7 @@ export class McpServer {
         if (!out.ok && out.reason === "waits-for-account") {
           // Not done yet, so the notice that it is deleted stays; `deleteNews` says later which way it went.
           const zone = store.zone();
-          const until = `${localClock(out.until, zone)} on ${localDate(out.until, zone)}`;
+          const until = localClock(out.until, zone);
           return { ok: false, reason: out.reason, id, detail: [undoWaitsWords(quiet ? null : (store.row(id)?.title ?? null), until), undidWords(out.undid, (at) => localDate(at, zone))].filter((x) => x !== null).join(" ") };
         }
         if (!out.ok) {
@@ -5744,6 +5744,8 @@ export class McpServer {
     const unnamed = items.filter((i) => i.title === null).map((i) => i.id);
     this.markSeen(items.filter((i) => i.title !== null).map((i) => i.id));
     if (unnamed.length > 0) this.giveIds([], unnamed);
+    // Those this computer can't erase before it has reached the account: no day is given that isn't theirs.
+    const waiting = new Set(syncStopped(store) ? deletesThatWait(store) : []);
     const like = likeList(store);
     this.markSeen(like.map((l) => l.id));
     const ask = this.host === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:";
@@ -5753,7 +5755,7 @@ export class McpServer {
       reason: "deleted",
       handle: DELETED_HANDLE,
       total: items.length,
-      items: items.map((i) => ({ id: i.id, ...(i.title === null ? {} : { title: i.title }), deleted: localDate(i.heldAt, zone), erasedAfter: new Date(i.erasableAt).toISOString() })),
+      items: items.map((i) => ({ id: i.id, ...(i.title === null ? {} : { title: i.title }), deleted: localDate(i.heldAt, zone), ...(waiting.has(i.id) ? { waitsToBeOnline: true } : { erasedAfter: new Date(i.erasableAt).toISOString() }) })),
       ...(like.length === 0
         ? {}
         : {
@@ -5763,7 +5765,7 @@ export class McpServer {
       note:
         items.length === 0
           ? "Nothing deleted in chat is waiting to be erased."
-          : `Each is hidden, and erased once its time passes. ${ask} {id, undo: true} brings one back before then.${unnamed.length === 0 ? "" : " One with no title here wasn't named when it was deleted: give its dates, and don't open or describe it."}`,
+          : `Each is hidden, and erased once its time passes.${waiting.size === 0 ? "" : ` One that says waitsToBeOnline: ${ERASED_ONCE_ONLINE}`} ${ask} {id, undo: true} brings one back before then.${unnamed.length === 0 ? "" : " One with no title here wasn't named when it was deleted: give its dates, and don't open or describe it."}`,
     }, false);
   }
 
