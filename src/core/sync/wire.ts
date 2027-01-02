@@ -21,6 +21,13 @@ import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, Ref
 export const SYNC_WIRE_VERSION = 1;
 export const SYNC_VERSION_HEADER = "Counterparts-Sync-Version";
 export const SYNC_ERROR_HEADER = "Counterparts-Sync-Error";
+/**
+ * WHOSE ACCOUNT IT IS, on every answer once the token is checked, a refusal too:
+ * the `account_id` the sign-in gave. The computer compares it with the account
+ * its store is tied to before any entry leaves, and says which one it means with
+ * each `append`; the server refuses one that means another. So both must agree.
+ */
+export const SYNC_ACCOUNT_HEADER = "Counterparts-Sync-Account";
 
 /**
  * SIGNING IN is the OAuth a connector uses (`/oauth/register`, `/authorize`,
@@ -87,7 +94,7 @@ export interface SyncAsk {
   register: { readonly computer: ComputerId; readonly level: number };
   computers: Record<never, never>;
   identity: Record<never, never>;
-  append: { readonly computer: ComputerId; readonly log: LogId; readonly batch: readonly AnyAction[] };
+  append: { readonly computer: ComputerId; /** Whose account these are meant for (`SYNC_ACCOUNT_HEADER`). */ readonly account: string; readonly log: LogId; readonly batch: readonly AnyAction[] };
   read: { readonly computer: ComputerId; readonly log: LogId; readonly after: Cursor; readonly limit?: number; readonly looking?: boolean };
   blank: { readonly computer: ComputerId; readonly log: LogId; readonly memories: readonly Ref[]; readonly entries?: readonly ActionId[] };
   /** `log`: the one to empty. Asked again after it was, the answer is `other-log` and the new one's identity. */
@@ -126,6 +133,8 @@ export type SyncErrorCode =
   | "locked"
   /** 409: register this computer first. Also after the account was put back from a backup older than it. */
   | "not-registered"
+  /** 403: these entries are meant for another account than this token's. Nothing was written. */
+  | "other-account"
   /** 409: that id is the online memory's own, so this store is a copy of it and needs an id of its own. */
   | "account-id"
   /** 507: the account has no room. Deletes still go through (`KINDS_PAST_FULL`). */

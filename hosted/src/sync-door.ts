@@ -28,11 +28,12 @@ import { join } from "node:path";
 import { DATABASE_FILE } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
 import { ACTION_ID, isRef } from "../../src/core/sync/kinds.js";
-import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_REQUEST_BYTES, SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../src/core/sync/wire.js";
+import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_BLANK, MAX_REQUEST_BYTES, SYNC_ACCOUNT_HEADER, SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../src/core/sync/wire.js";
 import type { SyncAnswer, SyncAsk, SyncErrorCode, SyncRoute } from "../../src/core/sync/wire.js";
 import type { McpLimits } from "./limits.js";
 import { copyBefore } from "./move-in-merge.js";
 import { livedMemories } from "./move-in-stage.js";
+import { syncAccountId } from "./oauth.js";
 import { bearer } from "./server.js";
 import type { Authenticate, Caller, ErrorWhere, Route } from "./server.js";
 import { drain, sendAgain } from "./sync-copy.js";
@@ -62,6 +63,7 @@ const REFUSALS: Readonly<Record<SyncErrorCode, { readonly status: number; readon
   token: { status: 401, words: "this computer isn't signed in to the account any more. Sign in again." },
   locked: { status: 401, words: "this account is set to be deleted, so its memory is closed." },
   "not-registered": { status: 409, words: "the account doesn't know this computer yet. Register it first." },
+  "other-account": { status: 403, words: "what was sent is meant for another account than the one this computer is signed in to, so none of it was taken." },
   "account-id": { status: 409, words: "this memory is a copy of the online one and carries its id, so it can't sync as a computer of its own." },
   full: { status: 507, words: "the online memory has reached its size limit, so nothing was added. What is on this computer is safe." },
   "rate-limited": { status: 429, retryAfter: 60, words: "too many sync calls for this account just now. Try again in a minute." },
@@ -103,6 +105,7 @@ const maybe = (c: Check): Check => (v) => v === undefined || c(v);
 
 const computer = like(/^cmp_[A-Za-z0-9_-]{1,64}$/);
 const log = like(/^log_[A-Za-z0-9_-]{1,64}$/);
+const account = like(/^acc_[0-9a-f]{32}$/);
 const cursor = whole(Number.MAX_SAFE_INTEGER);
 const date = like(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -111,7 +114,7 @@ const FIELDS: { readonly [R in SyncRoute]: { readonly [F in keyof SyncAsk[R]]-?:
   register: { computer, level: whole(1_000_000) },
   computers: {},
   identity: {},
-  append: { computer, log, batch: Array.isArray },
+  append: { computer, account, log, batch: Array.isArray },
   read: { computer, log, after: cursor, limit: maybe(whole(1_000_000)), looking: maybe((v) => typeof v === "boolean") },
   blank: { computer, log, memories: (v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every(isRef), entries: maybe((v) => Array.isArray(v) && v.length <= MAX_BLANK && v.every((id) => typeof id === "string" && ACTION_ID.test(id))) },
   reset: { computer, log },
@@ -280,6 +283,8 @@ export function syncDoor(opts: SyncDoorOptions): Route {
     if (body === "gone") return null;
     if (body === "too-big") throw new Refusal("too-big");
     const a = ask(route, body);
+    // Said by the sender, and asked again here: a wrong token must not put a word in the wrong account.
+    if (route === "append" && (a as SyncAsk["append"]).account !== syncAccountId(caller.personId)) throw new Refusal("other-account");
     if (route === "reset" && !resets.take(caller.personId)) throw new Refusal("rate-limited");
     const batch = route === "append" ? (a as SyncAsk["append"]).batch : null;
     if (batch !== null && !batchFits(batch)) throw new Refusal("too-big");
@@ -303,6 +308,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
     let leave: (() => void) | null = null;
     try {
       const who = await gate(req, url);
+      res.setHeader(SYNC_ACCOUNT_HEADER, syncAccountId(who.caller.personId));
       store = storeTag(who.caller.storeId);
       leave = enter(who.caller.personId);
       const body = await serve(route, req, who);

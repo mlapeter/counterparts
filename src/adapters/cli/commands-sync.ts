@@ -7,7 +7,7 @@
  * - `--off`: stop, and forget the sign-in here. The memory stays whole;
  * - `--now`: a round now instead of after the next turn.
  */
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -16,17 +16,16 @@ import { DEFAULT_STORE_SUBDIR, defaultSnapshotsDir, storeExists } from "../../co
 import { readableDate } from "../../core/time.js";
 import { settleDeletes } from "../../core/sync/deletes.js";
 import { copyFirst } from "../../core/sync/merge/first.js";
+import { madeHereWords } from "../../core/sync/merge/rows.js";
 import { STATE } from "../../core/sync/tables.js";
+import { SYNC_LEVEL } from "../../core/sync/types.js";
 import { defaultConfigPath } from "../config-path.js";
 import type { ConfigChoice } from "../config-path.js";
 import { installRoute } from "../plugin.js";
 import type { InstallRoute } from "../plugin.js";
 import { fenceStore } from "../scopes.js";
-import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
-import { noteFolders } from "../sync/folders.js";
-import { SyncStopped } from "../sync/http-log.js";
-import { switchOn } from "../../core/sync/merge/queue.js";
-import { madeHereWords } from "../../core/sync/merge/rows.js";
+import { INSTALL_SYNCS, SYNC_SERVER, accountLog, accountOf, computerName, realFetch } from "../sync/account.js";
+import { HttpLog, SyncStopped } from "../sync/http-log.js";
 import { ROUND, syncRound, turnOn } from "../sync/round.js";
 import { endUnanswered, signIn, signOut } from "../sync/sign-in.js";
 import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
@@ -41,7 +40,7 @@ import type { FetchLike } from "../sync/http-log.js";
 import type { RoundReport } from "../sync/round.js";
 import type { WayBack } from "../sync/way-back.js";
 import type { SignInFailed } from "../sync/sign-in.js";
-import type { Account, SignIn, Unanswered } from "../sync/sign-in-file.js";
+import type { Account, Kept, SignIn, Unanswered } from "../sync/sign-in-file.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
 export const SYNC_FLAG_HELP: Record<string, string> = {
@@ -181,11 +180,11 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     io.out("Sync is already on here. Syncing now.");
     const r = await round(store, io, fetch);
     // Signed out from the account page, or too long away: go on, and sign in again.
-    if (r.stopped !== "token" && r.stopped !== "signed-out") {
+    if (r.stopped === null || !["token", "signed-out", "other-account", "no-account"].includes(r.stopped)) {
       tell(store, io);
       return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
     }
-    io.out("This computer isn't signed in any more.");
+    io.out(`Sign in again: ${stopped(r.stopped).words}.`);
   }
   const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : (before.server ?? SYNC_SERVER));
   const port = parsed.flags["port"] === undefined ? undefined : Number(parsed.flags["port"]);
@@ -232,6 +231,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
 
 /** How long a sign-in waits for its answer where there is no terminal to ask in. */
 const ANSWER_WAIT_MS = 30 * 60_000;
+const newCode = (): string => String(randomInt(1_000, 10_000));
 const NOT_MINE = "Not turned on. This computer is signed out again, and nothing was sent or changed.";
 
 const joining = (account: Account): string =>
@@ -255,9 +255,9 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
     return code;
   };
   if (account === null) return await no("Not turned on: the server didn't say whose account that is, so you can't be asked. Nothing was sent or changed.", EXIT.failed);
-  const before = accountBefore(store);
+  const before = store.syncRead(accountOf);
   if (before !== null && before.id !== account.id) {
-    return await no(`Not turned on. This computer synced with another account before (${before.email}). Going on would put that memory into ${account.email}'s. Sign in as ${before.email} instead: sign out of ${account.email} in your browser first, then run \`counterparts sync --on\`. Nothing was sent or changed.`, EXIT.refused);
+    return await no(otherAccount(before, account), EXIT.refused);
   }
   io.out("");
   io.out(joining(account));
@@ -265,16 +265,11 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
     if ((await io.prompt("Is that your account? Type yes to go on: ")).trim().toLowerCase() !== "yes") return await no(NOT_MINE, EXIT.refused);
     return await goOn(store, io, s, account, fetch, config);
   }
-  const code = String(randomInt(1_000, 10_000));
+  const code = newCode();
   const u = { signIn: s, account, code, until: store.now() + ANSWER_WAIT_MS };
   writeUnanswered(store.dir, u);
   io.out(ask(u)[1]);
   return EXIT.ok;
-}
-
-function accountBefore(store: Store): Account | null {
-  const raw = store.syncRead((t) => t.get(ROUND.ACCOUNT));
-  return raw === undefined || raw === null ? null : (JSON.parse(raw) as Account);
 }
 
 /** `--yes <code>` and `--no <code>`: only to the sign-in that waits, and only with the code it was shown with. */
@@ -294,47 +289,76 @@ async function answer(store: Store, io: Io, said: readonly string[], yes: boolea
     io.err("refused: the sign-in that waits is not for Counterparts Online. Nothing was sent or changed. `counterparts sync --on` starts one.");
     return EXIT.refused;
   }
-  forgetUnanswered(store.dir);
   if (yes) return await goOn(store, io, u.signIn, u.account, fetch, config);
+  forgetUnanswered(store.dir);
   await signOut(u.signIn, fetch);
   io.out(NOT_MINE);
   return EXIT.ok;
 }
 
-/** The person said it is theirs. */
+/** Another account than the one this store synced with: found again in the step that would have tied it. */
+class OtherAccount extends Error {
+  readonly before: Account;
+  constructor(before: Account) {
+    super("another account before");
+    this.before = before;
+  }
+}
+const otherAccount = (before: Account, account: Account): string =>
+  `Not turned on. This computer synced with another account before (${before.email}). Going on would put that memory into ${account.email}'s. Sign in as ${before.email} instead: sign out of ${account.email} in your browser first, then run \`counterparts sync --on\`. Nothing was sent or changed.`;
+
+/**
+ * The person said it is theirs. Until the one step that ties this store to that
+ * account, turns sync on and keeps the sign-in, sync is as it was: whatever
+ * stops this, the sign-in is ended, here or by the worker once its time is over
+ * (`endUnanswered`). That step asks again whether another account was there
+ * before, since a yes can be a late one.
+ */
 async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetch: FetchLike, config?: Beside): Promise<number> {
-  const before = syncState(store);
+  let now = signIn;
+  const keep = (): void => writeUnanswered(store.dir, { signIn: now, account, code: newCode(), until: store.now() + ANSWER_WAIT_MS });
+  keep();
+  const settled = (): void => {
+    if (readUnanswered(store.dir)?.signIn.client === now.client) forgetUnanswered(store.dir);
+  };
+  const no = async (why: string, code: number): Promise<number> => {
+    settled();
+    await signOut(now, fetch);
+    io.err(why);
+    return code;
+  };
+  const before = store.syncRead(accountOf);
+  if (before !== null && before.id !== account.id) return await no(otherAccount(before, account), EXIT.refused);
   // This memory as it was, before the other reaches it: no copy, no sync.
   const folder = config?.snapshots ?? snapshotsDirBeside(store.dir) ?? defaultSnapshotsDir(store.dir);
   const copy = copyFirst(store, () => {
     const target = join(folder ?? `${store.dir}-snapshots`, snapshotName(store.now()));
     return snapshot(store, target).ok ? target : null;
   });
-  if (copy.is === "failed") {
-    await signOut(signIn, fetch);
-    io.err("Not turned on: a copy of this memory is made first, and it couldn't be. Check that the disk has room, and run this again. Nothing was changed.");
-    return EXIT.failed;
-  }
+  if (copy.is === "failed") return await no("Not turned on: a copy of this memory is made first, and it couldn't be. Check that the disk has room, and run this again. Nothing was changed.", EXIT.failed);
   if (copy.is === "made") noteWayBack(store, copy);
-  writeSignIn(store.dir, signIn);
-  // The id this computer goes by is made with the switch. Put back if the account says no.
-  const stays = madeHereWords(switchOn(store));
+  const kept: Kept = { read: () => now, write: (s) => ((now = s), keep()), forget: () => undefined };
+  let stays: string | null;
   try {
-    const { log } = await register(store, fetch);
-    // First, so that no round can send to an account this computer wouldn't remember.
-    store.syncStep((t) => t.set(ROUND.ACCOUNT, JSON.stringify(account)));
-    turnOn(store, log);
+    const { log, computer } = await register(store, { kept, account, fetch });
+    stays = madeHereWords(turnOn(store, log, {
+      first: (t) => {
+        const had = accountOf(t);
+        if (had !== null && had.id !== account.id) throw new OtherAccount(had);
+        t.set(ROUND.ACCOUNT, JSON.stringify(account));
+        t.set(STATE.COMPUTER, computer);
+        t.set(ROUND.COMPUTER_NEXT, null);
+      },
+      last: () => writeSignIn(store.dir, now),
+    }));
   } catch (err) {
-    if (!before.on) {
-      store.syncStep((t) => t.turnOff());
-      forgetSignIn(store.dir);
-      await signOut(signIn, fetch);
-    }
+    // Written, and then the step itself didn't hold.
+    if (readSignIn(store.dir)?.client === now.client) forgetSignIn(store.dir);
+    if (err instanceof OtherAccount) return await no(otherAccount(err.before, account), EXIT.refused);
     const why = stopped(err instanceof SyncStopped ? err.code : "unreadable");
-    io.err(`Not turned on: ${why.words}.${why.fix === null ? " Try again in a few minutes." : ` ${why.fix}.`}`);
-    return EXIT.failed;
+    return await no(`Not turned on: ${why.words}.${why.fix === null ? " Try again in a few minutes." : ` ${why.fix}.`}`, EXIT.failed);
   }
-  noteFolders(store);
+  settled();
   io.out("");
   io.out("Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
   const r = await round(store, io, fetch);
@@ -343,17 +367,23 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
   return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
 }
 
-/** A store that carries the id of the online memory it was copied from gets one of its own. */
-async function register(store: Store, fetch: FetchLike): Promise<{ readonly log: string }> {
+/**
+ * Make this computer known to the account, before sync is on here. It keeps the
+ * id it goes by for the next try. A store that carries the id of the online
+ * memory it was copied from gets one of its own.
+ */
+async function register(store: Store, o: { readonly kept: Kept; readonly account: Account; readonly fetch: FetchLike }): Promise<{ readonly log: string; readonly computer: string }> {
+  const fresh = (): string => `cmp_${randomBytes(9).toString("hex")}`;
+  const ask = async (computer: string): Promise<{ readonly log: string; readonly computer: string }> => {
+    store.syncStep((t) => t.set(ROUND.COMPUTER_NEXT, computer));
+    const { log } = await new HttpLog({ kept: o.kept, computer, level: SYNC_LEVEL, account: o.account.id, fetch: o.fetch }).register();
+    return { log, computer };
+  };
   try {
-    return await accountLog(store, fetch).register();
+    return await ask(store.syncRead((t) => t.get(ROUND.COMPUTER_NEXT) ?? t.computer()) ?? fresh());
   } catch (err) {
     if (!(err instanceof SyncStopped) || err.code !== "account-id") throw err;
-    store.syncStep((t) => {
-      t.set(STATE.COMPUTER, null);
-      t.turnOn();
-    });
-    return accountLog(store, fetch).register();
+    return await ask(fresh());
   }
 }
 

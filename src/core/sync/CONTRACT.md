@@ -15,6 +15,8 @@ None. A person has one brain; this is what lets one memory be in two places.
 ## 3. Keeps
 
 - **Off is off.** With sync off the store does what it did before this module: `withAction(write)` is `write()`. Nobody is synced who didn't turn it on.
+- **One memory, one account.** A store is tied to the account its person said yes to (`adapters/sync/account.ts#accountOf`), and stays tied when sync is turned off. The tie, the switch, the sign-in, the log and what is owed to it are written in one step (`round.ts#turnOn`), after the yes and after asking once more whether another account was there before: killed anywhere, a computer is as it was or on with all of it. Every round asks whose each token is before anything else, and sends and reads nothing if that isn't the tied account or either isn't known.
+- **How long a save in another window can wait for it.** Reading all rows and queueing them is one write, so that a delete can't fall between the two: at turning on, and once more after the first reading of the log. Measured 2027-01-01 on an M-series laptop: 1.6 s to turn on and 2.1 s to queue at 17,000 memories, 4.5 s and 5.9 to 6.6 s at 50,000. A save gives up after 5 s (`BUSY_TIMEOUT_MS`) and says so, so a store of some 40,000 or more can refuse one in those moments.
 - **Actions, not rows and not diffs**, with what the door carried over from an earlier memory in them (`as-written.ts`).
 - **The change and its action commit together** (`Store#withAction`), and so do what arrives and the cursor (`applyIncoming`).
 - **An id minted once** and reused on every retry. The first merge's rows have ids fixed by what made them; a night's results keep theirs in the queue, under one claim (§11).
