@@ -3017,7 +3017,7 @@ sentence was still in `contradiction_settles.why`. Nothing links a reason to wha
   memory in question) and the refusal to settle over a memory put away did show it. Recall by id names no such reason.
   Nothing stored changes.
 - **Cost** at 30,000 memories and 3,000 reasons of 30 words: the list takes 20 ms, and the erase's own pieces stay under
-  100 ms (92 at most, on a busy computer; 79 with no reasons). Reading all 30,000 rows as shown, 1,000 of them put away
+  100 ms (49 to 92 at most, by how busy the computer was; 79 with no reasons). Reading all 30,000 rows as shown, 1,000 of them put away
   with a reason: about 450 ms with nothing deleted and with one delete waiting. The list of 1,000 settles: 3 ms, the
   first time with one waiting 19.
 - **Another memory's own words stay:** what a feeling was carried by, and what an open item waits for (`settlesWhen`).
