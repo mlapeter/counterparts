@@ -44,11 +44,12 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
+import { pageTextWithout, pageWithout, pagesStored } from "./page-words.js";
 import { reasonsOnRows, takeReasonsOut } from "./reasons.js";
 import type { Reason } from "./reasons.js";
 import type { Likeness } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
-import { askedOfNights, besideWithout, dreamNights, dreamWithout, dreamsChanging, quotedByReason, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
+import { askedOfNights, besideWithout, dreamNights, dreamWithout, dreamsChanging, quotedByReason, quotedOnPage, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
 import type { EntryLeft, NightsAsked, Quotes } from "./night-words.js";
 import { ERASED_TO_KEY, REDACTED_REFLECTION, clearCandidates, erasedSoFar } from "./reflection-words.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
@@ -185,7 +186,7 @@ export function* readNights(store: Store, ids: readonly string[]): Generator<voi
     step = asked.next();
   }
   const answers = step.value;
-  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, asked: answers.get(id) ?? { said: new Map<string, boolean>(), cuts: new Map(), reasons: new Map<string, boolean>() } }])) };
+  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, asked: answers.get(id) ?? { said: new Map<string, boolean>(), cuts: new Map(), reasons: new Map<string, boolean>(), page: { said: new Map(), left: new Map() } } }])) };
 }
 
 /** Was a memory erased since, other than those it was asked for? Inside the write. */
@@ -346,6 +347,18 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // And each reason somebody wrote on a row that quotes it: the reason goes whole, what was decided stands (2027-01-02).
     let byReason: Likeness | null = null;
     const reasons = takeReasonsOut((onRows ??= reasonsOnRows(db)), (why) => known?.reasons.get(why) ?? (byReason ??= quotedByReason(store, db, its, all))(why));
+    // And my page, as it stands and as it stood, without the sentences that say it (`page-words.ts`).
+    let onPage: Likeness | null = null;
+    let pages = 0;
+    for (const p of pagesStored(db)) {
+      const now = pageWithout(p, (text) => {
+        const left = known?.page.left.get(text);
+        return left !== undefined ? left : pageTextWithout(text, (words) => known?.page.said.get(words) ?? (onPage ??= quotedOnPage(store, db, its, all))(words));
+      });
+      if (now === null) continue;
+      p.put(now);
+      pages += 1;
+    }
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words
@@ -593,6 +606,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
         ...(proposed > 0 ? [{ surface: "operational.dream_changes", count: proposed }] : []),
         ...(reasons > 0 ? [{ surface: "operational.reasons", count: reasons }] : []),
+        ...(pages > 0 ? [{ surface: "operational.page", count: pages }] : []),
         ...(pairsGone + pairsKept > 0 ? [{ surface: "operational.contradictions", count: pairsGone + pairsKept }] : []),
         ...(restoredFade + unarchived.length - earlier > 0 ? [{ surface: "operational.contradictions.restored", count: restoredFade + unarchived.length - earlier }] : []),
       ],

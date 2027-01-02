@@ -17,7 +17,7 @@
  * Hermetic: a fresh temp data dir per test, removed after.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -30,6 +30,7 @@ import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
 import { readMentionItems } from "../src/core/self/mentions.js";
 import { SET_DOWN_META } from "../src/core/self/set-down.js";
 import { FORGET_OPEN, daySummaries, daySummaryFor, pageWriterNight } from "../src/core/self/writer.js";
+import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { run as cliRun } from "../src/adapters/cli/index.js";
 import type { PutInput } from "../src/core/store/index.js";
 
@@ -184,6 +185,46 @@ describe("the night writes without a deleted memory's mentions", () => {
       c.close();
     }
   });
+
+  for (const undone of [false, true]) {
+    test(`a writer that quotes the memory word for word, on the page and in its account of the day: ${undone ? "undone, both are whole" : "the erase takes both"}`, async () => {
+      const y = yesterday();
+      await deleteInChat(y.id);
+      const account = `We swept the floor twice. ${VICTIM} The kiln stayed cold.`;
+      await night(
+        seat({
+          writer: async (_ask, s) => {
+            const r = await s.call("dream", { phase: "writer", session: SESSION });
+            const w = sc(await s.call("self_page", { body: PAGE.replace(PAGE_KEEP, `${PAGE_KEEP} ${VICTIM}`), reason: "day's end", session: SESSION, ifVersion: sc(r)["ifVersion"], summary: account }));
+            expect([w["stored"], w["summaryNotKept"]]).toEqual([true, undefined]);
+          },
+        }),
+      );
+      const words = (c: Counterpart): string => JSON.stringify([c.self.page()?.body, c.store.asShown().eventLog({ limit: 500 }), daySummaries(c.store), c.wake(12_000, { date: c.store.today() }, { scope: SCOPE }).text]);
+      const at = Date.now();
+      const c = open(() => at + (undone ? 0 : 25 * 3_600_000));
+      try {
+        expect(c.self.page()?.body).toContain(PAGE_KEEP);
+        expect(c.self.page()?.body).not.toContain("silica");
+        expect(words(c)).not.toContain("silica");
+        if (!undone) expect(sweepHeldRemovals(c.store, { now: at + 25 * 3_600_000 })?.erased.map((e) => e.id)).toEqual([y.id]);
+      } finally {
+        c.close();
+      }
+      if (undone) {
+        const again = open();
+        const s = new McpServer({ counterpart: again, session: "s-chat", scope: SCOPE, registryDir: dir, env: {} });
+        await s.call("recall", { session: "s-chat", handle: "deleted" });
+        expect(sc(await s.call("remember", { session: "s-chat", remove: { id: y.id, undo: true } }))["remove"]).toMatchObject({ ok: true });
+        expect(again.self.page()?.body).toContain(VICTIM);
+        expect(daySummaries(again.store)[0]?.text).toBe(account);
+        again.close();
+      } else {
+        const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => statSync(join(root, f)).isFile() && readFileSync(join(root, f)).toString("latin1").includes("silica"));
+        expect(files).toEqual([]);
+      }
+    });
+  }
 
   test("a writer that drops the sentence as asked: the page is its own, and no set-down keeps the line", async () => {
     const y = yesterday();

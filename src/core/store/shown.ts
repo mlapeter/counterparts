@@ -1,7 +1,8 @@
 /**
  * THE STORE AS IT IS SHOWN (`Store#asShown`, 2027-01-02): the store's own reads, with a night's words cut as the erase
  * will leave them (`night-words.ts`) while a deleted memory can still be undone. Dreams, reflections, the beliefs a dream
- * proposed, a reflection entry's memory, and the reasons on rows (`reasons.ts`); every other answer is the store's.
+ * proposed, a reflection entry's memory, my page and its versions (`page-words.ts`), and the reasons on rows (`reasons.ts`);
+ * every other answer is the store's.
  *
  * Apart from the store, so that one reader never gives two kinds of answer: a writer that stored the cut, or sync that
  * sent it, would take from an undo what it has to bring back. It has no write methods, by its type and when called.
@@ -9,8 +10,9 @@
 import { StoreError } from "./errors.js";
 import { unkindedCards } from "./tag-reads.js";
 import type { Db } from "./db.js";
-import type { ReadOnlyStore, Store } from "./index.js";
+import type { ReadOnlyStore, Store, StoredMemory } from "./index.js";
 import { SeenNights } from "./night-words.js";
+import { isPage } from "./page-words.js";
 import { SeenReasons } from "./reasons.js";
 import { normalizeTag } from "./wave2.js";
 import { REDACTED_REFLECTION } from "./reflection-words.js";
@@ -24,6 +26,20 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
   const withoutWordings = (id: string): boolean => {
     const row = store.row(id);
     return row !== undefined && nights.memory(row) !== row;
+  };
+  const onPage = (id: string): boolean => {
+    const row = store.row(id);
+    return row !== undefined && isPage(row);
+  };
+  const pageDoc = <T extends { readonly body: string; readonly meta: Record<string, unknown> }>(doc: T, id: string): T => {
+    if (!onPage(id)) return doc;
+    const meta = JSON.stringify(doc.meta);
+    const now = nights.page({ body: doc.body, meta });
+    return now.body === doc.body && now.meta === meta ? doc : { ...doc, body: now.body, meta: JSON.parse(now.meta) as Record<string, unknown> };
+  };
+  const pageRead = (stored: StoredMemory): StoredMemory => {
+    const doc = pageDoc(stored.doc, stored.doc.id);
+    return doc === stored.doc ? stored : { ...stored, doc };
   };
   const stands = (id: string): boolean => {
     const row = store.row(id);
@@ -40,10 +56,10 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
   const shown: Partial<ReadOnlyStore> = {
     row: (id) => {
       const row = store.row(id);
-      return row === undefined ? undefined : reasons.memory(nights.memory(row));
+      return row === undefined ? undefined : reasons.memory(isPage(row) ? nights.page(row) : nights.memory(row));
     },
     read: (id) => {
-      const stored = store.read(id);
+      const stored = pageRead(store.read(id));
       const meta = reasons.bag(stored.doc.meta);
       const was = { ...stored, archivedReason: reasons.reason(stored.archivedReason), doc: meta === stored.doc.meta ? stored.doc : { ...stored.doc, meta } };
       const row = nights.mayDiffer(id) ? store.row(id) : undefined;
@@ -55,11 +71,11 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
     readProse: (id) => shown.read!(id).doc,
     // The erase leaves no earlier wording of such an entry, so none is shown.
     versions: (id) => {
-      const rows = store.versions(id).map(reasons.version);
+      const rows = store.versions(id).map((v) => reasons.version(onPage(id) ? nights.page(v) : v));
       return withoutWordings(id) ? rows.map((v) => ({ ...v, title: null, body: REDACTED_REFLECTION, meta: "{}" })) : rows;
     },
     readVersion: (id, seq) => {
-      const was = store.readVersion(id, seq);
+      const was = pageDoc(store.readVersion(id, seq), id);
       if (!withoutWordings(id)) return { ...was, meta: reasons.bag(was.meta) };
       const { title: _, ...rest } = was;
       return { ...rest, body: REDACTED_REFLECTION, meta: {} };
@@ -71,7 +87,7 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
       return e === undefined ? undefined : reasons.coreEvent(e);
     },
     coreReconsidering: () => store.coreReconsidering().map(reasons.coreEvent),
-    eventLog: (filter) => store.eventLog(filter).map(reasons.event),
+    eventLog: (filter) => store.eventLog(filter).map((e) => nights.event(reasons.event(e))),
     getMeta: (key) => reasons.value(key, store.getMeta(key)),
     dream: (id) => {
       const d = store.dream(id);
