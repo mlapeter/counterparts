@@ -23,15 +23,17 @@ const scaled = (duration: string, faster: number, floor = 1): string => {
   return faster === 1 ? duration : `${String(Math.max(floor, Math.round((Number(m[1]) * MS[m[2]!]!) / faster)))}ms`;
 };
 
-/** The server's configuration, for a run on one computer (above). */
-export function localConfig(yml: string, o: { replicas: string; faster: number }): string {
+/** The server's configuration, for a run on one computer (above). `snapshot`: "<interval>/<retention>" in place of the server's, to time a setting before it ships. */
+export function localConfig(yml: string, o: { replicas: string; faster: number; snapshot?: string }): string {
   const out: string[] = [];
   let section = "";
   let inReplica = false;
-  for (const line of yml.split("\n")) {
+  const [interval, retention] = (o.snapshot ?? "").split("/");
+  for (let line of yml.split("\n")) {
     if (/^\S/.test(line)) section = line.replace(/:.*/, "");
     if (/^ {2}- path: /.test(line)) inReplica = false;
     if (section === "addr") continue;
+    if (section === "snapshot" && interval !== undefined && interval !== "") line = line.replace(/^ {2}interval: .*/, `  interval: ${interval}`).replace(/^ {2}retention: .*/, `  retention: ${retention ?? interval}`);
     if (section === "levels" && line.startsWith("  - interval: ")) out.push(`  - interval: ${scaled(line.slice(14), o.faster)}`);
     else if (section === "l0-retention-check-interval" && /^\S/.test(line)) {
       out.push(`l0-retention-check-interval: ${scaled(line.split(": ")[1]!, o.faster)}`);
@@ -52,7 +54,7 @@ export function localConfig(yml: string, o: { replicas: string; faster: number }
 }
 
 /** The program to name as `LITESTREAM_BIN` (or `LitestreamSidecar`'s `binary`): `replicate` and `restore` both. Its log: `<dir>/litestream.log`. */
-export function realLitestream(o: { dir: string; replicas: string; real: string; faster?: number }): string {
+export function realLitestream(o: { dir: string; replicas: string; real: string; faster?: number; snapshot?: string }): string {
   const bin = join(o.dir, "litestream");
   const self = new URL(import.meta.url).pathname;
   const hooks = new URL("../../../src/adapters/node-hooks.mjs", import.meta.url).pathname;
@@ -60,13 +62,13 @@ export function realLitestream(o: { dir: string; replicas: string; real: string;
   // `exec`: the process the server stops is Litestream itself.
   writeFileSync(
     bin,
-    `#!/bin/sh\ncmd=$1; yml=$3; shift 3\n${node} "${self}" "$yml" "$yml.local" "${o.replicas}" ${String(o.faster ?? 1)} || exit 9\nexec "${o.real}" "$cmd" -config "$yml.local" "$@" 2>>"${join(o.dir, "litestream.log")}"\n`,
+    `#!/bin/sh\ncmd=$1; yml=$3; shift 3\n${node} "${self}" "$yml" "$yml.local" "${o.replicas}" ${String(o.faster ?? 1)} "${o.snapshot ?? ""}" || exit 9\nexec "${o.real}" "$cmd" -config "$yml.local" "$@" 2>>"${join(o.dir, "litestream.log")}"\n`,
     { mode: 0o755 },
   );
   return bin;
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
-  const [from, to, replicas, faster] = process.argv.slice(2);
-  writeFileSync(to!, localConfig(readFileSync(from!, "utf8"), { replicas: replicas!, faster: Number(faster) }), { mode: 0o600 });
+  const [from, to, replicas, faster, snapshot] = process.argv.slice(2);
+  writeFileSync(to!, localConfig(readFileSync(from!, "utf8"), { replicas: replicas!, faster: Number(faster), snapshot: snapshot ?? "" }), { mode: 0o600 });
 }

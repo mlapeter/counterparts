@@ -3,12 +3,15 @@
  * generated configuration, and every time divided by the same number (12 hours become `--tick` seconds).
  *
  *   node --import ./src/adapters/node-hooks.mjs hosted/scripts/backup-let-go.ts \
- *     --litestream <the 0.5.17 program> --dir <an empty folder> [--what stores|emails] [--count 12] [--tick 24] [--ticks 5]
+ *     --litestream <the 0.5.17 program> --dir <an empty folder> [--what stores|emails] [--count 12] [--over 1] [--tick 24] [--ticks 5] [--snapshot 12h/12h]
  *
  *   stores   People sign up, each has one memory saved and deleted in chat (every other one in the same conversation), and the server's own timer erases it a day
  *            later, each at its own moment of a snapshot interval. Then nobody comes back.
- *   emails   People sign up and each deletes their account at once, each at its own moment of an interval. What is looked
- *            for is their address, in the control databases' backups.
+ *   emails   People sign up (every other one only just before) and delete their account at once, each at its own moment of
+ *            an interval. What is looked for is their address, in the control databases' backups.
+ *
+ *   --over n          the people's moments go across n intervals, not one
+ *   --snapshot i/r    another snapshot interval and retention than the server's, to time a setting before it ships
  *
  * Printed, per person: how long after the erase the last backup file with the words in it went, in hours as they'd be
  * live; `STILL THERE` when one was left at the end, and then whether a restore gives the words back.
@@ -38,6 +41,8 @@ const DIR = resolve(arg("dir", ""));
 const WHAT = arg("what", "stores");
 const COUNT = Number(arg("count", "12"));
 const TICK = Number(arg("tick", "24")) * 1000;
+const OVER = Number(arg("over", "1"));
+const SNAPSHOT = arg("snapshot", "");
 const TICKS = Number(arg("ticks", "5"));
 if (!existsSync(LITESTREAM) || arg("dir", "") === "" || !["stores", "emails"].includes(WHAT)) {
   process.stderr.write("usage: backup-let-go.ts --litestream <program> --dir <empty folder> [--what stores|emails] [--count n] [--tick seconds] [--ticks n]\n");
@@ -88,7 +93,7 @@ let child: ChildProcess | null = null;
 process.on("exit", () => child?.kill("SIGKILL"));
 const sidecar = new LitestreamSidecar({
   spawnFn: (cmd, args, env) => (child = spawn(cmd, args, { stdio: ["ignore", "ignore", "inherit"], env })),
-  binary: realLitestream({ dir: DIR, replicas, real: LITESTREAM, faster: FASTER }),
+  binary: realLitestream({ dir: DIR, replicas, real: LITESTREAM, faster: FASTER, snapshot: SNAPSHOT }),
   configPath: join(DIR, "server", "data", "litestream.yml"),
   env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" },
   onEvent: (name, code) => (name === "sidecar.kill" || name === "sidecar.backoff" || name === "sidecar.launch.failed" ? process.stderr.write(`${name} ${code ?? ""}\n`) : undefined),
@@ -118,15 +123,18 @@ interface Person {
   memory: string;
 }
 const people: Person[] = [];
+const signUp = async (p: Person): Promise<void> => {
+  await signInByLink(r, p.browser, p.email, r.app.accounts.createInvite().code, "/account");
+  p.storeId = r.app.accounts.person(r.app.accounts.personByIdentity("email", p.email)!)!.storeId!;
+};
 for (let i = 0; i < COUNT; i++) {
   // Letters few words share: the backup's files are compressed (LZ4), and a run found earlier in a page isn't spelled out again.
   const mark = Array.from(randomBytes(20), (b) => "bcdfghjklmnpqrstvwxz0123456789"[b % 30]).join("");
   marks.push(mark);
   const email = WHAT === "emails" ? `${mark}@example.com` : `person${String(i)}@example.com`;
-  const browser = new Browser(r.origin);
-  await signInByLink(r, browser, email, r.app.accounts.createInvite().code, "/account");
-  const personId = r.app.accounts.personByIdentity("email", email)!;
-  people.push({ mark, email, browser, storeId: r.app.accounts.person(personId)!.storeId!, erasedAt: null, lastSeen: 0, files: [], memory: "" });
+  const p: Person = { mark, email, browser: new Browser(r.origin), storeId: "", erasedAt: null, lastSeen: 0, files: [], memory: "" };
+  people.push(p);
+  if (WHAT === "stores" || i % 2 === 0) await signUp(p);
 }
 let n = 0;
 const tool = (storeId: string, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> =>
@@ -157,7 +165,7 @@ const due = new Map<string, number>();
 // One person's moment after another, across one whole interval.
 const first = Math.ceil(Date.now() / TICK) * TICK;
 const watching = (async (): Promise<void> => {
-  const end = first + TICK + (WHAT === "stores" ? 24 * HOUR : 0) + TICKS * TICK;
+  const end = first + OVER * TICK + (WHAT === "stores" ? 24 * HOUR : 0) + TICKS * TICK;
   while (Date.now() < end) {
     for (const p of people) if (WHAT === "stores" && p.erasedAt === null && erasedNow(p)) p.erasedAt = Date.now();
     const at = Date.now();
@@ -175,7 +183,7 @@ function erasedNow(p: Person): boolean {
   return at === null && due.has(p.storeId);
 }
 for (const [i, p] of people.entries()) {
-  await sleep(first + ((i + 0.5) / COUNT) * TICK - Date.now());
+  await sleep(first + ((i + 0.5) / COUNT) * OVER * TICK - Date.now());
   if (WHAT === "stores") {
     if (p.memory === "") await save(p);
     const session = String((await tool(p.storeId, "wake", {}))["session"]);
@@ -183,6 +191,11 @@ for (const [i, p] of people.entries()) {
     const said = await tool(p.storeId, "delete_memory", { session, id: p.memory });
     if (said["ok"] !== true) throw new Error(`the delete was refused: ${JSON.stringify(said)}`);
   } else {
+    if (p.storeId === "") {
+      await signUp(p);
+      // Long enough for the address to be in a backup file of its own.
+      await sleep(400);
+    }
     const page = await (await p.browser.go("/account")).text();
     const done = await p.browser.form("/account/delete", { csrf: csrfOf(page), when: "now", confirm: p.email });
     if (done.status !== 200) throw new Error(`the account delete answered ${String(done.status)}`);
