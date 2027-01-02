@@ -52,6 +52,8 @@ async function remove(c: Computer, id: Ref, undo = false): Promise<void> {
   await c.server.call("recall", undo ? { handle: "deleted" } : { ids: [id] });
   await c.server.call("remember", { remove: { id, ...(undo ? { undo: true } : {}) } });
 }
+/** Said once more: what the door answers. */
+const again = async (c: Computer, text: string): Promise<unknown> => (await c.server.call("remember", { text })).structuredContent["reason"] ?? null;
 const asked = (c: Computer): string[] => c.store.contradictions({ state: "unsettled", limit: 50 }).map((p) => p.id);
 const takeBack = (c: Computer, x: Ref, y: Ref): void => {
   const [p, q] = c.store.syncRead((t) => [t.here(x), t.here(y)]) as [Ref, Ref];
@@ -155,14 +157,17 @@ for (const how of ["corrected", "changed"])
 
 describe("said again", () => {
   for (const who of ["attic", "porch"])
-    test(`after the correction, on the ${who}, which had heard it: a new memory everywhere, beside the correction`, async () => {
-      const { a, b, third } = await apart("corrected", "desk");
+    test(`after the correction, on the ${who}, which had heard it: a repeat; and over the correction, a new memory everywhere`, async () => {
+      const { a, b, third, now } = await apart("corrected", "desk");
       const late = await add("porch");
       await rounds(late);
       pass(HOUR);
-      // Where it was said first the door takes the same words for a repeat, as it does on one computer.
-      for (const c of [a, b]) expect((await c.server.call("remember", { text: OLD })).structuredContent["reason"]).toBe("duplicate-content");
-      await save(who === "attic" ? third : late, OLD);
+      // The correction stands, so the same words are a repeat, wherever they were said first.
+      for (const c of [a, b, third, late]) expect([c.name, await again(c, OLD)]).toEqual([c.name, "duplicate-content"]);
+      // Said over the correction, somebody means it.
+      const c = who === "attic" ? third : late;
+      const id = String((await c.remember({ text: OLD, updates: c.store.syncRead((t) => t.here(now)) as Ref, how: "changed" }))["id"]);
+      expect(c.store.row(id)?.body).toBe(OLD);
       await rounds(late, a, b, third);
       const cs = [a, b, third, late];
       expect(all(cs)).toEqual(only(cs, 1, 1));
@@ -177,10 +182,10 @@ describe("said again", () => {
     pass(60_000);
     await save(off, OLD);
     pass(60_000);
-    await correct(a, mine, "corrected");
+    const now = await correct(a, mine, "corrected");
     await rounds(a, b);
     pass(60_000);
-    await save(b, OLD);
+    await b.remember({ text: OLD, updates: now, how: "changed" });
     await rounds(b, a);
     await rounds(off, a, b);
     expect(all([a, b, off])).toEqual(only([a, b, off], 1, 1));

@@ -9,6 +9,7 @@ import { cueModeOf, recurrenceOf, dateWasPatch, DATE_FROM_META, DATE_LINEAGE_MAX
 import type { ReminderEnd } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
 import { MADE_OF_ONLY_HERE, ONLY_HERE, isOnlyHere } from "./sync/made-from.js";
+import { cameSaying } from "./sync/said-again.js";
 import { contentHashOf, errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
@@ -230,6 +231,8 @@ export async function deposit(
     // Not from a reader host: it doesn't change what the counterpart knows.
     repeats: (prior: { id: string; contentHash: string }) =>
       !deletedPrior(prior.id) && (ctx.host !== undefined || !mintedReaderNote(cp, prior.id)) && (ctx.host !== undefined || !redates(cp, draft, ctx.facts?.occurredOn, prior)),
+    // NOR IS A MEMORY FROM ANOTHER COMPUTER NEWS HERE (2027-01-02): this one has it, though nobody said it here.
+    known: (content) => cameFromElsewhere(cp, content, draft, ctx),
   };
   // The claim waits for the memory (`settleProposal`, below the mint).
   const result = await prepareProposal(cp.spans, draft, submit);
@@ -771,6 +774,18 @@ function redates(cp: Counterpart, draft: unknown, sent: string | null | undefine
       const own = standing(id);
       return own !== undefined && has(own);
     });
+  } catch {
+    return false;
+  }
+}
+
+/** Did sync bring these words here, in this folder (`core/sync/said-again.ts#cameSaying`)? With the exceptions the ledger's repeats have. Never throws: unknown reads as no. */
+function cameFromElsewhere(cp: Counterpart, content: string, draft: unknown, ctx: SessionEndDepositContext): boolean {
+  try {
+    const updates = (draft as { updates?: unknown }).updates;
+    return cameSaying(cp.store, content, ctx.scope, updates).some(
+      (id) => ctx.host !== undefined || (!isReaderHostRow(cp.store.row(id)) && !redates(cp, draft, ctx.facts?.occurredOn, { id, contentHash: contentHashOf(content) })),
+    );
   } catch {
     return false;
   }

@@ -627,6 +627,12 @@ export interface SubmitContext {
    * write (option B, 2026-11-10, `reader-note.ts`).
    */
   repeats?: (prior: ProposalRecord) => boolean;
+  /**
+   * Are these words here already without having been said here? The ledger has
+   * only what this computer's own doors took in; a memory another computer sent
+   * is in no folder's (2027-01-02, `core/sync/said-again.ts#cameSaying`).
+   */
+  known?: (content: string) => boolean;
 }
 
 /** A proposal record as persisted (the content-idempotency ledger). */
@@ -722,7 +728,7 @@ export async function prepareProposal(
   const priors = buffer.proposalRecords<ProposalRecord>(ctx.scope);
   // Never a repeat when the scan took something out: the value may be what changed, and only a
   // hash of it could tell. A write sent twice then lands twice, both without the value.
-  if (redacted === draft.content && priors.some((p) => p.accepted && p.contentHash === contentHash && (ctx.repeats?.(p) ?? true))) {
+  if (redacted === draft.content && (priors.some((p) => p.accepted && p.contentHash === contentHash && (ctx.repeats?.(p) ?? true)) || ctx.known?.(draft.content) === true)) {
     // Two identical deposits cover different spans, so their SPAN hashes differ and
     // span dedup would miss the repeat. Content is the identity (§4.1 G9).
     buffer.emit("remember.proposal.duplicate", contentHash, { session: ctx.session });
