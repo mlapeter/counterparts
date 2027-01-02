@@ -19,6 +19,7 @@
  *
  * WHAT STAYS has its reason in `left`, and is still in its own store.
  */
+import { saidAgainIn } from "../said-again.js";
 import { changedAsWritten } from "../handlers/land.js";
 import { pairId } from "../handlers/stands.js";
 import { handedAtNight, nightDays } from "../handed.js";
@@ -468,6 +469,12 @@ class Reader {
     return row.type === "schema" ? bagOf(row.meta)["role"] : null;
   }
 
+  private againOf: ((id: Ref) => { again?: readonly Ref[] }) | null = null;
+  private again(id: Ref): { again?: readonly Ref[] } {
+    this.againOf ??= this.store.syncRead((t) => saidAgainIn(this.store, t)) ?? (() => ({}));
+    return this.againOf(id);
+  }
+
   /** One row into its action. False: it stays. */
   private one(row: MemoryRow): boolean {
     if (this.kept.has(row.id)) return false;
@@ -504,7 +511,7 @@ class Reader {
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
         this.put(`card_${what}`, bornAt(row), { kind: "card.save", payload });
       } else {
-        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...(memory.about === null ? {} : this.store.syncRead((t) => aboutTold(t, row))), ...carried } });
+        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...(memory.type === "memory" ? this.again(row.id) : {}), ...(memory.about === null ? {} : this.store.syncRead((t) => aboutTold(t, row))), ...carried } });
       }
     });
     this.going.add(row.id);
