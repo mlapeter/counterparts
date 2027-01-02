@@ -6,3 +6,6 @@
 {"on": "6457d91e6", "how": "FROM=A.B.qB.nB.dB.B.-B.uO STEPS=xB,eB,B,day,+B,A,vB", "carrier": "settle", "steps": 9, "looked": 1, "red": 0, "redOrders": {}}
 {"on": "6457d91e6", "how": "FROM=A.B.qB.nB.dB.B.-B.uO STEPS=xB,eB,B,day,+B,A,vB", "carrier": "settle", "steps": 10, "looked": 9, "red": 0, "redOrders": {}}
 {"on": "6457d91e6", "how": "FROM=A.B.qB.nB.dB.B.-B.uO STEPS=xB,eB,B,day,+B,A,vB", "carrier": "settle", "steps": 11, "looked": 35, "red": 1, "redOrders": {"complete was said with N's word there": ["A.B.qB.nB.dB.B.-B.uO.day.B.eB"]}}
+{"on": "713cad605", "how": "FROM=A.B.nB.qB.B.A STEPS=dB,xB,eB,uA,vA,uB,A,B,day,C", "carrier": "settle", "steps": 7, "looked": 3, "red": 0, "redOrders": {}}
+{"on": "713cad605", "how": "FROM=A.B.nB.qB.B.A STEPS=dB,xB,eB,uA,vA,uB,A,B,day,C", "carrier": "settle", "steps": 8, "looked": 15, "red": 0, "redOrders": {}}
+{"on": "713cad605", "how": "FROM=A.B.nB.qB.B.A STEPS=dB,xB,eB,uA,vA,uB,A,B,day,C", "carrier": "settle", "steps": 9, "looked": 67, "red": 1, "redOrders": {"threw": ["A.B.nB.qB.B.A.dB.B.uB"]}}
