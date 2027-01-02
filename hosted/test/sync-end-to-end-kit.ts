@@ -928,12 +928,13 @@ export function dreamOf(ids: readonly string[], text: string, title: string, the
  * the night was shown them. Whether there was one: a person has one a day, and the first asking waits for the account.
  */
 export async function nightQuoting(m: Machine, ids: readonly string[], o: { readonly cite?: boolean; readonly gist?: boolean; readonly said?: readonly string[] } = {}): Promise<boolean> {
-  const quoted = o.said?.join(" ") ?? (await Promise.all(ids.map(async (id) => (await standing(m, id)).text))).filter((t) => t !== null).join(" ");
   const begin = (call: Call): Promise<Said> => call("dream", { phase: "begin" });
   if (typeof (await m.session(begin))["dream"] !== "string") await m.worker();
   return await m.session(async (call) => {
     const dream = (await begin(call))["dream"];
     if (typeof dream !== "string") return false;
+    // Read now: the night's first round may have heard that one is erased, and what was read before that is nobody's to quote.
+    const quoted = o.said?.join(" ") ?? (await Promise.all(ids.map(async (id) => (await standing(m, id)).text))).filter((t) => t !== null).join(" ");
     const shown = await m.look((s) => JSON.parse(s.dreams({ limit: 1 })[0]?.shown ?? "[]") as string[]);
     const sources = ids.filter((id) => shown.includes(id));
     if (o.gist === true && sources.length > 0) await call("dream", { phase: "propose", dream, changes: [{ action: "gist", text: `They look after their things, as ${dream} has it.`, sources }] });
