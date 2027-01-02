@@ -157,7 +157,7 @@ describe("erasing a memory takes its nudges' words from the memory a dream merge
     tick += 1;
     const dream = ((await s.call("dream", { phase: "begin", session: SESSION })).structuredContent as Record<string, unknown>)["dream"];
     await s.call("dream", { phase: "propose", session: SESSION, dream, changes: [{ action: "merge", ids: [x, z], text: "Orrin rehearsed the marmalade speech at breakfast and again at noon." }] });
-    const m = store.row(x)?.superseded_by ?? "";
+    const m = store.dreamChanges(String(dream)).find((c) => c.action === "merge")?.ref ?? "";
     expect(nudges(m)).toEqual([WORDS, OTHER].sort());
     return { x, z, m };
   }
