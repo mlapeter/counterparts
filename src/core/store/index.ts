@@ -125,7 +125,7 @@ import type {
   WakeDisplayRow,
 } from "./operational.js";
 import { grantOwnerOps } from "./owner-op-seam.js";
-import { FILES_ASKED_KEY, FILES_OWED_KEY, FIRST_MARK_KEY, OLD_REFLECTION_WORDS_KEY, clearErasedCandidates, clearRedactedDetails, emptiedBefore } from "./reflection-words.js";
+import { ERASED_TO_KEY, FILES_ASKED_KEY, FILES_OWED_KEY, FIRST_MARK_KEY, OLD_REFLECTION_WORDS_KEY, clearErasedCandidates, clearRedactedDetails, emptiedBefore, erasedSoFar } from "./reflection-words.js";
 import { rollbackHeld } from "./rollback-hold.js";
 import {
   DATABASE_FILE,
@@ -4704,7 +4704,7 @@ export class Store {
    *
    * THE BYTES ARE NOT THIS METHOD'S, and never were the rebuild's: a deleted row
    * stays legible in its page until the `VACUUM` and the checkpoint that follow
-   * (the console's `chaseWriteAheadLog`), which write the file anew from live
+   * (the console's `reclaim`), which write the file anew from live
    * rows alone. This sees to it that no live row holds the words.
    *
    * EVERY LIVE ROW IS COMPARED WITH ITS ENTRY, word for word, so whatever the index is behind on is put right, an
@@ -6837,7 +6837,7 @@ export class Store {
    * does it right after, in the background; a server at a quiet moment, in a
    * process of its own (`hosted/src/rewrite.ts`). The mark says `done` only once the log is clear; killed, refused or
    * busy before that, the next session's end tries the log alone again. Past the
-   * stance check it never throws. Returns how many rows it emptied, null
+   * stance check it never throws. ONCE MORE when an older build has erased something since (`ERASED_TO_KEY`). Returns how many rows it emptied, null
    * when there was nothing left to do or it could not.
    */
   clearOldReflectionWords(): number | null {
@@ -6851,21 +6851,24 @@ export class Store {
           this.setMeta(FILES_ASKED_KEY, "1");
         });
       }
-      if (at === "done") return null;
+      // `done`, and then the store went back to an older version for a while, and something was erased there.
+      const since = this.getMeta(ERASED_TO_KEY) !== erasedSoFar(this.ops);
+      if (at === "done" && !since) return null;
       let n = 0;
-      if (at !== "log") {
+      if (at !== "log" || since) {
         this.ops.exec("PRAGMA secure_delete = ON");
         try {
           this.mutate("clearOldReflectionWords", () => {
             n = clearRedactedDetails(this.ops) + clearErasedCandidates(this.ops);
-            this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "log");
+            this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 && at !== "log" ? "done" : "log");
+            this.setMeta(ERASED_TO_KEY, erasedSoFar(this.ops));
             if (n > 0 || (this.getMeta(FIRST_MARK_KEY) !== undefined && emptiedBefore(this.ops))) this.setMeta(FILES_OWED_KEY, this.owedNow());
             this.setMeta(FILES_ASKED_KEY, "1");
           });
         } finally {
           this.ops.exec("PRAGMA secure_delete = FAST");
         }
-        if (n === 0) return 0;
+        if (n === 0 && at !== "log") return 0;
       }
       if (this.logCleared()) this.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
       return n;

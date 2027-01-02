@@ -46,7 +46,7 @@ import { likenessTo } from "../likeness.js";
 import type { Likeness } from "../likeness.js";
 import { unfade } from "../physics/index.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
-import { REDACTED_REFLECTION, clearCandidates, proposedStatements, saidInDetail } from "./reflection-words.js";
+import { ERASED_TO_KEY, REDACTED_REFLECTION, clearCandidates, erasedSoFar, proposedStatements, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -610,10 +610,12 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   const report = access.ownerMutate("chaseRemoved", (db) => {
     // In this write and no other: from the moment a row is blank, the index is known to be behind it.
     access.oweIndex();
+    const before = erasedSoFar(db);
     const own = one(db, id);
     const copied = all.slice(1).map((c) => one(db, c));
     // In the same write (2027-01-01): killed after it, they were left in sight, with its words.
     holdCardFacts(store, all);
+    db.run("UPDATE meta SET value = ? WHERE key = ? AND value = ?", erasedSoFar(db), ERASED_TO_KEY, before);
     return { ...own, copies: copied };
   });
   for (const back of unarchived) access.reindexLexical(back);

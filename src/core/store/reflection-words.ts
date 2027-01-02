@@ -127,6 +127,14 @@ export function clearErasedCandidates(db: Db): number {
   return erased.size === 0 ? 0 : clearCandidates(db, (id) => erased.has(id));
 }
 
+/**
+ * Meta: how many memories had been erased when the last one went by a build that takes those words along, as long as no
+ * other build erased one before it. A store can go back to an older version for a while (0.4.18 and before leave them):
+ * then there are more than this says, and the clean-up is done once again.
+ */
+export const ERASED_TO_KEY = "erase.night-words-to";
+export const erasedSoFar = (db: Db): string => String(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM removal_tombstone")?.n ?? 0);
+
 /** Meta: `log` once the words are out of the rows and maybe still in the write-ahead log, `done` after. */
 export const OLD_REFLECTION_WORDS_KEY = "erase.night-words";
 

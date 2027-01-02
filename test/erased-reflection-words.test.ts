@@ -15,7 +15,7 @@ import { readNight } from "../src/adapters/mcp/nights.js";
 import { joinProposalOf } from "../src/core/dream/project-ask.js";
 import { eraseWaitsAt, filesOwed, holdForRemoval } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
-import { FILES_ASKED_KEY, FILES_OWED_KEY, OLD_REFLECTION_WORDS_KEY, saidInDetail } from "../src/core/store/reflection-words.js";
+import { ERASED_TO_KEY, FILES_ASKED_KEY, FILES_OWED_KEY, OLD_REFLECTION_WORDS_KEY, saidInDetail } from "../src/core/store/reflection-words.js";
 import { DATABASE_FILE } from "../src/core/store/paths.js";
 
 const WORDS = "Odile keeps the spare greenhouse key under the blue watering can.";
@@ -112,6 +112,30 @@ describe("the title of a reflection that was shown an erased memory", () => {
     expect(c.store.reflection(reflection)?.detail).toBe(detail);
   });
 
+  test("erased by an older version the store went back to for a while: cleared once more, rows and files, and what this one erases is never looked for", () => {
+    const first = reflected();
+    erase(first.id);
+    sessionEnd();
+    expect(c.store.clearOldReflectionWords()).toBeNull();
+    const own = reflected();
+    erase(own.id);
+    expect(c.store.clearOldReflectionWords()).toBeNull();
+    // As an older one does it: no word of how many were erased, and the title left.
+    const to = c.store.getMeta(ERASED_TO_KEY)!;
+    const old = reflected();
+    erase(old.id);
+    asBefore(old.reflection, old.detail);
+    c.store.setMeta(ERASED_TO_KEY, to);
+    // And one by this version after it: that doesn't hide the other.
+    erase(c.store.put({ type: "memory", kind: "fact", body: "Seven barges went by before noon." }));
+    expect(holding()).not.toEqual([]);
+    c.sessionEnd({ date: "2026-12-09" });
+    sweepHeldRemovals(c.store, { now });
+    expect(c.store.reflection(old.reflection)?.detail).not.toContain(MARK);
+    expect(holding()).toEqual([]);
+    expect([c.store.getMeta(OLD_REFLECTION_WORDS_KEY), filesOwed(c.store), c.store.clearOldReflectionWords()]).toEqual(["done", null, null]);
+  });
+
   test("a line written after the erase stays", () => {
     const { id, reflection, detail } = reflected();
     erase(id);
@@ -204,7 +228,8 @@ describe("the title of a reflection that was shown an erased memory", () => {
     const asked = (): string | null => {
       c.store.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
       c.store.updateMeta(FILES_ASKED_KEY, () => null);
-      expect(c.store.clearOldReflectionWords()).toBeNull();
+      // Looked at once more, since that build didn't count what it erased: nothing there.
+      expect(c.store.clearOldReflectionWords() ?? 0).toBe(0);
       const owed = filesOwed(c.store);
       // Once: whoever does it takes the note away, and it isn't put back.
       c.store.updateMeta(FILES_OWED_KEY, () => null);

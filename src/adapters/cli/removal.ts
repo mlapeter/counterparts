@@ -67,7 +67,7 @@ import { strikeSpans } from "../../core/remember/owner-strike-seam.js";
 // directory belongs to `self/`, and the invariant it keeps ("a file exists
 // exactly when a live episode row does") is what makes the chase provable.
 import { journalFilesFor, syncJournalCopy } from "../../core/self/journal-file.js";
-import { forgetErased } from "../../core/dream/index.js";
+import { forgetCards, forgetErased } from "../../core/dream/index.js";
 import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
 import type { Mentions } from "../../core/self/mentions.js";
 import { readSelfPage } from "../../core/self/page.js";
@@ -75,7 +75,7 @@ import { daySummaries } from "../../core/self/writer.js";
 import { FILES_OWED_KEY, drain, indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
-import type { BesideRounds, FilesMark } from "../../core/removal-hold.js";
+import type { BesideRounds, ChasedUnsaid, FilesMark } from "../../core/removal-hold.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, filesOwed, filesWaiting, nextHoldAt, noteBeside, noteFilesDue, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
 import type {
   EraseMark,
@@ -1420,7 +1420,7 @@ const AFTER: readonly Step[] = [
     },
   },
   // THE FILES, LAST, for whatever the steps above wrote over as well. Two, each a step of its own: in a large memory the
-  // index's is most of it (`chaseWriteAheadLog`).
+  // index's is most of it (`reclaim`).
   //
   // THE WRITE-AHEAD LOG IS A SURFACE, and the floor is what made it one. §16 G14
   // says every copy is chased. The words are a COLUMN, and an `UPDATE ... SET
@@ -1479,37 +1479,12 @@ function tellLeft(emit: NonNullable<RemovalOptions["onEvent"]>, ids: readonly st
 }
 
 /**
- * Fold the write-ahead log back into the database and truncate it, so the page
- * that held the removed words stops being readable beside the store.
- *
- * Never throws (CLI CONTRACT §5 G8's reasoning): by the time this runs the rows
- * are already gone and the record is already written, and a failure here is a
- * line in the report, not an exception out of a removal that succeeded.
- */
-export function chaseWriteAheadLog(dir: string, chased: string[], unchased: string[]): void {
-  // BOTH DATABASES, and the second one is review B's MAJOR-1.
-  //
-  // The first draft checkpointed box 2 and called the surface done. Box 3 is
-  // also in WAL and also holds the removed memory's text — as `doc_tokens`
-  // rows, taken out by `reindexSince` one step earlier — and the OLD
-  // pages sit in `cache/cache.sqlite` until something folds them over.
-  // Reviewer B found the words there in 3 of 5 runs of one shape while the
-  // console printed `unchased: nothing`: the owner told the directory was
-  // clean when it was not. The index really was chased (`live_rows=[]`); it was
-  // the bytes on disk that were not, and the same open-checkpoint-close cleared
-  // them 3/3 when asked directly.
-  //
-  // Not a freelist problem and not a `secure_delete` one (`freelist_count` was
-  // 0 in those runs): these are exactly box 2's pages, in the database this
-  // function did not visit. Reported as its OWN surface, so "cache" keeps
-  // meaning the index and this keeps meaning the file.
-  reclaim(dir, "store", chased, unchased, true);
-  reclaim(dir, "index", chased, unchased, true);
-}
-
-/**
  * One database made to stop holding the removed words: **VACUUM, then a TRUNCATE
  * checkpoint**, reported by name.
+ *
+ * BOTH DATABASES GET IT, each a step of its own (review B's MAJOR-1). Box 3 holds the removed memory's text too, as
+ * `doc_tokens` rows, and with those gone the old pages still sat in `cache/cache.sqlite`: found in 3 of 5 runs of one
+ * shape while the console printed `unchased: nothing`.
  *
  * **Why VACUUM and not just the checkpoint** (the third review's NEW-MAJOR-1).
  * Blanking a body frees the pages it sat on, and a body long enough to take
@@ -1899,28 +1874,8 @@ export function* sweepSteps(
     // The index was behind on an erase that no record names.
     if (later && owed && again.size === 0 && asked === null) store.setMeta(FILES_OWED_KEY, String(now));
   }
-  const rounds = besideRounds(left);
   const files = left.filter((l) => AFTER.some((step) => step.files === true && step.name === l.step));
-  for (const u of over) {
-    const its = left.filter((l) => l.round === undefined && (l.id === undefined || l.id === u.id));
-    if (its.length > 0) {
-      tellLeft(opts.onEvent ?? ((): void => {}), [u.id], its);
-      continue;
-    }
-    try {
-      if (later) {
-        noteFilesDue(store, u.id, u.actor, { unless: saidSo(store, u.id), at: now });
-        continue;
-      }
-      if (rounds !== null) {
-        noteBeside(store, u.id, u.actor, rounds, { unless: saidSo(store, u.id), at: now });
-        continue;
-      }
-      store.appendRemovalRecord({ memoryId: u.id, stage: "complete", actor: u.actor, reason: withReason(u.reason, u.missed ?? undefined) }, { unless: saidSo(store, u.id) });
-    } catch {
-      /* the next sweep says it */
-    }
-  }
+  sayWhatIsDone(store, over, left, { now, later, ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }) });
   const done: { id: string; unchased: number }[] = [];
   for (const e of erased) {
     // One whose own steps were all done waits for the files alone.
@@ -1949,6 +1904,77 @@ export function* sweepSteps(
   const nextAt = soonest(soonest(nextHoldAt(store), still === null ? null : Math.max(now, still + CLAIM_LEASE_MS)), waits.length === 0 ? null : now + Math.min(...waits));
   opts.onEvent?.("cli.removal.sweep", { due: due.length + taken, erased: done.length, failed: failed.length, skipped, waiting: active.length, ...(over.length === 0 ? {} : { again: over.length }), ...(waits.length === 0 ? {} : { beside: waits.length }) });
   return { due: due.length + taken, erased: done, failed, skipped, nextAt, beside, files: later && (unsaid.length > 0 || filesOwed(store) !== null) };
+}
+
+/** After the steps, for each of these: `complete`, or what it waits for alone, or nothing yet and told. */
+function sayWhatIsDone(
+  store: Store,
+  those: readonly Pick<ChasedUnsaid, "id" | "actor" | "reason" | "missed">[],
+  left: readonly Left[],
+  { now, later, onEvent }: { now: number; later: boolean } & Pick<RemovalOptions, "onEvent">,
+): void {
+  const rounds = besideRounds(left);
+  for (const u of those) {
+    const its = left.filter((l) => l.round === undefined && (l.id === undefined || l.id === u.id));
+    if (its.length > 0) {
+      tellLeft(onEvent ?? ((): void => {}), [u.id], its);
+      continue;
+    }
+    try {
+      if (later) {
+        noteFilesDue(store, u.id, u.actor, { unless: saidSo(store, u.id), at: now });
+        continue;
+      }
+      if (rounds !== null) {
+        noteBeside(store, u.id, u.actor, rounds, { unless: saidSo(store, u.id), at: now });
+        continue;
+      }
+      store.appendRemovalRecord({ memoryId: u.id, stage: "complete", actor: u.actor, reason: withReason(u.reason, u.missed ?? undefined) }, { unless: saidSo(store, u.id) });
+    } catch {
+      /* the next sweep says it */
+    }
+  }
+}
+
+/**
+ * EVERY PERSON CARD'S FACTS, ERASED (`person-cards-show clear`, decision 19), on a card or off it, with what the nights
+ * kept about cards. Each has its own record and goes down the same steps as any erase, once for all of them (2027-01-02):
+ * `complete` was said as soon as the row was blank, before the index and the files. Cut short, a sweep ends it.
+ */
+export function eraseCardFacts(store: Store, opts: Pick<RemovalOptions, "onEvent" | "onStep" | "wait"> = {}): { readonly erased: number; readonly left: readonly string[] } {
+  const ids = [...store.cardFactIds()].filter((id) => store.row(id)?.body !== "").sort();
+  if (ids.length === 0) {
+    forgetCards(store);
+    return { erased: 0, left: [] };
+  }
+  const reason = "every person card cleared";
+  const terms = indexTerms(ids.map((id) => `${store.row(id)?.title ?? ""}\n${store.row(id)?.body ?? ""}`).join("\n"));
+  let nights: NightsRead | undefined;
+  try {
+    nights = drain(readNights(store, ids));
+  } catch {
+    /* the chase asks for itself */
+  }
+  const mark = drain(store.noteRows());
+  // All dark first, as every removal goes: stopped here, each fact is out of reach already, and a sweep takes its words.
+  store.removalStep(() => {
+    for (const id of ids) for (const stage of ["requested", "dark"] as const) store.appendRemovalRecord({ memoryId: id, stage, actor: "owner", reason });
+    forgetCards(store);
+  });
+  const gone: string[] = [];
+  const left: Left[] = [];
+  for (const id of ids) {
+    try {
+      chaseRemoved(store, id, "owner", [], undefined, nights);
+      gone.push(id);
+    } catch {
+      /* counted below; its words are still there, and a sweep tries again */
+    }
+  }
+  const pass: After = { store, ids: gone, terms, mark, chased: [], left, ...(opts.wait === undefined ? {} : { wait: opts.wait }), ...(opts.onStep === undefined ? {} : { onStep: opts.onStep }) };
+  drain(follow(pass, () => true));
+  sayWhatIsDone(store, gone.map((id) => ({ id, actor: "owner", reason, missed: null })), left, { now: store.now(), later: false, ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }) });
+  return { erased: gone.length, left: [...left.map((l) => l.line), ...(gone.length === ids.length ? [] : [`${String(ids.length - gone.length)} of the facts: hidden, and their words still there`])] };
 }
 
 /** For the files: no row is compared. */

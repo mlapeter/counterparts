@@ -2934,14 +2934,23 @@ No save failed. The times of the queue are of the helper called directly, not th
 after 30 s. Only the door refused, a ninth call at once (429). While the files are written up to 64 more now wait there
 (`hosted/src/limits.ts#enterLate`). The hooks' own door still refuses a fifth session start at once.
 
-**Beside the real Litestream 0.5.17** (B's script, files as its replica): eight people, Litestream killed or reloaded 34
-times over 9.5 snapshot intervals, and two live ones, one of them with 10,000 memories saving every 10 s. All ten restores
+**Beside the real Litestream 0.5.17** (B's script, files as its replica): twice eight people, Litestream killed or reloaded
+34 and 35 times over 9.5 snapshot intervals, and twice two live ones, one with 10,000 memories saving every 10 s. All restores
 were the same as the live store row by row, each database whole.
 
 **Somebody who stopped reading and kept the file open.** The `-wal` has grown past what a round takes by then, later
 rounds never reach its end, and the record said "waiting" though the words were gone. A sweep on a person's own computer
 now empties it. Not on a server, where the backup always reads. The same when nothing at all is saved after the reader has
 gone (a backup that ended): nobody begins the file again then, and looking alone left the words there for 30 hours.
+
+**Clearing every person card** (`cli/removal.ts#eraseCardFacts`) said `complete` as soon as a fact's row was blank, before
+the index and the files. Now all facts go dark in one write with what the nights kept about cards, and go down the same
+steps as any erase, once for all of them.
+
+**Erased by an older version after going back.** 0.4.18 and before leave the title of a redacted reflection and a proposed
+belief, and the clean-up ran once per store. `meta` `erase.night-words-to` counts the erases up to which a build that takes
+them along did every one; where there are more, the clean-up runs again, at a session's end. Simulated, not run with a
+0.4.18. Not found: a night that only QUOTES what 0.4.18 erased and that its own rule (six words in a row) passed by.
 
 **Left as it is:** `indexOne` after a save can still write older words over a newer edit from another process, when the
 two meet between its read and its write. The next erase, edit or `verify --rebuild` puts it right.

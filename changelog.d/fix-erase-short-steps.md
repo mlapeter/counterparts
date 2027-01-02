@@ -10,3 +10,7 @@
 - **What earlier deletes left in unused parts of the memory's files is cleared once** where anything was found, in the
   background.
 - **A delete no longer says it is waiting for days** because another program has the memory open without using it.
+- **Clearing every person card** is recorded as complete only once the words are out of the search index and the files.
+- **Doctor no longer says a delete was made in chat** when it was cut short and may have been made in a terminal.
+- **Going back to 0.4.18 or earlier and deleting something there** leaves no title of a nightly reflection, and no belief
+  a dream proposed from it, once you're on this version again.
