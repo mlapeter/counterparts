@@ -187,6 +187,19 @@ test("whose it is, said again later with sync off: it reads the same, and stands
   for (const c of all) expect([c.name, c.store.row(ids[0]!)?.about]).toEqual([c.name, "work"]);
 });
 
+test("a memory takes another's place, and the old one was marked apart on two computers: the new one is marked the same everywhere", async () => {
+  const [laptop, desk] = all as [Computer, Computer];
+  const [old, next] = [ids[0]!, ids[1]!];
+  const marks = (c: Computer, mark: "work" | "us"): unknown => c.did(() => c.store.setAbout(old, mark, { by: "owner" }));
+  marks(laptop, "work");
+  laptop.did(() => laptop.store.supersedeInto(old, next, "corrected"));
+  // Not heard of that yet, and marked later.
+  desk.now = laptop.now + HOUR;
+  marks(desk, "us");
+  await rounds(all, 3);
+  for (const c of all) expect([c.name, c.store.row(old)?.archived, c.store.row(next)?.about, c.store.row(next)?.about_by]).toEqual([c.name, 1, "work", "owner"]);
+});
+
 test("noted with sync off and still to send, while another computer deletes that memory and takes it back: it goes all the same", async () => {
   const [laptop, , third] = all as [Computer, Computer, Computer];
   laptop.store.syncStep((t) => t.turnOff());

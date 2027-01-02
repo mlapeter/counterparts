@@ -3450,7 +3450,8 @@ export class Store {
    * The old memory's mark for one that was there already: a marking like any
    * other, by whoever made the old one, so that it is told (`core/sync/`). Made
    * only where the replacement is: on another computer the old memory's mark
-   * may be another by then, and each would keep its own.
+   * may be another by then, and each would keep its own. A store that never
+   * synced copies it, as it always did.
    */
   private carryMark(fromId: string, toId: string): void {
     if (this.applying) return;
@@ -3459,7 +3460,8 @@ export class Store {
     const mark = aboutMarkOf(from.about);
     const by = from.about_by as AboutSetter | null;
     if (mark === null || to.about !== null) return;
-    if (to.type !== "memory" || rowTombstoned(to) || by === null || !(ABOUT_SETTERS as readonly string[]).includes(by) || (by !== "owner" && isReaderHostRow(to))) carryAboutMark(this.ops, fromId, toId);
+    const synced = (this.syncRead((t) => t.computer()) ?? null) !== null;
+    if (!synced || to.type !== "memory" || rowTombstoned(to) || by === null || !(ABOUT_SETTERS as readonly string[]).includes(by) || (by !== "owner" && isReaderHostRow(to))) carryAboutMark(this.ops, fromId, toId);
     else this.setAbout(toId, mark, { by });
   }
 

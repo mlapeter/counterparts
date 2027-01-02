@@ -149,7 +149,7 @@ If something seems off (no wake, no night), check before guessing: `status`, and
 - One account is one memory, with no folders: the `scope` tool pauses it or turns it off.
 - Nights run in the day's first chat when the person says yes to its one question (on `auto`, after the `wake` and before the answer; see Nights and dreams), or from the person's own routine.
 - Limits in the beta: about 120 calls a minute and 1,500 an hour; a store of up to 100 MB. Over a limit, the tool says so; nothing is lost.
-- A hosted memory and a local one are separate, unless the person turns on sync. [local] `counterparts sync --on` keeps the two the same, and their other computers that do it; `counterparts sync` alone says how it stands. [local] `counterparts connect` keeps the hosted connector out of Claude Code, so one session never sees two memories.
+- A hosted memory and a local one are separate, unless the person turns on sync. [local] `counterparts sync --on` keeps the two the same, and their other computers that do it; `counterparts sync` alone says how it stands. If that account is gone for good, `counterparts sync --leave-account`, typed by the person in a terminal, lets this memory go to another one. [local] `counterparts connect` keeps the hosted connector out of Claude Code, so one session never sees two memories.
 
 ## Taking your hosted memory home
 
