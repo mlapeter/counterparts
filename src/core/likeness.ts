@@ -27,8 +27,6 @@ import type { Store } from "./store/index.js";
 const RUN = 6;
 const TELLING = 2;
 const SHARED = 4;
-/** A whole text shorter than a run is a quotation only with more that tells in it: "the garden gate" is anybody's. */
-const SHORT_TELLING = 3;
 /** Below this many memories a store can't say which words are everybody's. */
 const KNOWS_WORDS = 100;
 const EVERYBODYS = 0.05;
@@ -41,11 +39,29 @@ const EVERYDAY: readonly string[] = (
   "honest opinion sorry forget remember care people person work home place part kind hours minutes while around back down out off away never always often " +
   "every each other such own same once until though although whether both either neither"
 ).split(" ");
+/** The small words of some other languages, which every sentence has. Any other language goes without, and blanks more. */
+const SMALL_WORDS: readonly string[] = (
+  // es, pt
+  "que los las del una unos unas por para con sin sobre entre desde hasta pero porque como cuando donde muy más menos también todavía nunca siempre nada nadie algo " +
+  "este esta esto ese esa eso sus nos les han has hay fue son está están era ser ido día días año años hoy ayer mañana final dicho " +
+  "não uma uns umas dos das nos nas pelo pela com sem mas quando onde muito mais menos também ainda sempre ninguém isso isto ele ela eles elas foi são estão dia dias ano anos hoje ontem amanhã " +
+  // fr
+  "les des une aux pas pour par avec sans sur sous dans chez entre mais comme quand où que qui quoi dont est sont été était être avoir ont ai fait faire dit elle elles ils nous vous leur leurs " +
+  "son ses mon mes ton tes notre votre cette ces encore toujours jamais rien très plus moins aussi jour jours chaque matin sais peu tout tous toute toutes près qu'il qu'elle qu'on c'est n'est n'a l'a d'un d'une j'ai " +
+  // de, nl
+  "der die das den dem des ein eine einen einem einer eines und oder aber nicht noch nur auch schon sehr mehr mit ohne für von vom zum zur bei bis nach vor über unter auf aus ist sind war waren sein haben hat hatte " +
+  "ich mir mich dir dich ihm ihn ihr ihre uns euch sie wir wird wurde werden wenn weil dass wie was wer immer nie nichts etwas tag tages tage jahr jahre heute gestern morgen ende gern neben gesagt " +
+  "het een van voor met zonder niet nog maar ook zijn haar hij zij wij jullie heeft hebben werd worden als dat dit deze die naar over onder altijd nooit niets iets dag dagen jaar vandaag gisteren " +
+  // it
+  "gli dei delle della dello degli alla allo nel nella sul sulla per con senza tra fra non più meno anche ancora sempre mai niente qualcosa questo questa quello quella sono era stato hanno giorno giorni anno anni oggi ieri domani detto fine " +
+  // ru
+  "что как это эта этот эти этим для при без над под или его ему она они мне меня мной тебя нам вам был была было были есть нет ещё уже тоже очень всё все когда где потом день дня года год сегодня вчера завтра самого никому знаю делать сказал сказала об"
+).split(" ");
 
 const wordsOf = (text: string): string[] =>
   text.toLowerCase().replace(/[’‘]/g, "'").split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/'s$|^'+|'+$/g, "")).filter((w) => w.length > 0);
 const stemmed = (words: Iterable<string>): Set<string> => new Set([...words].flatMap((w) => [...contentWords(w)]));
-const PLAIN = new Set([...EVERYDAY, ...STOPWORDS]);
+const PLAIN = new Set([...EVERYDAY, ...SMALL_WORDS, ...STOPWORDS]);
 const PLAIN_STEMS = stemmed(PLAIN);
 
 /** The stems among these that many of this store's memories have. None where it can't tell. */
@@ -60,23 +76,100 @@ function everybodys(store: Pick<Store, "list" | "docFrequency">, words: Readonly
   }
 }
 
-/** Of these texts of deleted memories, does another say nearly the same? Made while they are still here. */
-export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[]): (text: string | null | undefined) => boolean {
-  const all = texts.map(wordsOf).filter((w) => w.length > 0);
-  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
-  const tells = (w: string): boolean => w.length > 2 && !PLAIN.has(w) && ![...contentWords(w)].some((s) => common.has(s) || PLAIN_STEMS.has(s));
-  const telling = (run: readonly string[]): number => new Set(run.filter(tells)).size;
+/** What likeness is asked about beside the texts themselves. */
+export interface LikenessOptions {
+  /** The memory's name for itself. A label more than words it said, so the whole of it has to be found. */
+  readonly title?: string | null;
+  /**
+   * In how many OTHER memories of this store is this phrase? One that others have too is everybody's. Left out, or
+   * thrown from: none, so the text is taken to quote this one. Asked only of a phrase that was found.
+   */
+  readonly elsewhere?: (phrase: readonly string[], unspaced: boolean) => number;
+}
 
-  const runs = new Map<number, Set<string>>();
-  for (const w of all) {
-    const n = Math.min(w.length, RUN);
-    for (let i = 0; i + n <= w.length; i += 1) {
-      const run = w.slice(i, i + n);
-      if (telling(run) >= (n < RUN ? SHORT_TELLING : TELLING)) runs.set(n, (runs.get(n) ?? new Set()).add(run.join(" ")));
+/** As long a run as this is a quotation, whatever its words: "what I said to her at the table was not". */
+const LONG = 8;
+/** This many other memories with the phrase, and it is everybody's. */
+const OTHERS = 3;
+/** A title shorter than this names anything (the rule since 2026-09-26). */
+const TITLE_CHARS = 8;
+/**
+ * Writing without spaces goes by its letters: about six words, `telling` of them not plain kana. `whole`: a short
+ * text that is all there is of the memory.
+ */
+const UNSPACED = [
+  { script: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u, content: /[\p{Script=Han}\p{Script=Katakana}\p{N}]/u, run: 10, telling: 3, whole: 4 },
+  { script: /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u, content: /./u, run: 20, telling: 0, whole: 8 },
+] as const;
+const lettersOf = (text: string): string[] => [...text.normalize("NFKC").toLowerCase()].filter((c) => /[\p{L}\p{M}\p{N}]/u.test(c));
+
+/** Each run of `n` in `list`. */
+function* runsOf(list: readonly string[], n: number): Generator<readonly string[]> {
+  for (let i = 0; i + n <= list.length; i += 1) yield list.slice(i, i + n);
+}
+
+/**
+ * Of these texts of deleted memories, does another say nearly the same? Made while they are still here. Two ways:
+ * WORD FOR WORD, so that what somebody asked to have gone doesn't stay (`quoted` below), or NEARLY (`near`).
+ */
+export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[], opts: LikenessOptions = {}): (text: string | null | undefined) => boolean {
+  const all = texts.map(wordsOf).filter((w) => w.length > 0);
+  const title = opts.title ?? "";
+  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
+  // Two letters are a word in Korean, and a whole number tells at any length.
+  const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !PLAIN.has(w) && ![...contentWords(w)].some((s) => PLAIN_STEMS.has(s));
+  const others = (phrase: readonly string[], unspaced: boolean): boolean => {
+    try {
+      return (opts.elsewhere?.(phrase, unspaced) ?? 0) >= OTHERS;
+    } catch {
+      return false;
+    }
+  };
+
+  // WORD FOR WORD. By the length of the run: whether it can be everybody's, and has to be asked about.
+  const runs = new Map<string, { words: readonly string[]; ask: boolean }>();
+  const add = (words: readonly string[], ask: boolean): void => void (runs.get(words.join(" "))?.ask === false || runs.set(words.join(" "), { words, ask }));
+  const letters = new Map<string, { words: readonly string[]; ask: boolean; script: RegExp }>();
+  for (const t of texts) {
+    const w = wordsOf(t);
+    for (const run of runsOf(w, LONG)) add(run, false);
+    for (const s of sentencesOf(t).map(wordsOf)) if (s.length >= RUN) add(s, false);
+    for (const run of runsOf(w, RUN)) if (run.some(tells)) add(run, true);
+    // All there is of the memory: a name, a number, "I hate him".
+    if (w.length > 0 && w.length < RUN && (w.length > 2 || w.some(tells))) add(w, w.length <= 2);
+  }
+  const name = wordsOf(title);
+  if (title.trim().length >= TITLE_CHARS && name.length > 0 && !runs.has(name.join(" "))) add(name, name.length < LONG);
+  for (const u of UNSPACED) {
+    for (const t of [...texts, title]) {
+      if (!u.script.test(t)) continue;
+      const l = lettersOf(t);
+      const whole = l.length < u.run;
+      if (whole && l.length < (t === title && !texts.includes(t) ? TITLE_CHARS : u.whole)) continue;
+      for (const run of runsOf(l, whole ? l.length : u.run)) {
+        if (run.filter((c) => u.script.test(c)).length * 2 < run.length) continue;
+        if (!whole && run.filter((c) => u.content.test(c)).length < u.telling) continue;
+        letters.set(run.join(""), { words: run, ask: !(whole && texts.includes(t)), script: u.script });
+      }
     }
   }
-  const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => contentWords(s)).filter((s) => s.size >= SHARED);
+  const sizes = new Set([...runs.values()].map((r) => r.words.length));
+  const quoted = (text: string): boolean => {
+    const w = wordsOf(text);
+    for (const n of sizes) {
+      for (const run of runsOf(w, n)) {
+        const of = runs.get(run.join(" "));
+        if (of !== undefined && !(of.ask && others(of.words, false))) return true;
+      }
+    }
+    if (letters.size === 0) return false;
+    const l = lettersOf(text).join("");
+    for (const [run, of] of letters) if (l.includes(run) && !(of.ask && others(of.words, true))) return true;
+    return false;
+  };
 
+  // NEARLY: a sentence with half the words of meaning in one of the memory's.
+  const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => contentWords(s)).filter((s) => s.size >= SHARED);
   const near = (sentence: string): boolean => {
     const has = contentWords(sentence);
     return sentences.some((of) => {
@@ -84,10 +177,5 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
       return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !PLAIN_STEMS.has(w) && !common.has(w)).length >= TELLING;
     });
   };
-  return (text) => {
-    if (text === null || text === undefined || text === "") return false;
-    const w = wordsOf(text);
-    for (const [n, known] of runs) for (let i = 0; i + n <= w.length; i += 1) if (known.has(w.slice(i, i + n).join(" "))) return true;
-    return sentencesOf(text).some(near);
-  };
+  return (text) => text !== null && text !== undefined && text !== "" && (quoted(text) || sentencesOf(text).some(near));
 }
