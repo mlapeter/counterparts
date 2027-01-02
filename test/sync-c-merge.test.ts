@@ -459,6 +459,33 @@ describe("a whole life", () => {
     expect(await found("choir practice library")).toContain("moved to Thursdays");
   });
 
+  test("nothing in a merge reads the word index: left for the end or not, every table comes out the same", async () => {
+    const { computerOf, mergeStores } = await import("../src/core/sync/merge/stores.js");
+    const { DATABASE_FILE, Store, vacuumInto } = await import("../src/core/store/index.js");
+    const { laptop, phone } = await twoLives();
+    const outcome = (n: string, indexLater: boolean): Record<string, unknown[]> => {
+      const at = (c: Computer): Computer["store"] => {
+        mkdirSync(join(root, `${c.name}-${n}`));
+        vacuumInto(join(c.dir, DATABASE_FILE), join(root, `${c.name}-${n}`, DATABASE_FILE));
+        return Store.open({ dir: join(root, `${c.name}-${n}`), indexLater, now: () => NOON + 5 * HOUR });
+      };
+      const [from, into] = [at(laptop), at(phone)];
+      expect(mergeStores(from, into, { computer: computerOf(from), backup: () => true }).ok).toBe(true);
+      from.close();
+      into.close();
+      const db = openDb(join(root, `phone-${n}`, DATABASE_FILE));
+      const all: Record<string, unknown[]> = {};
+      for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) all[name] = db.all(`SELECT * FROM "${name}" ORDER BY rowid`);
+      db.close();
+      return all;
+    };
+    const [as, later] = [outcome("as", false), outcome("later", true)];
+    for (const t of Object.keys(as)) if (t !== "events" && t !== "sqlite_sequence") expect({ [t]: later[t] }).toEqual({ [t]: as[t] });
+    // The one line more: that the index was built at the open.
+    const names = (x: Record<string, unknown[]>): string[] => (x["events"] as { name: string }[]).map((e) => e.name).filter((e) => !e.startsWith("store.index."));
+    expect(names(later)).toEqual(names(as));
+  });
+
   for (const when of ["a minute apart", "at one instant"])
     test(`two computers that began as copies of one store, each correcting it since, ${when}: no wording is lost`, async () => {
       const { computerOf, mergeStores } = await import("../src/core/sync/merge/stores.js");
