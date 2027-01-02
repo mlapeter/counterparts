@@ -105,7 +105,8 @@ describe("ACC1: the account page's connections", () => {
       text,
     );
     assert.doesNotMatch(gem, /pick <strong>Always allow<\/strong>|cp-instructions-gemini/);
-    assert.doesNotMatch(gem, /\bPro\b|Ultra|\bUS\b|United States|18\b/, "no plan, region or age claim");
+    // Without the server's own address: its port is random, and one that ends in 18 is no age claim.
+    assert.doesNotMatch(gem.replaceAll(r.origin, ""), /\bPro\b|Ultra|\bUS\b|United States|18\b/, "no plan, region or age claim");
     assert.doesNotMatch(html, /<h2>Your connections<\/h2>|Not working/);
     noIdTwice(html);
   });
