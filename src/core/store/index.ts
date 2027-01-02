@@ -976,6 +976,7 @@ export class Store {
       // For the v7 migration's clamp of `lastActiveDate` (review S1).
       localToday: localDate(this.nowFn(), resolveZone(this.configuredZone)),
       retentionDays: this.retentionDays,
+      ...(opts.walPages === undefined ? {} : { walPages: opts.walPages }),
       ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),
       ...(opts.releaseRollbackHold === true ? { freshMigrationCopy: true } : {}),
       onMigrated: (note) => {

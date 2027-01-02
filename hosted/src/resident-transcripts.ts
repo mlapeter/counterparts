@@ -57,6 +57,7 @@ import { transcriptIndexPath } from "../../src/core/transcripts/index.js";
 import type { TranscriptSession, TranscriptSource, TranscriptTurn } from "../../src/core/transcripts/index.js";
 import { tenantDir } from "./tenants.js";
 import { CHAT_HOST } from "./turn.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 /** How long a forgotten conversation is held (hidden, undoable) before its words are erased: a day, as a chat's delete. */
 export const RESIDENT_FORGET_HOLD_MS = 24 * 60 * 60 * 1000;
@@ -183,7 +184,7 @@ export class ResidentDiary {
   private with<T>(fn: (db: Db) => T): T {
     // Never the one to make a store's database (a store that was never opened starts as a new store does).
     if (!existsSync(this.dbPath)) throw new Error("residents: no store database to keep a diary in");
-    const db = openDb(this.dbPath, { busyTimeoutMs: 5_000 });
+    const db = openDb(this.dbPath, { busyTimeoutMs: 5_000, walPages: STREAMED_WAL_PAGES });
     try {
       // An erased line's bytes are zeroed in the file, not left in a free page for the next snapshot to copy.
       db.exec("PRAGMA secure_delete = ON");

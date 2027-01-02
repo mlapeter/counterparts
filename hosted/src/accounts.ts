@@ -47,6 +47,7 @@ import { HOOKS_KEYS_SCHEMA, HooksKeys } from "./hooks-keys.js";
 import type { LinkFacts } from "./link-counts.js";
 import { ResidentRegistry } from "./resident-registry.js";
 import { DayCounts, SpendLedger } from "./spend.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 export const LINK_MS = 15 * 60 * 1000;
 /** Wrong tries a login code takes before it is dead (the link still works): 5 of 10^6 values per email asked for. */
@@ -499,7 +500,7 @@ export class Accounts {
 
   constructor(opts: AccountsOptions) {
     mkdirSync(dirname(opts.path), { recursive: true, mode: 0o700 });
-    this.db = openDb(opts.path, { wal: true });
+    this.db = openDb(opts.path, { wal: true, walPages: STREAMED_WAL_PAGES });
     // A deleted person's address must not stay in a free cell of this file:
     // Litestream's every later snapshot copies the whole page. node:sqlite's
     // default is OFF (bun's is FAST).

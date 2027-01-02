@@ -96,6 +96,8 @@ export const SCOPE_ENV = "COUNTERPARTS_SCOPE";
  * that owns the clock can set it.
  */
 export const STORE_CLOCK_OFFSET_ENV = "COUNTERPARTS_STORE_CLOCK_OFFSET_MS";
+/** THE STORE'S `walPages` (`OpenDbOptions.walPages`), from a host that streams the store's `-wal` to a backup: its worker folds no sooner than its server does. Never inherited, as above. */
+export const STORE_WAL_PAGES_ENV = "COUNTERPARTS_STORE_WAL_PAGES";
 /**
  * WHICH CHILD OF THE HEADLESS NIGHT this MCP server serves (2026-10-11):
  * `dream` (the page writer and the dream) or `reflection`, set on the
@@ -174,6 +176,7 @@ export function planSpawn(input: PlanInput): SpawnPlan {
   }
   // A shell's exported store clock never reaches a worker (`STORE_CLOCK_OFFSET_ENV`).
   delete env[STORE_CLOCK_OFFSET_ENV];
+  delete env[STORE_WAL_PAGES_ENV];
   const refuse = (reason: SpawnRefusal): SpawnPlan => ({
     ok: false,
     reason,

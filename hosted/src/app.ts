@@ -85,6 +85,8 @@ export interface AppBackupOptions {
   readonly bucket: string;
   readonly endpoint: string;
   readonly sidecar?: Sidecar | null;
+  /** How long until a database left out of a start of the sidecar is tried again (`backup.ts#LEFT_OUT_RETRY_MS`; tests shorten it). */
+  readonly leftOutRetryMs?: number;
   /**
    * A product's own per-tenant SQLite databases to back up beside each store,
    * relative to the tenant's dir (the living journal: `["app/app.sqlite"]`).
@@ -159,7 +161,7 @@ export interface AppOptions {
    * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
    * sign-in was recognised, its name and whose results it gets.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "backup.waits" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /**
    * Our own and test addresses (globs, `funnel.ts#patternsFrom`), left out of the daily totals of sign-in links
    * (`link-counts.ts`). Absent: the built-in ones.
@@ -484,6 +486,15 @@ export function createApp(opts: AppOptions): App {
               /* a log, not a gate */
             }
           },
+          // A database left out of a start of Litestream until nothing holds it (`Backups.lookBeforeStart`): logged by tag.
+          onLeftOut: (storeId) => {
+            try {
+              opts.onEvent?.("backup.waits", storeId === CONTROL_KEY_ID ? "control" : storeTag(storeId));
+            } catch {
+              /* a log, not a gate */
+            }
+          },
+          ...(opts.backup.leftOutRetryMs === undefined ? {} : { leftOutRetryMs: opts.backup.leftOutRetryMs }),
           // A server database whose folder resolves outside the data root (a symlink): audited with its path, logged.
           onServerDatabase: (rel, what) => {
             accounts.audit(null, null, `backup.server.${what}`, rel);
