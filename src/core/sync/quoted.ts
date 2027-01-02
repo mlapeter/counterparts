@@ -48,7 +48,7 @@ import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
 import type { AccountLog } from "./log.js";
 import type { SyncTables } from "./tables.js";
-import type { AnyAction, ActionDraft, ActionId, MemoryAsWritten, Ref } from "./types.js";
+import type { AnyAction, ActionDraft, ActionId, FeelingAsWritten, MemoryAsWritten, Ref, VersionAsWritten } from "./types.js";
 import type { MemoryRow } from "../store/operational.js";
 import type { Store } from "../store/index.js";
 
@@ -401,6 +401,40 @@ class Sieve {
     const memories = [...this.again].flatMap((id) => this.asItIs(id) ?? []).map((d): ActionDraft => ({ ...d, id: d.id === undefined ? newActionId() : d.id.replace(/^(mrg_cmp_[A-Za-z0-9-]+_[a-z]+_)/, `$1${fresh}-`) }));
     return [...memories, ...this.reasons.filter((r) => this.last.get(r.of) === r.id).map((r) => r.draft)];
   }
+}
+
+/**
+ * WHAT CAME FOR IT WHILE IT WAS HIDDEN HERE goes on its rows just before its erase: a feeling about it, or other words
+ * for it, written where the delete wasn't heard of, waits for its undo. An erase knows a memory's words by its rows, and
+ * takes them off what has them from it: an update made there has the same feeling, words and all
+ * (`owner-op-seam.ts#blankCopiedFeelingWords`), and an entry may quote the newer wording. Straight into the rows: no
+ * door writes to a hidden memory, and these go with the next write but one.
+ */
+export function landWaiting(store: Store, ids: readonly Ref[]): void {
+  store.syncStep((t) => {
+    for (const w of t.waiting()) {
+      const a = JSON.parse(w.action) as AnyAction;
+      const p = a.payload as { readonly id?: Ref; readonly title?: string | null; readonly body?: string; readonly feelings?: readonly FeelingAsWritten[]; readonly memory?: MemoryAsWritten; readonly earlier?: readonly VersionAsWritten[] } | null;
+      const its = p?.memory ?? p;
+      const id = typeof its?.id === "string" ? t.here(its.id) : null;
+      if (its === null || its === undefined || id === null || !ids.includes(id) || store.row(id) === undefined || store.isErased(id)) continue;
+      for (const f of its.feelings ?? []) {
+        t.db.run(
+          `INSERT OR IGNORE INTO feelings (id, memory_id, whose, core, emotion, other_word, strength, carried_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          f.id, id, f.whose, f.core, f.emotion, f.otherWord, f.strength, f.carriedBy, f.at, f.at,
+        );
+      }
+      for (const v of [its, ...(p?.earlier ?? [])]) {
+        if (typeof v.body !== "string" && typeof v.title !== "string") continue;
+        t.db.run(
+          `INSERT INTO versions (memory_id, seq, reason, version_day, archived_at, content_hash, title, body)
+           SELECT ?, 1 + MAX(COALESCE((SELECT MAX(seq) FROM versions WHERE memory_id = ?), 0), (SELECT revision FROM memories WHERE id = ?)), 'waited', ?, ?, '', ?, ?`,
+          id, id, id, store.livedDay(), store.now(), v.title ?? null, v.body ?? "",
+        );
+      }
+    }
+  });
 }
 
 /** Left for after the erase of this one. */

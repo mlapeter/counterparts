@@ -23,7 +23,7 @@
  */
 import { applyIncoming } from "./apply.js";
 import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
-import { cutUnsent, emptyPages, emptyQuoted, sendAfter, writtenUnsent } from "./quoted.js";
+import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
@@ -218,6 +218,8 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   if (p.heldAt !== null && asksOf(store, id).undone.has(p.heldAt)) return DONE;
   const row = store.row(id);
   if (row !== undefined && isSelfPageRow(store, id)) return { is: "aside", reason: "is-the-self-page", retry: false };
+  // What waits here for it says what its erase has to take off others: on it first, then out of what waits.
+  if (row !== undefined) landWaiting(store, [id, ...heldCopies(store, id)]);
   forgetWords(tables, [...new Set([p.id, ...namesOf(store, id)])], store.now());
   if (row === undefined) {
     barId(store, tables, id, ERASED_ELSEWHERE);

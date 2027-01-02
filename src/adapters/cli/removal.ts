@@ -76,7 +76,7 @@ import { isLocked, openDb } from "../../core/store/db.js";
 import { CLAIM_LEASE_MS, absentUnsaid, askedNow, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, onAccount, syncIsOn } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
-import { emptyQuoted, likeThese, sendAfter } from "../../core/sync/quoted.js";
+import { emptyQuoted, landWaiting, likeThese, sendAfter } from "../../core/sync/quoted.js";
 import type {
   ProseDoc,
   OwnerRemovalOutcome,
@@ -1039,6 +1039,7 @@ export function ownerRemoval(
   //    gone after this (`core/sync/quoted.ts`).
   const over = opts.claimed === true && request.reason !== ASKED_NOW ? "its-deletes" : "always";
   const all = [...targets.map((x) => x.targetId), ...copyIds];
+  if (syncIsOn(store)) landWaiting(store, all);
   const says = syncIsOn(store) ? likeThese(store, all) : null;
   store.withAction(
     () => {

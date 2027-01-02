@@ -846,6 +846,28 @@ describe("what goes along, and what else says it", () => {
     }
   });
 
+  for (const later of [false, true]) {
+    test(`felt about and updated on one, and deleted on another that hadn't heard${later ? "; updated once more" : ""}: the feeling's words go from the later memory too, everywhere`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      await rounds(a, b);
+      b.did(() => b.store.addFeelings(id, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "what the quince brought back" }]));
+      let y = await save(b, "The spare key went to the neighbour.", { updates: id, how: "changed" });
+      if (later) y = await save(b, "The neighbour gave the key to her son.", { updates: y, how: "changed" });
+      expect(b.store.feelingsFor(y).map((f) => f.carried_by)).toEqual(["what the quince brought back"]);
+      await remove(a, id);
+      await rounds(a, b);
+      const c = await add("attic");
+      await rounds(c);
+      pass(DAY + HOUR);
+      await rounds(a, b, c);
+      for (const x of [a, b, c]) {
+        expect([x.store.isErased(id), holding(x.dir, "quince")]).toEqual([true, []]);
+        expect(x.store.feelingsFor(y).map((f) => [f.emotion, f.carried_by])).toEqual([["proud", ""]]);
+      }
+    });
+  }
+
   test("the same feeling words, written in either order on a store of its own: what goes is decided by the link alone", () => {
     for (const first of ["erased", "other"] as const) {
       const c = openServer({ dir: join(root, `alone-${first}`), session: "s", scope: "/work/alone", storeNow: () => clock, timeZone: "UTC" });
