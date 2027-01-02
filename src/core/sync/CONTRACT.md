@@ -192,7 +192,7 @@ A session's `why` for an answer goes as its saves do, unless it saved in a folde
 
 A reason that is a code ("user-deleted") stays, since undoing goes by it. Free text is never part of a key that outlives the memory: of a reason a key says only that there was one, and the keys with a memory's tags go in its erase. `hosted/test/sync-a-reasons.test.ts` looks for the bytes, online and on each computer, and has a line for every kind.
 
-**Starter notes** (`core/told.ts`). An update writes those nobody changed anew, as the store opens and outside any door. Each computer has its own build's, and nothing is sent (`test/sync-a-starters.test.ts`).
+**Starter notes** (`core/told.ts`, `starters.ts`). Each computer planted its own, and an update writes those nobody changed anew, as the store opens and outside any door. Of those nothing is sent. Before the first entry that names one, the log is told which starter it is, and there the two are one: a corrected one takes the place of the other's untouched one, and a let-go, a delete, a tag or a use reaches it. Corrected on both, both wordings stand, as for any memory corrected on two computers. One that a store doesn't have, or has in words its person wrote over it, is left as it is there, and what names it is done with, so nothing waits for it. `test/sync-a-starters.test.ts`.
 
 ## 9. FILE OWNERSHIP
 
@@ -200,7 +200,7 @@ Five builders, no file with two. What isn't listed belongs to nobody: ask before
 
 | | Owns |
 |---|---|
-| **A. Recording, and the migration** | `src/core/store/**`. In this directory: `types.ts`, `kinds.ts`, `tables.ts`, `record.ts`, `travel.ts`, `defaults.ts`, `as-written.ts` (frozen: another builder who needs a change asks A). The write doors that record: `src/core/counterpart*.ts`, `mint.ts`, `revision.ts`, `reconsolidation.ts`, `core/remember/`, `core/self/**` but E's files, `core/handoff/`, `core/prospective/`, `core/schemas/`, `core/onboarding.ts`, `src/adapters/mcp/**`, `src/adapters/scopes.ts` (and who calls `keepHere` for a fenced folder), and the write commands in `src/adapters/cli/` that no one else has below. `creditMark`'s arithmetic. |
+| **A. Recording, and the migration** | `src/core/store/**`. In this directory: `types.ts`, `kinds.ts`, `tables.ts`, `record.ts`, `travel.ts`, `defaults.ts`, `starters.ts`, `as-written.ts` (frozen: another builder who needs a change asks A). The write doors that record: `src/core/counterpart*.ts`, `mint.ts`, `revision.ts`, `reconsolidation.ts`, `core/remember/`, `core/self/**` but E's files, `core/handoff/`, `core/prospective/`, `core/schemas/`, `core/onboarding.ts`, `src/adapters/mcp/**`, `src/adapters/scopes.ts` (and who calls `keepHere` for a fenced folder), and the write commands in `src/adapters/cli/` that no one else has below. `creditMark`'s arithmetic. |
 | **B. The account's log** | `log.ts` (frozen: D and E build on it, so a change is agreed with them), `fake-log.ts`. All of `hosted/` but C's files, the HTTP routes and `app.ts` included. New: `hosted/src/sync-log.ts` over `sync_log`, `sync_refs`, `sync_nights`, `sync_computers`. |
 | **C. The first merge, and what stands** | New `merge/` in this directory (reads a store's rows into drafts, pairs what is plainly the same). `named.ts`, `last-word.ts`, `tag-words.ts`, `stand-news.ts`, `handlers/words.ts`, `handlers/stands.ts`, `handlers/land.ts`, `handlers/order.ts`. `hosted/src/move-in.ts`, `move-in-stage.ts`, `move-in-stage-bin.ts` and their tests. `src/adapters/cli/move-up.ts`, `export.ts`. |
 | **D. Ongoing sync, sign-in** | `apply.ts`, `handlers/index.ts`, `handlers/not-built.ts` and every handler but C's and E's. New `src/adapters/sync/**` (the log over HTTPS, sender, receiver, sign-in, a folder's git address). The command list: `cli/commands.ts`, `cli/help.ts`, new `cli/commands-sync.ts`; `cli/commands-import.ts`. The worker's wiring: `claude-code/bin/runner.ts`, `adapters/lifecycle.ts`, `claude-code/hooks.ts`. Doctor and status lines (`claude-code/doctor*.ts`). |
@@ -224,6 +224,8 @@ Two seams to agree by message, not by editing: what the memory server tells a pe
 - **Waiting** has no end. An entry whose target never comes is counted, and shown by D's status.
 - **Person cards** (E): written by each computer whose own nights write them, for itself. One catches up by itself on whatever the nights it didn't have would have said (it reads what it hasn't read, not the last day). Cards travelling is a later piece.
 - **A dream's weights, links and replays** (E) stay on the computer that dreamed it, so only that one can take a night back.
+- **Words put back in a dream's queue after its night was sent** (`requeueSpilled`) are queued again only on the computer that dreamed it. The others go on counting those memories as dreamed on.
+- **A kept memory used without being named** is found by its words alone (`unnamed-sources.ts`, two telling words). `core/likeness.ts` beside that rule would find light rewordings too.
 
 ## 11. Nights
 

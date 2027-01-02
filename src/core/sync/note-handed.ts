@@ -69,8 +69,9 @@ class Pairs {
         c = s.charCodeAt(i);
         low = c < 128 ? LOW[c]! : between(c) ? 0 : 1;
       } while (low !== 0);
-      // An id is no word either, and what stands around it stands together: left to the real comparison.
-      if (c === 95 && i - from === 3 && isId(s, i)) return true;
+      // An id is no word either, and what stands around it stands together: left to the real comparison. Known by what
+      // comes after its letters: a rare sign before them may look like a part of the word.
+      if (c === 95 && i - from >= 3 && isId(s, i)) return true;
       const parts = plain ? null : this.ofOther(s.slice(from, i));
       for (let k = 0; k < (parts === null ? 1 : parts.length); k += 1) {
         if (parts !== null) h = parts[k]!;

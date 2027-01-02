@@ -22,6 +22,7 @@
  * added; its strength is the higher of the two (`Store#adoptHistory`).
  */
 import { IDENTITY_CORE_ROLE, findIdentityCore } from "../../self/identity.js";
+import { TOLD_SOURCE } from "../../told.js";
 import { isCardFact } from "../../store/card-fact.js";
 import { runningBuild } from "../../store/operational.js";
 import { hashText } from "../../store/prose.js";
@@ -30,6 +31,7 @@ import { PROJECT_META, addMarks, bear, metaHere } from "../handlers/birth.js";
 import { aboutOfRow, landAbout } from "../handlers/about.js";
 import { landFields, later, setStamps, stampsOf, stampsThere } from "../handlers/land.js";
 import { mergeActionId } from "../record.js";
+import { NOT_HERE, isReworded, nameOf, ownStarter, reworded } from "../starters.js";
 import { envelope } from "./queue.js";
 import { bagOf, isLaterPart, textsOf } from "./rows.js";
 import type { ApplyContext, Outcome } from "../apply.js";
@@ -92,6 +94,41 @@ export function meet(ctx: ApplyContext<"save">): Outcome | null {
   // Corrected since from words that a delete here covers: the correction is its own memory, and comes without them.
   const clean = carried.earlier.filter((v) => heldSaying(store, v.body, action.at) === null);
   return clean.length === carried.earlier.length ? null : bear(ctx, m, { earlier: clean, strength: carried.strength, changed: carried.changed });
+}
+
+/** A starter arrives. Null: it is a memory like any other here (`meet`). */
+export function meetStarter(ctx: ApplyContext<"save">): Outcome | null {
+  const { store, tables, action, payload } = ctx;
+  const m = payload.memory;
+  if (m.source !== TOLD_SOURCE) return null;
+  const earlier = payload.earlier ?? [];
+  const name = nameOf([m.title, ...earlier.map((v) => v.title)]);
+  const asPlanted = !reworded(m.body, earlier);
+  const known = store.row(ctx.here(m.id));
+  const called = (payload.names ?? []).map(ctx.here).find((n) => store.row(n) !== undefined);
+  const own = known?.id ?? called ?? (name === null ? undefined : ownStarter(store, tables, name));
+  const row = own === undefined ? undefined : store.row(own);
+  const held = own !== undefined && store.holdState(own) !== null;
+  const mine = own !== undefined && row !== undefined && !held && isReworded(store, own);
+  // None of that name here, or one in our person's own words, which theirs says nothing of.
+  if (own === undefined || (known === undefined && called === undefined && asPlanted && mine)) {
+    tables.set(`${NOT_HERE}${m.id}`, asPlanted ? "1" : null);
+    return asPlanted ? { is: "already" } : null;
+  }
+  tables.set(`${NOT_HERE}${m.id}`, null);
+  if (known === undefined) tables.join(m.id, own, "same-starter", store.now());
+  // Gone here, or on its 24 hours: so is the other.
+  if (row === undefined) return { is: "already" };
+  if (held) return payload.strength === undefined ? { is: "already" } : null;
+  // What was put on it comes, and our build's words stay.
+  if (asPlanted) return sameOne(ctx, own, { ...m, title: row.title, body: row.body }, { earlier: [], strength: payload.strength, changed: undefined });
+  if (known !== undefined) return null;
+  // Nobody changed ours, so theirs takes its place, however late an update wrote ours anew.
+  if (!mine) {
+    setStamps(store, tables, own, { ...stampsOf(store, tables, own), title: [0, ""], body: [0, ""] });
+    landFields(ctx, own, { title: m.title, body: m.body }, { stamp: [action.at, action.computer], saw: row.content_hash, model: m.model, reason: "changed-elsewhere" });
+  }
+  return null;
 }
 
 /** Is the memory `x` here, by its words then or now, the one arriving? */

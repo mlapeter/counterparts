@@ -40,6 +40,7 @@ import { asksOf, onAccount } from "./delete-state.js";
 import { saysAllOf } from "./merge/says-all.js";
 import { coreRowId } from "./merge/rows.js";
 import { momentOf, nameOf } from "./named.js";
+import { isNotHere } from "./starters.js";
 import { ENTRY_FORMAT } from "./types.js";
 import { KINDS_PAST_FULL } from "./wire.js";
 import { journalFilesFor, noteJournalCopy, syncJournalCopy } from "../self/journal-file.js";
@@ -427,6 +428,8 @@ class Run {
     if (a.payload === null) return "blank";
     const fault = payloadFault(a.kind, a.payload);
     if (fault !== null) return { is: "aside", reason: `payload:${fault}`, retry: true };
+    // A starter note this store doesn't have, or has in its person's own words: nothing to wait for.
+    if (a.needs.some((r) => isNotHere(this.tables, r))) return { is: "already", why: "starter-not-here" };
     const found = a.needs.map((r) => presence(this.store, this.tables, r));
     // Between two memories, and only ids: the one that is left still gave way, or didn't.
     const between = (a.kind === "settle" || a.kind === "settle.undo") && a.words.length === 0 && found.includes("here");

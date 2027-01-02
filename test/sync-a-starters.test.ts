@@ -1,17 +1,20 @@
 /**
  * AN UPDATE OF COUNTERPARTS THAT WRITES ITS STARTER NOTES ANEW (`core/told.ts#reviseTold`), on computers that sync.
- * It runs as a store opens, outside any door, so nobody is told. These say what a person has then, on each computer.
+ * It runs as a store opens, outside any door, so nobody is told. And what a person does with one of those notes. These say what each computer has then.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { syncRound } from "../src/adapters/sync/round.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { readRows } from "../src/core/sync/merge/rows.js";
-import { TOLD_SET_KEY, TOLD_SET_VERSION, reviseTold, toldSet } from "../src/core/told.js";
+import { envelope } from "../src/core/sync/record.js";
+import { TOLD_SET_KEY, TOLD_SET_VERSION, plantTold, reviseTold, toldSet } from "../src/core/told.js";
 import { plantTold as plantV2, toldSet as toldSetV2 } from "./fixtures/told-v2.js";
+import type { AnyAction } from "../src/core/sync/types.js";
 import { computer } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -76,30 +79,274 @@ test("all rows are read again after the update: a starter still goes nowhere", a
   expect([...left].filter((l) => told.has(l.id)).length).toBe(told.size);
 });
 
-test("one the person changed goes to the other computer, and neither's update touches it", async () => {
-  const id = a.store.toldIds().find((x) => a.store.row(x)?.title === changed.title) as string;
-  await a.remember({ text: "Told, not lived: I keep what Odile says, and she may change it.", updates: id, how: "was-wrong" });
+// What a person does with one, through the memory server, and what the other computer has then.
+const which = (c: Computer, title: string): string => c.store.toldIds().find((x) => c.store.row(x)?.title === title) as string;
+const waits = (c: Computer): number => c.store.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_aside"))?.n ?? -1;
+const live = (c: Computer): string[] => c.store.list({ type: "memory", archived: false }).map((m) => c.store.row(m)?.body ?? "").sort();
+const TAKE = "Told: how I use my memory well";
+const said = (who: string): string => `${toldSet("local").find((m) => m.title === TAKE)?.body ?? ""} ${who} wants it said in the kitchen.`;
+async function correct(c: Computer, who: string, id = which(c, TAKE)): Promise<string> {
+  await c.server.call("recall", { ids: [id] });
+  const r = await c.remember({ text: said(who), updates: id, how: "corrected" });
+  expect((r["settled"] as { ok?: boolean }).ok).toBe(true);
+  return r["id"] as string;
+}
+async function remove(c: Computer, id: string): Promise<void> {
+  await c.server.call("recall", { ids: [id] });
+  c.now += 1_000;
+  expect(((await c.server.call("remember", { remove: { id } })).structuredContent["remove"] as { ok?: boolean }).ok).not.toBe(false);
+  expect(c.store.holdState(id)).not.toBeNull();
+}
+
+test("one the person corrected takes the place of the other's untouched one, and an update on either side changes nothing of it", async () => {
   await rounds(a, b);
-  const mine = (c: Computer): string[] => c.store.list({ type: "memory", archived: false }).map((m) => c.store.row(m)?.body ?? "").filter((t) => t.includes("Odile"));
-  expect([mine(a).length, mine(b).length]).toEqual([1, 1]);
-  const was = await entries();
+  await correct(a, "Odile");
+  await rounds(a, b);
+  expect(live(b)).toEqual(live(a));
+  expect(live(b).filter((t) => t.includes("Odile")).length).toBe(1);
+  expect(live(b).length).toBe(toldSetV2("local").length);
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
   update(a);
   await rounds(a, b);
   update(b);
   await rounds(a, b);
-  expect([mine(a), mine(b)]).toEqual([mine(a), mine(a)]);
-  expect([mine(a).length, await entries()]).toEqual([1, was]);
-  // The other's own starter of that title stands beside it there.
-  expect(notes(b).filter((n) => n.startsWith(`${changed.title}|`)).length).toBe(1);
+  expect(live(b)).toEqual(live(a));
 });
 
-test("one the person let go of, or marked, here: the other keeps its own", async () => {
-  const [x, y] = a.store.toldIds() as [string, string];
-  a.did(() => a.store.archive(x, "let-go"));
-  await a.server.call("remember", { text: "Odile asked about this one.", tags: ["kiln"], updates: y, how: "changed" });
-  await rounds(a, b);
-  update(a);
+test("the other was updated first, so its own says other words: still the same starter", async () => {
   update(b);
+  const id = which(a, changed.title);
+  await a.server.call("recall", { ids: [id] });
+  await a.remember({ text: `${changed.body} Odile keeps the kiln book.`, updates: id, how: "corrected" });
+  await rounds(a, b);
+  expect(live(b).filter((t) => t.includes("Odile")).length).toBe(1);
+  expect(b.store.row(which(b, changed.title))?.archived).toBe(1);
+  expect(waits(b)).toBe(0);
+});
+
+test("corrected on both: both wordings stand on both", async () => {
+  await rounds(a, b);
+  await correct(a, "Odile");
+  await correct(b, "Bram");
+  await rounds(a, b, a);
+  expect(live(a)).toEqual(live(b));
+  expect(live(a).filter((t) => /Odile|Bram/.test(t)).length).toBe(2);
+  // As for any memory corrected on two computers: each correction is an answer of its own, and no question is left.
+  for (const c of [a, b]) expect(c.store.contradictions().map((p) => p.state)).toEqual(["settled", "settled"]);
+  expect([which(a, TAKE), which(b, TAKE)].map((x, i) => [a, b][i]?.store.row(x)?.archived)).toEqual([1, 1]);
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
+});
+
+test("one let go of on A is let go of on B; one B corrected stays", async () => {
+  await rounds(a, b);
+  const [x, other] = [which(a, TAKE), a.store.toldIds().find((i) => i !== which(a, TAKE)) as string];
+  await correct(b, "Bram");
+  a.did(() => a.store.archive(x, "let-go"));
+  a.did(() => a.store.archive(other, "let-go"));
+  await rounds(a, b, a);
+  expect(live(b)).toEqual(live(a));
+  expect(live(b).filter((t) => t.includes("Bram")).length).toBe(1);
+  expect(live(b).length).toBe(toldSetV2("local").length - 1);
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
+});
+
+test("one deleted on A: the other's goes dark with it, comes back with an undo, and is erased with it; a corrected one stays", async () => {
+  await rounds(a, b);
+  const [x, y] = [which(a, TAKE), which(b, TAKE)];
+  await remove(a, x);
+  await rounds(a, b);
+  expect(b.store.holdState(y)).not.toBeNull();
+  await a.server.call("remember", { remove: { id: x, undo: true } });
+  await rounds(a, b);
+  expect([a.store.holdState(x), b.store.holdState(y)]).toEqual([null, null]);
+  expect(live(b)).toEqual(live(a));
+  await correct(b, "Bram");
+  await remove(a, x);
+  await rounds(a, b);
+  clock += 2 * DAY;
+  for (const c of [a, b]) c.now = clock;
+  for (const c of [a, b, a, b]) expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store, { now: clock }) })).stopped).toBeNull();
+  expect([a.store.isErased(x), b.store.isErased(y)]).toEqual([true, true]);
+  // What came for it while it was dark is cleared once it is gone.
+  await rounds(a, b);
+  expect(live(b).filter((t) => t.includes("Bram")).length).toBe(1);
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
+});
+
+test("a tag and a use of one reach the other's own; each goes once, whatever is done next", async () => {
+  await rounds(a, b);
+  const was = await entries();
+  const x = which(a, TAKE);
+  a.did(() => a.store.tagMemory(x, ["kiln"], "session"));
+  a.did(() => a.store.tagMemory(x, ["garden"], "session"));
+  const day = b.store.row(which(b, TAKE))?.last_used_day ?? 0;
+  for (const c of [a, b]) c.store.advanceClock(c.store.today());
+  clock += DAY;
+  a.now = clock;
+  a.store.reinforce(x, a.store.livedDay() + 1, "referenced", { session: "x" });
+  await rounds(a, b);
+  expect(b.store.syncRead((t) => t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_uses WHERE memory_id = ?", which(b, TAKE)))?.n).toBe(1);
+  expect(b.store.row(which(b, TAKE))?.last_used_day).toBeGreaterThanOrEqual(day);
+  expect(b.store.tagsOf(which(b, TAKE)).map((t) => t.tag).sort()).toEqual(["garden", "kiln"]);
+  expect(await entries()).toBe(was + 4);
+  expect(notes(b)).toEqual(notes(a));
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
+});
+
+test("a store that hasn't that starter: nothing waits, none turns up there, and the person's own words come", async () => {
+  const c = await computer(root, "c", log, clock);
+  c.store.fenceWith(() => false);
+  a.did(() => a.store.archive(which(a, changed.title), "let-go"));
+  await correct(a, "Odile");
+  await rounds(a, c);
+  expect(live(c)).toEqual([said("Odile")]);
+  expect(waits(c)).toBe(0);
+  c.server.counterpart.close();
+});
+
+test("one with other words of its own, written in place: an untouched one's let-go leaves it, and both changed is two wordings of one memory", async () => {
+  const [x, y] = [which(a, TAKE), which(b, TAKE)];
+  b.did(() => b.store.revise(y, { body: "Told, not lived: Bram wrote this here.", reason: "correction" }));
+  a.did(() => a.store.archive(x, "let-go"));
+  await rounds(a, b);
+  expect(b.store.row(y)?.archived).toBe(0);
+  expect(waits(b)).toBe(0);
+  const [p, q] = [which(a, changed.title), which(b, changed.title)];
+  a.did(() => a.store.revise(p, { body: "Told, not lived: Odile has the first word.", reason: "correction" }));
+  await rounds(a, b);
+  expect(b.store.row(q)?.body).toBe("Told, not lived: Odile has the first word.");
+  expect(live(b).filter((t) => t.includes("Odile")).length).toBe(1);
+  b.did(() => b.store.revise(q, { body: "Told, not lived: Bram has the second.", reason: "correction" }));
+  await rounds(a, b, a);
+  expect(a.store.row(p)?.body).toBe("Told, not lived: Bram has the second.");
+  a.did(() => a.store.archive(p, "let-go"));
+  await rounds(a, b);
+  expect(b.store.row(q)?.archived).toBe(1);
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
+});
+
+test("done before sync was on, and told by reading all rows: the same", async () => {
+  const [c, d] = [await computer(root, "c", log, clock, { keep: true }), await computer(root, "d", log, clock, { keep: true })];
+  for (const s of [c, d]) {
+    s.store.fenceWith(() => false);
+    plantV2(s.store, "local");
+  }
+  await correct(c, "Odile");
+  c.did(() => c.store.archive(which(c, changed.title), "let-go"));
+  const { drafts } = readRows(c.store, { computer: "cmp_c", heldBack: () => null });
+  const wire = drafts.map((x) => envelope(x, "cmp_c", clock));
+  const own = new FakeLog(() => clock);
+  const id = (await own.identity()).log;
+  expect((await own.append(id, wire)).ok).toBe(true);
+  d.store.syncStep((t) => {
+    t.turnOn();
+    t.follow(id);
+  });
+  for (let i = 0; i < 2; i += 1) expect((await syncRound(d.store, () => own)).stopped).toBeNull();
+  expect(live(d)).toEqual(live(c));
+  expect(waits(d)).toBe(0);
+  for (const s of [c, d]) s.server.counterpart.close();
+});
+
+test("an update that only changed whose words they are is nobody's change: none of them goes", () => {
+  reviseTold(a.store);
+  reviseTold(a.store, "hosted");
+  const { drafts } = readRows(a.store, { computer: "cmp_a", heldBack: () => null });
+  expect(drafts.filter((d) => JSON.stringify(d).includes("Told: "))).toEqual([]);
+});
+
+for (const [one, other] of [["local", "local"], ["local", "hosted"], ["hosted", "local"]] as const) {
+  test(`each of them, let go of in a ${one} store: gone in a ${other} one, whatever it is called there, and nothing waits or is refused`, async () => {
+    const stores: Computer[] = [];
+    for (const [name, surface] of [["p", one], ["q", other]] as const) {
+      const c = await computer(root, name, log, clock);
+      c.store.fenceWith(() => false);
+      (name === "p" ? plantV2 : plantTold)(c.store, surface);
+      stores.push(c);
+    }
+    const [p, q] = stores as [Computer, Computer];
+    const all = p.store.toldIds();
+    expect(all.length).toBe(toldSet(one).length);
+    for (const [i, id] of all.entries()) {
+      p.did(() => p.store.archive(id, "let-go"));
+      for (let n = 0; n < 2; n += 1) for (const c of [p, q]) expect((await syncRound(c.store, () => log)).stopped).toBeNull();
+      expect(live(q).length).toBe(all.length - i - 1);
+    }
+    expect([waits(p), waits(q)]).toEqual([0, 0]);
+    expect(p.store.syncRead((t) => t.db.all("SELECT reason FROM sync_queue WHERE state = 'refused'"))).toEqual([]);
+    for (const c of stores) c.server.counterpart.close();
+  });
+}
+
+test("the entry that says which starter it is goes again under another id, or to one updated since: still nobody's change", async () => {
+  update(b);
+  const id = which(a, changed.title);
+  a.did(() => a.store.tagMemory(id, ["kiln"], "session"));
+  a.store.syncStep((t) => {
+    for (const r of t.unsent(100)) {
+      const e = JSON.parse(r.action) as AnyAction;
+      if (e.kind === "save") t.db.run("UPDATE sync_queue SET action_id = ?, action = ? WHERE action_id = ?", "act_0123456789abcdef0123456789abcdef", JSON.stringify({ ...e, id: "act_0123456789abcdef0123456789abcdef" }), r.action_id);
+    }
+  });
   await rounds(a, b);
   expect(notes(b)).toEqual(words(toldSet("local")));
+  expect(b.store.tagsOf(which(b, changed.title)).map((t) => t.tag)).toEqual(["kiln"]);
+});
+
+test("one in A's words on both, deleted on B: gone on A as well", async () => {
+  const [x, y] = [which(a, TAKE), which(b, TAKE)];
+  a.did(() => a.store.revise(x, { body: "Told, not lived: the zanzikiln is Odile's.", reason: "correction" }));
+  await rounds(a, b);
+  expect(live(b)).toEqual(live(a));
+  await remove(b, y);
+  await rounds(b, a);
+  expect(a.store.holdState(x)).not.toBeNull();
+  clock += 2 * DAY;
+  for (const c of [a, b]) c.now = clock;
+  for (const c of [b, a, b, a]) expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store, { now: clock }) })).stopped).toBeNull();
+  expect([a.store.isErased(x), b.store.isErased(y)]).toEqual([true, true]);
+  expect(live(b)).toEqual(live(a));
+  await rounds(a, b);
+  expect([waits(a), waits(b)]).toEqual([0, 0]);
+});
+
+test("one written over in place and erased: no print of its words is left", async () => {
+  const id = which(a, TAKE);
+  a.did(() => a.store.revise(id, { body: "Told, not lived: the zanzikiln is Odile's.", reason: "correction" }));
+  const print = a.store.row(id)?.content_hash as string;
+  await rounds(a, b);
+  await remove(a, id);
+  await rounds(a, b);
+  clock += 2 * DAY;
+  for (const c of [a, b]) c.now = clock;
+  for (const c of [a, b, a, b]) expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store, { now: clock }) })).stopped).toBeNull();
+  expect(a.store.isErased(id)).toBe(true);
+  for (const c of [a, b]) expect(JSON.stringify(c.store.syncRead((t) => t.db.all("SELECT key, value FROM sync_state")))).not.toContain(print);
+  expect([live(a), live(b)].flat().filter((t) => t.includes("zanzikiln"))).toEqual([]);
+});
+
+test("done between turning sync on and the first round, which reads all rows twice: a tag, a let-go, a correction and a delete all arrive", async () => {
+  await b.remember({ text: "Bram sweeps the bakehouse on Mondays." });
+  await rounds(b);
+  const c = await computer(root, "c", log, clock);
+  c.store.fenceWith(() => false);
+  plantV2(c.store, "local");
+  c.store.syncStep((t) => t.set("round.rowsOwed", "new"));
+  const titles = [TAKE, changed.title, ...c.store.toldIds().map((x) => c.store.row(x)?.title ?? "").filter((t) => t !== TAKE && t !== changed.title)];
+  const [x, y, z, w] = titles as [string, string, string, string];
+  await correct(c, "Odile", which(c, x));
+  c.did(() => c.store.archive(which(c, y), "let-go"));
+  c.did(() => c.store.tagMemory(which(c, z), ["kiln"], "session"));
+  const [cw, bw] = [which(c, w), which(b, w)];
+  await remove(c, cw);
+  for (let i = 0; i < 3; i += 1) for (const m of [c, b]) expect((await syncRound(m.store, () => log)).stopped).toBeNull();
+  expect(live(b)).toEqual(live(c));
+  expect(live(b).filter((t) => t.includes("Odile")).length).toBe(1);
+  expect(b.store.tagsOf(which(b, z)).map((t) => t.tag)).toEqual(["kiln"]);
+  expect([b.store.holdState(bw) !== null, waits(b), waits(c)]).toEqual([true, 0, 0]);
+  clock += 2 * DAY;
+  for (const m of [b, c]) m.now = clock;
+  for (const m of [c, b, c, b]) expect((await syncRound(m.store, () => log, { between: () => void sweepHeldRemovals(m.store, { now: clock }) })).stopped).toBeNull();
+  expect([c.store.isErased(cw), b.store.isErased(bw)]).toEqual([true, true]);
+  c.server.counterpart.close();
 });

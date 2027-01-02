@@ -28,6 +28,7 @@ import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
+import { introduce } from "./starters.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { heldCopies, placeHold, readUndo, releaseTogether, saidElsewhere, undoneBy, wordsAgain } from "../removal-hold.js";
 import { markWakeBehind } from "../self/behind.js";
@@ -83,7 +84,10 @@ const LATER = { is: "waiting", reason: "on-a-delete" } as const;
 /** Record what came of another computer's action and is this one's to tell: while one is applied, a door records nothing. */
 function tell(store: Store, tables: SyncTables, drafts: readonly ActionDraft[]): void {
   const recorder = recorderOver(tables, () => store.now());
-  for (const d of drafts) recorder.record(d);
+  for (const d of drafts) {
+    for (const first of introduce(store, tables, d)) if (recorder.record(first.draft) !== null) first.sent();
+    recorder.record(d);
+  }
 }
 
 // ── what arrives ────────────────────────────────────────────────────────────
