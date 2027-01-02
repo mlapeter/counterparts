@@ -171,6 +171,7 @@ import { WAKE_BYTE_COUNTS } from "./self/briefing.js";
 import { EPISODE_REGROWN_REASON, leftAs } from "./leaving.js";
 import type { LeftAs } from "./leaving.js";
 import {
+  leftOutNote,
   BRIEFING_KEY,
   briefingStale,
   wakeBehind,
@@ -850,7 +851,7 @@ export class Counterpart {
             : `Kept as it stood: ${kept.map((h) => (h.startsWith("the words") ? h : `"## ${h}"`)).join(", ")} — tonight the reflection writes "## Core" alone, and day's end the rest.`;
         // WHAT IT SET DOWN, SAID (PG1, `self/set-down.ts`).
         const setDownSaid = setDownNote(written.setDown);
-        const note = [roomNote, laneNote, setDownSaid].filter((n): n is string => n !== null && n.length > 0).join(" ") || null;
+        const note = [roomNote, laneNote, leftOutNote(written), setDownSaid].filter((n): n is string => n !== null && n.length > 0).join(" ") || null;
         return written.written && written.version !== null
           ? { ok: true, version: written.version, note, ...(written.traced === undefined ? {} : { unmatched: written.traced.unmatched }) }
           : written.reason === "past-room"
@@ -3544,10 +3545,11 @@ export class Counterpart {
     }
   }
 
-  /** An undo's half (DEL1): the item goes, the wake is whole again. What it was, for the answer. */
+  /** An undo's half (DEL1): the item goes, the wake is whole again, and my page, if it was written without it. What the item was, for the answer. */
   dropMentionsOf(id: string): MentionItem | null {
     try {
       if (this.observer) return null;
+      this.self.pageWholeAgain();
       const gone = dropMentions(this.store, id, this.nowFn());
       if (gone !== null) markWakeBehind(this.store, "removal");
       return gone;

@@ -19,7 +19,7 @@ import {
 } from "../../core/self/index.js";
 import type { TraceInput } from "../../core/self/page.js";
 import type { PageWriterMode, PageWriterRun } from "../../core/self/index.js";
-import { namedSetDowns } from "../../core/self/index.js";
+import { leftOutNote, namedSetDowns } from "../../core/self/index.js";
 import { isSetDownRow, setDownNote } from "../../core/self/set-down.js";
 import type { ToolResult } from "./server-options.js";
 import { DREAMING_OFF_REFUSAL, dreamHow, dreamLaunchHowFor, PAGE_REFUSAL_DETAIL, pageLaneAnswer, pageRoomAnswer, reflectLaunchHowFor, settingSaidFor } from "./server-words.js";
@@ -1083,6 +1083,7 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
       ...pageRoomAnswer(written, server.counterpart.self.tunables.PAGE_ROOM_BYTES),
       // HELD TO ITS LANE, SAID (2026-10-23, `self.PAGE_SPLIT`).
       ...pageLaneAnswer(written),
+      ...(leftOutNote(written) === null ? {} : { leftOut: leftOutNote(written) }),
       // WHAT IT RESTS ON, SAID (2026-10-23): how the claims sent landed, and
       // the ids that name no memory here.
       ...(written.traced === undefined ? {} : { traced: written.traced }),

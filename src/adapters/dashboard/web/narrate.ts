@@ -682,6 +682,7 @@ export const NARRATORS = {
   "self.page.refused": (t) => {
     const why = s(t, "reason") ?? "refused";
     const by = s(t, "by") ?? "someone";
+    if (why === "says-a-deleted-memory") return calm(`What said a deleted memory was left out of a write to my page, from ${by}.`);
     return calm(`A write to my page was turned away (${why}), from ${by}. The page is unchanged.`);
   },
   /**

@@ -336,7 +336,7 @@ export const DURABLE_EVENTS = {
   // cap reports what it refused where the owner will see it (owner ruling 2's
   // corollary): the 196 refused asks sat in the events table unseen.
   "self.page.revised": "the written self page was amended (who wrote it, why, how big, and which version it produced)",
-  "self.page.refused": "a write to the self page was turned away (empty, past the hard limit, stopped by the gate battery, carrying the wake's own markers, or naming a version the page has moved past)",
+  "self.page.refused": "a write to the self page was turned away (empty, past the hard limit, stopped by the gate battery, carrying the wake's own markers, or naming a version the page has moved past), or written without what said a deleted memory",
   // The nightly writer's own row (2026-09-20, S2). It is a row per ATTEMPT, not
   // per revision: the page's row says what changed, and this one says whether
   // the night ran at all, in which mode, and what it came to — including the

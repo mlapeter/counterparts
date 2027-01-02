@@ -28,7 +28,10 @@ const IN_META = [["reason"], ["cleared", "reason"], ["threadClosedBy", "why"]] a
 const MAY_SAY = /"(?:reason|threadClosedBy)"/;
 /** The one line of the log that repeats somebody's reason: my page rewritten or cleared (`core/self/index.ts`). */
 const PAGE_EVENT = "self.page.revised";
-/** And the one that keeps a page sent back as too long, with its reason, for the night it was sent (`self/index.ts#keepHeldPage`). */
+/**
+ * And the one that keeps a page with its reason: sent back as too long, for the night it was sent, or written without what
+ * says a deleted memory, for an undo (`self/index.ts#keepHeldPage`, `#pageWholeAgain`).
+ */
 const HELD_EVENT = "self.page.refused";
 /** Meta: what the night thought looks done, with why (`core/open-close.ts`). */
 const MAY_BE_DONE = "open.mayBeDone";
@@ -68,7 +71,7 @@ function heldWords(payload: string | null): string | null {
   const held = payload?.includes('"held"') === true ? bagOf(parsed(payload)?.["held"]) : null;
   const words: string[] = [];
   const read = (v: unknown): void => (typeof v === "string" ? void words.push(v) : v !== null && typeof v === "object" ? Object.values(v).forEach(read) : undefined);
-  if (held !== null) for (const key of ["body", "reason", "short", "setDown"]) read(held[key]);
+  if (held !== null) for (const key of ["body", "reason", "short", "setDown", "cut"]) read(held[key]);
   return words.length === 0 ? null : words.join("\n");
 }
 const withoutHeld = (payload: string): string => JSON.stringify({ ...parsed(payload), held: null });
