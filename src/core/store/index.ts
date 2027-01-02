@@ -141,6 +141,7 @@ import {
   preRowsMarkersIn,
 } from "./paths.js";
 import {
+  folderOf,
   ID_PREFIX,
   assertIdWellFormed,
   bodyForStorage,
@@ -198,6 +199,7 @@ import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
 import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
+import { handedTo } from "../sync/handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
 import { settlePage } from "../sync/page-copy-again.js";
@@ -1957,9 +1959,9 @@ export class Store {
     let words: NightWords | null = null;
     return (t, a) => cutForQueue((words ??= new NightWords(this)), t, a);
   }
-  /** What a session saved, and what it was credited with using. */
+  /** What a session saved, what it was credited with using, and what it was handed of what stays here (`sync/handed.ts`). */
   sessionHad(session: string): string[] {
-    return this.ops.all<{ id: string }>("SELECT id FROM memories WHERE origin_session = ? UNION SELECT memory_id AS id FROM returns WHERE session = ?", session, session).map((r) => r.id);
+    return this.ops.all<{ id: string }>("SELECT id FROM memories WHERE origin_session = ? UNION SELECT memory_id AS id FROM returns WHERE session = ?", session, session).map((r) => r.id).concat(handedTo(this, session));
   }
   private syncTables(): SyncTables {
     const t: SyncTables = new SyncTables(this.ops, (enough) => waitingNow(this, t, enough).entries, this.goesAs());
@@ -8439,9 +8441,3 @@ interface Indexing {
   readonly late: Set<string>;
 }
 
-/** The folder a row was written in; a handoff keeps its own in its meta. "" when it has none. */
-function folderOf(row: MemoryRow): string {
-  if (typeof row.origin_scope === "string") return row.origin_scope;
-  const scope = row.type === "schema" ? parseMeta(row.meta, row.id)["scope"] : undefined;
-  return typeof scope === "string" ? scope : "";
-}
