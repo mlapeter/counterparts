@@ -88,6 +88,9 @@ function withDaysKept(store: Store): Store {
 export const settledId = (pair: Ref, seq: number): string => `settle_${pair}_${String(seq)}`;
 export const unsettledId = (pair: Ref, seq: number | "asked"): string => `unsettle_${pair}_${String(seq)}`;
 
+/** What was said of a memory's place in the core. Two stores number theirs alike, so its moment is in it: another word, another row. */
+export const coreRowId = (id: Ref, e: { readonly seq: number; readonly at: Instant }): string => `core_${id}_${String(e.seq)}_${e.at.toString(36)}`;
+
 /** `sync_state`, and never sent: what makes an id from words on this computer one nobody can guess the words from. */
 const SECRET = "merge.secret";
 export function secretOf(store: Store): string {
@@ -713,7 +716,7 @@ class Reader {
     for (const w of store.prospectiveFor(id)) {
       if (w.state !== "fired" && w.state !== "suppressed" && w.state !== "expired") continue;
       const at = w.updated_at ?? w.created_at ?? bornAt(row);
-      this.put(`told_${id}_${w.window_key}`, at, { kind: "remind.told", payload: { id, window: w.window_key, on: this.dayIn(at), state: w.state } });
+      this.put(`told_${id}_${w.window_key}_${w.state}`, at, { kind: "remind.told", payload: { id, window: w.window_key, on: this.dayIn(at), state: w.state } });
     }
     if (row.type !== "schema") return;
     for (const s of store.supportOf(id)) {
@@ -770,7 +773,7 @@ class Reader {
     for (const e of store.coreEvents({ limit: NO_LIMIT }).reverse()) {
       // The owner's own word on what is core. The rest of that history is this store's nights'.
       if (e.actor !== "owner" || !this.going.has(e.memory_id) || (e.action !== "promoted" && e.action !== "demoted" && e.action !== "reaffirmed")) continue;
-      this.put(`core_${e.memory_id}_${String(e.seq)}`, e.at, { kind: "mark.core", payload: { id: e.memory_id, action: e.action, reason: e.reason, actor: "owner" } });
+      this.put(coreRowId(e.memory_id, e), e.at, { kind: "mark.core", payload: { id: e.memory_id, action: e.action, reason: e.reason, actor: "owner" } });
     }
   }
 

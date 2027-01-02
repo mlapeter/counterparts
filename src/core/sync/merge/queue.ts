@@ -7,7 +7,7 @@
 import { strayIn } from "../travel.js";
 import { isCard } from "../describe.js";
 import { envelope, mergeActionId } from "../record.js";
-import { FOLDERS_UNREAD, STATE, readJson } from "../tables.js";
+import { FOLDERS_UNREAD, ROW, STATE, readJson } from "../tables.js";
 import { noteCopy } from "../page-cut.js";
 import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
@@ -81,7 +81,7 @@ export interface QueueOptions {
  * was said of a memory's place in the core is one: the first word of it told
  * again without the last would put back what somebody took away.
  */
-export const rowOf = (id: string): string => whatOf(id).replace(/\..*$/, "").replace(/^(core_.+)_\d+$/, "$1");
+export const rowOf = (id: string): string => whatOf(id).replace(/\..*$/, "").replace(/^(core_.+)_\d+_[0-9a-z]+$/, "$1");
 
 /** Why a row stays that holds for as long as what it came from does. The reader's other reasons may pass, or are asked each time. */
 const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-not-known", "quotes-what-stays", "named-by-what-stays", "named-after-the-home-folder"]);
@@ -186,12 +186,17 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
   const refused: LeftBehind[] = [];
   let queued = 0;
   // A row another computer's reader sent here, and that hasn't changed since, is in the log already.
-  const theirs = new Map<string, Instant>();
-  if (opts.again !== true) for (const r of store.syncRead((t) => t.db.all<{ id: string; at: number }>("SELECT action_id AS id, at FROM sync_applied WHERE seq IS NOT NULL AND action_id LIKE 'mrg%'")) ?? []) theirs.set(whatOf(r.id), r.at);
+  const theirs = new Map<string, { at: Instant; all: boolean }>();
+  if (opts.again !== true) for (const r of store.syncRead((t) => t.db.all<{ id: string; at: number; outcome: string }>("SELECT action_id AS id, at, outcome FROM sync_applied WHERE seq IS NOT NULL AND action_id LIKE 'mrg%'")) ?? []) {
+    const had = theirs.get(whatOf(r.id));
+    const all = r.outcome === ROW;
+    if (had === undefined || (all && !had.all) || (all === had.all && r.at > had.at)) theirs.set(whatOf(r.id), { at: r.at, all });
+  }
   const theirsStill = (draft: ActionDraft): boolean => {
     const came = theirs.get(whatOf(draft.id as string));
     const of = (draft.payload as { memory?: { id?: string } }).memory?.id;
-    return came !== undefined && (of === undefined || addedAt(store, of) <= came);
+    // A memory's row, only where it was seen to say everything there was here (`apply.ts#saidAll`), and nothing came since.
+    return came !== undefined && (of === undefined || (came.all && addedAt(store, of) <= came.at));
   };
   // The account has this row, and its folder keeps its memories now, or can't be told. Anything new about it is in the queue and
   // waits there; a second copy of the whole row would read as news. It is read again once a folder is set otherwise.

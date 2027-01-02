@@ -183,6 +183,9 @@ export const SYNC_TABLES: readonly string[] = SYNC_DDL.flatMap((sql) => {
 /** `sync_state`'s keys. Open: a later phase adds one without a format change. */
 /** `sync_local.why`: this folder may be one that keeps its memories here, and the settings that say so couldn't be read. */
 export const FOLDERS_UNREAD = "folders-unread";
+/** `sync_applied.outcome` of another computer's row that leaves nothing of this store's own to tell (`apply.ts#saidAll`). */
+export const ROW = "row";
+
 /** `sync_local.why` of a handoff whose folder has no git address. */
 export const NO_ADDRESS = "no-git-address";
 

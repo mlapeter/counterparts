@@ -1238,7 +1238,7 @@ describe("what comes for a memory that is on a delete here", () => {
     for (const w of [OLD, NEW]) expect(all).not.toContain(w);
     expect((b.store.syncRead((t) => t.waiting()) ?? []).map((r) => r.reason)).toEqual([]);
     // Why it didn't land is still said, without its words.
-    expect(b.store.syncRead((t) => t.db.all<{ outcome: string }>("SELECT outcome FROM sync_applied WHERE action_id LIKE 'mrg_%' AND outcome NOT IN ('own', 'applied', 'already')").map((r) => r.outcome))).toEqual(["blank"]);
+    expect(b.store.syncRead((t) => t.db.all<{ outcome: string }>("SELECT outcome FROM sync_applied WHERE action_id LIKE 'mrg_%' AND outcome NOT IN ('own', 'applied', 'already', 'row')").map((r) => r.outcome))).toEqual(["blank"]);
   });
 
   test("a card on a delete: another name and wording for it wait, and land with the undo", async () => {
