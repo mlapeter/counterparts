@@ -18,6 +18,7 @@ import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { AGAIN_WORDS, ERASED_ONCE_ONLINE, deleteNews } from "../src/core/sync/deletes.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
+import { ONLY_HERE } from "../src/core/sync/made-from.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
 import { DELETE_KEY, ROUND_DONE, owesFiles } from "../src/core/sync/delete-state.js";
@@ -1163,6 +1164,63 @@ describe("a computer that had sync off while the others went on", () => {
     for (const x of [a, c]) expect(x.store.list({ type: "memory" }).map((m) => x.store.row(m)?.body)).toContain(WORDS);
   });
 
+  for (const how of ["with sync off", "away for 17 days"]) {
+    test(`undone in time, and erased alone by one that was ${how}: it is everybody's as before, nobody says it is only here, and what is added to it reaches all`, async () => {
+      const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+      const id = await save(a, WORDS);
+      await rounds(a, b, c);
+      await remove(b, id);
+      await rounds(b, a, c);
+      if (how === "with sync off") off(c);
+      pass(HOUR);
+      await remove(a, id, true);
+      await rounds(a, b);
+      pass(17 * DAY);
+      sweepHeldRemovals(c.store, { now: c.now });
+      expect(c.store.isErased(id)).toBe(true);
+      if (how === "with sync off") await on(c);
+      await rounds(c, a, b, c);
+      const marks = (): unknown => [a, b, c].map((x) => [x.store.isErased(id), x.store.syncRead((t) => t.whyHere(id))]);
+      expect(marks()).toEqual([[false, null], [false, null], [false, null]]);
+      expect([a, b, c].flatMap((x) => deleteNews(x.store).lines)).toEqual([expect.stringMatching(/reached the account in time: it's a memory again, on every computer/)]);
+      for (const x of [a, b, c]) {
+        pass(1000);
+        x.did(() => x.store.addFeelings(id, [{ whose: "self", core: "calm", emotion: "relieved", strength: 0.5, carriedBy: `said at the ${x.name}` }]));
+      }
+      await rounds(a, b, c, a, b);
+      for (const x of [a, b, c]) expect(x.store.feelingsFor(id).map((f) => f.carried_by).sort()).toEqual(["said at the attic", "said at the desk", "said at the laptop"]);
+      expect(marks()).toEqual([[false, null], [false, null], [false, null]]);
+    });
+  }
+
+  test("only here, and then it turns out that others have it: it is everybody's again", async () => {
+    const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+    const id = await save(a, WORDS);
+    await rounds(a, b, c);
+    off(c);
+    await remove(b, id);
+    await rounds(b, a);
+    off(b);
+    pass(2 * DAY);
+    await rounds(a);
+    await remove(b, id, true);
+    await on(b);
+    await rounds(b);
+    expect(b.store.syncRead((t) => t.whyHere(id))).toBe(ONLY_HERE);
+    b.did(() => b.store.addFeelings(id, [{ whose: "self", core: "calm", emotion: "relieved", strength: 0.5, carriedBy: "it was behind the barrel" }]));
+    await rounds(b);
+    // The account was lost, and another takes its place: the attic, which never heard of the delete, is there first.
+    off(b);
+    log = new FakeLog(() => clock);
+    await on(c);
+    await rounds(c);
+    await on(b);
+    await rounds(b, c, b);
+    expect(b.store.syncRead((t) => t.whyHere(id))).toBeNull();
+    expect(c.store.feelingsFor(id).map((f) => f.carried_by)).toEqual(["it was behind the barrel"]);
+    expect(deleteNews(b.store).lines).toEqual([]);
+  });
+
   test("the same where it was written on that computer: said again in the same words it is no repeat, and stays with the others when this one joins its two", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(b, WORDS);
@@ -1186,6 +1244,12 @@ describe("a computer that had sync off while the others went on", () => {
     expect([id, again].map((x) => b.store.row(x)?.archived).sort()).toEqual([0, 1]);
     await rounds(b, a);
     expect([a.store.row(again)?.body, a.store.row(again)?.archived, a.store.isErased(id)]).toEqual([WORDS, 0, true]);
+    // That one deleted from the other computer: the one that is only here still says it, and whoever deleted hears so.
+    deleteNews(b.store).told();
+    await remove(a, again);
+    await rounds(a, b, a);
+    expect(b.store.isHeld(id)).toBe(false);
+    expect(deleteNews(a.store).lines).toEqual([expect.stringMatching(new RegExp(`still says what the deleted ${again} did: ${id}\\..* can only be deleted there`))]);
   });
 
   test("taken back here with sync off, inside the 24 hours: what the others will do is said, and turned on in time it is back everywhere", async () => {
