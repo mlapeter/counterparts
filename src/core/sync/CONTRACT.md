@@ -119,6 +119,8 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 
 **The same words saved on two computers, and one of the two corrected before its computer heard of the other**: a known limit for now. There the old wording stays in recall beside the correction; on the others the two were one, and it is put away. To tell this from words said again after a correction, the save has to say whether its computer had the other one already; a clock must not decide it.
 
+**An answer given just before one of the two is deleted** is a known limit: where the delete is made on the same computer before the answer was sent, it may hold only there. A memory it brought back ("both are true" over a correction) stays put away on the others, readable by its id. No words are lost.
+
 **Two small differences that can stay** are known limits too; neither says a word of anything, and no memory is missing. A memory replaced by one that was erased since is put away on every computer, and only some of them name what replaced it: opened by its id, it says "Replaced by" and the erased memory's id there. And an open question between two memories that took one's place, closed again before the others heard of both, is noted as withdrawn on the computer that had asked it, and not at all on the others: nobody is asked anything.
 
 **What comes for a memory on a delete** (`merge/meet.ts`) waits as needing it: an undo lets it land in the log's order, an erase empties it.
