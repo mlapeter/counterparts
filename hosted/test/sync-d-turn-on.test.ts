@@ -149,3 +149,19 @@ test("the same for a yes by its code, for a sign-in that waited while another wa
   assert.equal(readUnanswered(dirOf("coded")), null);
   await annStays("coded", id);
 });
+
+test("on, and stopped before the note of its question went: nothing is asked, and a no signs nobody out", async () => {
+  // One that is on already: the server takes only so many sign-ins an hour from here.
+  const dir = dirOf("coded");
+  const left = { signIn: readSignIn(dir)!, account: peek("coded", (s) => s.syncRead(accountOf))!, code: "4821", until: Date.now() + 1_800_000 };
+  for (const said of [["sync"], ["sync", "--no", "4821"], ["sync", "--yes", "4821"], ["sync", "--no", "1111"]]) {
+    writeUnanswered(dir, left);
+    const asked: string[] = [];
+    const out = await cli("coded", said, { fetch: async (url) => (asked.push(url), new Response("{}")) });
+    assert.match(out.text, /Sync is on/);
+    assert.doesNotMatch(out.text, /If that is your account|has been sent yet/);
+    assert.equal(out.code === 0, said[1] !== "--no", out.text);
+    assert.deepEqual([asked, readUnanswered(dir), readSignIn(dir)?.client], [[], null, left.signIn.client]);
+  }
+  assert.equal((await cli("coded", ["sync", "--now"])).code, 0);
+});
