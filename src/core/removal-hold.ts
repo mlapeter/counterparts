@@ -289,6 +289,9 @@ export interface UnfinishedErase {
   readonly reason: string;
   /** How often a sweep has taken it up. */
   readonly tries: number;
+  /** When it went dark, and the last thing its record says. */
+  readonly at: number;
+  readonly last: number;
   /** When the sweep may take it up. */
   readonly nextAt: number;
 }
@@ -308,8 +311,8 @@ export interface UnfinishedErase {
  * longer after each try). The self page is never one: it is cleared, not erased.
  */
 export function unfinishedErases(store: Store): UnfinishedErase[] {
-  const rows = store["ops"].all<{ id: string; actor: string; reason: string | null; last: number; tries: number }>(
-    `SELECT d.memory_id AS id, d.actor AS actor, d.reason AS reason,
+  const rows = store["ops"].all<{ id: string; actor: string; reason: string | null; at: number; last: number; tries: number }>(
+    `SELECT d.memory_id AS id, d.actor AS actor, d.reason AS reason, d.at AS at,
             (SELECT MAX(r.at) FROM removal_record r WHERE r.memory_id = d.memory_id) AS last,
             (SELECT COUNT(*) FROM removal_record r WHERE r.memory_id = d.memory_id AND r.stage = 'erasing' AND r.seq > d.seq) AS tries
        FROM removal_record d JOIN memories m ON m.id = d.memory_id
@@ -320,7 +323,7 @@ export function unfinishedErases(store: Store): UnfinishedErase[] {
   return rows.flatMap((r): UnfinishedErase[] => {
     const row = store.row(r.id);
     if (row === undefined || isPageRow(row)) return [];
-    return [{ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", tries: r.tries, nextAt: r.last + claimRetryAfter(r.tries + 1) }];
+    return [{ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", tries: r.tries, at: r.at, last: r.last, nextAt: r.last + claimRetryAfter(r.tries + 1) }];
   });
 }
 
@@ -388,15 +391,20 @@ export const REMOVAL_OVERDUE_MS = 48 * 60 * 60 * 1000;
  * a claimed hold has left the `deleted` list and the wake's count, so this is
  * where it is still seen (review of 474db3cf, R1-a). A claim younger than the
  * lease is an erase running now, and is not.
+ *
+ * And erases cut short or failing (`unfinishedErases`), which are on no hold:
+ * once a sweep has taken one up, or its time to be taken up is here.
  */
-export function overdueHolds(store: Store, now: number): { id: string; at: number; claims: number }[] {
-  return ownHolds(store)
+export function overdueHolds(store: Store, now: number): { id: string; at: number; claims: number; unfinished?: true }[] {
+  const cut = unfinishedErases(store).filter((u) => u.tries > 0 || now - u.last >= CLAIM_LEASE_MS);
+  const late = ownHolds(store)
     .filter(
       (h) =>
         h.at + REMOVAL_HOLD_MS + REMOVAL_OVERDUE_MS <= now ||
         (h.claims > 0 && h.claimedAt !== null && now - h.claimedAt >= CLAIM_LEASE_MS),
     )
     .map((h) => ({ id: h.id, at: h.at, claims: h.claims }));
+  return [...late, ...cut.map((u) => ({ id: u.id, at: u.at, claims: u.tries + 1, unfinished: true as const }))];
 }
 
 /** Recall's handle for the holds waiting (HD1): each by title, with when it goes, to undo one. */

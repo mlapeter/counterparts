@@ -817,7 +817,7 @@ export function planRemoval(
   // graph and the deny-list entry are the rest of the surface, and the span
   // hash is still reachable through `origin_ref` and the coverage marks.
   const chase = chaseHashes(store, doc, row);
-  const copyIds = opts.asCopy === true ? [] : exactCopiesOf(store, targetId);
+  const copyIds = opts.asCopy === true ? [] : exactCopiesOf(store, targetId, opts.finish === true ? { finish: true } : {});
   const copies = copyIds.map((c) => planRemoval(store, c, { ...opts, asCopy: true, finish: false })).filter((p) => p.valid);
   const otherWords = opts.asCopy === true ? [] : otherWordsOf(store, targetId, copyIds);
   const contamination: string[] = [];
@@ -1143,9 +1143,10 @@ export function ownerRemoval(
       emit("cli.removal.stage", { stage: "chased", target: t.targetId });
     }
   } catch {
+    // Said once the words are gone, and not before: a sweep that failed here each time said it each time.
     unchased.push("operational rows");
-    for (const t of targets) append("chased", undefined, t.targetId);
   }
+  const unfinished = targets.map((t) => t.targetId).filter((id) => wordsLeft(store, id));
 
   // THE JOURNAL'S MARKDOWN COPY (F6), chased after the row and before the
   // cache, because it is derived from the row and the row has just gone dark.
@@ -1243,8 +1244,8 @@ export function ownerRemoval(
   // anything went unchased the count rides on the stage's own `reason`, beside
   // the owner's: the console's sentence is ephemeral and this is not.
   const addendum = unchased.length === 0 ? undefined : `${unchased.length} surface${unchased.length === 1 ? "" : "s"} unchased — see the console report`;
-  for (const t of targets) append("complete", addendum, t.targetId);
-  emit("cli.removal.complete", {
+  for (const t of targets) if (!unfinished.includes(t.targetId)) append("complete", addendum, t.targetId);
+  emit(unfinished.length === 0 ? "cli.removal.complete" : "cli.removal.unfinished", {
     target: request.targetId,
     chased: chased.length,
     unchased: unchased.length,
@@ -1252,7 +1253,7 @@ export function ownerRemoval(
     ...(copyIds.length === 0 ? {} : { copies: copyIds.length }),
   });
 
-  return { chased, unchased, leftAlone, notes };
+  return { chased, unchased, leftAlone, notes, ...(unfinished.length === 0 ? {} : { unfinished }) };
 }
 
 /**
@@ -1426,6 +1427,15 @@ export interface HoldSweepReport {
  * Wall-clock time (`now`), never lived days. Never throws: one memory's
  * failure is counted and the next is tried.
  */
+/** Dark, and its words still in the row: the chase failed or never ran (`core/removal-hold.ts`, `unfinishedErases`). */
+function wordsLeft(store: Store, id: string): boolean {
+  const row = store.row(id);
+  return row !== undefined && (row.body !== "" || row.content_hash !== "");
+}
+
+/** What a sweep says of an erase that left the words where they were. */
+const WORDS_LEFT = "words-left";
+
 export function sweepHeldRemovals(
   store: Store,
   opts: { now?: number; onEvent?: RemovalOptions["onEvent"] } = {},
@@ -1448,7 +1458,8 @@ export function sweepHeldRemovals(
         { targetId: u.id, actor: u.actor, reason: u.reason, requestedAt: now },
         { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true, finish: true },
       );
-      erased.push({ id: u.id, unchased: outcome.unchased.length });
+      if (outcome.unfinished === undefined) erased.push({ id: u.id, unchased: outcome.unchased.length });
+      else failed.push({ id: u.id, why: WORDS_LEFT, attempt: u.tries + 1 });
     } catch (err) {
       // Its claim stands, and it is tried again after a longer wait.
       failed.push({ id: u.id, why: failureCode(err), attempt: u.tries + 1 });
@@ -1473,7 +1484,8 @@ export function sweepHeldRemovals(
         { targetId: hold.id, actor: "self", reason: HELD_ERASE_WHY, requestedAt: now },
         { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true },
       );
-      erased.push({ id: hold.id, unchased: outcome.unchased.length });
+      if (outcome.unfinished === undefined) erased.push({ id: hold.id, unchased: outcome.unchased.length });
+      else failed.push({ id: hold.id, why: WORDS_LEFT, attempt: hold.claims + 1 });
     } catch (err) {
       failed.push({ id: hold.id, why: failureCode(err), attempt: hold.claims + 1 });
     }

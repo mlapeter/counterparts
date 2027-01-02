@@ -9,8 +9,10 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { overdueDeletionFindings } from "../src/adapters/claude-code/doctor.js";
+import { run } from "../src/adapters/cli/index.js";
 import { ownerRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
-import { CLAIM_LEASE_MS, dueHolds, holdForRemoval, nextHoldAt, releaseHold, unfinishedErases } from "../src/core/removal-hold.js";
+import { CLAIM_LEASE_MS, dueHolds, holdForRemoval, nextHoldAt, overdueHolds, releaseHold, unfinishedErases } from "../src/core/removal-hold.js";
 import { REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
 
 let root: string;
@@ -99,6 +101,48 @@ describe("an erase that died after `dark`", () => {
     });
     expect(inner).toEqual([]);
     expect(stages(s, id).filter((x) => x === "erasing")).toHaveLength(1);
+  });
+});
+
+describe("an erase that can't blank the row", () => {
+  const jam = (s: Store): void => s["ops"].exec("CREATE TRIGGER jam BEFORE UPDATE OF body ON memories WHEN NEW.body = '' BEGIN SELECT RAISE(ABORT, 'jammed'); END");
+
+  test("is a failure each time, never said to be done, and is listed as overdue until it is", () => {
+    const s = store();
+    const id = put(s, "The zanzibarrow ledger is under the stairs.");
+    holdForRemoval(s, id);
+    jam(s);
+    clock += REMOVAL_HOLD_MS + 60_000;
+    expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ erased: [], failed: [{ id, why: "words-left", attempt: 1 }] });
+    // It may be one running now.
+    expect(overdueHolds(s, clock)).toEqual([]);
+    for (let i = 1; i <= 3; i++) {
+      clock += 25 * CLAIM_LEASE_MS;
+      expect(overdueHolds(s, clock)).toMatchObject([{ id, unfinished: true }]);
+      expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ erased: [], failed: [{ id, why: "words-left", attempt: i }] });
+      expect(overdueHolds(s, clock)).toMatchObject([{ id, claims: i + 1, unfinished: true }]);
+    }
+    expect(stages(s, id).filter((x) => x === "chased" || x === "complete")).toEqual([]);
+    const [said] = overdueDeletionFindings(s, clock);
+    expect(said!.detail).toContain("1 deletion overdue");
+    expect(said!.fix).toContain("finishes it by itself");
+    expect(said!.fix).not.toContain("counterparts remove");
+
+    s["ops"].exec("DROP TRIGGER jam");
+    clock += 25 * CLAIM_LEASE_MS;
+    expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ erased: [{ id, unchased: 0 }], failed: [] });
+    expect([overdueHolds(s, clock), stages(s, id).slice(-2), holding("zanzibarrow")]).toEqual([[], ["chased", "complete"], []]);
+  });
+
+  test("the console says so, and doesn't call it removed", async () => {
+    const s = store();
+    const id = put(s, "The zanzibarrow ledger is under the stairs.");
+    jam(s);
+    const said: string[] = [];
+    const code = await run(["remove", id, "--confirm", "--dir", join(root, "store")], { io: { out: (l) => said.push(l), err: (l) => said.push(l), prompt: async () => id } });
+    expect(code).not.toBe(0);
+    expect(said.join("\n")).toContain("removal not finished");
+    expect(said.join("\n")).not.toContain(`Removed ${id}`);
   });
 });
 
