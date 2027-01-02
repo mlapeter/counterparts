@@ -1091,6 +1091,70 @@ describe("a computer that had sync off while the others went on", () => {
     expect(deleteNews(a.store).lines).toEqual([expect.stringContaining("that delete stands")]);
   });
 
+  test("taken back here after the others had erased it: it stays, whole and only here, that is said at once and once more, and saying it again reaches the others", async () => {
+    const { a, b, id, later } = await known();
+    const c = await add("attic");
+    await rounds(c);
+    await remove(b, id);
+    await rounds(b, a, c);
+    off(b);
+    pass(2 * DAY);
+    await rounds(a, c);
+    expect([a, c].map((x) => x.store.isErased(id))).toEqual([true, true]);
+    const was = (x: Computer): unknown => [x.store.row(id)?.body, x.store.row(id)?.title, x.store.tagsOf(id).map((t) => t.tag), x.store.feelingsFor(id).map((f) => f.carried_by)];
+    expect(await remove(b, id, true)).toMatchObject({ reason: "released", note: expect.stringMatching(/^Back on this computer\. Sync is off here, and your other computers may have erased it already\./) });
+    const whole = was(b);
+    expect(whole).toEqual([WORDS, "The spare key", ["greenhouse"], [expect.stringContaining("rain butt")]]);
+    expect(deleteNews(b.store).lines).toEqual([]);
+    const told = async (): Promise<readonly unknown[]> => ((await log.read((await log.identity()).log, 0, 1000)) as { entries: readonly unknown[] }).entries;
+    const had = (await told()).length;
+    await on(b);
+    await rounds(b, a, c);
+    // Once, with the way out.
+    const news = deleteNews(b.store);
+    expect(news.lines).toEqual([expect.stringMatching(/only on this computer\. .* say it again/)]);
+    news.told();
+    const queue = (): unknown[] => b.store.syncRead((t) => t.db.all("SELECT action_id, state, tries FROM sync_queue ORDER BY action_id")) ?? [];
+    const before = queue();
+    // Something new on it stays with it; the update of it, which the others have, goes on as before.
+    b.did(() => b.store.addFeelings(id, [{ whose: "self", core: "calm", emotion: "relieved", strength: 0.5, carriedBy: "it was behind the barrel" }]));
+    b.did(() => b.store.tagMemory(id, ["shed"], "write"));
+    expect(queue()).toEqual(before);
+    b.did(() => b.store.tagMemory(later, ["neighbour"], "write"));
+    for (let i = 0; i < 3; i += 1) {
+      pass(DAY);
+      await rounds(b, a, c);
+    }
+    expect(queue().length).toBe(before.length + 1);
+    expect(deleteNews(b.store).lines).toEqual([]);
+    expect([b.store.isErased(id), b.store.row(id)?.body, b.store.feelingsFor(id).length, b.store.tagsOf(id).length]).toEqual([false, WORDS, 2, 2]);
+    for (const x of [a, c]) expect([x.store.isErased(id), holding(x.dir, "rain butt"), x.store.tagsOf(later).map((t) => t.tag)]).toEqual([true, [], expect.arrayContaining(["neighbour"])]);
+    expect(JSON.stringify((await told()).slice(had))).not.toContain("rain butt");
+    // Off and on again: still only here.
+    off(b);
+    await on(b);
+    await rounds(b, a);
+    expect(a.store.list({ type: "memory" }).filter((x) => a.store.row(x)?.body === WORDS)).toEqual([]);
+    const again = await save(b, WORDS);
+    expect(again).not.toBe(id);
+    await rounds(b, a, c);
+    for (const x of [a, c]) expect(x.store.list({ type: "memory" }).map((m) => x.store.row(m)?.body)).toContain(WORDS);
+  });
+
+  test("taken back here with sync off, inside the 24 hours: what the others will do is said, and turned on in time it is back everywhere", async () => {
+    const { a, b, id } = await known();
+    await remove(b, id);
+    await rounds(b, a);
+    off(b);
+    pass(HOUR);
+    expect(await remove(b, id, true)).toMatchObject({ reason: "released", note: expect.stringMatching(/^Back on this computer\. .*Turn sync on before then/) });
+    await on(b);
+    await rounds(b, a);
+    pass(2 * DAY);
+    await rounds(b, a);
+    for (const x of [a, b]) expect([x.store.row(id)?.body, x.store.holdState(id), deleteNews(x.store).lines]).toEqual([WORDS, null, []]);
+  });
+
   for (const [who, first] of [["the undo's", true], ["its own", false]] as const) {
     test(`it heard the delete and never the undo, and erased by itself: ${who} round first, it has the memory back whole, and nobody loses it`, async () => {
       const { a, b, id } = await known();

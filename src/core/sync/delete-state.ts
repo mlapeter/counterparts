@@ -269,6 +269,31 @@ export function heardElsewhere(store: Store, id: Ref): boolean {
   );
 }
 
+/** With sync off: did another computer, or the account, hear of a delete of this that stands? Only what is known to have left, or came from there. */
+export function wasTold(store: Store, id: Ref): boolean {
+  return (
+    store.syncRead((t) => {
+      const told = toldOf(t, id);
+      return causedBy(store, id).some((s) => {
+        if (s.reason.endsWith(ELSEWHERE)) return true;
+        const q = holdEntry(t, id, s.at, told);
+        return q !== undefined && (q.state === "sent" || q.tries > 0 || q.tried_at !== null);
+      });
+    }) === true
+  );
+}
+
+/** The entry that told of this delete from here. Told by a first merge, it has the merge's id (`merge/rows.ts`). */
+const holdEntry = (t: SyncTables, id: Ref, at: Instant, told: Record<string, ActionId>): QueueRow | undefined =>
+  told[String(at)] === undefined ? t.db.get<QueueRow>("SELECT * FROM sync_queue WHERE kind = 'hold' AND instr(action_id, ?) > 0", `hold_${id}_${String(at)}`) : queued(t, told[String(at)] as ActionId);
+
+/** Did the account take an undo of this delete from here? */
+export const undoTaken = (t: SyncTables, names: readonly Ref[], heldAt: Instant): boolean =>
+  t.db.all<{ action: string }>("SELECT action FROM sync_queue WHERE kind = 'release' AND state = 'sent'").some(({ action }) => {
+    const p = readJson(action)?.payload as { id?: string; heldAt?: number } | null | undefined;
+    return p?.heldAt === heldAt && names.includes(p.id ?? "");
+  });
+
 /** `round.ts#ROUND.DONE_AT`, not imported: `core/` sits below it. A test pins them equal. */
 export const ROUND_DONE = "round.doneAt";
 /** A computer that can't reach the account keeps what was deleted, hidden, this long after its 24 hours at most: as long as the copy from before sync. */
@@ -304,8 +329,7 @@ export function mayBeUndone(store: Store, h: { readonly id: Ref; readonly at: In
       const heard = JSON.parse(t.get(`${DELETE_KEY.SINCE}${h.id}`) ?? "{}") as Record<string, Instant>;
       const told = toldOf(t, h.id);
       return !asksOf(store, h.id).standing.some((at) => {
-        // Told by a first merge, it has the merge's id (`merge/rows.ts`).
-        const q = told[String(at)] === undefined ? t.db.get<QueueRow>("SELECT * FROM sync_queue WHERE kind = 'hold' AND instr(action_id, ?) > 0", `hold_${h.id}_${String(at)}`) : queued(t, told[String(at)] as ActionId);
+        const q = holdEntry(t, h.id, at, told);
         const from = heard[String(at)] ?? (q?.state === "sent" ? q.sent_at : q?.state === "refused" ? q.tried_at : null);
         return from !== null && from !== undefined && from + REMOVAL_HOLD_MS <= upTo;
       });

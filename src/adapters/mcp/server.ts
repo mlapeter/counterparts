@@ -328,7 +328,7 @@ import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, ma
 import type { StillSaid } from "../../core/other-words.js";
 import { remindersGoing, stillSaid } from "../../core/other-words.js";
 import { signInLost, syncStopped } from "../sync/state.js";
-import { AGAIN_WORDS, ERASED_ONCE_ONLINE, deleteNews, undidWords, undoWaitsWords } from "../../core/sync/deletes.js";
+import { AGAIN_WORDS, ERASED_ONCE_ONLINE, backHereWords, deleteNews, undidWords, undoWaitsWords } from "../../core/sync/deletes.js";
 import { noteFolder } from "../sync/folders.js";
 import { DELETED_HANDLE, deletesThatWait, heldList, heldWakeLine, holdForRemoval, likeList, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
@@ -2895,8 +2895,9 @@ export class McpServer {
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
         markWakeBehind(store, "removal");
         const undid = undidWords(out.undid, (at) => localDate(at, store.zone()));
+        const alone = backHereWords(out.others);
         const back = titles === 0 ? "" : " Its title is back on what was named after it.";
-        return { ok: true, reason: out.reason, id, ...(quiet ? {} : { title: out.title }), note: `Back: ${quiet ? "it" : `"${out.title}"`} is a memory again, as it was.${undid === null ? "" : ` ${undid}`}${back}${said === null ? "" : ` ${said}`}` };
+        return { ok: true, reason: out.reason, id, ...(quiet ? {} : { title: out.title }), note: `${alone ?? `Back: ${quiet ? "it" : `"${out.title}"`} is a memory again, as it was.`}${undid === null ? "" : ` ${undid}`}${back}${said === null ? "" : ` ${said}`}` };
       }
       // HOSTED'S NIGHTS RUN IN THE PERSON'S CHAT (HN1), so the env marks
       // above never see them: while this store has a dream begun and not yet

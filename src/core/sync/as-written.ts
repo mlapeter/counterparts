@@ -10,7 +10,7 @@
 import { rowToSalience } from "../store/operational.js";
 import { travelMeta } from "./travel.js";
 import type { AboutMark, AboutSetter, MemoryStatus, SaidBy } from "../store/marks.js";
-import { copiedFrom } from "./made-from.js";
+import { ONLY_HERE, copiedFrom } from "./made-from.js";
 import type { FeelingRow } from "../store/feelings.js";
 import type { BirthRoute, SubjectKind } from "../store/operational.js";
 import type { Store } from "../store/index.js";
@@ -143,6 +143,8 @@ export function withoutKeptNames<T extends { readonly title?: string | null; rea
 
 export function feelingAsWritten(store: Store, f: FeelingRow): FeelingAsWritten {
   const from = copiedFrom(store, f);
+  // Theirs are erased everywhere but here, and don't come back to the others with this one.
+  if (from.some((x) => store.syncRead((t) => t.whyHere(x)) === ONLY_HERE)) return feelingAsWritten(store, { ...f, carried_by: "", other_word: f.other_word === null ? null : f.core });
   return {
     id: f.id, whose: f.whose, core: f.core, emotion: f.emotion, otherWord: f.other_word, strength: f.strength, valence: f.valence, beneath: f.beneath_id,
     carriedBy: f.carried_by, source: f.source, model: f.model, at: f.created_at, recordedLater: f.recorded_later,

@@ -198,7 +198,7 @@ import { Doing, bornDrafts, isCard } from "../sync/describe.js";
 import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
-import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
+import { MADE_OF_KEPT, ONLY_HERE, madeFromAll } from "../sync/made-from.js";
 import { handedTo } from "../sync/handed.js";
 import { tidyHanded } from "../sync/note-handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
@@ -1918,6 +1918,7 @@ export class Store {
     if (own === null) return "unread";
     for (const x of madeFromAll(this, row)) {
       const kept = this.syncRead((t) => t.whyHere(x)) ?? null;
+      if (kept === ONLY_HERE && this.othersHave(row)) continue;
       const from = kept === null ? this.row(x) : undefined;
       const fenced = kept === null ? from !== undefined && this.folderFenced(folderOf(from)) : kept === FOLDERS_UNREAD ? null : kept !== NO_ADDRESS;
       if (fenced === null) return "unread";
@@ -1974,6 +1975,14 @@ export class Store {
     return typeof parseMeta(row.meta, row.id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => (why === FOLDERS_UNREAD ? t.queued(row.id) : t.travelled(row.id))) === true;
   }
 
+  /**
+   * Do the person's other computers have it? One made from a memory that is only here since its undo (`ONLY_HERE`) goes on
+   * as it did then: nothing in it is a secret of a folder's. What nobody else has yet stays with what it was made from.
+   */
+  othersHave(row: MemoryRow): boolean {
+    return this.wentAlready(row, ONLY_HERE);
+  }
+
   /** Was it made from a memory that stays here, or (`FOLDERS_UNREAD`) from one of which that can't be told now? Whether or not it went itself. */
   private madeOfKept(row: MemoryRow): typeof MADE_OF_KEPT | typeof FOLDERS_UNREAD | null {
     let unread = false;
@@ -1985,6 +1994,7 @@ export class Store {
         why = fenced === false ? null : fenced ? "fenced" : FOLDERS_UNREAD;
         if (why !== null && this.wentAlready(from, why)) why = null;
       }
+      if (why === ONLY_HERE && this.othersHave(row)) why = null;
       if (why === FOLDERS_UNREAD) unread = true;
       // A handoff kept for want of a git address is no secret of its folder's.
       else if (why !== null && why !== NO_ADDRESS) return MADE_OF_KEPT;

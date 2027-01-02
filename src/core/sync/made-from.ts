@@ -18,6 +18,11 @@ import type { Ref } from "./types.js";
 
 /** `sync_local.why` of one that stays for what it was made from. */
 export const MADE_OF_KEPT = "made-from-what-stays";
+/**
+ * `sync_local.why` of one whose undo was answered here while sync was off, after the others had erased it. The person was
+ * told it is back, so it stays; the others were told it is gone, so nothing sends it by itself.
+ */
+export const ONLY_HERE = "erased-elsewhere-and-back-here";
 
 /**
  * A merge's, a gist's or a fold's, a reflection's, a belief's new wording's, a

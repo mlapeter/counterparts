@@ -37,7 +37,7 @@ import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, endsOf, likeOf, plainReason } from "../delete-state.js";
-import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
+import { MADE_OF_KEPT, ONLY_HERE, madeFrom } from "../made-from.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";
 import { mergeActionId } from "../record.js";
@@ -490,7 +490,9 @@ class Reader {
    * memory's. Written down (`keep`), so that what is done to it later doesn't send it either.
    */
   private madeOfKept(row: MemoryRow): boolean {
-    return madeOfKept(this.store, row, (x) => this.isKept(x));
+    // One that is only here since its undo keeps back what nobody else has, and not what they have from it (`Store#othersHave`).
+    const theirs = this.store.othersHave(row);
+    return madeOfKept(this.store, row, (x) => this.isKept(x) && !(theirs && this.store.syncRead((t) => t.whyHere(x)) === ONLY_HERE));
   }
   private keepWhatWasMade(id: Ref): void {
     // It went before, or came from another computer: what becomes of it has to follow, so it goes on as it was.
