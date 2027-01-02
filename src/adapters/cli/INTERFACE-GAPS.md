@@ -449,3 +449,10 @@ the install → connect → wake → recall → night path:
   Windows front door; the projects refusal fails open.
 - **Drive-letter case.** `realpathSync` keeps `c:` vs `C:`, so one folder typed two ways can be two scopes.
 - **`~` shortening** in display text only knows `/`; Windows shows full paths.
+
+## 14. A project goes by the spelling of its folder (2027-01-01)
+
+A folder's setting now holds however its path is written (`adapters/scopes.ts#canonicalScopePath`). Which project a
+memory or a handoff is filed under doesn't: it goes by the path the session gave, so `c:\work` and `C:\Work` on Windows,
+and `~/work` and `~/Work` on a Mac under Node, can keep their handoffs apart. Owed: one name for both, and for what was
+already filed under two.

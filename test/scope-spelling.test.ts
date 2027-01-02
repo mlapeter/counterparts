@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { canonicalScopePath, lookupScope, readScopes } from "../src/adapters/scopes.js";
+import { canonicalScopePath, lookupScope, ownEntry, readScopes, setScope } from "../src/adapters/scopes.js";
 
 const WINDOWS = process.platform === "win32";
 const SECRET = "the violet kettle is for the harbour master";
@@ -124,6 +124,36 @@ describe("a folder's setting, whatever the spelling", () => {
     writeFileSync(join(dirname(config), "scopes.json"), JSON.stringify({ version: 1, scopes: { [join(root, "work")]: { mode: "off", since: "2026-12-01T00:00:00.000Z" } } }));
     expect(session(work)).toEqual({ shown: false, kept: false });
   }, 60_000);
+
+  test("two entries from before, one per spelling: the more private one holds in either order, a pause goes back to it, and the next setting replaces both", () => {
+    if (!sameLetters()) return;
+    const file = join(dirname(config), "scopes.json");
+    const since = "2026-12-01T00:00:00.000Z";
+    const entry = { on: { mode: "on", since }, observer: { mode: "observer", since }, paused: { mode: "paused", since }, off: { mode: "off", since }, back: { mode: "paused", since, resumeTo: "observer" } };
+    const write = (first: object, second: object): void => writeFileSync(file, JSON.stringify({ version: 1, scopes: { [join(root, "work")]: first, [work]: second } }));
+    const order = [entry.on, entry.observer, entry.paused, entry.back, entry.off];
+    for (const [i, less] of order.entries()) {
+      for (const more of order.slice(i + 1)) {
+        for (const [first, second] of [[less, more], [more, less]] as const) {
+          write(first, second);
+          const { registry } = readScopes(file);
+          expect(lookupScope(registry, work).entry).toMatchObject(more);
+          expect(ownEntry(registry, join(root, "WORK"))).toMatchObject(more);
+          expect(Object.entries(setScope(registry, join(root, "wORK"), "on", { at: since }).scopes).map(([k, e]) => [k, e.mode])).toEqual([[work, "on"]]);
+        }
+      }
+    }
+    write(entry.on, entry.observer);
+    set(work, "--pause");
+    set(join(root, "work"), "--resume");
+    expect(Object.entries(readScopes(file).registry?.scopes ?? {}).map(([k, e]) => [k, e.mode])).toEqual([[work, "observer"]]);
+    for (const [first, second] of [[entry.off, entry.on], [entry.on, entry.off]] as const) {
+      write(first, second);
+      for (const at of [work, join(root, "work")]) expect([at, session(at)]).toEqual([at, { shown: false, kept: false }]);
+    }
+    set(join(root, "WORK"), "--on");
+    expect(session(work)).toEqual({ shown: true, kept: true });
+  }, 120_000);
 
   test("where the disk tells `work` from `Work`, they stay two folders", () => {
     if (sameLetters()) return;
