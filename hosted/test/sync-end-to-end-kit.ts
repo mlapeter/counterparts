@@ -33,6 +33,7 @@ import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import type { Seat, SeatAct } from "../../src/core/counterpart.js";
 import type { NightRun } from "../../src/core/dream/index.js";
 import { Store } from "../../src/core/store/index.js";
+import { troubleOf } from "../../src/adapters/sync/round.js";
 import { syncState } from "../../src/adapters/sync/state.js";
 import { picture } from "../../test/sync-d-fixture.js";
 import type { Computer as Pictured } from "../../test/sync-d-fixture.js";
@@ -529,7 +530,13 @@ export class Machine implements Place {
       sync: { fetch: this.fetch, open: (url) => void (pressed = wrongBy.run(0, () => (answers.as ?? this.of).press(url, answers.press))) },
     }));
     await pressed;
+    if (args[0] === "sync") await this.sound(out.join("\n"));
     return { code, text: out.join("\n") };
+  }
+  /** A round that a fault of our own stopped (on this computer, or in the door) fails the test there and then, however it ends: the next round may hide it. */
+  private async sound(said: string): Promise<void> {
+    const code = await this.look((s) => s.syncRead((t) => troubleOf(t)?.code)) ?? null;
+    assert.ok(code === null || EXPECTED_STOPS.has(code), `CRASH ${this.name}: a round stopped with "${String(code)}"\n${said}`);
   }
   async syncOn(): Promise<string> {
     const out = await this.cli(["sync", "--on", "--server", this.of.world.r.origin]);
@@ -569,6 +576,7 @@ export class Machine implements Place {
   async worker(at = this.work): Promise<void> {
     const out = await this.here(() => runOnce({ config: this.settings, embedder: null, build: null, configPath: this.config, scope: at, session: `sess_${this.name}_worker`, sync: { fetch: this.fetch } }));
     assert.equal(out.ran, true, String(out.code));
+    await this.sound("the background worker");
   }
 
   /** The same, in a process of its own that dies (SIGKILL) at the nth request to `path`, before it is sent or after it was answered. */
@@ -711,6 +719,9 @@ export const feel = (p: Place, id: string, emotion: string, why: string, at?: st
 export async function recalled(p: Place, question: string, at?: string): Promise<string> {
   return JSON.stringify(await p.tool("recall", { question }, at));
 }
+
+/** What stops a round without anything being broken (`http-log.ts`, `wire.ts`). Anything else is a fault. */
+const EXPECTED_STOPS: ReadonlySet<string> = new Set(["offline", "signed-out", "token", "moved", "blocked", "other-account", "no-account", "full", "locked", "no-sync", "version", "busy", "rate-limited", "in-flight", "auth-down", "restoring", "account-id", "not-registered"]);
 
 export type Standing = "never here" | "live" | "put away" | "deleted" | "erased";
 export async function standing(p: Place, id: string): Promise<{ readonly is: Standing; readonly text: string | null }> {
