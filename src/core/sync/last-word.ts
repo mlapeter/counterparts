@@ -40,6 +40,12 @@ export function noteWord(t: SyncTables, key: string, a: AnyAction, says: string,
   t.set(key, JSON.stringify([...had.filter((w) => w !== known), word].slice(-MOST)));
 }
 
+/** Never said after all. */
+export function dropWord(t: SyncTables, key: string, id: string): void {
+  const left = wordsOn(t, key).filter((w) => w.id !== id);
+  t.set(key, left.length === 0 ? null : JSON.stringify(left));
+}
+
 export const inLog = (x: Word, y: Word): number => (x.seq === y.seq ? x.n - y.n : (x.seq ?? Infinity) - (y.seq ?? Infinity));
 
 /** The one that stands. */

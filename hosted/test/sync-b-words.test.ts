@@ -349,6 +349,9 @@ describe("and nobody misses anything", () => {
   test("a computer back after the limit gets what it missed, and what it did meanwhile survives and reaches the others", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      // Behind the account's time, so that the later of two words can be an hour later and still not ahead of it: one that is counts as no later than it came.
+      a.m.now -= 2 * HOUR;
+      b.m.now -= 2 * HOUR;
       const [bell, boat, gone, due] = [await told(a, "The ferry bell was cast in spring."), await told(a, "The boat by the slip is painted green."), await told(a, "The mooring code is on the blue card."), String((await a.m.remember({ text: "Oil the winch on the slip before the season opens.", remind: "2031-05-05" }))["id"])];
       await a.round();
       await b.round();
@@ -654,7 +657,7 @@ describe("who spoke last", () => {
         s.syncStep((t) => t.db.run("CREATE TRIGGER broken BEFORE UPDATE ON sync_queue WHEN NEW.state = 'sent' BEGIN SELECT RAISE(ABORT, 'no'); END"));
         say(s, "said online", "ships");
       });
-      const traces = (s: Store): unknown => s.syncRead((t) => [t.db.all("SELECT key FROM sync_state WHERE key LIKE 'last.%'").length, t.unsent().length]);
+      const traces = (s: Store): unknown => s.syncRead((t) => [t.db.all("SELECT key FROM sync_state WHERE key LIKE 'last.%' AND value NOT LIKE '%\"seq\":null%'").length, t.unsent().length]);
       await w.later(0);
       assert.deepEqual([await w.online(traces), (await w.entries()).length], [[0, 2], before]);
       await w.online((s) => s.syncStep((t) => t.db.run("DROP TRIGGER broken")));

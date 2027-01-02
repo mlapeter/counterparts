@@ -31,6 +31,7 @@ import { hashText } from "../store/prose.js";
 import { normalizeTag } from "../store/wave2.js";
 import { SAME_SAID } from "../store/joined-copies.js";
 import { EARLIER_OF_META } from "../store/operational.js";
+import { PRESSURE_SOURCE } from "./named.js";
 import { clearedMarker } from "../self/page.js";
 import { PLAIN_REASON, PageHistory, noteCopy, sentCopy } from "./page-cut.js";
 import type { SentCopy } from "./page-cut.js";
@@ -213,8 +214,9 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       const p = store.contradiction(note.pair);
       if (p === undefined) return [];
       // That one says the same as the other, and corrected nothing, is known by the pair's source: an erase of it undoes
-      // the settle then, and recall calls it otherwise. The settle has no room for it, so the pair goes first, as the rows send it.
-      const same: ActionDraft[] = SAME_SAID.has(p.source) ? [{ kind: "flag", at: p.created_at, payload: { pair: note.pair, a: p.a, b: p.b, source: p.source } }] : [];
+      // the settle then, and recall calls it otherwise. So is a core memory that gave way to what had built up against it: an undo
+      // puts away what was written for that. The settle has no room for it, so the pair goes first, as the rows send it.
+      const same: ActionDraft[] = SAME_SAID.has(p.source) || p.source === PRESSURE_SOURCE ? [{ kind: "flag", at: p.created_at, payload: { pair: note.pair, a: p.a, b: p.b, source: p.source } }] : [];
       return [...same, { kind: "settle", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, how: note.how, holds: note.holds, over: note.over, actor: note.actor, why: note.why, archived: note.archived } }];
     }
     case "unsettled": {

@@ -15,7 +15,7 @@
  */
 import { randomBytes } from "node:crypto";
 
-import { noteOwn } from "./named.js";
+import { noteOwn, unnoteOwn } from "./named.js";
 import { SYNC_LEVEL } from "./types.js";
 import { USE_TIER_WEIGHT } from "../physics/index.js";
 import type { Db, Row } from "../store/db.js";
@@ -602,6 +602,8 @@ export class SyncTables {
 
   takeOut(rows: readonly { readonly action_id: string; readonly night: string | null }[], at: Instant): number {
     for (const { action_id: id } of rows) {
+      const a = readJson(this.db.get<{ action: string }>("SELECT action FROM sync_queue WHERE action_id = ?", id)?.action ?? "null");
+      if (a !== null) unnoteOwn(this, a);
       this.db.run("DELETE FROM sync_refs WHERE place = 'queue' AND action_id = ?", id);
       this.db.run("DELETE FROM sync_queue WHERE action_id = ?", id);
       this.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'own'", id);
