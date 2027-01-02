@@ -19,7 +19,7 @@ import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js
 // THE ERASE AFTER A CHAT'S HOLD (HD1, 2026-11-04): the console's own removal,
 // run by this file's timer — never by anything a model talks to. This is the
 // one file under hosted/src that may import it (`test/cli.test.ts` pins it).
-import { sweepSteps } from "../../src/adapters/cli/removal.js";
+import { finishBeside, sweepSteps } from "../../src/adapters/cli/removal.js";
 import { overdueHolds } from "../../src/core/removal-hold.js";
 
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
@@ -1037,6 +1037,15 @@ export function createApp(opts: AppOptions): App {
     aside: (id, fn) => tenants.aside(id, fn),
     now: opts.now ?? Date.now,
     onError: (id, err) => onError("tenant", storeTag(id), err),
+    // An erase that waited only for that is complete now (`cli/removal.ts#finishBeside`). Its store is opened only when the timer
+    // has one due there, which a waiting erase always leaves: a start looks at every store.
+    onClear: async (id) => {
+      if (accounts.removalDueAt(id) === null) return;
+      await tenants.withTenant(id, {}, (t, server) =>
+        // What is due stays: the sweep works out its next time itself.
+        t.serial(async () => void finishBeside(server.counterpart.store, { overwritten: [paths.operational(server.counterpart.store.dir)] })),
+      );
+    },
     ...(opts.startClearing === undefined ? {} : { startHelper: opts.startClearing }),
   });
   /** One pass at a time: it lets other calls in between its steps, so the timer can come round before it is done. */
@@ -1068,9 +1077,10 @@ export function createApp(opts: AppOptions): App {
               step = steps.next();
             }
             const swept = step.value;
-            // `swept.beside`: the databases whose `-wal` still has an erased memory's words, by path. Whatever empties or
-            // overwrites that file is called here, and then `finishBeside` (`cli/removal.ts`) says `complete`; its
-            // `overwritten` is for a file that was written over to the end, and no other.
+            // `swept.beside`: the databases whose `-wal` still has an erased memory's words, by path. The store's own is
+            // cleared by `sideFiles` (`onClear` then says `complete`). Owed once: an erase swept again while it waits doesn't
+            // begin that wait anew.
+            if (swept.beside.includes(paths.operational(server.counterpart.store.dir)) && (swept.erased.length > 0 || accounts.sideFile(storeId) === null)) sideFiles.owe(storeId);
             // Until then the sweep looks again by itself (`nextAt`), and an erase it keeps waiting for is told after a day.
             // A HOLD WHOSE ERASE KEEPS FAILING IS SEEN (ROADMAP 11:55): once
             // it is 48 h past its erase time, or claimed by an erase that
@@ -1092,7 +1102,6 @@ export function createApp(opts: AppOptions): App {
         );
         erased += report.erased.length;
         if (report.erased.length > 0) {
-          sideFiles.owe(storeId);
           const unchased = report.erased.reduce((n, e) => n + e.unchased, 0);
           accounts.audit(personId, storeId, "removal.erased", `${String(report.erased.length)} erased, ${String(unchased)} surfaces unchased`);
         }
