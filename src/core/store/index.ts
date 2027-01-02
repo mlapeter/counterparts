@@ -125,7 +125,7 @@ import type {
   WakeDisplayRow,
 } from "./operational.js";
 import { grantOwnerOps } from "./owner-op-seam.js";
-import { OLD_REFLECTION_WORDS_KEY, clearErasedCandidates, clearRedactedDetails } from "./reflection-words.js";
+import { FILES_ASKED_KEY, FILES_OWED_KEY, OLD_REFLECTION_WORDS_KEY, clearErasedCandidates, clearRedactedDetails, emptiedBefore } from "./reflection-words.js";
 import { rollbackHeld } from "./rollback-hold.js";
 import {
   DATABASE_FILE,
@@ -567,6 +567,7 @@ export const INDEX_PENDING_META_KEY = "cacheIndexPending";
  * blanked it, and whoever finishes first.
  */
 export const ERASING_META_KEY = "cacheErasing";
+export { FILES_OWED_KEY };
 /** Since when the index has been owed an erase; null when it isn't. 0: owed, and nothing says since when. */
 export function indexOwedSince(store: Pick<Store, "getMeta">): number | null {
   const v = store.getMeta(ERASING_META_KEY);
@@ -6828,8 +6829,11 @@ export class Store {
    * dream proposed from an erased memory. Out of the rows, with
    * `secure_delete` ON so that SQLite writes zeros where they were, in one
    * transaction with the mark that says the log is next; then out of the log.
-   * No VACUUM: on a hosted store it would send the whole database to the backup
-   * again. The mark says `done` only once the log is clear; killed, refused or
+   * WHERE IT FOUND SOMETHING the files are to be written anew, once, since a row
+   * written more than once has left older copies in pages no row points at
+   * (`NOTES.md`): noted in the same transaction and not done here. The sweep
+   * does it right after, in the background; a server at a quiet moment, in a
+   * process of its own (`hosted/src/rewrite.ts`). The mark says `done` only once the log is clear; killed, refused or
    * busy before that, the next session's end tries the log alone again. Past the
    * stance check it never throws. Returns how many rows it emptied, null
    * when there was nothing left to do or it could not.
@@ -6838,6 +6842,13 @@ export class Store {
     this.assertWritable("clearOldReflectionWords");
     try {
       const at = this.getMeta(OLD_REFLECTION_WORDS_KEY);
+      const asked = this.getMeta(FILES_ASKED_KEY) !== undefined;
+      if (at !== undefined && !asked) {
+        this.mutate("clearOldReflectionWords", () => {
+          if (emptiedBefore(this.ops)) this.setMeta(FILES_OWED_KEY, this.owedNow());
+          this.setMeta(FILES_ASKED_KEY, "1");
+        });
+      }
       if (at === "done") return null;
       let n = 0;
       if (at !== "log") {
@@ -6846,6 +6857,8 @@ export class Store {
           this.mutate("clearOldReflectionWords", () => {
             n = clearRedactedDetails(this.ops) + clearErasedCandidates(this.ops);
             this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "log");
+            if (n > 0) this.setMeta(FILES_OWED_KEY, this.owedNow());
+            this.setMeta(FILES_ASKED_KEY, "1");
           });
         } finally {
           this.ops.exec("PRAGMA secure_delete = FAST");

@@ -72,11 +72,11 @@ import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
 import type { Mentions } from "../../core/self/mentions.js";
 import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
-import { drain, indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
+import { FILES_OWED_KEY, drain, indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import type { BesideRounds, FilesMark } from "../../core/removal-hold.js";
-import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, besideWaiting, FILES_OWED_KEY, chasedUnsaid, claimHold, claimUnfinished, dueHolds, filesOwed, filesWaiting, nextHoldAt, noteBeside, noteFilesDue, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
+import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, filesOwed, filesWaiting, nextHoldAt, noteBeside, noteFilesDue, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
 import type {
   EraseMark,
   Steps,
@@ -1767,7 +1767,7 @@ export interface HoldSweepReport {
  */
 export function sweepHeldRemovals(
   store: Store,
-  opts: Pick<RemovalOptions, "onEvent" | "onStep" | "wait"> & { now?: number } = {},
+  opts: Parameters<typeof sweepSteps>[1] = {},
 ): HoldSweepReport {
   return drain(sweepSteps(store, opts));
 }

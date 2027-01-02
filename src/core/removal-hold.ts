@@ -26,7 +26,7 @@ import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { isSelfPageRow as isPageRow } from "./sleep/types.js";
 import { openDb } from "./store/db.js";
-import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
+import { FILES_OWED_KEY, REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying } from "./store/joined-copies.js";
 import type { Store } from "./store/index.js";
 
@@ -88,7 +88,7 @@ export function nextHoldAt(store: Store): number | null {
 
 /** When anything of an erase in this store is next to be looked at, the write-ahead file too; for whoever has lost that time. */
 export function eraseWaitsAt(store: Store): number | null {
-  const at = [nextHoldAt(store), ...[...besideWaiting(store), ...filesWaiting(store)].map((w) => w.at + CLAIM_LEASE_MS)].filter((x) => x !== null);
+  const at = [nextHoldAt(store), ...[...besideWaiting(store), ...filesWaiting(store)].map((w) => w.at + CLAIM_LEASE_MS), filesOwed(store) === null ? null : store.now()].filter((x) => x !== null);
   return at.length === 0 ? null : Math.min(...at);
 }
 
@@ -381,11 +381,7 @@ export function filesWaiting(store: Store): (Omit<ChasedUnsaid, "nextAt"> & { re
   return chasedRows(store).flatMap(({ beside, ...u }) => (beside === FILES_DUE ? [u] : []));
 }
 
-/**
- * Meta: the files are to be written anew though no erase waits for it: old words were cleared out of rows an earlier erase
- * had left them in. A word of its own each time, so that what was asked for meanwhile isn't taken as done.
- */
-export const FILES_OWED_KEY = "erase.files";
+/** The note that the files are owed though no erase waits for it (`store/reflection-words.ts#FILES_OWED_KEY`), or null. */
 export const filesOwed = (store: Store): string | null => store.getMeta(FILES_OWED_KEY) ?? null;
 
 /** What a writing anew that begins now will have done. */

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { overdueDeletionFindings } from "../src/adapters/claude-code/doctor.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { finishBeside, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
-import { CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, holdForRemoval, nextHoldAt, overdueHolds } from "../src/core/removal-hold.js";
+import { CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, filesWaiting, holdForRemoval, nextHoldAt, overdueHolds } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
 import type { Db } from "../src/core/store/db.js";
 import { REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
@@ -206,6 +206,17 @@ test("the background worker, a process of its own, doesn't keep others from savi
   await saver.exited;
   expect(stages().slice(-3)).toEqual(["dark", "chased", "chased"]);
   expect(longest).toBeLessThan(2_500);
+}, 60_000);
+
+test("the worker beside a server leaves the files to the server, and says so; on a person's own computer it does them", async () => {
+  const run = (walPages?: number): Promise<unknown> =>
+    runOnce({ config: { dataDir: join(root, "store"), injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => clock, ...(walPages === undefined ? {} : { walPages }) } as Parameters<typeof runOnce>[0]);
+  await run(5_000);
+  expect([filesWaiting(s).map((w) => w.id), stages().slice(-3)]).toEqual([[id], ["dark", "chased", "chased"]]);
+  expect(s.row(id)!.body).toBe("");
+  // The store came back to a computer of its own: whoever sweeps next ends it.
+  await run();
+  expect([filesWaiting(s), stages().at(-1), holding()]).toEqual([[], "complete", []]);
 }, 60_000);
 
 test("which frames are an older round's", () => {

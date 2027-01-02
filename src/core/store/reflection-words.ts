@@ -133,3 +133,21 @@ export function clearRedactedDetails(db: Db): number {
   }
   return n;
 }
+
+/**
+ * Meta: the files are to be written anew though no erase waits for it. Set here, by the clean-up above; whoever sweeps
+ * erases does it and takes the note away (`adapters/cli/removal.ts`). A value of its own each time, so that what was asked
+ * for meanwhile isn't taken as done.
+ */
+export const FILES_OWED_KEY = "erase.files";
+
+/** Meta: this store was asked once whether its clean-up calls for that. */
+export const FILES_ASKED_KEY = "erase.files-asked";
+
+/** For a store cleaned by a build that didn't ask: is there a row an erase has emptied? */
+export function emptiedBefore(db: Db): boolean {
+  return (
+    db.get("SELECT 1 FROM reflections WHERE entry = ? LIMIT 1", REDACTED_REFLECTION) !== undefined ||
+    db.get(`SELECT 1 FROM dream_changes WHERE action = 'belief-candidate' AND detail LIKE '%"statement":""%' LIMIT 1`) !== undefined
+  );
+}

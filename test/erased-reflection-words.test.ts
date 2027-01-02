@@ -13,9 +13,9 @@ import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { readNight } from "../src/adapters/mcp/nights.js";
 import { joinProposalOf } from "../src/core/dream/project-ask.js";
-import { holdForRemoval } from "../src/core/removal-hold.js";
+import { eraseWaitsAt, filesOwed, holdForRemoval } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
-import { OLD_REFLECTION_WORDS_KEY, saidInDetail } from "../src/core/store/reflection-words.js";
+import { FILES_ASKED_KEY, FILES_OWED_KEY, OLD_REFLECTION_WORDS_KEY, saidInDetail } from "../src/core/store/reflection-words.js";
 import { DATABASE_FILE } from "../src/core/store/paths.js";
 
 const WORDS = "Odile keeps the spare greenhouse key under the blue watering can.";
@@ -170,6 +170,51 @@ describe("the title of a reflection that was shown an erased memory", () => {
     expect(c.store.clearOldReflectionWords()).toBe(1);
     expect(holding()).toEqual([]);
     expect(JSON.stringify(c.store["ops"].get("PRAGMA secure_delete"))).toBe(fast);
+  });
+
+  test("written again after the erase, an older copy of it stays in the file: the next sweep writes the files anew, once, and nowhere else", () => {
+    // Nothing found: nothing asked for.
+    const clean = reflected();
+    sessionEnd();
+    expect([filesOwed(c.store), eraseWaitsAt(c.store)]).toEqual([null, null]);
+    c.store.updateMeta(OLD_REFLECTION_WORDS_KEY, () => null);
+    c.store.updateMeta(FILES_ASKED_KEY, () => null);
+
+    erase(clean.id);
+    // Long enough for pages of their own, and then shorter: those pages are free, and still say it.
+    asBefore(clean.reflection, JSON.stringify({ ...JSON.parse(clean.detail), closeLine: `${MARK} gull `.repeat(1_500) }));
+    asBefore(clean.reflection, clean.detail);
+    sessionEnd();
+    expect(holding()).not.toEqual([]);
+    expect(filesOwed(c.store)).not.toBeNull();
+    expect(eraseWaitsAt(c.store)).not.toBeNull();
+
+    const did: string[] = [];
+    sweepHeldRemovals(c.store, { onStep: (n) => void did.push(n) });
+    expect(did).toEqual(["store file", "index file", "done"]);
+    expect([holding(), filesOwed(c.store), eraseWaitsAt(c.store)]).toEqual([[], null, null]);
+    sessionEnd();
+    did.length = 0;
+    sweepHeldRemovals(c.store, { onStep: (n) => void did.push(n) });
+    expect(did).toEqual([]);
+  });
+
+  test("a store that the build before this one cleaned is asked too: owed where an erase had emptied a row, and nowhere else", () => {
+    const { id } = reflected();
+    const asked = (): string | null => {
+      c.store.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
+      c.store.updateMeta(FILES_ASKED_KEY, () => null);
+      expect(c.store.clearOldReflectionWords()).toBeNull();
+      const owed = filesOwed(c.store);
+      // Once: whoever does it takes the note away, and it isn't put back.
+      c.store.updateMeta(FILES_OWED_KEY, () => null);
+      expect(c.store.clearOldReflectionWords()).toBeNull();
+      expect(filesOwed(c.store)).toBeNull();
+      return owed;
+    };
+    expect(asked()).toBeNull();
+    erase(id);
+    expect(asked()).not.toBeNull();
   });
 
   test("an observer changes nothing", () => {

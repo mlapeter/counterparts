@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { holdForRemoval } from "../../src/core/removal-hold.js";
-import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
+import { FILES_OWED_KEY, REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AppOptions } from "../src/app.js";
 import { startHelper } from "../src/clear-file.js";
@@ -186,6 +186,29 @@ describe("a store's files after an erase", () => {
       assert.deepEqual([await last(id), holding("ottermoss")], ["complete", []]);
     });
   });
+
+  test("asked for by the clean-up of what earlier erases left, with nothing erased now: done the same way, and the note goes", { timeout: 60_000 }, () =>
+    served({}, async ({ r, clock, storeId, own, inStore, holding }) => {
+      await inStore((s) => {
+        const id = s.put({ type: "memory", kind: "fact", body: "ottermoss ".repeat(3_000) });
+        s.revise(id, { body: "Short." });
+        s["ops"].run("DELETE FROM versions WHERE memory_id = ?", id);
+        // As the worker, a process of its own, leaves it.
+        s.setMeta(FILES_OWED_KEY, "a word of its own");
+      });
+      assert.notDeepEqual(holding("ottermoss"), []);
+      assert.equal(r.app.accounts.removalDueAt(storeId), null, "the server hasn't heard");
+      await r.app.tenants.close(storeId);
+      await own();
+      clock.at += MINUTE;
+      await r.app.finishDueHolds();
+      assert.notEqual(r.app.accounts.rewrite(storeId), null);
+      await filesAnew(r.app, storeId, clock);
+      assert.deepEqual([await inStore((s) => s.getMeta(FILES_OWED_KEY)), holding("ottermoss")], [undefined, []]);
+      await r.app.tenants.close(storeId);
+      await own();
+      assert.equal(r.app.accounts.removalDueAt(storeId), null);
+    }));
 
   test("a server that stopped between the two: the next one goes on from there, with the store still shut", { timeout: 60_000 }, async () => {
     const { root, remove } = tempRoot("rewrite-restart");
