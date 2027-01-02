@@ -162,7 +162,8 @@ ended up with canonical state spread across a prose store plus half a dozen side
      a failed day: the attempt day is recorded first (`vacuumTriedDay`), so it is asked once
      a day, and `doctor` is amber after three in a row (`vacuumFailures`); the log is folded
      on that path too. A cache from a newer build and an observer are skips. Box 2 is never
-     VACUUMed for this (Litestream would ship the whole rewrite).
+     VACUUMed for this (Litestream would ship the whole rewrite). The worker VACUUMs it in one case, once per store: when
+     an earlier erase had left words in a reflection's `detail` (2027-01-01, `Store#clearOldReflectionWords`, G7).
      **A write's index is lag, never a lost write** (same day, the step's review): every
      write commits box 2 first, so `indexOne` no longer throws when box 3's lock outlasts
      the busy timeout (a VACUUM, a slow disk). The id goes on a pending list in box 2's
@@ -311,6 +312,8 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    journal's markdown copy is a named surface too, and it stands down rather than following
    a symlink at or under `journal/` (`journal-symlink`), which is the one place this
    guarantee answers "could not" instead of "did" — said in the report, never passed over.
+   A reflection it redacts loses every word its `detail` held too, its title with them (2027-01-01,
+   `reflection-words.ts`); what erases before that left there, a session's end clears once per store.
    Copies taken BEFORE a removal still hold the memory, and the report says so rather than
    implying the machine is clean (G19's `VACUUM INTO` is why no copy taken AFTER one does).
 8. **[M] Box 3 is behaviorally rebuildable**: a test deletes it, rebuilds from canonical,

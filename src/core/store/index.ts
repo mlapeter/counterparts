@@ -711,6 +711,7 @@ export const WRITE_METHODS = [
   "dropGateRecords",
   // S2 (2026-12-20): a "same as" link, in v13's pre-provisioned `derivations` table (no DDL).
   "linkSame",
+  "clearOldReflectionWords",
 ] as const;
 
 export type WriteMethod = (typeof WRITE_METHODS)[number];
@@ -6449,12 +6450,16 @@ export class Store {
   /**
    * ONCE PER STORE (2027-01-01, `reflection-words.ts`): the words that erases
    * before then left in a redacted reflection's `detail`. Out of the rows first,
-   * then out of the file's freed pages and its log, as a removal does (G17): a
-   * file that is busy is tried again at the next night, and nothing else is.
-   * Never throws. Returns how many reflections it emptied, null when there was
-   * nothing left to do.
+   * in one transaction with the mark that says the file is next; then, only when
+   * there were any, out of the file's freed pages and its log, as a removal does
+   * (G17). Killed or refused in between, the next session's end goes on from the
+   * mark. The log is folded without waiting (`foldWal`): a reader that holds it
+   * leaves that to the next writer's close, and never costs a second VACUUM.
+   * Past the stance check it never throws. Returns how many reflections it
+   * emptied, null when there was nothing left to do or it could not.
    */
   clearOldReflectionWords(): number | null {
+    this.assertWritable("clearOldReflectionWords");
     try {
       const at = this.getMeta(OLD_REFLECTION_WORDS_KEY);
       if (at === "done") return null;
@@ -6467,8 +6472,8 @@ export class Store {
         if (n === 0) return 0;
       }
       this.ops.exec("VACUUM");
-      const busy = Object.values(this.ops.get<Record<string, number>>("PRAGMA wal_checkpoint(TRUNCATE)") ?? { busy: 1 })[0];
-      if (busy === 0) this.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
+      this.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
+      foldWal(this.ops);
       return n;
     } catch (err) {
       // A file another process is using, most often. Codes only.

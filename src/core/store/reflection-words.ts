@@ -14,40 +14,54 @@ import type { Db } from "./db.js";
 export const REDACTED_REFLECTION =
   "[This reflection was redacted: it was shown, cited or quoted a memory the owner removed.]";
 
-/** Always words, however short: a title can be one. */
-const SAID = new Set(["title", "line"]);
+/** Words whatever they hold, a single plain word too. */
+const SAID = new Set(["title", "line", "why", "weak", "statement", "closeLine", "coreLine", "joinLine", "subjects", "refusedCites"]);
+
+/** Never words, though a folder's path can hold a space: which folders a share asked to join, and the version that wrote the row. */
+const NOT_SAID = new Set(["into", "folder", "intoProject", "folderProject", "project", "build"]);
 
 /**
  * The words in a `detail`, or null when it says nothing. `without`: the same
- * `detail` with them emptied. Ids, counts, dates and codes hold no space, and stay.
+ * `detail` with them emptied (out of a list, left out). A key named in neither
+ * set is read by its value: ids, dates and codes are plain ASCII with no space,
+ * and stay. `keep`: keys to leave as they are.
  */
-export function saidInDetail(json: string): { readonly words: string; readonly without: string } | null {
+export function saidInDetail(json: string, keep?: ReadonlySet<string>): { readonly words: string; readonly without: string } | null {
   const words: string[] = [];
-  const clean = (v: unknown, key?: string): unknown => {
+  const clean = (v: unknown, key: string): unknown => {
+    if (NOT_SAID.has(key) || keep?.has(key) === true) return v;
     if (typeof v === "string") {
-      if (v === "" || (!SAID.has(key ?? "") && /^[\x21-\x7e]*$/.test(v))) return v;
+      if (v === "" || (!SAID.has(key) && /^[\x21-\x7e]*$/.test(v))) return v;
       words.push(v);
       return "";
     }
-    if (Array.isArray(v)) return v.map((x) => clean(x));
+    if (Array.isArray(v)) return v.map((x) => clean(x, key)).filter((x, i) => x !== "" || v[i] === "");
     return v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, k)])) : v;
   };
   try {
-    const without = JSON.stringify(clean(JSON.parse(json)));
+    const without = JSON.stringify(clean(JSON.parse(json), ""));
     return words.length === 0 ? null : { words: words.join("\n"), without };
   } catch {
     return null;
   }
 }
 
+/** Earlier erases emptied `line` already, so one there now was written after the erase. */
+const WRITTEN_SINCE: ReadonlySet<string> = new Set(["line"]);
+
 /** Meta: `pages` once the words are out of the rows and not yet out of the file, `done` after. */
 export const OLD_REFLECTION_WORDS_KEY = "erase.reflection-words";
 
-/** Empty the `detail` of every reflection an earlier erase redacted. Inside the caller's transaction. Returns how many. */
+/**
+ * Empty the `detail` of every reflection an earlier erase redacted, known by
+ * the line that stands for its entry; no other row is touched. All of its words
+ * go, as its entry's did: which memory each came from is not kept anywhere.
+ * Inside the caller's transaction. Returns how many.
+ */
 export function clearRedactedDetails(db: Db): number {
   let n = 0;
-  for (const r of db.all<{ id: string; detail: string }>("SELECT id, detail FROM reflections WHERE entry = ? OR share = ?", REDACTED_REFLECTION, REDACTED_REFLECTION)) {
-    const said = saidInDetail(r.detail);
+  for (const r of db.all<{ id: string; detail: string }>("SELECT id, detail FROM reflections WHERE entry = ?", REDACTED_REFLECTION)) {
+    const said = saidInDetail(r.detail, WRITTEN_SINCE);
     if (said === null) continue;
     db.run("UPDATE reflections SET detail = ? WHERE id = ?", said.without, r.id);
     n += 1;

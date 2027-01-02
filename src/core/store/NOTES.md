@@ -2729,3 +2729,19 @@ another erase. That was so before, and is not touched here.
 A local store is swept by every background worker. A hosted one is opened only when it has something due: the sweep now
 counts these in that time, but one killed before this build, whose due time a later sweep had cleared, waits for that
 person's next delete.
+
+## 2027-01-01 — a reflection's title outlived an erase
+
+An erase replaced a reflection's entry and share, and emptied its own line. Its title stayed in `detail`, where reading
+the night showed it, and so did the reasons it gave for what it closed or kept. `reflection-words.ts#saidInDetail` names
+the keys that hold words; a key it doesn't know is read by its value (a space, or anything not plain ASCII, is words).
+Folder paths and the build stay. **A new key in `detail` that can hold one plain word belongs in its `SAID` list.**
+
+**Earlier erases' leftovers go once per store**, at a session's end: only rows whose entry is the redaction line, and
+all their words, since nothing says which memory each came from. The `line` stays there: earlier erases emptied it, so
+one found now was written since. The mark (`erase.reflection-words` in `meta`) goes `pages` with the rows, `done` after
+the VACUUM; a store with nothing to clear gets `done` and no VACUUM.
+
+**What this does not reach.** A reflection begun and never finished has no redaction line, so what an earlier erase left
+in its `detail` (a belief the dream proposed) can't be told from a live one's. A title sent again the same day, after the
+erase, goes with the old one. An older build erasing in this store after `done` leaves the title as it used to.

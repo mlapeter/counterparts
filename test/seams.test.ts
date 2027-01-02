@@ -433,6 +433,7 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
       restemIndex: [],
       coverPostingsIndex: [],
       buildReadIndexes: [],
+      clearOldReflectionWords: [],
       vacuumCache: ["2026-08-26"],
       reindexPending: [],
       embedOne: ["mem_0"],

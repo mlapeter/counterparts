@@ -11,8 +11,12 @@ import { join } from "node:path";
 
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { readNight } from "../src/adapters/mcp/nights.js";
+import { joinProposalOf } from "../src/core/dream/project-ask.js";
 import { holdForRemoval } from "../src/core/removal-hold.js";
-import { OLD_REFLECTION_WORDS_KEY } from "../src/core/store/reflection-words.js";
+import { openDb } from "../src/core/store/db.js";
+import { OLD_REFLECTION_WORDS_KEY, saidInDetail } from "../src/core/store/reflection-words.js";
+import { DATABASE_FILE } from "../src/core/store/paths.js";
 
 const WORDS = "Odile keeps the spare greenhouse key under the blue watering can.";
 const MARK = "blue watering can";
@@ -54,6 +58,9 @@ function erase(id: string): void {
 /** The files of the store that hold the words as plain bytes. */
 const holding = (): string[] =>
   (readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile() && readFileSync(join(dir, f)).toString("latin1").includes(MARK)).sort();
+/** The title and the rest back in a redacted row, as every version before this one left them. */
+const asBefore = (reflection: string, detail: string): void => void c.store["ops"].run("UPDATE reflections SET detail = ? WHERE id = ?", detail, reflection);
+const titleOf = (id: string): unknown => (readNight(c, id) as { night?: { title?: unknown } }).night?.title;
 const sessionEnd = (): void => void c.sessionEnd({ date: "2026-12-02" });
 
 describe("the title of a reflection that was shown an erased memory", () => {
@@ -70,8 +77,7 @@ describe("the title of a reflection that was shown an erased memory", () => {
   test("left by an earlier version: a session's end clears it, from the rows and from the files, once", () => {
     const { id, reflection, detail } = reflected();
     erase(id);
-    // As every version before this one left it.
-    c.store["ops"].run("UPDATE reflections SET detail = ? WHERE id = ?", detail, reflection);
+    asBefore(reflection, detail);
     expect(c.store.reflection(reflection)?.detail).toContain(MARK);
     expect(holding()).not.toEqual([]);
 
@@ -82,12 +88,67 @@ describe("the title of a reflection that was shown an erased memory", () => {
     expect(c.store.clearOldReflectionWords()).toBeNull();
   });
 
-  test("a reflection nobody redacted keeps its title, and a busy file is tried again", () => {
+  test("only a redacted reflection is touched: a finished one and one only begun stay as they were, byte for byte", () => {
+    const old = reflected();
+    erase(old.id);
+    asBefore(old.reflection, old.detail);
+    const other = reflected();
+    const open = "rfl_begun";
+    c.store.openReflection({ id: open, day: c.store.livedDay(), questions: [], shown: [other.id] });
+    c.store.updateReflection(open, { detail: { beliefCandidates: [["cand_1", { subject: "me", statement: WORDS, sources: [other.id] }]] } });
+    const before = [other.reflection, open].map((id) => JSON.stringify(c.store.reflection(id)));
+
+    expect(c.store.clearOldReflectionWords()).toBe(1);
+    expect(c.store.reflection(old.reflection)?.detail).not.toContain(MARK);
+    expect([other.reflection, open].map((id) => JSON.stringify(c.store.reflection(id)))).toEqual(before);
+    expect(titleOf(other.reflection)).toBe(`The key under the ${MARK}`);
+    expect(titleOf(old.reflection)).toBeNull();
+  });
+
+  test("a store where nothing was erased is marked done, its titles kept and its file not rewritten", () => {
     const { reflection, detail } = reflected();
-    c.store.setMeta(OLD_REFLECTION_WORDS_KEY, "pages");
-    sessionEnd();
-    expect(c.store.reflection(reflection)?.detail).toBe(detail);
+    expect(c.store.clearOldReflectionWords()).toBe(0);
     expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("done");
+    expect(c.store.reflection(reflection)?.detail).toBe(detail);
+  });
+
+  test("a line written after the erase stays", () => {
+    const { id, reflection, detail } = reflected();
+    erase(id);
+    asBefore(reflection, JSON.stringify({ ...JSON.parse(detail), line: "A quiet night, and a good one." }));
+    expect(c.store.clearOldReflectionWords()).toBe(1);
+    expect(JSON.parse(c.store.reflection(reflection)!.detail)).toMatchObject({ title: "", line: "A quiet night, and a good one." });
+  });
+
+  test("a busy file is tried again, and a stop after the rows goes on with the file", () => {
+    const { id, reflection, detail } = reflected();
+    erase(id);
+    asBefore(reflection, detail);
+    c.store["ops"].exec("PRAGMA busy_timeout = 0");
+    const other = openDb(join(dir, DATABASE_FILE));
+    other.exec("BEGIN IMMEDIATE");
+    expect(c.store.clearOldReflectionWords()).toBeNull();
+    expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBeUndefined();
+    expect(c.store.reflection(reflection)?.detail).toBe(detail);
+    other.exec("ROLLBACK");
+
+    // The rows done, and the VACUUM refused.
+    const exec = c.store["ops"].exec;
+    c.store["ops"].exec = (sql: string) => {
+      if (sql === "VACUUM") throw new Error("killed here");
+      exec.call(c.store["ops"], sql);
+    };
+    expect(c.store.clearOldReflectionWords()).toBeNull();
+    c.store["ops"].exec = exec;
+    expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("pages");
+    expect(c.store.reflection(reflection)?.detail).not.toContain(MARK);
+    c.close();
+    other.close();
+
+    c = Counterpart.open({ dir, now: () => now, timeZone: "UTC" });
+    sessionEnd();
+    expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("done");
+    expect(holding()).toEqual([]);
   });
 
   test("an observer changes nothing", () => {
@@ -96,5 +157,43 @@ describe("the title of a reflection that was shown an erased memory", () => {
     c = Counterpart.open({ dir, now: () => now, timeZone: "UTC", observer: true });
     sessionEnd();
     expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBeUndefined();
+  });
+});
+
+describe("what a detail says in words", () => {
+  const join1 = { into: "/work/Green House", folder: "/work/shed", days: 3, subjects: ["Odile"], day: 4, intoProject: null, folderProject: null };
+  const detail = {
+    title: "Odile",
+    line: "Odile",
+    counts: { cites: 2 },
+    refusedCites: ["Odile:not-shown"],
+    closeProposed: ["mem_1a"],
+    selfClosed: [{ id: "mem_2b", why: "done", shows: "mem_3c" }],
+    closeLine: "I closed one thing.",
+    coreDecided: [{ id: "mem_4d", decision: "keep", why: "true" }],
+    joinProposed: join1,
+    joinLine: "Shall I join them?",
+    beliefCandidates: [["cand_1", { subject: "me", statement: "Patient", sources: ["mem_5e"] }]],
+    candidatesDecided: [["cand_1", "let-go"]],
+    build: "0.4.18",
+  };
+  test("every one goes, a single word too; ids, counts and folders stay and still read", () => {
+    const said = saidInDetail(JSON.stringify(detail))!;
+    for (const w of ["Odile", "done", "true", "Patient", "I closed one thing.", "Shall I join them?"]) expect(said.words.split("\n")).toContain(w);
+    const left = JSON.parse(said.without) as Record<string, unknown>;
+    expect(left).toEqual({
+      ...detail,
+      title: "",
+      line: "",
+      refusedCites: [],
+      selfClosed: [{ id: "mem_2b", why: "", shows: "mem_3c" }],
+      closeLine: "",
+      coreDecided: [{ id: "mem_4d", decision: "keep", why: "" }],
+      joinProposed: { ...join1, subjects: [] },
+      joinLine: "",
+      beliefCandidates: [["cand_1", { subject: "me", statement: "", sources: ["mem_5e"] }]],
+    });
+    expect(joinProposalOf(left["joinProposed"])).toEqual({ ...join1, subjects: [] });
+    expect(saidInDetail(said.without)).toBeNull();
   });
 });
