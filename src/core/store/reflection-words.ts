@@ -27,14 +27,15 @@ const NO_NAME = /^(?:me|us|[a-z]+_[0-9a-f]+)$/;
  * The words in a `detail`, or null when it says nothing. `without`: the same
  * `detail` with them emptied (out of a list, left out). A key named in neither
  * set is read by its value: ids, dates and codes are plain ASCII with no space,
- * and stay. `keep`: keys to leave as they are.
+ * and stay. `keep`: keys to leave as they are. `goes`: only the words it is true of (left out: all).
  */
-export function saidInDetail(json: string, keep?: ReadonlySet<string>): { readonly words: string; readonly without: string } | null {
+export function saidInDetail(json: string, keep?: ReadonlySet<string>, goes: (words: string) => boolean = () => true): { readonly words: string; readonly without: string } | null {
   const words: string[] = [];
   const clean = (v: unknown, key: string): unknown => {
     if (NOT_SAID.has(key) || keep?.has(key) === true) return v;
     if (typeof v === "string") {
       if (v === "" || (key === "subject" ? NO_NAME.test(v) : !SAID.has(key) && /^[\x21-\x7e]*$/.test(v))) return v;
+      if (!goes(v)) return v;
       words.push(v);
       return "";
     }
