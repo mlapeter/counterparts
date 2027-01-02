@@ -1,14 +1,10 @@
 /**
- * WORDS THAT WERE TAKEN OUT LEAVE A STORE'S FILES (`sync-copy.ts#reclaim`), not
- * only its rows: a page an UPDATE freed still holds them, and so does the
- * write-ahead file (`-wal`) beside it. Two steps:
- *
- *   rebuild     VACUUM, and the `-wal` emptied. With backups running it can't be
- *               emptied: Litestream keeps a read open on every store.
- *   overwrite   later, once SQLite has begun the `-wal` again at its start (a new
- *               ROUND): what lies after the round's last frame is read by nobody,
- *               and has the old words in it. SQLite itself writes over it, with a
- *               large write that is taken back.
+ * ERASED WORDS LEAVE THE FILE BESIDE A STORE TOO (`side-file.ts` says when): its
+ * write-ahead file, the `-wal`. Without backups an erase empties it at once. With
+ * them it can't be emptied: Litestream keeps a read open on every store. But
+ * SQLite begins the file again at its start now and then (a new ROUND), and what
+ * lies after the round's last frame is read by nobody then, and has the old words
+ * in it. SQLite itself writes over it, with a large write that is taken back.
  *
  * ALL WRITING IS SQLITE'S. This file only reads the `-wal`, so a mistake in its
  * arithmetic can leave words behind and can't cost anybody a write. It NEVER
@@ -17,23 +13,19 @@
  * how long a save can be held up: `hosted/NOTES.md`, "Clearing the write-ahead file".
  *
  * Everybody's calls share the server's one thread, so what is large and every
- * overwrite run in a process of their own, this file being its script too: a
- * path, what to do, one JSON line out.
+ * overwrite run in a process of their own (`startHelper`), this file being its
+ * script too: what to do comes in as a line of JSON, and so goes out what came of it.
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync, statSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 
-/**
- * `clear`: the words are in neither file. `beside`: still in the `-wal`, whose round is this one, and until that
- * round is over perhaps in the database file too. `busy`: somebody was writing, and nothing was done.
- */
-export type Rebuilt = { readonly is: "clear" } | { readonly is: "beside"; readonly round: string } | { readonly is: "busy" };
 /** `limit`: there was more than is done at once. `failed`: SQLite's code, such as a full disk. Both leave the store as it was. */
 export type Overwritten = { readonly is: "clear" | "busy" | "limit" } | { readonly is: "failed"; readonly code: string };
 /** What bounds an overwrite, which holds the store's write lock: a save from another process waits 5 s for it, then fails. */
@@ -41,20 +33,42 @@ export interface Bounds {
   readonly ms: number;
   readonly bytes: number;
 }
-export const BOUNDS: Bounds = { ms: 2_000, bytes: 256 * 1024 * 1024 };
+export const BOUNDS: Bounds = { ms: 2_000, bytes: 1024 * 1024 * 1024 };
 
 /** Up to this size it is done here: about a tenth of a second. */
 const HERE_BYTES = 8 * 1024 * 1024;
+/** Killed then, which frees the lock inside those 5 s: a disk that stands still doesn't look at a clock. Counted from
+ *  the first thing it is told to do: its start keeps nobody waiting. */
+const WORK_TIMEOUT_MS = 4_000;
+/** A rebuild takes what the store's size takes. */
 const REBUILD_TIMEOUT_MS = 5 * 60_000;
-/** Killed then, from its start, which frees the lock inside those 5 s: a disk that stands still doesn't look at a clock. */
-const OVERWRITE_TIMEOUT_MS = 4_000;
+const START_TIMEOUT_MS = 30_000;
 
-type Ask = { readonly do: "rebuild" | "empty" } | { readonly do: "overwrite"; readonly round: string; readonly bounds: Bounds };
+type Ask = { readonly do: "rebuild" | "empty"; readonly database: string } | { readonly do: "overwrite"; readonly database: string; readonly round: string; readonly bounds: Bounds };
 
 const size = (file: string): number => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 
+const emptied = (db: ReturnType<typeof openDb>): boolean => {
+  const fold = foldWal(db);
+  return !fold.busy && fold.error === undefined;
+};
+
+/** `beside`: somebody reads the `-wal`, so what was taken out is in there still. `busy`: somebody was writing, and nothing was done. */
+export type Rebuilt = "clear" | "beside" | "busy";
+
+/**
+ * For sync's own emptying (`sync-copy.ts#reclaim`): a page an UPDATE freed still holds what was in it, so the store's file is
+ * rebuilt (`VACUUM`), and the `-wal` emptied if nobody reads it. A large one in a process of its own, whose start the store's
+ * turn does wait for: a rebuild takes longer than that in any case.
+ */
 export async function rebuild(database: string): Promise<Rebuilt> {
-  return size(database) + size(`${database}-wal`) <= HERE_BYTES ? rebuildHere(database) : ((await inChild(database, { do: "rebuild" }, REBUILD_TIMEOUT_MS)) as Rebuilt);
+  if (size(database) + size(`${database}-wal`) <= HERE_BYTES) return rebuildHere(database);
+  const helper = await startHelper(REBUILD_TIMEOUT_MS);
+  try {
+    return await helper.rebuild(database);
+  } finally {
+    helper.end();
+  }
 }
 
 /** On a connection of its own, that hardly waits. */
@@ -63,23 +77,21 @@ function rebuildHere(database: string): Rebuilt {
   try {
     db = openDb(database, { busyTimeoutMs: 100 });
     db.exec("VACUUM");
-    return emptied(db) ? { is: "clear" } : { is: "beside", round: roundOf(database) ?? "" };
+    return emptied(db) ? "clear" : "beside";
   } catch (err) {
-    if (isLocked(err)) return { is: "busy" };
+    if (isLocked(err)) return "busy";
     throw err;
   } finally {
     db?.close();
   }
 }
 
-const emptied = (db: ReturnType<typeof openDb>): boolean => {
-  const fold = foldWal(db);
-  return !fold.busy && fold.error === undefined;
-};
+/** Too much to be emptied on the server's own thread? */
+export const isLarge = (database: string): boolean => size(`${database}-wal`) > HERE_BYTES;
 
 /** Empty the `-wal`, if nobody reads it now: then nothing has to be written over. */
-export async function emptyBeside(database: string): Promise<boolean> {
-  return size(`${database}-wal`) <= HERE_BYTES ? emptyHere(database) : ((await inChild(database, { do: "empty" }, OVERWRITE_TIMEOUT_MS)) as boolean);
+export async function emptyBeside(database: string, helper: Helper | null): Promise<boolean> {
+  return helper !== null && isLarge(database) ? helper.empty(database) : emptyHere(database);
 }
 
 function emptyHere(database: string): boolean {
@@ -91,11 +103,6 @@ function emptyHere(database: string): boolean {
   }
 }
 
-/** Write over what the `-wal` has after the last frame of this round, in a process of its own. `busy` too when the round is another by now. */
-export async function overwrite(database: string, round: string, bounds: Bounds = BOUNDS): Promise<Overwritten> {
-  return (await inChild(database, { do: "overwrite", round, bounds }, OVERWRITE_TIMEOUT_MS)) as Overwritten;
-}
-
 /**
  * The large write that is taken back. With hardly any cache SQLite puts each page
  * into the `-wal` as it goes, one slot after the other from the last frame in use.
@@ -104,7 +111,8 @@ export async function overwrite(database: string, round: string, bounds: Bounds 
  * at as well: none of an older round is left. Nothing is committed, so nobody
  * reads it, the backup sends nothing of it, and the database file doesn't grow.
  */
-function overwriteHere(database: string, ask: { readonly round: string; readonly bounds: Bounds }): Overwritten {
+function overwriteHere(ask: Extract<Ask, { do: "overwrite" }>): Overwritten {
+  const { database } = ask;
   let db: ReturnType<typeof openDb> | null = null;
   let begun = false;
   try {
@@ -208,27 +216,80 @@ function withWal<T>(database: string, fn: (wal: Wal | null) => T): T {
   }
 }
 
+/** Is nothing in it but the round in use? Only asked of one that isn't large. */
+export const nothingOlder = (database: string): boolean => withWal(database, (wal) => wal === null || wal.older(true) === 0);
+
 /** Which round the `-wal` is in. Null: there is nothing in it. */
 export const roundOf = (database: string): string | null => withWal(database, (wal) => wal?.round() ?? null);
 
 // ── a process of its own ────────────────────────────────────────────────────
 
-/** Throws when it fails, without what it said: a path is in it. */
-async function inChild(database: string, ask: Ask, timeout: number): Promise<unknown> {
-  const out = await new Promise<string>((done, failed) => {
-    const env: Record<string, string> = { HOME: tmpdir(), COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" };
-    for (const key of ["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR"]) if (process.env[key] !== undefined) env[key] = process.env[key];
-    const child = spawn(process.execPath, [...scriptArgs(fileURLToPath(import.meta.url)), database, JSON.stringify(ask)], { env, stdio: ["ignore", "pipe", "ignore"], timeout, killSignal: "SIGKILL" });
-    let said = "";
-    child.stdout.on("data", (d: Buffer) => (said += d.toString("utf8")));
-    child.on("error", () => failed(new Error("clearing a store's file: its process didn't start")));
-    child.on("close", (code) => (code === 0 ? done(said) : failed(new Error(`clearing a store's file: its process ended with ${String(code)}`))));
+/**
+ * A process that has started and waits to be told what to do. STARTED WITH NOBODY WAITING: that alone can take seconds on a
+ * busy machine, and the store's queue is only entered once there is one.
+ */
+export interface Helper {
+  rebuild(database: string): Promise<Rebuilt>;
+  empty(database: string): Promise<boolean>;
+  /** Write over what the `-wal` has after the last frame of this round. `busy` too when the round is another by now. */
+  overwrite(database: string, round: string, bounds?: Bounds): Promise<Overwritten>;
+  /** It is done with, whatever it does. */
+  end(): void;
+}
+
+/** Throws when none begins in time. No fault of one says what it said: a path is in it. */
+export async function startHelper(workMs = WORK_TIMEOUT_MS): Promise<Helper> {
+  const env: Record<string, string> = { HOME: tmpdir(), COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" };
+  for (const key of ["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR"]) if (process.env[key] !== undefined) env[key] = process.env[key];
+  const child = spawn(process.execPath, scriptArgs(fileURLToPath(import.meta.url)), { env, stdio: ["pipe", "pipe", "ignore"] });
+  const kill = (): void => void child.kill("SIGKILL");
+  let ended: Error | null = null;
+  let waiting: { done(line: string): void; failed(err: Error): void } | null = null;
+  let said = "";
+  let clock: ReturnType<typeof setTimeout> | null = setTimeout(kill, START_TIMEOUT_MS);
+  const over = (why: string): void => {
+    ended ??= new Error(`clearing a store's file: its process ${why}`);
+    if (clock !== null) clearTimeout(clock);
+    waiting?.failed(ended);
+  };
+  child.on("error", () => over("didn't start"));
+  child.on("close", (code) => over(`ended with ${String(code)}`));
+  // Told something after its end: `close` says so.
+  child.stdin.on("error", () => undefined);
+  child.stdout.on("data", (d: Buffer) => {
+    said += d.toString("utf8");
+    if (!said.endsWith("\n")) return;
+    waiting?.done(said);
+    said = "";
   });
-  return JSON.parse(out);
+  const line = (): Promise<string> => new Promise((done, failed) => (ended === null ? (waiting = { done, failed }) : failed(ended)));
+  await line();
+  clearTimeout(clock);
+  clock = null;
+  const ask = async (what: Ask): Promise<unknown> => {
+    // One clock for all it is asked: so long a call can wait at most.
+    clock ??= setTimeout(kill, workMs);
+    const answer = line();
+    child.stdin.write(`${JSON.stringify(what)}\n`);
+    return JSON.parse(await answer);
+  };
+  return {
+    rebuild: async (database) => (await ask({ do: "rebuild", database })) as Rebuilt,
+    empty: async (database) => (await ask({ do: "empty", database })) as boolean,
+    overwrite: async (database, round, bounds = BOUNDS) => (await ask({ do: "overwrite", database, round, bounds })) as Overwritten,
+    end: () => {
+      if (clock !== null) clearTimeout(clock);
+      // It waits for the next word and holds nothing.
+      kill();
+    },
+  };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const database = process.argv[2]!;
-  const ask = JSON.parse(process.argv[3]!) as Ask;
-  process.stdout.write(JSON.stringify(ask.do === "overwrite" ? overwriteHere(database, ask) : ask.do === "rebuild" ? rebuildHere(database) : emptyHere(database)));
+  writeSync(1, "begun\n");
+  // Ends with its input, so it never outlives the server.
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const ask = JSON.parse(line) as Ask;
+    writeSync(1, `${JSON.stringify(ask.do === "overwrite" ? overwriteHere(ask) : ask.do === "rebuild" ? rebuildHere(ask.database) : emptyHere(ask.database))}\n`);
+  });
 }

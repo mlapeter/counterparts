@@ -154,6 +154,15 @@ CREATE TABLE IF NOT EXISTS heartbeat (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   at INTEGER NOT NULL
 );
+-- A store whose write-ahead file may still hold erased words (side-file.ts): the
+-- round it was in at the last erase, since when, and the next look. No words.
+CREATE TABLE IF NOT EXISTS side_files (
+  store_id TEXT PRIMARY KEY,
+  round    TEXT NOT NULL,
+  since    INTEGER NOT NULL,
+  next_at  INTEGER NOT NULL,
+  said_at  INTEGER
+);
 -- SU1 (2026-11-10): the operator's settings, one row each: 'spots' (how
 -- many accounts hosted takes in all; absent ⇒ 0, closed) and, EC1,
 -- 'emails_per_hour' (the sign-in asks counted an hour while spots are open;
@@ -875,6 +884,47 @@ export class Accounts {
       .map((r) => r.id);
   }
 
+  // ── write-ahead files owed a clearing (`side-file.ts`) ──
+
+  /** Something was erased in this store while its write-ahead file was in this round. One owed already keeps its `since`. */
+  sideFileOwed(storeId: string, round: string, nextAt: number): void {
+    this.db.run(
+      "INSERT INTO side_files (store_id, round, since, next_at) VALUES (?, ?, ?, ?) ON CONFLICT (store_id) DO UPDATE SET round = excluded.round, next_at = excluded.next_at",
+      storeId, round, this.now(), nextAt,
+    );
+  }
+
+  /** What a store is owed, or null. */
+  sideFile(storeId: string): { round: string; since: number; nextAt: number } | null {
+    return this.db.get<{ round: string; since: number; nextAt: number }>("SELECT round, since, next_at AS nextAt FROM side_files WHERE store_id = ?", storeId) ?? null;
+  }
+
+  /** The live, unlocked stores with a look due. */
+  sideFilesDue(): { storeId: string; round: string; since: number; saidAt: number | null }[] {
+    return this.db.all<{ storeId: string; round: string; since: number; saidAt: number | null }>(
+      "SELECT f.store_id AS storeId, f.round, f.since, f.said_at AS saidAt FROM side_files f JOIN stores s ON s.id = f.store_id WHERE s.state = 'active' AND f.next_at <= ? ORDER BY f.next_at",
+      this.now(),
+    );
+  }
+
+  /** When the next look of any of them is due, or null. */
+  sideFileNext(): number | null {
+    return this.db.get<{ at: number | null }>("SELECT MIN(f.next_at) AS at FROM side_files f JOIN stores s ON s.id = f.store_id WHERE s.state = 'active'")?.at ?? null;
+  }
+
+  sideFileLater(storeId: string, at: number): void {
+    this.db.run("UPDATE side_files SET next_at = ? WHERE store_id = ?", at, storeId);
+  }
+
+  sideFileSaid(storeId: string, at: number): void {
+    this.db.run("UPDATE side_files SET said_at = ? WHERE store_id = ?", at, storeId);
+  }
+
+  /** Cleared, for the erases up to the one noted with this round. */
+  sideFileClear(storeId: string, round: string): void {
+    this.db.run("DELETE FROM side_files WHERE store_id = ? AND round = ?", storeId, round);
+  }
+
   /** When this store's next erase is due (ms), or null. */
   removalDueAt(storeId: string): number | null {
     return this.db.get<{ removal_due_at: number | null }>("SELECT removal_due_at FROM stores WHERE id = ?", storeId)?.removal_due_at ?? null;
@@ -1582,6 +1632,7 @@ export class Accounts {
       this.db.run("DELETE FROM identities WHERE person_id = ?", personId);
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
       this.hooksKeys.eraseOf(personId);
+      this.db.run("DELETE FROM side_files WHERE store_id IN (SELECT id FROM stores WHERE person_id = ?)", personId);
       this.db.run("DELETE FROM stores WHERE person_id = ?", personId);
       this.db.run("DELETE FROM people WHERE id = ?", personId);
       return true;
@@ -1810,6 +1861,7 @@ export class Accounts {
       this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
       this.db.run("DELETE FROM reviewer_codes WHERE person_id = ?", personId);
       this.hooksKeys.eraseOf(personId);
+      this.db.run("DELETE FROM side_files WHERE store_id IN (SELECT id FROM stores WHERE person_id = ?)", personId);
       this.db.run("DELETE FROM stores WHERE person_id = ?", personId);
       this.db.run("DELETE FROM people WHERE id = ?", personId);
       return true;
