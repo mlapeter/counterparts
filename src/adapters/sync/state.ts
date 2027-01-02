@@ -124,14 +124,16 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
     const t = stopped(s.trouble.code);
     out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
   } else if (s.on && !s.account && !s.signedIn) out.push(`Stopped: this computer isn't signed in. ${SIGN_IN}.`);
-  if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
+  // Some of them may be what waits for its folder, and not about to go.
+  const held = s.heldForFolders + s.heldForOffFolders > 0;
+  if (s.toSend > 0) out.push(held ? `${n(s.toSend, "change", "changes")} on this computer ${s.toSend === 1 ? "hasn't" : "haven't"} been sent, what waits for its folder included.` : `${n(s.toSend, "change", "changes")} on this computer still to send.`);
   if (s.heldForFolders > 0) {
     const file = scopesPath(join(store.dir, "..", "claude-code.json"));
     out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: ${existsSync(file) ? `the folder settings (${file}) can't be read` : `this memory has no settings beside it (${join(dirname(file), "claude-code.json")})`}, so which folders keep theirs here can't be told. Nothing new of ${s.heldForFolders === 1 ? "it" : "them"} was sent. Once ${existsSync(file) ? "that file is right" : "it has some (`counterparts install` writes them)"}, ${s.heldForFolders === 1 ? "it goes, or stays if its folder keeps its" : "they go, or stay if their folder keeps its"} memories here.`);
   }
   if (s.heldForOffFolders > 0) {
     const one = s.heldForOffFolders === 1;
-    out.push(`${n(s.heldForOffFolders, "memory", "memories")} your account already has changed here in a folder that is off now. What is new about ${one ? "it" : "them"} stays on this computer, and goes if you turn the folder on again. What was shared before stays shared.`);
+    out.push(`${n(s.heldForOffFolders, "memory", "memories")} that your account already has ${one ? "was" : "were"} changed here, in a folder that is off or read only now. What is new about ${one ? "it" : "them"} stays on this computer, and goes if the folder is turned on again. What was shared before stays shared.`);
   }
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);

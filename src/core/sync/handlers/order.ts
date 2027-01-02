@@ -18,6 +18,8 @@ const ABOUT: Readonly<Record<string, string>> = { "mark.about": "id", "mark.core
 /** The log took one of this computer's own: after this its words are gone from the queue, and this is how it is known. */
 export function noteSent(tables: SyncTables, a: AnyAction, seq: number): void {
   if (a.kind === "supersede.undo") noteUndone(tables, a as Action<"supersede.undo">, seq);
+  // Its words go once it is sent, and with them what sort of undo it was.
+  if (a.kind === "settle.undo" && (a as Action<"settle.undo">).payload?.withdrawn === true) tables.set(withdrewKey(a.id), "1");
   const marks = a.kind === "mark.tags" ? (a as Action<"mark.tags">).payload : null;
   if (marks !== null) {
     const id = tables.here(marks.id);
@@ -118,6 +120,22 @@ export function dropTakenBack(tables: SyncTables, old: Ref, now: Instant): void 
     tables.markApplied(id, r.seq, now, TAKEN_BACK);
   }
 }
+
+// ── questions between two memories ──────────────────────────────────────────
+
+const withdrewKey = (own: ActionId): string => lastKey("withdrew", own);
+
+/** What this computer itself took back between two memories that the log has, or will have, after `seq`: the settle, or a question nobody had settled. */
+export function ownUnsettled(tables: SyncTables, seq: number | null, names: (a: AnyAction) => boolean): { readonly settle: boolean; readonly question: boolean } {
+  const own = ownAfter(tables, "settle.undo", seq ?? 0).filter(names);
+  const question = (a: AnyAction): boolean => (a as Action<"settle.undo">).payload?.withdrawn === true || tables.get(withdrewKey(a.id)) !== undefined;
+  return { settle: own.some((a) => !question(a)), question: own.some(question) };
+}
+
+/** A question is withdrawn for good, under its own id: one that comes after that is finished with. */
+const withdrawnKey = (pair: Ref): string => `withdrawn.${pair}`;
+export const noteWithdrawn = (tables: SyncTables, pair: Ref): void => tables.set(withdrawnKey(pair), "1");
+export const isWithdrawn = (tables: SyncTables, pair: Ref): boolean => tables.get(withdrawnKey(pair)) !== undefined;
 
 // ── tags ────────────────────────────────────────────────────────────────────
 

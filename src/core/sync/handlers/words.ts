@@ -1,13 +1,12 @@
 /** WHAT IS SAID AND CORRECTED: saves, corrections, replacements, archives, two that say one thing, a journal's additions, and what was settled. */
 import { createHash } from "node:crypto";
 
-import { SETTLE_ACTORS, supersede as supersedeHere, undo } from "../../reconsolidation.js";
+import { SETTLE_ACTORS, supersede as supersedeHere, undo, withdrawSlot } from "../../reconsolidation.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
 import { bear, byAnyName, metaHere, some } from "./birth.js";
 import { REPLACED, landFields, later, setStamps, stampsOf } from "./land.js";
-import { noteRaised, raisedByUndone } from "./night-undone.js";
-import { TAKEN_BACK, dropTakenBack, needing, noteUndone, ownAfter, takenBack } from "./order.js";
+import { TAKEN_BACK, dropTakenBack, isWithdrawn, needing, noteWithdrawn, ownUnsettled, noteUndone, ownAfter, takenBack } from "./order.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { SettleHow } from "../../types.js";
 import type { Handler } from "../apply.js";
@@ -116,12 +115,12 @@ export const journalAppend: Handler<"journal.append"> = ({ store, action, payloa
 };
 
 /** Two memories that disagree, found on another computer (`flag`). One pair of memories is one question. Builder D. */
-export const flag: Handler<"flag"> = ({ store, tables, action, payload, here, gone }) => {
+export const flag: Handler<"flag"> = ({ store, tables, payload, seq, here, gone }) => {
   const [a, b] = [here(payload.a), here(payload.b)];
   if (gone.length > 0 || a === b) return { is: "already" };
-  if (raisedByUndone(tables, action)) return { is: "already", why: TAKEN_BACK };
+  // Withdrawn already, there or here.
+  if (isWithdrawn(tables, payload.pair) || store.contradiction(payload.pair)?.state === "withdrawn" || ownUnsettled(tables, seq, (x) => needing(a, b)(x) || needing(payload.a, payload.b)(x)).question) return { is: "already", why: TAKEN_BACK };
   const out = store.flagContradiction({ id: payload.pair, x: a, y: b, source: payload.source, day: store.livedDay() });
-  if (out.created) noteRaised(tables, action, out.id);
   if (out.id !== payload.pair) tables.join(payload.pair, out.id, "same-pair", store.now());
   return { is: out.created ? "applied" : "already" };
 };
@@ -133,7 +132,7 @@ export const flag: Handler<"flag"> = ({ store, tables, action, payload, here, go
  * recall, the reminder it carries) is this store's own arithmetic, through the
  * one door every settle goes by (`reconsolidation.ts#supersede`). Builder D.
  */
-export const settle: Handler<"settle"> = ({ store, tables, seq, payload: p, here, gone }) => {
+export const settle: Handler<"settle"> = ({ store, tables, action, seq, payload: p, here, gone }) => {
   const [a, b] = [here(p.a), here(p.b)];
   if (gone.length > 0 || a === b) return { is: "already" };
   const holds = p.holds === null ? null : here(p.holds);
@@ -141,7 +140,8 @@ export const settle: Handler<"settle"> = ({ store, tables, seq, payload: p, here
   const actor = actorOf(p.actor);
 
   // Taken back here since, and maybe settled again: that is behind this one in the log, and what it came to stands everywhere.
-  if (ownAfter(tables, "settle.undo", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
+  // A question withdrawn is no answer, and this is one.
+  if (ownUnsettled(tables, seq, (x) => needing(a, b)(x) || needing(p.a, p.b)(x)).settle) return { is: "already" };
   const stood = store.contradictionBetween(a, b);
   let clash: { what: string; stands: string | null; other: string | null } | null = null;
   if (stood?.state === "settled") {
@@ -156,7 +156,9 @@ export const settle: Handler<"settle"> = ({ store, tables, seq, payload: p, here
 
   // Flagged first under the pair's own id, so a settle and its undo name one pair on every computer.
   const day = store.livedDay();
-  const id = store.flagContradiction({ id: p.pair, x: a, y: b, source: "settle", day }).id;
+  // Withdrawn here, which its author hadn't heard: the answer stands, under an id of its own.
+  const name = store.contradiction(p.pair)?.state === "withdrawn" ? pairId(action.id, p.pair) : p.pair;
+  const id = store.flagContradiction({ id: name, x: a, y: b, source: "settle", day }).id;
   if (id !== p.pair) tables.join(p.pair, id, "same-pair", store.now());
   const pair = store.contradiction(id);
   const out = supersedeHere(store, { holds: holds ?? a, over: over ?? b, how: p.how as SettleHow, source: "settle", actor, why: p.why, ...(pair === undefined ? {} : { pair }) });
@@ -175,13 +177,25 @@ export function actorOf(said: string): SettleActor {
   return SETTLE_ACTORS.find((a) => a === said) ?? "session";
 }
 
-/** A settle taken back on another computer (`settle.undo`), through the same door an undo here goes by. Builder D. */
+/**
+ * A settle taken back on another computer (`settle.undo`), through the same
+ * door an undo here goes by. `withdrawn`: nobody had settled it, and the
+ * question itself is gone; one settled here stands. Builder D.
+ */
 export const settleUndo: Handler<"settle.undo"> = ({ store, tables, payload: p, seq, here, gone }) => {
   if (gone.length > 0) return { is: "already" };
   const [a, b] = [here(p.a), here(p.b)];
   // Settled again here since.
   if (ownAfter(tables, "settle", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
   const pair = store.contradictionBetween(a, b);
+  if (p.withdrawn === true) {
+    noteWithdrawn(tables, p.pair);
+    // Raised here too, unheard of there: that one is behind this in the log, and is a question still. So is an answer given since.
+    if (pair?.state !== "unsettled" || ownAfter(tables, "flag", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
+    // A proposal made here as well has its own way out, which puts back what it took.
+    const out = withdrawSlot(store, { pair: pair.id, actor: actorOf(p.actor), why: p.why });
+    return { is: out.ok || store.withdrawContradiction(pair.id) ? "applied" : "already" };
+  }
   if (pair?.state !== "settled") return { is: "already" };
   const out = undo(store, { pair: pair.via ?? pair.id, actor: actorOf(p.actor), why: p.why });
   return out.ok ? { is: "applied" } : { is: "aside", reason: `undo:${out.reason}`, retry: true };

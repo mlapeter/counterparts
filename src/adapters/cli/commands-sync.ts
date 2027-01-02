@@ -371,7 +371,7 @@ async function turnSyncOff(store: Store, io: Io, fetch: FetchLike): Promise<numb
   if (had !== null) await signOut(had, fetch);
   io.out("Sync is off, and this computer is signed out. The memory here is whole.");
   if (back > 0) io.out(`  ${String(back)} deleted ${back === 1 ? "memory" : "memories"} whose undo was waiting for your account ${back === 1 ? "is" : "are"} back here.`);
-  if (before.toSend > 0) io.out(`  ${String(before.toSend)} ${before.toSend === 1 ? "change" : "changes"} from here hadn't been sent yet. If you turn it on again, they go then.`);
+  if (before.toSend > 0) io.out(`  ${String(before.toSend)} ${before.toSend === 1 ? "change" : "changes"} from here hadn't been sent yet. If you turn it on again, ${before.toSend === 1 ? "it goes" : "they go"} then${before.heldForFolders + before.heldForOffFolders > 0 ? ", but for what waits for its folder" : ""}.`);
   io.out("  What your online account already has stays there, and your other computers go on syncing.");
   return EXIT.ok;
 }
