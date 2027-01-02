@@ -275,7 +275,7 @@ export function* askedOfNights(
 
 /**
  * The deleted memories whose words are still in the store: in the hours an undo has, or with an erase not finished. IN THE
- * ORDER A SWEEP ERASES THEM (`cli/removal.ts#sweepSteps`: erases begun, then holds by when they were placed), as each finds
+ * ORDER A SWEEP ERASES THEM (the console's `sweepSteps`: erases begun, then holds by when they were placed), as each finds
  * a night the way the one before left it, and two whose sentences stand side by side can leave it differently.
  */
 export function hiddenRows(db: Db, denied: (id: string) => boolean): { id: string; title: string | null; body: string }[] {

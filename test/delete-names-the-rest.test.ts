@@ -29,6 +29,10 @@ import { REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
 
 const HERE = "/work/kiln";
 const AWAY = "/work/orchard";
+/** What the answer says of one it gives by id only, whatever the reason. */
+const SHUT_ONE =
+  "That yes doesn't cover the one not named here: say that it is in a folder that's off, or can't be named here for another reason. " +
+  "Don't open or describe it, and delete it by its id only if the person, told that, asks for it.";
 const LINES = [
   "Ottoline fires the kiln on Fridays.",
   "The kiln is Ottoline's job, at the end of the week.",
@@ -159,6 +163,8 @@ describe("in chat", () => {
     const r = await remove(merged);
     expect(String(r["note"])).toContain(`"${LINES[2]!}" (${ids[2]!}); 2 more (${ids[3]!}, ${ids[4]!}).`);
     expect(r["stillHere"]).toMatchObject({ more: ids.slice(3), unnamed: [] });
+    // Nobody can agree to an id alone.
+    expect(String(r["note"])).toEndWith("Ask the person whether the other memories should go too. Look up those given only by id and say what they are first: a yes covers only what the person was told. On a yes, delete each by its id.");
   });
 
   test("told in confidence: its id, and no title or reason", async () => {
@@ -168,7 +174,7 @@ describe("in chat", () => {
     const said = JSON.stringify(await remove(merged));
     expect(said).toContain(`; 1 not named here (${held}).`);
     expect(said).toContain(plain);
-    expect(said).toContain("Ask the person whether the other memories should go too; don't open or describe the one not named here. On a yes, delete each by its id.");
+    expect(said).toContain(`Ask the person whether the other memory should go too. On a yes, delete it by its id. ${SHUT_ONE}`);
     expect(said).not.toMatch(/confidence|switched off/);
     expect(said).not.toContain("selling");
   });
@@ -193,6 +199,8 @@ describe("in chat", () => {
     expect(on.named.map((x) => x.id)).toEqual([here]);
     expect(on.unnamed).toEqual([away]);
     expect(on.said).toContain(`"${LINES[0]!}" (${here}); 1 not named here (${away}).`);
+    // The same words as for one told in confidence: they give no reason away, and the yes isn't for it.
+    expect(stillSaidAsk(on)).toEndWith(SHUT_ONE);
     // Nothing nameable: said, and still no title.
     const none = stillSaid(s.counterpart.store, merged, [], { on: () => false });
     expect(none.said).toBe(`${STAYS}2 not named here (${here}, ${away}).`);
@@ -207,7 +215,7 @@ describe("in chat", () => {
     expect((await ask({ id: held }))["reason"]).toBe("not-shown");
     const merged = night({ action: "merge", ids: [plain, held], text: MERGED });
     const first = String((await remove(merged))["note"]);
-    expect(first).toEndWith("On a yes, delete each by its id.");
+    expect(first).toEndWith(SHUT_ONE);
     // What the answer gave opens nothing else.
     expect((sc(await s.call("remember", { remark: { id: held, about: "work", why: "a try" } }))["remark"] as Record<string, unknown>)["reason"]).toBe("not-shown-or-gone");
     const quiet = await ask({ id: held });
@@ -321,7 +329,7 @@ describe("in chat", () => {
     const still = stillSaid(s.counterpart.store, merged, [], { quiet: true });
     expect(still).toMatchObject({ named: [], more: [], unnamed: ids });
     expect(still.said).not.toContain("Ottoline");
-    expect(stillSaidAsk(still)).toBe("Ask only whether the other memories should go too; don't open or describe them. On a yes, delete each by its id.");
+    expect(stillSaidAsk(still)).toBe("Tell the person that the other memories are in a folder that's off, or can't be named here for another reason. Don't open or describe them, and delete one by its id only if the person, told that, asks for it.");
   });
 
   test("more than ten by id: ten, and how many others", async () => {
@@ -494,7 +502,44 @@ test("the words beside a feeling, and what would settle an item, are named with 
     expect(answer).toContain(`(${felt}, in the words beside a feeling)`);
     expect(answer).toContain(`(${open}, in what would settle it)`);
     expect(answer).not.toContain(calm);
+    expect(answer).toContain("Where it is only in the words beside a feeling or in what would settle it, deleting removes that whole memory, not just those words.");
   }
+  // Put away since: no longer named for its feeling, as it wouldn't be for its words.
+  s.counterpart.store.archive(felt, "test");
+  const later = stillSaid(s.counterpart.store, id, []);
+  expect(later.named.map((x) => x.id)).toEqual([open]);
+  expect(later.said).toContain("Where it is only in what would settle it, deleting removes");
+});
+
+// ONE YES FOR ALL OF THEM (2027-01-02), so none that has nothing to do with it.
+test("a phrase everybody uses names no memory about something else, in chat and at the console", async () => {
+  const phrase = "We will see how it goes.";
+  const others = [
+    await save(`The sourdough came out flat again, so less water next time. ${phrase}`),
+    await save(`Bram has had a cold since Sunday and stays in bed. ${phrase}`),
+    await save(`The roof over the shed leaks at the north corner. ${phrase}`),
+    await save(`The new fence posts are in, the gate comes later. ${phrase}`),
+  ];
+  const id = await save(phrase);
+  s.counterpart.close();
+  const plan = (await cli(["remove", id])).split("\n").filter((l) => l.includes("STILL HERE"));
+  expect(plan).toEqual([]);
+  s = server();
+  const gone = await remove(id);
+  expect(gone["stillHere"]).toBeUndefined();
+  for (const x of others) expect(JSON.stringify(gone)).not.toContain(x);
+});
+
+test("a title names only the newer version that carried it along, not a memory that has the same one", async () => {
+  const tell = async (args: Record<string, unknown>): Promise<string> => String(sc(await s.call("remember", args))["id"]);
+  const id = await tell({ text: "Glazes, sponges and a new kiln shelf.", title: "For the market stall" });
+  const same = await tell({ text: "Two lanterns and the long tablecloth.", title: "For the market stall" });
+  const worded = await tell({ text: "Ottoline painted a sign for the market stall on Tuesday." });
+  const newer = await tell({ text: "Only the sponges are left to get.", updates: id, how: "changed" });
+  expect(s.counterpart.store.row(newer)?.title).toBe("For the market stall");
+  const note = String((await remove(id))["note"]);
+  expect(note).toContain(`"For the market stall" (${newer})`);
+  for (const x of [same, worded]) expect(note).not.toContain(x);
 });
 
 test("a feeling an update copied from the deleted memory isn't named for it: its words go with the erase", () => {

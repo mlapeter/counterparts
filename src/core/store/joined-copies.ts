@@ -16,7 +16,7 @@
 import { SETTLES_WHEN_META_KEY } from "../types.js";
 import { sentencesOf } from "../time.js";
 import { indexTerms } from "./cache.js";
-import { quotesOf } from "./night-words.js";
+import { quotedByReason } from "./night-words.js";
 import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
 import type { Store } from "./index.js";
 import type { MemoryRow } from "./operational.js";
@@ -172,13 +172,12 @@ export function writtenFrom(store: Store, ids: readonly string[]): string[] {
 const READ_AT_MOST = 100;
 
 /**
- * What may say what this one said, to be asked. By the word index: two words of it that few others have. And by its title
- * as it stands, which an update can carry along; in any writing but plain letters, which the index doesn't have, by its
- * first sentences too. `ids`: the memories whose title or words do. `may`: the same of any other text, which no index has.
+ * What may say what this one said, to be asked. By the word index: two words of it that few others have. And in any
+ * writing but plain letters, which the index doesn't have, by its first sentences as they stand. `ids`: the memories
+ * whose title or words do. `may`: the same of any other text, which no index has.
  */
-function maySay(store: Store, memory: { readonly title: string | null; readonly body: string }): { readonly ids: readonly string[]; readonly may: (text: string) => boolean } {
-  const text = `${memory.title ?? ""}\n${memory.body}`;
-  const terms = [...new Set(indexTerms(text))];
+function maySay(store: Store, body: string): { readonly ids: readonly string[]; readonly may: (text: string) => boolean } {
+  const terms = [...new Set(indexTerms(body))];
   const many = Math.max(20, store["cache"].get<{ n: number }>("SELECT COUNT(*) AS n FROM doc_lens")!.n * 0.05);
   const df = store.docFrequency(terms);
   const few = terms.filter((t) => (df.get(t) ?? 0) <= many).sort((a, b) => (df.get(a) ?? 0) - (df.get(b) ?? 0)).slice(0, 60);
@@ -189,8 +188,8 @@ function maySay(store: Store, memory: { readonly title: string | null; readonly 
     least,
     READ_AT_MOST,
   );
-  const plain = !/[^\p{ASCII}\p{P}\p{S}\s]/u.test(text);
-  const said = [memory.title ?? "", ...(plain ? [] : sentencesOf(memory.body).slice(0, 8))].map((t) => t.trim().replace(/[\p{P}\s]+$/u, "")).filter((t) => t.length >= (plain ? 8 : 4));
+  const plain = !/[^\p{ASCII}\p{P}\p{S}\s]/u.test(body);
+  const said = plain ? [] : sentencesOf(body).slice(0, 8).map((t) => t.trim().replace(/[\p{P}\s]+$/u, "")).filter((t) => t.length >= 4);
   const like = said.length === 0 ? [] : store["ops"].all<{ id: string }>(
     `SELECT id FROM memories WHERE type = 'memory' AND archived = 0 AND (${said.map(() => "instr(COALESCE(title, '') || char(10) || body, ?) > 0").join(" OR ")}) LIMIT ?`,
     ...said,
@@ -204,14 +203,37 @@ function maySay(store: Store, memory: { readonly title: string | null; readonly 
 }
 
 /**
+ * The newer versions of it, held now, that carried its title along (`counterpart-deposit.ts#carryTitle`). Only these are
+ * named for a title: two memories called "Shopping list" have nothing to do with each other.
+ */
+function carryingItsTitle(store: Store, memory: { readonly id: string; readonly title: string | null }): string[] {
+  const title = memory.title?.trim() ?? "";
+  if (title === "") return [];
+  const seen = new Set([memory.id]);
+  for (const at of seen) {
+    for (const p of store.contradictionsOf([at]).get(at) ?? []) if (p.state === "settled" && p.over === at && p.holds !== null) seen.add(p.holds);
+    const next = store.row(at)?.superseded_by;
+    if (next !== null && next !== undefined) seen.add(next);
+  }
+  return [...seen].slice(1).filter((x) => {
+    const row = store.row(x);
+    return row?.type === "memory" && row.archived === 0 && row.superseded_by === null && row.title?.trim() === title;
+  });
+}
+
+/**
  * The beliefs and memories held now that say what this memory said, told as a night's sentence is (`night-words.ts`):
- * nothing links them to it. `says`: in its title or words. `feels`: in the words beside a feeling or a trait on it.
+ * nothing links them to it. `says`: in its title or words, or it is a newer version with its title. `feels`: in the words beside a feeling or a trait on it.
  * `settles`: in what would settle it. An erase leaves those two on purpose, so the person is told.
+ *
+ * A phrase three other memories have is everybody's, however long, as for a reason (`quotedByReason`): the person is asked
+ * about all of these at once, and deleting "We will see how it goes." must not offer up three memories about other things.
+ *
  * Left to those who look after them: a night's own entry (it is shown without those sentences already), a chapter and a
  * handoff (`self/mentions.ts`), a person card's fact.
  */
 function sayingIt(store: Store, memory: { readonly id: string; readonly title: string | null; readonly body: string }, gone: readonly string[]): OtherWords[] {
-  const { ids, may } = maySay(store, memory);
+  const { ids, may } = maySay(store, memory.body);
   const db = store["ops"];
   const held = db.all<{ id: string; title: string | null; body: string }>(
     `SELECT id, title, body FROM memories
@@ -222,13 +244,15 @@ function sayingIt(store: Store, memory: { readonly id: string; readonly title: s
       ORDER BY id`,
     ...ids,
   );
-  const quotes = quotesOf(store, db, memory, gone);
+  const quotes = quotedByReason(store, db, { title: null, body: memory.body }, gone);
+  const carried = new Set(carryingItsTitle(store, memory));
   // Not the words an update copied from this one's own feeling: they go with it (`owner-op-seam.ts#blankCopiedFeelingWords`).
   const beside = (["feelings", "traits"] as const).flatMap((t) => {
     if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", t) === undefined) return [];
     return db.all<{ id: string; text: string }>(
       `SELECT DISTINCT f.memory_id AS id, f.carried_by AS text FROM ${t} f JOIN memories m ON m.id = f.memory_id
-        WHERE f.carried_by != ''
+        WHERE f.carried_by != '' AND m.archived = 0 AND m.superseded_by IS NULL
+          AND (m.type = 'memory' OR (m.type = 'schema' AND m.meta LIKE '%"role":"belief"%'))
           AND NOT (f.carried_by IN (SELECT carried_by FROM ${t} WHERE memory_id = ?) AND m.rowid > (SELECT rowid FROM memories WHERE id = ?))
         ORDER BY f.memory_id`,
       memory.id,
@@ -241,7 +265,7 @@ function sayingIt(store: Store, memory: { readonly id: string; readonly title: s
   );
   const say = (rows: readonly { readonly id: string; readonly text: string | null }[], how: OtherWords["how"]): OtherWords[] =>
     rows.filter((r) => typeof r.text === "string" && may(r.text) && quotes(r.text)).map((r) => ({ id: r.id, how }));
-  return [...held.filter((m) => quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => ({ id: m.id, how: "says" as const })), ...say(beside, "feels"), ...say(settles, "settles")];
+  return [...[...held.filter((m) => !carried.has(m.id) && quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id), ...carried].map((x) => ({ id: x, how: "says" as const })), ...say(beside, "feels"), ...say(settles, "settles")];
 }
 
 /** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. */
