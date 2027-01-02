@@ -50,3 +50,9 @@
 {"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "settle", "steps": 4, "looked": 3, "red": 0, "redOrders": {}}
 {"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "settle", "steps": 5, "looked": 21, "red": 0, "redOrders": {}}
 {"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "settle", "steps": 6, "looked": 109, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "night", "steps": 1, "looked": 0, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "night", "steps": 2, "looked": 0, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "night", "steps": 3, "looked": 0, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "night", "steps": 4, "looked": 3, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "night", "steps": 5, "looked": 21, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "night", "steps": 6, "looked": 109, "red": 0, "redOrders": {}}
