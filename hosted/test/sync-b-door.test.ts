@@ -533,7 +533,7 @@ describe("what a computer is called", () => {
           db.close();
         }
       };
-      const ann = await computer(r, "cmp_ann", { email: ANN, name: "Anns-<b>Mac</b>\u202e" });
+      const ann = await computer(r, "cmp_ann", { email: ANN, name: "Anns-\u2028\ufeff<b>Mac\u2029</b>\u202e\u061c" });
       assert.ok(ann.signedIn.html.includes("it will be called <strong>Anns-&lt;b&gt;Mac&lt;/b&gt;</strong>"));
       const account = async (c: Computer): Promise<string> => (await c.signedIn.browser.go("/account")).text();
       const nameOf = async (): Promise<unknown> => ((await call(r.origin, ann.token, "computers")).body as { computers: { name: string }[] }).computers[0]!.name;

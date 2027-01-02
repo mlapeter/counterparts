@@ -451,8 +451,8 @@ export class RateLimit {
   }
 }
 
-/** Controls and direction marks. */
-export const NOT_IN_A_NAME = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
+/** Controls, direction marks, line and paragraph breaks, and the mark that shows nothing. */
+export const NOT_IN_A_NAME = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
 /** A computer's name as a page may show it: no controls, no direction marks, 60 characters at most. */
 export function computerLabel(raw: unknown): string | null {
   const t = typeof raw === "string" ? [...raw.replace(NOT_IN_A_NAME, "").trim()].slice(0, 60).join("") : "";
