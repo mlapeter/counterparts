@@ -14,7 +14,7 @@
  * Ids, moments and fixed reasons. Never a word of anybody's.
  */
 import { mergeDayArchive } from "./defaults.js";
-import { lastWord, noteWord, wordsOn } from "./last-word.js";
+import { dropWord, lastWord, noteWord, wordsOn } from "./last-word.js";
 import { noteTags } from "./tag-words.js";
 import type { MemoryRow, Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
@@ -63,6 +63,9 @@ function noteSettleBack(t: SyncTables, x: Ref, y: Ref, n: Name): void {
 
 /** What a pair's source says when a settle made the pair, and nobody had asked. */
 export const MADE_BY_A_SETTLE: ReadonlySet<string> = new Set(["settle", "write", "fulfilled", "dream-merge", "reminder-moved", "fold", "interference", "retell"]);
+
+/** And when a core memory gave way to what had built up against it (`revision.ts`). */
+export const PRESSURE_SOURCE = "pressure";
 
 // ── out of recall, and back ─────────────────────────────────────────────────
 
@@ -152,6 +155,19 @@ export function noteCoreWord(t: SyncTables, a: AnyAction, seq: number | null): v
 export function coreWord(t: SyncTables, id: Ref): (Name & { readonly id: string; readonly kept: boolean }) | null {
   const word = lastWord(t, wordsOn(t, coreKey(id)));
   return word === null ? null : { at: word.at, computer: word.computer, id: word.id, kept: word.says === "in" };
+}
+
+/**
+ * One of its own that never went is taken out of the queue (`tables.ts#takeOut`), to be read again from the rows or not to
+ * go at all. So it was never said: no word of it stands, and a memory brought back here is still to be told.
+ */
+export function unnoteOwn(t: SyncTables, a: { readonly id: string; readonly kind: string; readonly payload: unknown }): void {
+  for (const { key } of t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE 'last.%' AND instr(value, ?) > 0", a.id)) dropWord(t, key, a.id);
+  const p = a.payload as { readonly old?: Ref; readonly of?: Name } | null;
+  if (a.kind !== "supersede.undo" || p?.old === undefined || p.of === undefined) return;
+  const [old, of] = [t.here(p.old), p.of];
+  const left = list<Back>(t, backKey(old)).filter((b) => b.at !== of.at || b.computer !== of.computer);
+  t.set(backKey(old), left.length === 0 ? null : JSON.stringify(left));
 }
 
 // ── read off a store's own rows ─────────────────────────────────────────────
