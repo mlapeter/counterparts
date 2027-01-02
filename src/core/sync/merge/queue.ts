@@ -43,7 +43,7 @@ const STEP_ROWS = 200;
 export function* queueingRows(store: Store, opts: { readonly again?: boolean } = {}): Generator<void, QueuedRows> {
   const computer = store.syncRead((t) => (t.on() ? t.computer() : null)) ?? null;
   if (computer === null) return { queued: 0, left: [] };
-  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
+  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), keep: (id, why) => store.syncStep((t) => t.keepHere(id, why, store.now())) });
   yield;
   const at = store.now();
   const refused: LeftBehind[] = [];

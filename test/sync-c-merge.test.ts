@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { openDb } from "../src/core/store/db.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
-import { draftsOf, isLaterPart, readRows } from "../src/core/sync/merge/rows.js";
+import { openServer } from "../src/adapters/mcp/index.js";
+import { draftsOf, isLaterPart, madeHereWords, readRows } from "../src/core/sync/merge/rows.js";
 import type { QueuedRows } from "../src/core/sync/merge/queue.js";
 import type { Ref } from "../src/core/sync/types.js";
 import { computer, picture } from "./sync-d-fixture.js";
@@ -277,23 +278,63 @@ describe("a whole life", () => {
     const SECRET = "Casimir is being let go at the end of the month.";
     const fenced = await save(c, { title: "Work", text: SECRET, people: ["Casimir", "Odile"] });
     const open_ = await save(c, { title: "Walnuts", text: "Odile can't eat walnuts.", people: ["Odile"] });
-    const night = (id: string, journal: string): void => {
-      c.store.openDream({ id, day: c.store.livedDay(), date: "2026-12-01", shown: [fenced, open_] });
+    const night = (id: string, journal: string, shown: Ref[] = [open_]): void => {
+      c.store.openDream({ id, day: c.store.livedDay(), date: "2026-12-01", shown });
       c.store.updateDream(id, { state: "journaled", title: "A night", journal });
     };
     night("drm_aaaaaaaaaaaa", `I thought of this: ${SECRET} It stayed with me.`);
     night("drm_bbbbbbbbbbbb", "Walnuts, and who can't have them.");
+    night("drm_cccccccccccc", "Somebody loses his job, and nobody has told him.", [fenced, open_]);
+    night("drm_dddddddddddd", "A long corridor.", []);
     const { drafts, left } = readRows(c.store, { computer: "cmp_invented", heldBack: (id) => (id === fenced ? "fenced" : null) });
     const all = JSON.stringify(drafts);
-    for (const no of [fenced, "Casimir", "let go at the end"]) expect([no, all.includes(no)]).toEqual([no, false]);
+    for (const no of [fenced, "Casimir", "let go at the end", "drm_cccccccccccc", "drm_dddddddddddd"]) expect([no, all.includes(no)]).toEqual([no, false]);
     for (const yes of [open_, "drm_bbbbbbbbbbbb", "Odile"]) expect([yes, all.includes(yes)]).toEqual([yes, true]);
-    expect(left.filter((l) => l.why !== "starter").map((l) => l.why).sort()).toEqual(["fenced", "named-by-what-stays", "quotes-what-stays"]);
+    expect(left.filter((l) => l.why !== "starter").map((l) => l.why).sort()).toEqual(["fenced", "made-from-not-known", "made-from-what-stays", "named-by-what-stays", "quotes-what-stays"]);
+    expect(madeHereWords(left)).toBe(
+      "1 memory, dream or reflection stays on this computer, because a night made it from a memory you keep here. 1 dream or reflection stays too, because it doesn't say what it was made from, and it may be a memory you keep here.",
+    );
+    // Nothing kept here: every night goes, the one that says nothing of its making too.
+    expect(readRows(c.store, { computer: "cmp_invented", heldBack: () => null }).left.filter((l) => l.why.startsWith("made-"))).toEqual([]);
     // Deleted, its id does go: it may have travelled before the folder was fenced.
     c.now += 1_000;
     await c.server.call("recall", { handle: fenced });
     await c.server.call("remember", { remove: { id: fenced } });
     expect(c.store.holdState(fenced)).not.toBeNull();
     expect(readRows(c.store, { computer: "cmp_invented", heldBack: (id) => (id === fenced ? "fenced" : null) }).drafts.filter((d) => d.kind === "hold")).toHaveLength(1);
+  });
+
+  test("what a night made before sync from a memory kept here stays, and what was made of that, and nothing done to it later sends it", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const KEPT = "The merger with Quillfeather closes at noon on the last day of March.";
+    const kept = await save(a, { title: "Work", text: KEPT });
+    const other = openServer({ dir: a.dir, session: "sess_open", scope: "/work/open", storeNow: () => a.now, timeZone: "UTC" });
+    const inOpen = async (text: string): Promise<Ref> => String((await other.call("remember", { title: text.slice(0, 12), text })).structuredContent["id"]);
+    const papers = await inOpen("The papers are with the notary on the square.");
+    const ferry = await inOpen("The ferry leaves from the north pier on Sundays.");
+    other.counterpart.close();
+    const made = (body: string, meta: Record<string, unknown>): Ref => a.store.put({ type: "memory", kind: "fact", title: body.slice(0, 14), body, source: "authored", meta } as never);
+    const merged = made("Quillfeather is done by noon at the end of March; papers at the notary's.", { dream: "drm_eeeeeeeeeeee", mergedFrom: [kept, papers] });
+    const gist = made("A deal with a bird's name ends in spring.", { dream: "drm_ffffffffffff", dreamed: true, sources: [merged, ferry] });
+    const fine = made("Papers, a notary and a ferry.", { dream: "drm_ffffffffffff", dreamed: true, sources: [papers, ferry] });
+    const entry = made("I keep thinking of what ends in March.", { cites: [kept] });
+    a.store.fenceWith((folder) => folder === "/work/a");
+    b.store.fenceWith(() => false);
+    const [r] = await firstMerge(a, b);
+    expect(r!.left.filter((l) => l.why === "made-from-what-stays").map((l) => l.id).sort()).toEqual([merged, gist, entry].sort());
+    for (const id of [papers, ferry, fine]) expect([id, b.store.row(id)?.body]).toEqual([id, a.store.row(id)!.body]);
+    // A feeling, a tag, a correction: on this computer, and nowhere else.
+    a.now += HOUR;
+    a.server.counterpart.addFeelings(gist, [{ whose: "self", core: "calm", emotion: "calm", strength: 0.5, carriedBy: "the spring" }] as never);
+    a.did(() => a.store.tagMemory(merged, ["quillfeather"], "owner"));
+    a.did(() => a.store.revise(gist, { body: "A deal with a bird's name ends at the end of March.", reason: "corrected" }));
+    await exchange(a, b);
+    a.store.syncStep((t) => void t.set("rowsOwed", null));
+    queueRows(a.store, { again: true });
+    await exchange(a, b);
+    const sent = JSON.stringify(a.store.syncRead((t) => t.db.all("SELECT * FROM sync_queue")));
+    for (const no of ["Quillfeather", "quillfeather", "bird's name", "ends in March", merged, gist, entry]) expect([no, sent.includes(no)]).toEqual([no, false]);
+    for (const id of [kept, merged, gist, entry]) expect(b.store.row(id)).toBeUndefined();
   });
 
   test("what was added while sync was off reaches the others, to a memory of one's own and to one that came; nothing else goes again", async () => {

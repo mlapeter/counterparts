@@ -30,7 +30,7 @@ import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, strengthAsWritten } from "../as-written.js";
-import { SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
+import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { asksOf, cutFrom } from "../delete-state.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
@@ -44,7 +44,7 @@ export interface LeftBehind {
   readonly id: Ref;
   /**
    * `librarian:<reason>`, `starter`, `card-fact`, `no-git-address`, `on-this-computer`, `names-a-deleted-memory`,
-   * `night-undone`, `other-side-left`, `quoted-an-erased-memory`, `too-big`, `version-too-big`.
+   * `night-undone`, `made-from-what-stays`, `made-from-not-known`, `quotes-what-stays`, `other-side-left`, `quoted-an-erased-memory`, `too-big`, `version-too-big`.
    */
   readonly why: string;
 }
@@ -86,6 +86,29 @@ export function secretOf(store: Store): string {
 }
 
 const NO_ADDRESS = "no-git-address";
+const MADE_OF_KEPT = "made-from-what-stays";
+const FROM_UNKNOWN = "made-from-not-known";
+
+/** The memories a row says it was made from: a merge's, a gist's or a fold's, a reflection's, a belief's new wording's. */
+function madeFrom(row: MemoryRow | undefined): Ref[] {
+  const bag = bagOf(row?.meta ?? "{}");
+  return ["mergedFrom", "sources", "cites", "revisedFrom", "groundedIn"].flatMap((k) => (Array.isArray(bag[k]) ? textsOf(bag[k]) : typeof bag[k] === "string" ? [bag[k] as string] : []));
+}
+
+/**
+ * WHAT STAYED because of what a night made it from, for the person, where sync is turned on. Null: nothing did.
+ * Memories and nights, by their reason.
+ */
+export function madeHereWords(left: readonly LeftBehind[]): string | null {
+  const made = left.filter((l) => l.why === MADE_OF_KEPT).length;
+  const unknown = left.filter((l) => l.why === FROM_UNKNOWN).length;
+  const things = (n: number): string => (n === 1 ? "1 memory, dream or reflection" : `${String(n)} memories, dreams and reflections`);
+  const said = [
+    ...(made > 0 ? [`${things(made)} ${made === 1 ? "stays" : "stay"} on this computer, because a night made ${made === 1 ? "it" : "them"} from a memory you keep here.`] : []),
+    ...(unknown > 0 ? [`${unknown === 1 ? "1 dream or reflection stays" : `${String(unknown)} dreams and reflections stay`} too, because ${unknown === 1 ? "it doesn't" : "they don't"} say what ${unknown === 1 ? "it was" : "they were"} made from, and it may be a memory you keep here.`] : []),
+  ];
+  return said.length === 0 ? null : said.join(" ");
+}
 const NO_LIMIT = 1_000_000_000;
 
 export interface ReadOptions {
@@ -98,6 +121,8 @@ export interface ReadOptions {
   readonly heldBack?: (id: Ref) => string | null;
   /** With `heldBack`: is this folder kept here? Null: can't be told, which also means don't send. */
   readonly folderFenced?: (folder: string) => boolean | null;
+  /** Write down that it stays, and why, for what is done to it from now on. */
+  readonly keep?: (id: Ref, why: string) => void;
   /** What `markOf` is keyed with, when not this store's own: an uploaded file is read with the key of the store it goes into, so that the same file again says the same. */
   readonly key?: string;
   /** Tests: a smaller entry. */
@@ -183,6 +208,9 @@ class Reader {
   private readonly toComputers: boolean;
   /** What its folder keeps here. */
   private readonly kept = new Set<Ref>();
+  /** Nights and reflections that stay for what they were made from, and why. */
+  private readonly nightsHere = new Map<Ref, string>();
+  private readonly keep: (id: Ref, why: string) => void;
   private secret: string | undefined;
   private whole = false;
   private readonly timeUp = stepClock();
@@ -195,6 +223,7 @@ class Reader {
     this.heldBack = opts.heldBack ?? ((): null => null);
     this.toComputers = opts.heldBack !== undefined;
     this.secret = opts.key;
+    this.keep = opts.keep ?? ((): void => undefined);
     this.folderFenced = opts.folderFenced ?? ((): false => false);
     this.denied = new Set(store.deniedIds());
     this.held = store.holds().map((h) => {
@@ -220,6 +249,13 @@ class Reader {
       this.kept.add(row.id);
       this.stays(row.id, why);
     });
+    this.nightsOfKept();
+    if (this.kept.size > 0) {
+      yield* this.each(rows, (row) => {
+        if (row.id === page || this.kept.has(row.id) || !this.madeOfKept(row)) return;
+        this.keepWhatWasMade(row.id);
+      });
+    }
     const sent: MemoryRow[] = [];
     for (const cards of [true, false]) {
       yield* this.each(rows, (row) => {
@@ -253,7 +289,7 @@ class Reader {
   /** Null, or why its folder keeps it here. A handoff kept for want of a git address: its folder may have one by now (`handoff`). */
   private mayGo(row: MemoryRow): string | null {
     if (this.roleOf(row) === "entity") return null;
-    const why = this.heldBack(row.id);
+    const why = this.heldBack(row.id) ?? (!this.whole && this.toComputers && this.madeOfKept(row) && this.store.syncRead((t) => t.travelled(row.id)) !== true ? MADE_OF_KEPT : null);
     return why === NO_ADDRESS && this.roleOf(row) === HANDOFF_ROLE ? null : why;
   }
 
@@ -383,6 +419,51 @@ class Reader {
     if (earlierHandoffOf(row) !== null) return null;
     if (row.archived === 1 && mergeDayArchive(row.archived_reason) !== "travels") return `librarian:${row.archived_reason ?? "unknown"}`;
     return null;
+  }
+
+  /**
+   * WHAT A NIGHT MADE FROM A MEMORY THAT STAYS, STAYS: a merge, a gist or a fold has its words, in whatever words. One
+   * kept source keeps the whole. So does what was made from that in turn, and a belief's new wording that took a kept
+   * memory's. Written down (`keep`), so that what is done to it later doesn't send it either.
+   */
+  private madeOfKept(row: MemoryRow): boolean {
+    const seen = new Set<Ref>([row.id]);
+    for (const at of seen) {
+      for (const x of madeFrom(at === row.id ? row : this.store.row(at))) {
+        if (this.isKept(x)) return true;
+        seen.add(x);
+      }
+    }
+    return false;
+  }
+  private keepWhatWasMade(id: Ref): void {
+    // It went before, or came from another computer: what becomes of it has to follow, so it goes on as it was.
+    if (typeof bagOf(this.store.row(id)?.meta ?? "{}")[FROM_COMPUTER_META] === "string" || this.store.syncRead((t) => t.travelled(id)) === true) return;
+    this.kept.add(id);
+    this.stays(id, MADE_OF_KEPT);
+    this.keep(id, MADE_OF_KEPT);
+  }
+
+  /**
+   * A NIGHT'S DREAM AND REFLECTION stay when any memory they used stays, or when there are memories that stay and the
+   * night doesn't say which it used. Before the rows are read: a reflection's entry is a memory with its words.
+   */
+  private nightsOfKept(): void {
+    if (this.kept.size === 0) return;
+    const { store } = this;
+    const of = (id: Ref, used: readonly (Ref | null)[], parent: Ref | null): void => {
+      const known = used.filter((x): x is Ref => x !== null);
+      const row = (x: Ref): MemoryRow | undefined => store.row(x);
+      const from = known.some((x) => this.isKept(x) || ((r) => r !== undefined && this.madeOfKept(r))(row(x))) || (parent !== null && this.nightsHere.get(parent) === MADE_OF_KEPT);
+      if (from) this.nightsHere.set(id, MADE_OF_KEPT);
+      else if (known.length === 0) this.nightsHere.set(id, FROM_UNKNOWN);
+    };
+    for (const d of store.dreams({ limit: NO_LIMIT })) if (d.journal !== null) of(d.id, [...idsIn(d.shown), ...store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2])], null);
+    for (const r of store.reflections({ limit: NO_LIMIT })) {
+      if (r.entry === null && r.share === null) continue;
+      of(r.id, [...idsIn(r.shown), ...idsIn(r.cites), ...idsIn(r.share_cites)], r.dream_id);
+      if (r.entry_id !== null && this.nightsHere.has(r.id) && !this.kept.has(r.entry_id)) this.keepWhatWasMade(r.entry_id);
+    }
   }
 
   /** Does this text have a sentence of a memory its folder keeps here? */
@@ -648,6 +729,11 @@ class Reader {
         this.stays(d.id, "names-a-deleted-memory");
         continue;
       }
+      const here = this.nightsHere.get(d.id);
+      if (here !== undefined) {
+        this.stays(d.id, here);
+        continue;
+      }
       if (this.quotesKept(d.title, d.journal)) {
         this.stays(d.id, "quotes-what-stays");
         continue;
@@ -664,6 +750,11 @@ class Reader {
       const [shown, cites, shareCites] = [idsIn(r.shown), idsIn(r.cites), idsIn(r.share_cites)];
       if (this.namesHeld([...shown, ...cites, ...shareCites, r.entry_id]) || this.tellsOfHeld(r.entry, r.share)) {
         this.stays(r.id, "names-a-deleted-memory");
+        continue;
+      }
+      const here = this.nightsHere.get(r.id);
+      if (here !== undefined) {
+        this.stays(r.id, here);
         continue;
       }
       if (this.quotesKept(r.entry, r.share)) {
