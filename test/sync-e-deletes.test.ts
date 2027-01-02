@@ -1438,6 +1438,32 @@ describe("a computer that had sync off while the others went on", () => {
     expect([b.store.reflection("rfl_late")?.entry, b.store.reflection("rfl_words"), b.store.syncRead((t) => t.waiting().length)]).toEqual([REDACTED_REFLECTION, undefined, 1]);
   });
 
+  for (const how of ["erased with sync off", "erased with sync on, and its rows are read again"] as const)
+    test(`a reflection only one computer ties to the erased memory is emptied on the others too: ${how}`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      // Tied on the laptop alone: what the desk was told of it names nothing.
+      const entry = a.did(
+        () => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the week", body: "It stayed with me all week, in words of its own.", meta: { reflection: "rfl_week", cites: [id] }, source: "reflection", learnedOn: "2026-12-01" }),
+        (x) => [{ kind: "save", payload: { memory: ((m) => ({ ...m, meta: { ...m.meta, cites: [] } }))(asWritten(a.store, x)!) } }],
+      );
+      await rounds(a, b);
+      expect([b.store.row(entry)?.body, b.store.row(id)?.body]).toEqual(["It stayed with me all week, in words of its own.", WORDS]);
+      if (how === "erased with sync off") off(a);
+      await remove(a, id);
+      if (how !== "erased with sync off") await rounds(a);
+      pass(DAY + HOUR);
+      await worker(a);
+      if (how !== "erased with sync off") {
+        await rounds(a);
+        off(a);
+      }
+      await on(a);
+      await rounds(a, b);
+      await rounds(a, b);
+      expect([a, b].map((c) => [c.name, c.store.isErased(id), c.store.row(entry)?.body])).toEqual([a, b].map((c) => [c.name, true, REDACTED_REFLECTION]));
+    });
+
   test("nor do they come back under the name another computer gave the same reflection, and nobody is asked which of the two is right", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);

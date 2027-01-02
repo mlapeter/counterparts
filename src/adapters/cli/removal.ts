@@ -1064,6 +1064,7 @@ export function ownerRemoval(
   // Every reason here is asked about, and that is most of what the write would take: so before it, and again in it for what came since.
   const asked = hasSynced(store["ops"]) ? likeThese(store, [plan, ...plan.copies].map((t) => t.targetId)) : null;
   if (asked !== null) for (const r of everyReason(store["ops"])) asked(r.why);
+  const named = new Map<string, readonly string[]>();
   const said: { stage: string; target: string }[] = (told = []);
   store.withAction(
     // A write of its own inside: with sync off `withAction` makes none.
@@ -1077,9 +1078,15 @@ export function ownerRemoval(
       // One being finished went dark when it was cut short, and was told of then (or, with sync turned on since, by the first merge).
       if (opts.finish !== true) append("dark");
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
+      // Which rows it takes its words from, by id: told with the erase, and kept for when the rows here are read again.
+      if (says !== null) for (const id of all) {
+        const rows = rowsSaying(store, id, says);
+        named.set(id, rows);
+        if (rows.length > 0) store.syncStep((t) => t.set(`${DELETE_KEY.NAMED}${id}`, rows.join(" ")));
+      }
       return outOfSync(store, all, says, "before");
     }),
-    (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over, t.targetId, rowsSaying(store, t.targetId, says))), ...(did?.again ?? [])],
+    (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over, t.targetId, named.get(t.targetId))), ...(did?.again ?? [])],
   );
   told = null;
   for (const t of said) emit("cli.removal.stage", t);
