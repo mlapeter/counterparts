@@ -3,7 +3,9 @@
  * (2026-12-23, `Counterpart#hintKeptOut`): what was kept there before the
  * setting changed is not listed in another folder's wake, whether the wake is
  * assembled at the start or the published one is delivered as it is. Until then
- * only a chapter's summary was left out.
+ * only a chapter's summary was left out. Since 2027-01-02 no host's start delivers
+ * the published one while another folder is off; code that calls `Counterpart#wake`
+ * itself, without `foldersOff`, still can (the last-but-one test).
  *
  * Hermetic: a fresh temp store per test, removed after; every word is invented.
  */
@@ -21,7 +23,7 @@ import { Counterpart } from "../src/core/counterpart.js";
 
 const AT = "2026-12-01";
 const BUDGET = 9_000;
-/** Another ceiling than the bundle's: the start can't assemble, so the published wake is delivered. */
+/** Another ceiling than the bundle's: the published wake is delivered as it is, unless another folder is off (`stored-wake-folder-off.test.ts`). */
 const OTHER = 9_400;
 const GARDEN = "/garden";
 const SHED = "/shed";
@@ -76,11 +78,11 @@ test("both roads: listed while the folder is on, gone while it is off, paused or
   // What a night wrote from the two, filed under no folder: read by its originals'.
   c.store.put({ type: "memory", kind: "fact", body: NIGHT, about: "owner", source: "dreamed", meta: { sources: [filled, warm] }, salience: { novelty: null, relevance: 0, emotional: 0, predictive: 0, claimed: 0.4 }, physics: { birthDay: 0, lastUsedDay: 0 } });
   c.rebrief({ budgetBytes: BUDGET, at: AT });
-  for (const [budget, assembled] of [[BUDGET, true], [OTHER, false]] as const) {
+  for (const budget of [BUDGET, OTHER]) {
     for (const mode of ["on", "off", "paused", "observer", "on"] as const) {
       set(mode);
       const got = lane(GARDEN, budget);
-      expect(got.assembled).toBe(assembled);
+      expect(got.assembled).toBe(budget === BUDGET || mode !== "on");
       expect(got.text).toContain(MINE);
       for (const w of [FILLED, WARM, NIGHT]) expect([budget, mode, w, got.text.includes(w)]).toEqual([budget, mode, w, mode === "on"]);
     }
@@ -102,14 +104,26 @@ test("a night's row whose originals are partly gone is read by the ones left; wi
   // And one night's row made of another.
   night("Merged from a merge.", "sources", [night("The inner merge.", "mergedFrom", [GONE, inShed])]);
   c.rebrief({ budgetBytes: BUDGET, at: AT });
-  for (const [budget, assembled] of [[BUDGET, true], [OTHER, false]] as const) {
+  for (const budget of [BUDGET, OTHER]) {
     for (const mode of ["on", "paused"] as const) {
       set(mode);
       const got = lane(GARDEN, budget);
-      expect(got.assembled).toBe(assembled);
+      expect(got.assembled).toBe(budget === BUDGET || mode !== "on");
       for (const w of ["one gone and one from the garden", "none left, filed nowhere"]) expect([mode, w, got.text.includes(w)]).toEqual([mode, w, true]);
       for (const w of ["one gone and one from the shed", "none left, filed in the shed", "Merged from a merge", "The inner merge"]) expect([mode, w, got.text.includes(w)]).toEqual([mode, w, mode === "on"]);
     }
+  }
+});
+
+test("the published wake delivered as it is, to a caller that doesn't say a folder is off: its hints are left out all the same", async () => {
+  await remember(MINE, GARDEN);
+  await remember(WARM, SHED, { salience: 0.7 });
+  c.rebrief({ budgetBytes: BUDGET, at: AT });
+  for (const on of [true, false]) {
+    const before = c.events("counterpart.wake.assembled").length;
+    const { text } = c.wake(OTHER, { date: AT }, { scope: GARDEN, exportsFrom: (s) => on || s !== SHED });
+    expect(c.events("counterpart.wake.assembled").length).toBe(before);
+    expect([text.includes(MINE), text.includes(WARM)]).toEqual([true, on]);
   }
 });
 

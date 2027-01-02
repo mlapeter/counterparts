@@ -977,8 +977,12 @@ export class Counterpart {
       // ceiling), it is assembled again under the published room, for this
       // reader, with the deny-list. Null even so: `Self#wake` reads it
       // through `publishedText`, which stands the least wake in for it.
-      const relaxed = delivery !== undefined && assembled === null && briefingStale(this.store);
-      if (relaxed) assembled = this.assembleWake(delivery, here, true);
+      // NOR WITH A FOLDER SWITCHED OFF (2027-01-02): made for no reader, it lists that folder's open items and what they
+      // ask. The same road; an older build's bundle, with no record of its room, is replaced in its own size.
+      const stale = delivery !== undefined && assembled === null && briefingStale(this.store);
+      const fenced = delivery !== undefined && assembled === null && !stale && here?.foldersOff?.() === true;
+      const relaxed = stale || fenced;
+      if (relaxed) assembled = this.assembleWake(delivery, here, true, fenced);
       // THE PUBLISHED BUNDLE DELIVERED AS IT IS (P1, 2026-10-25) takes the
       // same "Might be relevant" read as the assembly: a chapter's summary
       // from a folder this reader may not be shown is taken out. A delivery
@@ -995,8 +999,11 @@ export class Counterpart {
         const y = this.yesterdayFor(delivery?.date, { here });
         return y.yesterday === undefined ? [] : [y.yesterday, ...(y.yesterdayShorter ?? [])];
       };
-      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms, coming?.lane);
-      const lean = delivery === undefined || assembled === null ? null : this.leanerWake(result, assembled, delivery, here, relaxed);
+      // Even that failed: the page in its frame, which names no memory. No bundle yet is said as it always was.
+      const published = fenced && assembled === null ? (this.store.getMeta(BRIEFING_KEY) ?? "") : "";
+      const least = published.length === 0 ? undefined : this.self.leastWake(published, "The wake couldn't be put together for this folder; recall still reaches everything else.").text;
+      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text ?? least, keptOut, dayForms, coming?.lane);
+      const lean = delivery === undefined || assembled === null ? null : this.leanerWake(result, assembled, delivery, here, relaxed, fenced);
       if (delivery !== undefined && lean !== null) {
         assembled = lean;
         this.namesAlone = true;
@@ -1013,7 +1020,7 @@ export class Counterpart {
         // The line's own no-room row, as the splice would have left it.
         this.noteLastHereNoRoom(this.yesterdayLeftOut, { budget: this.reportedBudget, was: result.bytes, besideHandoff: false });
         this.yesterdayKeepsNewest = true;
-        const again = this.namesAlone ? this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)) : this.assembleWake(delivery, here, relaxed);
+        const again = this.namesAlone ? this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed, fenced)) : this.assembleWake(delivery, here, relaxed, fenced);
         if (again !== null) {
           assembled = again;
           result = this.self.wake(delivery, again.text);
@@ -1143,21 +1150,25 @@ export class Counterpart {
    * embedding, no write — a ring event says what it cost. Null when there is
    * nothing to assemble from or anything throws; the caller then delivers the
    * published bundle, exactly as before. A damaged published bundle is
-   * delivered as found, so its damage stays readable.
+   * delivered as found, so its damage stays readable; while another folder is
+   * off (`fenced`, 2027-01-02) it is assembled afresh all the same, since it
+   * may hold that folder's lines, and the stored one is left as it is: the
+   * dashboard goes on reading it as damaged.
    */
-  private assembleWake(delivery: WakeDelivery, here?: WakeHere, relaxed = false): BriefingResult | null {
+  private assembleWake(delivery: WakeDelivery, here?: WakeHere, relaxed = false, fenced = false): BriefingResult | null {
     // RELAXED (WS1): for a published bundle older than a hold or a removal,
     // which may not be delivered as it is. The room is the published one
     // (`WakeShown`: its ceiling and budget), whatever the host reported or
     // did not, and the date is today's when the delivery named none.
     const shown = relaxed ? wakeShown(this.store) : null;
-    const budget = relaxed ? (shown?.ceiling ?? null) : this.reportedBudget;
+    const published = fenced ? this.store.getMeta(BRIEFING_KEY) : undefined;
+    const budget = relaxed ? (shown?.ceiling ?? (published === undefined || published.length === 0 ? null : Buffer.byteLength(published, "utf8"))) : this.reportedBudget;
     const at = delivery.date ?? (relaxed ? this.store.today() : undefined);
     if (budget === null || at === undefined || !isDay(at)) return null;
     const started = performance.now();
     try {
       const stored = this.store.getMeta(BRIEFING_KEY);
-      if (stored === undefined || stored.length === 0 || !readSentinel(stored).intact) return null;
+      if (stored === undefined || stored.length === 0 || (!fenced && !readSentinel(stored).intact)) return null;
       const day = this.store.livedDay();
       // Read today, so a plain reminder is due today only on its own date
       // (2026-10-20, `horizonFor`'s `readToday`), not the day before it too.
@@ -1175,6 +1186,7 @@ export class Counterpart {
         at,
         ceilingBytes: budget,
         publishedHash: hashText(stored),
+        ...(fenced ? { withoutRecord: true } : {}),
         horizon,
         ...(asked.more.length === 0
           ? {}
@@ -1676,7 +1688,7 @@ export class Counterpart {
    * taken when it lists more, keeps more of the page or leaves room for more of
    * what is spliced. Null: the first stands. Reads only (rings aside); never throws.
    */
-  private leanerWake(result: WakeResult, first: BriefingResult, delivery: WakeDelivery, here: WakeHere | undefined, relaxed: boolean): BriefingResult | null {
+  private leanerWake(result: WakeResult, first: BriefingResult, delivery: WakeDelivery, here: WakeHere | undefined, relaxed: boolean, fenced: boolean): BriefingResult | null {
     const budget = this.reportedBudget;
     if (budget === null || !result.ok || budget - result.bytes >= this.self.tunables.HINTS_FILL_LEAVES) return null;
     const alone = <T>(make: () => T): T => {
@@ -1713,7 +1725,7 @@ export class Counterpart {
       const a = carries(first);
       // Nothing trimmed and all of it fits: no second assembly.
       if (a.all && first.trimmed.length === 0) return null;
-      const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)));
+      const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed, fenced)));
       if (lean === null || lean.text === first.text) return null;
       // Taken for an item more only when it costs none (review of ed2c1db23).
       if (!listsAsMany(lean, first)) return null;

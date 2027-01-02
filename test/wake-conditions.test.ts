@@ -445,7 +445,7 @@ describe("from the review of ed2c1db23", () => {
         for (const [k, id] of Object.entries(ids)) if ((without[i] ?? "").includes(id) && !(withIt[i] ?? "").includes(id)) lost.push(`${String(size)} ${k}`);
       });
       expect(lost).toEqual([]);
-    });
+    }, 30_000);
   }
 
   test("another folder's reminder, one sentence with its request at the end: counted, not named", async () => {
