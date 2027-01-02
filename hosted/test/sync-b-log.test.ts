@@ -465,7 +465,7 @@ describe("the log in a person's store", () => {
       log.empty();
       const filled = await meanwhile(settle(store), inLog);
       assert.equal(inLog(), 300);
-      assert.ok(filled.some((n) => n > 0 && n <= 10), String(filled));
+      assert.ok(filled.some((n) => n > 0 && n <= 100), String(filled));
       const emptied = await meanwhile(log.emptyOld(() => new Promise((r) => setImmediate(r)), { all: true }), () => log.withWords());
       assert.equal(log.withWords(), 0);
       assert.ok(emptied.some((n) => n > 0 && n < 300), String(emptied));

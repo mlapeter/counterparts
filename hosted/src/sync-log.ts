@@ -314,7 +314,7 @@ export class StoreLog implements AccountLog {
   // ── what the online memory's own side uses too (`sync-copy.ts`) ───────────
 
   /** `read`, without the promise. Bounded by count and by bytes; always at least one entry when there is one. */
-  readPage(log: LogId, after: Cursor, limit: number): LogPage | OtherLog {
+  readPage(log: LogId, after: Cursor, limit: number, text = MAX_PAGE_BYTES): LogPage | OtherLog {
     return this.look((t) => {
       const identity = identityOf(t);
       if (log !== identity) return other(identity);
@@ -323,7 +323,7 @@ export class StoreLog implements AccountLog {
       const ahead = t.db.all<{ seq: number; bytes: number } & Row>("SELECT seq, bytes FROM sync_log WHERE seq > ? ORDER BY seq LIMIT ?", after, most + 1);
       let bytes = 0;
       let n = 0;
-      while (n < Math.min(ahead.length, most) && (n === 0 || bytes + ahead[n]!.bytes <= MAX_PAGE_BYTES)) bytes += ahead[n++]!.bytes;
+      while (n < Math.min(ahead.length, most) && (n === 0 || bytes + ahead[n]!.bytes <= text)) bytes += ahead[n++]!.bytes;
       const through = n === 0 ? head : ahead[n - 1]!.seq;
       const rows = t.db.all<{ seq: number; received_at: number; action: string } & Row>("SELECT seq, received_at, action FROM sync_log WHERE seq > ? AND seq <= ? ORDER BY seq", after, through);
       const entries = rows.map((r): LogEntry => ({ seq: r.seq, receivedAt: r.received_at, action: readJson(r.action) }));
