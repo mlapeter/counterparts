@@ -132,6 +132,12 @@ export function listedAs(requests: readonly string[], title: string, instead = C
   return asks.length <= CONDITION_CHARS ? { title, condition: asks } : { title: instead };
 }
 
+/** The same beside a memory shown with its words (one listed at a save): always said, before them; one too long to say, as `CONDITION_LINE`. */
+export function conditionOf(requests: readonly string[]): { condition?: string } {
+  const asks = requests.join(" ");
+  return asks.length === 0 ? {} : { condition: asks.length <= CONDITION_CHARS ? asks : CONDITION_LINE };
+}
+
 export interface SaidOptions {
   /** What the list prints of it: its title, its first sentence, its first paragraph. */
   readonly lead: string;
