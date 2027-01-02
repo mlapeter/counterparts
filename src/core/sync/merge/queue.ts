@@ -10,7 +10,7 @@ import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
 import { FOLDERS_UNREAD, STATE } from "../tables.js";
 import { waitsItself } from "../waiting.js";
-import { withoutUnfinishedNight } from "../night-unfinished.js";
+import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
 import { addedAt, atOnce, readRows, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
@@ -50,6 +50,7 @@ export function switchOn(store: Store): readonly LeftBehind[] {
   const { left } = readRows(store, { computer: "cmp_notyet", heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
   store.syncStep((t) => {
     t.turnOn();
+    noteDreaming(store);
     const cards: Ref[] = [];
     for (const id of store.list()) {
       const row = store.row(id);
