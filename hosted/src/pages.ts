@@ -53,7 +53,7 @@ import type { MoveInResult } from "./move-in.js";
 import type { Waiting } from "./sync-log.js";
 import type { CookieNames } from "./web.js";
 import type { Reason } from "./oauth-refusals.js";
-import { COPY_SCRIPT, Csrf, RateLimit, clientIp, computerLabel, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
+import { COPY_SCRIPT, Csrf, FORM_REFUSED_WORDS, RateLimit, clientIp, computerLabel, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
 const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
@@ -1408,7 +1408,7 @@ ${why(`<p class="muted">${escapeHtml(!connect ? details : details === SENT_WORDS
     const at = person?.deleteAfter ?? now();
     const when = escapeHtml(deadlineWords(at, person?.timeZone ?? null));
     const short = escapeHtml(shortDeadline(at, person?.timeZone ?? null));
-    const token = escapeHtml(csrf.token(browser));
+    const token = escapeHtml(csrf.token(browser, personId));
     const due = at <= now();
     const deleteNow =
       opts.deleteAccount === undefined
@@ -1752,7 +1752,7 @@ ${switching}${form}`,
       const mayMerge = opts.moveIn?.mayMerge(personId) === true;
       const computers = (await opts.connections?.computers?.(personId)) ?? [];
       const waiting = (await opts.connections?.waiting?.(personId)) ?? null;
-      const token = escapeHtml(csrf.token(browser));
+      const token = escapeHtml(csrf.token(browser, personId));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
       const { when, zoneName } = connectionTimes(person.timeZone);
       // TWO PAGES AT ONE ADDRESS. Nothing connected (SU2, SU3, WARM2 3a): the setup wizard, a choice of AI on top,
@@ -1997,8 +1997,8 @@ ${privacy}
       const active = personOf(req);
       const pending = active === null ? pendingOf(req) : null;
       const personId = active ?? pending;
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       if (p === "/account/keep") {
@@ -2161,7 +2161,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         personId === null ||
         req.headers["origin"] !== opts.publicOrigin ||
         typeof presented !== "string" ||
-        !csrf.check(browser, presented) ||
+        !csrf.check(browser, presented, personId) ||
         typeof type !== "string" ||
         !/^application\/octet-stream\s*(;|$)/i.test(type)
       ) {
@@ -2184,8 +2184,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       {
@@ -2252,8 +2252,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       const made = zipOf(personId);
@@ -2280,8 +2280,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       if (p === "/account/hooks-key/revoke") {
@@ -2325,7 +2325,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         title: SYNC_CLEAR_WORDS.title,
         body: `<h1>${escapeHtml(SYNC_CLEAR_WORDS.title)}</h1><p>${escapeHtml(SYNC_CLEAR_WORDS.lead(n, when(since)))}</p>
 ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
-<form method="post" action="/account/waiting"><input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}"><input type="hidden" name="shown" value="${escapeHtml(waiting.shown)}"><button type="submit">${escapeHtml(SYNC_CLEAR_WORDS.button(n))}</button></form>
+<form method="post" action="/account/waiting"><input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser, personId))}"><input type="hidden" name="shown" value="${escapeHtml(waiting.shown)}"><button type="submit">${escapeHtml(SYNC_CLEAR_WORDS.button(n))}</button></form>
 <p><a href="/account">${escapeHtml(SYNC_CLEAR_WORDS.keep)}</a></p>`,
       });
       return true;
@@ -2333,8 +2333,8 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
     if (p === "/account/waiting" && req.method === "POST") {
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(parseCookies(req).get(names.browser), form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(parseCookies(req).get(names.browser), form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       const n = (await opts.connections?.clearWaiting?.(personId, form.get("shown") ?? "")) ?? null;
@@ -2346,8 +2346,8 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       const back = await opts.moveIn.undo(personId);
@@ -2359,8 +2359,8 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
       const form = await readForm(req);
       // Signing out is open to a pending delete too; the other two are not (R6).
       const personId = personOf(req) ?? (p === "/logout" ? pendingOf(req) : null);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       if (p === "/logout") {

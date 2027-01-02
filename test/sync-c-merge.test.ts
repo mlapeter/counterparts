@@ -152,9 +152,9 @@ describe("two memories that lived apart", () => {
     await firstMerge(laptop, phone);
     const was = [laptop, phone].map(picture);
     const head = (await log.identity()).head;
-    // The one memory that was in both has a second title in its history now, so each side says it once more.
-    expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([1, 1]);
-    expect((await log.identity()).head).toBe(head + 2);
+    // The one memory that was in both has a second title in its history now, and my card another name: each side says them once more.
+    expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([2, 2]);
+    expect((await log.identity()).head).toBe(head + 4);
     expect([laptop, phone].map(picture)).toEqual(was);
     expect((await firstMerge(laptop, phone)).map((r) => r.queued)).toEqual([0, 0]);
     expect([laptop, phone].map(picture)).toEqual(was);
@@ -389,6 +389,48 @@ describe("a whole life", () => {
     for (const id of store.topicCards().values()) expect(draftsOf(store, id, { computer: "cmp_invented" })).toEqual([]);
     // A file the person makes of everything still has them.
     expect(JSON.stringify(readRows(store, { computer: "cmp_invented" }).drafts)).toContain("a topic");
+  });
+
+  test("an earlier wording that quoted a memory erased since isn't read out again: of a memory, a handoff or my page", async () => {
+    const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
+    const { holdForRemoval } = await import("../src/core/removal-hold.js");
+    const KEY = "The spare greenhouse key is under the blue watering can by the door.";
+    const c = await lived("a");
+    const { store } = c;
+    store.syncStep((t) => {
+      t.turnOn();
+      t.setAddress("/work/a", "github.com/someone/a", c.now);
+    });
+    const gone = await save(c, { text: KEY });
+    const other = await save(c, { text: `Odile waters the seedlings. ${KEY}` });
+    c.now += 1_000;
+    store.revise(other, { body: "Odile waters the seedlings at seven.", reason: "said better" });
+    const page = async (body: string): Promise<void> => {
+      c.now += 1_000;
+      await c.server.call("self_page", {});
+      expect((await c.server.call("self_page", { body, reason: "kept up" })).structuredContent["stored"]).toBe(true);
+    };
+    await page(`I look after the garden notes. ${KEY}`);
+    await page("I look after the garden notes, gladly.");
+    await c.server.call("wake", {});
+    await c.server.call("session_end", { handoff: `Next: pot the tomatoes. ${KEY}` });
+    c.now += HOUR;
+    await c.server.call("session_end", { handoff: "Next: pot the tomatoes." });
+    const read = (): ReturnType<typeof readRows> => readRows(store, { computer: "cmp_invented", heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
+    const before = read().drafts;
+    for (const kind of ["save", "page.write", "handoff.write"]) expect([kind, before.filter((d) => d.kind === kind && JSON.stringify(d).includes("blue watering can")).length > 0]).toEqual([kind, true]);
+
+    expect(holdForRemoval(store, gone).ok).toBe(true);
+    c.now += 25 * HOUR;
+    sweepHeldRemovals(store, { now: c.now });
+    expect(store.isErased(gone)).toBe(true);
+    const { drafts, left } = read();
+    expect(JSON.stringify(drafts)).not.toContain("blue watering can");
+    expect(left.filter((l) => l.why === "quoted-an-erased-memory").map((l) => l.id)).toContain(other);
+    const again = drafts.find((d) => d.kind === "save" && d.payload.memory.id === other);
+    expect(again?.kind === "save" ? [again.payload.memory.body, again.payload.memory.origin.spanHash] : null).toEqual(["Odile waters the seedlings at seven.", null]);
+    expect(drafts.flatMap((d) => (d.kind === "page.write" ? [[d.payload.body, d.payload.saw]] : []))).toEqual([["I look after the garden notes, gladly.", ""]]);
+    expect(drafts.flatMap((d) => (d.kind === "handoff.write" ? [[d.payload.memory.body, d.payload.rewrite]] : []))).toEqual([["Next: pot the tomatoes.", null]]);
   });
 
   test("arrives whole on a side that lived its own", async () => {

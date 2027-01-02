@@ -35,7 +35,7 @@ import type { ConnectionView, Pages } from "./pages.js";
 import { createHostedServer } from "./server.js";
 import { likeOf, OUR_ADDRESSES } from "./funnel.js";
 import { hooksDoor } from "./hooks-door.js";
-import { hasLog, settle } from "./sync-copy.js";
+import { SETTLE_RETRY_MS, hasLog, settle } from "./sync-copy.js";
 import { syncDoor } from "./sync-door.js";
 import { StoreLog } from "./sync-log.js";
 import type { Waiting } from "./sync-log.js";
@@ -826,7 +826,11 @@ export function createApp(opts: AppOptions): App {
             const due = await settle(server.counterpart.store);
             if (due !== null) accounts.noteRemovalDue(storeId, due);
           },
-          onAfterTurnFailed: (storeId, err) => onError("tenant", storeTag(storeId), err),
+          // Whatever it would have been due for is not known now, and its words wait for a time limit: a turn of its own soon.
+          onAfterTurnFailed: (storeId, err) => {
+            onError("tenant", storeTag(storeId), err);
+            accounts.noteRemovalDue(storeId, (opts.now ?? Date.now)() + SETTLE_RETRY_MS);
+          },
         }
       : {}),
     // A store whose account is set to be deleted is kept and never opened (R6).
@@ -1606,6 +1610,8 @@ export function createApp(opts: AppOptions): App {
       const clientsSwept = o.store.sweepClients();
       endExpiredReviewers();
       sweepBeforeMerges();
+      // Sync: every store with a log has a turn of its own soon, so none waits for its person after a time with the switch off.
+      if (opts.sync === true) for (const id of accounts.liveStoreIds()) if (hasLog(dbOf(id))) accounts.noteRemovalDue(id, (opts.now ?? Date.now)() + SETTLE_RETRY_MS);
       // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).
       await residentChat?.reload();
       if (retryTimer === null) {

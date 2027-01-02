@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { SETTLE_ACTORS, supersede as supersedeHere, undo } from "../../reconsolidation.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
-import { bear, metaHere, some } from "./birth.js";
+import { bear, byAnyName, metaHere, some } from "./birth.js";
 import { REPLACED, landFields, later, setStamps, stampsOf } from "./land.js";
 import { needing, ownAfter } from "./order.js";
 import type { SettleActor } from "../../reconsolidation.js";
@@ -14,7 +14,7 @@ import type { Ref } from "../types.js";
 import type { Stamp } from "./land.js";
 
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
-export const save: Handler<"save"> = (ctx) => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength });
+export const save: Handler<"save"> = (ctx) => byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength }));
 
 /** A correction in place, made on another computer (`revise`). The later change of each field stands (`land.ts`). Builder D. */
 export const revise: Handler<"revise"> = (ctx) => {

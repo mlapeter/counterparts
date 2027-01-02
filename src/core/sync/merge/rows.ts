@@ -31,6 +31,7 @@ import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, strengthAsWritten } from "../as-written.js";
 import { SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
+import { asksOf, cutFrom } from "../delete-state.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
 import type { Store } from "../../store/index.js";
@@ -43,7 +44,7 @@ export interface LeftBehind {
   readonly id: Ref;
   /**
    * `librarian:<reason>`, `starter`, `card-fact`, `no-git-address`, `on-this-computer`, `names-a-deleted-memory`,
-   * `night-undone`, `other-side-left`, `too-big`, `version-too-big`.
+   * `night-undone`, `other-side-left`, `quoted-an-erased-memory`, `too-big`, `version-too-big`.
    */
   readonly why: string;
 }
@@ -102,7 +103,35 @@ export interface ReadOptions {
 }
 
 export function readRows(store: Store, opts: ReadOptions): RowsRead {
+  return atOnce(readingRows(store, opts));
+}
+
+/**
+ * The same, stopping whenever it has run for `STEP_MS`, for a server whose
+ * other people wait meanwhile. The store must not change between two steps:
+ * only inside its own turn.
+ */
+export function readingRows(store: Store, opts: ReadOptions): Generator<void, RowsRead> {
   return new Reader(store, opts).read();
+}
+
+/** How long one step of a long read or write may hold everyone else up. */
+const STEP_MS = 25;
+/** True when it is time to stop for the others; the clock then starts again. */
+export function stepClock(): () => boolean {
+  let from = performance.now();
+  return () => {
+    if (performance.now() - from < STEP_MS) return false;
+    from = performance.now();
+    return true;
+  };
+}
+/** Every step, one after the other. */
+export function atOnce<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const s = steps.next();
+    if (s.done === true) return s.value;
+  }
 }
 
 /**
@@ -142,6 +171,7 @@ class Reader {
   private readonly kept = new Set<Ref>();
   private secret: string | undefined;
   private whole = false;
+  private readonly timeUp = stepClock();
   private keptSentences: readonly string[] | undefined;
 
   constructor(store: Store, opts: ReadOptions) {
@@ -158,35 +188,45 @@ class Reader {
     });
   }
 
-  read(): RowsRead {
+  *read(): Generator<void, RowsRead> {
     this.whole = true;
     this.deletes();
-    const rows = this.store
-      .list()
-      .flatMap((id) => {
-        const row = this.readable(id);
-        return row === null ? [] : [row];
-      })
-      .sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
+    const rows: MemoryRow[] = [];
+    yield* this.each(this.store.list(), (id) => {
+      const row = this.readable(id);
+      if (row !== null) rows.push(row);
+    });
+    rows.sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
     const page = findPageRow(this.store);
-    for (const row of rows) {
-      if (row.id === page || this.roleOf(row) === "entity") continue;
+    yield* this.each(rows, (row) => {
+      if (row.id === page || this.roleOf(row) === "entity") return;
       const why = this.mayGo(row);
-      if (why === null) continue;
+      if (why === null) return;
       this.kept.add(row.id);
       this.stays(row.id, why);
-    }
+    });
     const sent: MemoryRow[] = [];
     for (const cards of [true, false]) {
-      for (const row of rows) if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
+      yield* this.each(rows, (row) => {
+        if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
+      });
     }
-    for (const row of sent) this.whatBecameOf(row);
-    for (const row of sent) this.marks(row);
-    this.pairs();
+    yield* this.each(sent, (row) => this.whatBecameOf(row));
+    yield* this.each(sent, (row) => this.marks(row));
+    yield* this.pairs();
     if (page !== null) this.page(page);
+    yield;
     this.nights();
-    this.settings();
+    yield;
+    yield* this.settings();
     return { drafts: this.drafts, left: this.left };
+  }
+
+  private *each<T>(all: Iterable<T>, f: (x: T) => void): Generator<void> {
+    for (const x of all) {
+      f(x);
+      if (this.timeUp()) yield;
+    }
   }
 
   readOne(id: Ref): readonly ActionDraft[] {
@@ -230,6 +270,12 @@ class Reader {
     for (const r of this.store.removalRecord()) if (["dark", "chased", "complete"].includes(r.stage) && !gone.has(r.memory_id)) gone.set(r.memory_id, r.at);
     // Erased and brought back (an undo taken in time elsewhere) is not erased.
     for (const [id, at] of gone) if (this.store.isErased(id)) this.put(`erase_${id}`, at, { kind: "erase", payload: { id, heldAt: null } });
+    // Taken back: who heard of the delete has to hear of that too, or erases it when its day is over.
+    for (const id of new Set(this.store.removalRecord().map((r) => r.memory_id))) {
+      if (this.store.isErased(id)) continue;
+      const back = this.store.removalRecord(id).filter((r) => r.stage === "released").at(-1)?.at ?? 0;
+      for (const heldAt of asksOf(this.store, id).undone) this.put(`release_${id}_${String(heldAt)}`, back, { kind: "release", payload: { id, heldAt } });
+    }
     // One deleted, undone and deleted again is a new delete: its own moment is in the id, and an undo is matched by it.
     for (const h of this.store.holds()) this.put(`hold_${h.id}_${String(h.at)}`, h.at, { kind: "hold", payload: { id: h.id, heldAt: h.at, with: null, unnamed: false } });
   }
@@ -258,9 +304,13 @@ class Reader {
     const written = asWritten(this.store, row.id);
     const strength = strengthAsWritten(this.store, row.id);
     if (written === null || strength === null) return false;
-    const memory: MemoryAsWritten = { ...written, body: this.sayable(row.id, written.body) };
-    // A journal is appended to without a revision, so its length says it grew.
-    const now = `${row.id}${row.revision > 0 ? `.${String(row.revision)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}`;
+    const cut = this.cutOf(row.id);
+    const memory: MemoryAsWritten = cut === null ? { ...written, body: this.sayable(row.id, written.body) } : unprinted({ ...written, body: this.sayable(row.id, written.body) });
+    // What other computers call it: once the entry that first said so has lost its words, only this one tells a later computer,
+    // and what is done to it under one of those names would wait there for good.
+    const names = (this.store.syncRead((t) => t.otherNames(row.id)) ?? []).filter((n) => !this.denied.has(n));
+    // A journal is appended to without a revision, so its length says it grew. Another name since is told of as well: an entry of its own.
+    const now = `${row.id}${row.revision > 0 ? `.${String(row.revision)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}`;
     const role = this.roleOf(row);
     if (role === HANDOFF_ROLE) return this.handoff(row, memory, now);
     const parts = this.inParts(row.id, { memory, strength });
@@ -270,7 +320,7 @@ class Reader {
     }
     parts.forEach((earlier, i) => {
       const what = `${now}${i === 0 ? "" : `_p${String(i + 1)}`}`;
-      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength };
+      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(names.length > 0 ? { names } : {}) };
       if (role === "entity") {
         const meta = bagOf(row.meta);
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
@@ -336,6 +386,11 @@ class Reader {
     });
   }
 
+  /** Its earlier wordings that said a memory erased since (`quoted.ts`): never sent again. */
+  private cutOf(id: Ref): ReturnType<typeof cutFrom> {
+    return this.store.syncRead((t) => cutFrom(t, id)) ?? null;
+  }
+
   /** A row's words without the sentences a delete's 24 hours hide. */
   private sayable(id: Ref, body: string): string {
     if (this.denied.size === 0) return body;
@@ -355,7 +410,12 @@ class Reader {
     if (room < 0) return null;
     const parts: VersionAsWritten[][] = [[]];
     let used = 0;
+    const cut = this.cutOf(id);
     for (const v of this.store.versions(id).filter((x) => x.successor_id === null && x.body !== "").sort((x, y) => y.seq - x.seq)) {
+      if (cut?.versions.has(v.seq) === true) {
+        this.stays(id, QUOTED_ERASED);
+        continue;
+      }
       if (this.tellsOfHeld(v.title, v.body)) {
         this.stays(id, "names-a-deleted-memory");
         continue;
@@ -400,7 +460,7 @@ class Reader {
     const was = this.store
       .earlierHandoffs(row.id)
       .flatMap((e) => {
-        const m = this.denied.has(e.id) ? null : asWritten(this.store, e.id);
+        const m = this.denied.has(e.id) || this.cutOf(e.id)?.whole === true ? null : asWritten(this.store, e.id);
         return m === null || this.tellsOfHeld(m.body) ? [] : [{ m: elsewhere(m), at: Math.min(handoffAuthorship(this.store, e.id)?.at ?? bornAt(this.store.row(e.id) as MemoryRow), at) }];
       })
       .sort((x, y) => x.at - y.at || (x.m.id < y.m.id ? -1 : 1));
@@ -450,7 +510,7 @@ class Reader {
 
   // ── two memories and what is between them ─────────────────────────────────
 
-  private pairs(): void {
+  private *pairs(): Generator<void> {
     const { store } = this;
     for (const [id, links] of store.sameLinksOf([...this.going])) {
       for (const l of links) {
@@ -460,7 +520,9 @@ class Reader {
       }
     }
     const settles = store.contradictionSettles({ limit: NO_LIMIT });
+    yield;
     for (const c of store.contradictions({ limit: NO_LIMIT }).reverse()) {
+      if (this.timeUp()) yield;
       if (c.state === "withdrawn") continue;
       if (!this.going.has(c.a) || !this.going.has(c.b)) {
         this.stays(c.id, "other-side-left");
@@ -497,14 +559,21 @@ class Reader {
   private page(id: Ref): void {
     const row = this.store.row(id) as MemoryRow;
     const keys = pendingKeys(this.store).page;
-    const said: { v: Pick<VersionRow, "title" | "body" | "meta" | "model">; at: Instant }[] = [
-      ...this.store.versions(id).sort((x, y) => x.seq - y.seq).map((v) => ({ v, at: v.created_at ?? v.archived_at })),
+    const cut = this.cutOf(id);
+    const said: { v: Pick<VersionRow, "title" | "body" | "meta" | "model">; at: Instant; cut?: boolean }[] = [
+      ...this.store.versions(id).sort((x, y) => x.seq - y.seq).map((v) => ({ v, at: v.created_at ?? v.archived_at, cut: cut?.versions.has(v.seq) === true })),
       { v: row, at: row.updated_at ?? bornAt(row) },
     ];
     let saw: string | null = null;
     const times = new Map<Instant, number>();
-    for (const { v, at } of said) {
+    for (const { v, at, cut: gone } of said) {
       if (v.body === "") continue;
+      if (gone === true) {
+        // The next was written over words nobody has any more: "" says so. Null would say it was written apart.
+        saw = "";
+        this.stays(id, QUOTED_ERASED);
+        continue;
+      }
       const body = keys.size === 0 ? v.body : cutSentences(v.body, (s) => keys.has(claimKey(s))).body;
       const meta = bagOf(v.meta);
       if (body.trim() === "" || this.tellsOfHeld(body)) {
@@ -585,7 +654,7 @@ class Reader {
 
   // ── the rest ──────────────────────────────────────────────────────────────
 
-  private settings(): void {
+  private *settings(): Generator<void> {
     const { store } = this;
     for (const key of SETTINGS_THAT_TRAVEL) {
       const one = store.getMeta(key);
@@ -606,9 +675,19 @@ class Reader {
     }
     type Use = { memory_id: string; date: string; tier: Payloads["use"]["tier"]; session: string | null; cued: number; at: number };
     for (const u of store.syncRead((t) => t.db.all<Use>("SELECT * FROM sync_uses ORDER BY date, memory_id")) ?? []) {
+      if (this.timeUp()) yield;
       if (this.going.has(u.memory_id)) this.put(`use_${u.memory_id}_${u.date}_${u.tier}`, u.at, { kind: "use", payload: { id: u.memory_id, on: u.date, tier: u.tier, session: u.session, cued: u.cued === 1 } });
     }
   }
+}
+
+const QUOTED_ERASED = "quoted-an-erased-memory";
+
+/** Without the print of what it was first made from. */
+function unprinted(m: MemoryAsWritten): MemoryAsWritten {
+  const { origin, ...meta } = m.meta;
+  const from = origin !== null && typeof origin === "object" ? { origin: Object.fromEntries(Object.entries(origin).filter(([k]) => k !== "spanHash")) } : {};
+  return { ...m, origin: { ...m.origin, spanHash: null }, meta: { ...meta, ...from } };
 }
 
 export function versionAsWritten(v: VersionRow): VersionAsWritten {

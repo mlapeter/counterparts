@@ -36,10 +36,11 @@ import type { Store } from "../../src/core/store/index.js";
 import type { Row } from "../../src/core/store/db.js";
 import { presence } from "../../src/core/sync/apply.js";
 import { deleteIn, readEnvelope } from "../../src/core/sync/kinds.js";
+import { newActionId } from "../../src/core/sync/record.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
-import type { Action, ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, Payloads, Ref } from "../../src/core/sync/types.js";
+import type { Action, ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, MemoryAsWritten, Payloads, Ref } from "../../src/core/sync/types.js";
 import { CLAIM_MAX_MS, CLAIM_MIN_MS, MAX_BATCH, MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
 import type { ComputerSeen } from "../../src/core/sync/wire.js";
 
@@ -456,6 +457,27 @@ export class StoreLog implements AccountLog {
     if (t.get(FILL_KEY) === undefined) t.set(FILL_KEY, "again");
   }
 
+  /**
+   * ROWS TO SEND AGAIN WHOSE OWN ENTRY WAS EMPTIED FOR WHAT IT SAID, not for its
+   * age, go as entries of their own. An earlier wording had quoted a memory erased
+   * since (`quoted.ts`), so the row is sent without its earlier wordings, which
+   * nothing here can search any more. The old id stays shut: whatever else still
+   * had that entry would bring the quote back under it.
+   */
+  freshIds(t: SyncTables): void {
+    const shut = t.db.all<{ action_id: string; rev: number; queued_at: number; action: string; seq: number } & Row>(
+      `SELECT q.action_id, q.rev, q.queued_at, q.action, l.seq FROM sync_queue q JOIN sync_log l ON l.action_id = q.action_id
+       WHERE q.state = 'queued' AND q.blanked_at IS NULL AND l.blanked_at IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM sync_refs o WHERE o.place = 'log' AND o.action_id = q.action_id AND o.how = 'old') ORDER BY q.n`,
+    );
+    for (const row of shut) {
+      const a = readJson(row.action);
+      if (a === null) continue;
+      t.enqueue({ ...withoutEarlier(a), id: newActionId() }, row.queued_at);
+      t.markSent(row.action_id, row.rev, row.seq, this.store.now());
+    }
+  }
+
   // ── inside ────────────────────────────────────────────────────────────────
 
   /** Note these memories erased and empty every kept entry that carries their words. How many of the log's it emptied. */
@@ -594,6 +616,15 @@ function tooDeep(value: unknown): boolean {
     level = level.flatMap((v) => (v !== null && typeof v === "object" ? Object.values(v).filter((x) => x !== null && typeof x === "object") : []));
   }
   return false;
+}
+
+/** A row as it stands now: no wording it had before, and no fingerprint of one. */
+function withoutEarlier(a: AnyAction): AnyAction {
+  const p = withoutWhy(a).payload as Record<string, unknown> | null;
+  if (p === null || typeof p !== "object") return a;
+  const { earlier: _earlier, ...rest } = p;
+  const m = rest["memory"] as MemoryAsWritten | undefined;
+  return { ...a, payload: m === undefined ? rest : { ...rest, memory: { ...m, origin: { ...m.origin, spanHash: null } } } } as AnyAction;
 }
 
 /** An entry that still does what it does, without its writer's reason for it, or the fingerprint of what they had read (`saw`: empty is unknown). */

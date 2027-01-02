@@ -28,7 +28,7 @@ import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
 import { formFields, tempRoot } from "./helpers.js";
-import { csrfOf, rig } from "./oauth-rig.js";
+import { connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Browser, Rig } from "./oauth-rig.js";
 import { HOUR, action, call, computer, hold, release, save } from "./sync-b-kit.js";
 import type { Computer } from "./sync-b-kit.js";
@@ -207,6 +207,49 @@ describe("words leave the log", () => {
 });
 
 describe("and nobody misses anything", () => {
+  test("a turn's end that fails is tried again soon without anyone coming, and what can't be applied doesn't keep old words here", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      await w.join("lost");
+      await told(a, "The ferry bell was cast in the old foundry.");
+      await a.round();
+      const id = w.r.app.accounts.liveStoreIds()[0]!;
+      const fault = (sql: string): Promise<void> => w.online((s) => void s.syncStep((t) => t.db.run(sql)));
+      // Emptying them fails, at the timer's own turn.
+      await fault("CREATE TRIGGER broken BEFORE UPDATE OF action ON sync_log BEGIN SELECT RAISE(ABORT, 'no'); END");
+      await w.later(30 * DAY);
+      const due = w.r.app.accounts.removalDueAt(id);
+      assert.ok(due !== null && due > Date.now() && due <= Date.now() + 10 * 60_000, String(due));
+      await fault("DROP TRIGGER broken");
+      // Something new can't be applied here, at every turn. The old words go all the same.
+      await fault("CREATE TRIGGER broken BEFORE INSERT ON sync_applied BEGIN SELECT RAISE(ABORT, 'no'); END");
+      await a.append(save("mem_new", "The new bell is brass."));
+      await w.later(DAY);
+      assert.equal(await w.inLog("old foundry"), false);
+      assert.ok(await w.inLog("bell is brass"), "nobody has read this one");
+      assert.ok(w.r.app.accounts.removalDueAt(id) !== null);
+    }));
+
+  test("a start gives every store that has a log a turn, whatever was due before: a time with the switch off loses nothing", async () => {
+    const { root, remove } = tempRoot("sync-b-start");
+    try {
+      const first = await rig(root, { sync: true });
+      await computer(first, "cmp_ann", { email: ANN });
+      await firstCall(first, await connect(first, { email: "ben@example.com" }));
+      const [ann, ben] = [ANN, "ben@example.com"].map((e) => first.app.accounts.person(first.app.accounts.personByIdentity("email", e)!)!.storeId!) as [string, string];
+      for (const id of [ann, ben]) first.app.accounts.setRemovalDue(id, null);
+      await first.close();
+      for (const sync of [false, true]) {
+        const next = await rig(root, { sync });
+        await next.app.start();
+        assert.deepEqual([ann, ben].map((id) => next.app.accounts.removalDueAt(id) !== null), [sync, false]);
+        await next.close();
+      }
+    } finally {
+      remove();
+    }
+  });
+
   test("a computer back after the limit gets what it missed, and what it did meanwhile survives and reaches the others", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("cabin")];
@@ -274,6 +317,46 @@ describe("and nobody misses anything", () => {
       await (await w.join("newer")).round();
       assert.equal((await w.entries()).length, n);
     }));
+
+  for (const since of ["left as it was"])
+    test(`a memory that once quoted an erased one still reaches a computer that joins late, without the quote: ${since}`, () =>
+      world(async (w) => {
+        // An account with no computer yet: what it holds goes in as rows, each under its row's own id.
+        const first = await connect(w.r, { email: ANN });
+        await firstCall(w.r, first);
+        const [gone, quoting] = await w.online((s) => {
+          const g = s.put({ type: "memory", kind: "fact", body: "The mooring code is on the blue card behind the winch." });
+          const q = s.put({ type: "memory", kind: "fact", body: "Ann said: the mooring code is on the blue card behind the winch. She painted the boat." });
+          s.revise(q, { body: "Ann painted the boat by the slip.", reason: "said better" });
+          return [g, q];
+        });
+        const a = await w.join("desk");
+        await caughtUp(a);
+        assert.equal(a.says(quoting!), "Ann painted the boat by the slip.");
+        assert.ok(await w.inLog("blue card"));
+        const at = Date.now() - 2 * DAY;
+        await a.append(hold(gone!, at), action("erase", { id: gone!, heldAt: at }));
+        await w.r.app.finishDueHolds();
+        await caughtUp(a);
+        assert.equal(await w.inLog("blue card"), false);
+        const now = since === "reworded since" ? "Ann painted the boat by the slip green." : "Ann painted the boat by the slip.";
+        if (since === "reworded since") reword(a, quoting!, now);
+        await caughtUp(a);
+        await w.later(DAY);
+        assert.equal(await w.inLog("painted"), false);
+
+        const late = await w.join("cabin");
+        await caughtUp(late, a);
+        assert.equal(late.says(quoting!), now);
+        assert.equal(late.says(gone!), null);
+        assert.equal(await w.inLog("blue card"), false, "nor does the quote come back");
+        for (const c of [a, late]) assert.equal(c.m.store.list({ archived: false }).filter((id) => c.says(id) === now).length, 1, "and nobody has it twice");
+        // And once more, for the next one.
+        await w.later(DAY);
+        const later = await w.join("attic");
+        await caughtUp(later);
+        assert.equal(later.says(quoting!), now);
+      }));
 
   test("an entry sent again after its words ran out is taken again, unless its memory was erased since, or its own words taken out", () =>
     world(async (w) => {
