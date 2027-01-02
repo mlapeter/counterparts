@@ -42,8 +42,10 @@
  */
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
+import { likenessTo } from "../likeness.js";
 import { unfade } from "../physics/index.js";
-import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
+import { NOT_CARD_FACT } from "./card-fact.js";
+import { REDACTED_REFLECTION, clearCandidates, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -273,15 +275,18 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     const deposits = clearDepositHashes(db, id);
     // A DREAM'S JOURNAL about it (working default 2026-09-26, review of #251):
     // a dream that was SHOWN the memory, CHANGED it, or whose journal QUOTES it
-    // (a six-word run of its words, or its title) may carry its words in the
+    // (`likeness.ts`: word for word, or nearly) may carry its words in the
     // dream's own. The journal row stays — the dream happened, and its changes
     // stay listed — but its title and entry are replaced by a line saying they
     // were redacted. Asked before the words below are blanked.
-    const journals = redactDreamJournals(db, id, row?.title ?? null, row?.body ?? "");
+    const quoted = likenessTo(store, [row?.body ?? ""], { title: row?.title ?? null, elsewhere: saidByOthers(db, all) });
+    const journals = redactDreamJournals(db, id, quoted);
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
     // id leaves its lists. The row stays — the reflection happened.
-    const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "");
+    const reflections = redactReflections(db, id, quoted);
+    // The beliefs a dream proposed from it, or that became it, or that quote it (2027-01-01).
+    const proposed = clearCandidates(db, (x) => x === id, quoted);
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
     // v10: its contradiction pairs, and their trail — a settle's `why` is words
@@ -526,6 +531,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         ...(copiedWords > 0 ? [{ surface: "operational.feelings.copies", count: copiedWords }] : []),
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
+        ...(proposed > 0 ? [{ surface: "operational.dream_changes", count: proposed }] : []),
         ...(pairsGone + pairsKept > 0 ? [{ surface: "operational.contradictions", count: pairsGone + pairsKept }] : []),
         ...(restoredFade + unarchived.length - earlier > 0 ? [{ surface: "operational.contradictions.restored", count: restoredFade + unarchived.length - earlier }] : []),
       ],
@@ -615,32 +621,34 @@ const REDACTED_JOURNAL_TITLE = "(redacted)";
 const REDACTED_JOURNAL =
   "[This dream's journal was redacted: it was shown, changed or quoted a memory the owner removed.]";
 
-/** Lowercase words, the one normalization the quote check uses on both sides. */
-function wordsOf(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length > 0);
-}
-
-/** Does `journal` carry a run of `window` consecutive words of `body`? */
-function quotes(body: string, journal: string, window = 6): boolean {
-  const b = wordsOf(body);
-  const j = wordsOf(journal);
-  if (b.length < window || j.length < window) return false;
-  const seen = new Set<string>();
-  for (let i = 0; i + window <= j.length; i += 1) seen.add(j.slice(i, i + window).join(" "));
-  for (let i = 0; i + window <= b.length; i += 1) if (seen.has(b.slice(i, i + window).join(" "))) return true;
-  return false;
+/**
+ * The words of the other live memories a LIKE pattern finds (`likeness.ts#elsewhere`): not the ones erased with it, not
+ * an older wording that was replaced, and not what a night wrote from it: a reflection's own entry, or a person card's fact.
+ */
+function saidByOthers(db: Db, erased: readonly string[]): (like: string) => string[] {
+  return (like) =>
+    db
+      .all<{ title: string | null; body: string }>(
+        `SELECT title, body FROM memories
+          WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND (body LIKE ? OR title LIKE ?)
+            AND id NOT IN (${erased.map(() => "?").join(", ")})
+            AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL)
+            AND ${NOT_CARD_FACT}
+          LIMIT 50`,
+        like,
+        like,
+        ...erased,
+      )
+      .map((r) => `${r.title ?? ""}\n${r.body}`);
 }
 
 /**
  * Redact every dream journal that cites or quotes memory `id`: shown it (the
- * dream's `shown` ids), changed it (`dream_changes`), or carries its title or a
- * six-word run of its words. The row, its date, its state and its change list
+ * dream's `shown` ids), changed it (`dream_changes`), or says its words
+ * (`quotes`, made by `likeness.ts`). The row, its date, its state and its change list
  * stay. Returns how many journals were redacted. Inside the caller's transaction.
  */
-function redactDreamJournals(db: Db, id: string, title: string | null, body: string): number {
+function redactDreamJournals(db: Db, id: string, quotes: (text: string) => boolean): number {
   const dreams = db.all<{ id: string; shown: string; title: string | null; journal: string | null }>(
     "SELECT id, shown, title, journal FROM dreams WHERE journal IS NOT NULL OR title IS NOT NULL",
   );
@@ -649,7 +657,6 @@ function redactDreamJournals(db: Db, id: string, title: string | null, body: str
       .all<{ dream_id: string }>("SELECT DISTINCT dream_id FROM dream_changes WHERE ref = ? OR ref2 = ?", id, id)
       .map((r) => r.dream_id),
   );
-  const named = title !== null && title.trim().length >= 8 ? title.trim().toLowerCase() : null;
   let n = 0;
   for (const d of dreams) {
     if (d.journal === REDACTED_JOURNAL) continue;
@@ -661,7 +668,7 @@ function redactDreamJournals(db: Db, id: string, title: string | null, body: str
       shown = false;
     }
     const text = `${d.title ?? ""}\n${d.journal ?? ""}`;
-    const quoted = quotes(body, text) || (named !== null && text.toLowerCase().includes(named));
+    const quoted = quotes(text);
     if (!shown && !changed.has(d.id) && !quoted) continue;
     db.run("UPDATE dreams SET title = ?, journal = ? WHERE id = ?", REDACTED_JOURNAL_TITLE, REDACTED_JOURNAL, d.id);
     n += 1;
@@ -690,7 +697,7 @@ function without(json: string, id: string): { json: string; had: boolean } {
  * its date and its dream stay. Returns how many were redacted. Inside the
  * caller's transaction.
  */
-function redactReflections(db: Db, id: string, title: string | null, body: string): number {
+function redactReflections(db: Db, id: string, quotes: (text: string) => boolean): number {
   const rows = db.all<{
     id: string;
     shown: string;
@@ -702,7 +709,6 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     share_state: string;
     detail: string;
   }>("SELECT id, shown, cites, share_cites, entry, entry_id, share, share_state, detail FROM reflections");
-  const named = title !== null && title.trim().length >= 8 ? title.trim().toLowerCase() : null;
   let n = 0;
   for (const r of rows) {
     const shown = without(r.shown, id);
@@ -711,7 +717,7 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     const own = saidInDetail(r.detail);
     const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.words ?? ""}`;
     // A row already redacted is read again only for a line sent since (a later `finish`).
-    const quoted = (r.entry !== REDACTED_REFLECTION || own !== null) && (quotes(body, text) || (named !== null && text.toLowerCase().includes(named)));
+    const quoted = (r.entry !== REDACTED_REFLECTION || own !== null) && quotes(text);
     if (!shown.had && !cites.had && !shareCites.had && !quoted) continue;
     db.run(
       `UPDATE reflections

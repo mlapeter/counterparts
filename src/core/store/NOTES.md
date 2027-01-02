@@ -1716,8 +1716,8 @@ is lost and the schema equals a fresh v8's.*
   - The upgrade record carries `legacyReturns` (how many memories were credited), and
     its counts are of live memories.
 - **Removal redacts dream journals (Q6).** `chaseRemoved` redacts the title and entry of
-  any dream that was shown the memory, changed it, or quotes it (its title, or a
-  six-word run of its words).
+  any dream that was shown the memory, changed it, or quotes it (then: its title, or a
+  six-word run of its words; since 2027-01-01 `core/likeness.ts`, below).
   - The dream row, its date, state and change list stay.
   - The chase reports `operational.dreams` as neutralized when there were any.
   - The seam's exports stay pinned.
@@ -2810,7 +2810,7 @@ Folder paths and the build stay. **A new key in `detail` that can hold one plain
 
 **Earlier erases' leftovers go once per store**, at a session's end: only rows whose entry is the redaction line, and
 all their words, since nothing says which memory each came from. The `line` stays there: earlier erases emptied it, so
-one found now was written since. The mark (`erase.reflection-words` in `meta`) goes `log` with the rows and `done` once
+one found now was written since. The mark (`erase.night-words` in `meta`) goes `log` with the rows and `done` once
 the log is clear (`Store#logCleared`, which never waits: a reader, or hosted's backup, can hold it). Until then each
 session's end tries the log alone again. Hosted runs this too, in the worker child its wakes start.
 
@@ -2825,3 +2825,47 @@ of up to 4,000 characters. Nothing that reads the store can see it, and the next
 **What this does not reach.** A reflection begun and never finished has no redaction line, so what an earlier erase left
 in its `detail` (a belief the dream proposed) can't be told from a live one's. A title sent again the same day, after the
 erase, goes with the old one. An older build erasing in this store after `done` leaves the title as it used to.
+
+**A belief a dream proposed** (the same day) was the other place. Its `dream_changes` row keeps a statement and who it is
+about, and no memory in `ref`, so an erase passed it by; the reflection that was shown it has a copy. Both are emptied when
+the erased row is one of its `sources`, or the belief it became (`candidatesDecided`), or when the statement quotes it. The
+erased id leaves `sources` too. Until then the next reflection was still offered it, and could adopt it: in the
+24 hours before the erase too, so a proposal that rests on a deleted memory is now neither offered, adopted nor let go
+(`reflect.ts#restsOnDeleted`), and an undo brings it back. No other dream
+change holds words. Earlier erases' leftovers go in the same one-time clean-up, known by `removal_tombstone`;
+one that only quoted an erased memory can't be told any more. The belief itself is a memory of its own and stays until it
+is erased. It all happens in the chase's own write, so `chased` and `complete` are only said after it.
+
+## 2027-01-01 — which nights lose their words with an erased memory
+
+A night that was shown the memory or changed it always loses its words; that is as it was. One with no such link goes by
+its text, and that test is `core/likeness.ts` now.
+
+- **Why six words, and a title of 8 letters.** Q6 of the review of #251: no deleted word should stay in a journal. Nothing
+  found says why six or eight. `recall/reference.ts` asks for 8 words, 3 of them not function words (R3: fewer "is
+  boilerplate, not a quote"), but there a miss costs a memory one credit, and here it leaves what was to go. So whatever the
+  old rule found is still found, with one way out: six to eight words, or a title, that **three other live memories** have
+  too are everybody's. Those words are still in the store then; erasing those memories one by one finds them again.
+- **Added**: a sentence lightly changed, a memory shorter than six words, and writing without spaces.
+- **Measured on invented text only**, the middle column being the measure of likeness alone, which found fewer plain words:
+
+  | | old | likeness alone | now |
+  |---|---|---|---|
+  | 40 quotations, English | 39 | 39 | 40 |
+  | 40 lightly changed | 18 | 39 | 40 |
+  | 17 memories and titles of a few words, six languages | 14 | 4 | 17 |
+  | pieces of six words, cut anywhere from 46 memories | 441 of 441 | 262 | 441 |
+  | 56 quotations, thirteen languages other than English | 42 | 42 | 54 |
+  | wrongly: 40 everyday phrases, nobody else says them | 21 | 2 | 19 |
+  | the same, three others say each | 21 | 2 | 4 |
+  | wrongly: 200 nights of 20 sentences, one of them such a phrase | 105 | 10 | 95, or 20 when three others say it |
+  | wrongly: 10 titles of ordinary words | 10 | 0 | 10, or 0 when three others say it |
+
+  So a young store gains little here, and a grown one more. How often three others do say a phrase in a real store isn't
+  measured. When they do, 389 of the 441 pieces are found, and all of nine words.
+- **Cost**: 0.1 to 0.2 s more for an erase beside 30,000 memories (116 to 157 ms before, 293 to 363 ms now, bun).
+- **Not done**: earlier wordings of the memory aren't compared, as before. Light changes in Japanese, Chinese and Thai are
+  mostly not found.
+- **What `likeness.ts` imports must not lead back to the store**, which holds the erase that asks it: in a ring of imports
+  the file loaded first finds another half-made (Node stopped on it), and the plugin's bundler can't cut a ring, so one of
+  its files went over 256 KiB. `contentWords` moved to `self/content-words.ts` for that.

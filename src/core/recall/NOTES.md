@@ -90,6 +90,12 @@ there is no clean end signal; the sweep covers ended and killed sessions alike. 
 other gate kinds hold no typed text: `surfaced`, `credited` and `asked` are memory ids,
 `semantic` is `{id, score}` plus a model name, `judged` is a turn number.
 
+**2027-01-02, and at an erase at once** (`clearCarries`, a step of `cli/removal.ts#AFTER`). Who deletes a memory has often just
+looked for it, so its words stayed here in every conversation that had asked, and in every backup, for those 14 days. An
+erase now clears the typed words of EVERY conversation: nothing says which came from that memory, and they are worth little. A
+running chat loses one turn of carry, its train until the next turns make it again, and what a memory it was shown could
+still have learned from the words that showed it (`cues`). Turn counts and what was shown already stay.
+
 **2026-11-03, the rows get their caller.** The sleep cycle's `versions` phase now calls
 `Store#pruneGateSessions` every lived day, beside the version prune and on its window
 (`retentionDays`, 90 lived days by default). It deletes by row, `last_day` past the
