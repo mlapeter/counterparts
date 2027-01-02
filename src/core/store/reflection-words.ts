@@ -20,6 +20,9 @@ const SAID = new Set(["title", "line", "why", "weak", "statement", "closeLine", 
 /** Never words, though a folder's path can hold a space: which folders a share asked to join, and the version that wrote the row. */
 const NOT_SAID = new Set(["into", "folder", "intoProject", "folderProject", "project", "build"]);
 
+/** A belief's `subject` when it is no word: me, us or an id. Any other is a name. */
+const NO_NAME = /^(?:me|us|[a-z]+_[0-9a-f]+)$/;
+
 /**
  * The words in a `detail`, or null when it says nothing. `without`: the same
  * `detail` with them emptied (out of a list, left out). A key named in neither
@@ -31,7 +34,7 @@ export function saidInDetail(json: string, keep?: ReadonlySet<string>): { readon
   const clean = (v: unknown, key: string): unknown => {
     if (NOT_SAID.has(key) || keep?.has(key) === true) return v;
     if (typeof v === "string") {
-      if (v === "" || (!SAID.has(key) && /^[\x21-\x7e]*$/.test(v))) return v;
+      if (v === "" || (key === "subject" ? NO_NAME.test(v) : !SAID.has(key) && /^[\x21-\x7e]*$/.test(v))) return v;
       words.push(v);
       return "";
     }

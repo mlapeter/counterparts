@@ -151,6 +151,22 @@ describe("the title of a reflection that was shown an erased memory", () => {
     expect(holding()).toEqual([]);
   });
 
+  test("someone reading the whole while: the words are gone from every file once the store is closed", () => {
+    const { id, reflection, detail } = reflected();
+    erase(id);
+    asBefore(reflection, detail);
+    const reader = openDb(join(dir, DATABASE_FILE));
+    reader.exec("BEGIN");
+    reader.get("SELECT COUNT(*) AS n FROM reflections");
+    expect(c.store.clearOldReflectionWords()).toBe(1);
+    expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("done");
+    reader.exec("COMMIT");
+    reader.close();
+    c.close();
+    expect(holding()).toEqual([]);
+    c = Counterpart.open({ dir, now: () => now, timeZone: "UTC" });
+  });
+
   test("an observer changes nothing", () => {
     reflected();
     c.close();
@@ -173,7 +189,7 @@ describe("what a detail says in words", () => {
     coreDecided: [{ id: "mem_4d", decision: "keep", why: "true" }],
     joinProposed: join1,
     joinLine: "Shall I join them?",
-    beliefCandidates: [["cand_1", { subject: "me", statement: "Patient", sources: ["mem_5e"] }]],
+    beliefCandidates: [["cand_1", { subject: "me", statement: "Patient", sources: ["mem_5e"] }], ["cand_2", { subject: "Odile", statement: "Kind", sources: [] }]],
     candidatesDecided: [["cand_1", "let-go"]],
     build: "0.4.18",
   };
@@ -191,7 +207,7 @@ describe("what a detail says in words", () => {
       coreDecided: [{ id: "mem_4d", decision: "keep", why: "" }],
       joinProposed: { ...join1, subjects: [] },
       joinLine: "",
-      beliefCandidates: [["cand_1", { subject: "me", statement: "", sources: ["mem_5e"] }]],
+      beliefCandidates: [["cand_1", { subject: "me", statement: "", sources: ["mem_5e"] }], ["cand_2", { subject: "", statement: "", sources: [] }]],
     });
     expect(joinProposalOf(left["joinProposed"])).toEqual({ ...join1, subjects: [] });
     expect(saidInDetail(said.without)).toBeNull();
