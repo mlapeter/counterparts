@@ -148,7 +148,10 @@ export const settle: Handler<"settle"> = ({ store, tables, action, receivedAt, p
   noteCame(tables, answer, receivedAt);
   noteCame(tables, answer, p.first?.came);
   if (settleBack(tables, a, b, answer)) return { is: "already", why: TAKEN_BACK };
-  const had = saidOf(tables, a, b).find((s) => sameSettle(s, answer));
+  const before = saidOf(tables, a, b);
+  const waits = waitsForHeld(store, answer.over, before.find((s) => s.stands)?.over);
+  if (waits !== null) return waits;
+  const had = before.find((s) => sameSettle(s, answer));
   if (had !== undefined && !had.counts) return { is: "already", why: TAKEN_BACK };
   if (had === undefined) {
     const pair = pairFor(store, tables, p.pair, a, b, tables.get(sourceKey(p.pair)) ?? "settle", answer.at);
@@ -157,6 +160,12 @@ export const settle: Handler<"settle"> = ({ store, tables, action, receivedAt, p
   }
   return settled(store, tables, a, b, answer);
 };
+
+/** One that gives way, or comes back, can't be touched while it waits on a delete: this lands when it is back. Of the one that stays nothing is asked. */
+function waitsForHeld(store: Store, ...ids: readonly (Ref | null | undefined)[]): Outcome | null {
+  const held = ids.filter((x): x is Ref => x !== null && x !== undefined && store.holdState(x) !== null && !store.isErased(x));
+  return held.length === 0 ? null : { is: "waiting", reason: "on-a-delete", on: held };
+}
 
 /** The store brought to what stands between these two, and whoever's answer was given here and gave way is told. */
 function settled(store: Store, tables: SyncTables, a: Ref, b: Ref, came: Answer | null): Outcome {
@@ -197,7 +206,10 @@ export const settleUndo: Handler<"settle.undo"> = ({ store, tables, action, payl
   }
   if (p.of === undefined) return { is: "already", clash: { what: UNDO_UNNAMED, stands: p.pair } };
   const of = p.of;
-  const had = saidOf(tables, a, b).find((s) => sameName(s, of));
+  const before = saidOf(tables, a, b);
+  const waits = waitsForHeld(store, ...before.map((s) => s.over));
+  if (waits !== null) return waits;
+  const had = before.find((s) => sameName(s, of));
   noteSettleUndone(tables, a, b, of);
   // A row read again says so to everybody, also to who never had it.
   if (had === undefined) return { is: "already", ...(isRow(action) ? {} : { clash: { what: UNDO_UNKNOWN, stands: p.pair } }) };
@@ -228,7 +240,7 @@ export function ownCame(store: Store, tables: SyncTables, a: AnyAction, received
   const p = a.payload as { readonly pair?: Ref; readonly a?: Ref; readonly b?: Ref } | null;
   if (a.kind === "settle" || a.kind === "settle.undo") {
     const [x, y] = p?.a !== undefined && p.b !== undefined ? [tables.here(p.a), tables.here(p.b)] : ids;
-    return x === undefined || y === undefined ? null : settled(store, tables, x, y, null);
+    return x === undefined || y === undefined || x === y || waitsForHeld(store, x, y) !== null ? null : settled(store, tables, x, y, null);
   }
   const old = ids[0];
   if (old === undefined) return null;

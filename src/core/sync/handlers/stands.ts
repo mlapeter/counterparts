@@ -91,13 +91,16 @@ export function keepAnswer(t: SyncTables, pair: Ref, s: Answer, day: number): vo
   );
 }
 
+/** A memory that may be touched: not on a delete, nor erased. */
+const isHere = (store: Store, id: Ref): boolean => store.row(id) !== undefined && store.holdState(id) === null && !store.isErased(id);
+
 /** The pair these two are, made if need be: also when one of them never came here, or is erased. */
 export function pairFor(store: Store, t: SyncTables, id: Ref, a: Ref, b: Ref, source: string, at: Instant): Ref {
   const there = store.contradictionBetween(a, b);
   if (there !== undefined) return there.id;
   // Withdrawn here, which its author hadn't heard: the answer stands, under an id of its own.
   const name = store.contradiction(id) === undefined ? id : pairId(`${id}.${String(at)}`, `${a}.${b}`);
-  if (store.row(a) !== undefined && store.row(b) !== undefined) return store.flagContradiction({ id: name, x: a, y: b, source, day: store.livedDay() }).id;
+  if (isHere(store, a) && isHere(store, b)) return store.flagContradiction({ id: name, x: a, y: b, source, day: store.livedDay() }).id;
   t.db.run(
     "INSERT INTO contradictions (id, a, b, state, source, flagged_day, created_at, updated_at) VALUES (?, ?, ?, 'unsettled', ?, ?, ?, ?)",
     name, a, b, source, store.livedDay(), at, at,
@@ -143,12 +146,12 @@ function apply(store: Store, t: SyncTables, id: Ref, s: Said): void {
   // Closed through another's settle: it has an answer of its own now.
   if (pair.state === "settled") t.db.run("UPDATE contradictions SET state = 'unsettled', how = NULL, via = NULL, settled_day = NULL WHERE id = ?", id);
   const [holds, over] = [s.holds ?? pair.b, s.over ?? pair.a];
-  const both = [holds, over].every((m) => store.row(m) !== undefined && !store.isErased(m));
+  const both = [holds, over].every((m) => isHere(store, m));
   const out = both ? supersede(store, { holds, over, how: s.how as SettleHow, source: "settle", actor: actorOf(s.actor), why: s.why, pair: store.contradiction(id) as ContradictionRow }) : null;
   if (out?.ok !== true) {
     // Its own computer allowed it, and here a guard doesn't or the other memory is gone: the answer stands all the same, with what it does to the one that gives way.
     const row = s.over === null ? undefined : store.row(s.over);
-    const live = row !== undefined && !store.isErased(row.id);
+    const live = row !== undefined && isHere(store, row.id);
     const cut = live && s.how === "changed" ? changedFade(store.physicsOf(row.id), store.livedDay()) : null;
     const goes = live && s.how === "corrected" && row.archived === 0;
     store.settleContradiction({
@@ -206,14 +209,16 @@ export interface Out {
 /** Put this memory where what stands says: out of recall, naming what took its place, or back in it. */
 export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   const row = store.row(old);
-  if (row === undefined || store.isErased(old)) return { changed: false, beaten: null, stands: null };
+  if (row === undefined || !isHere(store, old)) return { changed: false, beaten: null, stands: null };
   const known = causesOf(t, old);
   const standing = causesStanding(store, t, old);
   for (const c of standing) if (!known.includes(c)) noteCause(t, old, c);
   const successors = [...new Set(standing.flatMap((c) => c.by ?? []))].filter((b) => store.row(b) !== undefined && !store.isErased(b) && b !== old);
   twoSuccessors(store, t, old, standing, successors);
   const last = [...standing].reverse().find((c) => c.by !== null) ?? standing.at(-1) ?? null;
-  const by = last === null || last.by === null || !successors.includes(last.by) ? null : last.by;
+  // One that is erased by now is still what took its place, as it is where the erase came after.
+  const gone = last !== null && last.by !== null && store.isErased(last.by);
+  const by = last === null || last.by === null || !(gone || successors.includes(last.by)) ? null : last.by;
   const corrected = t.db.get("SELECT 1 FROM contradictions WHERE state = 'settled' AND via IS NULL AND how = 'corrected' AND over = ?", old) !== undefined;
   const why = last?.why ?? (corrected ? CORRECTED_REASON : null);
   const was = row.archived === 1 ? standing.find((c) => c.by !== null && c.by === row.superseded_by) ?? null : null;
@@ -227,8 +232,9 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   // Put away by this store itself, and now by somebody as well: theirs is the reason.
   if (row.archived === 1) store.restoreSuperseded(old, row.archived_reason ?? "");
   const at = last?.at ?? store.now();
-  if (by !== null) store.supersedeInto(old, by, why, { authoredAt: at });
+  if (by !== null && !gone) store.supersedeInto(old, by, why, { authoredAt: at });
   else store.archive(old, why, { authoredAt: at });
+  if (gone) t.db.run("UPDATE memories SET superseded_by = ? WHERE id = ?", by, old);
   return done;
 }
 
@@ -245,7 +251,7 @@ function twoSuccessors(store: Store, t: SyncTables, old: Ref, standing: readonly
   const want = successors.flatMap((x, i) => successors.slice(i + 1).map((y) => ({ id: pairId(x, y), x, y, at: Math.max(since(x), since(y)) })));
   if (want.length > 0 || had.length > 0) t.set(`${TWO}${old}`, want.length === 0 ? null : JSON.stringify(want.map((w) => w.id)));
   for (const { id, x, y, at } of want) {
-    if (store.contradictionBetween(x, y) === undefined) {
+    if (store.contradictionBetween(x, y) === undefined && isHere(store, x) && isHere(store, y)) {
       if (store.contradiction(id) === undefined) store.flagContradiction({ id, x, y, source: TWO_SOURCE, day: store.livedDay() });
       else t.db.run("UPDATE contradictions SET state = 'unsettled', how = NULL, via = NULL, settled_day = NULL WHERE id = ? AND state = 'withdrawn'", id);
     }
