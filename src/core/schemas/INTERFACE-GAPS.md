@@ -201,3 +201,19 @@ about what a declaration meant — a `content` match is a restatement and never
 becomes a challenge. Proof: `test/seams.test.ts` — "one apply per DECLARATION —
 an address that resolves to nothing is counted, not silent", "a CONFIRMATION is
 not a challenge — a matched restatement adds no pressure".
+
+## 9. Twin cards put back as two are not told to the other computers
+
+Open, 2027-01-02. `dream --undo-twins` un-archives through `owner-op-seam#unarchiveTwin`,
+which leaves no note for sync, so the online memory and the other computers go on
+showing one card. They can't put it back themselves either: the record of the merge
+(`schemas.twin.<id>`) is only where the merge ran. The command says so meanwhile.
+
+**To close it:** the undo is queued in the same write as an entry that names both
+cards. Where it lands, the one archived as `card-twin` comes back and its record is
+marked undone, so no later pass merges the two; an erased card, or one put away for
+another reason since, stays as it is. Rows read again (sync off and on, a new log) must
+say it too, or the older word that it was archived wins.
+
+**Estimate:** about an hour of an agent's work with its tests, most of it for the order
+of entries and the rows read again.

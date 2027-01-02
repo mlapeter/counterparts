@@ -1475,6 +1475,105 @@ describe("a computer that had sync off while the others went on", () => {
       }
     });
 
+  for (const first of ["the one undone", "the one that stands"] as const)
+    test(`one reflection says two deleted memories, and only one of the deletes is undone elsewhere: it goes on every computer for the other; ${first} was erased first`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const OTHER = "Wendel keeps the brass sextant beneath the chapel organ.";
+      const id = await save(a, WORDS);
+      const two = a.did(() => a.store.put({ type: "memory", kind: "fact", body: OTHER, learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: both", body: `The two stay with me: ${WORDS} ${OTHER}`, meta: { reflection: "rfl_two", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      await rounds(a, b);
+      expect([b.store.row(entry)?.body.includes("sextant"), b.store.row(two)?.body]).toEqual([true, OTHER]);
+      await remove(b, id);
+      await rounds(b, a);
+      off(a);
+      if (first === "the one that stands") {
+        // Asked for outright, so it goes at once.
+        await confirm(a, two);
+      }
+      await remove(b, id, true);
+      await rounds(b);
+      if (first === "the one undone") await remove(a, two);
+      pass(DAY + HOUR);
+      await worker(a);
+      await worker(a);
+      expect([a.store.isErased(id), a.store.isErased(two)]).toEqual([true, true]);
+      await on(a);
+      const c = await add("attic");
+      for (let i = 0; i < 4; i += 1) {
+        await rounds(a, b, c);
+        pass(13 * HOUR);
+      }
+      for (const x of [a, b, c]) expect([x.name, x.store.row(id)?.body, x.store.isErased(two), holding(x.dir, "sextant")]).toEqual([x.name, WORDS, true, []]);
+    });
+
+  for (const when of ["is hidden by then", "is deleted after that"] as const)
+    for (const more of [1, 2] as const)
+      test(`one row says the memory and ${String(more)} nobody else ever got: an erase here whose delete was undone elsewhere empties it first, and ${more === 1 ? "the other" : "each of the others"} ${when}; its words go everywhere`, async () => {
+        const [a, b] = [await add("laptop"), await add("desk")];
+        const others = ["Wendel keeps the brass sextant beneath the chapel organ.", "Old Ottoline buried a sextant case behind the smithy wall."].slice(0, more);
+        const id = await save(a, WORDS);
+        await rounds(a, b);
+        const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: all of it", body: `These stay with me: ${WORDS} ${others.join(" ")}`, meta: { reflection: "rfl_all", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+        await rounds(a, b);
+        expect(b.store.row(entry)?.body.includes("sextant")).toBe(true);
+        await remove(b, id);
+        await rounds(b, a);
+        off(a);
+        // Written down with sync off, as what a row read late is.
+        const unknown = others.map((body) => a.store.put({ type: "memory", kind: "fact", body, learnedOn: "2026-12-01" }));
+        await remove(b, id, true);
+        await rounds(b);
+        if (when === "is hidden by then") for (const x of unknown) await remove(a, x);
+        pass(DAY + HOUR);
+        await worker(a);
+        expect([a.store.isErased(id), a.store.row(entry)?.body]).toEqual([true, REDACTED_REFLECTION]);
+        if (when === "is deleted after that") {
+          expect(a.store.syncRead((t) => t.db.all<{ value: string }>("SELECT value FROM sync_state WHERE key LIKE 'delete.also.%'").map((r) => r.value.includes(entry)))).toEqual(unknown.map(() => true));
+          for (const x of unknown) await remove(a, x);
+          pass(DAY + HOUR);
+          await worker(a);
+        }
+        expect(unknown.map((x) => a.store.isErased(x))).toEqual(unknown.map(() => true));
+        expect(a.store.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.also.%'"))).toEqual([]);
+        await on(a);
+        const c = await add("attic");
+        for (let i = 0; i < 4; i += 1) {
+          await rounds(a, b, c);
+          pass(13 * HOUR);
+        }
+        for (const x of [a, b, c]) expect([x.name, x.store.row(id)?.body, holding(x.dir, "sextant")]).toEqual([x.name, WORDS, []]);
+      });
+
+  test("the same of the reason my page was written for, which every store knows by another id", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const OTHER = "Wendel keeps the brass sextant beneath the chapel organ.";
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    const version = ((await a.server.call("self_page", {})).structuredContent ?? {})["version"];
+    expect(((await a.server.call("self_page", { body: "I look after the garden notes.", reason: `Odile told me: ${WORDS} And: ${OTHER}`, ifVersion: version })).structuredContent ?? {})["stored"]).toBe(true);
+    await rounds(a, b);
+    await rounds(b, a);
+    expect(holding(b.dir, "sextant")).not.toEqual([]);
+    await remove(b, id);
+    await rounds(b, a);
+    off(a);
+    const two = a.store.put({ type: "memory", kind: "fact", body: OTHER, learnedOn: "2026-12-01" });
+    await remove(b, id, true);
+    await rounds(b);
+    await remove(a, two);
+    pass(DAY + HOUR);
+    await worker(a);
+    expect([a.store.isErased(id), a.store.isErased(two)]).toEqual([true, true]);
+    await on(a);
+    const c = await add("attic");
+    for (let i = 0; i < 4; i += 1) {
+      await rounds(a, b, c);
+      pass(13 * HOUR);
+    }
+    for (const x of [a, b, c]) expect([x.name, x.store.row(id)?.body, holding(x.dir, "sextant")]).toEqual([x.name, WORDS, []]);
+  });
+
   test("a reflection an erase emptied while it waited for its night waits for nothing any more", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);

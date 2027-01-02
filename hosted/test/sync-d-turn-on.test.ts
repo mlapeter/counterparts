@@ -6,14 +6,14 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { NODE_HOOKS } from "../../src/adapters/runtime.js";
 import { SYNC_SERVER, accountOf } from "../../src/adapters/sync/account.js";
 import { ROUND, turnOn } from "../../src/adapters/sync/round.js";
-import { readSignIn, readUnanswered, writeUnanswered } from "../../src/adapters/sync/sign-in-file.js";
+import { readSignIn, readUnanswered, signInOf, writeSignIn, writeUnanswered } from "../../src/adapters/sync/sign-in-file.js";
 import { ANN, BOB, cli, dirOf, holds, laterThanItsLease, on, otherOf, peek, press, r, remember, root, start, stop, worker } from "./sync-d-rig.js";
 
 before(() => start("sync-d-turn-on"));
@@ -164,4 +164,14 @@ test("on, and stopped before the note of its question went: nothing is asked, an
     assert.deepEqual([asked, readUnanswered(dir), readSignIn(dir)?.client], [[], null, left.signIn.client]);
   }
   assert.equal((await cli("coded", ["sync", "--now"])).code, 0);
+});
+
+test("a copy of a memory that syncs, stopped between keeping its own sign-in and the step: it isn't said to be on", async () => {
+  cpSync(dirOf("coded"), dirOf("coded-copy"), { recursive: true });
+  const dir = dirOf("coded-copy");
+  const own = { ...readSignIn(dirOf("coded"))!, client: "its-own" };
+  writeSignIn(dir, own);
+  writeUnanswered(dir, { signIn: own, account: { id: "acc_1", email: ANN }, code: "4821", until: Date.now() + 1_800_000 });
+  assert.equal(peek("coded-copy", (s) => signInOf(s).is), "moved");
+  for (const said of ["--yes", "--no"]) assert.doesNotMatch((await cli("coded-copy", ["sync", said, "4821"], { fetch: () => assert.fail("nothing may be sent") })).text, /Sync is on/);
 });

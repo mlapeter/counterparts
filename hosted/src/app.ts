@@ -1542,7 +1542,7 @@ export function createApp(opts: AppOptions): App {
   if (hooks !== null) hooksForget = hooks.forget;
   const sync =
     opts.sync === true
-      ? syncDoor({ authenticate: o.authenticateSync, nameKept: o.nameKept, tenants, room: limits, onError, ...(opts.syncLimits === undefined ? {} : { limits: opts.syncLimits }), ...(opts.now === undefined ? {} : { now: opts.now }) })
+      ? syncDoor({ authenticate: o.authenticateSync, nameKept: o.nameKept, replaced: o.connections.disconnect, tenants, room: limits, onError, ...(opts.syncLimits === undefined ? {} : { limits: opts.syncLimits }), ...(opts.now === undefined ? {} : { now: opts.now }) })
       : null;
   // DEMO D1: the /try/ demo's frame, only when the entry point hands in its options.
   const demo =

@@ -27,6 +27,8 @@
 
 /** Where an arriving memory keeps the id of the computer it was written on. */
 export const FROM_COMPUTER_META = "fromComputer";
+/** And its project, as a git address: this computer may have no folder for it. */
+export const PROJECT_META = "projectAddress";
 
 /** A `meta` key, or a key's beginning where it ends in a dot. Each is an answer the PERSON gave about the whole memory. */
 export const SETTINGS_THAT_TRAVEL: readonly string[] = [

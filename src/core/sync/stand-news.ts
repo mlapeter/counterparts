@@ -9,9 +9,10 @@
  * Asked at the moment it is told: what was settled again since, or is deleted
  * by now, isn't news any more.
  */
-import { coreStands, outStands, questionsOn, saidHere, saidOf, settleStands } from "./handlers/stands.js";
+import { coreStands, outStands, questionsOn, saidHere, settleStands } from "./handlers/stands.js";
+import { saidOf } from "./named.js";
 import type { ContradictionRow, Store } from "../store/index.js";
-import type { Answer } from "./handlers/stands.js";
+import type { Answer } from "./named.js";
 import type { SyncTables } from "./tables.js";
 import type { Ref } from "./types.js";
 

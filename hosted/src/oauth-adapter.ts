@@ -74,10 +74,12 @@ const BEARER = new Set(["AccessToken", "RefreshToken", "AuthorizationCode", "Reg
  * A COMPUTER'S RENEWAL WHOSE ANSWER WAS LOST (2027-01-02). The server has spent the refresh token and the computer never got
  * the next one; asking again with the old one would end its sign-in (the library's rule, which stands for every AI). So
  * for a sign-in to sync, the old one is taken ONCE more, this long after it was spent, and only while the one it was
- * renewed to hasn't been used itself: then the answer had arrived, and whoever comes with the old one is somebody else.
+ * renewed to hasn't been used itself, for a call or a renewal: then the answer had arrived, and whoever comes with the old one
+ * is somebody else. A week, since a laptop closed just then is rarely opened again in ten minutes (`hosted/CONTRACT.md` says
+ * what a thief could do with it).
  * What the lost answer held is spent with it: should its holder turn up after all, two have the sign-in, and it ends.
  */
-export const LATE_RENEWAL_MS = 10 * 60 * 1000;
+export const LATE_RENEWAL_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * TWO AT ONCE (Claude Code and Codex on one computer): whoever comes with a refresh token spent this lately is told to try
  * again, and nothing changes, neither for it nor for the one that was first. By then the other's answer is on that computer,
@@ -272,6 +274,16 @@ export class OidcStore {
     );
   }
 
+  /** A sync token was used: the answer that brought it arrived, so the refresh token it was renewed with is never taken again. One write at most for each renewal. */
+  answerArrived(token: string): void {
+    const spent = this.db.get<{ key: string }>(
+      `SELECT r.key FROM oidc a JOIN oidc r ON r.model = 'RefreshToken' AND r.key = json_extract(a.payload, '$.renewedWith')
+        WHERE a.model = 'AccessToken' AND a.key = ? AND json_extract(r.payload, '$.answered') IS NULL`,
+      this.keyOf("AccessToken", token),
+    )?.key;
+    if (spent !== undefined) this.db.run("UPDATE oidc SET payload = json_set(payload, '$.answered', json('true')) WHERE model = 'RefreshToken' AND key = ?", spent);
+  }
+
   lastUsed(grantId: string): number | null {
     return this.db.get<{ last_used_at: number }>("SELECT last_used_at FROM grant_use WHERE grant_id = ?", grantId)?.last_used_at ?? null;
   }
@@ -310,6 +322,11 @@ export class OidcAdapter {
       // Disconnected on the account page while it was being renewed: nothing of that sign-in is made any more.
       this.store.db.transaction(() => {
         if (this.store.db.get("SELECT 1 AS one FROM oidc WHERE model = 'Grant' AND key = ?", payload.grantId ?? "") === undefined) throw new errors.InvalidGrant("grant not found");
+        if (this.model === "AccessToken") {
+          // Spent just before, by the renewal this one is the answer to. None: it came with the sign-in itself.
+          const spent = this.store.db.get<{ key: string }>("SELECT key FROM oidc WHERE model = 'RefreshToken' AND grant_id = ? AND consumed_at IS NOT NULL ORDER BY consumed_at DESC, COALESCE(json_extract(payload, '$.rotations'), 0) DESC LIMIT 1", payload.grantId ?? "");
+          if (spent !== undefined) rest["renewedWith"] = spent.key;
+        }
         put();
       });
     } else put();
@@ -336,7 +353,7 @@ export class OidcAdapter {
   private mayComeAgain(payload: StoredPayload, consumedAt: number): boolean {
     if (this.model !== "RefreshToken" || payload["scope"] !== SYNC_SCOPE) return false;
     if (Date.now() - consumedAt * 1000 < JUST_RENEWED_MS) return true;
-    if (payload["late"] === true) return false;
+    if (payload["late"] === true || payload["answered"] === true) return false;
     if (Date.now() - consumedAt * 1000 > LATE_RENEWAL_MS) return false;
     return this.store.db.get(`SELECT 1 AS one FROM oidc WHERE ${RENEWED_FROM} AND consumed_at IS NOT NULL LIMIT 1`, ...renewedFrom(payload)) === undefined;
   }

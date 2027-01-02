@@ -28,7 +28,7 @@ import type { Wording } from "./delete-keys.js";
 import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, calledElsewhere, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { stampsOf } from "./handlers/land.js";
 import { ONLY_HERE } from "./made-from.js";
-import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
+import { cutUnsent, emptyPages, emptyQuoted, landWaiting, likeThese, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
 import { introduce } from "./starters.js";
@@ -47,6 +47,7 @@ import type { Undone } from "./delete-state.js";
 import type { SyncTables } from "./tables.js";
 import type { Action, ActionDraft, AnyAction, Instant, MemoryAsWritten, Payloads, Ref } from "./types.js";
 import { SETTLES_WHEN_META_KEY } from "../types.js";
+import { rowsSaying, unknownSaidIn } from "../store/night-quotes.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 
@@ -401,6 +402,43 @@ export function namesSaid(store: Store, tables: SyncTables, named: readonly stri
     if (part?.what === "title") return partOf("title", id, wordingOf(store, tables, id, "title"));
     return part === null && id.startsWith("mem_") ? partOf("text", id, wordingOf(store, tables, id, "body")) : x;
   });
+}
+
+/**
+ * WHAT ELSE SAYS THESE, for their `erase` to name, and kept for when the rows here are read again. With what was noted
+ * before (`noteSaidAlso`): a row that another erase emptied here says nothing any more, and may be whole elsewhere.
+ */
+export function nameWhatSays(store: Store, id: Ref, says: (text: string) => boolean): string[] {
+  const had = (key: string): string[] => store.syncRead((t) => t.get(`${key}${id}`))?.split(" ") ?? [];
+  const rows = [...new Set([...(store.syncRead((t) => namesSaid(store, t, rowsSaying(store, id, says))) ?? []), ...had(DELETE_KEY.ALSO), ...had(DELETE_KEY.NAMED)])];
+  store.syncStep((t) => {
+    if (rows.length > 0) t.set(`${DELETE_KEY.NAMED}${id}`, rows.join(" "));
+    t.set(`${DELETE_KEY.ALSO}${id}`, null);
+  });
+  return rows;
+}
+
+/**
+ * ONE ROW MAY SAY TWO MEMORIES, and the delete of one be undone elsewhere. Erased here by its own clock it empties the
+ * row, and then nobody here can tell that it said the other: that one's erase would name nothing, and those who never
+ * had it keep its words. So right before rows are emptied they are noted, by id and wording, for every other memory they
+ * say that the others may not know: one that is hidden, and one that hasn't been sent and may be deleted yet.
+ */
+export function noteSaidAlso(store: Store, ids: readonly Ref[]): void {
+  const rows = new Set((store.syncRead((t) => ids.flatMap((id) => [DELETE_KEY.NAMED, DELETE_KEY.ROWS].flatMap((k) => t.get(`${k}${id}`)?.split(" ") ?? [])).map((x) => t.here(rowNamed(x)))) ?? []));
+  if (rows.size === 0) return;
+  for (const id of unknownSaidIn(store, rows, new Set(ids))) {
+    store.syncStep((t) => {
+      const said = namesSaid(store, t, rowsSaying(store, id, likeThese(store, [id])).filter((x) => rows.has(rowNamed(x))));
+      const key = `${DELETE_KEY.ALSO}${id}`;
+      if (said.length > 0) t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), ...said])].join(" "));
+    });
+  }
+  // Those the others have since got look for themselves.
+  for (const { ref } of store.syncRead((t) => keysUnder(t, DELETE_KEY.ALSO)) ?? []) {
+    const row = store.row(ref);
+    if (row === undefined || store.isErased(ref) || (store.holdState(ref) === null && store.othersHave(row))) store.syncStep((t) => t.set(`${DELETE_KEY.ALSO}${ref}`, null));
+  }
 }
 
 /**

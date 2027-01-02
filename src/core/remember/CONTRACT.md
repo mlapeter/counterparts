@@ -42,7 +42,8 @@ is that the ask is ambient (constitution line 8) and its coverage is measured, n
 - **Coverage marks are prompt-side only** — never in the text the gates check, *so no gate
   can be loosened by a mark the engine wrote.* [v1] §4.1 G6.
 - **A malformed proposal degrades to an ordinary span**, read by the fallback. [v1] §4.1 G8.
-- **Deliberate deposits are idempotent by CONTENT, not by span text.** [v1] §4.1 G9.
+- **Deliberate deposits are idempotent by CONTENT, not by span text.** [v1] §4.1 G9. The ledger knows what was said
+  here; with sync the core also says what another computer sent (`SubmitContext.known`, 2027-01-02).
 - **Every session-ending path is a boundary** — normal stop, session end, and
   pre-compaction. Compaction destroying the transcript must not destroy the day. [v1] §2 G5
   — the compaction-amnesia backstop, and the reason a fallback exists at all.

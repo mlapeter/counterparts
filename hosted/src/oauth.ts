@@ -1417,6 +1417,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     const person = accounts.person(personId);
     if (person === null || person.storeId === null) return null;
     store.touchGrant(at.grantId);
+    if (scope === SYNC_SCOPE) store.answerArrived(token);
     // GAUNTLET-R1: the AI this token is for, by its exact CIMD client id (no lookup: Gemini, told apart by its
     // redirect URIs, is named by its connection's client name instead, `hosts.ts#REMOTE_CLIENT_HOSTS`).
     const kind = typeof at.clientId === "string" ? connectionKind(at.clientId, []) : undefined;

@@ -83,7 +83,7 @@ test("the copy from before sync stays until the day the person is told, however 
   const names = [1, 2, 3].map((n) => snapshotName(at + n * day));
   for (const n of names) expect(snapshot(store, join(snaps, n)).ok).toBe(true);
   store.close();
-  expect(await cli("sync", "--dir", dir)).toContain(`You can go back to how this memory was before sync: a copy is in ${where}, until `);
+  expect(await cli("sync", "--dir", dir)).toContain(`counterparts import "${join(where, "counterparts.sqlite")}" --dir "${dir}"`);
   // Backups by count would have taken it: it is older than the newest two.
   const config = { dataDir: dir, snapshots: { dir: snaps, keep: 2 } } as never;
   const worker = (n: number) => runOnce({ config, embedder: null, now: () => at + n * day, date: new Date(at + n * day).toISOString().slice(0, 10) });

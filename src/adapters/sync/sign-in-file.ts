@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 
 import { mkdirPrivate } from "../../core/store/private.js";
 import { folderNow, notedFolder, sameFolder } from "./here.js";
-import { dropKey, keysKept, lock, placeOf, putWhole, readLocked, sweepHalves, unlock } from "./this-computer.js";
+import { dropKey, keysKept, lock, placeOf, putWhole, readLocked, removeFile, sweepHalves, unlock } from "./this-computer.js";
 import type { Locked, Opened } from "./this-computer.js";
 import type { Store } from "../../core/store/index.js";
 
@@ -45,7 +45,7 @@ function lockedIn(file: string): Locked | null {
 }
 function forget(storeDir: string, file: string): void {
   const l = lockedIn(file);
-  rmSync(file, { force: true });
+  removeFile(file);
   if (l !== null) dropKey(storeDir, l);
 }
 

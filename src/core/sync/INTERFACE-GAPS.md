@@ -66,7 +66,20 @@ A possible way:
 2. What brings the memory back out of the log (`deletes.ts#bringBack`) also reads what the log says of those rows, and puts
    back only the parts that are still empty.
 3. Only where no other delete wants the row empty. That computer can't ask it any more, since those words are gone too: for
-   every other memory erased there it would first have to wait until the account has told its own erase of that one.
+   every other memory erased there it would first have to wait until the account has told its own erase of that one. What an
+   erase notes now (`delete.named.`, `delete.also.`) says which memories the others may not know; not those they have.
 4. The log keeps words for a month. After longer than that the rows would have to come from the account's own copy.
 
 Not built: no words are lost to the person, and 3 is a new road by which the words of another delete could come back.
+
+## 6. Old words said unheard, whose correction is gone
+
+A known limit in CONTRACT (review, 2027-01-02), to be settled before sync has real memories. One computer corrects a
+memory and then deletes or erases the correction; another, which heard none of it, says the old words. They are put away
+everywhere, there too, with nothing in their place. Passing over erased ones in `isTwin` is no fix: the computers then
+differ in some orders. It has to end as the door does on one computer (#1254): once the newer memory is gone, the old
+words are a new memory.
+
+Saying them once more is a new memory already where they came by sync (`came-saying.ts#cameSaying`). Where they were said
+first the ledger refuses them until #1254 is joined; then `counterpart-deposit.ts#freedOfNewer` and `cameSaying` are one
+rule in two places, and its answer that names both (`replacedOf`) has to look at synced memories too.
