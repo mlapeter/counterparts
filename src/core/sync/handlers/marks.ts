@@ -31,7 +31,7 @@ export const markTags: Handler<"mark.tags"> = ({ store, tables, seq, payload: p,
 export const markFeelings: Handler<"mark.feelings"> = ({ store, tables, action, payload, here }) => {
   const feelings = stillFelt(tables, action.computer, payload.feelings);
   if (feelings.length === 0 && payload.feelings.length > 0) return { is: "already", why: TAKEN_BACK };
-  return { is: addFeelings(store, here(payload.id), feelings) > 0 ? "applied" : "already" };
+  return { is: addFeelings(store, tables, here(payload.id), feelings) > 0 ? "applied" : "already" };
 };
 
 /** Nudges recorded on another computer after the save (`mark.traits`). Builder D. */

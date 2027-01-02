@@ -43,7 +43,7 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
-import { namesAsSource } from "../sync/made-from.js";
+import { cameFrom } from "../sync/made-from.js";
 import { blankWords } from "../sync/tables.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
@@ -607,26 +607,6 @@ function blankCopiedFeelingWords(db: Db, id: string): number {
   const copies = new Set(same.filter((c) => from.get(c.memory_id) === true).map((c) => c.rowid));
   for (const rowid of copies) db.run("UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END WHERE rowid = ?", rowid);
   return copies.size;
-}
-
-/**
- * Did this memory come from that one, in any number of steps? The links by which feelings are copied: an update's own
- * word for what it updates, the pair settled over the earlier one, the row it took the place of, and what a dream merged
- * (`mcp/server.ts#carryFeelings`, `dream/`; `core/sync/made-from.ts`). All of them travel between a person's computers.
- */
-function cameFrom(db: Db, memory: string, ancestor: string): boolean {
-  const row = (x: string) => db.get<MemoryRow>("SELECT * FROM memories WHERE id = ?", x);
-  const pairs = (db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'contradictions'")?.n ?? 0) > 0;
-  const seen = new Set([memory]);
-  for (const at of seen) {
-    if (at === ancestor) return true;
-    const before = [
-      ...db.all<{ id: string }>("SELECT id FROM memories WHERE superseded_by = ?", at),
-      ...(pairs ? db.all<{ id: string }>("SELECT over AS id FROM contradictions WHERE (a = ? OR b = ?) AND holds = ? AND state = 'settled' AND over IS NOT NULL", at, at, at) : []),
-    ];
-    for (const x of [...namesAsSource(row(at)), ...before.map((b) => b.id)]) seen.add(x);
-  }
-  return false;
 }
 
 /** What a redacted dream journal says instead, title and entry. */

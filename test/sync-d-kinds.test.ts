@@ -469,7 +469,7 @@ describe("marks, uses, projects and settings", () => {
       const f = c.store.addFeelings(id, [{ whose: "self", core: "happy", emotion: "amused", strength: 0.5, carriedBy: `the shelf, on ${c.name}` }]);
       const t = c.store.addTraits(id, [{ axis: "serious-playful", toward: "playful", strength: 0.4, carriedBy: "a joke" }]);
       c.store.tagMemory(id, [`tag-${c.name}`], "write");
-      const feelings = c.store.feelingsFor(id).filter((x) => f.ids.includes(x.id)).map(feelingAsWritten);
+      const feelings = c.store.feelingsFor(id).filter((x) => f.ids.includes(x.id)).map((x) => feelingAsWritten(c.store, x));
       tell(c, { kind: "mark.feelings", payload: { id, feelings } }, { kind: "mark.feelings", payload: { id, feelings } }, { kind: "mark.traits", payload: { id, traits: c.store.traitsFor(id).filter((x) => t.ids.includes(x.id)).map(traitAsWritten) } }, { kind: "mark.tags", payload: { id, added: [{ tag: `tag-${c.name}`, via: "write" }], removed: [] } });
     }
     await meet(a, b);

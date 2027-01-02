@@ -10,6 +10,8 @@ import { parseMeta } from "../store/prose.js";
 import { linesRestOn, nightHadAt } from "./page-cut.js";
 import { handedAtNight, nightDays } from "./handed.js";
 import { unnamedSources } from "./unnamed-sources.js";
+import type { Db } from "../store/db.js";
+import type { FeelingRow } from "../store/feelings.js";
 import type { MemoryRow } from "../store/operational.js";
 import type { Store } from "../store/index.js";
 import type { Ref } from "./types.js";
@@ -39,6 +41,49 @@ export function namesAsSource(row: Pick<MemoryRow, "id" | "meta"> | undefined): 
   const bag = parseMeta(row.meta, row.id);
   return FROM.flatMap((k) => (Array.isArray(bag[k]) ? (bag[k] as unknown[]) : [bag[k]])).filter((x): x is string => typeof x === "string" && x !== row.id);
 }
+
+/**
+ * Did this memory come from that one, in any number of steps? The links by which feelings are copied: an update's own
+ * word for what it updates, the pair settled over the earlier one, the row it took the place of, and what a dream merged
+ * (`mcp/server.ts#carryFeelings`, `dream/`; `FROM`). All of them travel between a person's computers.
+ */
+export function cameFrom(db: Db, memory: string, ancestor: string): boolean {
+  const row = (x: string) => db.get<MemoryRow>("SELECT * FROM memories WHERE id = ?", x);
+  const pairs = (db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'contradictions'")?.n ?? 0) > 0;
+  const seen = new Set([memory]);
+  for (const at of seen) {
+    if (at === ancestor) return true;
+    const before = [
+      ...db.all<{ id: string }>("SELECT id FROM memories WHERE superseded_by = ?", at),
+      ...(pairs ? db.all<{ id: string }>("SELECT over AS id FROM contradictions WHERE (a = ? OR b = ?) AND holds = ? AND state = 'settled' AND over IS NOT NULL", at, at, at) : []),
+    ];
+    for (const x of [...namesAsSource(row(at)), ...before.map((b) => b.id)]) seen.add(x);
+  }
+  return false;
+}
+
+/**
+ * WHICH MEMORIES A FEELING WAS COPIED FROM: an update takes over the feelings of what it updates, word for word and with
+ * their moment, under ids of their own. Said with the feeling when it is sent (`FeelingAsWritten.from`): a computer that
+ * never had the first one couldn't tell, and the erase of that memory there takes its words off every copy.
+ */
+export function copiedFrom(store: Store, f: FeelingRow): Ref[] {
+  if (!hasWords(f)) return [];
+  return store.syncRead((t) => {
+    const same = t.db.all<{ id: Ref }>(
+      "SELECT DISTINCT memory_id AS id FROM feelings WHERE created_at = ? AND memory_id <> ? AND whose = ? AND emotion = ? AND carried_by = ? AND other_word IS ?",
+      f.created_at, f.memory_id, f.whose, f.emotion, f.carried_by, f.other_word,
+    );
+    const told = (t.get(`${COPIED}${f.id}`) ?? "").split(" ").filter((x) => x !== "");
+    return [...new Set([...told, ...same.map((x) => x.id).filter((x) => cameFrom(t.db, f.memory_id, x))])].sort();
+  }) ?? [];
+}
+
+/** Words of somebody's, which an erase takes off a copy: what it was about, or a word of their own for it. */
+export const hasWords = (f: Pick<FeelingRow, "carried_by" | "other_word" | "core">): boolean => f.carried_by !== "" || (f.other_word !== null && f.other_word !== f.core);
+
+/** `sync_state`, by feeling: the memories another computer said it was copied from. Ids, never words. */
+export const COPIED = "delete.copied.";
 
 /** By what it says of itself alone. */
 function saidFrom(store: Store, row: Pick<MemoryRow, "id" | "meta">): Ref[] {

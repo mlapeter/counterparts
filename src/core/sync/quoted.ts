@@ -39,7 +39,7 @@ import { earlierHandoffOf } from "../store/index.js";
 import { likenessTo } from "../likeness.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
-import { namesAsSource } from "./made-from.js";
+import { COPIED, namesAsSource } from "./made-from.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
 import { copyOf } from "./page-cut.js";
@@ -409,9 +409,22 @@ class Sieve {
  * takes them off what has them from it: an update made there has the same feeling, words and all
  * (`owner-op-seam.ts#blankCopiedFeelingWords`), and an entry may quote the newer wording. Straight into the rows: no
  * door writes to a hidden memory, and these go with the next write but one.
+ *
+ * So does a feeling that another memory has from it, as the computer that copied it said (`made-from.ts#copiedFrom`): it
+ * may have been felt there and never told of, once the delete was heard. Only what was said to be a copy: one the person
+ * had about the later memory itself is its own, however old a clock makes it look.
  */
 export function landWaiting(store: Store, ids: readonly Ref[]): void {
   store.syncStep((t) => {
+    for (const { ref: f, value } of keysUnder(t, COPIED)) {
+      const first = value.split(" ").map((x) => t.here(x)).find((x) => ids.includes(x) && store.row(x) !== undefined && !store.isErased(x));
+      if (first === undefined) continue;
+      t.db.run(
+        `INSERT INTO feelings (id, memory_id, whose, core, emotion, other_word, strength, carried_by, created_at, updated_at)
+         SELECT id || '.copied', ?, whose, core, emotion, other_word, strength, carried_by, created_at, updated_at FROM feelings WHERE id = ? AND memory_id <> ? ON CONFLICT DO NOTHING`,
+        first, f, first,
+      );
+    }
     for (const w of t.waiting()) {
       const a = JSON.parse(w.action) as AnyAction;
       const p = a.payload as { readonly id?: Ref; readonly title?: string | null; readonly body?: string; readonly feelings?: readonly FeelingAsWritten[]; readonly memory?: MemoryAsWritten; readonly earlier?: readonly VersionAsWritten[] } | null;

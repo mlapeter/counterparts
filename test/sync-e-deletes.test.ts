@@ -1043,6 +1043,54 @@ describe("a computer that had sync off while the others went on", () => {
   const off = (c: Computer): void => c.store.syncStep((t) => t.turnOff());
   const on = async (c: Computer): Promise<void> => void turnOn(c.store, (await log.identity()).log);
 
+  /** One the person has about the later memory itself, on a computer whose clock is behind, looks older than that memory. */
+  test("it felt about the old one and updated it meanwhile, and hears of the delete before it tells of either: the copied feeling's words go everywhere, and one about the later memory stays", async () => {
+    const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+    const id = await save(a, WORDS);
+    await rounds(a, b, c);
+    off(b);
+    b.did(() => b.store.addFeelings(id, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "what the quince brought back" }]));
+    const y = await save(b, "The spare key went to the neighbour.", { updates: id, how: "changed" });
+    await remove(a, id);
+    await rounds(a, c);
+    await on(b);
+    await rounds(b, a, c);
+    expect(a.store.feelingsFor(id)).toEqual([]);
+    expect(a.store.feelingsFor(y).map((f) => f.carried_by)).toEqual(["what the quince brought back"]);
+    c.now = clock - 3 * DAY;
+    c.did(() => c.store.addFeelings(y, [{ whose: "self", core: "calm", emotion: "relieved", strength: 0.5, carriedBy: "the neighbour waving from the porch" }]));
+    expect(c.store.feelingsFor(y).find((f) => f.emotion === "relieved")!.created_at).toBeLessThan(a.store.row(y)!.created_at ?? 0);
+    c.now = clock;
+    await rounds(c, a);
+    // The desk is never heard from again.
+    const d = await add("cellar");
+    await rounds(d);
+    pass(DAY + HOUR);
+    await rounds(a, c, d);
+    for (const x of [a, c, d]) {
+      expect([x.name, x.store.isErased(id), holding(x.dir, "quince")]).toEqual([x.name, true, []]);
+      expect(Object.fromEntries(x.store.feelingsFor(y).map((f) => [f.emotion, f.carried_by]))).toEqual({ proud: "", relieved: "the neighbour waving from the porch" });
+    }
+  });
+
+  test("an undo answered as done, while a delete made before it elsewhere wasn't heard of: days later too, the person is told that one stands", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    pass(60_000);
+    await remove(b, id);
+    pass(60_000);
+    expect(await remove(a, id, true)).toMatchObject({ reason: "released" });
+    for (let i = 0; i < 5; i += 1) {
+      pass(DAY);
+      await rounds(b);
+    }
+    await rounds(a);
+    expect(a.store.isErased(id)).toBe(true);
+    expect(deleteNews(a.store).lines).toEqual([expect.stringContaining("that delete stands")]);
+  });
+
   for (const [who, first] of [["the undo's", true], ["its own", false]] as const) {
     test(`it heard the delete and never the undo, and erased by itself: ${who} round first, it has the memory back whole, and nobody loses it`, async () => {
       const { a, b, id } = await known();

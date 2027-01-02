@@ -198,7 +198,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, ...(note.withdrawn === true ? { withdrawn: true } : {}) } }];
     }
     case "felt": {
-      const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map(feelingAsWritten);
+      const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map((f) => feelingAsWritten(store, f));
       return feelings.length === 0 ? [] : [{ kind: "mark.feelings", payload: { id: note.id, feelings } }];
     }
     case "nudged": {
