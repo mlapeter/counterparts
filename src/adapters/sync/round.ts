@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto";
 import { markWakeBehind } from "../../core/self/behind.js";
 import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { isCard } from "../../core/sync/describe.js";
+import { asTheyCallIt } from "../../core/sync/delete-state.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
 import { mergeActionId } from "../../core/sync/record.js";
@@ -389,7 +390,7 @@ class Round {
       refs += action.needs.length + action.words.length;
       bytes += size + 1;
       if (out.length > 0 && (bytes > MAX_REQUEST_BYTES || refs > MAX_BATCH_REFS || out.length >= (this.opts.batch ?? MAX_BATCH))) break;
-      out.push({ row, action });
+      out.push({ row, action: this.store.syncRead((t) => asTheyCallIt(t, action)) ?? action });
     }
     return out;
   }

@@ -332,7 +332,7 @@ class Run {
     }
     this.tables.markApplied(a.id, seq, this.store.now(), out.why ?? out.is);
     // The account took words about it after its erase, so it has the memory.
-    if (a.payload !== null) for (const r of a.words) othersHaveIt(this.tables, this.tables.here(r), this.store.now(), seq);
+    if (a.payload !== null) for (const r of a.words) othersHaveIt(this.tables, this.tables.here(r), this.store.now(), seq, r);
     noteNightTold(this.tables, a);
     if (out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
     this.counts[out.is] += 1;

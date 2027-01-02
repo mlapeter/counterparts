@@ -38,7 +38,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, AnyAction, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", HANGS: "delete.hangs.", NIGHT_TOLD: "told.night.", ROWS: "delete.rows.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", HANGS: "delete.hangs.", CALLED: "delete.called.", NIGHT_TOLD: "told.night.", ROWS: "delete.rows.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
 /** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
 export const SYNC_BESIDE = "beside ";
@@ -298,7 +298,9 @@ export function noteUndoTaken(t: SyncTables, called: Ref, heldAt: Instant, at: I
   const id = t.here(called);
   const key = `${DELETE_KEY.TAKEN}${id}`;
   t.set(key, JSON.stringify([...new Set([...momentsOf(t.get(key)), heldAt])]));
-  othersHaveIt(t, id, at);
+  othersHaveIt(t, id, at, undefined, called);
+  // They have it back by its own name.
+  if (called === id) t.set(`${DELETE_KEY.CALLED}${id}`, null);
 }
 
 const momentsOf = (json: string | undefined): Instant[] => JSON.parse(json ?? "[]") as Instant[];
@@ -308,15 +310,30 @@ export const undoTaken = (t: SyncTables, id: Ref, heldAt: Instant): boolean => m
 /**
  * It was marked as only here (`ONLY_HERE`), and the others have it: it is everybody's again, and what was done to it here
  * meanwhile is read from its rows. `seq`: of an entry with words about it, which shows that only where it came after the
- * erase (`ALONE`): one from before may have waited here.
+ * erase (`ALONE`): one from before may have waited here. `called`: the name they have it by, which is another than ours
+ * where the same was said again elsewhere and joined to this one here. Ours stays barred for all of them.
  */
-export function othersHaveIt(t: SyncTables, id: Ref, at: Instant, seq?: number | null): void {
+export function othersHaveIt(t: SyncTables, id: Ref, at: Instant, seq?: number | null, called: Ref = id): void {
   if (t.whyHere(id) !== ONLY_HERE) return;
   const [log, erased] = (t.get(`${DELETE_KEY.ALONE}${id}`) ?? "").split(" ");
   if (seq !== undefined && (seq === null || (log === t.log() && seq <= Number(erased)))) return;
   t.unkeep(id);
   t.set(`${DELETE_KEY.ALONE}${id}`, null);
+  if (called !== id) t.set(`${DELETE_KEY.CALLED}${id}`, called);
   if (t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(at));
+}
+
+/** The name the others have it by, its own being erased there for good. Null: they know it by ours. */
+export const calledElsewhere = (t: SyncTables, id: Ref): Ref | null => t.get(`${DELETE_KEY.CALLED}${id}`) ?? null;
+
+const DELETES: ReadonlySet<string> = new Set(["hold", "release", "erase", "delete.found"]);
+/** An entry as it goes out: with the name the others have for such a memory, wherever it is named. Deletes are told under every name as they are made (`namesOf`). */
+export function asTheyCallIt(t: SyncTables, a: AnyAction): AnyAction {
+  const all = DELETES.has(a.kind) || a.payload === null ? [] : keysUnder(t, DELETE_KEY.CALLED);
+  if (all.length === 0) return a;
+  const { id, ...rest } = a;
+  const said = all.reduce((json, k) => json.replaceAll(JSON.stringify(k.ref), () => JSON.stringify(k.value)), JSON.stringify(rest));
+  return { ...(JSON.parse(said) as AnyAction), id };
 }
 
 /** A dream or a reflection that went out from here, or came in: somebody else has it too, and an erase may name it to them (`eraseDrafts`). */

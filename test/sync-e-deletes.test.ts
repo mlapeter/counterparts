@@ -1221,6 +1221,41 @@ describe("a computer that had sync off while the others went on", () => {
     expect(deleteNews(b.store).lines).toEqual([]);
   });
 
+  test("only here, and the others have the same words by another name: what is added here goes out by theirs, also what was added while alone, and a late erase of the old one doesn't mark it again", async () => {
+    const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
+    const id = await save(b, WORDS);
+    await rounds(b, a, c);
+    off(c);
+    await remove(b, id);
+    await rounds(b, a);
+    off(b);
+    pass(2 * DAY);
+    await rounds(a);
+    await remove(b, id, true);
+    await on(b);
+    await rounds(b);
+    const mark = (): unknown => b.store.syncRead((t) => t.whyHere(id)) ?? null;
+    expect(mark()).toBe(ONLY_HERE);
+    const feel = (x: Computer, at: Ref, core: "calm" | "happy", emotion: string, carriedBy: string): void => void x.did(() => x.store.addFeelings(at, [{ whose: "self", core, emotion, strength: 0.5, carriedBy }]));
+    feel(b, id, "calm", "relieved", "it was behind the barrel");
+    await rounds(b);
+    const theirs = await save(a, WORDS);
+    expect(theirs).not.toBe(id);
+    await rounds(a, b);
+    expect(mark()).toBeNull();
+    // The attic had the old delete, and erases that one by its own clock only now.
+    await on(c);
+    await rounds(c, b, a, c, b);
+    expect(mark()).toBeNull();
+    feel(b, id, "happy", "proud", "and nobody else had looked there");
+    await rounds(b, a, c);
+    for (const x of [a, c]) expect(x.store.feelingsFor(theirs).map((f) => f.carried_by)).toEqual(expect.arrayContaining(["it was behind the barrel", "and nobody else had looked there"]));
+    // Deleted here, it goes there too, by their name.
+    await remove(b, id);
+    await rounds(b, a, c);
+    for (const x of [a, c]) expect(x.store.holdState(theirs)).not.toBeNull();
+  });
+
   test("the same where it was written on that computer: said again in the same words it is no repeat, and stays with the others when this one joins its two", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(b, WORDS);

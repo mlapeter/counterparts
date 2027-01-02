@@ -22,7 +22,7 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
+import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, calledElsewhere, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
@@ -225,7 +225,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   }
   // Undone in time, and erased by a computer that hadn't heard.
   if (p.heldAt !== null && asksOf(store, askedAs(store, id)).undone.has(p.heldAt)) {
-    onlyHere(store, tables, id, p.heldAt, action, seq);
+    onlyHere(store, tables, id, p.id, p.heldAt, action, seq);
     return DONE;
   }
   const row = store.row(id);
@@ -259,9 +259,12 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
  * by itself, and neither does what hangs on it: the others were told it is gone. The person hears so once, with the way
  * to have it everywhere.
  */
-function onlyHere(store: Store, tables: SyncTables, id: Ref, heldAt: Instant, action: string, seq: number | null): void {
+function onlyHere(store: Store, tables: SyncTables, id: Ref, called: Ref, heldAt: Instant, action: string, seq: number | null): void {
   if (onAccount(store) || store.row(id) === undefined || store.holdState(id) !== null || undoTaken(tables, id, heldAt)) return;
-  if (tables.whyHere(id) === ONLY_HERE) return;
+  // They have it by another name, and this erase isn't of that one.
+  const other = calledElsewhere(tables, id);
+  if (tables.whyHere(id) === ONLY_HERE || (other !== null && other !== called)) return;
+  tables.set(`${DELETE_KEY.CALLED}${id}`, null);
   tables.keepHere(id, ONLY_HERE, store.now());
   tables.set(`${DELETE_KEY.ALONE}${id}`, `${tables.log() ?? ""} ${String(seq ?? 0)}`);
   tables.takeBack(id, store.now());
