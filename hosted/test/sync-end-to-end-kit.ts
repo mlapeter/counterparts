@@ -15,7 +15,8 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,8 +44,8 @@ export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 export const ZONE = "America/Denver";
-/** A Monday morning in Denver. */
-export const START = Date.UTC(2027, 3, 5, 15);
+/** A Monday morning in Denver, far enough ahead that no run of these tests comes after it. */
+export const START = Date.UTC(2035, 3, 2, 15);
 
 export type Said = Record<string, unknown>;
 
@@ -54,25 +55,56 @@ const RealDate = Date;
 const clock = { base: START, at: 0 };
 /** Goes on by itself a little, so that no two moments are one. */
 const now = (): number => clock.base + Math.floor(performance.now() - clock.at);
-const MadeUpDate = new Proxy(RealDate, {
-  construct: (d, args, to) => Reflect.construct(d, args.length === 0 ? [now()] : args, to === MadeUpDate ? d : to) as object,
+const MadeUpDate: DateConstructor = new Proxy(RealDate, {
+  construct: (d, args, to): object => Reflect.construct(d, args.length === 0 ? [now()] : args, to === MadeUpDate ? d : to) as object,
   apply: () => new RealDate(now()).toString(),
   get: (d, key) => (key === "now" ? now : Reflect.get(d, key)),
 });
+/** Each step of the made-up clock: when it was taken, and what it said. Empty: real time. */
+let steps: { readonly real: number; readonly said: number }[] = [];
+const step = (): void => void steps.push({ real: RealDate.now(), said: now() });
 export const time = {
   now,
   set(at: number): void {
     clock.base = at;
     clock.at = performance.now();
     globalThis.Date = MadeUpDate;
+    steps = [];
+    step();
   },
   pass(ms: number): void {
     clock.base += ms;
+    step();
   },
   real(): void {
     globalThis.Date = RealDate;
+    steps = [];
   },
 };
+
+/**
+ * THE DISK KEEPS REAL TIME, and some things are as old as their file says (a
+ * session's record, a stale lock). So a file written in this world was written
+ * when its clock said so. Nothing is changed outside one.
+ */
+const realStat = fs.statSync;
+const stat = ((...args: Parameters<typeof realStat>) => {
+  const s = realStat(...args);
+  if (s !== undefined && typeof s.mtimeMs === "number") {
+    const wrote = s.mtimeMs;
+    const then = steps.filter((x) => x.real <= wrote + 5).at(-1);
+    if (then !== undefined) s.mtimeMs = Math.min(now(), then.said + Math.max(0, wrote - then.real));
+  }
+  return s;
+}) as typeof realStat;
+if (process.versions["bun"] === undefined) {
+  fs.statSync = stat;
+  syncBuiltinESMExports();
+} else {
+  const { mock } = await import("bun:test");
+  const as = { ...fs, statSync: stat };
+  void mock.module("node:fs", () => ({ ...as, default: as }));
+}
 
 // ── the world ───────────────────────────────────────────────────────────────
 
@@ -229,6 +261,7 @@ export class Online implements Place {
   private readonly of: Person;
   private signedIn: { access: string; refresh: string; client: string } | null = null;
   private session: string | null = null;
+  private woke = 0;
   constructor(of: Person) {
     this.of = of;
   }
@@ -241,16 +274,15 @@ export class Online implements Place {
   async wake(): Promise<Said> {
     const out = await this.raw("wake", {});
     this.session = String(out["session"]);
+    this.woke = now();
     return out;
   }
 
   async tool(name: string, args: Said): Promise<Said> {
-    if (this.session === null) await this.wake();
+    // A conversation a day.
+    if (this.session === null || now() - this.woke > DAY) await this.wake();
     const out = await this.raw(name, { session: this.session, ...args });
-    if (typeof out["reason"] === "string" && /session/.test(out["reason"])) {
-      await this.wake();
-      return await this.raw(name, { session: this.session, ...args });
-    }
+    assert.equal(out["sessionRefused"], undefined, JSON.stringify(out).slice(0, 400));
     return out;
   }
 
@@ -490,8 +522,14 @@ async function shown<T>(p: Place, first: Said, then: Said, at: string | undefine
   await p.tool("recall", first);
   return read(await p.tool("remember", then));
 }
-export const forget = (p: Place, id: string, at?: string): Promise<Said> => shown(p, { ids: [id] }, { remove: { id } }, at, (o) => o["remove"] as Said);
-export const undo = (p: Place, id: string, at?: string): Promise<Said> => shown(p, { handle: "deleted" }, { remove: { id, undo: true } }, at, (o) => o["remove"] as Said);
+/** A delete, and taking one back: `remember`'s `remove` on a computer, a tool of its own online. */
+async function remove(p: Place, first: Said, what: Said, at: string | undefined): Promise<Said> {
+  if (p instanceof Machine) return await shown(p, first, { remove: what }, at, (o) => o["remove"] as Said);
+  await p.tool("recall", first);
+  return await p.tool("delete_memory", what);
+}
+export const forget = (p: Place, id: string, at?: string): Promise<Said> => remove(p, { ids: [id] }, { id }, at);
+export const undo = (p: Place, id: string, at?: string): Promise<Said> => remove(p, { handle: "deleted" }, { id, undo: true }, at);
 export const feel = (p: Place, id: string, emotion: string, why: string, at?: string): Promise<Said> => shown(p, { ids: [id] }, { feelingsNow: [{ id, emotion, core: "happy", strength: 0.6, whose: "mine", carried_by: why }] }, at, (o) => o);
 
 /** What recall answers to a plain question, as one text. */
@@ -526,12 +564,12 @@ export async function pictured(p: Place): Promise<Record<string, unknown>> {
   });
 }
 
-/** What is in recall, the same in every one of these places: words, tags, feelings, dates, people, marks. Leaves out what CONTRACT section 4 leaves to each store: what its own librarian archived, my page and `Me`, and the starters. */
+/** What is in recall, the same in every one of these places: words, tags, feelings, dates, people, marks. Leaves out what CONTRACT section 4 leaves to each store: what its own librarian archived and the tags its own nights took from people's cards, my page and `Me`, and the starters. */
 export async function alike(...places: Place[]): Promise<void> {
   const seen = [];
   for (const p of places) {
     const all = Object.entries(await pictured(p)) as [string, Said][];
-    seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told").sort(([a], [b]) => (a < b ? -1 : 1))) });
+    seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told").map(([id, m]): [string, Said] => [id, { ...m, tags: (m["tags"] as string[]).filter((t) => !t.endsWith(":card")) }]).sort(([a], [b]) => (a < b ? -1 : 1))) });
   }
   const first = seen[0]!;
   for (const s of seen.slice(1)) {

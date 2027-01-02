@@ -178,7 +178,7 @@ async function twoTellings(h: Home): Promise<string[]> {
   const ids = [await save(h.laptop, TWO[0]), await save(h.desk, TWO[1])];
   await save(h.laptop, "The tide table hangs by the back door.");
   await level(h.laptop, h.desk);
-  await h.w.pass(14 * HOUR);
+  await h.w.pass(10 * HOUR);
   return ids;
 }
 /** One merged memory in recall, on each. */
@@ -206,7 +206,7 @@ test("8. the one that dreams dies midway: the other dreams that night, and it en
     for (const p of [h.desk, h.online]) assert.equal(await p.look((s) => s.list({ type: "memory" }).some((m) => s.readProse(m).body === ONE)), false, p.name);
     await h.w.pass(50 * MINUTE);
     const night = await h.desk.night(dreamOf(ids, ONE, "a cooling kiln"));
-    assert.deepEqual(night.run.parts.includes("dream"), true, JSON.stringify(night.run));
+    assert.equal(night.run.parts?.includes("dream"), true, JSON.stringify(night.run));
     await level(h.laptop, h.desk);
     await oneNight(h.everywhere);
     await alike(...h.everywhere);
