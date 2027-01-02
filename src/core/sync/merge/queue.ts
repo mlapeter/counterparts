@@ -257,10 +257,10 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
 /** What waits of this computer's own rows, was never tried, and is no part of a night: of one row, or of all. */
 export function waitingRows(t: SyncTables, computer: ComputerId, row?: string): { action_id: ActionId; night: null; action: string }[] {
   const id = mergeActionId(computer, row ?? "");
-  // By range, which the index has. The next character after every one an id can hold ends it.
+  // By range, which the index has (`+`: not by the one on `state`, which is every row that waits). The next character after every one an id can hold ends it.
   return t.db
     .all<{ action_id: ActionId; night: null; action: string }>(
-      "SELECT action_id, NULL AS night, action FROM sync_queue WHERE action_id >= ? AND action_id < ? AND state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND json_extract(action, '$.night') IS NULL",
+      "SELECT action_id, NULL AS night, action FROM sync_queue WHERE action_id >= ? AND action_id < ? AND +state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND json_extract(action, '$.night') IS NULL",
       id, `${id}~`,
     )
     .filter((r) => row === undefined || rowOf(r.action_id) === row);

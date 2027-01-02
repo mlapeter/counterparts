@@ -595,9 +595,11 @@ export class SyncTables {
    * more; what was done to it meanwhile is read from the rows (`GAP_SINCE`).
    */
   toldOf(memory: Ref, at: Instant): void {
-    if (this.travelled(memory)) return;
+    // `travelled` reads the whole queue, and a large memory is told of one entry at a time: only for one that was kept here.
+    const kept = this.whyHere(memory) !== null;
+    if (kept && this.travelled(memory)) return;
     this.set(`told.${memory}`, "1");
-    if (this.whyHere(memory) === null) return;
+    if (!kept) return;
     this.unkeep(memory);
     if (this.get(STATE.GAP_SINCE) === undefined) this.set(STATE.GAP_SINCE, String(at));
   }

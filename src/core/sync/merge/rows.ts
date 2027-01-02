@@ -78,9 +78,9 @@ export const ENTRY_ROOM_BYTES = 900 * 1024;
 /**
  * The store, telling each lived day's date once. Every memory asks it, most
  * share a few hundred days, and each answer is a scan (10,000 memories took 12
- * seconds, nearly all of it here). Good for one read of the rows, no longer.
+ * seconds, nearly all of it here). Good for one read of the rows, or one page of the log, no longer.
  */
-function withDaysKept(store: Store): Store {
+export function withDaysKept(store: Store): Store {
   const dates = new Map<number, string | null>();
   const dateOfLivedDay = (day: number): string | null => {
     const had = dates.get(day);
