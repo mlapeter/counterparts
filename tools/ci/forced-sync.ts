@@ -2,7 +2,9 @@
  * THE EXISTING SUITE AS SOMEBODY WHO SYNCS LIVES IT: every store a test opens has
  * sync on (`test/force-sync.ts`), and every test must still pass, but for those
  * named here with why. Wrong both ways: a failure that isn't named, and a named
- * test that passes now or is gone.
+ * test that passes now or is gone. And every write a real tool, hook or command
+ * makes outside a door must be one named in `UNTOLD`: the others hear of such a
+ * one only as the rows are read again, late and without what was done.
  *
  *   bun tools/ci/forced-sync.ts <part> <of> <dir>    run one part, its output and junit file into <dir>
  *   bun tools/ci/forced-sync.ts short <dir>          only the files in `SHORT`
@@ -10,7 +12,7 @@
  * `test/sync-*.test.ts` stay out: they turn sync on themselves, each as it needs it.
  */
 import { spawnSync } from "node:child_process";
-import { openSync, closeSync, readFileSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { split, testFiles } from "./suite-parts.js";
@@ -39,6 +41,18 @@ export const EXPECTED: readonly (readonly [file: string, test: string, why: stri
   ["test/night-usage.test.ts", "the real entry point records each child's tokens and, switched on, keeps their output", NO_ACCOUNT],
   ["test/log.test.ts", "the nightly run: start, the run's recorded state, and an end naming it", NO_ACCOUNT],
   ["test/which-app-wrote.test.ts", "a night and a page written from an app name it, over real stdio; nothing else a call does leaves a row", NO_ACCOUNT],
+];
+
+/** Store write, the function it comes from (a start of it, or "" for any), and why it needs no door. */
+export const UNTOLD: readonly (readonly [site: string, from: string, why: string])[] = [
+  ["appendRemovalRecord", "", "an erase's own steps, for the one that finishes it here; the delete itself is told"],
+  ["openDream", "begin (src/core/dream/index.ts", "a night is told of as it finishes"],
+  ["updateDream", "begin (src/core/dream/index.ts", "a night is told of as it finishes"],
+  ["openReflection", "begin (src/core/dream/reflect.ts", "a night is told of as it finishes"],
+  ["updateReflection", "begin (src/core/dream/reflect.ts", "a night is told of as it finishes"],
+  ["put", "ensureIdentityCore (src/core/self/index.ts", "made as a store is first opened; it goes as the rows are read"],
+  ["put", "applyCards (src/core/dream/cards.ts", "each computer writes its own people's cards (CONTRACT, section 9)"],
+  ["restoreSuperseded", "putBack (src/core/dream/cards.ts", "each computer writes its own people's cards (CONTRACT, section 9)"],
 ];
 
 /** The files that caught a real fault in the first whole runs (2027-01-01), and the erase's own: run at each push to sync/integration. */
@@ -96,6 +110,21 @@ export function wrongIn(ran: readonly Ran[], files: readonly string[], expected:
   return [...out, ...files.filter((f) => !seen.has(f)).map((f) => `ran no test: ${f}`)];
 }
 
+/** The writes in `forced.jsonl` made outside a door, or that couldn't be described, and that `UNTOLD` doesn't name, a line each kind. A test's own calls inside aren't any. */
+export function untoldIn(jsonl: string, known: typeof UNTOLD = UNTOLD): string[] {
+  const out = new Map<string, number>();
+  for (const line of jsonl.split("\n").filter((l) => l !== "")) {
+    const w = JSON.parse(line) as { name: string; data?: { site?: string; did?: string; error?: string }; from?: string[]; through?: string | null };
+    if (w.through === null || w.through === undefined) continue;
+    const site = w.name === "store.sync.outside-a-door" ? (w.data?.site ?? "?") : null;
+    const from = w.from?.[0] ?? "";
+    if (site !== null && known.some(([s, f]) => s === site && from.startsWith(f))) continue;
+    const said = `${site === null ? `couldn't be described (${w.data?.did ?? "?"}, ${w.data?.error ?? "?"})` : `${site}, outside a door`}: ${[...(w.from ?? []).slice(0, 2), w.through].map((f) => f.replace(/:\d+:\d+\)?$/, "")).join(" < ")}`;
+    out.set(said, (out.get(said) ?? 0) + 1);
+  }
+  return [...out].map(([said, n]) => `not told as it was made: ${said} (${String(n)} times)`);
+}
+
 if (import.meta.main) {
   const short = process.argv[2] === "short";
   const [part, of] = short ? [1, 1] : process.argv.slice(2, 4).map(Number);
@@ -106,14 +135,17 @@ if (import.meta.main) {
   const files = short ? SHORT : split(testFiles().filter((f) => !/^test\/sync-[^/]*$/.test(f)), of, slow)[part - 1]!;
   const junit = join(dir, "junit.xml");
   const said = openSync(join(dir, "forced.txt"), "w");
+  // It is added to line by line, so an earlier run's would count again.
+  const log = join(dir, "forced.jsonl");
+  rmSync(log, { force: true });
   const run = spawnSync(
     process.execPath,
     ["test", "--preload", "./test/force-sync.ts", "--timeout", "30000", "--reporter=junit", `--reporter-outfile=${junit}`, ...files.map((f) => `./${f}`)],
-    { stdio: ["ignore", said, said], env: { ...process.env, SYNC_FORCED_LOG: join(dir, "forced.jsonl") } },
+    { stdio: ["ignore", said, said], env: { ...process.env, SYNC_FORCED_LOG: log } },
   );
   closeSync(said);
   const ran = ranIn(readFileSync(junit, "utf8"));
-  const wrong = wrongIn(ran, files);
+  const wrong = [...wrongIn(ran, files), ...(existsSync(log) ? untoldIn(readFileSync(log, "utf8")) : ["wrote no forced.jsonl: nothing was looked at"])];
   // A failure outside any test (a file that won't load) is in no junit case.
   if (run.status !== 0 && !ran.some((r) => r.failed)) wrong.push(`bun test ended with ${run.status ?? run.signal}, and no test failed: see forced.txt`);
   console.log(`${ran.length} tests in ${files.length} files with sync on; ${ran.filter((r) => r.failed).length} failed`);
