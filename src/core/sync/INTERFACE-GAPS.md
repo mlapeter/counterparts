@@ -51,3 +51,6 @@ Whoever builds such a door has to keep:
 - **A reflection that cites the deleted memory, or was shown it, goes whole**, rewritten or not.
 - **A newer wording that quotes too** is named only by a computer that has the deleted words. If the rewriting is made after
   every such computer has erased, nobody can name it.
+- **Not held today:** the row is rewritten after the delete, and a computer that joins within the 24 hours brings the same
+  reflection in the old words under an id of its own. The erase names only what the row said before, so that computer's copy
+  keeps the old words, and its erase is called complete.
