@@ -472,6 +472,15 @@ export class SyncTables {
   }
 
   /**
+   * Deletes that still wait to be told and name what says the memory (`says-it.ts#namedInHold`). Nobody else has it, so
+   * nothing that waits before them is about it, but an earlier delete of it or its undo, and each of those goes by its
+   * own moment.
+   */
+  holdsThatName(): QueueRow[] {
+    return this.db.all<QueueRow>("SELECT * FROM sync_queue WHERE state = 'queued' AND kind = 'hold' AND (instr(action, '\"rows\":') > 0 OR instr(action, '\"parts\":') > 0) ORDER BY n");
+  }
+
+  /**
    * WHAT NEEDS SOMETHING A NIGHT MADE THAT THE LOG DOESN'T HAVE YET: a reflection on its dream, a feeling about what it
    * merged. Another computer may be given that night, and this one's dream is taken back then. Sent before, it would wait
    * everywhere for a dream that nobody will have; still here, it goes without it (`nights.ts#without`).
