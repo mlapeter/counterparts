@@ -14,7 +14,8 @@
  * Ids, moments and fixed reasons. Never a word of anybody's.
  */
 import { mergeDayArchive } from "./defaults.js";
-import { noteOwnTags } from "./tag-words.js";
+import { lastWord, noteWord, wordsOn } from "./last-word.js";
+import { noteTags } from "./tag-words.js";
 import type { MemoryRow, Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { AnyAction, ComputerId, Instant, Ref } from "./types.js";
@@ -131,8 +132,8 @@ export function noteOwn(t: SyncTables, a: AnyAction): void {
   if (a.kind === "archive") noteCause(t, id("id"), { ...nameOf(a), by: null, why: p["reason"] as string });
   if (a.kind === "supersede.undo" && of !== undefined) noteCauseBack(t, id("old"), { ...of, by });
   if (a.kind === "settle.undo" && of !== undefined) noteSettleUndone(t, id("a"), id("b"), of);
-  noteOwnTags(t, a);
-  if (a.kind === "mark.core") noteCoreWord(t, id("id"), nameOf(a), p["action"] as string);
+  noteTags(t, a, null);
+  noteCoreWord(t, a, null);
   if (a.kind === "settle" && p["first"] === undefined) {
     t.db.run("UPDATE contradiction_settles SET detail = json_set(detail, '$.first', json(?)) WHERE pair_id = ? AND action = 'settle' AND at = ? AND json_extract(detail, '$.first') IS NULL", JSON.stringify(nameOf(a)), id("pair"), a.at);
   }
@@ -140,13 +141,18 @@ export function noteOwn(t: SyncTables, a: AnyAction): void {
 
 // ── the core ────────────────────────────────────────────────────────────────
 
-const coreKey = (id: Ref): string => `stand.core.${id}`;
-/** Somebody's last word on a memory's place in the core (`mark.core`): which, and when it was given. */
-export interface CoreWord extends Name {
-  readonly kept: boolean;
+const coreKey = (id: Ref): string => `last.core.${id}`;
+/** Somebody's word on a memory's place in the core (`mark.core`): said here (`seq` null), sent, or come. */
+export function noteCoreWord(t: SyncTables, a: AnyAction, seq: number | null): void {
+  if (a.kind !== "mark.core" || a.payload === null) return;
+  const p = a.payload as { readonly id: Ref; readonly action: string };
+  noteWord(t, coreKey(t.here(p.id)), a, p.action === "demoted" ? "out" : "in", seq);
 }
-export const coreWord = (t: SyncTables, id: Ref): CoreWord | null => JSON.parse(t.get(coreKey(id)) ?? "null") as CoreWord | null;
-export const noteCoreWord = (t: SyncTables, id: Ref, n: Name, action: string): void => t.set(coreKey(id), JSON.stringify({ at: n.at, computer: n.computer, kept: action !== "demoted" }));
+/** The one that stands: which, and whether it keeps it there. */
+export function coreWord(t: SyncTables, id: Ref): (Name & { readonly id: string; readonly kept: boolean }) | null {
+  const word = lastWord(t, wordsOn(t, coreKey(id)));
+  return word === null ? null : { at: word.at, computer: word.computer, id: word.id, kept: word.says === "in" };
+}
 
 // ── read off a store's own rows ─────────────────────────────────────────────
 

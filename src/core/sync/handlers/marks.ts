@@ -1,7 +1,8 @@
 /** WHAT IS PUT ON A MEMORY: who it is about, tags, feelings, nudges, the core; a use; a tag joined into another; a setting. */
+import { normalizeTag } from "../../store/wave2.js";
 import { landTags } from "../tag-words.js";
 import { settingTravels } from "../defaults.js";
-import { momentOf, nameOf, noteCame, noteCoreWord } from "../named.js";
+import { coreWord, momentOf, nameOf, noteCame, noteCoreWord } from "../named.js";
 import { aboutSaid, noLater, noteAboutGiven } from "./about.js";
 import { addFeelings, addTags, addTraits } from "./birth.js";
 import { stillFelt } from "./night-undone.js";
@@ -52,12 +53,12 @@ export const markTraits: Handler<"mark.traits"> = ({ store, payload, here }) => 
 export const markCore: Handler<"mark.core"> = (ctx) => {
   const { store, payload: p } = ctx;
   const id = ctx.here(p.id);
-  if (spokenOver(ctx, id, (a) => needing(id)(a) || needing(p.id)(a))) return { is: "already" };
   const row = store.row(id);
   if (row === undefined) return { is: "waiting", reason: "not-here-yet" };
   const word = nameOf(ctx.action);
   noteCame(ctx.tables, word, ctx.receivedAt);
-  noteCoreWord(ctx.tables, id, word, p.action);
+  noteCoreWord(ctx.tables, ctx.action, ctx.seq ?? 0);
+  if (coreWord(ctx.tables, id)?.id !== ctx.action.id) return { is: "already" };
   const was = row.promoted_identity === 1;
   const event = { memoryId: id, day: store.livedDay(), reason: p.reason, actor: p.actor };
   coreStands(store, ctx.tables, id);
@@ -69,7 +70,11 @@ export const markCore: Handler<"mark.core"> = (ctx) => {
 };
 
 /** Two tags read as one, or not any more, on another computer (`tag.merge`): what stands is `../tag-words.ts`'s. Builders C and D. */
-export const tagMerge: Handler<"tag.merge"> = ({ store, tables, action, seq }) => ({ is: landTags(store, tables, action, seq ?? 0) ? "applied" : "already" });
+export const tagMerge: Handler<"tag.merge"> = ({ store, tables, action, payload: p, seq, receivedAt }) => {
+  noteCame(tables, nameOf(action), receivedAt);
+  const payload = { ...p, alias: normalizeTag(p.alias), tag: normalizeTag(p.tag) };
+  return { is: landTags(store, tables, { ...action, payload }, seq ?? 0) ? "applied" : "already" };
+};
 
 /** A memory used on another computer (`use`). The mark is shared; what it comes to is this store's arithmetic (`Store#creditMark`). Builder D. */
 export const use: Handler<"use"> = ({ store, action, payload: p, here }) => {
