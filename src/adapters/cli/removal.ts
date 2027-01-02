@@ -89,7 +89,7 @@ import type {
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
 import { chaseRemoved } from "../../core/store/owner-op-seam.js";
-import { exactCopiesOf, holdCardFacts, otherWordsOf } from "../../core/store/joined-copies.js";
+import { exactCopiesOf, holdCardFacts, lastRecorded, otherWordsOf } from "../../core/store/joined-copies.js";
 import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import { OWNER_ITEMS_KEY, forgetOwedItems } from "../../core/counterpart-wake-shape.js";
@@ -993,6 +993,7 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
   /** What is recorded in one write is said after it. */
   let told: { stage: string; target: string }[] | null = null;
 
+  const since = lastRecorded(store);
   const plan = planRemoval(store, request.targetId, {
     ...(opts.crossScopeContent === undefined ? {} : { crossScopeContent: opts.crossScopeContent }),
     ...(opts.finish === true ? { finish: true } : {}),
@@ -1049,7 +1050,7 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
 
   // What every row says now: the erase changes some of them, and the index follows (`Store#reindexSince`).
   yield;
-  const before = yield* store.noteRowsSteps();
+  const before = yield* store.noteRows();
   yield;
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
@@ -1057,7 +1058,7 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
   //    brought back or corrected by then is a memory of its own, and stays.
   const said: { stage: string; target: string }[] = (told = []);
   store.removalStep(() => {
-    const copies = new Set(plan.copies.length === 0 ? [] : exactCopiesOf(store, request.targetId, opts.finish === true ? { finish: true } : {}));
+    const copies = new Set(plan.copies.length === 0 ? [] : exactCopiesOf(store, request.targetId, { planned: { ids: plan.copies.map((c) => c.targetId), since }, ...(opts.finish === true ? { finish: true } : {}) }));
     targets = [plan, ...plan.copies.filter((c) => copies.has(c.targetId))];
     if (opts.finish !== true) append("dark");
     for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
@@ -1069,6 +1070,8 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
   const chased: string[] = [];
   const unchased: string[] = [...new Set(targets.flatMap((t) => t.unchasable))];
   const leftAlone: string[] = [...new Set(targets.flatMap((t) => t.leftAlone))];
+  // The list shown before the erase said these go.
+  for (const c of plan.copies) if (!copyIds.includes(c.targetId)) leftAlone.push(`${c.targetId}, a copy joined to it: brought back or changed while this ran, so it stays`);
 
   // 5. CHASE. THE SPAN BUFFER FIRST, because it is the only surface whose key
   //    the later steps destroy: `chaseRemoved` blanks the row's body, its
@@ -1343,7 +1346,7 @@ const AFTER: readonly Step[] = [
     name: "index",
     failed: "cache",
     run: function* (a) {
-      yield* a.store.reindexSteps(a.mark);
+      yield* a.store.reindexSince(a.mark);
       a.chased.push("cache");
     },
   },
@@ -1791,7 +1794,7 @@ export function* sweepSteps(
     const pass = { store, ids: [...again], terms: "all" as const, chased: [], left, ...(opts.wait === undefined ? {} : { wait: opts.wait }), ...(opts.onStep === undefined ? {} : { onStep: opts.onStep }) };
     if (again.size > 0 || owed) {
       try {
-        yield* follow({ ...pass, mark: yield* store.noteRowsSteps() }, (step) => step.files !== true);
+        yield* follow({ ...pass, mark: yield* store.noteRows() }, (step) => step.files !== true);
       } catch {
         left.push({ step: "index", line: "cache" });
       }
