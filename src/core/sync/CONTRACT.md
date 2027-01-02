@@ -129,7 +129,8 @@ A session's `why` for an answer goes as its saves do, unless it saved in a folde
 - A sentence rests on what was said of it. A night's with nothing said of it rests on what that night had before it. One of the person's or a session's rests on nothing and goes. So does one the others have already, and one that stood before that night.
 - A night isn't shown those sentences (`Self#nightPage`): not the page's writer, the dream, the reflection, their recall, nor the host's wake. What it writes gets them back (`revisePage`), and it is told only the room that is left. It reads no memory that stays here either, whatever that memory's folder is set to now. So its new sentences go like any others, but for the next line. With none held, or sync off, a night is as it was.
 - **A folder turned off after a night read from it, and before the night's page went** (`PageHistory#bornAt`). The night can have said it in other words, and no words tell. So everything that night first wrote on the page stays here, also where it names an open source, and so does what a later night wrote with those sentences before it. It is asked each round before it sends, of the folders as they are then, and the sentences go once the folder is on again. What had gone by then is settled. A memory saved in a folder that had long been off doesn't count against a sentence with a source: no night is shown one.
-- **Such a sentence leaves the page only when the person, or a writer who saw it, takes it out** (`keptFromNight`). What is put back is found as the page stands at the write: what stays here then, and what any part of a night was shown the page without. So it holds when the page changed since the night read it, the folder or sync was switched, or hours went by. It is noted by sentence and run (`night.kept`) until another night is shown the sentence. Where that note can't be read, the night's page isn't written and the record says `held-unknown`.
+- **Such a sentence leaves the page only when the person, or a writer who saw it, takes it out** (`keptFromNight`). What is put back is found as the page stands at the write: what stays here then, and what any part of a night was shown the page without. So it holds when the page changed since the night read it, the folder or sync was switched, or hours went by. It is noted by sentence and run (`night.kept`) until another night is shown the sentence. Where that note can't be read, the night's page isn't written and the record says `held-unknown`. A writer that read this very page with the sentence on it, and no reading without, may take it out or reword it, whatever the folder says by then. A session whose server began again since its night read the page goes by the same note.
+- **What is written down of a copy** (`page.copy.<print>`) **goes with the entry when that is taken back unsent** (`SyncTables#takeOut`): it said what was held as it was to go. One that can't be read goes too, with what waits, and the page is read again as the folders are then (`settlePage`).
 - That goes for every part of a night's run and for a session with a part of one under way, whichever door it writes by. Such a session is told how many were put back. "Remove it now" does take one out.
 - Over its room, a night is held to its own words only, and is told only their size. A sentence put back stands beside what it stood beside (in a paragraph of its own where the two would read as one), or else as many paragraphs under its heading as before.
 - A night run inside a session has that session's wake, page and all: what it is shown is cut too, but its uncited sentences stay.
@@ -138,6 +139,9 @@ A session's `why` for an answer goes as its saves do, unless it saved in a folde
 - The status says how many sentences are only here.
 
 **What a night had before it** (`handed.ts`, `note-handed.ts`; working default, 2027-01-01). Its bundles, its days' memories and the page; and what it opened itself or its session was told while awake. That is noted where every text leaves, a tool's answer or a hook's, by the ids in it and by the words of the memories that stay (six in a row, or a title of two telling words). So recall, the wake, and the near ones `remember` shows all count. Its reasons, tags, page sentences, journal and reflection are held by it. A session's settle is too.
+- Claude Code starts the memory server without saying for which session; a first claim binds it. Until then the session is looked for by the process that started it. What was handed before the server knew is also kept in its memory and counts for the night it then runs. Where nobody can say which session it is, it is noted under none (`mcp`), and a night of a server that wasn't told its session takes what stands there of the last three days: too much rather than too little.
+- One row an id, so two processes lose nothing of each other's. A month on, a note goes once its memory may travel or is gone (`tidyHanded`).
+- The words are looked for the other way round: what is made ready is the text's, and each memory is read past it once. A hook is a new process each time, and nothing of a memory's words is kept on disk for this.
 - Ids only, under the session, and under the night's date once a part of the night runs in it. An id the account doesn't have yet is noted too: it may still come to stay. With sync off it is noted only where a folder keeps its own, as those nights go once sync is on.
 - Not seen: a kept memory told in other words, without its id. What a session itself says in a save, a chapter that names no source, or a handoff goes, by night as by day.
 - The nightly run's own children are closed to every memory that stays here.
@@ -148,6 +152,22 @@ A session's `why` for an answer goes as its saves do, unless it saved in a folde
 - It also holds back some that took nothing. On invented nights none of 55; over long notes of one project, where much of the wording is shared, 2 to 10 in 100.
 - **Not the measure an erase uses** (`core/likeness.ts`), compared 2027-01-01. That one knows nothing of what the night's open memories say, so it asks for four shared words. Of 35 quotations and rewordings it finds 30 and this finds all: it misses 5 of 12 light ones. An erase's own 80 both find.
 - **It goes when its source may**: with a folder turned on again, or settings that read again. A memory first saved while its folder kept its memories here stays for good, and so does what was made from it.
+
+**A reason goes with the memory it hangs on** (`kinds.ts`, working default, 2027-01-01). Somebody's reason can quote a memory, so the erase of that memory reaches it, in the log, in what waits and on the rows. Each kind says for itself what it can hold of somebody's words (`wrote`) and which memories they are about (`words`, and `reasonOn` for those only the reason is about).
+
+| what somebody wrote | goes with |
+|---|---|
+| a memory's words, a card's, an addition, a feeling, a trait, a tag, why it is about something, is kept or was let go, a reminder's note | that memory |
+| why it was put away (`archive`), why it came back, why a handoff was retired, why it changed (`revise`, and on its earlier versions) | that memory |
+| why one gave way to another, or came back from it | the one that gave way: whole. The other: the reason becomes "(no longer kept)", and the act stands |
+| why two that disagree were settled, or that was undone | either of the two |
+| a night's journal and title, a reflection | each memory it was shown or names |
+| why my page changed, and its words | none by id: looked for by its words (`quoted.ts`) |
+| a setting, a tag read as another, a project's address | none |
+
+A reason that is a code ("user-deleted") stays, since undoing goes by it. Free text is never part of a key that outlives the memory: of a reason a key says only that there was one, and the keys with a memory's tags go in its erase. `hosted/test/sync-a-reasons.test.ts` looks for the bytes, online and on each computer, and has a line for every kind.
+
+**Starter notes** (`core/told.ts`). An update writes those nobody changed anew, as the store opens and outside any door. Each computer has its own build's, and nothing is sent (`test/sync-a-starters.test.ts`).
 
 ## 9. FILE OWNERSHIP
 
