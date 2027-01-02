@@ -9,8 +9,10 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { run } from "../src/adapters/cli/index.js";
 import { type HoldSweepReport, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
+import { openDb } from "../src/core/store/db.js";
 import { indexDoc } from "../src/core/store/cache.js";
 import { INDEX_PENDING_META_KEY, REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
 
@@ -190,6 +192,8 @@ describe("several due together", () => {
       for (const m of MARKS) expect(s.search(m).length).toBeLessThanOrEqual(1);
       expect(ids.flatMap((id) => stages(s, id)).filter((x) => x === "complete")).toEqual([]);
     }
+    // The store's own file, then the index's.
+    expect(steps.next().done).toBe(false);
     const end = steps.next();
     expect(end.done).toBe(true);
     expect((end.value as HoldSweepReport).erased).toEqual(ids.map(() => ({ id: expect.any(String), unchased: 0 })));
@@ -200,15 +204,170 @@ describe("several due together", () => {
   test("a sweep that stops before the files are folded is finished by the next, with nothing due", () => {
     const s = store();
     // Long: their words lie on pages of their own, which stay legible once freed.
-    held(s, Array.from({ length: 4_000 }, (_, i) => ` x${String(i)}`).join(""));
+    const ids = held(s, Array.from({ length: 4_000 }, (_, i) => ` x${String(i)}`).join(""));
     const steps = sweepSteps(s, { now: clock });
     for (let n = 0; n < 3; n++) steps.next();
     s.close();
     open = [];
     const again = store();
     expect(MARKS.flatMap(holding)).not.toEqual([]);
-    expect(sweepHeldRemovals(again, { now: clock }).due).toBe(0);
+    const said = (): string[] => ids.map((id) => stages(again, id).at(-1)!);
+    expect(said()).toEqual(["chased", "chased", "chased"]);
+    expect(sweepHeldRemovals(again, { now: clock })).toMatchObject({ due: 0, nextAt: null });
     expect(MARKS.flatMap(holding)).toEqual([]);
+    expect(said()).toEqual(["complete", "complete", "complete"]);
+    expect(again.removalRecord(ids[0]!).at(-1)).toMatchObject({ actor: "self", reason: "asked in chat; erased when its 24-hour hold ran out" });
+    // Once.
+    sweepHeldRemovals(again, { now: clock });
+    expect(stages(again, ids[0]!).filter((x) => x === "complete")).toHaveLength(1);
+  });
+});
+
+/** Somebody else has this file while `during` runs. */
+function busy(file: string, during: () => void): void {
+  const other = openDb(join(root, "store", file));
+  other.exec("BEGIN IMMEDIATE");
+  try {
+    during();
+  } finally {
+    other.exec("ROLLBACK");
+    other.close();
+  }
+}
+
+describe("what could not be done is come back for", () => {
+  const LONG = Array.from({ length: 4_000 }, (_, i) => ` x${String(i)}`).join("");
+
+  test("the files could not be cleaned, for a sweep or for the owner: the next sweep does it, and says when it wants to be run", () => {
+    const s = store();
+    const swept = put(s, `To go.${LONG} And firstmarkqx.`);
+    holdForRemoval(s, swept);
+    clock += REMOVAL_HOLD_MS + 60_000;
+    const now = clock;
+    const steps = sweepSteps(s, { now });
+    steps.next();
+    let end: HoldSweepReport | null = null;
+    busy("cache/cache.sqlite", () => {
+      for (let step = steps.next(); ; step = steps.next()) if (step.done === true) return void (end = step.value);
+    });
+    expect(end!).toMatchObject({ erased: [{ id: swept, unchased: 1 }], nextAt: now + 10 * 60_000 });
+    expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ due: 0, nextAt: null });
+
+    const owners = put(s, `To go.${LONG} And secondmarkqx.`);
+    const real = s.reindexSince.bind(s);
+    // The index is done, and then somebody takes its file.
+    let other: ReturnType<typeof openDb> | null = null;
+    s.reindexSince = (mark) => {
+      const out = real(mark);
+      other = openDb(join(root, "store", "cache/cache.sqlite"));
+      other.exec("BEGIN IMMEDIATE");
+      return out;
+    };
+    try {
+      expect(erase(s, owners).unchased).toHaveLength(1);
+    } finally {
+      s.reindexSince = real;
+      other!.exec("ROLLBACK");
+      other!.close();
+    }
+    sweepHeldRemovals(s, { now: clock });
+    expect(["firstmarkqx", "secondmarkqx"].flatMap(holding)).toEqual([]);
+  }, 60_000);
+
+  test("the index was busy: said, and done by the next sweep", () => {
+    const s = store();
+    const id = put(s, "The zanzibarrow ledger is under the stairs.");
+    busy("cache/cache.sqlite", () => expect(erase(s, id).unchased).toContain("cache"));
+    expect(s.search("zanzibarrow").map((h) => h.id)).toEqual([id]);
+    expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ nextAt: null });
+    expect(s.search("zanzibarrow")).toEqual([]);
+    expect(holding("zanzibarrow")).toEqual([]);
+  }, 60_000);
+
+  test("an index that can't be read is made again", () => {
+    const s = store();
+    const id = put(s, "The zanzibarrow ledger is under the stairs.");
+    const kept = put(s, "The boat is moored at the north pier.");
+    s["cache"].exec("DROP TABLE ranking");
+    expect(erase(s, id).unchased).not.toContain("cache");
+    expect(s.search("pier").map((h) => h.id)).toEqual([kept]);
+    expect(holding("zanzibarrow")).toEqual([]);
+  });
+
+  test("the note of it can't be cleared: the sweep still says what it did", () => {
+    const s = store();
+    const id = put(s, "The zanzibarrow ledger is under the stairs.");
+    holdForRemoval(s, id);
+    clock += REMOVAL_HOLD_MS + 60_000;
+    const real = s.updateMeta.bind(s);
+    s.updateMeta = (key, fn) => {
+      if (key === "removalReclaimOwed") throw new Error("disk full");
+      return real(key, fn);
+    };
+    expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ erased: [{ id, unchased: 0 }], failed: [] });
+  });
+});
+
+describe("a memory edited by a process with no embedder", () => {
+  const fair = "The quarterly pottery fair is on the hill.";
+  const withOld = (): { id: string; old: Buffer } => {
+    const first = store();
+    const id = put(first, fair, "Fair");
+    for (let i = 0; i < 20; i++) put(first, `Note number ${String(i)} about the harbour.`);
+    const old = Buffer.from(first["cache"].get<{ vec: Uint8Array }>("SELECT vec FROM embeddings WHERE memory_id = ?", id)!.vec);
+    first.close();
+    open = [];
+    return { id, old };
+  };
+  const vectorOf = (s: Store, id: string): unknown => s["cache"].get("SELECT 1 AS one FROM embeddings WHERE memory_id = ?", id);
+
+  test("its old vector goes, in nobody's list of near ones either, and it waits for a new one; an edit of anything but its words keeps it", () => {
+    const { id, old } = withOld();
+    const s = store({});
+    s.revise(id, { meta: { seen: true } });
+    expect(vectorOf(s, id)).toBeDefined();
+    s.revise(id, { body: "My brother plays the cello in a small band." });
+    expect(vectorOf(s, id)).toBeUndefined();
+    expect(s["cache"].all("SELECT 1 FROM neighbours WHERE memory_id = ? OR neighbour_id = ?", id, id)).toEqual([]);
+    expect(s.missingVectors(100)).toEqual([id]);
+    erase(s, put(s, "Something else to let go of."));
+    expect(holding(old)).toEqual([]);
+  });
+
+  test("an index from before this, which may hold such a vector, is rebuilt whole at its first erase, and only then", () => {
+    const { id, old } = withOld();
+    const s = store();
+    s["cache"].run("DELETE FROM cache_meta WHERE key = 'vectorsFollowWords'");
+    s["ops"].run("UPDATE memories SET body = 'My brother plays the cello in a small band.' WHERE id = ?", id);
+    expect(holding(old)).not.toEqual([]);
+    const all: boolean[] = [];
+    const real = s.reindexSince.bind(s);
+    s.reindexSince = (mark) => {
+      const out = real(mark);
+      all.push(out.rebuilt);
+      return out;
+    };
+    erase(s, put(s, "Something else to let go of."));
+    expect(holding(old)).toEqual([]);
+    erase(s, put(s, "And another thing to let go of."));
+    expect(all).toEqual([true, false]);
+  });
+
+  test("`remove --confirm --now`, which opens the store without one: a chapter it cut waits for a new vector", async () => {
+    const s = store();
+    const id = put(s, "The zanzibarrow glaze is forty parts feldspar.", "The zanzibarrow glaze");
+    const chapter = s.put({ type: "episode", kind: "fact", title: "Studio afternoon", body: "We mixed the zanzibarrow glaze from feldspar. Then we swept the floor and went home." });
+    for (let i = 0; i < 20; i++) put(s, `Note number ${String(i)} about the harbour.`);
+    const old = Buffer.from(s["cache"].get<{ vec: Uint8Array }>("SELECT vec FROM embeddings WHERE memory_id = ?", chapter)!.vec);
+    s.close();
+    open = [];
+    const said: string[] = [];
+    await run(["remove", id, "--confirm", "--now", "--dir", join(root, "store")], { io: { out: (l) => said.push(l), err: (l) => said.push(l), prompt: async () => id } });
+    const again = store({});
+    expect([said.join("\n").includes(`Removed ${id}`), again.row(chapter)!.body.includes("zanzibarrow")]).toEqual([true, false]);
+    // The cut keeps the chapter's earlier version in the store, as it always did; the index has nothing of it.
+    expect([holding("zanzibarrow").filter((f) => f.startsWith("cache")), holding(old)]).toEqual([[], []]);
+    expect(again.missingVectors(100)).toContain(chapter);
   });
 });
 

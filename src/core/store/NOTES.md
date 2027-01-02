@@ -2720,12 +2720,21 @@ keeps it now:
   row the erase changed (a reflection blanked, an old memory back) is indexed again as it stands. It compares the
   rows before and after, so nobody has to list them.
 - **The bytes.** They were never the rebuild's: a VACUUM and a TRUNCATE checkpoint on both files, as before. A sweep
-  does it once, at its end, and each erase's `complete` waits for it. Killed before that, the next sweep does it
-  (`meta` `removalReclaimOwed`); killed before the index, the next erase or sweep rebuilds the lot (`cacheErasing`).
+  does it once, at its end, a file a step, and each erase's `complete` waits for it. Killed before that, or the files
+  were busy, the next sweep does it and says `complete` for what was left at `chased` (`meta` `removalReclaimOwed`,
+  set before every erase, the console's too); killed before the index, the next erase or sweep rebuilds the lot
+  (`cacheErasing`). While either stands a sweep asks to be run again in ten minutes, so a hosted store stays due.
+- **A busy index** is left for the next sweep. **One that can't be read** is rebuilt whole, as before.
 - **What was left over in the index.** An entry with no live row goes, and so does a pending one. See below for the
   rest. `test/erase-index.test.ts` reads the raw files for all of it.
 
 **With no embedder, the other memories keep their vectors**: a rebuild dropped every one of them.
+
+**A vector follows its words** (outside review of c0de50bf7). An edit in a process with no embedder kept the vector of
+the old words: the night cuts a deleted memory's sentences from a chapter that way, so the chapter was still found by
+what was deleted. The full rebuild of the erase a day later had been what hid it. Now `indexOneNow` drops the vector
+and its neighbours when the words change and there is no new one, and the backfill makes it. An index from before this
+is rebuilt whole at its first erase, once (`cache_meta` `vectorsFollowWords`).
 
 **Two leftovers of a killed process, known and left as they are.** Box 2 commits, then box 3 is written, so a
 process killed in between leaves:
@@ -2740,3 +2749,13 @@ process killed in between leaves:
 Neither leaves an erased word: whatever entry still has one is found by that word. Killing a save at 7 points and an
 edit at 6, on the build before this and on this one, left none in the index's files after an erase. The cure at the
 root would be to note the id as pending in the same write as the row; not done, one more write on every save.
+
+## 2027-01-01 — an erase cut short after `dark`
+
+`dark` and the blanking of the row are two writes. A process killed between them left a memory no reader could reach,
+whose hold was over, with its words still in the row: no list had it. `removal-hold.ts#unfinishedErases` finds it by the
+row (dark, and not blanked; that also catches a chase that failed and said so), and a sweep does it first, for the
+reason and the actor on its record. It waits an hour from the record's last line, since the same rows are how an erase
+running now looks, and longer after each try. A local store is swept by every background worker. A hosted one is opened
+only when it has something due: the sweep now counts these in that time, but one killed before this build, whose due
+time a later sweep had cleared, waits for that person's next delete.

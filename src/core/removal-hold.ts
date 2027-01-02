@@ -24,6 +24,7 @@
  */
 import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
+import { isSelfPageRow as isPageRow } from "./sleep/types.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying } from "./store/joined-copies.js";
 import type { Store } from "./store/index.js";
@@ -74,9 +75,9 @@ function ownHolds(store: Store): ReturnType<Store["holds"]> {
   return store.holds().filter((h) => heldWith(store, h.id) === null);
 }
 
-/** When the sweep may next act on any hold (epoch ms), or null when none is active. */
+/** When the sweep may next act on any hold, or on an erase cut short (epoch ms), or null when there is neither. */
 export function nextHoldAt(store: Store): number | null {
-  const at = ownHolds(store).map(holdNextAt);
+  const at = [...ownHolds(store).map(holdNextAt), ...unfinishedErases(store).map((u) => u.nextAt)];
   return at.length === 0 ? null : Math.min(...at);
 }
 
@@ -89,13 +90,14 @@ export function nextHoldAt(store: Store): number | null {
  * is the first half of a removal, and the console's `--confirm` or the sweep
  * finishes it — so `already-removed` means taken dark, not held.
  */
-export function removalRefusal(store: Store, targetId: string): RemovalRefusal | null {
+export function removalRefusal(store: Store, targetId: string, opts: { finish?: boolean } = {}): RemovalRefusal | null {
   const row = store.row(targetId);
   if (row === undefined) return "unknown-id";
   if (!MEMORY_BEARING.has(row.type)) return "not-memory-bearing";
   if (heldWithHandoff(store, targetId) !== null) return "deleted-with-its-handoff";
   // Held, or claimed by the sweep that is erasing it: still the removal's to finish.
-  if (store.deniedIds().includes(targetId) && store.holdState(targetId) === null) return "already-removed";
+  // `finish`: an erase cut short, its words still here (`unfinishedErases`).
+  if (opts.finish !== true && store.deniedIds().includes(targetId) && store.holdState(targetId) === null) return "already-removed";
   // THE SELF PAGE IS NOT REMOVED, IT IS CLEARED (2026-09-18, S1). Removal
   // tombstones a row and `schemas/` reads every schema row at open; the page
   // has its own door (`self-page --clear`), which keeps it as a version. See
@@ -276,6 +278,76 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
   return store.appendRemovalRecord(
     { memoryId: id, stage: "erasing", actor: opts.actor ?? "self", reason: HOLD_WHY },
     { unless: () => !claimable(), at: now },
+  ) > 0;
+}
+
+/** An erase that began and never reached the memory's words (`unfinishedErases`). */
+export interface UnfinishedErase {
+  readonly id: string;
+  readonly actor: "owner" | "self";
+  /** The reason it was erased for, as its record has it. */
+  readonly reason: string;
+  /** How often a sweep has taken it up. */
+  readonly tries: number;
+  /** When the sweep may take it up. */
+  readonly nextAt: number;
+}
+
+/**
+ * ERASES CUT SHORT (2027-01-01): the id went dark, and the process died, or the
+ * chase failed, before the row was blanked. The memory is out of every reader's
+ * reach by then, so nobody asks for it again, and its hold is over, so no list
+ * of holds has it: its words stayed in the database for good. What tells is the
+ * row: dark, and still holding words. Blanking and `chased` are one write.
+ *
+ * Nothing here decides that a memory goes. Only the console's own removal writes
+ * `dark`, after the owner's yes or a hold that ran out.
+ *
+ * It may also be an erase that is running now, so it is left alone for as long
+ * as a claimed hold is (`CLAIM_LEASE_MS` from the last thing its record says,
+ * longer after each try). The self page is never one: it is cleared, not erased.
+ */
+export function unfinishedErases(store: Store): UnfinishedErase[] {
+  const rows = store["ops"].all<{ id: string; actor: string; reason: string | null; last: number; tries: number }>(
+    `SELECT d.memory_id AS id, d.actor AS actor, d.reason AS reason,
+            (SELECT MAX(r.at) FROM removal_record r WHERE r.memory_id = d.memory_id) AS last,
+            (SELECT COUNT(*) FROM removal_record r WHERE r.memory_id = d.memory_id AND r.stage = 'erasing' AND r.seq > d.seq) AS tries
+       FROM removal_record d JOIN memories m ON m.id = d.memory_id
+      WHERE d.stage = 'dark' AND (m.body <> '' OR m.content_hash <> '')
+        AND d.seq = (SELECT MIN(x.seq) FROM removal_record x WHERE x.memory_id = d.memory_id AND x.stage = 'dark')
+      ORDER BY d.seq`,
+  );
+  return rows.flatMap((r): UnfinishedErase[] => {
+    const row = store.row(r.id);
+    if (row === undefined || isPageRow(row)) return [];
+    return [{ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", tries: r.tries, nextAt: r.last + claimRetryAfter(r.tries + 1) }];
+  });
+}
+
+/**
+ * Erases whose words are gone and whose record stops at `chased`: the process
+ * died before the files were folded, or before it could say so. The sweep that
+ * folds them next says `complete`, for the reason and the actor of the erase.
+ */
+export function chasedUnsaid(store: Store): { readonly id: string; readonly actor: "owner" | "self"; readonly reason: string }[] {
+  return store["ops"]
+    .all<{ id: string; actor: string; reason: string | null }>(
+      `SELECT r.memory_id AS id, r.actor AS actor, d.reason AS reason
+         FROM removal_record r
+         JOIN memories m ON m.id = r.memory_id
+         JOIN removal_record d ON d.seq = (SELECT MIN(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id AND x.stage = 'dark')
+        WHERE r.stage = 'chased' AND m.body = '' AND m.content_hash = ''
+          AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id)
+        ORDER BY r.seq`,
+    )
+    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "" }));
+}
+
+/** Take up one erase cut short: true for one caller only, as `claimHold` is. */
+export function claimUnfinished(store: Store, id: string, now: number): boolean {
+  return store.appendRemovalRecord(
+    { memoryId: id, stage: "erasing", actor: "self", reason: "an erase cut short, taken up again" },
+    { unless: () => !unfinishedErases(store).some((u) => u.id === id && u.nextAt <= now), at: now },
   ) > 0;
 }
 
