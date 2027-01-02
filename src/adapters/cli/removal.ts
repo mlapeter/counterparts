@@ -78,7 +78,8 @@ import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaitin
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, owesFiles, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, nameWhatSays, namesHere, noteSaidAlso, rowsTaken, settleDeletes } from "../../core/sync/deletes.js";
 import { everyReason, hasSynced } from "../../core/sync/tables.js";
-import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter, type Saying } from "../../core/sync/quoted.js";
+import { changedSince, emptyQuoted, landWaiting, rowsSay, sendAfter } from "../../core/sync/quoted.js";
+import { likeThese, type Saying } from "../../core/sync/says-it.js";
 import { lookForUntold } from "../../core/sync/untold.js";
 import type {
   EraseMark,

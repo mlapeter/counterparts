@@ -23,14 +23,15 @@
  */
 import { isStandNews, standLine } from "./stand-news.js";
 import { applyIncoming } from "./apply.js";
-import { asNamed, asSaid, partNamed, partOf, rowNamed } from "./delete-keys.js";
+import { asNamed, partNamed, partOf, rowNamed } from "./delete-keys.js";
 import type { Wording } from "./delete-keys.js";
 import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, calledElsewhere, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { stampsOf } from "./handlers/land.js";
 import { ONLY_HERE } from "./made-from.js";
-import { cutUnsent, emptyPages, emptyQuoted, landWaiting, likeThese, sendAfter, writtenUnsent } from "./quoted.js";
+import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
+import { likeThese, namesSaid, wordingOf } from "./says-it.js";
 import { introduce } from "./starters.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { heldCopies, placeHold, readUndo, releaseTogether, saidElsewhere, undoneBy, wordsAgain } from "../removal-hold.js";
@@ -393,19 +394,6 @@ function owesHanging(tables: SyncTables, id: Ref): void {
   owesFiles(tables);
 }
 
-/** Which wording of its text, or its title, stands here. */
-const wordingOf = (store: Store, tables: SyncTables, id: Ref, field: "title" | "body"): Wording =>
-  ((s) => (s === undefined ? { at: 0 } : { at: s[0], by: s[1], said: s[2] ?? s[0] }))(stampsOf(store, tables, id)[field]);
-
-/** What an erase here names, with the wording of a text or a title that stood then: a later one is somebody's new words. */
-export function namesSaid(store: Store, tables: SyncTables, named: readonly string[]): string[] {
-  return named.map((x) => {
-    const [id, part] = [rowNamed(x), partNamed(x)];
-    if (part?.what === "title") return partOf("title", id, wordingOf(store, tables, id, "title"));
-    return part === null && id.startsWith("mem_") ? partOf("text", id, wordingOf(store, tables, id, "body")) : x;
-  });
-}
-
 /**
  * WHAT ELSE SAYS THESE, for their `erase` to name, and kept for when the rows here are read again. With what was noted
  * before (`noteSaidAlso`): a row that another erase emptied here says nothing any more, and may be whole elsewhere.
@@ -420,15 +408,6 @@ export function nameWhatSays(store: Store, id: Ref, says: (text: string) => bool
   return rows;
 }
 
-/**
- * WHAT A DELETE NAMES ALREADY, where the others never had the memory and may have a row that says it, or get one still
- * from what waits here: this computer may never come back to say its erase, and they have nothing to find it by.
- */
-export function namedInHold(store: Store, id: Ref): Pick<Payloads["hold"], "rows" | "parts"> {
-  const row = store.row(id);
-  if (row === undefined || row.body === "" || store.othersHave(row)) return {};
-  return asSaid(store.syncRead((t) => namesSaid(store, t, rowsSaying(store, id, likeThese(store, [id]), { soon: true }))) ?? []);
-}
 type Named = Readonly<Record<string, readonly string[]>>;
 /** By the delete's own moment, so that those of one taken back count for nothing. */
 function noteNamed(tables: SyncTables, id: Ref, p: Payloads["hold"]): void {

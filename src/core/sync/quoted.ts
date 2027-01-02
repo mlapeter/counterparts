@@ -33,10 +33,8 @@
 import { HANDOFF_ROLE } from "../handoff/index.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REVISE_REASON, NO_MENTIONS, recordMentions } from "../self/mentions.js";
 import { PAGE_META_CLEARED, PAGE_META_REASON, claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
-import { NOT_CARD_FACT } from "../store/card-fact.js";
 import { hashText } from "../store/prose.js";
 import { earlierHandoffOf } from "../store/index.js";
-import { likenessTo } from "../likeness.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { wroteIn } from "./kinds.js";
@@ -48,6 +46,7 @@ import { copyOf } from "./page-cut.js";
 import { pagesApart, unprintPages } from "./page.js";
 import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
+import { likeThese } from "./says-it.js";
 import { onlyIntroduces } from "./starters.js";
 import type { AccountLog } from "./log.js";
 import type { SyncTables } from "./tables.js";
@@ -56,74 +55,6 @@ import type { MemoryRow } from "../store/operational.js";
 import type { Store } from "../store/index.js";
 
 const NO_PAGE = -1;
-/** A feeling's words shorter than this are a label, as a title is: "tired but happy" is anybody's. */
-const WORDS_OF_ITS_OWN = 6;
-
-/** How I begin the words of a feeling told later (`dream/reflect.ts`): mine, with a date, and the same on every feeling told that day. */
-const TOLD_LATER = /^(?:on reflection|looking back, awake), \d{4}-\d\d-\d\d(?:: |$)/;
-
-/** What these memories said, each text by itself, and what they are called: a name has to be found whole. */
-function textsOf(store: Store, ids: readonly Ref[]): { readonly said: readonly string[]; readonly called: readonly string[] } {
-  const [said, called] = [new Set<string>(), new Set<string>()];
-  const add = (to: Set<string>, x: string | null | undefined): void => void (typeof x === "string" && x.trim() !== "" && to.add(x));
-  for (const id of ids) {
-    const doc = store.heldProse(id) ?? store.row(id);
-    const row = store.row(id);
-    // A handoff's title is its folder's, and every other handoff there has it.
-    const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
-    for (const v of [doc, ...store.versions(id)]) {
-      add(said, v?.body);
-      if (titled) add(called, v?.title);
-    }
-    for (const f of store.feelingsFor(id)) {
-      const words = f.carried_by.replace(TOLD_LATER, "");
-      add(words.trim().split(/\s+/).length < WORDS_OF_ITS_OWN ? called : said, words);
-    }
-  }
-  return { said: [...said], called: [...called] };
-}
-
-/**
- * What other live memories say that has a phrase: the list the erase asks too (`owner-op-seam.ts#saidByOthers`, which
- * only the erase may import). Not what a night wrote from it: a reflection's entry, or a card's fact.
- */
-function saidByOthers(store: Store, ids: readonly Ref[], like: string): readonly string[] {
-  const rows = store.syncRead((t) => t.db.all<{ title: string | null; body: string }>(
-    `SELECT title, body FROM memories
-      WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND (body LIKE ? OR title LIKE ?) AND id NOT IN (${ids.map(() => "?").join(", ")})
-        AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL) AND ${NOT_CARD_FACT}
-      LIMIT 50`, like, like, ...ids,
-  ));
-  return (rows ?? []).map((r) => `${r.title ?? ""}\n${r.body}`);
-}
-
-/**
- * Does a text say what these did, or nearly? By the one measure an erase goes by everywhere (`likeness.ts`), asked while
- * they are still here: word for word, unless three other memories say it too, or a sentence that is nearly theirs.
- * `before`: the same, asked before a write that holds everybody up, so that in it nothing is compared twice. Its answers
- * count for these same words only.
- */
-export function likeThese(store: Store, ids: readonly Ref[], before?: Saying | null): Saying {
-  const { said, called } = textsOf(store, ids);
-  const of = JSON.stringify([said, called]);
-  if (before?.of === of) return before;
-  const elsewhere = (like: string): readonly string[] => saidByOthers(store, ids, like);
-  const says = [likenessTo(store, said, { title: called[0] ?? null, elsewhere }), ...called.slice(1).map((title) => likenessTo(store, [], { title, elsewhere }))];
-  // The same words are met many times over: in an entry, in the next one, in an earlier wording.
-  const known = new Map<string, boolean>();
-  return Object.assign((text: string | null | undefined): boolean => {
-    if (text === null || text === undefined || text === "") return false;
-    const had = known.get(text) ?? says.some((f) => f(text));
-    known.set(text, had);
-    return had;
-  }, { of });
-}
-/** The answer, and whose words it goes by. */
-export interface Saying {
-  (text: string | null | undefined): boolean;
-  readonly of: string;
-}
-
 /** Entries the account hasn't said it has: as far as is known here, nobody has heard of what they say. */
 const UNSENT = "state IN ('queued', 'night') AND blanked_at IS NULL";
 
