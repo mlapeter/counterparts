@@ -2758,31 +2758,32 @@ erase, goes with the old one. An older build erasing in this store after `done` 
 ## 2027-01-01 — which nights lose their words with an erased memory
 
 A night that was shown the memory or changed it always loses its words; that is as it was. One with no such link goes by
-its text, and that test is `core/likeness.ts` now, in place of any six words in a row or a title of 8 letters or more.
+its text, and that test is `core/likeness.ts` now.
 
-- **Why those two were there.** Q6 of the review of #251: no deleted word should stay in a journal. Nothing written says
-  why six, or eight. So the new test keeps to the purpose: word for word comes first, and the measure of likeness
-  is added to it. Alone, that measure missed 2 of 6 quotations in plain words, 13 of 17 memories or titles of a few words
-  ("I hate him", a name, a number), and 82 of 303 pieces of nine words.
-- **Measured, invented text only** (`test/likeness.test.ts` and lists not kept in the repo), old rule first:
+- **Why six words, and a title of 8 letters.** Q6 of the review of #251: no deleted word should stay in a journal. Nothing
+  found says why six or eight. `recall/reference.ts` asks for 8 words, 3 of them not function words (R3: fewer "is
+  boilerplate, not a quote"), but there a miss costs a memory one credit, and here it leaves what was to go. So whatever the
+  old rule found is still found, with one way out: six to eight words, or a title, that **three other live memories** have
+  too are everybody's. Those words are still in the store then; erasing those memories one by one finds them again.
+- **Added**: a sentence lightly changed, a memory shorter than six words, and writing without spaces.
+- **Measured on invented text only**, the middle column being the measure of likeness alone, which found fewer plain words:
 
-  | | old | new |
-  |---|---|---|
-  | 40 quotations found | 39 | 40 |
-  | 40 lightly changed found | 18 | 39 |
-  | 40 everyday phrases taken wrongly | 21 | 10 |
-  | 200 nights of 20 sentences with one everyday phrase, blanked wrongly | 105 | 50 |
-  | 17 memories or titles of a few words, in six languages | 14 | 17 |
-  | 24 quotations in twelve languages, written after the rules were set | 19 | 22 |
-  | the 24 everyday phrases beside them, taken wrongly | 9 | 10 |
-  | pieces of six words, cut anywhere from 46 memories | 441 of 441 | 364 |
-  | pieces of nine | 303 of 303 | 303 |
+  | | old | likeness alone | now |
+  |---|---|---|---|
+  | 40 quotations, English | 39 | 39 | 40 |
+  | 40 lightly changed | 18 | 39 | 40 |
+  | 17 memories and titles of a few words, six languages | 14 | 4 | 17 |
+  | pieces of six words, cut anywhere from 46 memories | 441 of 441 | 262 | 441 |
+  | 56 quotations, thirteen languages other than English | 42 | 42 | 54 |
+  | wrongly: 40 everyday phrases, nobody else says them | 21 | 2 | 19 |
+  | the same, three others say each | 21 | 2 | 4 |
+  | wrongly: 200 nights of 20 sentences, one of them such a phrase | 105 | 10 | 95, or 20 when three others say it |
+  | wrongly: 10 titles of ordinary words | 10 | 0 | 10, or 0 when three others say it |
 
-- **What it lets go that the old rule took**: six to eight words in a row that are all everybody's ("I don't know what to
-  do about"). A few of those were somebody's own plain words ("I was not at work on the day").
-- **Everybody's phrases.** A run of six, or a title, that three other live memories have too is no quotation of this one.
-  The words are still in the store then, and erasing those memories one by one finds it again. In a store with fewer
-  memories that say it, a title of ordinary words ("The garden gate") still blanks a night, as before.
-- **Cost**: 0.2 to 0.3 s more for an erase beside 30,000 memories (116 to 157 ms before, 309 to 395 ms now, bun).
+  So a young store gains little here, and a grown one more. How often three others do say a phrase in a real store isn't
+  measured. When they do, 389 of the 441 pieces are found, and all of nine words.
+- **Cost**: 0.1 to 0.2 s more for an erase beside 30,000 memories (116 to 157 ms before, 293 to 363 ms now, bun).
 - **Not done**: earlier wordings of the memory aren't compared, as before. Light changes in Japanese, Chinese and Thai are
-  mostly not found. Polish, Arabic and others have no list of small words, and blank more than they need to.
+  mostly not found.
+- **`likeness.ts` builds its word lists when first asked**, not as it loads: its imports lead back to the store, and the
+  file that loaded first found the other half-made.

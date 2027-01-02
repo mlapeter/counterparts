@@ -48,10 +48,11 @@ function erase(id: string): void {
   chaseRemoved(c.store, id);
 }
 
-test("a night that quotes it loses its words, one that shares an everyday phrase keeps them", () => {
+test("a night that quotes it loses its words, one that shares a phrase several other memories have keeps them", () => {
   const quoted = dreamt("Rain on glass. I heard that Ottilie sold her wedding ring to pay the vet, and a door shut.");
   const changed = dreamt("In the dream Ottilie has sold the wedding ring to pay for the vet, only I was told.");
   const everyday = dreamt("At the end of the day I had to carry the whole crate alone.");
+  for (const what of ["soup", "silence", "the radio"]) put(`At the end of the day I like ${what}. At the end of the day I had it again.`);
   const id = put("Ottilie sold her wedding ring to pay the vet and told only me. At the end of the day I like to say nothing.");
   erase(id);
   expect(quoted()).toContain("redacted");

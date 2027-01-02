@@ -54,14 +54,15 @@ const HELD_OUT: readonly Said[] = [
 ];
 /** A store too small to say which words are everybody's. */
 const small = { list: () => [], docFrequency: () => new Map<string, number>() } as unknown as Parameters<typeof likenessTo>[0];
-const count = (sets: readonly Said[], k: keyof Said): number => sets.filter((s) => likenessTo(small, [s.d])(s[k])).length;
 
 describe("does a text say nearly what a deleted memory said", () => {
-  test("every quotation is found, and nearly every light change; some everyday phrases are, and no shared name", () => {
+  test("every quotation and light change is found, and no shared name; an everyday phrase only until other memories have it", () => {
     expect(TUNED.length + HELD_OUT.length).toBe(40);
     // Any six words in a row, which this takes the place of: 39, 18, 0, 21, 0.
-    const both = (["q", "e", "p", "o", "n"] as const).map((k) => count(TUNED, k) + count(HELD_OUT, k));
-    expect(both).toEqual([40, 39, 0, 10, 0]);
+    const all = [...TUNED, ...HELD_OUT];
+    const both = (elsewhere: readonly string[]) => (["q", "e", "p", "o", "n"] as const).map((k) => all.filter((s) => likenessTo(small, [s.d], { elsewhere: () => elsewhere })(s[k])).length);
+    expect(both([])).toEqual([40, 40, 0, 19, 0]);
+    expect(both(all.flatMap((s) => [s.o, `${s.o} Twice.`, `${s.o} Again.`]))).toEqual([40, 40, 0, 4, 0]);
   });
 
   test("no memory is found in what was said of another", () => {
@@ -72,14 +73,19 @@ describe("does a text say nearly what a deleted memory said", () => {
     }
   });
 
-  test("a piece of nine words or more is found whatever its words, and one of six when a word of it tells", () => {
-    const say = (d: string, piece: string): boolean => likenessTo(small, [d])(`Snow fell, ${piece}, and birds circled.`);
+  test("a piece of six words or more is found, and one of nine whoever else says it", () => {
+    const say = (d: string, piece: string, elsewhere: readonly string[] = []): boolean => likenessTo(small, [d], { elsewhere: () => elsewhere })(`Snow fell, ${piece}, and birds circled.`);
     for (const { d } of [...TUNED, ...HELD_OUT]) {
       const w = d.replace(/[.,]/g, "").split(" ");
-      for (let i = 0; i + 9 <= w.length; i += 1) expect([w.slice(i, i + 9).join(" "), say(d, w.slice(i, i + 9).join(" "))]).toEqual([w.slice(i, i + 9).join(" "), true]);
+      const pieces = (n: number): string[] => Array.from({ length: Math.max(0, w.length - n + 1) }, (_, i) => w.slice(i, i + n).join(" "));
+      expect(pieces(6).filter((x) => !say(d, x))).toEqual([]);
+      expect(pieces(9).filter((x) => !say(d, x, [x, x, x]))).toEqual([]);
     }
     expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is gay")).toBe(true);
-    expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is")).toBe(false);
+    const others = ["He told me that he is late.", "Jory? He told me that he is fine.", "He told me that he is a cook."];
+    expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is gay", others)).toBe(true);
+    expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is", others)).toBe(false);
+    expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is", others.slice(1))).toBe(true);
   });
 
   test("a memory that is only a few words is found by them: a name, a number, a plain sentence, in any writing", () => {

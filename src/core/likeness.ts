@@ -4,24 +4,18 @@
  * says more than any words do.
  *
  * WORD FOR WORD comes first: somebody asked for the words to go, so a real
- * quotation must not stay. Any nine words in a row, a whole sentence of six or
- * more, six in a row with a word that tells, or the whole of a memory that is
- * shorter than that (a name, a number, "I hate him"). Writing without spaces
- * goes by its letters. Six words, and a title, are everybody's when three other
- * memories have them too, and then they are no quotation of this one.
+ * quotation must not stay. Any six words in a row, the whole of a memory that is
+ * shorter (a name, a number, "I hate him"), or its title. Writing without spaces
+ * goes by its letters. But six to eight words, and a title, are everybody's when
+ * three other memories have them too, and then they quote none of them.
  *
  * NEARLY: a sentence with half the words of meaning in one of the memory's, four
- * or more of them, two of them telling.
+ * or more of them, two of them telling. A word tells when it isn't one that
+ * everybody's sentences have: by a short list (English), and, in a store large
+ * enough to know, by how many of its memories have it.
  *
- * A word tells when it isn't one that everybody's sentences have: by short
- * lists, and, for NEARLY in a store large enough to know, by how many of its
- * memories have it.
- *
- * MEASURED on invented text only, against any six words in a row, which this
- * takes the place of (store/NOTES.md, 2027-01-01): of 40 quotations 40 (39), of
- * 40 lightly changed 39 (18), retold in other words 0 (0); wrongly, 10 of 40
- * everyday phrases (21). Not found: a piece of six to eight everyday words, a
- * retelling, and in writing without spaces most light changes.
+ * The numbers, on invented text only, are in `store/NOTES.md` (2027-01-01). Not
+ * found: a retelling, and in writing without spaces most light changes.
  */
 import { STOPWORDS } from "./recall/reference.js";
 import { contentWords } from "./self/set-down.js";
@@ -43,30 +37,19 @@ const EVERYDAY: readonly string[] = (
   "honest opinion sorry forget remember care people person work home place part kind hours minutes while around back down out off away never always often " +
   "every each other such own same once until though although whether both either neither"
 ).split(" ");
-/** The small words of some other languages, which every sentence has. Any other language goes without, and blanks more. */
-const SMALL_WORDS: readonly string[] = (
-  // es, pt
-  "que los las del una unos unas por para con sin sobre entre desde hasta pero porque como cuando donde muy más menos también todavía nunca siempre nada nadie algo " +
-  "este esta esto ese esa eso sus nos les han has hay fue son está están era ser ido día días año años hoy ayer mañana final dicho " +
-  "não uma uns umas dos das nos nas pelo pela com sem mas quando onde muito mais menos também ainda sempre ninguém isso isto ele ela eles elas foi são estão dia dias ano anos hoje ontem amanhã " +
-  // fr
-  "les des une aux pas pour par avec sans sur sous dans chez entre mais comme quand où que qui quoi dont est sont été était être avoir ont ai fait faire dit elle elles ils nous vous leur leurs " +
-  "son ses mon mes ton tes notre votre cette ces encore toujours jamais rien très plus moins aussi jour jours chaque matin sais peu tout tous toute toutes près qu'il qu'elle qu'on c'est n'est n'a l'a d'un d'une j'ai " +
-  // de, nl
-  "der die das den dem des ein eine einen einem einer eines und oder aber nicht noch nur auch schon sehr mehr mit ohne für von vom zum zur bei bis nach vor über unter auf aus ist sind war waren sein haben hat hatte " +
-  "ich mir mich dir dich ihm ihn ihr ihre uns euch sie wir wird wurde werden wenn weil dass wie was wer immer nie nichts etwas tag tages tage jahr jahre heute gestern morgen ende gern neben gesagt " +
-  "het een van voor met zonder niet nog maar ook zijn haar hij zij wij jullie heeft hebben werd worden als dat dit deze die naar over onder altijd nooit niets iets dag dagen jaar vandaag gisteren " +
-  // it
-  "gli dei delle della dello degli alla allo nel nella sul sulla per con senza tra fra non più meno anche ancora sempre mai niente qualcosa questo questa quello quella sono era stato hanno giorno giorni anno anni oggi ieri domani detto fine " +
-  // ru
-  "что как это эта этот эти этим для при без над под или его ему она они мне меня мной тебя нам вам был была было были есть нет ещё уже тоже очень всё все когда где потом день дня года год сегодня вчера завтра самого никому знаю делать сказал сказала об"
-).split(" ");
-
 const wordsOf = (text: string): string[] =>
   text.toLowerCase().replace(/[’‘]/g, "'").split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/'s$|^'+|'+$/g, "")).filter((w) => w.length > 0);
 const stemmed = (words: Iterable<string>): Set<string> => new Set([...words].flatMap((w) => [...contentWords(w)]));
-const PLAIN = new Set([...EVERYDAY, ...SMALL_WORDS, ...STOPWORDS]);
-const PLAIN_STEMS = stemmed(PLAIN);
+/**
+ * Everybody's words, and their stems. Made when first asked for, never as this file loads: what it imports leads back
+ * to the store, which the erase that asks is part of, and whichever file loads first would find the other half-made.
+ */
+let plainWords: { readonly words: ReadonlySet<string>; readonly stems: ReadonlySet<string> } | null = null;
+const plain = (): { readonly words: ReadonlySet<string>; readonly stems: ReadonlySet<string> } =>
+  (plainWords ??= {
+    words: new Set([...EVERYDAY, ...STOPWORDS]),
+    stems: stemmed([...EVERYDAY, ...STOPWORDS]),
+  });
 
 /** The stems among these that many of this store's memories have. None where it can't tell. */
 function everybodys(store: Pick<Store, "list" | "docFrequency">, words: ReadonlySet<string>): Set<string> {
@@ -120,9 +103,9 @@ function* runsOf(list: readonly string[], n: number): Generator<readonly string[
 export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[], opts: LikenessOptions = {}): (text: string | null | undefined) => boolean {
   const all = texts.map(wordsOf).filter((w) => w.length > 0);
   const title = opts.title ?? "";
-  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
+  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !plain().words.has(w))));
   // Two letters are a word in Korean, and a whole number tells at any length.
-  const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !PLAIN.has(w) && ![...contentWords(w)].some((s) => PLAIN_STEMS.has(s));
+  const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !plain().words.has(w) && ![...contentWords(w)].some((s) => plain().stems.has(s));
   const asked = new Map<string, boolean>();
   const others = (phrase: readonly string[], unspaced: boolean): boolean => {
     const key = phrase.join(" ");
@@ -150,8 +133,8 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
     const w = wordsOf(t);
     for (const run of runsOf(w, LONG)) add(run, false);
     for (const s of sentencesOf(t).map(wordsOf)) if (s.length >= RUN) add(s, false);
-    for (const run of runsOf(w, RUN)) if (run.some(tells)) add(run, true);
-    // All there is of the memory: a name, a number, "I hate him".
+    for (const run of runsOf(w, RUN)) add(run, true);
+    // All there is of the memory: a name, a number, "I hate him". One or two words only when they tell, and ask.
     if (w.length > 0 && w.length < RUN && (w.length > 2 || w.some(tells))) add(w, w.length <= 2);
   }
   const name = wordsOf(title);
@@ -190,7 +173,7 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
     const has = contentWords(sentence);
     return sentences.some((of) => {
       const shared = [...of].filter((w) => has.has(w));
-      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !PLAIN_STEMS.has(w) && !common.has(w)).length >= TELLING;
+      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !plain().stems.has(w) && !common.has(w)).length >= TELLING;
     });
   };
   return (text) => text !== null && text !== undefined && text !== "" && (quoted(text) || sentencesOf(text).some(near));
