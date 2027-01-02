@@ -223,8 +223,13 @@ describe("words leave the log", () => {
           await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
         } else if (how === "cut off") {
           // Its refresh token used three times, which ends the sign-in: somebody else may have it.
-          const refresh = (): Promise<Response> => fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
-          assert.deepEqual([(await refresh()).status, (await refresh()).status, (await refresh()).status], [200, 200, 400]);
+          const refresh = async (): Promise<number> => {
+            const res = await fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
+            // Half a minute passes: sooner is two at once, and the second is only told to try again.
+            w.r.app.oauth.store.db.run("UPDATE oidc SET consumed_at = consumed_at - 31 WHERE model = 'RefreshToken' AND consumed_at IS NOT NULL");
+            return res.status;
+          };
+          assert.deepEqual([await refresh(), await refresh(), await refresh()], [200, 200, 400]);
         } else {
           const res = await fetch(`${w.r.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: a.signedIn.refresh, token_type_hint: "refresh_token", client_id: a.signedIn.clientId }) });
           assert.equal(res.status, 200);
@@ -776,8 +781,8 @@ describe("switched off after use", () => {
       assert.ok(wal().includes("first lantern"));
       let folded: Buffer = Buffer.alloc(0);
       let ticks = 0;
-      // Apple's SQLite cuts the file by itself, so the words may be gone one look before the server has noted it.
       const owed = (): boolean => r.app.accounts.sideFile(r.app.accounts.liveStoreIds()[0]!) !== null;
+      // Until it is known too: Apple's SQLite (bun on a Mac) cuts the file by itself, a look before that is seen.
       for (; ticks < 8 && (owed() || wal().includes("first lantern")); ticks += 1) {
         // Litestream folds a minute after something was written, and then writes a row of its own. A turn that
         // committed every time would keep the file beginning again for good.

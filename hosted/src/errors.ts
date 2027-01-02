@@ -62,7 +62,7 @@ export const OAUTH_EVENTS: Readonly<Record<string, string>> = {
 };
 
 /** Routine kinds: counted and in the digest, never the hourly alert. A person pressing Cancel happens in a healthy day. */
-export const ROUTINE_KINDS: ReadonlySet<string> = new Set(["oauth.authorize.access_denied"]);
+export const ROUTINE_KINDS: ReadonlySet<string> = new Set(["oauth.authorize.access_denied", "oauth.token.temporarily_unavailable"]);
 /**
  * Kinds common in a healthy day, so on a line this many times the others' (`HIGH_LINE_TIMES`): an app's expired
  * refresh token (it signs in again). A refresh outage still reaches it within the hour.
