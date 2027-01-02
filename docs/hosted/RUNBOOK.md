@@ -909,7 +909,10 @@ hour before noon or midnight UTC** (11:00 to 12:00, 23:00 to 24:00): measured, a
 back of 1 hour, a start 1 hour after it 2.5 hours, and 8 hours after it 9.5. It is 5 hours or more again after the next
 snapshot or two.
 
-**The same start takes one new full copy of every database** (`backup.ts#lookBeforeStart`), since an older build's restarts of
+**The same start takes one new full copy of every database** (`backup.ts#lookBeforeStart`), and with it every older snapshot goes
+that is past 11 hours: **for a store that was quiet, the way back begins at this deploy** (timed with the real Litestream:
+its only older copy was gone about a second after the start). To be able to undo something from before it, have a copy of the volume first
+(Railway's own, above). It takes the copies since an older build's restarts of
 Litestream could have damaged one, which can't be told from here. Once per database, and once more after going back to an
 older build and forward again. Going back is otherwise safe: the older build opens everything, keeps its own snapshot
 times, and ignores the one table and the one file (`litestream.copied.json`) this adds; what it can do again is damage a copy.
