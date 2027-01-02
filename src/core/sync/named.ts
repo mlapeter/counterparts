@@ -96,6 +96,8 @@ export function noteCauseBack(t: SyncTables, old: Ref, c: Back): void {
   if (known !== undefined && (known.unsent === undefined || c.unsent !== undefined)) return;
   t.set(backKey(old), JSON.stringify([...had.filter((x) => x !== known), { at: c.at, computer: c.computer, by: c.by, ...(c.why === undefined ? {} : { why: c.why }), ...(c.unsent === undefined ? {} : { unsent: c.unsent }) }]));
 }
+/** Its entry was taken out of the queue: the rows, read again, say it. */
+const NEVER_SENT = "mrg_taken-out";
 /** Known to the others as taken back, or on its way as it was done: not only read from the rows, which are being read again. */
 export const backIsTold = (t: SyncTables, old: Ref, c: Back): boolean => list<Back>(t, backKey(old)).some((b) => sameCause(b, c) && (b.why === undefined || b.why === c.why) && b.unsent?.startsWith("mrg_") !== true);
 /** The log took it. */
@@ -182,8 +184,9 @@ export function unnoteOwn(t: SyncTables, a: { readonly id: string; readonly kind
   const p = a.payload as { readonly old?: Ref } | null;
   if (a.kind !== "supersede.undo" || p?.old === undefined) return;
   const old = t.here(p.old);
-  const left = list<Back>(t, backKey(old)).filter((b) => b.unsent !== a.id);
-  t.set(backKey(old), left.length === 0 ? null : JSON.stringify(left));
+  const had = list<Back>(t, backKey(old));
+  // Taken back all the same: the cause doesn't stand again here.
+  if (had.some((b) => b.unsent === a.id)) t.set(backKey(old), JSON.stringify(had.map((b) => (b.unsent === a.id ? { ...b, unsent: NEVER_SENT } : b))));
 }
 
 // ── read off a store's own rows ─────────────────────────────────────────────

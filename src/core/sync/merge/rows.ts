@@ -41,7 +41,7 @@ import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../a
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom, ONLY_HERE } from "../made-from.js";
-import { MADE_BY_A_SETTLE, OUT, backIsTold, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
+import { MADE_BY_A_SETTLE, OUT, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
 import { undoneApart } from "../tag-words.js";
 import { STATE } from "../tables.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
@@ -769,8 +769,9 @@ class Reader {
   /** In recall, and the others have it out: somebody took that back while sync was off. */
   private broughtBack(row: MemoryRow): void {
     this.wasOut ??= new Set(this.store.syncRead((t) => t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE ?", `${OUT}%`).map((r) => r.key.slice(OUT.length))) ?? []);
-    if (row.archived === 1 || !this.wasOut.has(row.id)) return;
-    for (const c of this.store.syncRead((t) => causesOf(t, row.id).filter((x) => !backIsTold(t, row.id, x))) ?? []) {
+    if (!this.wasOut.has(row.id)) return;
+    // Still out of recall for another reason: only what is noted as taken back.
+    for (const c of this.store.syncRead((t) => causesOf(t, row.id).filter((x) => !backIsTold(t, row.id, x) && (row.archived !== 1 || causeBack(t, row.id, x)))) ?? []) {
       this.put(`restore_${row.id}_${String(c.at)}_${c.computer ?? ""}`, row.updated_at ?? c.at, { kind: "supersede.undo", payload: { old: row.id, by: c.by, reason: c.why, of: { at: c.at, computer: c.computer } } });
     }
   }
