@@ -1392,7 +1392,8 @@ in time; with it off, nothing of sync runs, so empty them by hand, in the contai
     node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts sync-empty
 
 It says how many logs it emptied. If it names stores that were in use or couldn't be opened, run it again; it exits 1
-until there are none. It may also name stores it kept something in: changes a computer sent that the online memory hasn't
+until there are none. With backups running it will name stores whose write-ahead file (the `-wal` beside each one) still
+holds the words: run it again after a few minutes, and it clears those too. It may also name stores it kept something in: changes a computer sent that the online memory hasn't
 taken in, which nothing else here holds. They go in once sync is on again. Deletes stay in the logs, and the memories themselves are untouched. Backups hold what the logs
 held for about a day more. Turned on again, each computer is sent what it missed from its person's online memory.
 

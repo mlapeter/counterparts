@@ -30,11 +30,11 @@ import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
 import { queueingRows } from "../../src/core/sync/merge/queue.js";
 import { endCarried } from "../../src/core/sync/handlers/handoffs.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
-import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
 import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
+import { clearFile } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
 import { openReadOnly } from "./signups.js";
 import { FILL_KEY, RECLAIM_KEY, StoreLog } from "./sync-log.js";
@@ -159,7 +159,7 @@ export async function settle(store: Store): Promise<number | null> {
     due.push(next);
   });
   await go(async () => due.push(await log.emptyOld(breathe)));
-  await go(() => due.push(reclaim(store)));
+  await go(async () => due.push(await reclaim(store)));
   if (failed.length > 0) throw failed[0];
   const at = due.filter((x) => x !== null);
   return at.length === 0 ? null : Math.min(...at);
@@ -200,12 +200,13 @@ export function hasLog(database: string): boolean {
 /**
  * THE OPERATOR'S: every word out of the log now (`main.ts sync-empty`). `in use`: it is done, but another process had the
  * store, so the file's freed pages still hold them; once more clears those. `unread`: entries the online memory was sent
- * and hasn't read yet are still whole, since nothing else here has what they say.
+ * and hasn't read yet are still whole, since nothing else here has what they say. `backups read it`: the store's file is
+ * clear, and the write-ahead file beside it isn't yet (`reclaim`).
  */
-export async function emptyLog(store: Store): Promise<"done" | "in use" | "unread"> {
+export async function emptyLog(store: Store): Promise<"done" | "in use" | "backups read it" | "unread"> {
   const log = new StoreLog(store);
   await log.emptyOld(breathe, { all: true });
-  if (reclaim(store) !== null) return "in use";
+  if ((await reclaim(store, true)) !== null) return store.syncRead((t) => t.get(RECLAIM_KEY)) === undefined ? "backups read it" : "in use";
   return log.withWords() === 0 ? "done" : "unread";
 }
 
@@ -246,43 +247,46 @@ function holdsAny(database: string, ids: readonly string[]): boolean {
 
 /** Words were taken out: by the log here, or by a delete's own side (`deletes.ts`). */
 const RECLAIM_KEYS = [RECLAIM_KEY, DELETE_KEY.RECLAIM] as const;
+/** In `sync_state`: the write-ahead file still holds what left the file. How often it was looked at since, when next, and its round then (`clear-file.ts`). */
+export const FOLD_KEY = "log.fold";
+const FOLD_RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 /** Not before this moment. After one that took a second, the next waits fifty. */
 const reclaimAfter = new WeakMap<Store, number>();
 const RECLAIM_REST = 50;
 
 /**
- * ERASED WORDS LEAVE THE FILE, not only the rows: a page an UPDATE freed still
- * holds them (store CONTRACT G17; the console's removal does the same for its
- * own). On a connection of its own, as there, that hardly waits. The write-ahead
- * log is folded if it can be at once; while backups run Litestream reads from it
- * and does that itself.
+ * ERASED WORDS LEAVE THE FILES, not only the rows (store CONTRACT G17; the
+ * console's removal does the same for its own): `clear-file.ts` has the how.
+ * While backups run the write-ahead file needs a second look some minutes
+ * later, so that is remembered by itself (`FOLD_KEY`), and the file isn't
+ * rebuilt for it again.
  *
- * It rebuilds the whole file and every other store waits meanwhile, so one
- * store's come spaced by what the last one took. Null: nothing left to clear.
- * Otherwise when to try again.
+ * It rewrites the whole file, and the backup sends all of it, so one store's
+ * come spaced by what the last one took. Null: nothing left to clear. Otherwise
+ * when to try again. `now`: a second look isn't put off.
  */
-function reclaim(store: Store): number | null {
-  if (store.syncRead((t) => RECLAIM_KEYS.some((k) => t.get(k) !== undefined)) !== true) return null;
+async function reclaim(store: Store, now = false): Promise<number | null> {
+  const asked = store.syncRead((t) => ({ file: RECLAIM_KEYS.some((k) => t.get(k) !== undefined), beside: t.get(FOLD_KEY) }));
+  if (asked === null || (!asked.file && asked.beside === undefined)) return null;
   const began = store.now();
-  const from = performance.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
+  const [tried = "0", next = "0", round = null] = asked.beside?.split(" ") ?? [];
+  if (!asked.file && !now && began < Number(next)) return Number(next);
+  const from = performance.now();
   reclaimAfter.set(store, began + RECLAIM_RETRY_MS);
-  let db: ReturnType<typeof openDb> | null = null;
-  try {
-    db = openDb(paths.operational(store.dir), { busyTimeoutMs: 100 });
-    db.exec("VACUUM");
-    foldWal(db);
-  } catch (err) {
-    // The store's own worker was writing: a busy moment, not a fault.
-    if (isLocked(err)) return began + RECLAIM_RETRY_MS;
-    throw err;
-  } finally {
-    db?.close();
-  }
-  store.syncStep((t) => RECLAIM_KEYS.forEach((k) => t.set(k, null)));
+  const got = await clearFile(paths.operational(store.dir), { rebuild: asked.file, round });
+  // The store's own worker was writing: a busy moment, not a fault.
+  if (got.is === "busy") return began + RECLAIM_RETRY_MS;
+  // The longer it takes, the longer between two looks.
+  const times = asked.file ? 0 : Number(tried) + 1;
+  const again = got.is === "clear" ? null : began + Math.min(FOLD_RETRY_MAX_MS, RECLAIM_RETRY_MS * 2 ** times);
+  store.syncStep((t) => {
+    RECLAIM_KEYS.forEach((k) => t.set(k, null));
+    t.set(FOLD_KEY, got.is === "clear" ? null : `${String(times)} ${String(again)} ${got.round}`);
+  });
   reclaimAfter.set(store, store.now() + RECLAIM_REST * Math.ceil(performance.now() - from));
-  return null;
+  return again;
 }
 
 function parsed(json: string): unknown {
