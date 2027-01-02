@@ -268,7 +268,7 @@ describe("a fresh install against an upgrade", () => {
 
   test("the plugin's first-run line is one line: where it lives, that dreaming is on, and how to turn it off", () => {
     const line = firstRunLine(cfg(), home());
-    expect(line).toContain("Counterparts is set up: a memory that stays on this computer, in ");
+    expect(line).toContain("Counterparts is set up: a memory kept on this computer, in ");
     expect(line).toContain('(Daily tidy-up, called dreaming, is on; say "no dreams" to turn it off.)');
     expect(line).not.toContain("\n");
     expect(line).not.toContain("counterparts dream");

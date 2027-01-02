@@ -2,7 +2,7 @@
 
 *This contract guides the work; it doesn't limit it. Anything here can be raised for discussion at any time and revised when there's a better way (constitution line 13).*
 
-*Status, 2027-01-01: the shape. Types, tables, the way in, the recorder and the log's interface are real. No handler is written, no door records, and nothing turns sync on.*
+*Status, 2027-01-01: built, and not released. The doors record, every kind has its handler, `counterparts sync --on` turns it on, and the account's log runs in the hosted server. It lives on `sync/integration` only: no version on npm has it, and the online server doesn't run it. What is left is in §10.*
 
 ## 1. Purpose
 
@@ -46,14 +46,18 @@ None. A person has one brain; this is what lets one memory be in two places.
 
 ## 6. The path of one action
 
-`door → Store#withAction → record.ts → sync_queue → AccountLog.append → AccountLog.read → applyIncoming → handlers/<kind>.ts → a store door`
+`door → Store#withAction → describe.ts, record.ts → sync_queue → AccountLog.append → AccountLog.read → applyIncoming → handlers/<kind>.ts → a store door`
+
+- **When it goes**: in a round (`adapters/sync/round.ts`), run by the background worker and by `counterparts sync --now`, never by a hook or a tool call. A round reads to the end first, lets what is due be erased, and then sends. One that didn't read to the end sends nothing.
+- **Over the wire**: `adapters/sync/http-log.ts` on a person's computer, `hosted/src/sync-door.ts` and `sync-log.ts` on the server. The online memory is one more reader of the log, by the same `applyIncoming`.
 
 - **Adding a kind**: `types.ts#Payloads`, `kinds.ts#KINDS`, a handler file, `handlers/index.ts`. It does not compile until all four have it. `ENTRY_FORMAT` goes up only when an existing payload changes meaning.
-- **A handler** is synchronous, puts every id through `ctx.here()`, passes `action.at` as `authoredAt`, and answers in codes, never the payload's words. It runs in a savepoint; the word index is written outside it, so a handler that writes and then says no can leave an index row with no memory (readers skip it; `pruneDeadIndex` clears it).
-- **A door** wraps what it does in `withAction`. With sync on that is one transaction: synchronous, no embedder call inside. It may hold several store writes and describe several actions. Three things about `remember`, read off `counterpart-deposit.ts` and `mcp/server.ts`:
-  - every `await` of a deposit comes before its mint, so mint to last write can be one `withAction`;
-  - the proposal ledger is a file and doesn't roll back. Today it is claimed right after the mint (`settleProposal`): inside `withAction`, a later throw would leave words claimed and no memory. Claim it after `withAction` returns;
-  - feelings, nudges and the about mark are written after the deposit returns, so they are actions of their own, in a `withAction` each.
+- **A handler** is synchronous, puts every id through `ctx.here()`, passes `action.at` as `authoredAt`, and answers in codes, never the payload's words. It runs in a savepoint (`Store#syncStep`, `applying`, so nothing it writes is recorded again); the word index is written outside it, so a handler that writes and then says no can leave an index row with no memory (readers skip it; `pruneDeadIndex` clears it).
+- **A door** wraps what it does in `withAction` (`Store#door` where an observer may stand too). What it did is read off its writes (`describe.ts`), so most doors say nothing themselves. With sync on that is one transaction: synchronous, no embedder call inside. It may hold several store writes and describe several actions. Three things about `remember` (`counterpart-deposit.ts`, `mcp/server.ts`):
+  - every `await` of a deposit comes before its mint, so mint to last write is one `withAction`;
+  - the proposal ledger is a file and doesn't roll back. With sync on it is claimed once the door has committed (`Store#recordingNow` says whether one is open): claimed earlier, a later throw would leave words claimed and no memory;
+  - feelings, nudges and the about mark are written after the deposit returns, so they are actions of their own, in a door each.
+- **A file isn't in the transaction** either, whoever writes it: a chapter's copy in `journal/` is written after the door, or the arriving page, has been kept (`counterpart.ts#chapterFiles`, `apply.ts#withChapterFiles`), and only where the chapter has a file already. One that can't be written waits for the next boundary.
 - **SQL of your own** goes in your own file over `tables.db`, on `sync_*` tables only.
 
 ## 7. Store format 16
