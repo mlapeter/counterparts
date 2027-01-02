@@ -6,7 +6,7 @@
  *
  * A ROW READ AGAIN (`merge/rows.ts`) TELLS WHAT WAS SO WHEN IT SAYS, and may be
  * told long after: by a computer that had sync off for a week and hasn't heard
- * what was said since. So it stands only over what is older than it, and one
+ * what was said since. So it stands only over what is no later than it, and one
  * that tells again what was told before is no news.
  *
  * Under `last.`, like all that goes by a place in a log: a new log starts over.
@@ -55,7 +55,7 @@ export function lastWord(t: SyncTables, words: readonly Word[]): Word | null {
   for (const word of [...words].sort(inLog)) {
     const at = momentOf(t, word);
     const key = `${String(at)} ${word.says}`;
-    if (last === null || !word.row || (at > last.at && !told.has(key))) last = { word, at };
+    if (last === null || !word.row || (at >= last.at && !told.has(key))) last = { word, at };
     told.add(key);
   }
   return last?.word ?? null;

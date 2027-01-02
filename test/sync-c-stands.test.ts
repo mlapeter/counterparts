@@ -245,3 +245,70 @@ describe("corrections of one memory", () => {
       for (const c of [laptop, desk]) expect(unlanded(c)).toEqual([]);
     });
 });
+
+describe("the last word, whenever it is heard", () => {
+  const core = (cs: readonly Computer[], id: Ref): unknown[] => cs.map((c) => [c.name.replace(/\d+$/, ""), c.store.row(id)?.promoted_identity === 1]);
+  const keep = (c: Computer, id: Ref, kept: boolean): void =>
+    c.did(() => {
+      c.store.updatePhysics(id, { promotedIdentity: kept });
+      c.store.appendCoreEvent({ memoryId: id, day: c.store.livedDay(), reason: "asked", actor: "owner", action: kept ? "promoted" : "demoted" });
+    });
+  const changes = (c: Computer, holds: Ref, over: Ref): void => c.did(() => void expect(supersede(c.store, { holds, over, how: "changed", source: "settle", actor: "session" }).ok).toBe(true));
+
+  for (const keptLast of [true, false])
+    test(`kept in the core on one and changed on another: the later stands everywhere (${keptLast ? "the keep" : "the change"})`, async () => {
+      const { laptop, desk, x, y } = await pair();
+      const [first, second] = [laptop.now + HOUR, laptop.now + 2 * HOUR];
+      laptop.now = keptLast ? second : first;
+      desk.now = keptLast ? first : second;
+      logNow = second + HOUR;
+      keep(laptop, x, true);
+      changes(desk, y, x);
+      await meet(laptop, desk);
+      await meet(desk, laptop);
+      expect(core([laptop, desk, await late()], x)).toEqual([["laptop", keptLast], ["desk", keptLast], ["attic", keptLast]]);
+    });
+
+  test("a keep told again long after, by a computer that hadn't heard of the let-go, brings nothing back", async () => {
+    const { laptop, desk, x } = await pair();
+    keep(laptop, x, true);
+    await meet(laptop, desk);
+    laptop.store.syncStep((t) => t.turnOff());
+    desk.now += HOUR;
+    keep(desk, x, false);
+    await meet(desk);
+    laptop.store.syncStep((t) => t.turnOn());
+    queueRows(laptop.store);
+    await laptop.send();
+    await meet(desk, laptop);
+    expect(core([laptop, desk, await late()], x)).toEqual([["laptop", false], ["desk", false], ["attic", false]]);
+  });
+
+  const joined = (cs: readonly Computer[]): unknown[] => cs.map((c) => [c.name.replace(/\d+$/, ""), c.store.tagMerges().map((m) => `${m.alias}>${m.tag}`)]);
+  const tagged = async (): Promise<{ laptop: Computer; desk: Computer }> => {
+    const [laptop, desk] = [await add("laptop"), await add("desk")];
+    await laptop.remember({ text: "The oars hang in the shed.", tags: ["oar", "paddle"] });
+    await meet(laptop, desk);
+    return { laptop, desk };
+  };
+  test("two tags joined one way here and the other way there: one of them holds, the same everywhere", async () => {
+    const { laptop, desk } = await tagged();
+    laptop.did(() => laptop.store.recordTagMerge("oar", "paddle", "owner"));
+    desk.did(() => desk.store.recordTagMerge("paddle", "oar", "owner"));
+    await meet(laptop, desk);
+    expect(joined([laptop, desk, await late()])).toEqual([["laptop", ["oar>paddle"]], ["desk", ["oar>paddle"]], ["attic", ["oar>paddle"]]]);
+  });
+  test("a join undone with sync off is undone everywhere, also when the rows are read twice before they go", async () => {
+    const { laptop, desk } = await tagged();
+    laptop.did(() => laptop.store.recordTagMerge("oar", "paddle", "owner"));
+    await meet(laptop, desk);
+    expect(joined([desk])).toEqual([["desk", ["oar>paddle"]]]);
+    desk.store.syncStep((t) => t.turnOff());
+    desk.did(() => desk.store.undoTagMerge("oar"));
+    desk.store.syncStep((t) => t.turnOn());
+    queueRows(desk.store);
+    queueRows(desk.store, { again: true });
+    await meet(desk, laptop);
+    expect(joined([laptop, desk, await late()])).toEqual([["laptop", []], ["desk", []], ["attic", []]]);
+  });
+});
