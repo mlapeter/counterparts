@@ -127,7 +127,14 @@ export function unprintPages(store: Store, t: SyncTables, prints: ReadonlySet<st
   if (known !== null && known.of !== copyOf(t, stands)) t.set(KEY.STANDS, null);
   // What is written down of a version goes with its words.
   const left = new Set([stands, ...(row === null ? [] : store.versions(row).map((v) => v.content_hash))]);
-  for (const { key } of t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE 'page.copy.%'")) if (!left.has(key.slice(COPY.length))) t.set(key, null);
+  for (const { key } of t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE 'page.copy.%'")) {
+    const full = key.slice(COPY.length);
+    const copy = left.has(full) ? sentCopy(t, full) : null;
+    const said = copy !== null && (copy.erased === true || prints.has(copy.of) || prints.has(full));
+    // With nothing held it says no more than the version's own print: none is needed.
+    if (copy === null || (said && copy.held.length === 0)) t.set(key, null);
+    else if (said) noteCopy(t, full, { ...copy, of: full === stands ? copy.of : "", erased: true });
+  }
 }
 
 const stampOf = (w: Written): Stamp => [w.at, w.computer];

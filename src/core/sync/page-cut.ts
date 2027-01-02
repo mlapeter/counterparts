@@ -32,7 +32,7 @@
 import { FENCE, HEADING, LIST_ENTRY, PAGE_META_BY, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, claimKey, clearedMarker, cutSentences, findPageRow, pageClaims, storedTraceOf } from "../self/page.js";
 import type { StoredTrace } from "../self/page.js";
 import { hashText } from "../store/prose.js";
-import { localDate } from "../time.js";
+import { addDays, localDate } from "../time.js";
 import type { Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { Instant, Ref, WordsHash } from "./types.js";
@@ -42,6 +42,8 @@ export interface SentCopy {
   readonly of: WordsHash;
   /** Keys of the sentences that stayed here. */
   readonly held: readonly string[];
+  /** That copy said an erased memory's words: once it no longer stands, `of` is `""`, a print nobody keeps. */
+  readonly erased?: true;
 }
 
 /** What is written down of a version by its print. */
@@ -190,7 +192,7 @@ export class PageHistory {
     for (const x of v.trace?.cites ?? []) if (!cited.has(x)) on.add(x);
     const day = typeof v.meta[PAGE_META_REVISED_ON] === "string" ? (v.meta[PAGE_META_REVISED_ON] as string) : localDate(v.at, store.zone());
     // A night is filed under its own date or the day it closes.
-    const days = [day, new Date(Date.parse(`${day}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10)];
+    const days = [day, addDays(day, -1)];
     for (const d of store.dreams({ limit: 1_000_000 })) if (days.includes(d.date ?? localDate(d.started_at, store.zone()))) for (const x of ids(d.shown)) on.add(x);
     for (const r of store.reflections({ limit: 1_000_000 })) if (days.includes(r.date ?? localDate(r.started_at, store.zone()))) for (const l of [r.shown, r.cites, r.share_cites]) for (const x of ids(l)) on.add(x);
     const lived = v.meta[PAGE_META_REVISED_DAY];
@@ -221,7 +223,7 @@ export class PageHistory {
     for (let j = 0; j < i; j += 1) {
       const v = this.all[j] as Read;
       const went = sent(v.hash);
-      if (went !== null && went.of !== "") for (const k of v.keys) if (!went.held.includes(k)) on.add(k);
+      if (went !== null && (went.of !== "" || went.erased === true)) for (const k of v.keys) if (!went.held.includes(k)) on.add(k);
     }
     return on;
   }
@@ -251,7 +253,7 @@ export class PageHistory {
     const stay = opts.held ?? this.heldOf(i, sent);
     const body = withoutHeld(v.body, stay);
     const prev = b < 0 ? null : (this.all[b] as Read);
-    const saw = prev === null ? null : had === null ? prev.hash : had.of === "" ? null : had.of;
+    const saw = prev === null ? null : had === null ? prev.hash : had.of === "" && had.erased !== true ? null : had.of;
     const { [ARRIVED_META]: _a, ...meta } = v.meta;
     const cleared = clearedMarker(v.meta) !== null;
     const touched = stay.length > 0 || (had?.held.length ?? 0) > 0;
