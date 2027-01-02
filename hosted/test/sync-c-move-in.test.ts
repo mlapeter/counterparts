@@ -753,6 +753,45 @@ describe("a delete brought by a merge, then taken back on the computer, and the 
       assert.ok((await online.recall("Odile moving coast spring")).includes("moving to the coast"));
     });
 
+  for (const undo of [true, false])
+    test(`deleted online, corrected on the computer, brought: ${undo ? "the correction lands once the delete is taken back and the computer is brought again" : "erased, no word of it is left"}`, async () => {
+      const { laptop, online } = await twoLives();
+      const id = await laptop.remember({ title: "The ferry", text: "The ferry leaves at nine." });
+      assert.equal((await online.bring(await laptop.exported())).status, 200);
+      await online.call("recall", { handle: id });
+      await online.call("remember", { remove: { id } });
+      const NEW = "The ferry leaves at ten, since the summer.";
+      laptop.server.counterpart.store.revise(id, { body: NEW, reason: "corrected" });
+      const inside = async <T>(fn: (s: Store) => T): Promise<T> => {
+        await online.r.app.tenants.close(online.storeId);
+        const s = Store.open({ dir: join(online.tenant, "store") });
+        try {
+          return fn(s);
+        } finally {
+          s.close();
+        }
+      };
+      const res = await online.bring(await laptop.exported());
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.ok(await inside((s) => s.holdState(id) !== null), "a move-in takes no delete back");
+      if (undo) {
+        await online.call("remember", { remove: { id, undo: true } });
+        for (let twice = 0; twice < 2; twice += 1) {
+          assert.equal((await online.bring(await laptop.exported())).status, 200);
+          assert.deepEqual(await inside((s) => [s.holdState(id), s.row(id)?.body, s.versions(id).length]), [null, NEW, 1]);
+        }
+      } else {
+        await inside((s) => sweepHeldRemovals(s, { now: Date.now() + LATER }));
+        assert.ok(await inside((s) => s.isErased(id)));
+        const db = openDb(online.db);
+        try {
+          for (const t of ["memories", "versions", "sync_aside", "sync_queue"]) assert.ok(!JSON.stringify(db.all(`SELECT * FROM ${t}`)).includes("The ferry leaves"), t);
+        } finally {
+          db.close();
+        }
+      }
+    });
+
   test("one erased at once online stays erased: that was final", async () => {
     const { laptop, online } = await twoLives();
     const local = await laptop.remember({ title: "Odile's move", text: MOVE });
