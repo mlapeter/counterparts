@@ -330,6 +330,37 @@ describe("a claimer that stops", () => {
     same(a, b);
   });
 
+  for (const moved of [false, true]) test(`what the person changed while sync was off stays when that dream is taken back${moved ? ", what it had merged included" : ""}`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    await dream(a, { phase: "propose", dream: d, changes: [{ action: "feeling-now", id: ids.tide, core: "calm", emotion: "settled", strength: 0.4 }, { action: "contradiction", a: ids.tide, b: ids.glaze }] });
+    const [its] = merged(a) as [Ref];
+    await rounds(a);
+    a.store.syncStep((t) => t.turnOff());
+    pass(MINUTE);
+    const chat = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await a.server.call("remember", args));
+    await a.server.call("recall", { ids: [its, ...Object.values(ids)] });
+    await chat({ text: "The tide table hangs by the front door now.", updates: ids.tide });
+    await chat({ feelingsNow: [{ id: ids.two, core: "uneasy", emotion: "wary", strength: 0.6 }] });
+    await chat({ text: "The new lining was fired on Sunday." });
+    if (moved) await chat({ text: "The kiln cools for three hours now, since the new lining.", updates: its });
+    pass(3 * 60 * MINUTE);
+    turnOn(a.store, (await log.identity()).log);
+    await rounds(a, b, a, b);
+    expect(a.store.dream(d)?.state).toBe("undone");
+    for (const c of [a, b]) {
+      const says = c.store.list({ type: "memory" }).filter((id) => c.store.row(id)?.archived === 0).map((id) => c.store.row(id)?.body);
+      // What a merge became in the person's hands stays with what it was made from; otherwise it is gone, and those stand by themselves.
+      expect([c.name, [...says].sort()]).toEqual([c.name, [...TWICE, "The tide table hangs by the back door.", "The blue glaze is kept under the stairs.", "The tide table hangs by the front door now.", "The new lining was fired on Sunday.", ...(moved ? [ONE, "The kiln cools for three hours now, since the new lining."] : [])].sort()]);
+      expect(c.store.feelingsFor(ids.two).map((f) => f.emotion)).toEqual(["wary"]);
+      expect(c.store.feelingsFor(ids.tide)).toEqual([]);
+      expect([out(c, ids.one), out(c, ids.tide), c.store.physicsOf(ids.tide)?.fade, c.store.physicsOf(ids.one)?.fade]).toEqual([moved, true, 0.5, moved ? 0.5 : 1]);
+    }
+    same(a, b);
+  });
+
   test("rows read again after another computer has taken the night: what was dreamed here is taken back, and never told", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const ids = await lived(a, b);
