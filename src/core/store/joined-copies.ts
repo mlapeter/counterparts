@@ -17,7 +17,7 @@ import { SETTLES_WHEN_META_KEY } from "../types.js";
 import { sentencesOf } from "../time.js";
 import { titleSays } from "../likeness.js";
 import { indexTerms } from "./cache.js";
-import { quotedByReason } from "./night-words.js";
+import { hiddenRows, quotedByReason } from "./night-words.js";
 import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
 import type { Store } from "./index.js";
 import type { MemoryRow } from "./operational.js";
@@ -306,7 +306,9 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[],
     }
   }
   for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
-  for (const x of sayingIt(store, root, [id, ...taken], letGo)) add(x.id, x.how);
+  // One deleted already, and not erased yet, isn't another that says it.
+  const gone = new Set([id, ...taken, ...hiddenRows(store["ops"], (x) => denied.has(x)).map((r) => r.id)]);
+  for (const x of sayingIt(store, root, [...gone], letGo)) add(x.id, x.how);
   return [...out].map(([x, how]) => ({ id: x, how }));
 }
 

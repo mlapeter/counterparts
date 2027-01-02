@@ -572,6 +572,41 @@ test("a real sentence that three others repeat is said to be elsewhere, apart fr
   expect(note).toEndWith("Several other memories use some of the same words. Ask the person whether the other memory should go too. On a yes, delete it by its id.");
 });
 
+test("four memories with one sentence, deleted one after another: those deleted already don't count, and the last two are named", async () => {
+  const words = "Ottoline fires the kiln on Fridays, whatever the weather";
+  const ids: string[] = [];
+  for (const x of ["The shelves are new.", "Bram carries the clay.", "The yard was swept.", "The gate is shut."]) ids.push(await save(`${x} ${words}.`));
+  const answers: { named: string[]; several: boolean }[] = [];
+  for (const id of ids) {
+    const r = await remove(id);
+    answers.push({ named: ((r["stillHere"] as { named: { id: string }[] } | undefined)?.named ?? []).map((n) => n.id).sort(), several: String(r["note"]).includes("Several other memories") });
+  }
+  expect(answers).toEqual([
+    { named: [], several: true },
+    { named: ids.slice(2).sort(), several: false },
+    { named: ids.slice(3), several: false },
+    { named: [], several: false },
+  ]);
+});
+
+test("an undo makes one count again; one put away or replaced doesn't count, and isn't named", async () => {
+  const words = "Ottoline fires the kiln on Fridays, whatever the weather";
+  const ids: string[] = [];
+  for (const x of ["The shelves are new.", "Bram carries the clay.", "The yard was swept.", "The gate is shut.", "The cups are blue.", "The door sticks."]) ids.push(await save(`${x} ${words}.`));
+  const store = s.counterpart.store;
+  store.archive(ids[4]!, "test");
+  store["ops"].run("UPDATE memories SET superseded_by = ? WHERE id = ?", ids[4]!, ids[5]!);
+  // Two others stand, and one is deleted already.
+  await remove(ids[0]!);
+  const before = await remove(ids[1]!);
+  expect((before["stillHere"] as { named: { id: string }[] }).named.map((n) => n.id).sort()).toEqual(ids.slice(2, 4).sort());
+  expect(String(before["note"])).not.toContain("Several other memories");
+  for (const id of ids.slice(0, 2)) expect(releaseHold(store, id).ok).toBe(true);
+  const after = await remove(ids[2]!);
+  expect(after["stillHere"]).toBeUndefined();
+  expect(String(after["note"])).toContain("Several other memories");
+});
+
 test("nothing is said of shared words when the deleted memory, or any that shares them, isn't to be named", async () => {
   const words = "Ottoline is selling the kiln in May, before the fair";
   const store = (): Store => s.counterpart.store;
