@@ -251,7 +251,7 @@ export function takeFound(store: Store, tables: SyncTables, p: Payloads["delete.
   const id = tables.here(p.id);
   if (!store.removalRecord(id).some((r) => r.stage === "held" && !(r.reason ?? "").endsWith(ELSEWHERE))) return DONE;
   // What this computer found itself was in the delete's own answer.
-  const said = new Set(alsoSaid(store, id, []).map((a) => a.id));
+  const said = new Set<Ref>(JSON.parse(tables.get(`${DELETE_KEY.SAID}${id}`) ?? "[]") as Ref[]);
   const denied = new Set(store.deniedIds());
   const fresh = p.also.map((a) => ({ id: tables.here(a.id), how: a.how })).filter((a) => !said.has(a.id) && !denied.has(a.id));
   for (const a of fresh) tables.clash({ action, what: `${NEWS.FOUND}${a.how}:${a.id}`, stands: id, other: a.id, at: store.now() });

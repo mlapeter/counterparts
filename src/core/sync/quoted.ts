@@ -120,11 +120,12 @@ const UNSENT = "state IN ('queued', 'night') AND tries = 0 AND blanked_at IS NUL
  * WHAT A NIGHT HERE MADE OF THESE, AND NOBODY HAS HEARD OF: a computer that was alone for some nights dreamed and thought
  * about a memory that was deleted meanwhile. A merge, a gist or a reflection that says it would bring it back everywhere,
  * under a name nobody deleted. So it goes with the delete, and comes back with its undo; what it was made from besides
- * stands as it was. One the others have already is named to the person instead (`deletes.ts#lookHere`).
+ * stands as it was. One the others have already is named to the person instead (`deletes.ts#lookHere`), and so is one
+ * from before this computer joined: a first merge's entries have ids of their own (`merge/rows.ts`).
  */
 export function madeUnsent(store: Store, t: SyncTables, ids: readonly Ref[]): Ref[] {
   const says = sayingOf(store, ids);
-  const saves = t.db.all<{ id: Ref | null }>(`SELECT json_extract(action, '$.payload.memory.id') AS id FROM sync_queue WHERE kind = 'save' AND ${UNSENT} AND json_valid(action)`);
+  const saves = t.db.all<{ id: Ref | null }>(`SELECT json_extract(action, '$.payload.memory.id') AS id FROM sync_queue WHERE kind = 'save' AND action_id LIKE 'act\\_%' ESCAPE '\\' AND ${UNSENT} AND json_valid(action)`);
   return [...new Set(saves.flatMap((s) => (s.id === null || ids.includes(s.id) ? [] : [s.id])))].filter((id) => {
     const row = store.row(id);
     if (row === undefined || row.type !== "memory" || row.body === "" || store.holdState(id) !== null) return false;
