@@ -6,10 +6,11 @@
  * the night goes on, a round every few minutes keeps it; one after the dream
  * sends what it did.
  *
- * An account that can't be reached means no dream here tonight, never two.
+ * An account that can't be reached means no dream here tonight, never two;
+ * after three days of it, this computer dreams by itself (`goAlone`).
  * With sync off none of this runs, and the night goes as it always did.
  */
-import { askNight, mayDream, nightElsewhere, nightLost } from "../../core/sync/night-door.js";
+import { askNight, goAlone, hasNight, nightElsewhere, nightLost } from "../../core/sync/night-door.js";
 import { accountLog, syncsHere } from "../sync/account.js";
 import { syncRound } from "../sync/round.js";
 import type { Counterpart } from "../../core/counterpart.js";
@@ -67,10 +68,15 @@ export class NightClaimed {
       const now = this.ask();
       if (now !== null) return now;
       const soon = stopped === null || stopped === "busy" || stopped === "out-of-time";
-      if (stopped === "signed-out" || stopped === "off" || stopped === "stands-down" || (!soon && ++offline >= TIMES.OFFLINE_TRIES)) return "no-account";
+      if (stopped === "signed-out" || stopped === "off" || stopped === "stands-down" || (!soon && ++offline >= TIMES.OFFLINE_TRIES)) return this.alone();
       await this.wait(soon ? TIMES.AGAIN_MS : TIMES.OFFLINE_MS);
     }
-    return "no-account";
+    return this.alone();
+  }
+
+  /** Nobody could say. For a few nights that means no dream; after that, this computer's own. */
+  private alone(): NightClaim {
+    return this.read((c) => goAlone(c.store, this.date ?? c.store.today())) === true ? "mine" : "no-account";
   }
 
   /** Keep it while the night goes on. */
@@ -103,7 +109,7 @@ export class NightClaimed {
   private ask(): NightClaim | null {
     return this.read((c) => {
       const date = this.date ?? c.store.today();
-      if (mayDream(c.store, date)) return "mine";
+      if (hasNight(c.store, date)) return "mine";
       if (nightElsewhere(c.store, date) !== null) return "elsewhere";
       askNight(c.store, date);
       return null;
