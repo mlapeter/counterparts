@@ -202,3 +202,27 @@ test("a feeling on a cut entry that the cut leaves is still named, never neither
     expect(releaseHold(c.store, id).ok).toBe(true);
   }
 });
+
+test("a reflection's automatic title isn't carried into what replaces it, which gets one from its own text; a given title is", async () => {
+  for (const title of [undefined, "Early"]) {
+    const other = await save(`The ferry leaves at seven, ${title ?? "they say"}.`);
+    const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+    await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard." });
+    const reflection = String((await call("reflect", { phase: "begin", dream }))["reflection"]);
+    await call("reflect", { phase: "finish", reflection, entry: `I like the harbour early. Then: ${SAID} The kettle sang.`, cites: [other], ...(title === undefined ? {} : { title }) });
+    const entry = c.store.reflection(reflection)!.entry_id!;
+    now += 2 * DAY;
+    await call("recall", { ids: [entry] });
+    const text = `I like the harbour early, and the evenings too by now.\nThe kettle sang${title === undefined ? "" : ", twice"}.`;
+    const said = await call("remember", { text, kind: "self", updates: entry, how: "changed" });
+    expect(c.store.row(String(said["id"]))!.title).toBe(title === undefined ? "I like the harbour early, and the evenings too by now." : "Reflected: Early");
+    expect([said["titleCarried"] === undefined, said["titleAsked"]]).toEqual([title === undefined, undefined]);
+    now += DAY;
+  }
+});
+
+test("a title carried over before, that quotes the memory: the delete names it", async () => {
+  const id = await save(SAID);
+  const later = c.store.put({ type: "memory", kind: "self", title: `Reflected: I like the harbour early. Then: ${SAID}`, body: "I like the harbour early, and the evenings too by now." });
+  expect(stillSaid(c.store, id, []).named.map((x) => x.id)).toEqual([later]);
+});
