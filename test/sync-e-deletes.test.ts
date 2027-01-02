@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
-import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
+import { sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { openServer } from "../src/adapters/mcp/index.js";
@@ -19,7 +19,7 @@ import { SyncStopped } from "../src/adapters/sync/http-log.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
-import { ROUND_DONE } from "../src/core/sync/delete-state.js";
+import { DELETE_KEY, ROUND_DONE, owesFiles } from "../src/core/sync/delete-state.js";
 import type { LogEntry } from "../src/core/sync/log.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer } from "./sync-d-fixture.js";
@@ -28,6 +28,7 @@ import type { Computer } from "./sync-d-fixture.js";
 const NOON = Date.UTC(2026, 11, 1, 12);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const MINUTES = 5 * 60_000;
 const WORDS = "Odile keeps the spare greenhouse key under the blue watering can.";
 const MARK = "blue watering can";
 const OTHER = "Odile repaints the garden gate every third spring.";
@@ -247,6 +248,120 @@ describe("a delete on one computer", () => {
   });
 });
 
+describe("what the delete meets on other computers", () => {
+  test("a tag put on by itself: its word goes with the erase, from sync's own keys too, and from the log", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const [id, other] = [await save(a, WORDS), await save(a, OTHER)];
+    await rounds(a, b);
+    for (const c of [a, b]) c.did(() => c.store.tagMemory(id, [`quillfern ${c.name}`, "gatepost"], "said"));
+    a.did(() => a.store.tagMemory(other, ["gatepost"], "said"));
+    await rounds(a, b);
+    expect(a.store.syncRead((t) => t.db.all("SELECT 1 FROM sync_state WHERE key LIKE '%quillfern%'"))).toHaveLength(1);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    for (const c of [a, b]) {
+      expect([c.name, c.store.isErased(id), holding(c.dir, "quillfern")]).toEqual([c.name, true, []]);
+      expect(c.store.tagsOf(other).map((t) => t.tag)).toEqual(["gatepost"]);
+      expect(c.store.syncRead((t) => t.db.all("SELECT 1 FROM sync_state WHERE substr(key, 1, ?) = ?", `last.mark.tags.${id}`.length, `last.mark.tags.${id}`))).toEqual([]);
+    }
+    expect(await inLog("quillfern")).toBe(false);
+  });
+
+  for (const undoes of ["the other", "the same"] as const) {
+    test(`corrected and deleted while sync was off, and undone on ${undoes} computer: the correction, its tag and its feeling come back everywhere`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      await rounds(a, b);
+      a.store.syncStep((t) => t.turnOff());
+      const NEW = "Odile keeps the spare greenhouse key under the amber lantern, not the blue watering can.";
+      a.store.revise(id, { body: NEW, reason: "corrected" });
+      a.store.tagMemory(id, ["lantern"], "said");
+      a.store.addFeelings(id, [{ whose: "owner", core: "calm", emotion: "relieved", strength: 0.5, carriedBy: "it was where she said" }]);
+      pass(MINUTES);
+      await remove(a, id);
+      turnOn(a.store, (await log.identity()).log);
+      await rounds(a, b);
+      pass(HOUR);
+      const c = undoes === "the other" ? b : a;
+      await remove(c, id, true);
+      await rounds(c, a, b);
+      const late = await add("attic");
+      await rounds(late, a, b);
+      for (const x of [a, b, late]) {
+        expect([x.name, x.store.isHeld(id), x.store.row(id)?.body, x.store.tagsOf(id).map((t) => t.tag), x.store.feelingsFor(id).map((f) => f.emotion)]).toEqual([x.name, false, NEW, ["lantern"], ["relieved"]]);
+      }
+      // Once: nothing is owed again.
+      const n = (await entries()).length;
+      await rounds(a, b);
+      expect((await entries()).length).toBe(n);
+    });
+  }
+
+  for (const first of ["the delete", "the correction"] as const) for (const then of ["kept", "let go"] as const) {
+    test(`corrected on a computer that hadn't heard of the delete, ${first} in the log first, and ${then}: it stays, the person is told once where they asked, and none of the deleted words stay with it`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      await rounds(a, b);
+      pass(MINUTES);
+      await remove(a, id);
+      await b.server.call("recall", { ids: [id] });
+      const why = "Ines moved it: it is no longer under the blue watering can.";
+      const next = String((await b.remember({ text: "The spare greenhouse key hangs at the neighbour's.", updates: id, how: "corrected", why }))["id"]);
+      expect(JSON.stringify(b.store.contradictionSettles({ limit: 10 }))).toContain(MARK);
+      for (const c of first === "the delete" ? [a, b] : [b, a]) await c.send();
+      await rounds(a, b);
+      const line = `written on another computer on 2026-12-01, is still here: ${next}. Ask whether to let it go too, or keep it.`;
+      const said = JSON.stringify(sc(await a.server.call("recall", { question: "Where is the spare greenhouse key?" }))["deleteNews"]);
+      expect(said).toContain(line);
+      expect(said).toContain(id);
+      expect([news(a), news(b)]).toEqual(["", ""]);
+      if (then === "let go") expect(sc(await a.server.call("remember", { remove: { id: next } }))["remove"]).toMatchObject({ ok: true });
+      await rounds(a, b);
+      pass(DAY + HOUR);
+      await rounds(a, b);
+      for (const c of [a, b]) {
+        expect([c.name, c.store.isErased(id), c.store.isErased(next), news(c)]).toEqual([c.name, true, then === "let go", ""]);
+        expect([c.name, holding(c.dir, MARK)]).toEqual([c.name, []]);
+      }
+      expect(await inLog(MARK)).toBe(false);
+    });
+  }
+
+  test("a correction of a deleted one isn't told of when the delete has been undone, or the correction is gone too, by then", async () => {
+    for (const by of ["undone", "gone"] as const) {
+      log = new FakeLog(() => clock);
+      const [a, b] = [await add(`laptop-${by}`), await add(`desk-${by}`)];
+      const id = await save(a, WORDS);
+      await rounds(a, b);
+      pass(MINUTES);
+      await remove(a, id);
+      await b.server.call("recall", { ids: [id] });
+      const next = String((await b.remember({ text: "The spare greenhouse key hangs at the neighbour's.", updates: id, how: "corrected" }))["id"]);
+      await b.send();
+      await rounds(a, b);
+      if (by === "undone") releaseHold(a.store, id);
+      else holdForRemoval(a.store, next);
+      await rounds(a, b);
+      expect(news(a)).not.toContain("correction");
+    }
+  });
+
+  test("an erase that comes in while the files are folded for another: they are still owed to it", async () => {
+    const a = await add("laptop");
+    a.store.syncStep((t) => owesFiles(t));
+    const steps = sweepSteps(a.store, { now: clock });
+    expect(steps.next().done).toBe(false);
+    a.store.syncStep((t) => owesFiles(t));
+    while (steps.next().done !== true);
+    const owed = (): unknown => a.store.syncRead((t) => t.get(DELETE_KEY.RECLAIM));
+    expect(owed()).toBeString();
+    sweepHeldRemovals(a.store, { now: clock });
+    expect(owed()).toBeUndefined();
+  });
+});
+
 describe("an undo", () => {
   test("of a delete that never left this computer is done at once, and nobody else hears of the delete", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
@@ -259,6 +374,17 @@ describe("an undo", () => {
     await rounds(a, b);
     for (const c of [a, b]) expect(await found(c, id)).toBe(true);
     expect(await kinds()).not.toContain("hold");
+  });
+
+  test("of a delete made offline, before it left: no status says that a change couldn't be sent", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    await remove(a, id, true);
+    await rounds(a, b);
+    expect(await found(a, id) && await found(b, id)).toBe(true);
+    expect(syncNotes(syncState(a.store), a.store, true).join("\n")).not.toContain("couldn't be sent");
   });
 
   test("offline and inside the 24 hours: not called done until the account has it, then back on both", async () => {

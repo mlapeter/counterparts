@@ -1083,6 +1083,26 @@ describe("back after nights alone", () => {
     }
   }
 
+  for (const late of [false, true]) test(`a night's merge, deleted and erased: what it was made from is as strong as before on every computer${late ? ", one that joined since too" : ""}`, async () => {
+    const cs = [await add("laptop"), await add("desk")];
+    const [a, b] = cs as [Computer, Computer];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await merge(a, d, ids);
+    await journal(a, d);
+    const [its] = merged(a) as [Ref];
+    await rounds(a, b);
+    if (late) cs.push(await add("attic"));
+    await rounds(...cs);
+    const fades = (c: Computer): unknown[] => [c.name, ...[ids.one, ids.two].map((id) => c.store.physicsOf(id)?.fade)];
+    for (const c of cs) expect(fades(c)).toEqual([c.name, 0.5, 0.5]);
+    // Said the same way everywhere: what says the same thing again is no correction (`joined-copies.ts#SAME_SAID`).
+    for (const c of cs) expect([c.name, c.store.contradictionBetween(its, ids.one)?.source]).toEqual([c.name, "dream-merge"]);
+    await removes(b, its);
+    await days(2, ...cs);
+    for (const c of cs) expect([c.store.isErased(its), fades(c)]).toEqual([true, [c.name, 1, 1]]);
+  });
+
   test("what a night made of it while sync was off goes with the delete, and comes back with the undo", async () => {
     for (const undone of [false, true]) {
       const [a, b] = [await add("laptop"), await add("desk")];

@@ -24,6 +24,7 @@
 import { applyIncoming } from "./apply.js";
 import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
 import { cutUnsent, emptyPages, emptyQuoted, writtenUnsent } from "./quoted.js";
+import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { heldCopies, placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
@@ -295,6 +296,19 @@ export function takeFound(store: Store, tables: SyncTables, p: Payloads["delete.
   return { is: fresh.length === 0 ? "already" : "applied" };
 }
 
+/**
+ * NEWER WORDS FOR WHAT WAS DELETED HERE, from a computer that hadn't heard of the delete. They are the person's own and
+ * later than the ones they deleted, so they stay, on every computer; and the person hears of them once, where they asked.
+ */
+export function correctsDeleted(store: Store, tables: SyncTables, action: AnyAction, id: Ref): void {
+  const old = bagOf(store.row(id)?.meta ?? "{}")["updates"];
+  if (typeof old !== "string" || store.holdState(id) !== null || store.isErased(id)) return;
+  const was = tables.here(old);
+  if (store.holdState(was) === null && !store.isErased(was)) return;
+  if (!store.removalRecord(was).some((r) => (r.stage === "held" && !(r.reason ?? "").endsWith(ELSEWHERE)) || (r.stage === "dark" && r.actor === "owner"))) return;
+  tables.clash({ action: action.id, what: `${NEWS.NEWER}${action.computer}:${id}`, stands: was, other: id, at: store.now() });
+}
+
 // ── what this computer asked for ────────────────────────────────────────────
 
 /**
@@ -403,7 +417,7 @@ function about(e: LogEntry): readonly Ref[] {
 
 // ── what the person hears ───────────────────────────────────────────────────
 
-const NEWS = { FOUND: "delete.found:", LIKE: "delete.like:", UNDONE: "undo.done", LATE: "undo.late", STANDS: "undo.stands" } as const;
+const NEWS = { FOUND: "delete.found:", LIKE: "delete.like:", NEWER: "delete.newer:", UNDONE: "undo.done", LATE: "undo.late", STANDS: "undo.stands" } as const;
 
 /** What an undo that waits for the account is answered with. */
 export function undoWaitsWords(title: string | null, until: string): string {
@@ -439,12 +453,12 @@ export function likeWords(store: Store, id: Ref, deleted: Ref): string {
   const row = store.row(id);
   const day = row?.learned_on ?? null;
   const left = store.syncRead((t) => t.whyHere(id)) === LIKE_MAYBE ? "it may have reached your other computers before the delete came here, where it isn't hidden" : "it hasn't left this computer";
-  return `${id}, which a night on this computer wrote${day === null ? "" : ` on ${day}`}, says nearly what the deleted ${deleted} did, so it's hidden too. It isn't erased, and ${left}. Ask whether to keep it or let it go. Until then it stays hidden here.`;
+  return `${id}, ${/"(?:dream|reflection)":/.test(row?.meta ?? "") ? "which a night on this computer wrote" : "written on this computer"}${day === null ? "" : ` on ${day}`}, says nearly what the deleted ${deleted} did, so it's hidden too. It isn't erased, and ${left}. Ask whether to keep it or let it go. Until then it stays hidden here.`;
 }
 
 /** WHAT A DELETE OR AN UNDO CAME TO since it was answered, for the person who asked. Ids and counts: no title and no word of what was deleted. */
 export function deleteNews(store: Store): DeleteNews {
-  const rows = (store.syncRead((t) => t.clashes()) ?? []).filter((c) => c.told_at === null && (c.what.startsWith("undo.") || c.what.startsWith(NEWS.FOUND) || c.what.startsWith(NEWS.LIKE)));
+  const rows = (store.syncRead((t) => t.clashes()) ?? []).filter((c) => c.told_at === null && (c.what.startsWith("undo.") || c.what.startsWith(NEWS.FOUND) || c.what.startsWith(NEWS.LIKE) || c.what.startsWith(NEWS.NEWER)));
   const denied = new Set(rows.length === 0 ? [] : store.deniedIds());
   const lines: string[] = [];
   const ids: Ref[] = [];
@@ -459,6 +473,17 @@ export function deleteNews(store: Store): DeleteNews {
       // Kept, let go or back with the deleted one since: nothing to ask.
       if (r.other === null || likeOf(store, r.other) === null) continue;
       lines.push(likeWords(store, r.other, id));
+      ids.push(r.other);
+      continue;
+    }
+    if (r.what.startsWith(NEWS.NEWER)) {
+      // Gone too by now, or the deleted one is back.
+      if (r.other === null || denied.has(r.other) || !denied.has(id)) continue;
+      const by = r.what.slice(NEWS.NEWER.length, -(r.other.length + 1));
+      // Only the account knows what its computers are called.
+      const name = store.syncRead((t) => t.db.get<{ name: string | null }>("SELECT name FROM sync_computers WHERE id = ?", by)?.name) ?? "another computer";
+      const day = store.row(r.other)?.learned_on ?? null;
+      lines.push(`A correction of what was deleted (${id}), written on ${name}${day === null ? "" : ` on ${day}`}, is still here: ${r.other}. Ask whether to let it go too, or keep it.`);
       ids.push(r.other);
       continue;
     }
