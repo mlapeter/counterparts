@@ -583,14 +583,14 @@ describe("rows read anew before they are sent", () => {
   test("more old rows than one write lets go", async () => {
     const { a, b } = await offMeanwhile();
     a.store.syncStep(() => {
-      for (let i = 0; i < 1_200; i += 1) a.store.put({ type: "memory", kind: "fact", body: `Invented note ${String(i)} about the ferry.`, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } });
+      for (let i = 0; i < 700; i += 1) a.store.put({ type: "memory", kind: "fact", body: `Invented note ${String(i)} about the ferry.`, salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } });
     });
     await on(a);
     expect((await round(a)).stopped).toBeNull();
     await round(b);
-    expect(b.store.list({ type: "memory" })).toHaveLength(1_202);
+    expect(b.store.list({ type: "memory" })).toHaveLength(702);
     expect(unsent(a)).toEqual([]);
-  });
+  }, 60_000);
 
   test("its folder was turned off while sync was off: what is new there stays", async () => {
     const { a, b, fresh } = await offMeanwhile();

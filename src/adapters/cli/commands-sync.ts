@@ -22,9 +22,10 @@ import type { ConfigChoice } from "../config-path.js";
 import { installRoute } from "../plugin.js";
 import type { InstallRoute } from "../plugin.js";
 import { fenceStore } from "../scopes.js";
-import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
+import { INSTALL_SYNCS, SYNC_SERVER, accountLog, accountOf, computerName, realFetch } from "../sync/account.js";
 import { noteFolders } from "../sync/folders.js";
-import { SyncStopped } from "../sync/http-log.js";
+import { HttpLog, SyncStopped } from "../sync/http-log.js";
+import { SYNC_LEVEL } from "../../core/sync/types.js";
 import { switchOn } from "../../core/sync/merge/queue.js";
 import { madeHereWords } from "../../core/sync/merge/rows.js";
 import { ROUND, syncRound, turnOn } from "../sync/round.js";
@@ -181,11 +182,11 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     io.out("Sync is already on here. Syncing now.");
     const r = await round(store, io, fetch);
     // Signed out from the account page, or too long away: go on, and sign in again.
-    if (r.stopped !== "token" && r.stopped !== "signed-out") {
+    if (r.stopped === null || !["token", "signed-out", "other-account", "no-account"].includes(r.stopped)) {
       tell(store, io);
       return r.stopped === null || r.stopped === "busy" ? EXIT.ok : EXIT.failed;
     }
-    io.out("This computer isn't signed in any more.");
+    io.out(`Sign in again: ${stopped(r.stopped).words}.`);
   }
   const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : (before.server ?? SYNC_SERVER));
   const port = parsed.flags["port"] === undefined ? undefined : Number(parsed.flags["port"]);
@@ -255,7 +256,7 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
     return code;
   };
   if (account === null) return await no("Not turned on: the server didn't say whose account that is, so you can't be asked. Nothing was sent or changed.", EXIT.failed);
-  const before = accountBefore(store);
+  const before = store.syncRead(accountOf);
   if (before !== null && before.id !== account.id) {
     return await no(`Not turned on. This computer synced with another account before (${before.email}). Going on would put that memory into ${account.email}'s. Sign in as ${before.email} instead: sign out of ${account.email} in your browser first, then run \`counterparts sync --on\`. Nothing was sent or changed.`, EXIT.refused);
   }
@@ -270,11 +271,6 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
   writeUnanswered(store.dir, u);
   io.out(ask(u)[1]);
   return EXIT.ok;
-}
-
-function accountBefore(store: Store): Account | null {
-  const raw = store.syncRead((t) => t.get(ROUND.ACCOUNT));
-  return raw === undefined || raw === null ? null : (JSON.parse(raw) as Account);
 }
 
 /** `--yes <code>` and `--no <code>`: only to the sign-in that waits, and only with the code it was shown with. */
@@ -320,7 +316,7 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
   // The id this computer goes by is made with the switch. Put back if the account says no.
   const stays = madeHereWords(switchOn(store));
   try {
-    const { log } = await register(store, fetch);
+    const { log } = await register(store, fetch, account);
     // First, so that no round can send to an account this computer wouldn't remember.
     store.syncStep((t) => t.set(ROUND.ACCOUNT, JSON.stringify(account)));
     turnOn(store, log);
@@ -344,16 +340,17 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
 }
 
 /** A store that carries the id of the online memory it was copied from gets one of its own. */
-async function register(store: Store, fetch: FetchLike): Promise<{ readonly log: string }> {
+async function register(store: Store, fetch: FetchLike, account: Account): Promise<{ readonly log: string }> {
+  const ask = (): Promise<{ readonly log: string }> => new HttpLog({ dir: store.dir, computer: store.syncRead((t) => t.computer()) as string, level: SYNC_LEVEL, account: account.id, fetch }).register();
   try {
-    return await accountLog(store, fetch).register();
+    return await ask();
   } catch (err) {
     if (!(err instanceof SyncStopped) || err.code !== "account-id") throw err;
     store.syncStep((t) => {
       t.set(STATE.COMPUTER, null);
       t.turnOn();
     });
-    return accountLog(store, fetch).register();
+    return ask();
   }
 }
 

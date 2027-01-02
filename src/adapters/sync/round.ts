@@ -25,6 +25,7 @@ import { noteSent } from "../../core/sync/handlers/order.js";
 import { queueRows, switchOn } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
+import { ACCOUNT } from "./account.js";
 import { SyncStopped } from "./http-log.js";
 import type { StopCode } from "./http-log.js";
 import type { AccountLog, Receipt } from "../../core/sync/log.js";
@@ -45,8 +46,8 @@ export const ROUND = {
   TROUBLE: "round.trouble",
   /** The person was told that the sign-in was lost; until one works again. */
   LOST_TOLD: "round.lostTold",
-  /** Whose account this computer syncs with, `{ id, email }`: kept when it is turned off. */
-  ACCOUNT: "round.account",
+  /** Whose account this computer syncs with (`account.ts#accountOf`). */
+  ACCOUNT,
 } as const;
 
 /** Longer than one request can take, so a live round always renews in time. */
@@ -343,7 +344,7 @@ class Round {
 
   /** The next entries to send, within what one request may hold. Null: one was too big and is put aside, ask again. */
   private next(onlyDeletes: boolean): { row: QueueRow; action: AnyAction }[] | null {
-    const unsent = (): QueueRow[] => this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(MAX_BATCH))) ?? [];
+    const unsent = (): QueueRow[] => this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(this.opts.batch ?? MAX_BATCH))) ?? [];
     let rows = unsent();
     const ids = (): string => rows.map((r) => r.action_id).join();
     for (let was = ""; was !== ids() && this.takenBack(rows); ) {

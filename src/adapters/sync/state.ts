@@ -83,6 +83,8 @@ export const STOPPED: Readonly<Record<string, { readonly words: string; readonly
   offline: { words: "the account couldn't be reached", fix: null },
   "signed-out": { words: "this computer isn't signed in", fix: SIGN_IN },
   token: { words: "this computer isn't signed in any more", fix: SIGN_IN },
+  "other-account": { words: "this computer is signed in to another account than the one this memory syncs with, so nothing was sent or read", fix: SIGN_IN },
+  "no-account": { words: "this memory has no note of which account it syncs with, so nothing was sent or read", fix: SIGN_IN },
   full: { words: "your online memory is full, so new changes wait on this computer (deletes still go through)", fix: "Make room in your online memory, or write to support@counterparts.ai for more" },
   locked: { words: "your online account is set to be deleted, so it is closed", fix: "Cancel that on your account page, or turn sync off with `counterparts sync --off`" },
   "no-sync": { words: "the server answered, and has no sync", fix: "Try again later; if it goes on, write to support@counterparts.ai" },
@@ -162,10 +164,10 @@ export function syncNeedsYou(s: SyncState): boolean {
  * would notice it by what is missing. Again only after a sign-in that worked.
  */
 export function signInLost(store: Store): { readonly line: string; told(): void } | null {
-  const lost = store.syncRead((t) => t.on() && t.get(ROUND.LOST_TOLD) === undefined && ["token", "signed-out"].includes(troubleOf(t)?.code ?? ""));
-  if (lost !== true) return null;
+  const lost = store.syncRead((t) => (t.on() && t.get(ROUND.LOST_TOLD) === undefined ? troubleOf(t)?.code : undefined));
+  if (typeof lost !== "string" || !["token", "signed-out", "other-account", "no-account"].includes(lost)) return null;
   return {
-    line: inTheirWords("Sync has stopped: this computer isn't signed in any more. Nothing is lost, and new memories stay here until you sign in again. Run `counterparts sync --on`."),
+    line: inTheirWords(`Sync has stopped: ${stopped(lost).words}. Nothing is lost, and new memories stay here until you sign in again. Run \`counterparts sync --on\`.`),
     told: () => store.syncStep((t) => t.set(ROUND.LOST_TOLD, String(store.now()))),
   };
 }

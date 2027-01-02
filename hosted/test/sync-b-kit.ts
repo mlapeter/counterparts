@@ -159,5 +159,5 @@ export async function computer(r: Rig, id: string, ask: SignInAsk = {}): Promise
   if (joined.status !== 200) throw new Error(`register: ${String(joined.status)} ${joined.text}`);
   const { log } = joined.body as { log: string };
   const named = (fields: Record<string, unknown>): Record<string, unknown> => ({ computer: id, log, ...fields });
-  return { id, token, log, signedIn, ask: (route, fields = {}) => call(r.origin, token, route, named(fields)), append: (...batch) => call(r.origin, token, "append", named({ batch })) };
+  return { id, token, log, signedIn, ask: (route, fields = {}) => call(r.origin, token, route, named(route === "append" ? { account: signedIn.accountId, ...fields } : fields)), append: (...batch) => call(r.origin, token, "append", named({ account: signedIn.accountId, batch })) };
 }

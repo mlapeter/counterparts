@@ -167,7 +167,10 @@ test("the directory flavor's built worker opens no connection with sync off, and
     for (const over of both) expect(await worker(over)).toBe(0);
     expect(paths).toEqual([]);
     const store = Store.open({ dir });
-    store.syncStep((t) => t.turnOn());
+    store.syncStep((t) => {
+      t.turnOn();
+      t.set(ROUND.ACCOUNT, JSON.stringify({ id: "acc_someone", email: "someone@example.com" }));
+    });
     store.close();
     for (const over of both) expect(await worker(over)).toBe(0);
     expect(paths.length).toBeGreaterThan(0);

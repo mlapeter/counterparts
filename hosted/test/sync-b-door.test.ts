@@ -67,11 +67,11 @@ const states = (a: Answered): string[] => (a.body as { receipts: { state: string
 const refused = (a: Answered, status: number, code: string): void => assert.deepEqual([a.status, a.code], [status, code], a.text);
 
 /** One good call to every route, for `id`, on `log`. */
-const good = (id: string, log: string): Record<SyncRoute, Record<string, unknown>> => ({
+const good = (id: string, log: string, account?: string): Record<SyncRoute, Record<string, unknown>> => ({
   register: { computer: id, level: 1 },
   computers: {},
   identity: {},
-  append: { computer: id, log, batch: [] },
+  append: { computer: id, account: account ?? `acc_${"0".repeat(32)}`, log, batch: [] },
   read: { computer: id, log, after: 0 },
   blank: { computer: id, log, memories: [] },
   reset: { computer: id, log },
@@ -97,7 +97,7 @@ describe("whose log", () => {
       // Her log's id, with his own computer: another log, and the only id he is told is his own.
       for (const route of EVERY) {
         if (route === "register" || route === "computers" || route === "identity") continue;
-        const got = await call(r.origin, ben.token, route, { ...good("cmp_ben", ann.log)[route], ...(route === "append" ? { batch: [save("mem_x", "x")] } : {}), ...(route === "endNight" ? { token } : {}) });
+        const got = await call(r.origin, ben.token, route, { ...good("cmp_ben", ann.log, ben.signedIn.accountId)[route], ...(route === "append" ? { batch: [save("mem_x", "x")] } : {}), ...(route === "endNight" ? { token } : {}) });
         assert.equal(got.status, 200);
         assert.deepEqual(got.body, { ok: false, reason: "other-log", log: ben.log }, route);
       }
@@ -105,7 +105,7 @@ describe("whose log", () => {
       for (const log of [ann.log, ben.log]) {
         for (const route of EVERY) {
           if (route === "register" || route === "computers" || route === "identity") continue;
-          refused(await call(r.origin, ben.token, route, good("cmp_ann", log)[route]), 409, "not-registered");
+          refused(await call(r.origin, ben.token, route, good("cmp_ann", log, ben.signedIn.accountId)[route]), 409, "not-registered");
         }
       }
       // Registering under her computer's id makes a computer of his own, in his own account.
@@ -140,7 +140,7 @@ describe("whose log", () => {
         const hooksKey = Object.values(key).find((v) => typeof v === "string" && v.length > 30) as string;
         assert.ok(hooksKey !== undefined);
         for (const route of EVERY) {
-          const fields = good("cmp_ann", ann.log)[route];
+          const fields = good("cmp_ann", ann.log, ann.signedIn.accountId)[route];
           for (const token of [null, "nope", ai.access, ai.refresh, ann.signedIn.refresh, hooksKey]) refused(await call(r.origin, token, route, fields), 401, "token");
           const page = await ann.signedIn.browser.go(SYNC_PATHS[route], { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, ...fields }) });
           assert.equal(page.status, 401);
@@ -201,7 +201,7 @@ describe("a call that isn't right", () => {
       await ann.append(save("mem_a", "a"));
       const before = (await inStore(r, ANN, syncRows))["sync_log"];
       for (const route of EVERY) {
-        const fields = good("cmp_ann", ann.log)[route];
+        const fields = good("cmp_ann", ann.log, ann.signedIn.accountId)[route];
         const as = (over: Parameters<typeof call>[4]): Promise<Answered> => call(r.origin, ann.token, route, fields, over);
         refused(await as({ method: "GET" }), 405, "method");
         refused(await as({ method: "PUT" }), 405, "method");
@@ -524,7 +524,7 @@ describe("the switch", () => {
       const ai = await connect(r, { email: ANN });
       await firstCall(r, ai);
       const me = (await signInComputer(r, { browser: ai.browser })) as SignedIn;
-      for (const route of EVERY) if (route !== "register") refused(await call(r.origin, me.access, route, good("cmp_ann", "log_x")[route]), 409, "not-registered");
+      for (const route of EVERY) if (route !== "register") refused(await call(r.origin, me.access, route, good("cmp_ann", "log_x", me.accountId)[route]), 409, "not-registered");
       assert.deepEqual(Object.values(await inStore(r, ANN, syncRows)).flat(), []);
     }));
 });
