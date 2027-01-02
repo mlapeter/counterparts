@@ -155,7 +155,7 @@ describe("whose log", () => {
   test("a token taken back while its request was on the way does nothing", () =>
     world(async ({ r }) => {
       const ann = await computer(r, "cmp_ann", { email: ANN });
-      const body = JSON.stringify({ v: 1, computer: "cmp_ann", log: ann.log, batch: [save("mem_late", "too late")] });
+      const body = JSON.stringify({ v: 1, computer: "cmp_ann", account: ann.signedIn.accountId, log: ann.log, batch: [save("mem_late", "too late")] });
       const answered = new Promise<{ status: number; code: unknown }>((done, fail) => {
         const req = request(`${r.origin}${SYNC_PATHS.append}`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), ...bearer(ann.token) } }, (res) => {
           res.resume();
