@@ -27,6 +27,8 @@ const ONE_WRITE = "with sync on, going dark and telling the other computers are 
 const NO_ACCOUNT = "it starts the real nightly run, or the memory server, as its own process, which has no account to give it the night; with one, test/sync-e-nights.test.ts";
 const FINISH = "the finish is one write with sync on, so one cut short takes its births back, and the retry may make them";
 
+const NAMES_ALL = "with sync on a night is asked to name every memory it draws on, as that decides what may leave this computer; with sync off the words are the golden's";
+
 /** file, the test's own name, why. */
 export const EXPECTED: readonly (readonly [file: string, test: string, why: string])[] = [
   ["test/doctor.test.ts", "exits 0 when nothing is red", SYNC_OFF],
@@ -47,17 +49,27 @@ export const EXPECTED: readonly (readonly [file: string, test: string, why: stri
   ["test/dreaming-headless.test.ts", "a process under umask 022 that set 077 and starts nightly.ts the hook's way: the stub claude reads 0022", NO_ACCOUNT],
   ["test/night-usage.test.ts", "the real entry point records each child's tokens and, switched on, keeps their output", NO_ACCOUNT],
   ["test/log.test.ts", "the nightly run: start, the run's recorded state, and an end naming it", NO_ACCOUNT],
+  ["test/self-core-from-beliefs.test.ts", "the reflection's bundle, its ask, its finish and the page written match the pre-lane-F golden byte for byte", NAMES_ALL],
+  ["test/night-asks-golden.test.ts", "the night's composed asks match the golden written before the seat existed", NAMES_ALL],
   ["test/which-app-wrote.test.ts", "a night and a page written from an app name it, over real stdio; nothing else a call does leaves a row", NO_ACCOUNT],
 ];
+
+const STARTERS = "a starter note stays on its computer until somebody changes its words (core/sync/merge/rows.ts, `starter`): each has its own, and its own build brings it up to date";
 
 /** Store write, the function it comes from (a start of it, or "" for any), and why it needs no door. */
 export const UNTOLD: readonly (readonly [site: string, from: string, why: string])[] = [
   ["appendRemovalRecord", "", "an erase's own steps, for the one that finishes it here; the delete itself is told"],
   ["openDream", "begin (src/core/dream/index.ts", "a night is told of as it finishes"],
   ["updateDream", "begin (src/core/dream/index.ts", "a night is told of as it finishes"],
+  ["updateDream", "resume (src/core/dream/index.ts", "a night is told of as it finishes"],
   ["openReflection", "begin (src/core/dream/reflect.ts", "a night is told of as it finishes"],
   ["updateReflection", "begin (src/core/dream/reflect.ts", "a night is told of as it finishes"],
+  ["updateReflection", "recordJoined (src/core/dream/reflect.ts", "a note to itself that no entry carries; the join is told by its own door"],
   ["put", "ensureIdentityCore (src/core/self/index.ts", "made as a store is first opened; it goes as the rows are read"],
+  ["putMany", "plantTold (src/core/told.ts", STARTERS],
+  ["revise", "reviseTold (src/core/told.ts", STARTERS],
+  // So the next night of another computer doesn't take them up either: the night it heard of says it was shown them.
+  ["updateDream", "requeueSpilled (src/core/dream/index.ts", "what a cut result held is this computer's to dream on again, and the night has gone by then"],
   ["put", "applyCards (src/core/dream/cards.ts", "each computer writes its own people's cards (CONTRACT, section 9)"],
   ["restoreSuperseded", "putBack (src/core/dream/cards.ts", "each computer writes its own people's cards (CONTRACT, section 9)"],
 ];
