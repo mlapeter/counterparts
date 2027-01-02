@@ -347,7 +347,7 @@ function newestOverIn(pairs: readonly ContradictionRow[], id: string): Contradic
   return mine[mine.length - 1];
 }
 
-function newestOver(store: HeadStore, id: string): ContradictionRow | undefined {
+export function newestOver(store: HeadStore, id: string): ContradictionRow | undefined {
   return newestOverIn(store.contradictionsOf([id]).get(id) ?? [], id);
 }
 

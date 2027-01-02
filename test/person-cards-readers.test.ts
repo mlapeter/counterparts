@@ -163,7 +163,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "adapters/mcp/transcripts.ts": [1, "skips"],
   "adapters/transcripts.ts": [1, "what was said, not memories"],
   "core/counterpart-boundary.ts": [1, "counts, and marks the night's own"],
-  "core/counterpart-deposit.ts": [3, "by a proposal's own id"],
+  "core/counterpart-deposit.ts": [1, "by a proposal's own id"],
   "core/counterpart-sweep.ts": [1, "skips"],
   "core/counterpart-wake-shape.ts": [4, "skips"],
   "core/counterpart.ts": [5, "skips; the last three give no words, or the core's only"],

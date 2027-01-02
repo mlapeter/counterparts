@@ -348,6 +348,7 @@ export const EVENT_NODE = {
   "band.promoted": "sleep",
   "band.transition": "sleep",
   "memory.pruned": "sleep",
+  "memory.brought-back": "store",
   "memory.merged": "sleep",
   // The repair is the owner's, but the row it puts back is the store's.
   "memory.unmerged": "store",

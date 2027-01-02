@@ -399,6 +399,7 @@ import {
   undatedReminderWarning,
   factsEcho,
   tagsEcho,
+  broughtBackEcho,
   readPeople,
   peopleEcho,
   cardEcho,
@@ -2549,6 +2550,7 @@ export class McpServer {
     return this.depositResult("remember", answered, {
       // FEELINGS CARRY ACROSS A REVISION (TRY gauntlet, 12-21): a revision that sends no `feelings` at all keeps the
       // ones the memory it replaced had; any `feelings` sent, even none, are the new memory's own.
+      ...broughtBackEcho(deposit, (id) => this.folderShut(id)),
       ...felt,
       ...this.readerOwnNote(reader),
       ...this.readerHeldNote(deposit),
@@ -3277,6 +3279,14 @@ export class McpServer {
     const near = this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, ...(openAsk === false ? { openAsk: false } : {}), ...(askFolders === undefined ? {} : { askFolders }) });
     if (room <= 0) return near.slice(0, 1).filter((n) => n.openAsk !== undefined);
     return near.slice(0, room);
+  }
+
+  /** Is this memory's folder off, paused or observer (`memoryClosedTo`)? This folder's own never is. */
+  private folderShut(id: string): boolean {
+    const on = this.folderOn();
+    const row = this.counterpart.store.row(id);
+    const here = (this.scope ?? "").trim();
+    return on !== undefined && (row === undefined || memoryClosedTo(this.counterpart.store, row, on, here === "" ? undefined : here));
   }
 
   /**
@@ -6293,6 +6303,10 @@ export class McpServer {
     try {
       const row = this.counterpart.store.row(deposit.memoryId);
       const skill = row?.kind === "skill" && (CORE_ABOUT_MARKS as readonly string[]).includes(mark);
+      // A MEMORY SAID AGAIN keeps the mark its person set on it (2027-01-02).
+      if (deposit.broughtBack !== undefined && row?.about_by === "owner") {
+        return { about: { stored: false, reason: "owner-set", mark: row.about, note: "The person set this memory's mark themselves, so it stays as they left it." } };
+      }
       this.counterpart.store.setAbout(deposit.memoryId, mark, { by: "writer" });
       return {
         about: {

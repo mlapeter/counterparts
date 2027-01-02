@@ -61,6 +61,7 @@ export const LANES = {
   "band.promoted": "home",
   "band.transition": "home",
   "memory.pruned": "home",
+  "memory.brought-back": "home",
   "memory.merged": "home",
   "memory.unmerged": "home",
   "revision.pressure": "home",
@@ -173,6 +174,7 @@ export function iconOf(name: string, p: Payload): Icon | null {
     case "gate.chunk":
       return "remembered";
     case "band.promoted":
+    case "memory.brought-back":
     case "recall.credit":
       return "stronger";
     case "band.transition":

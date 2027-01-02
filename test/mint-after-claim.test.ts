@@ -184,7 +184,9 @@ describe("remember: a mint that threw, through the real door under a real lock",
     expect(memoryIds(s)).toEqual(ids);
   });
 
-  test("a memory that landed and later faded still answers duplicate-content", async () => {
+  // "later faded" until 2027-01-02: one the night really let go (`pruned`) comes back now when it is said again
+  // (`test/said-again-after-forgotten.test.ts`). One archived for any other reason is a repeat, as it was.
+  test("a memory that landed and was archived since, not forgotten, still answers duplicate-content", async () => {
     const s = server();
     const id = payload(await s.call("remember", { text: NOTE }))["id"] as string;
     s.counterpart.store.archive(id, "test");
