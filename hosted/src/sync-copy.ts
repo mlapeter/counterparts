@@ -36,6 +36,7 @@ import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
+import { newActionId } from "../../src/core/sync/record.js";
 import { rebuild } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
 import { openReadOnly } from "./signups.js";
@@ -182,7 +183,7 @@ export async function settle(store: Store, beside: () => void = () => undefined)
   await go(() => {
     if (store.syncRead((t) => t.db.get("SELECT 1 FROM sync_aside WHERE state = 'carried' LIMIT 1")) === undefined) return;
     const { ended, next } = endCarried(store);
-    if (ended > 0) store.syncStep((t) => t.set(RECLAIM_KEY, "1"));
+    if (ended > 0) store.syncStep((t) => t.set(RECLAIM_KEY, newActionId()));
     due.push(next);
   });
   await go(async () => due.push(await log.emptyOld(breathe)));
@@ -290,7 +291,8 @@ const RECLAIM_REST = 50;
  * Otherwise when to try again.
  */
 async function reclaim(store: Store, beside: () => void): Promise<number | null> {
-  if (store.syncRead((t) => RECLAIM_KEYS.some((k) => t.get(k) !== undefined)) !== true) return null;
+  const was = store.syncRead((t) => RECLAIM_KEYS.map((k) => t.get(k))) ?? [];
+  if (was.every((x) => x === undefined)) return null;
   const began = store.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
   if (began < notBefore) return notBefore;
@@ -301,9 +303,14 @@ async function reclaim(store: Store, beside: () => void): Promise<number | null>
   if (got === "busy") return began + RECLAIM_RETRY_MS;
   // Before the keys go: cut short between the two, it is rebuilt once more, and no words are forgotten.
   if (got === "beside") beside();
-  store.syncStep((t) => RECLAIM_KEYS.forEach((k) => t.set(k, null)));
-  reclaimAfter.set(store, store.now() + RECLAIM_REST * Math.ceil(performance.now() - from));
-  return null;
+  // One that says something else now is of words taken out since.
+  const more = store.syncStep((t) => {
+    RECLAIM_KEYS.forEach((k, i) => t.get(k) === was[i] && t.set(k, null));
+    return RECLAIM_KEYS.some((k) => t.get(k) !== undefined);
+  });
+  const next = store.now() + RECLAIM_REST * Math.ceil(performance.now() - from);
+  reclaimAfter.set(store, next);
+  return more === true ? next : null;
 }
 
 function parsed(json: string): unknown {

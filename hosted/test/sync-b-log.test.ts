@@ -318,7 +318,32 @@ describe("the log in a person's store", () => {
         busy.close();
       }
       assert.equal(again, NOON + HOUR / 6);
-      assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), "1");
+      assert.notEqual(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined);
+    }));
+
+  test("words taken out while the file is being rebuilt are not taken for cleared with the ones before", () =>
+    onStore(async ({ log, store, clock }) => {
+      await add(log, save("mem_a", "heron one"), save("mem_b", "heron two"));
+      const id = await idOf(log);
+      const backup = openDb(paths.operational(store.dir));
+      try {
+        backup.exec("BEGIN");
+        backup.get("SELECT COUNT(*) FROM sync_log");
+        await log.blank(id, ["mem_a"]);
+        // `beside` is said after the rebuild and before its request is cleared: another erase lands just there.
+        let second: Promise<unknown> | null = null;
+        const again = await settle(store, () => void (second ??= log.blank(id, ["mem_b"])));
+        assert.ok(second !== null);
+        await second;
+        assert.notEqual(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined, "the second is still owed its rebuild");
+        assert.ok(again !== null && again <= clock.at + HOUR, "and the store asks for a turn soon");
+        clock.at = again;
+        await settle(store, () => undefined);
+        assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined);
+      } finally {
+        backup.exec("COMMIT");
+        backup.close();
+      }
     }));
 
   test("while backups read along, the words are in the file beside the store still: that is said once, for the looks that clear it", () =>
