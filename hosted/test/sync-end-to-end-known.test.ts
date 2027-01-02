@@ -308,7 +308,7 @@ known("K-6", "sync off on both, a feeling noted on one, and the other turned on 
   await alike(laptop, desk, online);
 });
 
-known("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
+holds("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
   laptop.offline = desk.offline = true;
   await save(laptop, "Marisol teaches the early swimming class.", { people: ["Marisol"] });
   await save(desk, "Marisol left her goggles in the van.", { people: ["Marisol"] });
@@ -333,7 +333,7 @@ known("D-F-B", "corrected while sync was off, deleted and taken back elsewhere: 
   await alike(laptop, desk, online);
 });
 
-known("D-F-G", "a project with two folders here: a handoff from elsewhere is in the one that is worked in", async ({ w, laptop, desk }) => {
+holds("D-F-G", "a project with two folders here: a handoff from elsewhere is in the one that is worked in", async ({ w, laptop, desk }) => {
   const url = "git@github.com:ann/boats.git";
   const far = laptop.folder("boats", url);
   const main = desk.folder("boats", url);
@@ -349,7 +349,7 @@ known("D-F-G", "a project with two folders here: a handoff from elsewhere is in 
   assert.match(JSON.stringify(await desk.tool("recall", { handle: "handoffs here" }, main)), /sand the gannet mast/);
 });
 
-known("D-F-I", "a handoff from before sync, in a folder with nothing else, goes too", async ({ laptop, desk }) => {
+holds("D-F-I", "a handoff from before sync, in a folder with nothing else, goes too", async ({ laptop, desk }) => {
   const url = "git@github.com:ann/boats.git";
   await laptop.tool("session_end", { handoff: "Next: sand the gannet mast." }, laptop.folder("boats", url));
   await laptop.syncOn();

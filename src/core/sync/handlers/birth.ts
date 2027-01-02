@@ -8,6 +8,8 @@
  * lived day: uses travel as marks, and the first merge sends what was gathered
  * before (`strength`).
  */
+import { existsSync } from "node:fs";
+
 import { asWritten } from "../as-written.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { isRef } from "../kinds.js";
@@ -46,7 +48,7 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   }
   if (m.confidence !== null) store.setBeliefFields(id, { confidence: m.confidence });
   addMarks(store, tables, id, m);
-  if (m.type === "schema") linksWaitingFor(store, tables, id);
+  if (m.type === "schema") linksWaitingFor(store, tables, id, [id]);
   if (carried.archived !== undefined) store.archive(id, carried.archived.reason, { authoredAt: carried.archived.at });
   return { is: "applied" };
 }
@@ -157,9 +159,10 @@ export function metaHere(meta: Readonly<Record<string, unknown>>, here: (id: Ref
   return at(meta) as Record<string, unknown>;
 }
 
-/** This computer's folder for a project: the one seen last, when there are two. */
+/** This computer's folder for a project: when there are two, the one worked in last (`adapters/sync/folders.ts#noteFolder`) of those still there. */
 export function folderOf(tables: SyncTables, address: ProjectAddress): string | null {
-  return tables.db.get<{ folder: string }>("SELECT folder FROM sync_folders WHERE address = ? ORDER BY at DESC, folder LIMIT 1", address)?.folder ?? null;
+  const all = tables.db.all<{ folder: string }>("SELECT folder FROM sync_folders WHERE address = ? ORDER BY at DESC, folder", address).map((r) => r.folder);
+  return (all.length > 1 ? all.find((f) => existsSync(f)) : undefined) ?? all[0] ?? null;
 }
 
 // ── what it gathered ────────────────────────────────────────────────────────
@@ -181,11 +184,15 @@ function linkList(tables: SyncTables, card: Ref): string[] {
   const v = tables.get(`${LINK}${card}`);
   return v === undefined ? [] : (JSON.parse(v) as string[]);
 }
-/** A card has arrived: link the memories that came before it and named it. */
-function linksWaitingFor(store: Store, tables: SyncTables, card: Ref): void {
-  const ids = linkList(tables, card).filter((id) => store.row(id) !== undefined);
-  if (ids.length > 0) store.linkSubjects(ids.map((memoryId) => ({ memoryId, subjectId: card })), "named");
-  tables.set(`${LINK}${card}`, null);
+/** A card has arrived, a new one or one that is here already: link the memories that came before it and named it, by any of its ids. */
+export function linksWaitingFor(store: Store, tables: SyncTables, card: Ref, names: readonly Ref[]): void {
+  for (const name of new Set(names)) {
+    const ids = linkList(tables, name);
+    if (ids.length === 0) continue;
+    const here = ids.map((id) => tables.here(id)).filter((id) => store.row(id) !== undefined);
+    if (here.length > 0) store.linkSubjects(here.map((memoryId) => ({ memoryId, subjectId: card })), "named");
+    tables.set(`${LINK}${name}`, null);
+  }
 }
 
 /** Returns how many were new. A tag keeps how it was given. */

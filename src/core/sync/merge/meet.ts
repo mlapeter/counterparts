@@ -238,7 +238,10 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried, nam
   const theirs: Stamp = [earlier.at(-1)?.archivedAt ?? action.at, action.computer];
   const bodies = now.body !== m.body;
   // The later correction's words; with the same words, the title of the one written first.
-  const take = (!bodies && m.title === row.title) || heldWording(store, id, m) ? false : bodies ? later(theirs, mine) : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
+  const [stub, theirStub] = [isPlaceholder(row.body, row.title), isPlaceholder(m.body, m.title)];
+  // Words somebody wrote stand over those a card is born with; of two births, the first.
+  const wins = stub !== theirStub ? stub : stub ? action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.body < row.body) : later(theirs, mine);
+  const take = (!bodies && m.title === row.title) || heldWording(store, id, m) ? false : bodies ? wins : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
   const patch: Record<string, unknown> = {};
   for (const f of FIELDS) {
     if (f === "learnedOn" || f === "body" || f === "title") continue;
@@ -268,9 +271,9 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried, nam
       saidBy: m.saidBy, status: m.status, model: m.model, writtenAt: action.at, archivedAt: Math.max(theirs[0], mine[0]),
     });
   }
-  setStamps(store, tables, id, { ...stamps, ...(take ? { body: theirs, title: theirs } : {}) });
+  setStamps(store, tables, id, { ...stamps, ...(take ? { body: theirs, title: theirs } : bodies ? { body: mine, title: stamps["title"] ?? mine } : {}) });
   // A memory's words were the same once, so one is the other corrected. Two cards were written apart.
-  return bodies && row.type === "schema" && !isPlaceholder(row.body, now.title) && !isPlaceholder(m.body, m.title) ? { what: "two-cards", stands: id, other: m.id } : null;
+  return bodies && row.type === "schema" && !stub && !theirStub ? { what: "two-cards", stands: id, other: m.id } : null;
 }
 
 /** Is this wording, title and words, a version here already? */
@@ -279,8 +282,9 @@ const heldWording = (store: Store, id: Ref, m: MemoryAsWritten): boolean => stor
 const OWN: readonly string[] = ["aliases", "name"];
 /** What a computer notes on a row for itself. */
 const OF_A_COMPUTER: readonly string[] = ["origin", "source", "build", FROM_COMPUTER_META, PROJECT_META];
-/** A card as it is minted, its name for its words: nobody wrote it. */
-const isPlaceholder = (body: string, title: string | null): boolean => title !== null && folded(body) === folded(title);
+/** A card as it is minted (`schemas/index.ts#stubBody`), or its name for its words: nobody wrote it. */
+const isPlaceholder = (body: string, title: string | null): boolean => STUB.test(body) || (title !== null && folded(body) === folded(title));
+const STUB = /^# [^\n]*\n\nBorn by mention on lived day \d+\. Asserts nothing yet\.(?:\n\nAlso called: [^\n]*)?\s*$/;
 
 /** A chapter grows at its end. What either side added since they parted is kept, this one's first. */
 function journal(store: Store, id: Ref, here: string, there: string, at: Instant): void {
