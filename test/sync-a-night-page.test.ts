@@ -80,7 +80,7 @@ async function saveOpen(text: string): Promise<string> {
 }
 type Call = (tool: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 /** All a child is given is kept in `heard`: its prompt, what the host's hooks add to it, and every answer of a tool. */
-async function nightly(acts: Partial<Record<SeatAct, (call: Call) => Promise<void>>>): Promise<SeatAct[]> {
+async function nightly(acts: Partial<Record<SeatAct, (call: Call) => Promise<void>>>, net: "up" | "offline" = "up"): Promise<SeatAct[]> {
   const asked: SeatAct[] = [];
   const opened = (): Counterpart => {
     const own = Counterpart.open({ dir: a.dir, snapshotsDir: join(root, "snaps"), now: () => clock, budgetBytes: 9_000, timeZone: "UTC" });
@@ -118,7 +118,7 @@ async function nightly(acts: Partial<Record<SeatAct, (call: Call) => Promise<voi
   };
   await runNight({
     open: opened, config: { dataDir: a.dir, injectionBudgetBytes: 9_000 }, configPath: config, run: `nrn_${String(clock)}`, session: "s-night", scope: "/work/open", kind: { kind: "night" }, seat, now: () => clock,
-    round: async (own) => (await syncRound(own.store, () => log)).stopped, wait: async () => undefined,
+    round: async (own) => (await syncRound(own.store, () => (net === "offline" ? null : log) as never)).stopped, wait: async () => undefined,
   });
   expect(broke).toEqual([]);
   return asked;
@@ -476,3 +476,57 @@ test("the other children of a night, tags and person cards, and a meeting in it:
   expect(heard.length).toBeGreaterThan(20);
   unheard();
 });
+
+// ── the folder is turned off after the night read, and before anything of it was sent ──
+
+const RETOLD = "The zanzibar oven wants a hundred and twenty minutes before anyone opens it.";
+/** The sentence is on the page here and nobody has it yet; the memory it rests on is with the account. */
+async function unsent(): Promise<string> {
+  folder("on");
+  const id = String((await a.remember({ text: "The big kiln is slow to cool." }))["id"]);
+  await saveOpen("The tide table hangs by the door.");
+  nextDay();
+  const open = await saveOpen("The heron is back on the pier.");
+  await rounds();
+  await a.server.call("self_page", {});
+  expect((await a.server.call("self_page", { body: `## Core\n\nI keep the garden notes.\n\n## Lately\n\nOdile came by. ${KILN}`, reason: "first", claims: [{ text: KILN, cites: [id] }] })).structuredContent["stored"]).toBe(true);
+  // Three days without the account, and a computer dreams by itself.
+  for (let i = 0; i < 4; i += 1) {
+    nextDay();
+    await syncRound(a.store, () => null as never);
+  }
+  await saveOpen("Odile fixed the gate latch.");
+  nextDay();
+  return open;
+}
+const SPOILS: Record<string, { open: boolean; after: boolean; cited: boolean }> = {
+  "read whole, turned off before its next call": { open: false, after: false, cited: false },
+  "read whole, turned off before its write": { open: true, after: false, cited: false },
+  "read whole, turned off after its write": { open: false, after: true, cited: false },
+  "and it names another memory for it": { open: true, after: false, cited: true },
+  "and it names another memory for it, turned off after its write": { open: false, after: true, cited: true },
+};
+for (const [how, o] of Object.entries(SPOILS))
+  test(`the night says it in other words, ${how}: nothing it added goes, and all of it does once the folder is on`, async () => {
+    const open = await unsent();
+    await nightly({
+      writer: async (call) => {
+        await call("dream", { phase: "writer" });
+        const at = await call("self_page", {});
+        expect(at["body"]).toContain(KILN);
+        if (!o.after) folder("off");
+        if (o.open) for (const [tool, args] of [["recall", { question: "Where is the tide table?" }], ["self_page", {}]] as const) await call(tool, args);
+        expect((await call("self_page", { body: `${String(at["body"]).replace(KILN, RETOLD)}`, reason: "the day", ...(o.cited ? { claims: [{ text: RETOLD, cites: [open] }] } : {}) }))["stored"]).toBe(true);
+      },
+    }, "offline");
+    folder("off");
+    await rounds();
+    await rounds();
+    expect(body(a)).toContain(RETOLD);
+    expect(JSON.stringify(await log.read((await log.identity()).log, 0, 5_000))).not.toMatch(SECRET);
+    expect(body(b)).not.toMatch(SECRET);
+    folder("on");
+    await rounds();
+    await rounds();
+    expect(body(b)).toContain(RETOLD);
+  });

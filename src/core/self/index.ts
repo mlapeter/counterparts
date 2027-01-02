@@ -222,7 +222,7 @@ import { MENTION_CUT_REVISE_REASON, pendingKeys } from "./mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "./deleted-titles.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
-import { UNSEEN_META, cutForNight, keptFromNight, nightCut, weave, withoutHeld, wovenTrace } from "../sync/page-cut.js";
+import { UNSEEN_META, cutForNight, keptFromNight, nightUnseen, weave, withoutHeld, wovenTrace } from "../sync/page-cut.js";
 import { pairOrder, standingOf, unsettledAmong, withNewer } from "../recall/standing.js";
 
 export * from "./behind.js";
@@ -2728,7 +2728,7 @@ export class Self {
     const night = PAGE_HELD_DOORS.includes(opts.by) || (this.nightAlone && opts.by === "session");
     const stood = !this.observer && (night || (opts.by === "session" && this.readWithout.length > 0)) ? readSelfPage(this.store) : null;
     // Read before `keptFromNight`, which reads the page as a night does.
-    const unseen = stood === null || !night ? [] : nightCut(this.store, stood.body).unseen;
+    const unseen = stood === null || !night ? [] : nightUnseen(this.store, stood.body);
     let back: readonly string[] = [];
     let untold = false;
     if (stood !== null) {
