@@ -1064,15 +1064,15 @@ export function ownerRemoval(
     () => store.removalStep(() => {
       const copies = new Set(plan.copies.length === 0 ? [] : exactCopiesOf(store, request.targetId, opts.finish === true ? { finish: true } : {}));
       targets = [plan, ...plan.copies.filter((c) => copies.has(c.targetId))];
-      // One being finished went dark when it was cut short, and was told of then (or, with sync turned on since, by the first merge).
-      if (opts.finish !== true) append("dark");
-      for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
-      // In this same write: stopped before it, an undo still finds the memory as it was hidden.
+      // In this same write, and before they go dark: stopped before it, an undo still finds the memory as it was hidden.
       const all = targets.map((t) => t.targetId);
       if (syncIsOn(store)) {
         landWaiting(store, all);
         says = likeThese(store, all);
       }
+      // One being finished went dark when it was cut short, and was told of then (or, with sync turned on since, by the first merge).
+      if (opts.finish !== true) append("dark");
+      for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
       return outOfSync(store, all, says, "before");
     }),
     (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over)), ...(did?.again ?? [])],
