@@ -204,7 +204,7 @@ export interface OpenDbOptions {
   /**
    * `PRAGMA wal_autocheckpoint` for this connection: the pages in the `-wal` at which a commit here folds them into the
    * database. Absent: SQLite's own, 1000. A host whose backups are read from the `-wal` by another program sets it higher,
-   * so that the program does the folding (hosted's `backup.ts#STREAMED_WAL_PAGES`). Kept by the connection, never the file.
+   * so that the program does the folding (hosted's `wal.ts#STREAMED_WAL_PAGES`). Kept by the connection, never the file.
    */
   readonly walPages?: number;
   /**
