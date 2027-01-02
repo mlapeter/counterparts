@@ -52,6 +52,7 @@ owner owns the data.
   the matches would re-leak exactly what is being erased. [v1] §16 G15.
   The record says `complete` only when every step after the blanking was done (`removal.ts#AFTER`); one that
   was not keeps it at `chased`, and a sweep does them all again.
+  One that only waits for a `-wal` somebody else has open is at `chased` too, says so, and is only looked at.
 - **Removal targets are restricted to memory-bearing roots.** [v1] §16 G16 — the archive,
   backups, the graph, and the removal record itself are never nameable targets, so a typo
   cannot point removal at the record of removal.

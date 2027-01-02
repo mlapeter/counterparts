@@ -171,6 +171,33 @@ describe("one left by a build from before this", () => {
     s.close();
   }, 30_000);
 
+  test("four clean-ups at once, each a process: one takes it up, and it is complete once", async () => {
+    const m = made();
+    asBefore(m).close();
+    const script = join(root, "sweep.ts");
+    const src = (p: string): string => JSON.stringify(join(import.meta.dir, "../src", p));
+    writeFileSync(script, `
+      import { existsSync } from "node:fs";
+      import { Store } from ${src("core/store/index.ts")};
+      import { sweepHeldRemovals } from ${src("adapters/cli/removal.ts")};
+      const s = Store.open({ dir: ${JSON.stringify(dir())}, snapshotsDir: ${JSON.stringify(join(root, "snaps"))}, timeZone: "UTC" });
+      console.log("ready");
+      while (!existsSync(${JSON.stringify(join(root, "go"))})) await Bun.sleep(1);
+      sweepHeldRemovals(s, { now: Date.now() + ${String(2 * CLAIM_LEASE_MS)} });
+      s.close();`);
+    const all = [1, 2, 3, 4].map(() => Bun.spawn([process.execPath, script], { stdout: "pipe", stderr: "inherit" }));
+    await Promise.all(all.map(async (p) => void (await p.stdout.getReader().read())));
+    writeFileSync(join(root, "go"), "");
+    expect(await Promise.all(all.map((p) => p.exited))).toEqual([0, 0, 0, 0]);
+    const s = store();
+    const stages = (): string[] => s.removalRecord(m.id).map((r) => r.stage);
+    // Some other may have had the file open just as it was to be emptied: then a later look says it.
+    sweepHeldRemovals(s, { now: Date.now() + 4 * CLAIM_LEASE_MS });
+    expect([stages().filter((x) => x === "erasing").length, stages().filter((x) => x === "complete").length]).toEqual([1, 1]);
+    clean(s, m);
+    s.close();
+  }, 60_000);
+
   test("one it said was complete is not taken up", () => {
     const m = made();
     const s = store();

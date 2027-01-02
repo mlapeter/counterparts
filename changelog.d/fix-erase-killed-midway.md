@@ -5,3 +5,5 @@
   memories out of the word search; and a deleted chapter's own file could stay under `journal/`. The next clean-up does
   every one of those steps again, for deletes an earlier version left that way too. A delete is recorded as complete only
   once nothing of it is left to do, also when two run at once, and `counterparts doctor` says when one can't be finished.
+  Online, a delete no longer holds everyone up for five seconds while the backup has the file open, and it is recorded as
+  complete only when the words have left the file beside the database too.

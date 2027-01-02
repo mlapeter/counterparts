@@ -27,6 +27,8 @@ import { openDb } from "../../src/core/store/db.js";
 import { failureCode } from "../../src/adapters/cli/removal.js";
 import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
+import type { Store } from "../../src/core/store/index.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { findSelfPage } from "../../src/core/self/page.js";
 import { followRefresh, freePort, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 
@@ -496,6 +498,52 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     const left = await r.app.tenants.withTenant(who.storeId, {}, (t, server) => t.serial(async () => ids.map((id) => server.counterpart.store.row(id)!.body)));
     assert.deepEqual(left, ["", "", ""]);
     assert.deepEqual(r.app.accounts.removalsDue(), []);
+  });
+
+  test("with the backup's read open on the store's file: nobody waits for it, nobody is told, and the record ends once the file is let go", async () => {
+    const r = await rig();
+    const who = await connect(r, "beside@example.com");
+    await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    const inStore = <T>(fn: (s: Store) => T): Promise<T> => r.app.tenants.withTenant(who.storeId, {}, (_t, server) => Promise.resolve(fn(server.counterpart.store)));
+    const id = await inStore((s) => {
+      const made = s.put({ type: "memory", kind: "fact", body: "Invented line about a harbour. ".repeat(400) });
+      assert.equal(holdForRemoval(s, made).ok, true);
+      return made;
+    });
+    // Litestream keeps one open on every store.
+    const backup = openDb(join(tmp.root, "data", "tenants", who.storeId, "store", DATABASE_FILE));
+    backup.exec("BEGIN");
+    backup.get("SELECT COUNT(*) AS n FROM sqlite_master");
+    let longest = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 5);
+    const stages = (): Promise<string[]> => inStore((s) => s.removalRecord(id).map((x) => x.stage));
+    try {
+      r.clock.at += REMOVAL_HOLD_MS + 60_000;
+      r.app.accounts.noteRemovalDue(who.storeId, r.clock.at - 1);
+      await r.app.finishDueHolds();
+      await new Promise((res) => setTimeout(res, 20));
+      assert.ok(longest < 2_500, `held up for ${String(Math.round(longest))} ms`);
+      assert.deepEqual((await stages()).slice(-3), ["dark", "chased", "chased"]);
+      assert.equal(r.app.accounts.removalDueAt(who.storeId), r.clock.at + 3_600_000);
+      r.clock.at += 3_600_001;
+      await r.app.finishDueHolds();
+      assert.deepEqual((await stages()).slice(-3), ["dark", "chased", "chased"]);
+      assert.deepEqual(r.events.filter((e) => e.name === "removal.overdue"), []);
+    } finally {
+      clearInterval(beat);
+      backup.close();
+    }
+    const other = openDb(join(tmp.root, "data", "tenants", who.storeId, "store", DATABASE_FILE));
+    other.get("PRAGMA wal_checkpoint(TRUNCATE)");
+    other.close();
+    r.clock.at += 3_600_001;
+    await r.app.finishDueHolds();
+    assert.equal((await stages()).at(-1), "complete");
+    assert.equal(r.app.accounts.removalDueAt(who.storeId), null);
   });
 
   test("several people's due at once: each store's own are erased, with everyone else let in between, and one that fails holds up nobody", async () => {

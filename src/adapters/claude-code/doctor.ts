@@ -2235,9 +2235,11 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
   if (late.length === 0) return [];
   // ERASED, AND NOT EVERYWHERE YET (2027-01-01): the memory is blank, and a step after that keeps failing.
   const behind = late.filter((h) => h.blanked === true).length;
-  const held = late.length - behind;
+  // AND ONE THAT ONLY WAITS FOR THE WRITE-AHEAD FILE, for more than a day: something keeps the store open.
+  const beside = late.filter((h) => h.beside === true).length;
+  const held = late.length - behind - beside;
   const one = held === 1;
-  const tried = late.filter((h) => h.claims > 0 && h.blanked !== true).length;
+  const tried = late.filter((h) => h.claims > 0 && h.blanked !== true && h.beside !== true).length;
   // One cut short has gone dark, so the console has nothing left to remove: only the sweep finishes it.
   const byHand = late.filter((h) => h.unfinished !== true);
   const log = `\`counterparts log\` shows why an erase failed (cli.removal.sweep, ${behind > 0 ? "cli.removal.left, " : ""}holds.threw).`;
@@ -2248,6 +2250,9 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
     behind === 0
       ? null
       : `${String(behind)} ${behind === 1 ? "deletion" : "deletions"} not finished: the ${behind === 1 ? "memory is" : "memories are"} erased, but some of the words may still be in the search index, in a chapter's file under journal/ or in unused parts of the store's files.`,
+    beside === 0
+      ? null
+      : `${String(beside)} ${beside === 1 ? "deletion" : "deletions"} almost finished: the ${beside === 1 ? "memory is" : "memories are"} erased, but something has kept the store open for more than a day, so some of the words may still be in its -wal file. Closing every program that uses this memory empties it.`,
   ].filter((x) => x !== null);
   return [
     finding(
@@ -2258,7 +2263,7 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
       byHand.length === 0
         ? `The background worker finishes ${late.length === 1 ? "it" : "them"} by itself. ${log}`
         : `Erase ${byHand.length === 1 ? "it" : "them"} now: ${byHand.map((h) => `counterparts remove ${h.id} --confirm`).join(" · ")}. ${log}`,
-      { overdue: late.length, tried, ...(behind === 0 ? {} : { behind }) },
+      { overdue: late.length, tried, ...(behind === 0 ? {} : { behind }), ...(beside === 0 ? {} : { beside }) },
     ),
   ];
 }

@@ -2728,6 +2728,15 @@ keeps it now:
   now a busy file or index was said as `complete [1 surface unchased]`. That is left for what was missed before the
   blanking (a capture file that could not be reached), which nobody can try again. A sweep takes one over after an hour,
   then after 2, 4, and so on up to a day; from its first try doctor tells of it.
+- **Done but for the write-ahead file.** The `-wal` can't be emptied while somebody has a read open on it, and on a
+  server the backup always does. The erase waited five seconds for that on the server's one thread, said `complete`
+  over words still in the file, and, once `complete` had to be true, did it all again each hour with a VACUUM the backup
+  then sent. Now nobody waits there (`wait: false`, `db.ts#foldWal`), nothing is done twice, and the record gets a second
+  `chased` row that names the round the file was in. No stage of its own: an older build takes `chased` for what it is.
+  A sweep then only reads the `-wal` (`write-ahead.ts`), every hour, after a day daily, and says `complete` once a later
+  round has written over all of it, or it was emptied. Until a day has passed nobody is told, since nothing is wrong. On a
+  person's own computer nobody has the file open and it is emptied at once; five seconds' wait is kept there. What empties
+  the file on a server is its own matter: `HoldSweepReport.beside` names the databases, and `finishBeside` is asked after.
 - **Its words as learned cues.** The erase asks about its own words. Whoever finishes it doesn't have them, so then every
   cue word no memory holds goes, a faded memory's with them.
 - **The index is owed, in one note for all** (`meta` `cacheErasing`). Two erases at once shared it, and the first to

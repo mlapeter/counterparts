@@ -1021,7 +1021,9 @@ export function createApp(opts: AppOptions): App {
           t.serial(async () => {
             const now = (opts.now ?? Date.now)();
             // A step at a time: between two, everyone else's calls get in. This store's own wait, as they did.
-            const steps = sweepSteps(server.counterpart.store, { now });
+            // It never waits for a file the backup has open: everyone would (`wait`). What an erase then still waits for is
+            // its store's write-ahead file, `swept.beside` below.
+            const steps = sweepSteps(server.counterpart.store, { now, wait: false });
             const others = (): Promise<unknown> => new Promise((r) => setImmediate(r));
             // Before the first too: another person's sweep may have just ended.
             await others();
@@ -1031,6 +1033,9 @@ export function createApp(opts: AppOptions): App {
               step = steps.next();
             }
             const swept = step.value;
+            // `swept.beside`: the databases whose `-wal` still has an erased memory's words, by path. Whatever empties or
+            // overwrites that file is called here, and then `finishBeside` (`cli/removal.ts`) says `complete`.
+            // Until then the sweep looks again by itself (`nextAt`), and an erase it keeps waiting for is told after a day.
             // A HOLD WHOSE ERASE KEEPS FAILING IS SEEN (ROADMAP 11:55): once
             // it is 48 h past its erase time, or claimed by an erase that
             // didn't finish (`overdueHolds`, R1-a), one codes-only log line

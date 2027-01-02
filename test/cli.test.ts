@@ -2840,10 +2840,10 @@ describe("remove — the span buffer is CHASED, and what it cannot reach it name
       // Named as unchased, with the reason and what clears it — not silence,
       // and not a claim that it was done.
       expect(printed).toContain("cache write-ahead log and freed pages (");
-      // It says WHY, what is still true, and the command that finishes it —
+      // It says WHY, what is still true, and what it waits for —
       // never silence and never a claim that it was done.
       expect(printed).toContain("the memory's rows are gone, but its words may remain");
-      expect(printed).toContain("counterparts verify --dir <store> --rebuild");
+      expect(printed).toContain("until whatever has the store open lets it go");
       expect(printed).not.toContain("unchased (dark via the deny-list, never silently dropped): nothing");
       // AND THE DURABLE RECORD SAYS SO TOO. The console's sentence is
       // ephemeral; the record is what a reader has months later, and
@@ -2851,7 +2851,7 @@ describe("remove — the span buffer is CHASED, and what it cannot reach it name
       // a clean-up that gets the file says it (2027-01-01).
       const after = Store.open({ dir, observer: true });
       try {
-        expect(after.removalRecord(id).map((r) => r.stage)).toEqual(["requested", "dark", "chased"]);
+        expect(after.removalRecord(id).map((r) => r.stage)).toEqual(["requested", "dark", "chased", "chased"]);
         expect(printed).toContain("not finished yet");
       } finally {
         after.close();
