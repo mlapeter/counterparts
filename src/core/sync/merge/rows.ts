@@ -19,6 +19,7 @@
  *
  * WHAT STAYS has its reason in `left`, and is still in its own store.
  */
+import { changedAsWritten } from "../handlers/land.js";
 import { HANDOFF_META_SESSION, HANDOFF_ROLE, handoffAuthorship } from "../../handoff/index.js";
 import { unfade } from "../../physics/index.js";
 import { CORRECTED_REASON, provisionalOf, settleDetail } from "../../reconsolidation.js";
@@ -428,14 +429,15 @@ class Reader {
     const now = `${this.keyOf(row, written, names)}${archived === null ? "" : `.a${archived.at.toString(36)}`}`;
     const role = this.roleOf(row);
     if (role === HANDOFF_ROLE) return this.handoff(row, memory, now);
-    const parts = this.inParts(row.id, { memory, strength });
+    const changed = this.store.syncRead((t) => changedAsWritten(this.store, t, row.id));
+    const parts = this.inParts(row.id, { memory, strength, changed });
     if (parts === null) {
       this.stays(row.id, "too-big");
       return false;
     }
     parts.forEach((earlier, i) => {
       const what = `${now}${i === 0 ? "" : `_p${String(i + 1)}`}`;
-      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(names.length > 0 ? { names } : {}), ...(archived === null ? {} : { archived }) };
+      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(changed === null || changed.fields.length === 0 ? {} : { changed }), ...(names.length > 0 ? { names } : {}), ...(archived === null ? {} : { archived }) };
       if (role === "entity") {
         // As it is written out, not as it stands here: a name only a memory kept here says is off it (`withoutKeptNames`).
         const meta = memory.meta;
@@ -589,7 +591,7 @@ class Reader {
    * that stand were written. Null: the memory itself is too big for one entry.
    * What a replacement kept is the `supersede`'s to make.
    */
-  private inParts(id: Ref, whole: { readonly memory: MemoryAsWritten; readonly strength: unknown }): VersionAsWritten[][] | null {
+  private inParts(id: Ref, whole: { readonly memory: MemoryAsWritten; readonly strength: unknown; readonly changed: unknown }): VersionAsWritten[][] | null {
     const size = (x: unknown): number => Buffer.byteLength(JSON.stringify(x), "utf8");
     const room = this.room - size(whole);
     if (room < 0) return null;

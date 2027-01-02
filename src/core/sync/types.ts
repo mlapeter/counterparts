@@ -158,6 +158,12 @@ export interface StrengthCarried {
   readonly returned?: readonly { readonly on: CalendarDate; readonly source: string; readonly weight: number; readonly session: string | null }[];
 }
 
+/** For a memory sent again whole: when it was born, and when and where each field that changed last did, as the sender counts it (`handlers/land.ts`). */
+export interface ChangedThere {
+  readonly born: Instant;
+  readonly fields: readonly { readonly field: string; readonly at: Instant; readonly computer: ComputerId | null }[];
+}
+
 /** A memory, a card or a chapter as its door wrote it, whole. */
 export interface MemoryAsWritten {
   readonly id: Ref;
@@ -202,7 +208,7 @@ export interface ArchivedThere {
 export interface Payloads {
   // Saving
   /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. */
-  save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere };
+  save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere };
   /** What was added at the end of a session's journal. `before` is the hash of the body it was added to. */
   "journal.append": { readonly id: Ref; readonly added: string; readonly before: WordsHash; readonly meta: Readonly<Record<string, unknown>>; readonly model: string | null };
   /** Two tellings of one thing. Joined whichever way round they arrive. */
@@ -296,7 +302,7 @@ export interface Payloads {
   };
 
   // People's cards
-  "card.save": { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere };
+  "card.save": { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere };
   "card.revise": { readonly id: Ref; readonly saw: WordsHash; readonly after?: Instant; readonly title?: string | null; readonly body?: string; readonly aliases?: readonly string[]; readonly subjectKind?: SubjectKind | null; readonly model: string | null; readonly reason: string };
   /** What a belief rests on. `filed` false takes one off. */
   support: { readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean };

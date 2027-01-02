@@ -30,7 +30,7 @@
  */
 import { correctedOrChanged } from "../store/owner-op-seam.js";
 import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
-import { firstOf, nameInTrail } from "./named.js";
+import { firstOf, forgetStands, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
 import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
@@ -421,6 +421,7 @@ export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): vo
     blankWords(t.db, r, at);
     // What it had changed or corrected while sync was off is in no entry, and stays so (`merge/rows.ts`, `settlesLeft`).
     if (t.get(`${DELETE_KEY.LEFT}${r}`) !== undefined && t.get(STATE.ROWS_OWED) === undefined && t.get(STATE.LOG_IDENTITY) === undefined && t.db.get("SELECT 1 FROM contradictions WHERE (a = ? OR b = ?) AND state = 'settled' AND via IS NULL", r, r) !== undefined) t.set(STATE.ROWS_OWED, "new");
+    forgetStands(t, r);
     for (const k of [DELETE_KEY.SINCE, DELETE_KEY.UNDID, DELETE_KEY.LEFT]) t.set(`${k}${r}`, null);
     // Who was last with one of its tags: the tag is in the key.
     for (const k of keysUnder(t, tagsOf(r))) t.set(`${tagsOf(r)}${k.ref}`, null);

@@ -11,13 +11,13 @@
 import { asWritten } from "../as-written.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { isRef } from "../kinds.js";
-import { setStamps, stampsOf } from "./land.js";
+import { setStamps, stampsOf, stampsThere } from "./land.js";
 import { notOfAnUndoneNight } from "./night-undone.js";
 import { ownTagsAfter } from "./order.js";
 import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionKind, ArchivedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
+import type { ActionKind, ArchivedThere, ChangedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
 
 /** Where an arriving memory keeps its project, as a git address: this computer may have no folder for it. */
 export const PROJECT_META = "projectAddress";
@@ -25,6 +25,7 @@ export const PROJECT_META = "projectAddress";
 export interface Carried {
   readonly earlier?: readonly VersionAsWritten[] | undefined;
   readonly strength?: StrengthCarried | undefined;
+  readonly changed?: ChangedThere | undefined;
   /** Leave it out of recall from birth (a handoff's earlier words; one the librarian archived where it comes from). */
   readonly archived?: ArchivedThere | undefined;
 }
@@ -41,8 +42,8 @@ export function bear<K extends ActionKind>(ctx: ApplyContext<K>, m: MemoryAsWrit
   if (earlier.length > 0 || carried.strength !== undefined) {
     store.adoptHistory(id, { earlier, ...(carried.strength === undefined ? {} : { strength: carried.strength }) });
     // Those changes were made there, not here.
-    const stamps = stampsOf(store, tables, id);
-    setStamps(store, tables, id, Object.fromEntries(Object.entries(stamps).map(([f, s]) => [f, [s[0], action.computer] as const])));
+    const stamps = carried.changed === undefined ? stampsOf(store, tables, id) : stampsThere(carried.changed, action.computer, ctx.receivedAt);
+    setStamps(store, tables, id, Object.fromEntries(Object.entries(stamps).map(([f, s]) => [f, carried.changed === undefined ? ([s[0], action.computer] as const) : s])));
   }
   if (m.confidence !== null) store.setBeliefFields(id, { confidence: m.confidence });
   addMarks(store, tables, id, m);

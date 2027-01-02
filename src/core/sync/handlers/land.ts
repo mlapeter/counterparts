@@ -22,7 +22,7 @@ import type { MemoryStatus, SaidBy } from "../../store/marks.js";
 import type { Store } from "../../store/index.js";
 import type { ApplyContext } from "../apply.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionKind, ComputerId, Instant, Ref } from "../types.js";
+import type { ActionKind, ChangedThere, ComputerId, Instant, Ref } from "../types.js";
 
 /** What a change can carry. Absent keeps; null clears (a null `meta` value is a value). */
 export interface FieldPatch {
@@ -47,9 +47,6 @@ const COLUMNS = {
 type Column = keyof typeof COLUMNS;
 /** Whose loss is somebody's words or date, so the losing side is kept as a version. */
 const WORTH_KEEPING: ReadonlySet<string> = new Set(["title", "body", "eventDate", "occurredOn", "happenedOn"]);
-
-/** Not a field of the row: when it was last replaced by another memory. */
-export const REPLACED = "$replaced";
 
 const stampKey = (id: Ref): string => `stamp.${id}`;
 
@@ -87,6 +84,13 @@ const bornKey = (id: Ref): string => `stand.born.${id}`;
 export function noteBorn(tables: SyncTables, id: Ref, at: Instant, came: Instant | null): void {
   if (came !== null && came < at && came < Number(tables.get(bornKey(id)) ?? Infinity)) tables.set(bornKey(id), String(came));
 }
+export function bornThere<K extends "save" | "card.save">(ctx: ApplyContext<K>): void {
+  const { memory, changed } = ctx.payload;
+  const id = ctx.here(memory.id);
+  noteBorn(ctx.tables, id, ctx.action.at, ctx.receivedAt);
+  // Its sender knew already that the account had it before the moment it says.
+  if (changed !== undefined && changed.born < ctx.action.at) noteBorn(ctx.tables, id, ctx.action.at, changed.born);
+}
 const bornOf = (tables: SyncTables, row: { readonly id: Ref; readonly created_at: number | null }): Instant => Math.min(row.created_at ?? 0, Number(tables.get(bornKey(row.id)) ?? Infinity));
 
 /** When each field that ever changed here last did. One that isn't named is as it was born. */
@@ -120,7 +124,6 @@ function history(store: Store, tables: SyncTables, id: Ref): { readonly f: Stamp
   const since = store.versions(id).filter((v) => v.seq > rev);
   const was = [...since.map((v) => fieldsOf(id, v)), fieldsOf(id, row)];
   since.forEach((v, i) => {
-    if (v.successor_id !== null) f[REPLACED] = [Math.max(v.archived_at, (f[REPLACED]?.[0] ?? -1) + 1), own];
     const before = was[i] as Record<string, unknown>;
     const after = was[i + 1] as Record<string, unknown>;
     const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k]));
@@ -130,6 +133,40 @@ function history(store: Store, tables: SyncTables, id: Ref): { readonly f: Stamp
   });
   return { f, over };
 }
+
+/** What a memory sent whole says of its changes: a later reader counts them as this computer does. */
+export function changedAsWritten(store: Store, tables: SyncTables, id: Ref): ChangedThere {
+  const row = store.row(id);
+  const own = tables.computer();
+  return {
+    born: row === undefined ? 0 : bornOf(tables, row),
+    fields: Object.entries(stampsOf(store, tables, id)).map(([field, [at, computer]]) => ({ field, at, computer: computer === "" ? own : computer })),
+  };
+}
+
+/** The same, read: nothing counts from later than the account had it. */
+export function stampsThere(changed: ChangedThere, by: ComputerId, came: Instant | null): Stamps {
+  const at = (t: Instant): Instant => (t === ALWAYS ? t : Math.min(t, came ?? Infinity));
+  return Object.fromEntries(changed.fields.map((x) => [x.field, [at(x.at), x.computer ?? by] as const]));
+}
+
+/** This computer's own memory, sent whole and read back: its changes count from no later than the account had them. */
+export function ownSent(store: Store, tables: SyncTables, id: Ref, changed: ChangedThere, came: Instant): void {
+  const f = stampsOf(store, tables, id);
+  const own = tables.computer() ?? "";
+  const there = stampsThere(changed, own, came);
+  let moved = false;
+  for (const x of changed.fields) {
+    const [now, is] = [f[x.field], there[x.field] as Stamp];
+    if (now === undefined || now[0] !== x.at || now[1] !== (x.computer ?? own) || now[0] === is[0]) continue;
+    f[x.field] = is;
+    moved = true;
+  }
+  if (moved) setStamps(store, tables, id, f);
+}
+
+/** A field that no later change takes (`reminders.ts`). */
+export const ALWAYS: Instant = Number.MAX_SAFE_INTEGER;
 
 export function setStamps(store: Store, tables: SyncTables, id: Ref, f: Stamps): void {
   tables.set(stampKey(id), JSON.stringify({ rev: store.row(id)?.revision ?? 0, f }));
@@ -149,7 +186,7 @@ export function landFields<K extends ActionKind>(
   ctx: ApplyContext<K>,
   id: Ref,
   patch: FieldPatch,
-  how: { readonly stamp: Stamp; readonly after?: Instant | undefined; readonly saw: string; readonly model: string | null; readonly reason: string },
+  how: { readonly stamp: Stamp; readonly after?: Instant | undefined; readonly counted?: boolean; readonly saw: string; readonly model: string | null; readonly reason: string },
 ): Landed {
   const { store, tables } = ctx;
   const row = store.row(id);
@@ -163,7 +200,7 @@ export function landFields<K extends ActionKind>(
   for (const f of Object.keys(COLUMNS) as Column[]) if (patch[f] !== undefined) incoming[f] = patch[f];
   for (const [k, v] of Object.entries(patch.meta ?? {})) incoming[`meta.${k}`] = v;
 
-  const stamp: Stamp = [counted(how.stamp[0], how.after, ctx.receivedAt), how.stamp[1]];
+  const stamp: Stamp = how.counted === true ? how.stamp : [counted(how.stamp[0], how.after, ctx.receivedAt), how.stamp[1]];
   for (const [f, v] of Object.entries(incoming)) {
     const wonBy = later(stamp, stamps[f] ?? born);
     if (!same(now[f], v)) (wonBy ? wins : loses)[f] = v;

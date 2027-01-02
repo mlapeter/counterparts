@@ -37,6 +37,7 @@ const version = shape({ reason: text, title: nul(text), body: text, meta: bag, l
 const strength = shape({ uses: num, reinforcedDays: count, consolidated: flag, promotedIdentity: flag, protected: flag, legacy: flag, fade: num, lastUsedOn: nul(day), returned: opt(list(shape({ on: day, source: text, weight: num, session: nul(text) }))) });
 const salience = shape({ novelty: nul(num), relevance: num, emotional: num, predictive: num, claimed: opt(nul(num)) });
 const archived = shape({ reason: text, at: num });
+const changed = shape({ born: num, fields: list(shape({ field: text, at: num, computer: nul(ref) })) });
 /** Which settle or replacement (`named.ts`). */
 const name = shape({ at: num, computer: nul(ref) });
 const first = shape({ at: num, computer: nul(ref), came: opt(num) });
@@ -63,7 +64,7 @@ interface KindSpec<P> {
 const none = (): readonly Ref[] => [];
 
 export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
-  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
+  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
   "journal.append": { fields: { id: memoryRef, added: text, before: text, meta: bag, model: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id] },
   same: { fields: { later: memoryRef, earlier: memoryRef, via: one("relay", "night") }, needs: (p) => [p.later, p.earlier], words: none },
 
@@ -106,7 +107,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   // The page's words are its own. A writer that knows it quotes a memory names it in the draft's `words`.
   "page.write": { fields: { title: nul(text), body: text, saw: nul(text), by: text, reason: text, cleared: flag, meta: bag, model: nul(text) }, needs: none, words: none },
 
-  "card.save": { fields: { memory, names: opt(list(memoryRef)), name: text, aliases: list(text), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
+  "card.save": { fields: { memory, names: opt(list(memoryRef)), name: text, aliases: list(text), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
   "card.revise": { fields: { id: memoryRef, saw: text, after: opt(num), title: opt(nul(text)), body: opt(text), aliases: opt(list(text)), subjectKind: opt(nul(text)), model: nul(text), reason: text }, needs: (p) => [p.id], words: (p) => [p.id] },
   support: { fields: { belief: memoryRef, memory: memoryRef, stance: one("support", "contrary"), route: text, filed: flag }, needs: (p) => [p.belief, p.memory], words: none },
 

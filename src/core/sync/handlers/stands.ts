@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 
 import { CORRECTED_REASON, SETTLE_ACTORS, SLOT_SOURCE, supersede, undo } from "../../reconsolidation.js";
 import { changedFade } from "../../physics/index.js";
-import { causesOf, causesStanding, isBeaten, momentOf, nameInTrail, noteCause, sameName, settleBack } from "../named.js";
+import { TWO, TWO_SOURCE, stillTwo, causesOf, causesStanding, isBeaten, momentOf, nameInTrail, noteCause, sameName, settleBack } from "../named.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { ContradictionRow, MemoryRow, Store } from "../../store/index.js";
 import type { SettleHow } from "../../types.js";
@@ -242,8 +242,6 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
  * long as both stand, asked when the later of the two was made. Every computer
  * finds it by itself, so it never travels.
  */
-export const TWO_SOURCE = "sync";
-const TWO = "stand.two.";
 function twoSuccessors(store: Store, t: SyncTables, old: Ref, standing: readonly Cause[], successors: readonly Ref[]): void {
   const had = JSON.parse(t.get(`${TWO}${old}`) ?? "[]") as Ref[];
   const since = (x: Ref): Instant => Math.max(...standing.filter((c) => c.by === x).map((c) => momentOf(t, c)));
@@ -258,9 +256,6 @@ function twoSuccessors(store: Store, t: SyncTables, old: Ref, standing: readonly
   }
   for (const x of new Set([...had.flatMap((id) => store.contradiction(id)?.a ?? []), ...want.map((w) => w.x)])) questionsOn(store, t, x);
 }
-/** Does anything still have two successors that these are? */
-const stillTwo = (t: SyncTables, id: Ref): boolean => t.db.get("SELECT 1 FROM sync_state WHERE key LIKE ? AND instr(value, ?) > 0", `${TWO}%`, id) !== undefined;
-
 // ── whose it was ────────────────────────────────────────────────────────────
 
 /** Was this said here? Then the person is told when another takes its place. In a move-in there is no other side to tell them. */

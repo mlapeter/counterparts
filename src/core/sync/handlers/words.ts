@@ -4,23 +4,23 @@ import { mergeDayArchive } from "../defaults.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
-import { MADE_BY_A_SETTLE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
-import { landFields, noteBorn, ownLanded } from "./land.js";
+import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
+import { landFields, bornThere, noteBorn, ownLanded, ownSent } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
-import { TWO_SOURCE, actorOf, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
+import { actorOf, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
 import { correctsDeleted } from "../deletes.js";
 import type { ContradictionRow, Store } from "../../store/index.js";
 import type { Handler, Outcome } from "../apply.js";
 import type { Cause } from "../named.js";
 import type { SyncTables } from "../tables.js";
-import type { AnyAction, Instant, Ref } from "../types.js";
+import type { AnyAction, ChangedThere, Instant, Ref } from "../types.js";
 import type { Answer } from "./stands.js";
 
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
 export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
-  noteBorn(ctx.tables, ctx.here(ctx.payload.memory.id), ctx.action.at, ctx.receivedAt);
-  const out = byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
+  bornThere(ctx);
+  const out = byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived, changed: ctx.payload.changed }));
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
   return out;
 };
@@ -233,7 +233,12 @@ const UNDO_UNKNOWN = "undo-unknown";
  * what was done here at the keyboard meanwhile (an undo of the answer that had beaten another) is brought to what stands.
  */
 export function ownCame(store: Store, tables: SyncTables, a: AnyAction, receivedAt: Instant): Outcome | null {
-  if (a.kind === "save" && a.payload !== null) noteBorn(tables, tables.here((a.payload as { memory: { id: Ref } }).memory.id), a.at, receivedAt);
+  if ((a.kind === "save" || a.kind === "card.save") && a.payload !== null) {
+    const p = a.payload as { readonly memory: { readonly id: Ref }; readonly changed?: ChangedThere };
+    const id = tables.here(p.memory.id);
+    noteBorn(tables, id, p.changed?.born ?? a.at, receivedAt);
+    if (p.changed !== undefined) ownSent(store, tables, id, p.changed, receivedAt);
+  }
   if ((a.kind === "revise" || a.kind === "card.revise") && a.payload !== null) {
     const p = a.payload as { readonly id: Ref; readonly after?: Instant };
     ownLanded(store, tables, tables.here(p.id), a.at, p.after, receivedAt);

@@ -88,6 +88,18 @@ export function noteSettleUndone(t: SyncTables, x: Ref, y: Ref, n: Name): void {
   for (const m of [x, y]) noteCauseBack(t, m, { ...n, by: null, why: CORRECTED });
 }
 
+/** The question two successors of one memory are (`handlers/stands.ts#twoSuccessors`): its source, and where each memory's are kept. */
+export const TWO_SOURCE = "sync";
+export const TWO = "stand.two.";
+/** Does anything still have two successors that these are? */
+export const stillTwo = (t: SyncTables, id: Ref): boolean => t.db.get("SELECT 1 FROM sync_state WHERE key LIKE ? AND instr(value, ?) > 0", `${TWO}%`, id) !== undefined;
+/** A memory is erased: what put it away, and what took its place, is asked no more. */
+export function forgetStands(t: SyncTables, id: Ref): void {
+  const pairs = list<Ref>(t, `${TWO}${id}`);
+  for (const key of [`${TWO}${id}`, outKey(id), backKey(id)]) t.set(key, null);
+  for (const p of pairs) if (!stillTwo(t, p)) t.db.run("UPDATE contradictions SET state = 'withdrawn', how = NULL, via = NULL, settled_day = NULL WHERE id = ? AND source = ? AND (state = 'unsettled' OR via IS NOT NULL)", p, TWO_SOURCE);
+}
+
 // ── when ────────────────────────────────────────────────────────────────────
 
 /** The account took it, or had taken it, at `came`: before the moment it says, where its clock ran ahead. */
