@@ -1105,7 +1105,8 @@ describe("a computer that had sync off while the others went on", () => {
     pass(DAY + HOUR);
     expect((await syncRound(a.store, () => log, {})).stopped).toBeNull();
     const steps = sweepSteps(a.store, { now: a.now });
-    steps.next();
+    // An erase is done in several steps, and others get in between any two.
+    while (!all.some((id) => a.store.isErased(id))) expect(steps.next().done).not.toBe(true);
     const gone = all.filter((id) => a.store.isErased(id));
     expect(gone.length).toBe(1);
     const asked = all.find((id) => !a.store.isErased(id))!;
@@ -1654,6 +1655,41 @@ describe("a computer that had sync off while the others went on", () => {
     await rounds(a, b, c);
     for (const x of [a, b, c]) expect([x.name, x.store.isErased(other), holding(x.dir, "sextant")]).toEqual([x.name, true, []]);
   });
+
+  for (const how of ["more waits than one request takes, and the line drops after the first", "it is written while a round is sending"] as const)
+    test(`a memory nobody else ever got, and what says it was written after its delete: ${how}, and the computer is lost`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const QUOTE = "Wendel keeps the brass sextant beneath the chapel organ.";
+      const [one, other] = [await save(a, "The blue boat is moored at the mill."), await save(a, "The blue boat is moored at the lock.")];
+      await rounds(a, b);
+      const id = await save(a, QUOTE);
+      await remove(a, id);
+      await round(a);
+      const quote = async (): Promise<void> => void (await a.server.call("remember", { settle: { holds: other, over: one, how: "changed", why: `Odile said so. ${QUOTE}` } }));
+      const drops = how.startsWith("more");
+      if (drops) await quote();
+      for (let i = 0; i < 4; i += 1) await save(a, `The ferry left the ${["north", "south", "east", "west"][i]!} pier at ${String(i + 3)}.`);
+      const sent: string[][] = [];
+      const line = Object.assign(Object.create(log) as FakeLog, {
+        append: async (to: Parameters<FakeLog["append"]>[0], batch: readonly AnyAction[]) => {
+          if (drops && sent.length === 1) throw new Error("the line dropped");
+          const out = await log.append(to, batch);
+          sent.push(batch.map((x) => x.kind));
+          if (!drops && sent.length === 1) await quote();
+          return out;
+        },
+      });
+      await syncRound(a.store, () => line, { batch: 2 }).catch(() => undefined);
+      expect(await inLog("sextant")).toBe(true);
+      // The delete that names it, and then what it names.
+      expect(sent.flat().filter((k) => k === "hold" || k === "settle")).toEqual(["hold", "settle"]);
+      for (let i = 0; i < 4; i += 1) {
+        await rounds(b);
+        pass(13 * HOUR);
+      }
+      await rounds(b);
+      expect(holding(b.dir, "sextant")).toEqual([]);
+    });
 
   test("an answer about two others, heard after this computer erased what its reason quotes, isn't told again from here", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];

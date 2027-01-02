@@ -726,6 +726,8 @@ export interface SessionEndDepositContext extends DepositContext {
 
 export type DepositReason =
   | "minted"
+  /** The same words as a forgotten memory, which is back (`bring-back.ts`). */
+  | "brought-back"
   | "observer"
   | "malformed"
   | "duplicate-content"
@@ -763,6 +765,13 @@ export interface DepositResult {
   /** The secret families the gate took out of this deposit (`encode/secrets.ts`),
    *  accepted or refused. Names only, never a value. Absent when it took nothing. */
   readonly redacted?: readonly string[];
+  /** With `brought-back`: the day that memory had been let go, when its event says. */
+  readonly broughtBack?: { readonly letGoOn: string | null };
+  /**
+   * With `duplicate-content`, when a newer memory took the place of the one these words made (2027-01-02): which,
+   * the day it did, and the newer one. `now` null: that one is held for deletion, and is never named.
+   */
+  readonly replaced?: { readonly id: string; readonly title: string; readonly on: string | null; readonly now: { readonly id: string; readonly title: string } | null };
   /** Span hashes this deposit took off the sweep's input pile. */
   readonly covers: readonly string[];
   /** Intake's own name for a malformed draft (`KIND_UNKNOWN`, `CONTENT_EMPTY`,

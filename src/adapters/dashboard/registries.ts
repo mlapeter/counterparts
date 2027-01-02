@@ -28,6 +28,7 @@ import type { MergeRecord, Phase } from "../../core/sleep/index.js";
 // A TYPE import, erased at runtime: the caller-universality test's own rule
 // (`test/cli.test.ts`) is that a type import reaches no function on that seam.
 import type { UnmergeRecord } from "../../core/store/owner-op-seam.js";
+import { BROUGHT_BACK_EVENT } from "../../core/bring-back.js";
 import type { PressureIncrement } from "../../core/schemas/index.js";
 import type { Band, Kind } from "../../core/types.js";
 import {
@@ -180,6 +181,7 @@ export type DurableEventName =
   | PruneRecord["event"]
   | MergeRecord["event"]
   | UnmergeRecord["event"]
+  | typeof BROUGHT_BACK_EVENT
   | PressureIncrement["event"]
   | typeof GATE_CHUNK_EVENT
   | typeof GATE_DEPOSIT_EVENT
@@ -316,6 +318,7 @@ export const DURABLE_EVENTS = {
   "gate.chunk": "a swept chunk met the gate battery",
   "gate.deposit": "an authored deposit met the gate battery (which gates acted, and what they refused)",
   "memory.pruned": "a memory was let go at the floor",
+  "memory.brought-back": "a memory that had been let go was said again, and is back",
   "memory.merged": "a duplicate was merged into its original",
   "memory.unmerged": "you put back a row a merge had archived (repair-merged-beliefs)",
   "recall.decision": "a turn decided what came to mind (and what stayed quiet)",

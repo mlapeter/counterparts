@@ -2692,7 +2692,7 @@ export class Schemas {
       refused[reason] = (refused[reason] ?? 0) + 1;
       return false;
     };
-    const offered = tallyTags(this.store).filter((t) => {
+    const offered = tallyTags(this.store.asShown()).filter((t) => {
       if (!clearsTopicBar(t)) return false;
       // Any of its words: a later merge can move the canonical word, and the same cluster is one topic.
       if (t.words.some((w) => topics.has(w))) return false;

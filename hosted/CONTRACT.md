@@ -549,11 +549,20 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       guard as the SQLite download (signed in, not pending delete, same origin, CSRF); audited as `account.exported`
       with detail `readable`; logged as `export.readable` / `export.readable.failed` by `storeTag`. Scratch sits outside
       the tenant's folder, so it never counts against the store's quota, and a store over its quota can still take it.
-      One readable download at a time per process: a second while one is being made gets `429` and "Another
-      download is being prepared; try again in a minute." (the SQLite download is not held). Over 65,535 files or
+      One is MADE at a time per process: a second meanwhile gets `429` and "Another download is being prepared; try
+      again in a minute." (the SQLite download is not held). Made, it keeps nobody waiting, however slowly it is read. Over 65,535 files or
       4 GiB the zip refuses (no ZIP64; the format's top values are its sentinels).
+    - **How much waits on the disk for its readers is bounded, for both** (`src/downloads.ts`): of each kind one an account
+      (asked for again, the earlier is let go), and no new one while other accounts' take 256 MB (readable) or 1 GB (SQLite),
+      a store's size counted from the start. Past that a `429` says many downloads are under way. Not by how many accounts:
+      ten that never read had kept everybody out. About eleven full stores (100 MB) that never read still could,
+      and about three the readable one, if their zips are as large (mostly they are smaller).
+    - **Deleting the account now, or its deadline, ends its downloads**: cut off, the files gone with the rest. A delete
+      that is only scheduled lets one under way finish. **A memory erased while its account's SQLite copy is being read**
+      stays in that copy until it is sent or let go, 30 minutes at most.
     - **Both downloads, on a hang-up**: the close is watched from before the copy is made; a person gone by then gets
-      nothing sent, and the send itself is a `pipeline` with a deadline (`EXPORT_SEND_MS`, 30 minutes), so the file
+      nothing sent, and the send itself is a `pipeline` with a deadline (`EXPORT_SEND_MS`, 30 minutes; and
+      `EXPORT_IDLE_MS`, 5 minutes, while the reader takes nothing), so the file
       is closed and the scratch removed whatever happens. The audit row is written only when the whole file went.
 
 ### Operations (OL2b: `src/limits.ts`, `src/backup.ts#restore`, `src/main.ts`, `src/counts.ts`, `src/alerts.ts`, `Dockerfile`, `docs/hosted/RUNBOOK.md`)
@@ -1335,9 +1344,27 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **At most one renewal at a time gives a computer's sign-in new tokens.** Spending the refresh token is one write. Whoever
       comes with one spent within the last 30 seconds gets a 503, `temporarily_unavailable`: nothing is given and nothing
       ends (`oauth-adapter.ts#JUST_RENEWED_MS`). A sign-in disconnected during its renewal gets no token either.
-    - **One lost answer to a renewal doesn't sign a computer out.** Its last refresh token is taken once more for ten
-      minutes after it was spent, unless the one that followed has been used. What the lost answer held is spent then, so
-      if two hold one sign-in, it ends as soon as the other comes. An AI's sign-in has no such second time.
+    - **One lost answer to a renewal doesn't sign a computer out.** Its last refresh token is taken once more within
+      seven days after it was spent, as long as nothing of the answer was ever used, for a call or for a renewal: a laptop
+      closed at that moment is rarely open again in minutes. What the lost answer held is spent then, so if two hold one
+      sign-in, it ends as soon as the other comes. Disconnecting the computer or closing the account ends both at once. An
+      AI's sign-in has no such second time.
+    - **A computer has one sign-in.** When it registers with a new one, the one it had ends, whoever holds it. That goes by
+      the computer's id: a memory folder that was copied or put back from a backup signs in under a new id, and the old
+      sign-in stays on the account page until the person disconnects it or it runs out. And any computer signed in to the
+      account can end another's sign-in by registering under its id; that one then asks its person to sign in again.
+    - **What a thief could do with a copy of that one spent token.** They can't sign in with it once the computer has
+      made a single call with the new one, normally within a second; but whoever brings a spent token then ends that
+      computer's sign-in, and the person has to sign in again. If the answer really was lost, whoever brings the old token first, in those
+      seven days, is signed in as that computer: able to read the whole memory that is synced, and to add, change and delete in it, until the sign-in ends.
+      It ends the moment the real computer wakes and asks, within that token's own 30 days; later than that the server no
+      longer knows the token, and it ends when the person signs in on that computer again under the same id; otherwise the
+      person disconnects it on the account page (a folder that was copied, restored or moved to another disk, or that lost
+      its key, gets a new id). The person sees it there: sync
+      has stopped and asks them to sign in again. Until then the account page shows that computer as used at a time when it was off, and disconnecting it
+      there ends it. If the real computer comes first, the thief gets nothing, and asking ends the sign-in, which the
+      person sees in the same way. On the computer the token is kept encrypted, with its key in another place
+      (`src/core/sync/CONTRACT.md`), so a copied memory folder doesn't hold it.
     - **A computer's name is the one the person saw when they allowed it.** It comes from the sign-in, never from a later
       request, is theirs to change on the account page, and is kept in their own store only: the sign-in's record lets
       it go once the store has it (`OidcStore#forgetClientName`). It goes when the computer leaves.
@@ -1714,9 +1741,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
 
 53. **Erased words leave the file beside a store too** (2027-01-02; `src/side-file.ts`, `src/clear-file.ts`; the number
-    before is kept for work under way). An erase takes a memory's words out of the rows at once and rebuilds the store's
-    file. Where they still are after that, and for how long:
-    - **The store's own file**, until Litestream next folds the write-ahead file (`-wal`) into it: about a minute.
+    before is kept for work under way). An erase takes a memory's words out of the rows at once, in pieces of about 25 ms with
+    everybody's calls let in between. Old copies stay in unused parts of the store's two files until each is written anew
+    (`src/rewrite.ts`), and the record says `complete` only after both. Where the words still are, and for how long:
+    - **The database file**: written anew right after the erase, then until Litestream next folds the write-ahead file
+      (`-wal`) into it: about a minute.
+    - **The search index's file**: written anew after a minute without a call of that person's, and no later than an
+      hour after the erase, called or not. It is never backed up.
     - **The `-wal`.** Backups keep it open, so it can't be emptied. Once it has begun again at its start, and two looks 25 s
       apart found it so, SQLite writes over the old part. In real time beside Litestream: a minute or two, at most three
       in the runs in NOTES, with a save every 10 s, every two minutes or none. A look opens no store.
@@ -1728,9 +1759,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       there a day after the erase are said there too, once a day.
     - **What it costs others.** While it writes over, the store's own calls wait behind it, and a save from another process
       waits: two seconds as a rule and four at the very most, inside the five it waits. The process
-      that does it is started before that, with nobody waiting for it, however long it takes. The erase's own rebuild holds saves
-      longer than that, and has no such limit: on a slow disk it can pass the five seconds, and that save fails.
-    - **Owed after a restart too** (`side_files` in the accounts database: a round and times, no words). With backups on, each
+      that does it is started before that, with nobody waiting for it, however long it takes. The writing anew is in a process
+      of its own too, one file at a time, with only that person's calls waiting: at 30,000 memories 0.3 s, then 2 to 3.5 s
+      for the index. It is killed after 4 s for the database file (about 500 MB on a fast disk) and 30 s for the index, and
+      that counts as a fault. The store's worker, outside that queue, waits for the database file up to five seconds.
+    - **Owed after a restart too** (`side_files` and `rewrites` in the accounts database: rounds, numbers and times, no words). With backups on, each
       store nothing was noted for is looked at once after a start, which also clears what older builds left.
     - **Only stores.** The accounts, sign-in and host databases have a `-wal` of their own, and nothing clears those.
 

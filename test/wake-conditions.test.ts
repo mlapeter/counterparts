@@ -12,13 +12,15 @@ import { join } from "node:path";
 import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
 import type { HookInput } from "../src/adapters/claude-code/hooks.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeVerdict } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { laterQuote } from "../src/core/handoff/index.js";
 import { newerThan, withNewer } from "../src/core/recall/standing.js";
 import { FOLD_SOURCE, supersede } from "../src/core/reconsolidation.js";
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_LINE_BYTES, saidLine, sharingAsks } from "../src/core/said-line.js";
+import { AWAY_LINE, CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_LINE_BYTES, saidLine, sharingAsks } from "../src/core/said-line.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
+import { releaseHold } from "../src/core/removal-hold.js";
 import type { MemoryRow } from "../src/core/store/index.js";
 
 const DAY = 86_400_000;
@@ -527,6 +529,82 @@ describe("a request added in a later version (review of eca0f4f2b)", () => {
     });
   }
 
+  /** The newer one is written in /shed; that folder is `mode` from now on. */
+  const shed = (mode: "on" | "off"): void => writeScopes(scopesPath(join(root, "claude-code.json")), setScope(setScope(null, GARDEN, "on", { at: today() }), "/shed", mode, { at: today() }));
+  /** The wake's lines on the older one, read in its own folder. */
+  const told = (w: string, id: string): string[] => w.split("\n").filter((l) => l.includes(id));
+
+  for (const on of [true, false]) for (const [name, more] of KINDS) {
+    const seen = async (own: string): Promise<{ old: string; later: string }> => {
+      shape(on);
+      page();
+      shed("on");
+      start(0);
+      const old = await remember(0, `Rosa's farewell tea is set. ${own}${MORE}`, { title: TITLE, ...more });
+      clock += 60_000;
+      const later = await remember(1, `Rosa's farewell tea is in the hall. ${MORE} ${ASK}`, { title: "In the hall", about: "work", updates: old, how: "open" }, "/shed");
+      await turnEnd(0);
+      clock += 60_000;
+      return { old, later };
+    };
+    const where = `${name}, shape ${on ? "on" : "off"}`;
+
+    test(`${where}: a newer one whose folder is off is never quoted, and the line says that it asks, or that there is a condition`, async () => {
+      const { old } = await seen("");
+      never(start(20));
+      shed("off");
+      for (const wait of [0, DAY]) {
+        clock += wait;
+        const w = start(21);
+        expect(w).not.toContain("Mark");
+        for (const l of w.split("\n")) if (l.includes("Rosa")) expect(l).toContain(AWAY_LINE);
+        for (const l of told(w, old)) expect(l.includes(AWAY_LINE) || l.includes(CONDITION_LINE)).toBe(true);
+      }
+      shed("on");
+      never(start(22));
+    });
+
+    test(`${where}: what the older one asks itself is still said, and nothing beside it when that is the same`, async () => {
+      const { old } = await seen(`${ASK} `);
+      shed("off");
+      const w = start(21);
+      never(w);
+      expect(w).not.toContain(AWAY_LINE);
+      for (const l of told(w, old)) expect(l.includes(ASK) || l.includes(CONDITION_LINE)).toBe(true);
+    });
+
+    test(`${where}: a newer one being deleted says nothing through it until an undo`, async () => {
+      const { later } = await seen("");
+      await new McpServer({ counterpart: c, session: session(1), scope: "/shed", registryDir: join(root, "registry"), now: () => clock }).call("recall", { ids: [later] });
+      const s = new McpServer({ counterpart: c, session: session(1), scope: "/shed", registryDir: join(root, "registry"), now: () => clock });
+      await s.call("recall", { ids: [later] });
+      await s.call("remember", { remove: { id: later } });
+      expect(c.store.deniedIds()).toContain(later);
+      const w = start(20);
+      expect(w).not.toContain("Mark");
+      expect(w).not.toContain(AWAY_LINE);
+      expect(releaseHold(c.store, later).ok).toBe(true);
+      never(start(21));
+    });
+  }
+
+  for (const on of [true, false]) test(`the folder that is off, shape ${on ? "on" : "off"}: these wakes do name the older one`, async () => {
+    shape(on);
+    page();
+    shed("on");
+    start(0);
+    const old = await remember(0, "Rosa's farewell tea is set.", { title: TITLE, about: "work", unresolved: true });
+    clock += 60_000;
+    await remember(1, `Rosa's farewell tea is in the hall. ${ASK}`, { title: "In the hall", about: "work", updates: old, how: "open" }, "/shed");
+    await turnEnd(0);
+    clock += 60_000;
+    expect(told(start(20), old).join()).toContain(ASK);
+    shed("off");
+    const off = told(start(21), old);
+    expect(off.length).toBeGreaterThan(0);
+    for (const l of off) expect(l).toContain(AWAY_LINE);
+  });
+
   for (const on of [true, false]) test(`an update that asks nothing costs the older one no line, shape ${on ? "on" : "off"}`, async () => {
     shape(on);
     start(0);
@@ -622,6 +700,8 @@ describe("recall's lists, from the review of eca0f4f2b", () => {
     for (let i = 0; i < 30; i++) ids.push(await remember(0, `Plank ${String(i)} is ${"abcdefghijklmnopqrstuvwxyzabcde"[i] ?? ""}${String(i * 7919)}. ${LONG}`, { unresolved: true, title: `Plank ${String(i)}` }));
     const one = await scansIn(() => sharingAsks({ body: LONG }));
     expect(one).toBeGreaterThan(0);
+    // A save searches those it lists as similar (2027-01-02), so each is written once more: none is remembered from there.
+    for (const [i, id] of ids.entries()) c.store.revise(id, { body: `Plank ${String(i)} again. ${LONG}` });
     expect(await scansIn(() => recall("still open"))).toBe(20 * one);
     expect(await scansIn(() => recall("still open"))).toBe(0);
     const top = String(((await recall("still open"))["items"] as Item[])[0]?.["id"]);

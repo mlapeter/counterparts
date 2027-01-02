@@ -236,13 +236,14 @@ export function askFromStretch(
  * `own`; a handback's memories, a write-up's, "nothing new", a chapter and the
  * write-up door's own claim carry no own mark. So a claim is a note's when any
  * of its marks is `own` — read off `coverage.jsonl` alone, no proposal read.
+ * Asked per session: a memory brought back (`bring-back.ts`) is claimed again
+ * under its first proposal, and one session's note is another's handback.
  */
-function recordClaims(marks: readonly CoverageMark[]): Set<string> {
+function recordClaims(marks: readonly CoverageMark[]): (m: CoverageMark) => boolean {
+  const key = (m: CoverageMark): string => JSON.stringify([m.session, m.proposalId]);
   const notes = new Set<string>();
-  for (const m of marks) if (m.own === true && typeof m.proposalId === "string") notes.add(m.proposalId);
-  const out = new Set<string>();
-  for (const m of marks) if (typeof m.proposalId === "string" && !notes.has(m.proposalId)) out.add(m.proposalId);
-  return out;
+  for (const m of marks) if (m.own === true && typeof m.proposalId === "string") notes.add(key(m));
+  return (m) => typeof m.proposalId === "string" && !notes.has(key(m));
 }
 
 /**
@@ -338,7 +339,7 @@ export function ledger(buffer: SpanBuffer, opts: LedgerOptions): LedgerEntry[] {
     const pieceAt = new Map<string, number>();
     for (const s of pieces) pieceAt.set(s.hash, atOf(s));
     for (const m of marks) {
-      if (!records.has(m.proposalId)) continue;
+      if (!records(m)) continue;
       const t = tally(m.session);
       if (t === null) continue;
       t.recorded = true;
@@ -596,19 +597,23 @@ export function workSince(
     lastAt,
     overFloor: floor,
     writtenUpTo: upTo,
-    writtenUpBy: latest === null ? null : writtenUpWords(writerOf(latest.claim, latest.session, proposalSession(buffer, latest.scope, latest.claim))),
+    writtenUpBy: latest === null ? null : writtenUpWords(writerOf(latest.claim, latest.session, proposalSession(buffer, latest.scope, latest.claim, latest.session))),
     unwrittenAfter: upTo === null ? unwritten : unwrittenAt.filter((at) => at > upTo).length,
   };
 }
 
 /** The session a `prp_` claim's proposal was written under, so a later
- *  session's write-up reads as one (review of #300 MINOR-7). */
-function proposalSession(buffer: SpanBuffer, scope: string, claim: string): string | undefined {
+ *  session's write-up reads as one (review of #300 MINOR-7). `own`, the claimed
+ *  words' session, when it is among them: a memory that came back when it was
+ *  said again has a record from each time (`bring-back.ts`, 2027-01-02). */
+function proposalSession(buffer: SpanBuffer, scope: string, claim: string, own: string): string | undefined {
   if (!claim.startsWith("prp_")) return undefined;
   try {
-    for (const p of buffer.proposalRecords<{ id?: unknown; session?: unknown }>(scope)) {
-      if (p?.id === claim && typeof p.session === "string") return p.session;
-    }
+    const by = buffer
+      .proposalRecords<{ id?: unknown; session?: unknown }>(scope)
+      .filter((p) => p?.id === claim && typeof p.session === "string")
+      .map((p) => p.session as string);
+    return by.includes(own) ? own : by[0];
   } catch {
     /* unknown reads as the session's own */
   }

@@ -43,7 +43,7 @@
  */
 // Not by way of the store: it reads this file itself (`sync/page-cut.ts`), and a ring of imports can't be split for the plugin.
 import { hashText } from "../store/prose.js";
-import type { ProseDoc, Store } from "../store/index.js";
+import type { ProseDoc, ReadOnlyStore, Store } from "../store/index.js";
 
 /** The `meta.role` that makes a schema row THE page. One per store. */
 export const SELF_PAGE_ROLE = "page";
@@ -249,7 +249,7 @@ export function findPageRow(store: Store): string | null {
  * door along (`self-page --clear`), and true of a CLEARED page too — a row that
  * was the page is still not a row removal should tombstone.
  */
-export function isSelfPageRow(store: Store, id: string): boolean {
+export function isSelfPageRow(store: ReadOnlyStore, id: string): boolean {
   const row = store.row(id);
   if (row === undefined || row.type !== "schema" || row.kind !== "self") return false;
   try {
@@ -287,11 +287,23 @@ export function isSelfPageRow(store: Store, id: string): boolean {
  *     a page to quietly render as empty.
  */
 export function readSelfPage(store: Store): SelfPage | null {
+  return pageAs(store, (id) => store.asShown().readProse(id));
+}
+
+/**
+ * The page as it is stored, with the sentences that say a memory deleted less than 24 hours ago, which an undo brings back
+ * (`store/page-words.ts`). For the code that writes and measures it; nobody is shown it.
+ */
+export function readStoredPage(store: Store): SelfPage | null {
+  return pageAs(store, (id) => store.readProse(id));
+}
+
+function pageAs(store: Store, read: (id: string) => ProseDoc): SelfPage | null {
   const id = findPageRow(store);
   if (id === null) return null;
   let doc: ProseDoc;
   try {
-    doc = store.readProse(id);
+    doc = read(id);
   } catch {
     return null;
   }
@@ -302,7 +314,8 @@ export function readSelfPage(store: Store): SelfPage | null {
   const by = doc.meta[PAGE_META_BY];
   const revisedDay = doc.meta[PAGE_META_REVISED_DAY];
   const revisedOn = doc.meta[PAGE_META_REVISED_ON];
-  const reason = doc.meta[PAGE_META_REASON];
+  // Only ever shown, so without one that quotes a deleted memory (`store/reasons.ts`).
+  const reason = store.asShown().readProse(id).meta[PAGE_META_REASON];
   return {
     id,
     body: doc.body,

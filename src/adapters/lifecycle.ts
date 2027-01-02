@@ -59,7 +59,9 @@ import {
 } from "../core/counterpart.js";
 import type { AdapterDurableEventName, DeliveryWarningName, PlainReminder, WakeHere } from "../core/counterpart.js";
 import { readIndex, writeIndex } from "../core/fit/index.js";
+import { memoryClosedTo } from "../core/dream/slices.js";
 import { noteWakeOpen } from "../core/recall/prime.js";
+import { readingWith } from "../core/recall/standing.js";
 import type {
   BoundaryKind,
   CaptureResult,
@@ -876,7 +878,7 @@ export class Lifecycle implements HostLifecycle {
     // no line, and rides every road that keeps the head tag.
     const own = input.nightRun === true || !SESSION_FIELD.test(input.sessionId) ? [] : [`session=${input.sessionId}`];
     const fields = [...(asked === undefined || !ONE_TAG ? [] : markerFields(asked)), ...own];
-    const composed = this.counterpart.wake(
+    const composed = this.readingHere(input, () => this.counterpart.wake(
       budget,
       { ...(input.at === undefined ? {} : { date: input.at }) },
       {
@@ -893,7 +895,7 @@ export class Lifecycle implements HostLifecycle {
         ...(fields.length === 0 ? {} : { headFields: fields }),
         ...this.cardsAtStart(input),
       },
-    );
+    ));
     const woke = asked === undefined ? composed : { ...composed, tags: asked, tagged: composed.tagged === true };
     this.noteWakeExpectation(input, woke.sentinel);
     this.noteWakeIndex(input, woke.lined ?? []);
@@ -1019,13 +1021,28 @@ export class Lifecycle implements HostLifecycle {
   }
 
   /**
+   * `run`, with the folders that are off for this session's reader (`recall/standing.ts#readingWith`): `writeUpFolders`'
+   * rule, its own folder never, and another local app reads no other folder. The setting is read only if something asks.
+   */
+  private readingHere<T>(input: SessionInput, run: () => T): T {
+    const store = this.counterpart.store;
+    const here = (input.scope ?? "").trim();
+    let on: { readonly is: FolderOn | undefined } | undefined;
+    return readingWith((id) => {
+      on ??= { is: this.host === LOCAL_APP_HOST ? () => false : this.writeUpFolders() };
+      const row = store.row(id);
+      return on.is !== undefined && (row === undefined || memoryClosedTo(store, row, on.is, here === "" ? undefined : here));
+    }, run);
+  }
+
+  /**
    * WHAT THE WAKE'S ELSEWHERE WOULD LIST WITH ROOM (the `elsewhere` handle): this
    * session's reader, sessions and all (`elsewhereHere`), asked of `exportsFrom`,
    * the setting the door reads.
    */
   elsewhereListed(input: SessionInput, exportsFrom: ((scope: string) => boolean) | undefined): ElsewhereListed[] {
     const { exportsFrom: _unused, ...here } = this.elsewhereHere(input);
-    return this.counterpart.elsewhere({ ...here, ...(exportsFrom === undefined ? {} : { exportsFrom }) });
+    return this.readingHere(input, () => this.counterpart.elsewhere({ ...here, ...(exportsFrom === undefined ? {} : { exportsFrom }) }));
   }
 
   /**
@@ -1086,10 +1103,10 @@ export class Lifecycle implements HostLifecycle {
         return "";
       }
       if (seen.state === "shown" && now - seen.at < TUNABLES.SINCE_LINE_EVERY_MS && opts.resumed !== true) return "";
-      const lines = this.counterpart.sinceElsewhere(
+      const lines = this.readingHere(input, () => this.counterpart.sinceElsewhere(
         { since: seen.at, until: now, started: seen.state !== "shown" },
         this.elsewhereHere(input),
-      );
+      ));
       if (lines === null) return "";
       const line = [lines.line, ...lines.shorter].find((l) => Buffer.byteLength(`${l}\n`, "utf8") <= room);
       if (line === undefined) {
@@ -1144,7 +1161,7 @@ export class Lifecycle implements HostLifecycle {
       if (aha === null) return null;
       return {
         kind: "aha",
-        text: ahaLine(store.readProse(aha.memoryId).body, aha.memoryId),
+        text: ahaLine(store.asShown().readProse(aha.memoryId).body, aha.memoryId),
         commit: () => {
           markAha(store, input.sessionId);
           this.emit("adapter.meet.aha", { step: aha.step });
@@ -1295,6 +1312,10 @@ export class Lifecycle implements HostLifecycle {
    * every folder (`writeUpFolders`). Never throws.
    */
   plainFor(input: SessionInput, opts: { readonly cross?: boolean } = {}): PlainLines {
+    return this.readingHere(input, () => this.plainRead(input, opts));
+  }
+
+  private plainRead(input: SessionInput, opts: { readonly cross?: boolean }): PlainLines {
     const none = { context: "", notices: [], due: [] };
     if (input.at === undefined || input.nightRun === true) return none;
     try {

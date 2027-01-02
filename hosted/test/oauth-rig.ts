@@ -16,6 +16,7 @@ import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { ARRIVAL_WORDS } from "../src/oauth.js";
+import { QUIET_MS } from "../src/rewrite.js";
 import { followRefresh, freePort, pressLink, rpc } from "./helpers.js";
 
 export const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -264,4 +265,13 @@ export async function firstCall(r: Rig, c: Connected): Promise<void> {
   const kept = await rpc(`${r.origin}/mcp`, "tools/call", { name: "remember", arguments: { session, text: "Likes a walk by the river before breakfast." } }, bearer(c.access));
   assert.equal(kept.status, 200);
   assert.notEqual((kept.body as { result?: { isError?: boolean } }).result?.isError, true, `the remember landed: ${JSON.stringify(kept.body).slice(0, 400)}`);
+}
+
+/** What an erase leaves for later (`src/rewrite.ts`): both files of this store written anew, as after a quiet minute each. */
+export async function filesAnew(app: App, storeId: string, clock: { at: number }): Promise<void> {
+  for (let i = 0; i < 20 && app.accounts.rewrite(storeId) !== null; i += 1) {
+    clock.at += QUIET_MS + 1;
+    await app.rewriteFiles();
+  }
+  if (app.accounts.rewrite(storeId) !== null) throw new Error("the store's files were not written anew");
 }

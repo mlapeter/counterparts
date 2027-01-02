@@ -269,9 +269,6 @@ const SETTING_UNREADABLE = "The memory setting could not be read, so nothing was
 /** What `unconfirmed` on a dated item means, said once in a handle's note (hosted, `comingUpAhead`). */
 const UNCONFIRMED_NOTE = " unconfirmed: the owner hasn't confirmed it.";
 
-/** What `condition` on a listed item means, said once in a handle's note, when one has it. */
-const conditionNote = (items: readonly { readonly condition?: unknown }[]): string => (items.some((i) => i.condition !== undefined) ? " condition: what the memory says of who may be told." : "");
-
 /**
  * The facts questions that ask for the list itself (2026-10-25, the O1
  * builder): on the owner's 10-25 snapshot these matched none of 156 open
@@ -314,7 +311,7 @@ export function asksStillOpen(question: string): boolean {
   return STILL_OPEN_QUESTIONS.has(folded);
 }
 import { limitsSharing } from "../../core/excerpt.js";
-import { CONDITION_LINE, listedAs } from "../../core/said-line.js";
+import { AWAY_LINE, CONDITION_LINE, conditionOf, listedAs } from "../../core/said-line.js";
 import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY, wakeShown } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
@@ -326,12 +323,12 @@ import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import type { StillSaid } from "../../core/other-words.js";
-import { remindersGoing, stillSaid } from "../../core/other-words.js";
+import { remindersGoing, SHARED_WORDS, stillSaid } from "../../core/other-words.js";
 import { signInLost, syncStopped } from "../sync/state.js";
 import { AGAIN_WORDS, ERASED_ONCE_ONLINE, backHereWords, deleteNews, undidWords, undoWaitsWords } from "../../core/sync/deletes.js";
 import { noteFolder } from "../sync/folders.js";
 import { DELETED_HANDLE, deletesThatWait, heldList, heldWakeLine, holdForRemoval, likeList, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
-import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
+import { mentionCount, mentionPlaces, mentionWords, pendingKeys, shownBody, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, noteAskedOffOpened, preparePage, readSetDowns } from "../../core/self/set-down.js";
 import { nominateStory } from "../../core/self/stories.js";
@@ -342,6 +339,7 @@ import { writeUpDoor } from "./write-up.js";
 import type { ToolName } from "./tools.js";
 import { scriptArgs } from "../runtime.js";
 import {
+  conditionNote,
   SERVER_NAME,
   SERVER_VERSION,
   START_PROMPT,
@@ -406,6 +404,7 @@ import {
   undatedReminderWarning,
   factsEcho,
   tagsEcho,
+  broughtBackEcho,
   readPeople,
   peopleEcho,
   cardEcho,
@@ -2587,6 +2586,7 @@ export class McpServer {
     return this.depositResult("remember", answered, {
       // FEELINGS CARRY ACROSS A REVISION (TRY gauntlet, 12-21): a revision that sends no `feelings` at all keeps the
       // ones the memory it replaced had; any `feelings` sent, even none, are the new memory's own.
+      ...broughtBackEcho(deposit, (id) => this.folderShut(id), (id) => conditionOf(this.asksOf(id))),
       ...felt,
       ...this.readerOwnNote(reader),
       ...this.readerHeldNote(deposit),
@@ -2615,7 +2615,7 @@ export class McpServer {
       ...ownPlumbingEcho(deposit),
       // IN THE PAYLOAD, so it rides in `structuredContent` — which is what
       // Claude Code hands the model (the #282 lesson, f387f55).
-      ...(neighbours.length === 0 ? {} : { neighbours, neighboursHint: this.settleHint(NEIGHBOURS_HINT) }),
+      ...(neighbours.length === 0 ? {} : { neighbours, neighboursHint: `${this.settleHint(NEIGHBOURS_HINT)}${conditionNote(neighbours)}` }),
       ...this.slotOf(deposit),
       ...this.retoldOf(deposit),
       ...this.stillDatedNear(deposit, dated, facts.sent.status, [], session),
@@ -2868,6 +2868,7 @@ export class McpServer {
         if (!known) {
           return { ok: false, reason: "not-shown", detail: `${id} was not shown in this conversation: recall the handle "${DELETED_HANDLE}" to see what can still be brought back.` };
         }
+        const rewritten = this.counterpart.self.rewrittenWithout(id);
         const out = releaseHold(store, id);
         this.emit("mcp.remember.remove", id, { ok: out.ok, reason: out.reason, undo: true });
         if (!out.ok && out.reason === "waits-for-account") {
@@ -2889,7 +2890,7 @@ export class McpServer {
         this.dropHeldNotice(id);
         // WHAT WAS WRITTEN ABOUT IT (DEL1): the wake shows those sentences again; what was cut stays cut, and says so.
         for (const c of out.copies) this.counterpart.dropMentionsOf(c);
-        const said = undoMentionWords(this.counterpart.dropMentionsOf(id));
+        const said = undoMentionWords(this.counterpart.dropMentionsOf(id), rewritten);
         // THE TITLES THE DELETE TOOK OFF (DEL2) come back: that cut was the delete's own, not one asked for.
         const titles = [id, ...out.copies].reduce((n, x) => n + this.counterpart.restoreTitlesOf(x), 0);
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
@@ -2950,10 +2951,10 @@ export class McpServer {
       // them out from now on and the night rewrites them. "Remove it now"
       // (`now`) cuts them at once — on a second ask too, a turn later.
       const words = store.heldProse(id);
-      const mentioned = this.counterpart.recordMentionsOf(id, words);
+      const mentioned = this.counterpart.recordMentionsOf(id, words, cutNow);
       // Its joined exact copies went with it (2026-12-23): a copy can have a title of its own.
       const copies = out.copies.map((c) => ({ id: c, words: store.heldProse(c) }));
-      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words);
+      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words, cutNow);
       // A TITLE THAT QUOTES IT (DEL2, 2026-12-15): a chapter, or its summary,
       // named after the memory loses that name at once — a name is not prose
       // and does not wait for the night; an undo puts it back.
@@ -3001,6 +3002,7 @@ export class McpServer {
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
           still.said !== null && this.removalOpts.erasedBy === "hosted" ? PROVIDER_NOTE : null,
+          still.shared ? SHARED_WORDS : null,
           // Last, since it asks; not again on a second ask that only cuts what mentions it.
           out.reason === "already-held" && cutNow ? null : stillSaidAsk(still),
         ]
@@ -3320,8 +3322,17 @@ export class McpServer {
     const exclude = [deposit.revision?.targetId, deposit.mint?.updates, deposit.held?.over, deposit.slot?.over, deposit.retold?.over, ...siblings].filter((x): x is string => typeof x === "string");
     const askFolders = openAsk === false ? undefined : this.askFolders(openAsk === "elsewhere");
     const near = this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, ...(openAsk === false ? { openAsk: false } : {}), ...(askFolders === undefined ? {} : { askFolders }) });
-    if (room <= 0) return near.slice(0, 1).filter((n) => n.openAsk !== undefined);
-    return near.slice(0, room);
+    const shown = room <= 0 ? near.slice(0, 1).filter((n) => n.openAsk !== undefined) : near.slice(0, room);
+    // Its words end at 160 characters or so, and may stop before the part that says who may be told: that comes first (2027-01-02).
+    return shown.map(({ id, standing, ...rest }) => ({ id, ...(standing === undefined ? {} : { standing }), ...conditionOf(this.asksOf(id)), ...rest }));
+  }
+
+  /** Is this memory's folder off, paused or observer (`memoryClosedTo`)? This folder's own never is. */
+  private folderShut(id: string): boolean {
+    const on = this.folderOn();
+    const row = this.counterpart.store.row(id);
+    const here = (this.scope ?? "").trim();
+    return on !== undefined && (row === undefined || memoryClosedTo(this.counterpart.store, row, on, here === "" ? undefined : here));
   }
 
   /**
@@ -3436,7 +3447,7 @@ export class McpServer {
     // first, marked (review of #493).
     for (const id of deposit.reminder?.chainSkipped ?? []) {
       seen.add(id);
-      const row = this.counterpart.store.row(id);
+      const row = this.counterpart.store.asShown().row(id);
       if (row === undefined || row.event_date === null) continue;
       out.push({ id, title: row.title ?? lineOf({ body: row.body }), eventDate: row.event_date, skipped: true });
     }
@@ -3628,7 +3639,7 @@ export class McpServer {
   private slotOf(deposit: DepositResult): Record<string, unknown> {
     const s = deposit.slot;
     if (s === undefined) return {};
-    const row = this.counterpart.store.row(s.over);
+    const row = this.counterpart.store.asShown().row(s.over);
     const title = row === undefined ? null : (row.title ?? lineOf({ body: row.body }));
     return { slot: { pair: s.pair, over: s.over, ...(title === null ? {} : { title }), ...(theySaid(row) === null ? {} : { saidBy: THEY_SAID }), rule: s.rule }, slotHint: this.settleHint(SLOT_HINT) };
   }
@@ -4308,7 +4319,14 @@ export class McpServer {
 
   /** A listed memory's title, with what it and its newer versions say of who may be told (`said-line.ts#listedAs`, 2026-12-23). */
   private listed(id: string, title: string): { title: string; condition?: string } {
-    return listedAs(requestsOf(this.counterpart.store, id), title);
+    return listedAs(this.asksOf(id), title);
+  }
+
+  /** What it and its newer versions ask of who may be told, without what a reader isn't shown of them (`recall/standing.ts#versionsOver`). */
+  private asksOf(id: string): readonly string[] {
+    const store = this.counterpart.store.asShown();
+    const pending = pendingKeys(store);
+    return requestsOf(store, id, (x, body) => shownBody(store, x, body, pending), (x) => this.folderShut(x));
   }
 
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED, modeDefaulted = false): ToolResult {
@@ -4981,7 +4999,8 @@ export class McpServer {
       ...(result.reason === "no-argument"
         ? { refused: `Send a question (${RECALL_MODE_WORDS}), or ids, or a handle.` }
         : {}),
-      memories: bounded.memories.map((m) => ({ ...m })),
+      // Opened whole, its own request is in its words; that a newer one in a folder that's off asks for care is nowhere else.
+      memories: bounded.memories.map(({ id, ...m }) => ({ id, ...(this.asksOf(id).includes(AWAY_LINE) ? { condition: AWAY_LINE } : {}), ...m })),
       /** The label the ruling of 2026-09-04 put on every delivered chapter,
        *  glossed once here so `journal: true` on a row is not a bare boolean the
        *  reader has to guess the meaning of (`deliberate.ts#JOURNAL_GLOSS`).
@@ -6223,7 +6242,7 @@ export class McpServer {
     if (how === null || how === "open" || from === null || from === deposit.memoryId) return {};
     const store = this.counterpart.store;
     try {
-      const rows = store.feelingsFor(from);
+      const rows = store.asShown().feelingsFor(from);
       if (rows.length === 0 || store.feelingsFor(deposit.memoryId).length > 0) return {};
       if (how === "corrected") {
         const said = rows.map((f) => `${f.whose}: ${f.other_word ?? f.emotion} ${String(Math.round(f.strength * 100) / 100)}`);
@@ -6380,6 +6399,10 @@ export class McpServer {
     try {
       const row = this.counterpart.store.row(deposit.memoryId);
       const skill = row?.kind === "skill" && (CORE_ABOUT_MARKS as readonly string[]).includes(mark);
+      // A MEMORY SAID AGAIN keeps the mark its person set on it (2027-01-02).
+      if (deposit.broughtBack !== undefined && row?.about_by === "owner") {
+        return { about: { stored: false, reason: "owner-set", mark: row.about, note: "The person set this memory's mark themselves, so it stays as they left it." } };
+      }
       const { memoryId } = deposit;
       this.counterpart.store.door(() => this.counterpart.store.setAbout(memoryId, mark, { by: "writer" }));
       return {

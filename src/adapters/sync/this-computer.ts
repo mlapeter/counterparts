@@ -124,7 +124,7 @@ export function lock(storeDir: string, had: Locked | null, say: unknown): Locked
 export function dropKey(storeDir: string, l: Locked): void {
   try {
     const k = keyOf(l);
-    if (k !== null && sameFolder(k.folder, folderNow(storeDir))) rmSync(fileOf(l), { force: true });
+    if (k !== null && sameFolder(k.folder, folderNow(storeDir))) removeFile(fileOf(l));
   } catch {
     // It opens nothing any more: what it was for is gone from the folder.
   }
@@ -180,11 +180,15 @@ export function putWhole(file: string, text: string): void {
   }
 }
 
-/** On Windows a file can't be replaced while somebody reads it, a scanner for one. A renewed sign-in that isn't kept is a lost one, so it waits. */
-function putOver(tmp: string, file: string): void {
+/** A renewed sign-in that isn't kept is a lost one, and one that isn't deleted is left behind: both wait. */
+const putOver = (tmp: string, file: string): void => onceFree(() => renameSync(tmp, file));
+export const removeFile = (file: string): void => onceFree(() => rmSync(file, { force: true }));
+
+/** On Windows a file can be neither replaced nor deleted while another program has it open, a scanner for one. About three seconds at most. */
+function onceFree(change: () => void): void {
   for (let wait = 10; ; wait *= 2) {
     try {
-      return renameSync(tmp, file);
+      return change();
     } catch (err) {
       const held = process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(String((err as { code?: unknown }).code));
       if (!held || wait > 1_500) throw err;

@@ -48,7 +48,7 @@ import type { SubjectKeys } from "./interference.js";
 import { notCurrent } from "./recall/standing.js";
 import { carriesOpen } from "./self/identity.js";
 import { projectFolder } from "./self/work.js";
-import type { Store } from "./store/index.js";
+import type { ReadOnlyStore, Store } from "./store/index.js";
 import { holdsUntilOf, SETTLES_WHEN_META_KEY } from "./types.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import { holdsUntilDate } from "./remember/proposals.js";
@@ -369,7 +369,7 @@ export const HOLDS_ENDED_META = "holds.mayHaveEnded";
 export const HOLDS_ENDED_MAX = 200;
 
 /** The rules the night marked, by id: the local date it did. Empty when none or unreadable. Never throws. */
-export function holdsMayHaveEnded(store: Store): Map<string, string> {
+export function holdsMayHaveEnded(store: ReadOnlyStore): Map<string, string> {
   try {
     const raw = store.getMeta(HOLDS_ENDED_META);
     if (raw === undefined) return new Map();

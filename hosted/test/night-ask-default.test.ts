@@ -82,7 +82,7 @@ async function rig(): Promise<Rig> {
   // Well away from midnight UTC, so an hour's hops stay on one day.
   const sinceMidnight = Date.now() % DAY;
   let offset = sinceMidnight > 18 * 3_600_000 ? -8 * 3_600_000 : sinceMidnight < 2 * 3_600_000 ? 4 * 3_600_000 : 0;
-  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), storeClock: () => Date.now() + offset });
+  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), storeClock: () => Date.now() + offset, zoneFor: () => "UTC" }); // the person's zone, as `app.ts` gives it: without it the machine's
   closers.push(() => tenants.closeAll());
   const caller: Caller = { personId: "person-a", storeId: storeId(), timeZone: "UTC" };
   const token = randomBytes(24).toString("base64url");

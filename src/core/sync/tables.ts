@@ -472,6 +472,15 @@ export class SyncTables {
   }
 
   /**
+   * Deletes that still wait to be told and name what says the memory (`says-it.ts#namedInHold`). Nobody else has it, so
+   * nothing that waits before them is about it, but an earlier delete of it or its undo, and each of those goes by its
+   * own moment.
+   */
+  holdsThatName(): QueueRow[] {
+    return this.db.all<QueueRow>("SELECT * FROM sync_queue WHERE state = 'queued' AND kind = 'hold' AND (instr(action, '\"rows\":') > 0 OR instr(action, '\"parts\":') > 0) ORDER BY n");
+  }
+
+  /**
    * WHAT NEEDS SOMETHING A NIGHT MADE THAT THE LOG DOESN'T HAVE YET: a reflection on its dream, a feeling about what it
    * merged. Another computer may be given that night, and this one's dream is taken back then. Sent before, it would wait
    * everywhere for a dream that nobody will have; still here, it goes without it (`nights.ts#without`).
@@ -661,8 +670,8 @@ export class SyncTables {
     return this.db.all(`SELECT action_id, action, ${NIGHT_IN} AS night FROM sync_queue WHERE ${NOT_GONE} AND kind IN (${kinds.map(() => "?").join()})`, ...kinds);
   }
 
-  /** Out of what waits. What is written down of a page that waited goes with it (`page-cut.ts`): that says what was held as it was to go, and it never went. */
-  takeOut(rows: readonly { readonly action_id: string; readonly night: string | null }[], at: Instant): number {
+  /** Out of what waits. What is written down of a page that waited goes with it (`page-cut.ts`): that says what was held as it was to go, and it never went. `at` null: nothing is owed for them. */
+  takeOut(rows: readonly { readonly action_id: string; readonly night: string | null }[], at: Instant | null): number {
     for (const { action_id: id } of rows) {
       const a = readJson(this.db.get<{ action: string }>("SELECT action FROM sync_queue WHERE action_id = ?", id)?.action ?? "null");
       if (a !== null) unnoteOwn(this, a);
@@ -673,7 +682,7 @@ export class SyncTables {
       this.db.run("DELETE FROM sync_queue WHERE action_id = ?", id);
       this.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'own'", id);
     }
-    if (rows.some((r) => r.night === null) && this.get(STATE.GAP_SINCE) === undefined) this.set(STATE.GAP_SINCE, String(at));
+    if (at !== null && rows.some((r) => r.night === null) && this.get(STATE.GAP_SINCE) === undefined) this.set(STATE.GAP_SINCE, String(at));
     return rows.length;
   }
 

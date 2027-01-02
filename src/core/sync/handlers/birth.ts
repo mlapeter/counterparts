@@ -11,7 +11,7 @@
 import { existsSync } from "node:fs";
 
 import { asWritten } from "../as-written.js";
-import { FROM_COMPUTER_META } from "../defaults.js";
+import { FROM_COMPUTER_META, PROJECT_META } from "../defaults.js";
 import { isRef } from "../kinds.js";
 import { aboutOfRow, landAbout } from "./about.js";
 import { setStamps, stampsOf, stampsThere } from "./land.js";
@@ -23,9 +23,6 @@ import type { PutInput, Store } from "../../store/index.js";
 import type { ApplyContext, Outcome } from "../apply.js";
 import type { SyncTables } from "../tables.js";
 import type { AboutSaid, ActionKind, ArchivedThere, ChangedThere, FeelingAsWritten, MemoryAsWritten, ProjectAddress, Ref, StrengthCarried, TagAsWritten, TraitAsWritten, VersionAsWritten } from "../types.js";
-
-/** Where an arriving memory keeps its project, as a git address: this computer may have no folder for it. */
-export const PROJECT_META = "projectAddress";
 
 export interface Carried {
   readonly earlier?: readonly VersionAsWritten[] | undefined;

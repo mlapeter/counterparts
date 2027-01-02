@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../core/sync/wire.js";
 import { REQUEST_MS, signInFrom } from "./http-log.js";
 import type { FetchLike } from "./http-log.js";
-import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, signInBlocked, unansweredBlocked, unansweredPath } from "./sign-in-file.js";
+import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, signInBlocked, signInOf, unansweredBlocked, unansweredPath } from "./sign-in-file.js";
 import type { Account, SignIn, Unanswered } from "./sign-in-file.js";
 import type { Store } from "../../core/store/index.js";
 
@@ -89,7 +89,7 @@ function accountIn(said: unknown): Account | null {
  * waits for an answer, and a no would sign out what sync goes by. Each sign-in
  * is a client of its own.
  */
-export const isUsed = (store: Store, u: Unanswered): boolean => readSignIn(store.dir)?.client === u.signIn.client && store.syncRead((t) => t.on()) === true;
+export const isUsed = (store: Store, u: Unanswered): boolean => signInOf(store).signIn?.client === u.signIn.client && store.syncRead((t) => t.on()) === true;
 
 /** A sign-in nobody said yes to in time is over, there and here. One that is used is no question any more, whenever that is seen. */
 export async function endUnanswered(store: Store, fetch: FetchLike, now: number, how: { readonly all?: boolean } = {}): Promise<void> {

@@ -1716,8 +1716,8 @@ is lost and the schema equals a fresh v8's.*
   - The upgrade record carries `legacyReturns` (how many memories were credited), and
     its counts are of live memories.
 - **Removal redacts dream journals (Q6).** `chaseRemoved` redacts the title and entry of
-  any dream that was shown the memory, changed it, or quotes it (its title, or a
-  six-word run of its words).
+  any dream that was shown the memory, changed it, or quotes it (then: its title, or a
+  six-word run of its words; since 2027-01-01 `core/likeness.ts`, below).
   - The dream row, its date, state and change list stay.
   - The chase reports `operational.dreams` as neutralized when there were any.
   - The seam's exports stay pinned.
@@ -2775,8 +2775,8 @@ process killed in between leaves:
   without one. Cleared by the next erase (its entry's word count, none, isn't the row's), by its next edit, or by
   `counterparts verify --rebuild`;
 - *an edited memory still found by its old words*, and not by its new ones. Cleared the same three ways, with one
-  exception: an erase sees it by its word count, or by a word it shares with what is erased. An edit that kept the
-  count, and shares no such word, now waits for its next edit or a `verify --rebuild`; the full rebuild cleared it.
+  exception until 2027-01-02: an erase saw it only by its word count, or by a word it shared with what was erased. Now
+  the entry is compared with the row word for word.
 
 Neither leaves an erased word: whatever entry still has one is found by that word. Killing a save at 7 points and an
 edit at 6, on the build before this and on this one, left none in the index's files after an erase. The cure at the
@@ -2823,18 +2823,222 @@ Folder paths and the build stay. **A new key in `detail` that can hold one plain
 
 **Earlier erases' leftovers go once per store**, at a session's end: only rows whose entry is the redaction line, and
 all their words, since nothing says which memory each came from. The `line` stays there: earlier erases emptied it, so
-one found now was written since. The mark (`erase.reflection-words` in `meta`) goes `log` with the rows and `done` once
+one found now was written since. The mark (`erase.night-words` in `meta`) goes `log` with the rows and `done` once
 the log is clear (`Store#logCleared`, which never waits: a reader, or hosted's backup, can hold it). Until then each
 session's end tries the log alone again. Hosted runs this too, in the worker child its wakes start.
 
 **No VACUUM**, which on hosted would send the whole database to the backup again. The rows are emptied under
 `secure_delete = ON`. On a 70 MB store, one title added 12 KB to the log, ten 87 KB, 500 3.2 MB; a VACUUM added 70 MB.
-What that leaves: our connections run `secure_delete = FAST` (Bun's own default; set under Node too since 2026-10-26),
+**Since 2027-01-02 the files are written anew once where it found something** (the last section below). What was
+measured before that: our connections run `secure_delete = FAST` (Bun's own default; set under Node too since 2026-10-26),
 which doesn't zero whole freed pages. An erase ends with a VACUUM, so an old copy can only come from a record written
 again after it, or an erase whose VACUUM was refused, and only when the record is long enough for pages of its own. On
 160 invented stores: none in the 80 whose record wasn't written again; in 4 of the 80 made to have one, with reasons
-of up to 4,000 characters. Nothing that reads the store can see it, and the next erase's VACUUM clears it, so no VACUUM locally either.
+of up to 4,000 characters. Nothing that reads the store can see it, and the next erase's VACUUM clears it. A store that never erases again kept it.
 
 **What this does not reach.** A reflection begun and never finished has no redaction line, so what an earlier erase left
 in its `detail` (a belief the dream proposed) can't be told from a live one's. A title sent again the same day, after the
 erase, goes with the old one. An older build erasing in this store after `done` leaves the title as it used to.
+
+**A belief a dream proposed** (the same day) was the other place. Its `dream_changes` row keeps a statement and who it is
+about, and no memory in `ref`, so an erase passed it by; the reflection that was shown it has a copy. Both are emptied when
+the erased row is one of its `sources`, or the belief it became (`candidatesDecided`), or when the statement quotes it. The
+erased id leaves `sources` too. Until then the next reflection was still offered it, and could adopt it: in the
+24 hours before the erase too, so a proposal that rests on a deleted memory is now neither offered, adopted nor let go
+(`reflect.ts#restsOnDeleted`), and an undo brings it back. No other dream
+change holds words. Earlier erases' leftovers go in the same one-time clean-up, known by `removal_tombstone`;
+one that only quoted an erased memory can't be told any more. The belief itself is a memory of its own and stays until it
+is erased. It all happens in the chase's own write, so `chased` and `complete` are only said after it.
+
+## 2027-01-01 — which nights lose their words with an erased memory
+
+A night that was shown the memory or changed it always loses its words; that is as it was. One with no such link goes by
+its text, and that test is `core/likeness.ts` now.
+
+- **Why six words, and a title of 8 letters.** Q6 of the review of #251: no deleted word should stay in a journal. Nothing
+  found says why six or eight. `recall/reference.ts` asks for 8 words, 3 of them not function words (R3: fewer "is
+  boilerplate, not a quote"), but there a miss costs a memory one credit, and here it leaves what was to go. So whatever the
+  old rule found is still found, with one way out: six to eight words, or a title, that **three other live memories** have
+  too are everybody's. Those words are still in the store then; erasing those memories one by one finds them again.
+- **Added**: a sentence lightly changed, a memory shorter than six words, and writing without spaces.
+- **Measured on invented text only**, the middle column being the measure of likeness alone, which found fewer plain words:
+
+  | | old | likeness alone | now |
+  |---|---|---|---|
+  | 40 quotations, English | 39 | 39 | 40 |
+  | 40 lightly changed | 18 | 39 | 40 |
+  | 17 memories and titles of a few words, six languages | 14 | 4 | 17 |
+  | pieces of six words, cut anywhere from 46 memories | 441 of 441 | 262 | 441 |
+  | 56 quotations, thirteen languages other than English | 42 | 42 | 54 |
+  | wrongly: 40 everyday phrases, nobody else says them | 21 | 2 | 19 |
+  | the same, three others say each | 21 | 2 | 4 |
+  | wrongly: 200 nights of 20 sentences, one of them such a phrase | 105 | 10 | 95, or 20 when three others say it |
+  | wrongly: 10 titles of ordinary words | 10 | 0 | 10, or 0 when three others say it |
+
+  So a young store gains little here, and a grown one more. How often three others do say a phrase in a real store isn't
+  measured. When they do, 389 of the 441 pieces are found, and all of nine words.
+- **Cost**: 0.1 to 0.2 s more for an erase beside 30,000 memories (116 to 157 ms before, 293 to 363 ms now, bun); since 2027-01-02
+  outside the write and in pieces.
+- **Not done**: earlier wordings of the memory aren't compared, as before. Light changes in Japanese, Chinese and Thai are
+  mostly not found.
+- **What `likeness.ts` imports must not lead back to the store**, which holds the erase that asks it: in a ring of imports
+  the file loaded first finds another half-made (Node stopped on it), and the plugin's bundler can't cut a ring, so one of
+  its files went over 256 KiB. `contentWords` moved to `self/content-words.ts` for that.
+
+## 2027-01-02 — an erase in short pieces, and why the VACUUM stays
+
+On a server everybody waits while a step of an erase runs. At 30,000 memories the steps took 3.5, 0.9 and 12.4 s.
+
+**Could the VACUUM go?** Asked with every cheaper way, on invented stores with marked words at the start, the middle and
+the end of short and long memories, one erase each, then the raw files read. Stores with a mark left:
+
+| | bun (16) | Node 24 (12) | Node, store made by 0.3.37 (12) |
+|---|---|---|---|
+| VACUUM, as now | 0 | 0 | 0 |
+| nothing | 13 | 9 | 10 |
+| `secure_delete = ON` while erasing | 9 | 9 | 10 |
+| the same, and every free page written over | 7 | 7 | 10 |
+| `secure_delete = ON` since the store was made | 4 | | |
+
+`secure_delete` zeroes what this write frees. Older copies are in pages freed long ago, and in the unused gap of pages
+still in use, which nothing but a writing anew reaches. So it stays, and the question was who waits for it.
+
+**The rest of an erase goes in pieces** of about 25 ms (`index.ts#Steps`, `pieces`), each a write of its own; the caller
+lets others in between two. So every piece asks again, inside its own write, what it goes by: the deleted ids and the
+row as it stands. An edit, an undo or a save in between is never written over with what was read before it
+(`test/erase-beside-saves.test.ts` does one after every single piece).
+
+**Which nights quote the memory is asked before the write** (`owner-op-seam.ts#readNights`). `likeness.ts` reads the whole
+store for each phrase it finds: about 18 ms at 30,000 memories, and a store with many nights asks dozens of times. Now one
+reading is the most a piece does. The write asks itself about a night written since, and about all of them again when
+another memory was erased in between: two erased at once would each have counted the other as somebody who says it too.
+
+**A row is compared with its index entry word for word**, no longer by word count. That finds the edit an earlier entry
+here said was missed. A whole index made again drops every vector, and writes again only the entries that are behind.
+
+**A save waits half a second for a busy index, no longer five** (`hardlyWaiting`). It is saved by then. Its id goes on
+the pending list, and the same process tries again a second later, then less often, and before its next search
+(`indexAgainSoon`); the worker is the net under that. An undo puts itself on that list in its own write, so a kill
+before it is indexed is made good.
+
+**Who writes the files anew.** On a person's own computer the sweep, in the worker, as before. On a server a process of
+its own (`hosted/src/rewrite.ts`): the sweep leaves the record at `chased` with the reason `FILES_DUE`, and `finishFiles`
+says `complete` for what the writing covered (`FilesMark`, read before it began). The worker beside a server leaves it
+too. An older build takes that row for an erase cut short and does it all itself, which is right, only slower.
+
+**What the clean-up of earlier leftovers asks for.** Emptying a row in place leaves no old copy when the row was written
+once: 0 of 240 stores under bun, and 0 of 240 under Node. Written again after its erase, and long: 37 of 40. So where
+it found a row to empty, or an earlier build's clean-up may have, `meta` `erase.files` is set in the same write, and the
+files are written anew once, the next time anybody sweeps. A backup sends that store whole once more.
+
+**Measured** (Node 24 on a busy Mac; the store's file read all the time, another process saving every 150 ms):
+
+| memories | pieces | longest piece | that person's queue held: database, index | longest wait of another process's save |
+|---|---|---|---|---|
+| 1,000 | 18 | 31 ms | 33, 77 ms | 50 ms |
+| 8,000 | 40 | 38 ms | 67, 722 ms | 548 ms |
+| 30,000 (6 erases) | 87 to 117 | 54 to 92 ms | 188 to 267, 1,388 to 3,328 ms | 763 ms |
+| 30,000, 300 nights that share phrases with it (4 erases) | 103 to 211 | 73 to 116 ms (68 ms of CPU) | as above | 560 ms |
+| 30,000, every vector dropped (once per store; 4 erases) | 105 to 125 | 64 to 99 ms | 181 to 229, 1,806 to 2,483 ms | the same |
+
+No save failed. The times of the queue are of the helper called directly, not through a server. Database files of 87 and 261 MB took 0.7 to 1.3 and 2.0 s, an index of 811 MB up to 9.8 s.
+
+**What that person's AI gets meanwhile** is late, never an error: their queue has no time limit, and the process is killed
+after 30 s. Only the door refused, a ninth call at once (429). While the files are written up to 64 more now wait there
+(`hosted/src/limits.ts#enterLate`). The hooks' own door still refuses a fifth session start at once.
+
+**Beside the real Litestream 0.5.17** (B's script, files as its replica): twice eight people, Litestream killed or reloaded
+34 and 35 times over 9.5 snapshot intervals, and twice two live ones, one saving every 10 s, the first time with 10,000 memories. All restores
+were the same as the live store row by row, each database whole.
+
+**Somebody who stopped reading and kept the file open.** The `-wal` has grown past what a round takes by then, later
+rounds never reach its end, and the record said "waiting" though the words were gone. A sweep on a person's own computer
+now empties it. Not on a server, where the backup always reads. The same when nothing at all is saved after the reader has
+gone (a backup that ended): nobody begins the file again then, and looking alone left the words there for 30 hours.
+
+**Clearing every person card** (`cli/removal.ts#eraseCardFacts`) said `complete` as soon as a fact's row was blank, before
+the index and the files. Now all facts go dark in one write with what the nights kept about cards, and go down the same
+steps as any erase, once for all of them.
+
+**Erased by an older version after going back.** 0.4.18 and before leave the title of a redacted reflection and a proposed
+belief, and the clean-up ran once per store. `meta` `erase.night-words-to` counts the erases up to which a build that takes
+them along did every one; where there are more, the clean-up runs again, at a session's end. Simulated, not run with a
+0.4.18. Not found: a night that only QUOTES what 0.4.18 erased and that its own rule (six words in a row) passed by.
+
+**Left as it is:** `indexOne` after a save can still write older words over a newer edit from another process, when the
+two meet between its read and its write. The next erase, edit or `verify --rebuild` puts it right.
+
+## A night loses the sentences, not itself, and from the delete on (2027-01-02)
+
+An erase emptied every dream journal and reflection that only quoted the memory, and until the erase, in the 24 hours an
+undo has, both were still read whole: recall "last night", a chat's start, the dashboard, the next dream.
+
+- **One decision, asked twice** (`night-words.ts`): by the erase, which stores it, and from the hold on by
+  `Store#asShown()` (`shown.ts`), the store as a person or a model is shown it. Nothing stored changes, so an undo needs no
+  copy.
+- **The store's own reads give what is stored.** One reader with both answers would let sync send the cut text as the real
+  one, and a second finish or a rewrite store it. So the cut is its own object, with no write methods, and what shows a
+  night asks for it: recall, a chat's start, the dashboard, the terminal, the Markdown export, the next night's bundles.
+  **A new place that shows a night's words reads `store.asShown()`.** What catches one that doesn't is
+  `every-door-in-the-undo-hours.test.ts`: a night that says a made-up word, the memory deleted, then every tool, command,
+  hook and dashboard page, named from the code, and the word may be in no answer. Reading the code for
+  doors had missed several; calling them found them. `night-in-the-undo-hours.test.ts` holds the undo, the erase and what may write.
+- **What goes** (`cut-night.ts`): the sentences the word test finds, in the fewest neighbouring ones that hold it; any
+  sentence half of whose words of meaning are the memory's; the ones after it that point back ("That ...", "It ...").
+  Where a paragraph isn't plainly English, pointing back can't be told, so the paragraph goes. A title, an own line or a
+  heading goes when it says it too, or names what only the lost sentences named. A share goes whole.
+- **A night that was shown the memory, cited it or changed it goes whole**, as before, and so does one with nothing left.
+- **A sentence elsewhere in the night can still hint at it** in other words. That isn't found.
+- **A belief a dream proposed** is part of the night: `reflection-words.ts#candidatesWithout` decides it for both, too. In
+  those hours it is neither offered, adopted nor let go (`reflect.ts#candidateGone`).
+- **What is kept by a row's revision or hash goes stale**, since neither changes at the delete: recall's "what this memory
+  asks" (`standing.ts#requestsOf`) is kept by the removal record's place as well.
+- **Not covered in those hours**: a copy of the whole database, which holds the deleted memory too, and the word index: a
+  search for the deleted words can still find the night, which then shows without them.
+- **The erase asks before its write** (`night-words.ts#askedOfNights`, called by `readNights`, the entry above): it decides
+  every night once without writing, with a word test that collects what it is asked and is answered a piece at a time, until
+  nothing is open; the second of two memories finds the nights as the first left them. With 300 nights of 800 words that
+  share phrases with the memory, at 30,000 memories: longest piece 87 ms, 52 of it here.
+  What it cut is handed over as well, by the words it was cut from (`Cuts`), so the write only looks it up, and cuts a
+  night itself when that one was changed since: 150 journals that all quote the memory, 20 ms instead of 350.
+- **Cost**, 30,000 memories and 400 dreams and reflections, a fresh process each. With nothing deleted, as before. With
+  one or ten deletes waiting, the first facts search works out every night once: about half a second to a second on top of
+  2 to 3; the next ones are as before, until the removal record grows. A chat's start takes up to 80 ms more (420 to
+  500), and recall "last dream" goes from about 10 to about 50 ms, or 130 with ten waiting.
+
+## A reason that quotes an erased memory goes, whole (2027-01-02)
+
+Two memories were settled with a reason that quoted a third. The third was erased, the record said `complete`, and the
+sentence was still in `contradiction_settles.why`. Nothing links a reason to what it quotes, so nothing looked.
+
+- **One list of every reason** (`reasons.ts#reasonsOnRows`), for the erase and for sync: `contradiction_settles.why`,
+  `memories.archived_reason`, `versions.reason`, `core_events.reason`; in `meta` of a memory and an earlier wording,
+  `reason`, `cleared.reason` and `threadClosedBy.why`; the `self.page.revised` lines of the log, which repeat the page's;
+  a page held in the log as too long (`self.page.refused`), which goes as one, text and reason; and `open.mayBeDone`. The
+  last four weren't in the report; writing a reason at every door and then searching every column found them, and a look
+  at every line the log is given. What a reflection's `detail` repeats of them goes with the night (`reflection-words.ts`). **A new place that keeps a reason goes on this list**, and in `erase-reasons.test.ts#WHERE`.
+- **The nights' measure, with a wider exception** (`night-words.ts#quotedByReason`): what three other live memories say too
+  is a common phrase and costs nobody a reason, and here however long it is. A night loses one sentence by a whole
+  sentence or nine words in a row; a reason would go whole for "We will see how it goes.", which five others said. That a
+  reason goes which says nearly the same in other words is meant. Asked before the write, like the nights.
+- **Whole, not cut.** A computer the memory never reached can't tell which words were its, and two computers would keep
+  different reasons for good. What was decided is in other columns and stands.
+- **A mark's front stays** (`us (was unmarked): `): the doctor counts by it. **A code is no reason** (`merged`,
+  `thread-closed`): undoing goes by it. So a reason of one lower-case word is taken for a code and not asked.
+- **In the undo hours** it is hidden by `asShown()` like a night, in every row that shows one; the dashboard's activity,
+  flow and event pages, the terminal's `self-page`, `core` and `settle`, what a reflection is asked (a nomination, a core
+  memory in question) and the refusal to settle over a memory put away did show it. Recall by id names no such reason.
+  Nothing stored changes.
+- **Cost** at 30,000 memories and 3,000 reasons of 30 words: the list takes 20 ms, and the erase's own pieces stay under
+  100 ms (49 to 92 at most, by how busy the computer was; 79 with no reasons). Reading all 30,000 rows as shown, 1,000 of them put away
+  with a reason: about 450 ms with nothing deleted and with one delete waiting. The list of 1,000 settles: 3 ms, the
+  first time with one waiting 19.
+- **A long text pasted into many memories** (240 words in 100 others, 50 and 500 reasons quoting parts of it): each run of
+  six words was looked up in the whole store. The first read after a delete stood still for 2.0 s at 4,000 memories and
+  6.3 s at 30,000 (up to 475 lookups). Now what a lookup found answers for the next run: 0.07 to 0.15 s, 1 to 5 lookups.
+  The worst made on purpose, each six words in three other memories of their own, stops at 20 lookups: 0.1 and 0.5 s.
+  Which phrases were looked up before the stop goes by the order read, so there alone a reason shown can still go.
+- **Another memory's own words stay:** what a feeling was carried by, and what an open item waits for (`settlesWhen`).
+- **Left open:** `removal_record.reason`, which the owner types at `remove --reason` and is kept as the record of it; the
+  notes of what my page set down (`setDown`: a line and why) and the memories made of them, which are memories of their
+  own; and a reason left by an erase before this, whose memory's words are gone, so nothing can be compared.

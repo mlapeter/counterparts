@@ -511,6 +511,7 @@ export async function syncEmptyCommand(dataRoot: string, time: { readonly now: (
   const accounts = new Accounts({ path: accountsPath, now: time.now });
   let emptied = 0;
   const inUse: string[] = [];
+  const filesOwed: string[] = [];
   const unread: string[] = [];
   const beside = new Set<string>();
   const failed: string[] = [];
@@ -535,6 +536,11 @@ export async function syncEmptyCommand(dataRoot: string, time: { readonly now: (
         try {
           const got = await emptyLog(store, () => sideFiles.owe(storeId));
           if (got === "in use") inUse.push(storeTag(storeId));
+          if (got === "files owed") {
+            filesOwed.push(storeTag(storeId));
+            // The server's, in a while: it looks for these every ten minutes.
+            if (accounts.rewrite(storeId) === null) accounts.rewriteOwed(storeId);
+          }
           if (got === "unread") unread.push(storeTag(storeId));
           // Also what the last run of this, or an erase, left.
           if (accounts.sideFile(storeId) !== null) {
@@ -561,11 +567,12 @@ export async function syncEmptyCommand(dataRoot: string, time: { readonly now: (
   const text = [
     `emptied the words of ${String(emptied)} sync log${emptied === 1 ? "" : "s"}; the memories are as they were`,
     ...(inUse.length === 0 ? [] : [`in use just now, so their files still hold what was taken out (run this again): ${inUse.join(", ")}`]),
+    ...(filesOwed.length === 0 ? [] : [`something was erased there just before, and its files still hold what was taken out, until the running server has written them anew, within about an hour (run this again then): ${filesOwed.join(", ")}`]),
     ...(beside.size === 0 ? [] : [`cleared, but the write-ahead files beside them still hold what was taken out, because backups are reading from them (run this again in a few minutes): ${[...beside].map((id) => storeTag(id)).join(", ")}`]),
     ...(unread.length === 0 ? [] : [`kept whole, entries their online memory was sent and hasn't read yet (HOSTED_SYNC on reads them): ${unread.join(", ")}`]),
     ...(failed.length === 0 ? [] : [`couldn't be opened (run this again): ${failed.join(", ")}`]),
   ].join("\n");
-  return { text, ok: inUse.length + unread.length + beside.size + failed.length === 0 };
+  return { text, ok: inUse.length + filesOwed.length + unread.length + beside.size + failed.length === 0 };
 }
 
 /** The page's question, as the operator meets it. */

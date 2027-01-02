@@ -450,4 +450,51 @@ the install → connect → wake → recall → night path:
 - **One folder typed two ways.** `c:\work` and `C:\Work` have one setting now (2027-01-01, `canonicalScopePath`), and
   so have `~/work` and `~/Work` on a Mac under Node. They can still be two projects: a memory and a handoff are filed
   under the path the session gave. Owed: one name for both, and for what was already filed under two.
+- **Do a terminal and the Claude desktop app find the same key?** Sync's sign-in has its key in
+  `%LOCALAPPDATA%\counterparts`, and Windows may give a packaged app a private copy of that folder. Not tried: it needs
+  a Windows computer with the desktop app. For a person to try, word for word:
+  1. In PowerShell: `counterparts sync --on`, sign in, and say yes. Then `counterparts sync`. It should say "Sync is on".
+  2. Open Claude Code in the Claude desktop app. Say: "Remember that the blue ladder is in the shed."
+  3. Wait two minutes. Then ask there: "What does your status tool say about sync?" It should say sync is on, and not that
+     this computer isn't signed in, or that the memory was copied or moved.
+  4. In PowerShell again: `counterparts sync`. It should say "last up to date" with a time after step 2.
+  5. There too: `dir "$env:LOCALAPPDATA\counterparts"` and
+     `dir "$env:LOCALAPPDATA\Packages\*Claude*\LocalCache\Local\counterparts"`. The second should find nothing.
+  If step 3 or 4 says something else, or step 5 finds a second folder, send those words back: then the place has to be one
+  both programs share.
 - **`~` shortening** in display text only knows `/`; Windows shows full paths.
+
+## `counterparts sync --go-back` (2027-01-02, to build once people can turn sync on)
+
+For two weeks `sync` prints the `counterparts import "<the copy>"` that puts back the memory as it was before sync. A
+command of its own would be better: no path to copy, and one place that does it in order.
+
+- It finds the copy itself (`wayBacks`), and says so where there is none, or its day has passed.
+- Then the import that exists, which sends what is unsent first, its question and its look for what else is open included.
+
+Estimate: 40 to 80 lines and their tests. It still needs a terminal, and every other app that uses the memory closed, so
+a plugin-only install is no better off than with the printed command.
+
+Left as it is until then: with sync off nothing is counted, so what is unsent is said in general words; and a copy put
+back by hand isn't noticed, so turning sync on again doesn't say that it was an older one.
+
+**`start-fresh` and the day that copy goes.** `import` carries the date into the memory that takes over, with where the
+copy is by then, so it still goes on its day. `start-fresh` moves the same folders, doesn't open the memory it sets aside,
+and carries nothing: the copy then stays with that memory until somebody deletes it. It can't say so either: by its name that copy is a
+backup like any other (`snapshotName`), and only the note in the memory tells them apart. Owed: read the note from the file
+alone, and hand it to `carryWayBacks` where the new store's beginning is recorded. About 20 lines and a test.
+
+## Sync: what it still owes (2027-01-02)
+
+- **A computer that gets a new number reads the whole log again** (a copied memory folder; `--leave-account`, then the
+  same account). It sends nothing a second time and adds nothing to the log. Measured on a busy Mac with no network:
+  33 s for 17,000 memories, 301 s for 50,000, in the background: three times the memories, nine times the time, so it
+  goes with about the square. Reading the log into an empty computer doesn't (25 s and 87 s). A guess, not looked into:
+  each memory that comes again is put beside what is here (`merge/rows.ts`, `merge/queue.ts`, `named.ts`), and one of
+  those looks reads more the more there is. To find it: time the queries of one page at both sizes. Nobody is near
+  50,000 (2027-01-02). Rare, and left.
+- **After a late undo, whoever has more of a memory reads all its rows again** (`core/sync/apply.ts#moreAfterAnUndo`),
+  not that memory's alone. The online memory has no rounds, so a tag only it has isn't sent again. Found and checked by
+  a random world (147); it has no test of its own in the repository yet.
+- **No test holds the queries that kept large stores slow** (`SyncTables#toldOf`, `merge/queue.ts#waitingRows`,
+  `named.ts#unnoteOwn`): each says in a comment why it is written as it is.

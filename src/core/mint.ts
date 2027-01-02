@@ -63,7 +63,7 @@ import { OWN_PLUMBING_META_KEY } from "./remember/own-plumbing.js";
 import { HOST_META_KEY, READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_SELF_META_KEY, READER_US_META_KEY } from "./reader-note.js";
 import type { ReaderSelf } from "./reader-note.js";
 import { isDay, isRecurrence, localDate } from "./time.js";
-import type { AboutMark, AboutSetter, Store } from "./store/index.js";
+import type { AboutMark, AboutSetter, PutInput, Store } from "./store/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
 import { DATE_LEFT_ON_META_KEY, DONE_CARRIED_META_KEY, HOLDS_UNTIL_META_KEY, RELAYED_BY_META_KEY, RELAYED_FROM_META_KEY, SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY, settlesWhenOf, WRITTEN_UP_BY_META_KEY } from "./types.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
@@ -190,6 +190,12 @@ export interface MintOptions {
    * given. Never the feelings table, the `said_by` column or the `about` mark.
    */
   readerMeta?: Readonly<Record<string, unknown>>;
+  /**
+   * Where the row is written, when it is not a new one (2027-01-02): a forgotten
+   * memory said again takes what came with the words
+   * (`counterpart-deposit.ts#writeOnto`). Returns the id. Absent: `store.put`.
+   */
+  write?: (input: PutInput) => string;
 }
 
 export interface MintResult {
@@ -348,7 +354,8 @@ export function mintProposal(store: Store, proposal: Proposal, opts: MintOptions
   const learnedOn =
     Number.isFinite(proposal.at) && proposal.at > 0 ? localDate(proposal.at, store.zone()) : store.today();
 
-  const id = store.put({
+  const write = opts.write ?? ((input: PutInput): string => store.put(input));
+  const id = write({
     type: "memory",
     kind: proposal.kind,
     body: proposal.content,

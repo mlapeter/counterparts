@@ -15,7 +15,7 @@
  */
 import { markWakeBehind } from "../self/behind.js";
 import { findMentions, readMentionItems, recordMentions } from "../self/mentions.js";
-import { PAGE_META_BY, PAGE_META_CLEARED, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, PAGE_TITLE, SELF_PAGE_REVISED_EVENT, SELF_PAGE_ROLE, clearedMarker, findPageRow, readSelfPage } from "../self/page.js";
+import { PAGE_META_BY, PAGE_META_CLEARED, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, PAGE_TITLE, SELF_PAGE_REVISED_EVENT, SELF_PAGE_ROLE, clearedMarker, findPageRow, readStoredPage } from "../self/page.js";
 import { daySummaries } from "../self/writer.js";
 import { claimKey, coreClaims, pageClaims, storedTraceOf } from "../self/page.js";
 import type { PageLane } from "../self/page.js";
@@ -106,7 +106,7 @@ export function takePage(ctx: ApplyContext<"page.write">): Outcome {
     model: p.model, writtenAt: action.at, archivedAt: Math.max(ours.at, action.at),
   });
   say(store, row, p, Math.max(...store.versions(row).map((v) => v.seq)) - 1);
-  const alone = p.cleared || readSelfPage(store) === null;
+  const alone = p.cleared || readStoredPage(store) === null;
   setApart(t, alone ? rest : [...rest, theirs]);
   return alone ? { is: "applied" } : { is: "applied", clash: { what: PAGE_APART, stands: row } };
 }
@@ -133,8 +133,8 @@ export function unprintPages(store: Store, t: SyncTables, prints: ReadonlySet<st
     const full = key.slice(COPY.length);
     const copy = left.has(full) ? sentCopy(t, full) : null;
     const said = copy !== null && (copy.erased === true || prints.has(copy.of) || prints.has(full));
-    // With nothing held it says no more than the version's own print: none is needed.
-    if (copy === null || (said && copy.held.length === 0)) t.set(key, null);
+    // With nothing held it says no more than the version's own print: none is needed. Unless the others know it by another.
+    if (copy === null || (said && copy.held.length === 0 && copy.cut !== true)) t.set(key, null);
     else if (said) noteCopy(t, full, { ...copy, of: full === stands ? copy.of : "", erased: true });
   }
 }
@@ -179,7 +179,7 @@ function settled(ctx: ApplyContext<"page.write">, row: Ref, now: Written, versio
   t.set(KEY.STANDS, JSON.stringify(now));
   say(store, row, payload, version);
   // What a delete here hides, in the words of this page too.
-  const page = readSelfPage(store);
+  const page = readStoredPage(store);
   for (const h of page === null ? [] : store.holds()) {
     const doc = store.heldProse(h.id);
     try {
@@ -236,7 +236,7 @@ export function pagesToJoin(store: Store, lane: PageLane, whole: boolean): strin
   // What a deleted memory said isn't brought back by way of the other page.
   const denied = new Set(store.deniedIds());
   const cut = new Set(readMentionItems(store).filter((i) => denied.has(i.id)).flatMap((i) => i.page));
-  const stands = readSelfPage(store)?.body ?? "";
+  const stands = readStoredPage(store)?.body ?? "";
   const says = new Set(pageClaims(stands).map(claimKey));
   const lines: string[] = [];
   for (const w of open) {

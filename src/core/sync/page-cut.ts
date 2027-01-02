@@ -40,34 +40,20 @@ import { FENCE, HEADING, LIST_ENTRY, PAGE_META_BY, PAGE_META_REASON, PAGE_META_R
 import type { StoredTrace } from "../self/page.js";
 import { hashText } from "../store/prose.js";
 import { addDays, localDate } from "../time.js";
+import { NIGHT, sentCopy } from "./page-notes.js";
 import { readJson } from "./tables.js";
+import type { SentCopy } from "./page-notes.js";
 import type { Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { Instant, Ref, WordsHash } from "./types.js";
 
-/** What went of one version. `of`: the print of the copy the others have by then; `""`: they have none. */
-export interface SentCopy {
-  readonly of: WordsHash;
-  /** Keys of the sentences that stayed here. */
-  readonly held: readonly string[];
-  /** That copy said an erased memory's words: once it no longer stands, `of` is `""`, a print nobody keeps. */
-  readonly erased?: true;
-}
+export { COPY, noteCopy, readCopy, sentCopy } from "./page-notes.js";
+export type { SentCopy } from "./page-notes.js";
 
 /** What is written down of a version by its print. */
 type Sent = (full: WordsHash) => SentCopy | null;
 const NOT_SAID: Sent = () => null;
 
-export const COPY = "page.copy.";
-/** Null where nothing is written down, or nothing that can be read: then what stays is asked of the folders. */
-export function sentCopy(t: SyncTables, full: WordsHash): SentCopy | null {
-  return readCopy(t.get(`${COPY}${full}`));
-}
-export function readCopy(json: string | undefined): SentCopy | null {
-  const c = json === undefined ? null : (bagOf(json) as Partial<SentCopy>);
-  return c !== null && typeof c.of === "string" && Array.isArray(c.held) && c.held.every((k) => typeof k === "string") ? (c as SentCopy) : null;
-}
-export const noteCopy = (t: SyncTables, full: WordsHash, copy: SentCopy | null): void => t.set(`${COPY}${full}`, copy === null ? null : JSON.stringify(copy));
 /** What a version's copy is called, or its own print: nothing is written down of one that went whole before this was kept. */
 export const copyOf = (t: SyncTables, full: WordsHash): WordsHash => sentCopy(t, full)?.of ?? full;
 
@@ -82,7 +68,6 @@ interface NightPage {
   /** Every sentence some part of it was, on this page or one it read before. */
   readonly shown: readonly string[];
 }
-const NIGHT = "night.page";
 /** Longer than a night and its retries take. */
 const NIGHT_MS = 12 * 3_600_000;
 

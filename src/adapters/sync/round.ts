@@ -349,13 +349,14 @@ class Round {
   }
 
   private async send(): Promise<void> {
-    if (this.store.holds().length > 0) this.store.withAction(() => undefined, () => holdsNamingMore(this.store));
     let onlyDeletes = false;
     for (;;) {
       this.go();
       // Chosen and marked in one write: no delete, no folder turned off and no `--off` falls between the look and the mark.
       const { batch, log } = this.store.syncStep((t) => {
         if (!t.on()) throw new Stop("off");
+        // In this same write, so that nothing written meanwhile goes before the delete that names it.
+        if (this.store.holds().length > 0) this.store.withAction(() => undefined, () => holdsNamingMore(this.store));
         const batch = this.next(onlyDeletes);
         // Before it goes: from here on another computer may know of it, whatever becomes of the answer.
         for (const { row } of batch ?? []) t.db.run("UPDATE sync_queue SET tried_at = ?, tries = tries + 1 WHERE action_id = ?", this.store.now(), row.action_id);
@@ -387,7 +388,13 @@ class Round {
 
   /** The next entries to send, within what one request may hold. Null: one was too big and is put aside, ask again. */
   private next(onlyDeletes: boolean): { row: QueueRow; action: AnyAction }[] | null {
-    const unsent = (): QueueRow[] => this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(this.opts.batch ?? MAX_BATCH))) ?? [];
+    const some = this.opts.batch ?? MAX_BATCH;
+    const unsent = (): QueueRow[] => this.store.syncRead((t) => {
+      if (onlyDeletes) return t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind));
+      // First the deletes that name what says them: the line may drop after any request, and this computer never come back.
+      const first = t.holdsThatName();
+      return [...first, ...t.unsent(some).filter((r) => !first.some((f) => f.action_id === r.action_id))].slice(0, some);
+    }) ?? [];
     let rows = unsent();
     const ids = (): string => rows.map((r) => r.action_id).join();
     for (let was = ""; was !== ids() && this.takenBack(rows); ) {

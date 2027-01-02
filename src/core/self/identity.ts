@@ -410,7 +410,8 @@ export function scanOne(
   let doc: ProseDoc;
   let physics: MemoryPhysics;
   try {
-    doc = store.readProse(id);
+    // As it is shown: a night's entry, without a memory just deleted (`store/shown.ts`).
+    doc = store.asShown().readProse(id);
     physics = store.physicsOf(id);
   } catch {
     // A memory whose prose has gone missing must not take the whole briefing
@@ -565,7 +566,7 @@ export function hintLine(doc: Pick<ProseDoc, "title" | "body">, t: Pick<SelfTuna
 export function hintWithheld(doc: Pick<ProseDoc, "title" | "body"> & SaidSource, t: Pick<SelfTunables, "WAKE_LINE_BYTES">): boolean {
   const title = limitsSharing(oneLine(doc.title));
   const { text, cut } = hintLine(doc, t);
-  if (doc.newer !== undefined && sharingAsks(doc).length > 0) return true;
+  if ((doc.newer ?? doc.away) !== undefined && sharingAsks(doc).length > 0) return true;
   return cut ? title || limitsSharing(oneLine(doc.body)) : title && !limitsSharing(text);
 }
 
@@ -960,7 +961,7 @@ function enumerateOne(store: Store, id: string, day: number): EnumeratedElement 
   let doc: ProseDoc;
   let physics: MemoryPhysics;
   try {
-    doc = store.readProse(id);
+    doc = store.asShown().readProse(id);
     physics = store.physicsOf(id);
   } catch {
     return null;

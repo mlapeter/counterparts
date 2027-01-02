@@ -127,3 +127,24 @@ test("an old store that turns sync on before its first night still has its twin 
     assert.equal((there[0] as boolean[]).filter(Boolean).length, 1);
     assert.deepEqual(there, [there[0], there[0], there[0]]);
   }));
+
+test("twins put back while sync is on are two on that computer for now, and the command says so", { timeout: 60_000 }, () =>
+  live("twins-undone-on", async (h) => {
+    const { laptop, desk, everywhere } = h;
+    const two = twins(laptop, "Madder");
+    await laptop.syncOn();
+    await desk.syncOn();
+    await nights(h);
+    const one = await livingOf(everywhere, two);
+    assert.deepEqual(one.map((x) => (x as boolean[]).filter(Boolean).length), [1, 1, 1]);
+    const said = await laptop.cli(["dream", "--undo-twins"]);
+    assert.equal(said.code, 0, said.text);
+    await nights(h);
+    assert.deepEqual(await livingOf(everywhere, two), [[true, true], one[1], one[2]]);
+    assert.match(said.text, /for now, your online memory and your other computers still show one/);
+    const gone = two.find((_, i) => (one[0] as boolean[])[i] === false)!;
+    assert.doesNotMatch((await laptop.cli(["dream", "--undo-twins", gone])).text, /still show one/, "nothing was put back");
+
+    await laptop.syncOff();
+    assert.doesNotMatch((await laptop.cli(["dream", "--undo-twins", gone])).text, /still show one/);
+  }));

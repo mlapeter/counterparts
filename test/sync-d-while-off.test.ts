@@ -203,6 +203,22 @@ test("a memory takes another's place, and the old one was marked apart on two co
   for (const c of all) expect([c.name, c.store.row(old)?.archived, c.store.row(next)?.about, c.store.row(next)?.about_by]).toEqual([c.name, 1, "work", "owner"]);
 });
 
+for (const marker of [0, 1])
+  test(`a memory takes another's place, and somebody marked the new one meanwhile elsewhere: that stands, the old one's mark was said earlier (by ${["the computer that replaces", "another"][marker]!})`, async () => {
+    const [laptop, desk] = all as [Computer, Computer];
+    const [old, next] = [ids[0]!, ids[1]!];
+    const first = all[marker]!;
+    first.did(() => first.store.setAbout(old, "work", { by: "owner" }));
+    await rounds(all, 2);
+    desk.now = now += HOUR;
+    desk.did(() => desk.store.setAbout(next, "us", { by: "owner" }));
+    laptop.now = now += HOUR;
+    laptop.did(() => laptop.store.supersedeInto(old, next, "corrected"));
+    expect(laptop.store.row(next)?.about).toBe("work");
+    await rounds(all, 3);
+    for (const c of all) expect([c.name, c.store.row(old)?.about, c.store.row(next)?.about]).toEqual([c.name, "work", "us"]);
+  });
+
 test("noted with sync off and still to send, while another computer deletes that memory and takes it back: it goes all the same", async () => {
   const [laptop, , third] = all as [Computer, Computer, Computer];
   laptop.store.syncStep((t) => t.turnOff());

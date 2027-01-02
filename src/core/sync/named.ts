@@ -17,8 +17,9 @@ import { mergeDayArchive } from "./defaults.js";
 import { NO_LONGER_KEPT } from "./kinds.js";
 import { dropWord, lastWord, noteWord, wordsOn } from "./last-word.js";
 import { noteTags } from "./tag-words.js";
+import { correctedOrChanged } from "../store/joined-copies.js";
 import type { Db } from "../store/db.js";
-import type { MemoryRow, Store } from "../store/index.js";
+import type { ContradictionRow, MemoryRow, Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { ActionDraft, AnyAction, ComputerId, Instant, Ref } from "./types.js";
 
@@ -46,6 +47,7 @@ export interface Cause extends Name {
 }
 
 const pairKey = (x: Ref, y: Ref): string => `stand.back.${[x, y].sort().join(".")}`;
+const endedKey = (x: Ref, y: Ref): string => `stand.ended.${[x, y].sort().join(".")}`;
 const outKey = (old: Ref): string => `${OUT}${old}`;
 const backKey = (old: Ref): string => `stand.in.${old}`;
 const cameKey = (n: Name): string => `stand.came.${String(n.at)}.${n.computer ?? ""}`;
@@ -63,6 +65,71 @@ function noteSettleBack(t: SyncTables, x: Ref, y: Ref, n: Name): void {
   if (!had.some((b) => b.at === n.at && b.computer === n.computer)) t.set(pairKey(x, y), JSON.stringify([...had, { at: n.at, computer: n.computer }]));
 }
 
+export interface Answer extends Name {
+  readonly how: string;
+  readonly holds: Ref | null;
+  readonly over: Ref | null;
+  readonly actor: string;
+  readonly why: string | null;
+}
+/** One the trail has. */
+export interface Said extends Answer {
+  readonly seq: number;
+  readonly pair: Ref;
+  /** Not taken back. */
+  readonly counts: boolean;
+  /** It is what the store holds now. */
+  readonly stands: boolean;
+}
+
+interface Row {
+  seq: number; pair_id: string; how: string; holds: string | null; over: string | null; actor: string; why: string | null; at: number; undone: number; detail: string;
+}
+/** Every settle of these two the trail has, whichever pair it was made under. */
+export function saidOf(t: SyncTables, x: Ref, y: Ref): Said[] {
+  return t.db
+    .all<Row>("SELECT s.* FROM contradiction_settles s JOIN contradictions c ON c.id = s.pair_id WHERE s.action = 'settle' AND ((c.a = ? AND c.b = ?) OR (c.a = ? AND c.b = ?)) ORDER BY s.seq", x, y, y, x)
+    .map((r) => {
+      const name = nameInTrail(r);
+      return { ...name, seq: r.seq, pair: r.pair_id, how: r.how, holds: r.holds, over: r.over, actor: r.actor, why: r.why, stands: r.undone === 0, counts: (r.undone === 0 || isBeaten(r.detail)) && !settleBack(t, x, y, name) };
+    });
+}
+
+/** An answer about a pair that ended, without its reason. `stands`: it was the one that stood. */
+export interface Ended extends Omit<Answer, "why"> {
+  readonly stands: boolean;
+}
+/**
+ * AN ANSWER ABOUT TWO MEMORIES ENDS WITH THE ERASE OF EITHER (2027-01-02; K-17): the pair goes, and with it who had said
+ * what. One it had beaten would then stand, told by a computer that was away. So what was answered is noted here, by ids,
+ * and what still waits to be sent of it, and stood no more, is not sent. Where the erased one had changed or corrected
+ * the other that stays so, and the pair with it: nothing ended. Before its rows are cleaned; afterwards there is nothing to note.
+ */
+export function noteEnded(t: SyncTables, id: Ref): void {
+  for (const p of t.db.all<ContradictionRow>("SELECT * FROM contradictions WHERE a = ? OR b = ?", id, id)) {
+    if (leftStanding(t, p, [id])) continue;
+    const said = saidOf(t, p.a, p.b).filter((s) => s.counts);
+    if (said.length === 0) continue;
+    t.set(endedKey(p.a, p.b), JSON.stringify(said.map(({ at, computer, how, holds, over, actor, stands }): Ended => ({ at, computer, how, holds, over, actor, stands }))));
+    const waits = t.notGone(["settle"]).filter((r) => {
+      const a = JSON.parse(r.action) as AnyAction;
+      const q = a.payload as { readonly a: Ref; readonly b: Ref } | null;
+      return q !== null && [t.here(q.a), t.here(q.b)].sort().join() === [p.a, p.b].sort().join() && !said.some((s) => s.stands && sameName(s, nameOf(a)));
+    });
+    t.takeOut(waits, null);
+  }
+}
+/** What the erased one of these had changed or corrected, and that stands: it stays so. */
+export const leftStanding = (t: SyncTables, p: ContradictionRow, erased: readonly Ref[]): boolean =>
+  p.state === "settled" && p.via === null && erased.length === 1 && erased.some((id) => correctedOrChanged(p, id)) && saidOf(t, p.a, p.b).some((s) => s.stands && s.pair === p.id);
+export const endedOf = (t: SyncTables, x: Ref, y: Ref): readonly Ended[] => list<Ended>(t, endedKey(x, y)).filter((e) => !settleBack(t, x, y, e));
+/** Every pair that ended so, with what was answered. */
+export const allEnded = (t: SyncTables): { readonly x: Ref; readonly y: Ref; readonly was: readonly Ended[] }[] =>
+  t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key >= 'stand.ended.' AND key < 'stand.ended/'").map(({ key }) => {
+    const [x, y] = key.slice("stand.ended.".length).split(".") as [Ref, Ref];
+    return { x, y, was: endedOf(t, x, y) };
+  });
+
 /** Every settle that was taken back, by its two memories. */
 export const settlesBack = (t: SyncTables): { readonly x: Ref; readonly y: Ref; readonly names: readonly Name[] }[] =>
   t.db.all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE key >= 'stand.back.' AND key < 'stand.back/'").map((r) => {
@@ -76,11 +143,12 @@ export const settlesBack = (t: SyncTables): { readonly x: Ref; readonly y: Ref; 
  */
 export function carryNotes(t: SyncTables, other: Ref, here: Ref): void {
   for (const { key, value } of t.db.all<{ key: string; value: string }>(
-    "SELECT key, value FROM sync_state WHERE ((key >= 'stand.back.' AND key < 'stand.back/') OR (key >= 'stand.in.' AND key < 'stand.in/') OR (key >= 'stand.out.' AND key < 'stand.out/')) AND (instr(key, ?) > 0 OR instr(value, ?) > 0)", other, JSON.stringify(other),
+    "SELECT key, value FROM sync_state WHERE ((key >= 'stand.back.' AND key < 'stand.back/') OR (key >= 'stand.ended.' AND key < 'stand.ended/') OR (key >= 'stand.in.' AND key < 'stand.in/') OR (key >= 'stand.out.' AND key < 'stand.out/')) AND (instr(key, ?) > 0 OR instr(value, ?) > 0)", other, JSON.stringify(other),
   )) {
-    const ids = key.startsWith("stand.back.") ? (key.slice("stand.back.".length).split(".") as [Ref, Ref]).map((x) => (x === other ? here : x)) : null;
-    const to = ids !== null ? pairKey(ids[0] as Ref, ids[1] as Ref) : key.endsWith(`.${other}`) ? `${key.slice(0, -other.length)}${here}` : key;
-    const said = (JSON.parse(value) as Record<string, unknown>[]).map((x) => (x["by"] === other ? { ...x, by: here } : x));
+    const two = /^stand\.(?:back|ended)\./.exec(key)?.[0];
+    const ids = two === undefined ? null : (key.slice(two.length).split(".") as [Ref, Ref]).map((x) => (x === other ? here : x));
+    const to = ids !== null ? (two === "stand.back." ? pairKey : endedKey)(ids[0] as Ref, ids[1] as Ref) : key.endsWith(`.${other}`) ? `${key.slice(0, -other.length)}${here}` : key;
+    const said = (JSON.parse(value) as Record<string, unknown>[]).map((x) => ({ ...x, ...Object.fromEntries(["by", "holds", "over"].filter((k) => x[k] === other).map((k) => [k, here])) }));
     t.set(key, null);
     const had = list<Record<string, unknown>>(t, to);
     t.set(to, JSON.stringify([...had, ...said.filter((x) => !had.some((h) => JSON.stringify(h) === JSON.stringify(x)))]));
@@ -156,6 +224,7 @@ export const TWO = "stand.two.";
 export const stillTwo = (t: SyncTables, id: Ref): boolean => t.db.get("SELECT 1 FROM sync_state WHERE key >= 'stand.two.' AND key < 'stand.two/' AND instr(value, ?) > 0", id) !== undefined;
 /** A memory is erased: what put it away, and what took its place, is asked no more. */
 export function forgetStands(t: SyncTables, id: Ref): void {
+  noteEnded(t, id);
   const pairs = list<Ref>(t, `${TWO}${id}`);
   for (const key of [`${TWO}${id}`, outKey(id), backKey(id), coreKey(id)]) t.set(key, null);
   for (const p of pairs) if (!stillTwo(t, p)) t.db.run("UPDATE contradictions SET state = 'withdrawn', how = NULL, via = NULL, settled_day = NULL WHERE id = ? AND source = ? AND (state = 'unsettled' OR via IS NOT NULL)", p, TWO_SOURCE);

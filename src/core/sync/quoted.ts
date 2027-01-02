@@ -32,7 +32,7 @@
  */
 import { HANDOFF_ROLE } from "../handoff/index.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REVISE_REASON, NO_MENTIONS, recordMentions } from "../self/mentions.js";
-import { PAGE_META_CLEARED, PAGE_META_REASON, claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
+import { PAGE_META_CLEARED, PAGE_META_REASON, claimKey, cutSentences, findPageRow, pageClaims, readStoredPage } from "../self/page.js";
 import { hashText } from "../store/prose.js";
 import { earlierHandoffOf } from "../store/index.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
@@ -43,6 +43,7 @@ import { nameOf } from "./named.js";
 import { bagOf, draftsOf, renewed } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
 import { copyOf } from "./page-cut.js";
+import { pageNeverWent } from "./page-notes.js";
 import { pagesApart, unprintPages } from "./page.js";
 import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
@@ -208,6 +209,8 @@ class Sieve {
   private readonly pageBody: string | null;
   /** The print of the copy of it that went. */
   private readonly pageCopy: string | null;
+  /** Pages that waited to go and go empty: the print of each, and of the one it was written over. */
+  readonly neverWent = new Map<string, string | null>();
   /** Prints of the pages that say it, for taking them out of what is left. Never kept. */
   readonly pagePrints = new Set<string>();
 
@@ -226,7 +229,7 @@ class Sieve {
     this.names = new Set(names);
     this.says = says;
     this.before = before;
-    this.pageBody = readSelfPage(store)?.body ?? null;
+    this.pageBody = readStoredPage(store)?.body ?? null;
     const row = findPageRow(store);
     for (const v of row === null ? [] : store.versions(row)) if (this.said(v.body).size > 0) this.pagePrints.add(store.syncRead((t) => copyOf(t, hashText(v.body))) ?? hashText(v.body));
     this.pageCopy = this.pageBody === null ? null : (store.syncRead((t) => copyOf(t, hashText(this.pageBody as string))) ?? null);
@@ -311,6 +314,7 @@ class Sieve {
       // The last one stands, and so does the one that is my page here.
       // One still to be sent goes empty: the cut that follows writes the page again. Tried before, it may be there all the same.
       const tries = this.pageCopy !== null && typeof p["body"] === "string" && hashText(p["body"]) === this.pageCopy ? this.triesOf(a.id) : undefined;
+      if (typeof p["body"] === "string" && this.triesOf(a.id) === 0) this.neverWent.set(hashText(p["body"]), typeof p["saw"] === "string" ? p["saw"] : null);
       if (tries === null) this.standing.push(a.id);
       else this.pages.push(a.id);
       if (typeof p["body"] === "string") this.pagePrints.add(hashText(p["body"]));
@@ -540,19 +544,21 @@ export function emptyQuoted(
       if (clean !== null) t.db.run(`UPDATE ${table} SET action = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, JSON.stringify(clean), row.action_id);
     }
   }
+  const row = findPageRow(store);
+  if (row !== null) pageNeverWent(t, hashText(store.row(row)?.body ?? ""), sieve.neverWent);
   unprintPages(store, t, sieve.pagePrints);
   // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
   if (empty.length + sieve.whys.length + aside > 0 && places.length === 3) t.set("log.reclaim", newActionId());
   const says = sieve.pageSays();
   if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
-  const page = String(readSelfPage(store)?.version ?? NO_PAGE);
+  const page = String(readStoredPage(store)?.version ?? NO_PAGE);
   for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
   return { emptied: empty.length + sieve.whys.length + aside, again, after: [...sieve.after] };
 }
 
 /** Entries of a page that said it, once my page has been written since. Their numbers were kept, and nothing else. */
 export async function emptyPages(store: Store, log: AccountLog, at: string): Promise<number> {
-  const page = String(readSelfPage(store)?.version ?? NO_PAGE);
+  const page = String(readStoredPage(store)?.version ?? NO_PAGE);
   const due = (store.syncRead((t) => keysUnder(t, DELETE_KEY.BLANK)) ?? []).filter((k) => k.value !== page).map((k) => k.ref);
   let n = 0;
   if (due.length > 0) store.syncStep((t) => unprintPages(store, t, new Set()));

@@ -36,6 +36,7 @@ import { createReadStream, statSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
 
 import type { Accounts } from "./accounts.js";
+import { Downloads } from "./downloads.js";
 import { LINK_MS, NO_ATTRIBUTION, cleanAttribution, cleanReferrer, publicSpots } from "./accounts.js";
 import type { Attribution } from "./accounts.js";
 import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
@@ -162,6 +163,12 @@ export interface PagesOptions {
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
   readonly exportSendMs?: number;
+  /** How long a download's reader may take nothing before it is let go. Default `EXPORT_IDLE_MS`. */
+  readonly exportIdleMs?: number;
+  /** The downloads under way, shared with what deletes an account. Default: its own. */
+  readonly downloads?: Downloads;
+  /** The size of a person's store, for the room its copy will take while it is made. Absent: counted once it is made. */
+  readonly storeSize?: (personId: string) => number;
   /**
    * PLG1: the hooks keys (`hooks-keys.ts`), only while `AppOptions.hooksDoor` is on. Absent: the account page
    * has no keys section and the two forms are a 404.
@@ -821,6 +828,11 @@ export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)ret
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
 /** The longest a download's sending may take (OWN1): 100 MB at ~1 Mbit/s, with room. */
 export const EXPORT_SEND_MS = 30 * 60 * 1000;
+/**
+ * The longest a download's reader may take nothing at all: then it is let go, and the file with it. Linux hands a slow
+ * reader about 2 MB at a time, so one at 10 KB/s looks as if it took nothing for 197 s (measured).
+ */
+export const EXPORT_IDLE_MS = 5 * 60 * 1000;
 
 /** UP1: the command the "Bring your local memory" section shows, to run on the person's computer. */
 export const MOVE_UP_COMMAND = "counterparts export --move-up ~/my-memory";
@@ -876,6 +888,8 @@ export const MOVE_IN_EXPIRED_WORDS = "This page has expired, or the request didn
 export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together")||document.createElement("button");f.hidden=false;if(n)n.hidden=true;var asking=null,out=false;function stop(){if(asking)clearInterval(asking);asking=null}function ask(){if(out)return;out=true;var mine=asking,q=new XMLHttpRequest();q.open("GET","/account/import/doing");q.timeout=10000;q.onloadend=function(){out=false;if(!asking||asking!==mine)return;try{var d=q.status===200?JSON.parse(q.responseText).words:null;if(d)s.textContent=d}catch(err){}};q.send()}function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.upload.onload=function(){stop();asking=setInterval(ask,2000)};x.onload=function(){stop();var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){var there=asking;stop();s.textContent=there?"The connection dropped after your file had arrived, so this page can't say how it ended. It may still be going on: wait a few minutes, then reload this page.":"The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
 /** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
 export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
+/** The same answer when enough downloads are still being read by their readers. */
+export const EXPORT_WAITING_WORDS = "Many downloads are under way right now; try again in a few minutes.";
 
 /**
  * WHY THE CLICK (WARM1, finding 2): the emailed link's page for a new person. A link only opened (a mail
@@ -921,7 +935,7 @@ const DELETE_LATER_WORDS =
   "Deleting locks your account and your memory at once: every connected AI is disconnected, and your memory isn't read by us or any AI, shown or used. After 24 hours your memory, its backups and its key are erased, unless you sign in before then and keep your account. Download your memory first if you want a copy.";
 /** The account page's delete section in view (WARM2): one line; the rest in its Details fold. */
 const DELETE_LINE = "Your memory is locked at once and erased after 24 hours. Changed your mind? Sign in before then and keep it.";
-const DELETE_NOW_WORDS = "your memory, its backups and its key are erased at once, and your account is closed. It can't be undone.";
+const DELETE_NOW_WORDS = "your memory, its backups and its key are erased at once, and your account is closed. It can't be undone. A download that is still running stops, so let it finish first.";
 const AFTER_ERASE_WORDS = "Your account email is purged from our encrypted account backups within 24 hours of the erase. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.";
 // HD1 shipped a chat's delete of one memory (EX1, 2026-11-04): the words follow
 // its reply (`mcp/server-words.ts`) and the manual.
@@ -1277,8 +1291,7 @@ ${
     });
   };
 
-  // OWN1: one readable download at a time in this process (its render and zip are synchronous).
-  let readableBusy = false;
+  const downloads = opts.downloads ?? new Downloads();
   const message = (res: ServerResponse, status: number, title: string, words: string, link?: { href: string; text: string }): void => {
     page(res, status, {
       title,
@@ -2241,11 +2254,12 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         const readable = p === "/account/export-readable";
         const make = readable ? opts.exportReadable : opts.exportStore;
         if (make === undefined) return false;
-        if (readable && readableBusy) {
-          message(res, 429, "Try again in a minute", EXPORT_BUSY_WORDS, { href: "/account", text: "Your account" });
+        const place = downloads.begin(personId, readable ? "readable" : "sqlite", opts.storeSize?.(personId) ?? 0);
+        if (typeof place === "string") {
+          const making = place === "making";
+          message(res, 429, making ? "Try again in a minute" : "Try again in a few minutes", making ? EXPORT_BUSY_WORDS : EXPORT_WAITING_WORDS, { href: "/account", text: "Your account" });
           return true;
         }
-        if (readable) readableBusy = true;
         // Watched from BEFORE the copy is made: a hang-up during it is seen however the runtime reports it.
         let hungUp = false;
         const onHangUp = (): void => {
@@ -2255,37 +2269,54 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         req.socket.once("close", onHangUp);
         req.once("aborted", onHangUp);
         try {
-          const out = await make(personId);
+          const out = await make(personId).finally(place.made);
           // Cleanup runs on every path below: the scratch copy is plaintext.
           let sent = false;
+          const cut = new AbortController();
+          const letGo = (): void => cut.abort();
+          const timers = [setTimeout(letGo, opts.exportSendMs ?? EXPORT_SEND_MS), setTimeout(letGo, opts.exportIdleMs ?? EXPORT_IDLE_MS)] as const;
           try {
             // Hung up while the copy was being made: nobody to send it to.
             if (hungUp || res.destroyed || req.socket.destroyed) return true;
+            // The account was deleted while it was being made.
+            if (place.ended) {
+              message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
+              return true;
+            }
+            const size = statSync(out.path).size;
+            place.send(size, letGo, out.cleanup);
             res.writeHead(200, {
               "Content-Type": readable ? "application/zip" : "application/vnd.sqlite3",
               "Content-Disposition": `attachment; filename="${out.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
-              "Content-Length": String(statSync(out.path).size),
+              "Content-Length": String(size),
               "Cache-Control": "no-store",
               "X-Content-Type-Options": "nosniff",
             });
             // `pipeline` closes the file and the response whatever happens, and rejects on an early hang-up.
-            // …and a deadline, because a runtime may never report a hang-up that comes after the form was read
-            // (bun 1.3: no close event, and the pipe waits forever), which would hold the scratch and the slot.
-            await pipeline(createReadStream(out.path), res, { signal: AbortSignal.timeout(opts.exportSendMs ?? EXPORT_SEND_MS) });
+            // …and a deadline, and a shorter one while nothing is taken: a reader may stall, and a runtime may never
+            // report a hang-up that comes after the form was read (bun 1.3: no close event, and the pipe waits forever).
+            const taken = async function* (file: AsyncIterable<Buffer>): AsyncIterable<Buffer> {
+              for await (const part of file) {
+                timers[1].refresh();
+                yield part;
+              }
+            };
+            await pipeline(createReadStream(out.path), taken, res, { signal: cut.signal });
             sent = true;
           } catch {
             /* a hang-up mid-send, or the file failed after the headers went: nothing more to say to this response */
           } finally {
+            for (const t of timers) clearTimeout(t);
             out.cleanup();
           }
           // Audited only when the whole file went.
           if (sent) opts.accounts.audit(personId, null, "account.exported", readable ? "readable" : null);
           return true;
         } finally {
+          place.done();
           res.off("close", onHangUp);
           req.socket.off("close", onHangUp);
           req.off("aborted", onHangUp);
-          if (readable) readableBusy = false;
         }
       }
     }

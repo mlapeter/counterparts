@@ -488,7 +488,7 @@ describe("signing a computer in", () => {
         assert.ok(await works(r, late.access));
       }));
 
-    test("not a third time; not once the next one was used; not after ten minutes: then the sign-in ends, as somebody else may have it", () =>
+    test("not a third time; not once the next one was used; not after a week: then the sign-in ends, as somebody else may have it", () =>
       world(async ({ r }) => {
         const ends = async (how: string, ask: (me: SignedIn) => Promise<Given>, of: (me: SignedIn) => string = (me) => me.refresh): Promise<void> => {
           const me = (await signInComputer(r, { email: ANN })) as SignedIn;
@@ -503,12 +503,83 @@ describe("signing a computer in", () => {
         await ends("the next one used", async (me) => renew(r.origin, me.clientId, (await renew(r.origin, me.clientId, me.refresh)).refresh));
         await ends("too late", async (me) => {
           const live = await renew(r.origin, me.clientId, me.refresh);
-          r.app.oauth.store.db.run("UPDATE oidc SET consumed_at = consumed_at - 601 WHERE model = 'RefreshToken'");
+          r.app.oauth.store.db.run("UPDATE oidc SET consumed_at = consumed_at - 604801 WHERE model = 'RefreshToken'");
           return live;
         });
         // The one that was thought lost is used after all.
         let lost = "";
         await ends("two hold it", async (me) => ((lost = (await renew(r.origin, me.clientId, me.refresh)).refresh), later(r), renew(r.origin, me.clientId, me.refresh)), () => lost);
+      }));
+
+    const DAYS = 24 * 60 * 60;
+    test("a laptop closed just then and opened six days later is still signed in, and what it never got is worth nothing", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        const lost = await renew(r.origin, me.clientId, me.refresh);
+        later(r, 6 * DAYS);
+        const again = await renew(r.origin, me.clientId, me.refresh);
+        assert.equal(again.status, 200);
+        assert.equal(await works(r, lost.access), false);
+        assert.ok(await works(r, again.access));
+        // Whoever has the lost one all the same ends it for both.
+        later(r);
+        assert.equal((await renew(r.origin, me.clientId, lost.refresh)).status, 400);
+        assert.equal(await works(r, again.access), false);
+      }));
+
+    test("one call with the new one, and the old one is refused from then on, and ends the sign-in", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        const first = await renew(r.origin, me.clientId, me.refresh);
+        assert.ok(await works(r, first.access));
+        later(r);
+        assert.equal((await renew(r.origin, me.clientId, me.refresh)).status, 400);
+        assert.equal(await works(r, first.access), false);
+        // The token from before the renewal says nothing of its answer: another program may still go by it.
+        const two = (await signInComputer(r, { browser: me.browser })) as SignedIn;
+        await renew(r.origin, two.clientId, two.refresh);
+        assert.ok(await works(r, two.access));
+        later(r);
+        assert.equal((await renew(r.origin, two.clientId, two.refresh)).status, 200);
+      }));
+
+    for (const how of ["disconnected on the account page", "the account is closed"])
+      test(`${how}: neither the old one nor the new one is worth anything, in that week too`, () =>
+        world(async ({ r }) => {
+          const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+          const first = await renew(r.origin, me.clientId, me.refresh);
+          const person = r.app.accounts.personByIdentity("email", ANN)!;
+          if (how.startsWith("dis")) for (const g of r.app.oauth.store.grantsOf(person)) await r.app.oauth.connections.disconnect(person, g.id);
+          else {
+            const csrf = csrfOf(await (await me.browser.go("/account")).text());
+            assert.equal((await me.browser.form("/account/delete", { csrf, when: "now", confirm: ANN })).status, 200);
+          }
+          later(r);
+          for (const t of [me.refresh, first.refresh]) assert.equal((await renew(r.origin, me.clientId, t)).status, 400);
+          assert.equal(await works(r, first.access), false);
+        }));
+
+    test("signed in again after the old token's own time was over: whoever renewed with it in between is out, and no other computer", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        assert.ok(await works(r, me.access));
+        const desk = (await signInComputer(r, { browser: me.browser })) as SignedIn;
+        const asDesk = async (): Promise<number> => (await call(r.origin, desk.access, "register", { computer: "cmp_desk", level: 1 })).status;
+        assert.equal(await asDesk(), 200);
+        await renew(r.origin, me.clientId, me.refresh);
+        later(r, 6 * DAYS);
+        const thief = await renew(r.origin, me.clientId, me.refresh);
+        assert.ok(await works(r, thief.access));
+        // The server lets go of it after 30 days: then it knows nothing of who comes with it.
+        r.app.oauth.store.db.run("DELETE FROM oidc WHERE model = 'RefreshToken' AND consumed_at IS NOT NULL");
+        assert.equal((await renew(r.origin, me.clientId, me.refresh)).status, 400);
+        assert.ok(await works(r, thief.access), "nobody is out yet");
+        const again = (await signInComputer(r, { browser: me.browser })) as SignedIn;
+        assert.ok(await works(r, again.access));
+        assert.equal(await works(r, thief.access), false);
+        assert.equal((await renew(r.origin, me.clientId, thief.refresh)).status, 400);
+        assert.deepEqual([await works(r, again.access), await asDesk()], [true, 200]);
+        assert.equal((await r.app.oauth.connections.computers(r.app.accounts.personByIdentity("email", ANN)!)).length, 2);
       }));
 
     const TIMES = 20;
@@ -537,12 +608,12 @@ describe("signing a computer in", () => {
           assert.equal(won.length, 1);
           assert.ok(got.every((x) => x.status === 200 || x.status === 503));
           assert.deepEqual(live(r), ["AccessToken", "RefreshToken"]);
-          assert.ok(await works(r, won[0]!.access));
           return won[0]!;
         };
         const lost = await all();
         later(r);
         const kept = await all();
+        assert.ok(await works(r, kept.access));
         assert.equal(await works(r, lost.access), false);
         assert.equal((await renew(r.origin, me.clientId, kept.refresh)).status, 200);
       }));
@@ -566,7 +637,7 @@ describe("signing a computer in", () => {
         }
       }));
 
-    test("another app can't use it so, and an AI's sign-in has no second time", () =>
+    test("another app can't use it so, and an AI's sign-in has no second time at all", () =>
       world(async ({ r }) => {
         const me = (await signInComputer(r, { email: ANN })) as SignedIn;
         const other = (await signInComputer(r, { email: "ben@example.com" })) as SignedIn;

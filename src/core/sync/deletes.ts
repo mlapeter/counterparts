@@ -39,7 +39,7 @@ import { markWakeBehind } from "../self/behind.js";
 import { clearStaleWake } from "../self/index.js";
 import { cutTitles, restoreTitles } from "../self/deleted-titles.js";
 import { dropMentions, findMentions, recordMentions } from "../self/mentions.js";
-import { isSelfPageRow, readSelfPage } from "../self/page.js";
+import { isSelfPageRow, readStoredPage } from "../self/page.js";
 import { daySummaries } from "../self/writer.js";
 import { SAME_SAID, otherWordsOf } from "../store/joined-copies.js";
 import type { Outcome } from "./apply.js";
@@ -48,7 +48,7 @@ import type { Undone } from "./delete-state.js";
 import type { SyncTables } from "./tables.js";
 import type { Action, ActionDraft, AnyAction, Instant, MemoryAsWritten, Payloads, Ref } from "./types.js";
 import { SETTLES_WHEN_META_KEY } from "../types.js";
-import { alsoSaidIn, rowsSaying } from "../store/night-quotes.js";
+import { alsoSaidIn, rowsSaying, rowsToAsk } from "../store/night-quotes.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 
@@ -63,7 +63,7 @@ function hideAround(store: Store, id: Ref): Ref[] {
   const doc = store.heldProse(id);
   let chapters: Ref[] = [];
   try {
-    const found = findMentions(store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, readSelfPage(store), daySummaries(store, { unhidden: true }));
+    const found = findMentions(store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, readStoredPage(store), daySummaries(store, { unhidden: true }));
     recordMentions(store, id, found, store.now());
     chapters = found.chapters.map((c) => c.id);
   } catch {
@@ -161,7 +161,7 @@ function hideIt(store: Store, tables: SyncTables, p: Payloads["hold"], receivedA
   return { is: "applied" };
 }
 
-const HOW = { same: "copy", joined: "copy", "made-from": "gist", source: "gist", earlier: "version", corrected: "version", replaced: "version" } as const;
+const HOW = { same: "copy", joined: "copy", "made-from": "gist", source: "gist", earlier: "version", corrected: "version", replaced: "version", says: "gist", feels: "gist", settles: "gist" } as const;
 
 /** WHAT ELSE SAYS IT, looked for on every computer: each has joined, summed up and told things of its own. Ids, never words. */
 function lookHere(store: Store, tables: SyncTables, id: Ref, called: Ref, chapters: readonly Ref[]): void {
@@ -435,9 +435,10 @@ function namedByHolds(store: Store, tables: SyncTables, id: Ref): void {
 export function noteSaidAlso(store: Store, ids: readonly Ref[]): void {
   const rows = new Set((store.syncRead((t) => ids.flatMap((id) => [DELETE_KEY.NAMED, DELETE_KEY.ROWS].flatMap((k) => t.get(`${k}${id}`)?.split(" ") ?? [])).map((x) => t.here(rowNamed(x)))) ?? []));
   if (rows.size === 0) return;
+  const saying = rowsToAsk(store, { among: rows });
   for (const id of alsoSaidIn(store, rows, new Set(ids))) {
     store.syncStep((t) => {
-      const said = namesSaid(store, t, rowsSaying(store, id, likeThese(store, [id]), { among: rows }).filter((x) => rows.has(rowNamed(x))));
+      const said = namesSaid(store, t, saying(id, likeThese(store, [id])));
       const key = `${DELETE_KEY.ALSO}${id}`;
       if (said.length > 0) t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), ...said])].join(" "));
     });

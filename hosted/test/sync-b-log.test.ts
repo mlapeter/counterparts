@@ -5,7 +5,7 @@
  * Then what only the real one has: its file, its size, its restarts.
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
@@ -295,11 +295,12 @@ describe("the log in a person's store", () => {
       assert.equal((await pageOf(log)).entries.length, 4);
     }));
 
-  test("a delete's own side asks for the file to be cleared too, and is heard", () =>
+  test("what an erase took out of rows is left to the pass that writes both files anew, and the operator's command doesn't say done", () =>
     onStore(async ({ store }) => {
       store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, "1"));
       await settle(store);
-      assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), undefined);
+      assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), "1");
+      assert.equal(await emptyLog(store, () => undefined), "files owed");
     }));
 
   test("where a delete's side rewrote the file itself and waits for the one beside it alone, it isn't rewritten again", () =>
@@ -314,8 +315,8 @@ describe("the log in a person's store", () => {
       assert.equal(made(), before);
       assert.equal(store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)), waits, "the sweep ends it");
       assert.equal(await emptyLog(store, () => undefined), "backups read it");
-      // And one that asks for it since is heard.
-      store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, "1"));
+      // And the log's own words taken out since are heard.
+      store.syncStep((t) => t.set(RECLAIM_KEY, "1"));
       await settle(store);
       assert.notEqual(made(), before);
     }));
@@ -386,6 +387,28 @@ describe("the log in a person's store", () => {
       backup.close();
     }));
 
+  test("a file that couldn't be written anew is still owed, and the store asks for a turn again", () =>
+    onStore(async ({ log, store, clock }) => {
+      const file = paths.operational(store.dir);
+      await add(log, save("mem_a", "heron one"));
+      await settle(store);
+      await log.blank(await idOf(log), ["mem_a"]);
+      const owed = store.syncRead((t) => t.get(RECLAIM_KEY));
+      assert.notEqual(owed, undefined);
+      chmodSync(file, 0o400);
+      try {
+        // Said as a fault, not as busy.
+        await assert.rejects(rebuild(file), /writing a store's file anew/);
+        await settle(store).catch(() => undefined);
+        assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), owed);
+      } finally {
+        chmodSync(file, 0o600);
+      }
+      clock.at += HOUR;
+      await settle(store);
+      assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined);
+    }));
+
   test("a large file is rebuilt in a process of its own, so that others get in", () =>
     onStore(async ({ log, store }) => {
       const file = paths.operational(store.dir);
@@ -395,7 +418,7 @@ describe("the log in a person's store", () => {
       await log.blank(await idOf(log), ["mem_a"]);
       let ticks = 0;
       const tick = setInterval(() => (ticks += 1), 1);
-      assert.equal(await rebuild(file), "clear");
+      assert.deepEqual(await rebuild(file), { is: "done", round: null });
       clearInterval(tick);
       assert.ok(ticks > 3, String(ticks));
       assert.equal(store.syncRead((t) => t.get("filler"))!.length, 12_000_000);

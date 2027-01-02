@@ -23,7 +23,7 @@ import { flattenKeepingBreaks, leftOut, unbroken } from "../../core/excerpt.js";
 import { FORGOTTEN_REASONS, isFoldPair } from "../../core/recall/standing.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { tokenize } from "../../core/store/index.js";
-import type { ContradictionRow, RecallRow, Store } from "../../core/store/index.js";
+import type { ContradictionRow, ReadOnlyStore, RecallRow } from "../../core/store/index.js";
 import { addDays, parseCalendarDate } from "../../core/time.js";
 import { focusWithRequest } from "./deliberate.js";
 
@@ -71,7 +71,7 @@ export interface FoldPart extends PartFacts, PartWords {
 }
 
 export interface PartInput {
-  readonly store: Store;
+  readonly store: ReadOnlyStore;
   /** Every pair, those closed through another included. */
   readonly pairs: readonly ContradictionRow[];
   /** The step the page itself folds by: an earlier memory to the one that holds now. */

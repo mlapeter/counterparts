@@ -235,7 +235,7 @@ import type {
 import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sleep/index.js";
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
-import { claimKey, cutSentences, pageClaims } from "./self/page.js";
+import { claimKey, cutSentences, pageClaims, readStoredPage } from "./self/page.js";
 import { noteJournalCopy, syncJournalCopy } from "./self/journal-file.js";
 import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
@@ -3276,11 +3276,12 @@ export class Counterpart {
    * leaves those sentences out from now on. Never throws: what fails finds
    * nothing.
    */
-  recordMentionsOf(id: string, doc: { title?: string | null; body: string } | null): Mentions {
+  recordMentionsOf(id: string, doc: { title?: string | null; body: string } | null, now = false): Mentions {
     try {
       if (this.observer) return NO_MENTIONS;
-      const found = findMentions(this.store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, this.self.page(), this.daysTold());
-      const item = recordMentions(this.store, id, found, this.nowFn());
+      const found = findMentions(this.store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, readStoredPage(this.store), this.daysTold());
+      // "Remove it now" cuts what says it in its own words too, which otherwise waits for the erase.
+      const item = recordMentions(this.store, id, now ? { ...found, page: [...found.page, ...(found.quoted ?? [])] } : found, this.nowFn());
       if (item !== null) markWakeBehind(this.store, "removal");
       return found;
     } catch {
@@ -3332,7 +3333,7 @@ export class Counterpart {
       // Looked for again while the words are there (a hold's window): the record only adds.
       for (const i of pending) {
         const doc = this.store.heldProse(i.id);
-        if (doc !== null) recordMentions(this.store, i.id, findMentions(this.store, i.id, { title: doc.title ?? null, body: doc.body }, this.self.page(), this.daysTold()), this.nowFn());
+        if (doc !== null) recordMentions(this.store, i.id, findMentions(this.store, i.id, { title: doc.title ?? null, body: doc.body }, readStoredPage(this.store), this.daysTold()), this.nowFn());
       }
       const ids = pending.map((i) => i.id);
       const items = readMentionItems(this.store).filter((i) => ids.includes(i.id));
@@ -4155,7 +4156,7 @@ export class Counterpart {
         let what = "";
         let asks: readonly string[] = [];
         try {
-          const doc = this.store.readProse(due.memoryId);
+          const doc = this.store.asShown().readProse(due.memoryId);
           what = plainWhat(doc, due.eventDate);
           asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
         } catch {
@@ -4275,7 +4276,7 @@ export class Counterpart {
         let asks: readonly string[] = [];
         let settles = "";
         try {
-          const doc = this.store.readProse(due.memoryId);
+          const doc = this.store.asShown().readProse(due.memoryId);
           title = doc.title?.trim() ?? "";
           what = plainWhat(doc, due.eventDate);
           asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
@@ -6144,10 +6145,10 @@ export class Counterpart {
     for (const id of this.store.list({ archived: false })) {
       const row = this.store.row(id);
       if (row === undefined || row.promoted_identity !== 1) continue;
-      const promoted = this.store.coreEvents({ memoryId: id, action: "promoted", limit: 1 })[0];
+      const promoted = this.store.asShown().coreEvents({ memoryId: id, action: "promoted", limit: 1 })[0];
       let body: string | null = null;
       try {
-        const doc = this.store.readProse(id);
+        const doc = this.store.asShown().readProse(id);
         body = (doc.title ?? doc.body).split("\n")[0] ?? "";
       } catch {
         body = null;
@@ -6161,6 +6162,7 @@ export class Counterpart {
       });
     }
     const nominated = this.store
+      .asShown()
       .coreEvents({ action: "nominated" })
       .map((e) => ({ id: e.memory_id, day: e.day, reason: e.reason, dream: e.dream_id }));
     // Each retired memory once, by its latest retire, and not one put back
@@ -6168,6 +6170,7 @@ export class Counterpart {
     // retire, was listed twice).
     const seenDemoted = new Set<string>();
     const demoted = this.store
+      .asShown()
       .coreEvents({ action: "demoted" })
       .filter((e) => {
         if (seenDemoted.has(e.memory_id)) return false;
@@ -6175,7 +6178,7 @@ export class Counterpart {
         return this.store.coreDemoted(e.memory_id);
       })
       .map((e) => ({ id: e.memory_id, day: e.day, reason: e.reason }));
-    const reconsidering = this.store.coreReconsidering().map((r) => ({ id: r.id, day: r.day, reason: r.reason }));
+    const reconsidering = this.store.asShown().coreReconsidering().map((r) => ({ id: r.id, day: r.day, reason: r.reason }));
     return { core, nominated, demoted, reconsidering };
   }
 

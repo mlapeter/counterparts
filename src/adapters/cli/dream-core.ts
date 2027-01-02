@@ -15,13 +15,13 @@ import { coreDoorMode } from "../../core/physics/index.js";
 import { acceptsReflectedFeeling, reconsiderWords } from "../../core/sleep/index.js";
 import { coreSupport } from "../../core/self/measures.js";
 import { daySummaries } from "../../core/self/writer.js";
-import type { DreamChangeRow, ReflectionRow, Store } from "../../core/store/index.js";
+import type { DreamChangeRow, ReadOnlyStore, ReflectionRow } from "../../core/store/index.js";
 
 /** How a memory id reads in a list: its first line, or why it is not shown.
  *  Only the store is read, so `export --markdown` asks it too. */
-export function memoryWords(source: { readonly store: Store }, id: string | null, max = 80): string {
+export function memoryWords(source: { readonly store: ReadOnlyStore }, id: string | null, max = 80): string {
   if (id === null) return "(removed by the owner)";
-  const row = source.store.row(id);
+  const row = source.store.asShown().row(id);
   if (row === undefined) return "(no such memory)";
   if (row.body === "") return "(removed by the owner)";
   const line = ((row.title ?? "").trim() || (row.body.split("\n").find((l) => l.trim().length > 0) ?? "")).replace(/\s+/g, " ").trim();
@@ -141,7 +141,7 @@ export function reflectionSummary(r: ReflectionRow): string {
  * merge's originals, each "from …"). No mark and no indent: `dream --show`
  * puts its own in front, and `export --markdown` makes a list of it.
  */
-export function dreamChangeWords(source: { readonly store: Store }, c: DreamChangeRow): [string, ...string[]] {
+export function dreamChangeWords(source: { readonly store: ReadOnlyStore }, c: DreamChangeRow): [string, ...string[]] {
   const words = (x: string | null): string => (x === null ? "(removed by the owner)" : `${x} "${memoryWords(source, x)}"`);
   const a = c.ref;
   const b = c.ref2;
@@ -247,7 +247,7 @@ export function dreamShowLines(counterpart: Counterpart, id: string): string[] |
   if (cards.length > 0) out.push("", ...cards);
   if (dream.state !== "undone") out.push("", `Reverse all of it: counterparts dream --undo ${dream.id}`);
   // What the waking self made of it — lived, so an undo of the dream leaves it.
-  for (const r of counterpart.store.reflections({ dreamId: dream.id, limit: 3 })) {
+  for (const r of counterpart.store.asShown().reflections({ dreamId: dream.id, limit: 3 })) {
     const lines = reflectionShowLines(counterpart, r.id);
     if (lines !== null) out.push("", ...lines);
   }

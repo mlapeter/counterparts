@@ -179,7 +179,7 @@ for (const flavor of ["core", "directory"] as const) {
     const on = await reply("yes", await ask());
     assert.equal(on.code, 0, on.text);
     assert.match(on.text, /Sync is on/);
-    assert.match(on.text, /a copy is in /);
+    assert.match(on.text, /counterparts import "/);
     const now = await sh(line(" --now"));
     assert.equal(now.code, 0, now.text);
     const read = Store.open({ dir: store, observer: true });

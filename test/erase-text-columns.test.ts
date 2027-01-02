@@ -31,7 +31,7 @@ const LIST: Readonly<Record<string, Readonly<Record<string, What | readonly [Wha
   cue_edges: { token: ["link", "one word, wired to another memory"], memory_id: "none", source: "none" },
   derivations: { child: "none", parent: "none", how: "none" },
   dream_asks: { date: "none", state: "none", session: "none" },
-  dream_changes: { dream_id: "none", action: "none", ref: "none", ref2: "none", detail: ["link", "ids and numbers, but for a proposed belief, whose words go by its sources (`clearCandidates`, on master; it comes with the next merge)"] },
+  dream_changes: { dream_id: "none", action: "none", ref: "none", ref2: "none", detail: ["goes", "a proposed belief's words, by what they say and by its sources (`clearCandidates`); the rest is ids and numbers"] },
   dreams: { id: "none", session: "none", scope: "none", date: "none", state: "none", model: "none", title: "goes", journal: "goes", shown: "none" },
   edges: { src: "none", dst: "none", source: "none" },
   events: { name: "none", ref: "none", dedup_key: "none", payload: ["goes", "the one sentence anybody writes in one is why my page was written (`self.page.revised`); the rest is ids, codes and counts"] },

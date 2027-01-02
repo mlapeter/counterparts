@@ -62,7 +62,7 @@
  */
 import type { LastHere, LaterHere } from "./last-here.js";
 import { EARLIER_OF_META } from "../store/index.js";
-import type { MemoryStatus, ProseDoc, PutInput, Store } from "../store/index.js";
+import type { MemoryStatus, ProseDoc, PutInput, ReadOnlyStore, Store } from "../store/index.js";
 import { isKnownSession, isModelId } from "../types.js";
 import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_BARE, SAID_NAMES, SAID_WHOLE, asksPast, listedAs, quoted, saidLine, sharingAsks } from "../said-line.js";
 import type { SaidSource } from "../said-line.js";
@@ -412,7 +412,7 @@ export function isHandoffDoc(doc: ProseDoc): boolean {
 }
 
 /** `isHandoffDoc` by id, for callers holding rows rather than documents. */
-export function isHandoffRow(store: Store, id: string): boolean {
+export function isHandoffRow(store: ReadOnlyStore, id: string): boolean {
   const row = store.row(id);
   if (row === undefined || row.type !== "schema" || row.kind !== HANDOFF_KIND) return false;
   try {
@@ -433,7 +433,7 @@ export function isHandoffRow(store: Store, id: string): boolean {
  * time, else the row's last update. Null for a row that is not a handoff.
  */
 export function handoffAuthorship(
-  store: Store,
+  store: ReadOnlyStore,
   id: string,
 ): { session: string | null; at: number | null; on: string | null; scope: string | null } | null {
   try {
@@ -820,7 +820,7 @@ export function laterQuote(m: SaidSource & { readonly title: string | null }): {
   const words = excerpt(title, LAST_HERE_TITLE_BYTES);
   const more = bare(words) !== bare(m.body);
   const limited = more ? limitsSharing(flatten(own)) || limitsSharing(flatten(m.body)) : limitsSharing(flatten(own)) && !limitsSharing(words);
-  return limited || (m.newer !== undefined && sharingAsks(m).length > 0) ? null : { title, more };
+  return limited || ((m.newer ?? m.away) !== undefined && sharingAsks(m).length > 0) ? null : { title, more };
 }
 
 /**

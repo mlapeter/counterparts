@@ -124,7 +124,9 @@ describe("an erase that can't blank the row", () => {
     }
     expect(stages(s, id).filter((x) => x === "chased" || x === "complete")).toEqual([]);
     const [said] = overdueDeletionFindings(s, clock);
-    expect(said!.detail).toContain("1 deletion overdue");
+    expect(said!.detail).toContain("1 deletion cut short: the memory is hidden for good, but the words are still in the store.");
+    // It may have been asked for in a terminal: nothing says where.
+    expect(said!.detail).not.toContain("in chat");
     expect(said!.fix).toContain("finishes it by itself");
     expect(said!.fix).not.toContain("counterparts remove");
 

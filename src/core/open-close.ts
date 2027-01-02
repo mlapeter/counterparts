@@ -514,7 +514,7 @@ export function mayBeDoneOf(store: Store): Map<string, MayBeDone> {
     }
   };
   try {
-    const raw = store.getMeta(MAY_BE_DONE_META);
+    const raw = store.asShown().getMeta(MAY_BE_DONE_META);
     if (raw !== undefined) {
       const parsed = JSON.parse(raw) as { items?: unknown };
       for (const x of Array.isArray(parsed.items) ? parsed.items : []) {

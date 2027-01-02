@@ -7,14 +7,15 @@ import { countsFrom } from "../../core/sync/delete-state.js";
 import { planRemoval, ownerRemoval, removalRefusal } from "./removal.js";
 import type { RemovalPlan } from "./removal.js";
 import { copiesLeftBehind } from "../../core/store/joined-copies.js";
-import { stillSaid } from "../../core/other-words.js";
+import { SHARED_WORDS, stillSaid } from "../../core/other-words.js";
+import type { StillSaid } from "../../core/other-words.js";
 import type { FolderOn } from "../../core/dream/slices.js";
 // The console's shared manners (2026-09-21): is there a person here, ask them,
 // and say one marked line back.
 import { isInteractive, confirm, isPromptAborted, ask } from "./ui.js";
 import { EXIT, openCounterpart, openStoreAt, describeDirRefusal } from "./commands-shared.js";
 import { BRIEFING_KEY, markWakeBehind } from "../../core/self/index.js";
-import { mentionCount, mentionPlacesWords, mentionWords, recordMentions } from "../../core/self/mentions.js";
+import { mentionCount, mentionPlacesWords, mentionWords, quotedInWords, recordMentions } from "../../core/self/mentions.js";
 import { dreamingSetting } from "../../core/dream/index.js";
 import type { Io } from "./commands-shared.js";
 
@@ -131,7 +132,7 @@ async function removeByIdCommand(
   let plan;
   /** A chat's delete already holds it (HD1): when that hold's 24 hours end. */
   let heldUntil: number | null = null;
-  let said: string | null = null;
+  let said: StillSaid | null = null;
   try {
     plan = planRemoval(planning, targetId, planOpts);
     const hold = planning.pendingHolds().find((h) => h.id === targetId);
@@ -280,12 +281,14 @@ function removeOne(
     // its words: places and sentence keys only, so the wake leaves those
     // sentences out from now on and the night rewrites them.
     try {
-      for (const p of [replan, ...replan.copies]) if (recordMentions(store, p.targetId, p.mentions, now()) !== null) markWakeBehind(store, "removal");
+      // What says it in its own words too (`quoted`): the erase takes it from the page now, and a page written back from
+      // an older reading is hidden and cut by this.
+      for (const p of [replan, ...replan.copies]) if (recordMentions(store, p.targetId, { ...p.mentions, page: [...p.mentions.page, ...(p.mentions.quoted ?? [])] }, now()) !== null) markWakeBehind(store, "removal");
     } catch {
       /* the record is the night's help, never the removal's condition */
     }
     // Read before its words go, and said after.
-    const said = stillSaidOf(store, replan, planOpts.on);
+    const { said } = stillSaidOf(store, replan, planOpts.on);
     const outcome = ownerRemoval(
       store,
       {
@@ -315,6 +318,7 @@ function removeOne(
     // Only when it is mentioned somewhere: the block a script reads stays byte for byte for a memory nothing mentions.
     const elsewhere = mentionCount(replan.mentions) === 0 ? null : mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\``, nightRuns: dreamsRun(store) });
     if (elsewhere !== null) io.out(`  ${elsewhere}`);
+    else if (replan.mentions.quotedIn !== undefined) io.out(`  ${quotedInWords(replan.mentions) ?? ""}`);
     return "removed";
   } catch (err) {
     io.err(`removal failed: ${describeDirRefusal(err)}`);
@@ -323,8 +327,8 @@ function removeOne(
 }
 
 /** What still says it once this plan has run (`core/other-words.ts`), by the folder setting beside the configuration. */
-function stillSaidOf(store: Store, plan: RemovalPlan, on: FolderOn | undefined): string | null {
-  return stillSaid(store, plan.targetId, plan.copies.map((c) => c.targetId), on === undefined ? {} : { on }).said;
+function stillSaidOf(store: Store, plan: RemovalPlan, on: FolderOn | undefined): StillSaid {
+  return stillSaid(store, plan.targetId, plan.copies.map((c) => c.targetId), on === undefined ? {} : { on });
 }
 
 /**
@@ -339,7 +343,7 @@ function stillSaidOf(store: Store, plan: RemovalPlan, on: FolderOn | undefined):
  * `--strike-by-content-across-scopes`, which the interactive door honours and
  * which chases a body through every project's buffer on the machine.
  */
-function printRemovalPlan(io: Io, plan: RemovalPlan, said: string | null): void {
+function printRemovalPlan(io: Io, plan: RemovalPlan, still: StillSaid | null): void {
   io.out(`Removal plan for ${plan.targetId}:`);
   for (const surface of plan.surfaces) io.out(`  chase ${surface.surface}: ${surface.count}`);
   // EXACT COPIES (2026-12-23), only when there are any: what is about to go is more than the one id named.
@@ -369,13 +373,16 @@ function printRemovalPlan(io: Io, plan: RemovalPlan, said: string | null): void 
   // completion report will repeat, so the two read the same.
   for (const name of plan.leftAlone) io.out(`  LEFT on purpose — ${name}`);
   // WHAT STILL SAYS IT, AND STAYS (2026-12-23), as the chat's answer says it: other memories, by title and id.
-  if (said !== null) io.out(`  STILL HERE after it — ${said} Each can be removed by its own id.`);
+  if (still !== null && still.said !== null) io.out(`  STILL HERE after it — ${still.said} Each can be removed by its own id.`);
+  if (still?.shared === true) io.out(`  ${SHARED_WORDS}`);
   // IDS ONLY (§16 G15): printing the matching text would re-leak exactly the
   // thing being removed.
   // WHERE ELSE IT IS MENTIONED (DEL1): places only, never the words. Said
   // only when it is mentioned somewhere, so the block a script reads is
   // byte for byte what it was for a memory nothing else mentions.
   const places = mentionPlacesWords(plan.mentions);
+  const quotedIn = quotedInWords(plan.mentions);
+  if (quotedIn !== null) io.out(`  ${quotedIn}`);
   if (places !== null) io.out(`  also mentioned in (rewritten without it tonight, or at once with --now): ${places}`);
   io.out(`  other memories whose text overlaps (ids only): ${plan.contamination.length}`);
   for (const id of plan.contamination) io.out(`    ${id}`);
@@ -705,7 +712,7 @@ function searchForRemoval(
         break;
       }
       if (removalRefusal(store, hit.id) !== null) continue;
-      const row = store.row(hit.id);
+      const row = store.asShown().row(hit.id);
       if (row === undefined) continue;
       out.push({ id: hit.id, line: candidateLine(row) });
     }
@@ -729,18 +736,18 @@ function inspectForRemoval(
   planOpts: ConsoleOptions,
 ): {
   refused: { id: string; reason: RemovalPlan["reason"] } | null;
-  entries: { line: string; plan: RemovalPlan; said: string | null }[];
+  entries: { line: string; plan: RemovalPlan; said: StillSaid }[];
 } {
   const store = openStoreAt({ dir, observer: true });
   try {
-    const entries: { line: string; plan: RemovalPlan; said: string | null }[] = [];
+    const entries: { line: string; plan: RemovalPlan; said: StillSaid }[] = [];
     for (const id of chosen) {
       // `planRemoval` asks `removalRefusal` first and returns on it, so the
       // refusal here is the same refusal the picker filtered on — one rule,
       // asked once more now that the person has had time to pick.
       const plan = planRemoval(store, id, planOpts);
       if (!plan.valid) return { refused: { id, reason: plan.reason }, entries: [] };
-      const row = store.row(id);
+      const row = store.asShown().row(id);
       entries.push({ line: row === undefined ? id : candidateLine(row), plan, said: stillSaidOf(store, plan, planOpts.on) });
     }
     return { refused: null, entries };

@@ -173,15 +173,18 @@ const ANSWER: { readonly [R in Exclude<SyncRoute, "register">]: (log: StoreLog, 
   },
 };
 
-async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store, tenant: string, caller: Caller, nameKept?: (connection: string) => void): Promise<unknown> {
+async function answer<R extends SyncRoute>(route: R, a: SyncAsk[R], store: Store, tenant: string, caller: Caller, { nameKept, replaced }: Pick<SyncDoorOptions, "nameKept" | "replaced">): Promise<unknown> {
   const { connection } = caller;
   const l = new StoreLog(store);
   if (route === "register") {
     const r = a as SyncAsk["register"];
     // Before the first computer's memories arrive: the online memory as it is, kept a day to go back to. Without it, nothing starts.
     if (!l.started() && livedMemories(join(store.dir, DATABASE_FILE)) > 0 && !copyBefore(tenant, store, Date.now())) throw new NoCopy();
-    const joined = l.register({ computer: r.computer, name: caller.computerName ?? null, level: r.level, ...(connection === undefined ? {} : { connection }) });
-    if (joined === null) throw new Refusal("account-id");
+    const came = l.register({ computer: r.computer, name: caller.computerName ?? null, level: r.level, ...(connection === undefined ? {} : { connection }) });
+    if (came === null) throw new Refusal("account-id");
+    const { before, ...joined } = came;
+    // Signed in anew: the one it had is nobody's any more, or somebody else's who took it.
+    if (before !== null) await replaced?.(caller.personId, before);
     if (connection !== undefined && caller.computerName !== undefined) nameKept?.(connection);
     await drain(store);
     return { ...joined, head: (await l.identity()).head } satisfies SyncAnswer["register"];
@@ -205,6 +208,8 @@ export interface SyncDoorOptions {
   readonly room: Pick<McpLimits, "full" | "grew">;
   /** A computer's name is in the person's memory now (`Caller.computerName`). */
   readonly nameKept?: (connection: string) => void;
+  /** A computer has another sign-in now: the one it had is to end. */
+  readonly replaced?: (personId: string, connection: string) => Promise<void>;
   readonly limits?: { readonly perMinute?: number; readonly perHour?: number; readonly inFlight?: number };
   readonly now?: () => number;
   /** Told each error that became a 500 (or a 503 for the sign-in): where, the hashed store, the error. Never its message. A throw is swallowed. */
@@ -294,7 +299,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
       target.serial(async () => {
         const again = await check(token);
         if (again === null || again.personId !== caller.personId || again.storeId !== caller.storeId) throw new Refusal("token");
-        return answer(route, a, server.counterpart.store, tenantDir(opts.tenants.root, caller.storeId), again, opts.nameKept);
+        return answer(route, a, server.counterpart.store, tenantDir(opts.tenants.root, caller.storeId), again, opts);
       }),
     );
     if (batch !== null || route === "blank") opts.room.grew(caller.storeId, body.length);

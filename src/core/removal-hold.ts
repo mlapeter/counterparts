@@ -25,11 +25,13 @@
 import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { isSelfPageRow as isPageRow } from "./sleep/types.js";
-import { REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
+import { openDb } from "./store/db.js";
+import { FILES_OWED_KEY, REMOVAL_HOLD_MS, earlierHandoffOf, rowTombstoned } from "./store/index.js";
 import { exactCopiesOf, heldSaying, otherWordsOf } from "./store/joined-copies.js";
 import { draftsOf } from "./sync/merge/rows.js";
-import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, LIKE_MAYBE, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, leftOut, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds, wasTold } from "./sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HOLD_WHY, LIKE_MAYBE, SYNC_BESIDE, UNNAMED, WITH, ALONE_MS, addAsk, asksOf, causedBy, countsFrom, dropAsks, heardElsewhere, leftOut, letTravel, likeOf, likesOf, mayBeUndone, momentFor, onAccount, neverSay, plainReason, releaseDrafts, syncIsOn, tellingHolds, wasTold } from "./sync/delete-state.js";
 import type { Undone } from "./sync/delete-state.js";
+import { peek } from "./sync/tables.js";
 import type { ActionDraft } from "./sync/types.js";
 import type { Store } from "./store/index.js";
 
@@ -101,7 +103,7 @@ export function nextHoldAt(store: Store): number | null {
 
 /** When anything of an erase in this store is next to be looked at, the write-ahead file too; for whoever has lost that time. */
 export function eraseWaitsAt(store: Store): number | null {
-  const at = [nextHoldAt(store), ...besideWaiting(store).map((w) => w.at + CLAIM_LEASE_MS)].filter((x) => x !== null);
+  const at = [nextHoldAt(store), ...[...besideWaiting(store), ...filesWaiting(store)].map((w) => w.at + CLAIM_LEASE_MS), filesOwed(store) === null ? null : store.now(), store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) === undefined ? null : store.now() + CLAIM_LEASE_MS].filter((x) => x !== null);
   return at.length === 0 ? null : Math.min(...at);
 }
 
@@ -596,6 +598,13 @@ export function absentUnsaid(store: Store): { readonly id: string; readonly reas
 const BESIDE = "done but for the write-ahead file: ";
 export type BesideRounds = Readonly<Record<string, string>>;
 
+/**
+ * DONE BUT FOR WRITING ITS FILES ANEW (2027-01-02): every row is clear, and its words may still lie in pages no row points
+ * at. A server has that done by a process of its own, a little later (`hosted/src/rewrite.ts`). A second `chased` row as
+ * well, for the same reason. A build from before this does every step again.
+ */
+const FILES_DUE = "done but for writing its files anew";
+
 /** An erase that waits for nothing but that. */
 export interface BesideWait extends Omit<ChasedUnsaid, "nextAt"> {
   /** By the file's name in the store ("store", "index"). */
@@ -607,9 +616,48 @@ export function noteBeside(store: Store, id: string, actor: "owner" | "self", ro
   store.appendRemovalRecord({ memoryId: id, stage: "chased", actor, reason: `${BESIDE}${Object.entries(rounds).map(([file, round]) => `${file} ${round}`).join(", ")}` }, opts);
 }
 
+/** Say that this one waits for its files to be written anew, and for nothing else. */
+export function noteFilesDue(store: Store, id: string, actor: "owner" | "self", opts: { unless: () => boolean; at: number }): void {
+  store.appendRemovalRecord({ memoryId: id, stage: "chased", actor, reason: FILES_DUE }, opts);
+}
+
+/** The erases waiting for that, oldest first. `seq`: of the line that says so; what was written anew after it is clear of this one. */
+export function filesWaiting(store: Store): (Omit<ChasedUnsaid, "nextAt"> & { readonly seq: number })[] {
+  return chasedRows(store).flatMap(({ beside, ...u }) => (beside === FILES_DUE ? [u] : []));
+}
+
+/** The note that the files are owed though no erase waits for it (`store/reflection-words.ts#FILES_OWED_KEY`), or null. */
+export const filesOwed = (store: Store): string | null => store.getMeta(FILES_OWED_KEY) ?? null;
+
+/** Words that left what sync keeps, or a row it changed, and are in the files still (`sync/delete-state.ts#owesFiles`): what it says, or null. One that waits for a `-wal` alone has nothing to write anew. */
+export const owingToSync = (said: string | null | undefined): string | null => (said == null || said.startsWith(SYNC_BESIDE) ? null : said);
+
+/** What a writing anew that begins now will have done. */
+export interface FilesMark {
+  /** The newest line of the removal record. */
+  readonly seq: number;
+  /** `FILES_OWED_KEY`. */
+  readonly owed: string | null;
+  /** What sync says the files are owed for, if anything (`owingToSync`). */
+  readonly sync: string | null;
+}
+/** Read from the database itself: no store is opened, and no day is lived. */
+export function filesMark(database: string): FilesMark {
+  const db = openDb(database, { busyTimeoutMs: 100 });
+  try {
+    return {
+      seq: db.get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM removal_record")?.seq ?? 0,
+      owed: db.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", FILES_OWED_KEY)?.value ?? null,
+      sync: owingToSync(peek(db, DELETE_KEY.RECLAIM)),
+    };
+  } finally {
+    db.close();
+  }
+}
+
 /** The erases waiting for that alone, oldest first. `at` is since when. */
 export function besideWaiting(store: Store): BesideWait[] {
-  return chasedRows(store).flatMap(({ beside, ...u }) => (beside === null ? [] : [{ ...u, rounds: Object.fromEntries(beside.slice(BESIDE.length).split(", ").map((x) => x.split(" ") as [string, string])) }]));
+  return chasedRows(store).flatMap(({ beside, seq: _, ...u }) => (beside === null || beside === FILES_DUE ? [] : [{ ...u, rounds: Object.fromEntries(beside.slice(BESIDE.length).split(", ").map((x) => x.split(" ") as [string, string])) }]));
 }
 
 /**
@@ -621,21 +669,21 @@ export function besideWaiting(store: Store): BesideWait[] {
  * there is no step to do again (`besideWaiting`).
  */
 export function chasedUnsaid(store: Store): ChasedUnsaid[] {
-  return chasedRows(store).flatMap(({ beside, ...u }) => (beside === null ? [{ ...u, nextAt: u.last + claimRetryAfter(u.tries + 1) }] : []));
+  return chasedRows(store).flatMap(({ beside, seq: _, ...u }) => (beside === null ? [{ ...u, nextAt: u.last + claimRetryAfter(u.tries + 1) }] : []));
 }
 
-/** Every erase past the blanking and short of `complete`. `beside`: its last row, when that says it waits for the write-ahead file. */
-function chasedRows(store: Store): (Omit<ChasedUnsaid, "nextAt"> & { readonly beside: string | null })[] {
+/** Every erase past the blanking and short of `complete`. `beside`: its last row (`seq`), when that says what alone it waits for. */
+function chasedRows(store: Store): (Omit<ChasedUnsaid, "nextAt"> & { readonly beside: string | null; readonly seq: number })[] {
   return store["ops"]
-    .all<{ id: string; actor: string; reason: string | null; missed: string | null; beside: string | null; at: number; last: number; tries: number }>(
+    .all<{ id: string; actor: string; reason: string | null; missed: string | null; beside: string | null; seq: number; at: number; last: number; tries: number }>(
       `WITH s AS (SELECT memory_id AS id, MAX(at) AS last,
                          MIN(CASE WHEN stage = 'dark' THEN seq END) AS dark,
-                         MAX(CASE WHEN stage = 'chased' AND substr(COALESCE(reason, ''), 1, ${String(BESIDE.length)}) <> '${BESIDE}' THEN seq END) AS chased,
+                         MAX(CASE WHEN stage = 'chased' AND substr(COALESCE(reason, ''), 1, ${String(BESIDE.length)}) <> '${BESIDE}' AND COALESCE(reason, '') <> '${FILES_DUE}' THEN seq END) AS chased,
                          MAX(seq) AS newest,
                          MAX(CASE WHEN stage = 'complete' THEN seq END) AS said
                     FROM removal_record GROUP BY memory_id)
        SELECT s.id AS id, c.actor AS actor, d.reason AS reason, c.reason AS missed, s.last AS last,
-              CASE WHEN n.stage = 'chased' AND n.seq > c.seq THEN n.reason END AS beside,
+              CASE WHEN n.stage = 'chased' AND n.seq > c.seq THEN n.reason END AS beside, s.newest AS seq,
               CASE WHEN n.stage = 'chased' THEN n.at ELSE c.at END AS at,
               (SELECT COUNT(*) FROM removal_record r WHERE r.memory_id = s.id AND r.stage = 'erasing' AND r.seq > s.chased) AS tries
          FROM s JOIN memories m ON m.id = s.id JOIN removal_record c ON c.seq = s.chased JOIN removal_record d ON d.seq = s.dark
@@ -643,7 +691,7 @@ function chasedRows(store: Store): (Omit<ChasedUnsaid, "nextAt"> & { readonly be
         WHERE m.body = '' AND m.content_hash = '' AND s.chased > COALESCE(s.said, 0)
         ORDER BY c.seq`,
     )
-    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", missed: r.missed, beside: r.beside, tries: r.tries, at: r.at, last: r.last }));
+    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", missed: r.missed, beside: r.beside, seq: r.seq, tries: r.tries, at: r.at, last: r.last }));
 }
 
 /** Take up one erase cut short: true for one caller only, as `claimHold` is. */
@@ -749,7 +797,7 @@ export function overdueHolds(store: Store, now: number): { id: string; at: numbe
   const due = (u: UnfinishedErase): boolean => u.tries > 0 || now - u.last >= CLAIM_LEASE_MS;
   const cut = unfinishedErases(store).filter(due);
   const behind = chasedUnsaid(store).filter(due);
-  const beside = besideWaiting(store).filter((w) => now - w.at > BESIDE_OVERDUE_MS);
+  const beside = [...besideWaiting(store), ...filesWaiting(store)].filter((w) => now - w.at > BESIDE_OVERDUE_MS);
   const late = ownHolds(store)
     .filter(
       (h) =>

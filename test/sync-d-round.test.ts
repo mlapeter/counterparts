@@ -143,7 +143,8 @@ test("what waited is not dropped because the other side is on a delete: it goes,
 test("cut short while the rows are read anew, nothing that waited is lost", async () => {
   const w = await correctedAndDeleted();
   for (let i = 0; i < 40; i += 1) await save(w.a, `The quill shelf ${String(i)} was oiled.`);
-  const ids = (): string[] => w.a.store.syncRead((t) => t.db.all<{ k: string }>("SELECT kind || json_extract(action, '$.needs') AS k FROM sync_queue WHERE state = 'queued' ORDER BY k").map((r) => r.k)) ?? [];
+  // But for the note that the correction still says most of the deleted one, which the delete brings as it is heard here.
+  const ids = (): string[] => w.a.store.syncRead((t) => t.db.all<{ k: string }>("SELECT kind || json_extract(action, '$.needs') AS k FROM sync_queue WHERE state = 'queued' AND kind <> 'delete.found' ORDER BY k").map((r) => r.k)) ?? [];
   // The rows are queued, and the log read; then each write in turn is the last there is.
   await round(w.a, {}, { read: () => Promise.reject(new SyncStopped("offline")) });
   const was = ids();

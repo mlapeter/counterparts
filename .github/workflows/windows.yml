@@ -61,7 +61,8 @@ jobs:
   sync:
     name: sync tests (bun)
     runs-on: windows-latest
-    timeout-minutes: 15
+    # 30 since 2027-01-02: 28 files took 14 minutes, and 35 were cut off at 15 with nothing failing.
+    timeout-minutes: 30
     steps:
       # The files as they are in git: a test that compares a text byte for byte is about the text, not the checkout.
       - run: git config --global core.autocrlf false
@@ -75,6 +76,8 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      - name: What only Windows can show of the sign-in's files
+        run: bun test --timeout 60000 ./test/sync-windows.test.ts
       - name: The sync tests, on native Windows
         shell: bash
         run: bun test --preload ./test/windows-names.ts --timeout 60000 test/sync-*.test.ts

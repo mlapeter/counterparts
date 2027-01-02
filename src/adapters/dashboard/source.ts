@@ -46,7 +46,7 @@ export class ObserverRequired extends Error {
 export function sourceOf(counterpart: Counterpart): DashboardSource {
   if (!counterpart.observer || !counterpart.store.observer) throw new ObserverRequired();
   return {
-    store: counterpart.store,
+    store: counterpart.store.asShown(),
     schemas: counterpart.schemas,
     self: counterpart.self,
     observer: true,

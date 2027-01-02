@@ -72,7 +72,7 @@ export interface SleepStore {
    * OPTIONAL: the core's recurrence lane walks a memory's SLOT along them
    * (2026-10-11). Absent: a memory's slot is itself.
    */
-  contradictionsOf?(ids: readonly string[]): Map<string, readonly { a: string; b: string; state: string; how: string | null; source: string; over: string | null }[]>;
+  contradictionsOf?(ids: readonly string[]): Map<string, readonly { a: string; b: string; state: string; how: string | null; source: string; over: string | null; holds?: string | null; created_at?: number }[]>;
   versions(id: string): VersionRow[];
   deniedIds(): string[];
   /** Every id a person's card lists as a fact (`Store#onCardIds`). Optional: a store with no cards has none. */

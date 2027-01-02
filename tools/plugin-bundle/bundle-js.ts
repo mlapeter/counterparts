@@ -428,9 +428,12 @@ export async function bundle(req: BundleRequest): Promise<BundleResult> {
         if (out.includes(EXTERNAL)) problems.push(`${path} still holds an external import the build did not resolve`);
         outputs[path] = out;
       }
-      // In the page a promoted module is loaded through its chunk, and nothing
-      // starts a script by its path: the file at its own path goes, unless another imports it.
-      if (opts.target === "browser") {
+      // A promoted module is loaded through its chunk, and nothing starts one by its path (what is started is in
+      // `req.entries`): the file at its own path only says its exports again, and goes, unless another imports it. In
+      // the page since 2026-12-04; the server's side since 2027-01-02 (31 files fewer in the directory flavor, 32 in core).
+      // Again until none goes: one may have been imported by another alone.
+      for (let before = -1; before !== entries.size; ) {
+        before = entries.size;
         for (const e of [...entries].filter((x) => !req.entries.includes(x))) {
           const at = entryOutput(e, opts.entryDir);
           const from = (path: string): string => JSON.stringify(specifierTo(path, at));

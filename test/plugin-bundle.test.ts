@@ -112,6 +112,8 @@ const FILE_MARGIN = 510;
 // 2027-01-01, later still: 473 with what sync says of a delete. No module of its own did that (five small ones were joined,
 // and it stayed 473): the bundler splits shared code into more pieces as more entries read it. Its margin is 480, 32
 // under the limit. The next to reach it has to have the splitter make fewer pieces.
+// 2027-01-02: 481 with master's erase in short pieces. The files of promoted modules that nothing imports go now
+// (bundle-js.ts): 450, and core 149 from 181.
 const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 480, core: 220, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;

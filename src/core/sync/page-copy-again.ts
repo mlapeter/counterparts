@@ -3,11 +3,13 @@
  * fit the folder settings? A page that waits to go, and has a sentence that is
  * to stay by now, is taken back and read again from its rows, its earlier
  * versions with it. And once a sentence that stayed may go (the folder is on
- * again, or its settings read), the page goes again with it.
+ * again, or its settings read), the page goes again with it. And a page that an
+ * erase took sentences from goes as it is now (`page-notes.ts#pageRecut`).
  */
 import { clearedMarker, findPageRow } from "../self/page.js";
 import { hashText } from "../store/prose.js";
 import { PLAIN_REASON, PageHistory, noteCopy, readCopy, sentCopy } from "./page-cut.js";
+import { DELETE_KEY, keysUnder } from "./delete-keys.js";
 import { envelope, newActionId } from "./record.js";
 import { STATE, readJson } from "./tables.js";
 import { travelMeta } from "./travel.js";
@@ -30,7 +32,7 @@ export function settlePage(store: Store, t: SyncTables): void {
     again();
     return;
   }
-  const some = t.db.get("SELECT 1 FROM sync_state WHERE key LIKE 'page.copy.%' AND value NOT LIKE '%\"held\":[]%' LIMIT 1") !== undefined;
+  const some = t.db.get("SELECT 1 FROM sync_state WHERE key LIKE 'page.copy.%' AND (value NOT LIKE '%\"held\":[]%' OR value LIKE '%\"cut\":true%') LIMIT 1") !== undefined;
   if (!some && (waits.length === 0 || !store.foldersStay())) return;
   const pages = new PageHistory(store);
   const sent = (full: string): SentCopy | null => sentCopy(t, full);
@@ -45,10 +47,12 @@ export function settlePage(store: Store, t: SyncTables): void {
 
   const v = pages.versions[pages.last];
   const went = v === undefined ? null : sent(v.hash);
-  if (v === undefined || went === null || went.held.length === 0 || clearedMarker(v.meta) !== null) return;
+  if (v === undefined || went === null || (went.held.length === 0 && went.cut !== true) || clearedMarker(v.meta) !== null) return;
   const held = pages.copy(pages.last, sent).held.filter((k) => went.held.includes(k));
-  if (held.length === went.held.length) return;
+  if (held.length === went.held.length && went.cut !== true) return;
   const copy = pages.copy(pages.last, sent, { held });
+  // All that is left of it stays here.
+  if (copy.body.trim() === "") return;
   const of = hashText(copy.body);
   noteCopy(t, v.hash, { of, held });
   const why = v.meta["reason"];
@@ -60,4 +64,6 @@ export function settlePage(store: Store, t: SyncTables): void {
       by: typeof by === "string" ? by : "session", reason: copy.told && typeof why === "string" ? why : PLAIN_REASON,
     },
   }, computer, store.now()), store.now());
+  // What waited for the page to be written anew is emptied at the end of this round (`quoted.ts#emptyPages`).
+  if (went.cut === true) for (const { ref } of keysUnder(t, DELETE_KEY.BLANK)) t.set(`${DELETE_KEY.BLANK}${ref}`, "");
 }

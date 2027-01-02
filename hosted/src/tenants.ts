@@ -79,6 +79,8 @@ export type SharedEmbedder = NonNullable<Parameters<typeof openServer>[0]>["embe
 export interface TenantOptions {
   /** IANA zone the person's day turns over in (`people.time_zone`). */
   readonly timeZone?: string;
+  /** The server's own work, and nobody calling: a quiet time goes on (`quietFor`). */
+  readonly ours?: true;
 }
 
 export interface TenantsOptions {
@@ -285,6 +287,8 @@ interface Handle {
   readonly serial: Serial;
   refs: number;
   lastUsed: number;
+  /** The same, the server's own work left out. */
+  lastCalled: number;
   closing: Promise<void> | null;
   /** How the store was opened: its refresh opens it the same way. */
   readonly tenant: TenantOptions;
@@ -315,6 +319,7 @@ export class Tenants {
   private readonly retired = new Set<string>();
   /** Stores held shut for a moment (`hold`, UP1's swap): an open waits for the hold's end. */
   private readonly holds = new Map<string, Promise<void>>();
+  private readonly asides = new Set<string>();
   private readonly opts: TenantsOptions;
   private readonly spawner: Spawner;
   private readonly now: () => number;
@@ -388,6 +393,7 @@ export class Tenants {
       this.noteBehind(h);
       h.refs -= 1;
       h.lastUsed = this.now();
+      if (tenant.ours !== true) h.lastCalled = h.lastUsed;
       if (h.refs === 0) for (const wake of h.idle.splice(0)) wake();
     }
   }
@@ -511,8 +517,9 @@ export class Tenants {
    * once the briefing has caught up; a worker that failed leaves it, for the next start.
    */
   private async refresh(storeId: string): Promise<void> {
-    const tenant = this.refreshAs.get(storeId);
-    if (tenant === undefined) return;
+    const as = this.refreshAs.get(storeId);
+    if (as === undefined) return;
+    const tenant: TenantOptions = { ...as, ours: true };
     /**
      * The mark this refresh saw, said on the handle (which may be a new one), so its own calls aren't read as a write.
      * A write since then left another, and `noteBehind` asks again. None for a place off or paused: its refresh is
@@ -606,7 +613,15 @@ export class Tenants {
    * isn't. Opens nothing, so no day is lived and its idle time goes on. Null, and nothing run, when it can't be now:
    * locked, deleted, closing or held.
    */
-  async aside<T>(storeId: string, fn: () => Promise<T>): Promise<T | null> {
+  async aside<T>(storeId: string, run: () => Promise<T>): Promise<T | null> {
+    const fn = async (): Promise<T> => {
+      this.asides.add(storeId);
+      try {
+        return await run();
+      } finally {
+        this.asides.delete(storeId);
+      }
+    };
     const h = this.open.get(storeId);
     if (this.retired.has(storeId) || this.isLocked(storeId) || this.holds.has(storeId) || (h !== undefined && h.closing !== null)) return null;
     if (h === undefined) {
@@ -624,6 +639,17 @@ export class Tenants {
       h.refs -= 1;
       if (h.refs === 0) for (const wake of h.idle.splice(0)) wake();
     }
+  }
+
+  /** Does everybody wait for `aside` just now? */
+  isAside(storeId: string): boolean {
+    return this.asides.has(storeId);
+  }
+
+  /** How long nobody has called for this store: 0 while it is used. A closed one is quiet. */
+  quietFor(storeId: string): number {
+    const h = this.open.get(storeId);
+    return h === undefined ? Infinity : h.refs > 0 ? 0 : this.now() - h.lastCalled;
   }
 
   /** Is this store held shut now (`hold`)? */
@@ -648,6 +674,7 @@ export class Tenants {
       }
       h.refs += 1;
       h.lastUsed = this.now();
+      if (tenant.ours !== true) h.lastCalled = h.lastUsed;
       // LRU: most recently used last.
       this.open.delete(storeId);
       this.open.set(storeId, h);
@@ -662,7 +689,7 @@ export class Tenants {
     return h;
   }
 
-  private openHandle(storeId: string, given: TenantOptions): Handle {
+  private openHandle(storeId: string, { ours, ...given }: TenantOptions): Handle {
     const zone = given.timeZone ?? this.opts.zoneFor?.(storeId) ?? undefined;
     const tenant: TenantOptions = zone === undefined ? given : { ...given, timeZone: zone };
     const dir = tenantDir(this.root, storeId);
@@ -780,7 +807,7 @@ export class Tenants {
     } catch {
       /* the next open asks again */
     }
-    const handle: Handle = { storeId, server, serial: serialQueue(), refs: 0, lastUsed: this.now(), closing: null, tenant, behind: null, idle: [] };
+    const handle: Handle = { storeId, server, serial: serialQueue(), refs: 0, lastUsed: this.now(), lastCalled: ours === true ? -Infinity : this.now(), closing: null, tenant, behind: null, idle: [] };
     const seeder = fresh ? (this.opts.seed?.(storeId) ?? null) : null;
     if (seeder !== null) {
       // First in the queue: the caller that opened the store, and every call after it, waits for the seed.

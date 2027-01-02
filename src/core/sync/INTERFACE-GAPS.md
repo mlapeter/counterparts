@@ -71,3 +71,48 @@ A possible way:
 4. The log keeps words for a month. After longer than that the rows would have to come from the account's own copy.
 
 Not built: no words are lost to the person, and 3 is a new road by which the words of another delete could come back.
+
+## 6. Old words said unheard, whose correction is gone
+
+A known limit in CONTRACT (review, 2027-01-02), to be settled before sync has real memories. One computer corrects a
+memory and then deletes or erases the correction; another, which heard none of it, says the old words. They are put away
+everywhere, there too, with nothing in their place. Passing over erased ones in `isTwin` is no fix: the computers then
+differ in some orders. It has to end as the door does on one computer (#1254): once the newer memory is gone, the old
+words are a new memory.
+
+Saying them once more is a new memory already where they came by sync (`came-saying.ts#cameSaying`). Where they were said
+first the ledger refuses them until #1254 is joined; then `counterpart-deposit.ts#freedOfNewer` and `cameSaying` are one
+rule in two places, and its answer that names both (`replacedOf`) has to look at synced memories too.
+
+## 7. Every save reads all that came by sync
+
+Today: `came-saying.ts#cameSaying` compares what is said with every memory another computer sent, without case and spacing, as
+the ledger does. Comparing alone took 53 ms for 17,000 invented memories (2027-01-02), and it grows with the memory.
+
+A possible fix: a hash of the words so compared, kept beside the memory in sync's own tables and written as it lands.
+
+To settle first: it is made from somebody's words, so it has to go with their erase and with a wording that is taken out, and
+follow every rewording. Each of those needs its test on a real erase.
+
+## 8. Cutting a night where sync is on
+
+Today: where sync is on or was, an erase takes the whole text of a night that says the erased memory. Where it never was, only
+the sentences that say it go (`cut-night.ts`). Wanted before people get sync. Whole, because a computer the memory never
+reached can't tell which sentences were its, and two computers would keep different texts for good.
+
+The way decided on (2027-01-02):
+
+1. The computer that has the words cuts, and sends the finished text with its `erase`, as that row's new wording. The erase
+   names the row, the part and the wording already (`rows`, `parts`, `at`, `by`, `said`).
+2. The others take that text as it is and work out nothing.
+3. If two computers cut differently, the first in the log stands and the other takes it over, unless the later one leaves less
+   standing of a memory the first didn't know. To be judged by whoever builds it.
+
+What a person sees in the 24 hours is each computer's own reading (`Store#asShown`), and may differ there. To keep: the text
+that is sent is never the shown one (`test/sync-j-stored-text.test.ts`), what hangs on a reflection's own memory goes with
+any cut of it, and a new wording that came in meanwhile is not the one that was cut (`deletes.ts#namesHere`). A card's fact
+erased by `person-cards-show clear` is told to nobody, so a night that quotes one goes whole on that computer alone.
+
+MY PAGE is cut already: each computer that has the words cuts its own, and the page as it stands then goes to the others
+(`page-notes.ts`). What is missing: on a computer the memory never reached, the page's EARLIER versions keep the sentence, as
+nothing tells it which one it was. The same `erase` could carry those versions' new text.

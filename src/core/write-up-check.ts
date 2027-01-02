@@ -223,7 +223,7 @@ export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: Write
   } catch {
     return null;
   }
-  const match = (row: MemoryRow): WriteUpMatch => ({ id: row.id, title: row.title });
+  const match = (row: MemoryRow): WriteUpMatch => ({ id: row.id, title: store.asShown().row(row.id)?.title ?? null });
   if (saved !== null) return { skip: match(saved.row) };
   if (settled !== null) return { settled: match(settled.row) };
   if (maybe !== null) return { maybe: match(maybe.row) };

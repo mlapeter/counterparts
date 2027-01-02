@@ -17,7 +17,8 @@
  * so "a strong enough cue can still reach it" was never true of an EXITED row;
  * it is true of one BELOW REACH (physics `REACH`, 2026-10-10), which deliberate
  * recall still finds and a use revives. Two states: below reach (computed,
- * revivable) and exited (archived here, readable by id). The exit is countable
+ * revivable) and exited (archived here, readable by id; back only when the same
+ * words are said again awake, `bring-back.ts`, 2027-01-02). The exit is countable
  * (scar §2.17). See NOTES.md §2.
  *
  * **Record first, move second (§5 G8).** The record is counts, kind, and dates —
@@ -51,6 +52,25 @@ export interface PruneResult extends PhaseOutcome {
 
 export function pruneRecordKey(id: string): string {
   return `${PRUNE_RECORD_PREFIX}${id}`;
+}
+
+/**
+ * THE LATCH OF ONE LETTING GO (2027-01-02). One row per memory was enough while
+ * an exit was final; a forgotten memory said again comes back
+ * (`bring-back.ts`), and its second exit was latched away behind the first. An
+ * earlier record older than the memory's last use is another exit's, so this
+ * one gets a key of its own, by its day. A record with no use since is this
+ * same exit, its archive not done: one row, as before.
+ */
+function pruneEventKey(store: PhaseCtx["store"], id: string, row: MemoryRow, day: number): string {
+  const key = pruneRecordKey(id);
+  let earlier: unknown;
+  try {
+    earlier = (JSON.parse(store.getMeta(key) ?? "null") as { day?: unknown } | null)?.day;
+  } catch {
+    earlier = undefined;
+  }
+  return typeof earlier === "number" && row.last_used_day >= earlier ? `${key}.${String(day)}` : key;
 }
 
 /**
@@ -187,6 +207,7 @@ export function runPrune(ctx: PhaseCtx): PruneResult {
 
     if (ctx.apply) {
       try {
+        const dedupKey = pruneEventKey(store, id, row, day);
         store.setMeta(pruneRecordKey(id), JSON.stringify(verdict.record));
         // Beside it, never instead of it: the meta row is what §5 G8 gates the
         // move on; the durable event is what makes the record queryable.
@@ -194,7 +215,7 @@ export function runPrune(ctx: PhaseCtx): PruneResult {
           name: verdict.record.event,
           day,
           ref: id,
-          dedupKey: pruneRecordKey(id),
+          dedupKey,
           payload: { ...verdict.record },
         });
       } catch (err) {
