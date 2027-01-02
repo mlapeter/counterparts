@@ -38,7 +38,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, AnyAction, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", HANGS: "delete.hangs.", CALLED: "delete.called.", NIGHT_TOLD: "told.night.", ROWS: "delete.rows.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", LOOK: "delete.look", HANGS: "delete.hangs.", CALLED: "delete.called.", NIGHT_TOLD: "told.night.", ROWS: "delete.rows.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
 /** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
 export const SYNC_BESIDE = "beside ";

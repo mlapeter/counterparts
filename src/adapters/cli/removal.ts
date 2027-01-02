@@ -78,6 +78,7 @@ import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaitin
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
 import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter } from "../../core/sync/quoted.js";
+import { lookForUntold } from "../../core/sync/untold.js";
 import type {
   EraseMark,
   ProseDoc,
@@ -2019,6 +2020,7 @@ function outOfSync(store: Store, ids: readonly string[], says: ((text: string) =
     if (when === "before" && onAccount(store)) return null;
     const out = emptyQuoted(store, t, ids, names, { says, before: when === "before", ...(was === null ? {} : { changed: changedSince(store, was) }) });
     if (ids[0] !== undefined) sendAfter(t, ids[0], out.after);
+    if (when === "cleaned" && !onAccount(store)) lookForUntold(t);
     return out;
   });
 }

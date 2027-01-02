@@ -25,6 +25,7 @@ import { mergeActionId } from "../../core/sync/record.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
 import { queueRows, switchOn } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
+import { lookForUntold, oweUntold } from "../../core/sync/untold.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
 import { ACCOUNT } from "./account.js";
 import { noteFolders } from "./folders.js";
@@ -252,6 +253,7 @@ class Round {
   private rows(): void {
     // What waited because the folder settings couldn't be read: asked again, and read below when it may go.
     this.store.settleHeldFolders();
+    oweUntold(this.store, this.store.now());
     const owed = this.store.syncRead((t) => ({ why: t.get(ROUND.ROWS_OWED), gap: t.get(STATE.GAP_SINCE) }));
     if (owed == null || (owed.why === undefined && owed.gap === undefined)) return;
     queueRows(this.store, { again: owed.why === "again" });
@@ -434,6 +436,7 @@ class Round {
           continue;
         }
         noteSent(t, action, r.seq);
+        if (action.payload === null) lookForUntold(t);
         // False: its words were erased while it was on its way, and it goes again without them.
         if (t.markSent(row.action_id, row.rev, r.seq, this.store.now())) this.did.sent += 1;
       }
