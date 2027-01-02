@@ -5523,7 +5523,7 @@ export class Store {
    * LIFT ONE ERASE, AND THE ID IS FREE AGAIN (sync; the coordinator's ruling, 2027-01-01): a computer that was offline
    * erased a memory whose undo the person's account had already taken. Nothing else may lift an erase, so the caller
    * (`core/sync/deletes.ts`) holds that undo in its hands, and this refuses an id that isn't erased from a delete made at
-   * exactly `heldAt`.
+   * exactly `heldAt`. A handoff's earlier versions, which went with it and have no delete of their own, are lifted with it.
    *
    * INSIDE THE WRITE THAT PUTS THE MEMORY BACK, and only there: the stripped row goes, and whatever points at the id
    * (an older memory it took the place of) is checked when that write ends. Nothing put back: nothing lifted.
@@ -5534,11 +5534,14 @@ export class Store {
       if (!this.isErased(id) || !this.removalRecord(id).some((r) => r.stage === "held" && r.at === heldAt)) return false;
       if (row !== undefined && !rowTombstoned(row)) return false;
       this.ops.exec("PRAGMA defer_foreign_keys = ON");
-      this.ops.run("DELETE FROM versions WHERE memory_id = ?", id);
-      this.ops.run("DELETE FROM memories WHERE id = ?", id);
-      this.ops.run("DELETE FROM removal_tombstone WHERE memory_id = ?", id);
-      this.ops.run("DELETE FROM meta WHERE key = ?", `${CARD_TOMBSTONE_PREFIX}${id}`);
-      this.appendRemovalRecord({ memoryId: id, stage: "restored", actor: "self", reason: "undone in time on another computer" });
+      const earlier = this.ops.all<MemoryRow>("SELECT * FROM memories WHERE instr(meta, ?) > 0", id).filter((r) => earlierHandoffOf(r) === id && rowTombstoned(r) && this.isErased(r.id));
+      for (const x of [id, ...earlier.map((r) => r.id)]) {
+        this.ops.run("DELETE FROM versions WHERE memory_id = ?", x);
+        this.ops.run("DELETE FROM memories WHERE id = ?", x);
+        this.ops.run("DELETE FROM removal_tombstone WHERE memory_id = ?", x);
+        this.ops.run("DELETE FROM meta WHERE key = ?", `${CARD_TOMBSTONE_PREFIX}${x}`);
+        this.appendRemovalRecord({ memoryId: x, stage: "restored", actor: "self", reason: "undone in time on another computer" });
+      }
       return true;
     });
   }

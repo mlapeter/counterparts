@@ -10,6 +10,7 @@
 import { rowToSalience } from "../store/operational.js";
 import { travelMeta } from "./travel.js";
 import type { AboutMark, AboutSetter, MemoryStatus, SaidBy } from "../store/marks.js";
+import { copiedFrom } from "./made-from.js";
 import type { FeelingRow } from "../store/feelings.js";
 import type { BirthRoute, SubjectKind } from "../store/operational.js";
 import type { Store } from "../store/index.js";
@@ -70,7 +71,7 @@ export function asWritten(store: Store, id: Ref): MemoryAsWritten | null {
     project: row.origin_scope === null ? null : (store.syncRead((t) => t.addressOf(row.origin_scope as string)) ?? null),
     meta: travelMeta(doc.meta),
     tags: store.tagsOf(id).map((t) => ({ tag: t.tag, via: t.via })),
-    feelings: store.feelingsFor(id).map(feelingAsWritten),
+    feelings: store.feelingsFor(id).map((f) => feelingAsWritten(store, f)),
     traits: store.traitsFor(id).map(traitAsWritten),
     subjects: store.subjectLinksOf(id).filter((l) => l.via === "named").map((l) => l.subjectId),
   };
@@ -140,10 +141,12 @@ export function withoutKeptNames<T extends { readonly title?: string | null; rea
   return { ...doc, body: body ?? `# ${name}\n`, meta: { ...doc.meta, aliases } };
 }
 
-export function feelingAsWritten(f: FeelingRow): FeelingAsWritten {
+export function feelingAsWritten(store: Store, f: FeelingRow): FeelingAsWritten {
+  const from = copiedFrom(store, f);
   return {
     id: f.id, whose: f.whose, core: f.core, emotion: f.emotion, otherWord: f.other_word, strength: f.strength, valence: f.valence, beneath: f.beneath_id,
     carriedBy: f.carried_by, source: f.source, model: f.model, at: f.created_at, recordedLater: f.recorded_later,
+    ...(from.length === 0 ? {} : { from }),
   };
 }
 

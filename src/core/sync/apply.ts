@@ -23,6 +23,7 @@
  * WHILE THIS RUNS NOTHING IS RECORDED (`Store#syncStep` with `applying`), so
  * what arrives is never sent back as if this computer had done it.
  */
+import { settledOverDeleted } from "./deletes.js";
 import { HANDLERS } from "./handlers/index.js";
 import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
 import { isActionKind, payloadFault, readEnvelope, reasonCutFor } from "./kinds.js";
@@ -314,6 +315,10 @@ class Run {
 
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {
     const out = this.decide(a, seq, receivedAt);
+    // Waits for the undo of a delete, or never lands: what it says now is that newer words stand for what was deleted.
+    if (a.kind === "settle" && a.payload !== null && (out === "moot" || (typeof out === "object" && out.is === "waiting" && out.reason === "on-a-delete"))) {
+      this.store.syncStep(() => settledOverDeleted(this.store, this.tables, a as Action<"settle">));
+    }
     if (out === "blank" || out === "moot") {
       this.tables.markApplied(a.id, seq, this.store.now(), out);
       this.counts[out] += 1;

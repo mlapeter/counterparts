@@ -279,6 +279,9 @@ export function removalStamp(seq: number, bundleHash: string): string {
   return `${String(seq)}:${bundleHash}`;
 }
 
+/** In place of a stamp, beside a bundle whose words were let go (`clearStaleWake`): stale until the next publish, whatever is denied. */
+const clearedStamp = (bundle: string): string => `cleared:${hashText(bundle)}`;
+
 /** The last resort when a stale bundle has nothing fresher to stand in for it (WS1). */
 export const STALE_WAKE_LINE =
   "The wake is being composed again because a memory was deleted; recall still reaches everything else.";
@@ -310,6 +313,7 @@ export function bundleAsRead(store: Pick<Store, "getMeta" | "removalSeq" | "deni
     // own, whatever the key holds; so does a stamp in WS1's bare-seq form.
     const raw = store.getMeta(BRIEFING_REMOVALS_KEY);
     bundle = store.getMeta(BRIEFING_KEY);
+    if (bundle !== undefined && raw === clearedStamp(bundle)) return { stale: true, bundle };
     const m = raw === undefined ? null : STAMP.exec(raw);
     const stamp = m === null || m[2] !== hashText(bundle ?? "") ? null : Number(m[1]);
     if (stamp !== null && stamp >= store.removalSeq()) return { stale: false, bundle };
@@ -321,6 +325,26 @@ export function bundleAsRead(store: Pick<Store, "getMeta" | "removalSeq" | "deni
     // A store that will not answer is stale (fail closed).
     return { stale: true, bundle };
   }
+}
+
+/**
+ * THE WORDS OF A STALE BUNDLE, LET GO (2027-01-01), for a delete that came from another computer: nobody is served them
+ * (`publishedText`), but the delete's own door composes the wake again at once and the log has nothing to compose with,
+ * so they would stay in the file until somebody saves here. One plain line takes their place. What the bundle showed
+ * (ids, and its room) is kept, so the next session start assembles from it as ever, without what is denied, and the
+ * next turn-end publishes. True when there was something to let go.
+ */
+export function clearStaleWake(store: Store): boolean {
+  const { stale, bundle } = bundleAsRead(store);
+  if (!stale || bundle === undefined || store.getMeta(BRIEFING_REMOVALS_KEY) === clearedStamp(bundle)) return false;
+  const line = bareWake(store.livedDay(), STALE_WAKE_LINE);
+  const shown = wakeShown(store);
+  store.setMetaMany([
+    [BRIEFING_KEY, line],
+    [BRIEFING_REMOVALS_KEY, clearedStamp(line)],
+    ...(shown !== null && shown.hash === hashText(bundle) ? [[WAKE_SHOWN_KEY, JSON.stringify({ ...(JSON.parse(store.getMeta(WAKE_SHOWN_KEY) ?? "{}") as object), hash: hashText(line) })] as const] : []),
+  ]);
+  return true;
 }
 
 /**

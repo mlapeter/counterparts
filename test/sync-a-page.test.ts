@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
@@ -54,7 +54,7 @@ async function add(name: string): Promise<Computer> {
   all.push(c);
   return c;
 }
-const nameOf = (c: Computer): string => c.dir.split("/").at(-1) as string;
+const nameOf = (c: Computer): string => basename(c.dir);
 const folder = (c: Computer, mode: "on" | "off" | "broken", since = "2026-12-01T00:00:00.000Z"): void =>
   writeFileSync(join(root, `${nameOf(c)}.json`), mode === "broken" ? "{ no" : JSON.stringify({ version: 1, scopes: { [`/work/${nameOf(c)}`]: { mode, since } } }));
 function pass(ms = HOUR): void {

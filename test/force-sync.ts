@@ -8,7 +8,10 @@
  * opens its stores as they are, so what runs only in one is not covered.
  *
  * `SYNC_FORCED_LOG`: a file that gets a line for each change a door could not
- * describe and each one made outside a door, with where it came from.
+ * describe and each one made outside a door, with where it came from. `through`:
+ * the adapter's function it came in by, where a test called a tool, a hook or a
+ * command; null where the test called something inside itself, which no person
+ * can (`tools/ci/forced-sync.ts` fails on one of the first kind it doesn't know).
  */
 import { appendFileSync } from "node:fs";
 
@@ -38,8 +41,14 @@ Store.open = (opts?: StoreOptions): Store => {
     const emit = told.emit.bind(store);
     told.emit = (name, ref, data) => {
       if (name === "store.sync.untold" || name === "store.sync.outside-a-door") {
-        const from = (new Error().stack ?? "").split("\n").filter((l) => /\/(src|test)\//.test(l) && !/core\/store\/|force-sync/.test(l)).slice(0, 4).map((l) => l.trim().replace(/\(.*\/((?:src|test)\/)/, "($1"));
-        appendFileSync(log, `${JSON.stringify({ name, data, from })}\n`);
+        const limit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 60;
+        const all = (new Error().stack ?? "").split("\n").filter((l) => /\/(src|test)\//.test(l) && !/force-sync/.test(l)).map((l) => l.trim().replace(/^at (?:async )?/, "").replace(/\(.*\/((?:src|test)\/)/, "($1"));
+        Error.stackTraceLimit = limit;
+        const test = all.findIndex((l) => /\(test\/|\/test\//.test(l));
+        const last = (test === -1 ? all : all.slice(0, test)).at(-1);
+        const through = last !== undefined && last.includes("src/adapters/") ? last : null;
+        appendFileSync(log, `${JSON.stringify({ name, data, from: all.filter((l) => !/core\/store\//.test(l)).slice(0, 4), through })}\n`);
       }
       emit(name, ref, data);
     };

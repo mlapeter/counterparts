@@ -26,6 +26,7 @@ import type { Store } from "../store/index.js";
 import type { MemoryStatus, SaidBy } from "../store/marks.js";
 import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { hashText } from "../store/prose.js";
+import { SAME_SAID } from "../store/joined-copies.js";
 import { EARLIER_OF_META } from "../store/operational.js";
 import { clearedMarker } from "../self/page.js";
 import { PLAIN_REASON, PageHistory, noteCopy, sentCopy } from "./page-cut.js";
@@ -186,14 +187,18 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     }
     case "settled": {
       const p = store.contradiction(note.pair);
-      return p === undefined ? [] : [{ kind: "settle", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, how: note.how, holds: note.holds, over: note.over, actor: note.actor, why: note.why, archived: note.archived } }];
+      if (p === undefined) return [];
+      // That one says the same as the other, and corrected nothing, is known by the pair's source: an erase of it undoes
+      // the settle then, and recall calls it otherwise. The settle has no room for it, so the pair goes first, as the rows send it.
+      const same: ActionDraft[] = SAME_SAID.has(p.source) ? [{ kind: "flag", at: p.created_at, payload: { pair: note.pair, a: p.a, b: p.b, source: p.source } }] : [];
+      return [...same, { kind: "settle", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, how: note.how, holds: note.holds, over: note.over, actor: note.actor, why: note.why, archived: note.archived } }];
     }
     case "unsettled": {
       const p = store.contradiction(note.pair);
       return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, ...(note.withdrawn === true ? { withdrawn: true } : {}) } }];
     }
     case "felt": {
-      const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map(feelingAsWritten);
+      const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map((f) => feelingAsWritten(store, f));
       return feelings.length === 0 ? [] : [{ kind: "mark.feelings", payload: { id: note.id, feelings } }];
     }
     case "nudged": {

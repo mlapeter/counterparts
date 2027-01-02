@@ -45,7 +45,8 @@ async function readOnly(body: string): Promise<string[]> {
     say("end");
     s.counterpart.close();
   `);
-  const ran = Bun.spawnSync([process.execPath, file], { cwd: here, env: { ...process.env, HOME: root }, timeout: LIMIT_MS, killSignal: "SIGKILL" });
+  // On Windows bun ended the first of these at once, with no output, when it was given a limit; the test has one of its own.
+  const ran = Bun.spawnSync([process.execPath, file], { cwd: here, env: { ...process.env, HOME: root }, ...(process.platform === "win32" ? {} : { timeout: LIMIT_MS, killSignal: "SIGKILL" }) });
   return ran.stdout.toString().trim().split("\n").concat(ran.exitCode === 0 ? [] : [`died: ${String(ran.signalCode ?? ran.exitCode)} ${ran.stderr.toString().slice(0, 400)}`]);
 }
 

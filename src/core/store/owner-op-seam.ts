@@ -43,6 +43,7 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
+import { cameFrom } from "../sync/made-from.js";
 import { blankReasonsOn, blankWords } from "../sync/tables.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
@@ -578,34 +579,36 @@ function undoOnly(d: Record<string, unknown>, id: string): Record<string, unknow
 }
 
 /**
- * Take the words off every later copy of memory `id`'s feelings: the same feeling (whose, emotion, the moment it was
- * first recorded, the same words) on another memory, written after this memory's own row (`rowid`: the order written,
- * so a clock set back changes nothing). `carried_by` goes blank; an off-wheel `other_word` becomes the feeling's core
- * ("uneasy"), never nothing: `checkFeelings` refuses `other` without a word, so the next update would lose the feeling
- * and a dream's merge would fail. Returns how many copies changed. Inside the caller's transaction.
+ * Take the words off every copy of memory `id`'s feelings: the same feeling (whose, emotion, the moment it was first
+ * recorded, the same words) on a memory that came from this one (`cameFrom`). By the link and not by which row was
+ * written first (2027-01-01): rows come in another order on each of a person's computers, and two memories that were
+ * felt about in one breath, with the same words, are no copies of each other. `carried_by` goes blank; an off-wheel
+ * `other_word` becomes the feeling's core ("uneasy"), never nothing: `checkFeelings` refuses `other` without a word, so
+ * the next update would lose the feeling and a dream's merge would fail. Returns how many copies changed. Inside the
+ * caller's transaction, with this memory's row as it was.
  */
 function blankCopiedFeelingWords(db: Db, id: string): number {
-  let n = 0;
-  const own = db.all<{ rowid: number; whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number }>(
-    `SELECT rowid, whose, emotion, other_word, carried_by, created_at FROM feelings
+  const own = db.all<{ whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number }>(
+    `SELECT whose, emotion, other_word, carried_by, created_at FROM feelings
       WHERE memory_id = ? AND (carried_by <> '' OR (other_word IS NOT NULL AND other_word <> core))`,
     id,
   );
-  for (const f of own) {
-    db.run(
-      `UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END
-        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ? AND rowid > ?`,
+  const same = own.flatMap((f) =>
+    db.all<{ rowid: number; memory_id: string }>(
+      `SELECT rowid, memory_id FROM feelings
+        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ?`,
       id,
       f.whose,
       f.emotion,
       f.created_at,
       f.carried_by,
       f.other_word,
-      f.rowid,
-    );
-    n += db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
-  }
-  return n;
+    ),
+  );
+  const from = new Map([...new Set(same.map((c) => c.memory_id))].map((m) => [m, cameFrom(db, m, id)]));
+  const copies = new Set(same.filter((c) => from.get(c.memory_id) === true).map((c) => c.rowid));
+  for (const rowid of copies) db.run("UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END WHERE rowid = ?", rowid);
+  return copies.size;
 }
 
 /** What a redacted dream journal says instead, title and entry. */

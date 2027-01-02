@@ -4,30 +4,41 @@
  * still to do on the account. Small reads and the drafts that tell of them;
  * `deletes.ts` has the work, `core/removal-hold.ts` the doors.
  *
- * ONE DELETE IS ONE INSTANT. Two people (or one, twice) can delete the same
- * memory on two computers before either hears: two holds, two instants, and an
- * undo is for the ones its author knew of. A memory stays deleted while one of
- * them has not been undone. Order of arrival then changes nothing.
+ * ONE DELETE, ONE NAME: the memory it was asked for, and its moment. What it
+ * caused (a copy, a fact on a card, what a night made of it, on any computer)
+ * is held for the same moment and says which memory it went with, so what is
+ * done to a delete is done to everything of that name, and to nothing else.
+ * A memory deleted twice has two; an undo is for the ones that stood when it
+ * was asked, and the memory stays deleted while one of them has not been
+ * undone. Order of arrival then changes nothing. The moment's last three digits
+ * are the computer's (`momentFor`), so two computers don't give one name.
  *
  * Kept in `sync_state`, ids and instants only:
  *
- *   delete.hold.<memory>   the action that told of this computer's own delete
+ *   delete.hold.<memory>   for each delete of it told from here, by its moment: the action that told
+ *   delete.undid.<memory>  its undo was answered here as done, and when: a delete not heard of by then is news
+ *   delete.round           when the last two rounds began, for knowing what was read by then
  *   delete.undo.<memory>   an undo asked for here that the account hasn't taken yet
  *   delete.back.<memory>   erased here, and its undo was taken in time: to bring back
  *   delete.since.<memory>  a delete from another computer: when it got here, by this computer's clock
- *   row.cut.<memory>       its earlier wordings (`versions.seq`) that said an erased memory, never to be sent: numbers, or `whole`
+ *   row.cut.<memory>       its earlier wordings (`versions.seq`) that said an erased memory, never to be sent: numbers, or `whole`;
+ *                          `@` and a moment: the wording that stood when that was erased, written at that moment
  *   delete.blank.<entry>   an entry of my page that said an erased memory's words, to empty once the page is written anew
  *   delete.said.<memory>   deleted here: the ids its answer named as saying it too, so what comes later is told (ids)
+ *   delete.left.<memory>   the rows were read while it was on a delete, and left it out: read again once it is back
+ *   delete.after.<memory>  what waited to be sent and still said it when its erase was heard of: emptied, and sent as it stands after that erase
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
+import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
 import { newActionId } from "./record.js";
+import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
-import { REMOVAL_HOLD_MS } from "../store/index.js";
+import { REMOVAL_HOLD_MS, earlierHandoffOf } from "../store/index.js";
 import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim" } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
 export const HOLD_WHY = "asked in chat";
@@ -35,12 +46,27 @@ export const HOLD_WHY = "asked in chat";
 export const WITH = `${HOLD_WHY}, with `;
 /** What the hold records when the delete's answer gave no title: nothing later may give it either. Never starts as `WITH` does. */
 export const UNNAMED = `${HOLD_WHY}, title not given`;
+/**
+ * HIDDEN BECAUSE IT SAYS NEARLY WHAT A DELETED MEMORY SAID, and nothing links the two (`likeness.ts`): with that memory's
+ * id. No delete: it is never erased by itself and never told of. Its undo keeps it, a delete of it lets it go, and the
+ * deleted one's undo brings it back too.
+ */
+export const LIKE = "hidden here: says nearly what was deleted with ";
 /** Ends the reason of a hold that came from another computer. */
 export const ELSEWHERE = " (on another computer)";
 /** The claim on a memory another computer erased: no undo, and the sweep takes it at once. */
 export const ERASED_ELSEWHERE = "erased on another computer";
+/** The same, of one that names no delete: asked to go for good, and no undo brings it back. */
+export const ELSEWHERE_FOR_GOOD = `${ERASED_ELSEWHERE}, for good`;
+/** The claim, and the erase, of a memory on its 24 hours that the person asked to have gone now (the console). Whoever finishes it waits for nothing. */
+export const ASKED_NOW = "erased for good at the console";
 /** The reason the sweep's erase records: fixed words, none of the memory's (§16 G9). Only an erase that says this can meet an undo that was in time. */
 export const HELD_ERASE_WHY = "asked in chat; erased when its 24-hour hold ran out";
+
+/** `sync_local.why` of one that stays for that. */
+export const LIKE_HERE = "like-a-deleted-memory";
+/** The same, of one that was tried and never answered: the log may have it. */
+export const LIKE_MAYBE = "like-a-deleted-memory-maybe-sent";
 
 /** A hold's reason as this computer's own would read. */
 export const plainReason = (why: string): string => (why.endsWith(ELSEWHERE) ? why.slice(0, -ELSEWHERE.length) : why);
@@ -87,6 +113,114 @@ export function countsFrom(store: Store, h: { readonly id: Ref; readonly at: Ins
   return standing.length === 0 ? h.at : Math.min(...standing.map((at) => heard[String(at)] ?? at));
 }
 
+/** What each standing delete of it was caused by: the memory it went with, or null for one of its own. */
+export function causedBy(store: Store, id: Ref): { readonly at: Instant; readonly main: Ref | null; readonly reason: string }[] {
+  const why = new Map(store.removalRecord(id).filter((r) => r.stage === "held").map((r) => [r.at, r.reason ?? HOLD_WHY]));
+  return asksOf(store, id).standing.map((at) => {
+    const reason = why.get(at) ?? HOLD_WHY;
+    const plain = plainReason(reason);
+    return { at, reason, main: plain.startsWith(WITH) ? plain.slice(WITH.length) : null };
+  });
+}
+
+/** The deleted memory this one is hidden for saying nearly the same as. Null: it isn't hidden, or is deleted itself. */
+export function likeOf(store: Store, id: Ref): Ref | null {
+  const all = store.holdState(id) === null ? [] : causedBy(store, id);
+  const main = all[0]?.reason;
+  return main !== undefined && all.every((c) => c.reason.startsWith(LIKE)) ? main.slice(LIKE.length) : null;
+}
+
+/** What is hidden here for saying nearly what this one did. */
+export const likesOf = (store: Store, id: Ref): Ref[] => store.holds().map((h) => h.id).filter((x) => x !== id && likeOf(store, x) === id);
+
+/** It stays on this computer, hidden: nothing that says it leaves any more. True: it was tried, and may be in the log. */
+export function stayHidden(t: SyncTables, id: Ref, at: Instant): boolean {
+  t.takeBack(id, at);
+  const tried = t.db.all<{ action_id: ActionId }>("SELECT q.action_id FROM sync_queue q JOIN sync_refs r ON r.place = 'queue' AND r.action_id = q.action_id WHERE r.ref = ? AND r.how = 'words' AND q.state IN ('queued', 'night')", id);
+  t.keepHere(id, tried.length > 0 ? LIKE_MAYBE : LIKE_HERE, at);
+  for (const q of tried) t.markRefused(q.action_id, LIKE_HERE, at);
+  if (tried.length > 0) blankWords(t.db, id, at);
+  return tried.length > 0;
+}
+
+/** One that only its likeness kept on this computer may travel, with what was made from it: its rows are owed. */
+export function letTravel(store: Store, ids: readonly Ref[]): void {
+  if (!isOn(store)) return;
+  store.syncStep((t) => {
+    const kept = t.db.all<{ id: string; why: string }>("SELECT memory_id AS id, why FROM sync_local WHERE why IN (?, ?, ?)", LIKE_HERE, LIKE_MAYBE, MADE_OF_KEPT);
+    const own = ids.filter((id) => kept.some((k) => k.id === id && k.why !== MADE_OF_KEPT));
+    if (own.length === 0) return;
+    for (const id of own) t.unkeep(id);
+    // Asked afresh of each: it may have been made from something else that stays, too.
+    for (const k of kept) {
+      const row = k.why === MADE_OF_KEPT ? store.row(k.id) : undefined;
+      if (row !== undefined && [...madeFromAll(store, row)].some((x) => own.includes(x))) t.unkeep(k.id);
+    }
+    if (t.get(STATE.ROWS_OWED) === undefined) t.set(STATE.ROWS_OWED, "new");
+  });
+}
+
+/**
+ * THE ROWS ARE READ, AND LEAVE OUT WHAT IS ON A DELETE: what was done to it while nothing was recorded (sync was off) is
+ * in no entry, here or anywhere. Noted, so that an undo, whoever asks for it, has the rows read again (`leftOut`).
+ */
+export function noteLeftOut(store: Store): void {
+  const held = store.holds().filter((h) => likeOf(store, h.id) === null);
+  if (held.length > 0) store.syncStep((t) => held.forEach((h) => t.set(`${DELETE_KEY.LEFT}${h.id}`, "1")));
+}
+
+/** These are back: if the rows were read without them, they are owed again. On the account itself, which has no rounds, the caller sends them. */
+export function leftOut(store: Store, ids: readonly Ref[]): Ref[] {
+  if (!isOn(store)) return [];
+  const of = ids.filter((id) => store.syncRead((t) => t.get(`${DELETE_KEY.LEFT}${id}`)) !== undefined);
+  if (of.length > 0) store.syncStep((t) => {
+    for (const id of of) for (const k of [DELETE_KEY.LEFT, DELETE_KEY.AFTER]) t.set(`${k}${id}`, null);
+    if (!onAccount(store) && t.get(STATE.ROWS_OWED) === undefined) t.set(STATE.ROWS_OWED, "new");
+  });
+  return of;
+}
+
+/** One delete of a memory on the record. The earliest that stands stays last: a second delete buys no second day. */
+export function addAsk(store: Store, id: Ref, at: Instant, reason: string, actor: string = "self"): void {
+  const standing = causedBy(store, id);
+  if (standing.some((s) => s.at === at)) return;
+  store.appendRemovalRecord({ memoryId: id, stage: "held", actor, reason }, { at });
+  const first = standing[0];
+  if (first !== undefined && first.at < at) store.appendRemovalRecord({ memoryId: id, stage: "held", actor, reason: first.reason }, { at: first.at });
+}
+
+/** These deletes of it are undone, whether or not this store had heard of them; any other stands. Nothing is asked of a sweep: the caller has. */
+export function dropAsks(store: Store, id: Ref, undone: Iterable<Instant>, actor: string = "self"): void {
+  const gone = new Set(undone);
+  const all = causedBy(store, id);
+  for (const at of gone) if (!all.some((s) => s.at === at)) store.appendRemovalRecord({ memoryId: id, stage: "held", actor, reason: `${HOLD_WHY}${ELSEWHERE}` }, { at });
+  store.appendRemovalRecord({ memoryId: id, stage: "released", actor, reason: HOLD_WHY });
+  for (const s of all.filter((x) => !gone.has(x.at)).reverse()) store.appendRemovalRecord({ memoryId: id, stage: "held", actor, reason: s.reason }, { at: s.at });
+}
+
+/** Three digits that are this computer's, for the end of a moment. */
+const digitsOf = (computer: string): number => [...computer].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1000, 7);
+
+/**
+ * THE MOMENT THAT NAMES A NEW DELETE: now, to the second and up to one later, ending in this computer's digits. Never
+ * one this store knows already, of this memory or another: a clock set back could give it twice, and two memories deleted
+ * in one second would share a name. With sync off: now.
+ */
+export function momentFor(store: Store, id: Ref, now: Instant): Instant {
+  const computer = isOn(store) ? store.syncRead((t) => t.computer()) : null;
+  const taken = new Set((computer == null ? store.removalRecord(id) : store.removalRecord()).filter((r) => r.stage === "held").map((r) => r.at));
+  const step = computer == null ? 1 : 1000;
+  let at = computer == null ? now : now + ((digitsOf(computer) - (now % 1000) + 1000) % 1000);
+  while (taken.has(at)) at += step;
+  return at;
+}
+
+/** The actions that told of the deletes of a memory from here, by moment. */
+const toldOf = (t: SyncTables, name: Ref): Record<string, ActionId> => JSON.parse(t.get(`${DELETE_KEY.HOLD}${name}`) ?? "{}") as Record<string, ActionId>;
+function setTold(t: SyncTables, name: Ref, told: Record<string, ActionId>): void {
+  t.set(`${DELETE_KEY.HOLD}${name}`, Object.keys(told).length === 0 ? null : JSON.stringify(told));
+}
+
 const isOn = (store: Store): boolean => store.syncRead((t) => t.on()) === true;
 export { isOn as syncIsOn };
 /** Is this the online memory, with the log in its own file? */
@@ -119,17 +253,62 @@ function accountSays(t: SyncTables, id: Ref, now: Instant): "in-time" | "late" |
  * undo then waits for the account, and is never called done before it is.
  */
 export function heardElsewhere(store: Store, id: Ref): boolean {
-  const since = store.removalRecord(id).filter((r, _i, all) => r.stage === "held" && !all.some((x) => x.stage === "released" && x.seq > r.seq));
+  const standing = causedBy(store, id);
   return (
     store.syncRead((t) => {
       if (!t.on() || t.log() === null || t.staysHere(id)) return false;
       const account = accountSays(t, id, store.now());
       if (account !== null) return account === "late";
-      if (since.some((r) => (r.reason ?? "").endsWith(ELSEWHERE))) return true;
-      const own = t.get(`${DELETE_KEY.HOLD}${id}`);
-      if (own === undefined) return true;
-      const q = queued(t, own);
-      return q === undefined || q.state !== "queued" || q.tries > 0 || q.tried_at !== null;
+      const told = toldOf(t, id);
+      return standing.some((s) => {
+        const own = told[String(s.at)];
+        const q = own === undefined ? undefined : queued(t, own);
+        return q === undefined || q.state !== "queued" || q.tries > 0 || q.tried_at !== null;
+      });
+    }) === true
+  );
+}
+
+/** `round.ts#ROUND.DONE_AT`, not imported: `core/` sits below it. A test pins them equal. */
+export const ROUND_DONE = "round.doneAt";
+/** A computer that can't reach the account keeps what was deleted, hidden, this long after its 24 hours at most: as long as the copy from before sync. */
+export const ALONE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** A round begins: what it reads is at least as new as this, once it is done. */
+export function noteRound(store: Store): void {
+  // The account itself has nobody to wait for.
+  if (onAccount(store)) return;
+  store.syncStep((t) => t.set(DELETE_KEY.ROUND, `${String(readUpTo(t) ?? 0)} ${String(store.now())}`));
+}
+
+/** The account's log was read to its end no earlier than this. */
+function readUpTo(t: SyncTables): Instant | null {
+  const [before, last] = (t.get(DELETE_KEY.ROUND) ?? "0 0").split(" ").map(Number) as [number, number];
+  const at = last > 0 && Number(t.get(ROUND_DONE) ?? 0) >= last ? last : before;
+  return at > 0 ? at : null;
+}
+
+/**
+ * CAN AN UNDO STILL BE ON ITS WAY? The account takes one for 24 hours from when it took the delete, so a computer that
+ * has read the log since then knows; one that hasn't may not erase, or what was made here alone could never come back.
+ * It keeps the memory hidden until it has, or for `ALONE_MS`. Nothing to wait for: sync is off, this is the account
+ * itself, or the delete never left.
+ */
+export function mayBeUndone(store: Store, h: { readonly id: Ref; readonly at: Instant }, now: Instant): boolean {
+  if (!isOn(store) || onAccount(store) || !heardElsewhere(store, h.id)) return false;
+  if (now >= countsFrom(store, h) + REMOVAL_HOLD_MS + ALONE_MS) return false;
+  return (
+    store.syncRead((t) => {
+      const upTo = readUpTo(t);
+      if (upTo === null) return true;
+      const heard = JSON.parse(t.get(`${DELETE_KEY.SINCE}${h.id}`) ?? "{}") as Record<string, Instant>;
+      const told = toldOf(t, h.id);
+      return !asksOf(store, h.id).standing.some((at) => {
+        // Told by a first merge, it has the merge's id (`merge/rows.ts`).
+        const q = told[String(at)] === undefined ? t.db.get<QueueRow>("SELECT * FROM sync_queue WHERE kind = 'hold' AND instr(action_id, ?) > 0", `hold_${h.id}_${String(at)}`) : queued(t, told[String(at)] as ActionId);
+        const from = heard[String(at)] ?? (q?.state === "sent" ? q.sent_at : q?.state === "refused" ? q.tried_at : null);
+        return from !== null && from !== undefined && from + REMOVAL_HOLD_MS <= upTo;
+      });
     }) === true
   );
 }
@@ -163,25 +342,38 @@ export interface Undone {
  */
 export function neverSay(t: SyncTables, undone: readonly Undone[], at: Instant): void {
   for (const u of undone) {
-    const own = t.get(`${DELETE_KEY.HOLD}${u.id}`);
-    if (own !== undefined && sentState(t, own) === "queued") t.markRefused(own, "undone", at);
-    t.set(`${DELETE_KEY.HOLD}${u.id}`, null);
+    for (const name of [u.id, ...t.otherNames(u.id)]) {
+      const told = toldOf(t, name);
+      for (const ask of u.asks) {
+        const own = told[String(ask)];
+        if (own !== undefined && sentState(t, own) === "queued") t.markRefused(own, "undone", at);
+        delete told[String(ask)];
+      }
+      setTold(t, name, told);
+    }
   }
 }
 
-/** One `hold` per row written since `from`, each under an id the store keeps. Inside a write. */
-export function holdDraftsSince(store: Store, from: number): ActionDraft[] {
-  return store
-    .removalRecord()
-    .filter((r) => r.seq > from && r.stage === "held")
+/** Of what an undo from another computer let go here: what this one had told the others of, which only it can take back. */
+export function toldHere(store: Store, undone: readonly Undone[]): { readonly id: Ref; readonly heldAt: Instant }[] {
+  return store.syncRead((t) => undone.flatMap((u) => [u.id, ...t.otherNames(u.id)].flatMap((name) => u.asks.filter((at) => toldOf(t, name)[String(at)] !== undefined).map((heldAt) => ({ id: name, heldAt }))))) ?? [];
+}
+
+/** One `hold` per delete written since `from`, each under an id the store keeps. Not one for `but`: whoever told of it did. Inside a write. */
+export function holdDraftsSince(store: Store, from: number, but: Ref | null = null): ActionDraft[] {
+  const all = store.removalRecord();
+  return all
+    // One put last again is no new delete (`addAsk`).
+    .filter((r) => r.seq > from && r.stage === "held" && !all.some((x) => x.seq < r.seq && x.stage === "held" && x.memory_id === r.memory_id && x.at === r.at))
     .flatMap((r) => {
       const why = plainReason(r.reason ?? "");
+      if (why.startsWith(LIKE)) return [];
       const main = why.startsWith(WITH) ? why.slice(WITH.length) : null;
-      return namesOf(store, r.memory_id).map((name, i): ActionDraft => {
+      return namesOf(store, r.memory_id).flatMap((name, i): ActionDraft[] => {
+        if (name === but) return [];
         const id = newActionId();
-        // The first delete's, while one stands: the later ones say nothing about who heard of that.
-        if (i === 0 && asksOf(store, r.memory_id).standing.length === 1) store.syncStep((t) => t.set(`${DELETE_KEY.HOLD}${r.memory_id}`, id));
-        return { kind: "hold", id, at: r.at, payload: { id: name, heldAt: r.at, with: i === 0 ? main : r.memory_id, unnamed: why === UNNAMED } };
+        store.syncStep((t) => setTold(t, name, { ...toldOf(t, name), [String(r.at)]: id }));
+        return [{ kind: "hold", id, at: r.at, payload: { id: name, heldAt: r.at, with: i === 0 ? main : r.memory_id, unnamed: why === UNNAMED } }];
       });
     });
 }
@@ -196,32 +388,65 @@ export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always
   return namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt } })));
 }
 
+/** Whose deletes count for it: its own, or its handoff's for an earlier version of one. */
+export function askedAs(store: Store, id: Ref): Ref {
+  const row = store.row(id);
+  return (row === undefined ? null : earlierHandoffOf(row)) ?? id;
+}
+
+/**
+ * WHICH DELETES AN ERASED MEMORY'S ERASE WAS THE END OF. Null: of none, it was asked to go for good (the console), and
+ * that counts always. One at the end of its 24 hours is the end of ITS deletes and no more: undone elsewhere in time,
+ * which a computer that wasn't syncing can't know, it counts nowhere. None left: all of them were undone, so nothing is said.
+ * A handoff's earlier version has none of its own, and goes by its handoff's.
+ */
+export function endsOf(store: Store, id: Ref): readonly Instant[] | null {
+  if (store.removalRecord(id).filter((r) => r.stage === "dark").at(-1)?.reason?.startsWith(HELD_ERASE_WHY) !== true) return null;
+  const { standing, undone } = asksOf(store, askedAs(store, id));
+  return standing.length === 0 && undone.size === 0 ? null : standing;
+}
+
 /** The `release` entries: one for each delete undone, under every name it has. */
 export function releaseDrafts(store: Store, id: Ref, asks: readonly Instant[], at?: Instant): Extract<ActionDraft, { kind: "release" }>[] {
   return namesOf(store, id).flatMap((name) => asks.map((heldAt) => ({ kind: "release" as const, id: newActionId(), ...(at === undefined ? {} : { at }), payload: { id: name, heldAt } })));
 }
 
+/**
+ * WORDS LEFT A ROW THAT SYNC KEEPS, and are still in the files: whoever folds those reads this before it begins, and
+ * clears it only if it stands as it was. Another erase may come in while they are folded, and its words are in none of
+ * what was folded by then, so each says something new.
+ */
+export const owesFiles = (t: SyncTables): void => t.set(DELETE_KEY.RECLAIM, newActionId());
+
 /** Take the words of these out of what is kept here to send or set aside. An `erase` does the same on the account. Inside a write. */
 export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): void {
   for (const r of ids) {
     blankWords(t.db, r, at);
-    t.set(`${DELETE_KEY.SINCE}${r}`, null);
+    for (const k of [DELETE_KEY.SINCE, DELETE_KEY.UNDID, DELETE_KEY.LEFT]) t.set(`${k}${r}`, null);
+    // Who was last with one of its tags: the tag is in the key.
+    for (const k of keysUnder(t, tagsOf(r))) t.set(`${tagsOf(r)}${k.ref}`, null);
     t.set(`${DELETE_KEY.CUT}${r}`, null);
   }
 }
+
+/** What a reason says that said an erased memory's words. */
+export const TAKEN_OUT = "(taken out with a deleted memory)";
 
 /** In a `row.cut` key: all of it, an earlier handoff kept as a row of its own. */
 const WHOLE = "whole";
 
 /** Of a memory's row that said an erased one: what is not to be sent when it is told of again from the beginning. */
-export function cutFrom(t: SyncTables, id: Ref): { readonly whole: boolean; readonly versions: ReadonlySet<number> } | null {
+export function cutFrom(t: SyncTables, id: Ref): { readonly whole: boolean; readonly versions: ReadonlySet<number>; /** When the wording that still stood then was written. */ readonly at: ReadonlySet<Instant> } | null {
   const was = t.get(`${DELETE_KEY.CUT}${id}`);
   if (was === undefined) return null;
   const all = was.split(" ");
-  return { whole: all.includes(WHOLE), versions: new Set(all.filter((x) => x !== WHOLE).map(Number)) };
+  const at = new Set(all.filter((x) => x.startsWith("@")).map((x) => Number(x.slice(1))));
+  // It has become an earlier wording since.
+  const since = at.size === 0 ? [] : t.db.all<{ seq: number; at: number }>("SELECT seq, COALESCE(created_at, archived_at) AS at FROM versions WHERE memory_id = ?", id).filter((v) => at.has(v.at));
+  return { whole: all.includes(WHOLE), versions: new Set([...all.filter((x) => /^\d+$/.test(x)).map(Number), ...since.map((v) => v.seq)]), at };
 }
 
-export function cut(t: SyncTables, id: Ref, what: number | "whole"): void {
+export function cut(t: SyncTables, id: Ref, what: number | "whole" | `@${number}`): void {
   const key = `${DELETE_KEY.CUT}${id}`;
   t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), String(what)])].join(" "));
 }
