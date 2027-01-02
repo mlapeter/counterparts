@@ -2925,7 +2925,7 @@ files are written anew once, the next time anybody sweeps. A backup sends that s
 | 1,000 | 18 | 31 ms | 33, 77 ms | 50 ms |
 | 8,000 | 40 | 38 ms | 67, 722 ms | 548 ms |
 | 30,000 (6 erases) | 87 to 117 | 54 to 92 ms | 188 to 267, 1,388 to 3,328 ms | 763 ms |
-| 30,000, 300 nights that share phrases with it (2 erases) | 103 to 183 | 73 to 108 ms (68 ms of CPU) | as above | 560 ms |
+| 30,000, 300 nights that share phrases with it (4 erases) | 103 to 211 | 73 to 116 ms (68 ms of CPU) | as above | 560 ms |
 | 30,000, every vector dropped (once per store; 4 erases) | 105 to 125 | 64 to 99 ms | 181 to 229, 1,806 to 2,483 ms | the same |
 
 No save failed. The times of the queue are of the helper called directly, not through a server. Database files of 87 and 261 MB took 0.7 to 1.3 and 2.0 s, an index of 811 MB up to 9.8 s.
@@ -2935,7 +2935,7 @@ after 30 s. Only the door refused, a ninth call at once (429). While the files a
 (`hosted/src/limits.ts#enterLate`). The hooks' own door still refuses a fifth session start at once.
 
 **Beside the real Litestream 0.5.17** (B's script, files as its replica): twice eight people, Litestream killed or reloaded
-34 and 35 times over 9.5 snapshot intervals, and twice two live ones, one with 10,000 memories saving every 10 s. All restores
+34 and 35 times over 9.5 snapshot intervals, and twice two live ones, one saving every 10 s, the first time with 10,000 memories. All restores
 were the same as the live store row by row, each database whole.
 
 **Somebody who stopped reading and kept the file open.** The `-wal` has grown past what a round takes by then, later
