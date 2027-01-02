@@ -28,7 +28,7 @@ import {
   INJECTION_OVERBUDGET_EVENT,
   WAKE_INJECTED_EVENT,
 } from "../../core/counterpart.js";
-import { noteHanded } from "../../core/sync/handed.js";
+import { noteHanded } from "../../core/sync/note-handed.js";
 import { TUNABLES as RECALL_TUNABLES } from "../../core/recall/tunables.js";
 import type { BoundaryKind } from "../../core/remember/index.js";
 import { isDirectoryScope, projectFolder } from "../../core/self/work.js";

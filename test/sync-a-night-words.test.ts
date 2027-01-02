@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { handedTo } from "../src/core/sync/handed.js";
+import { noteHanded } from "../src/core/sync/note-handed.js";
 import { McpServer, openServer } from "../src/adapters/mcp/index.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
@@ -356,4 +357,16 @@ test("sync off and no folder that keeps its own: nothing is written down", async
   const plain = await here("The heron is back on the pier.");
   await call("recall", { ids: [ids.ferry, plain] });
   expect(noted()).toEqual(was as never);
+});
+
+test("to note what was handed decides nothing of it: with settings that can't be read, no memory is set down as staying", async () => {
+  off = false;
+  const id = await keep(KEPT);
+  await rounds();
+  off = null;
+  const local = (): unknown => a.store.syncRead((t) => t.db.all("SELECT * FROM sync_local"));
+  expect(local()).toEqual([]);
+  noteHanded(a.store, "sess_a", { ids: [id] }, true);
+  expect(handedTo(a.store, "sess_a")).toEqual([id]);
+  expect(local()).toEqual([]);
 });

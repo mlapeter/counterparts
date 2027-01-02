@@ -141,6 +141,7 @@ import {
   preRowsMarkersIn,
 } from "./paths.js";
 import {
+  folderOf,
   ID_PREFIX,
   assertIdWellFormed,
   bodyForStorage,
@@ -8440,9 +8441,3 @@ interface Indexing {
   readonly late: Set<string>;
 }
 
-/** The folder a row was written in; a handoff keeps its own in its meta. "" when it has none. */
-function folderOf(row: MemoryRow): string {
-  if (typeof row.origin_scope === "string") return row.origin_scope;
-  const scope = row.type === "schema" ? parseMeta(row.meta, row.id)["scope"] : undefined;
-  return typeof scope === "string" ? scope : "";
-}

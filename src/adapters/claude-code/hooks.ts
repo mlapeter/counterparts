@@ -39,7 +39,7 @@
  *   (The parallel run's primacy stand-down — `parallel.enabled` and
  *   `primacy.ts` — was removed 2026-10-12; the parallel run ended 2026-09-21.)
  */
-import { noteHanded } from "../../core/sync/handed.js";
+import { noteHanded } from "../../core/sync/note-handed.js";
 import { cutForNight } from "../../core/sync/page-cut.js";
 import {
   CHECKOUT_EVENT,
