@@ -76,7 +76,7 @@ import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, owesFiles, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
-import { eraseAbsent, rowsTaken, settleDeletes } from "../../core/sync/deletes.js";
+import { eraseAbsent, namesHere, namesSaid, rowsTaken, settleDeletes } from "../../core/sync/deletes.js";
 import { everyReason, hasSynced } from "../../core/sync/tables.js";
 import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter, type Saying } from "../../core/sync/quoted.js";
 import { lookForUntold } from "../../core/sync/untold.js";
@@ -1080,7 +1080,7 @@ export function ownerRemoval(
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
       // Which rows it takes its words from, by id: told with the erase, and kept for when the rows here are read again.
       if (says !== null) for (const id of all) {
-        const rows = rowsSaying(store, id, says);
+        const rows = store.syncRead((t) => namesSaid(store, t, rowsSaying(store, id, says))) ?? [];
         named.set(id, rows);
         if (rows.length > 0) store.syncStep((t) => t.set(`${DELETE_KEY.NAMED}${id}`, rows.join(" ")));
       }
@@ -1210,6 +1210,7 @@ export function ownerRemoval(
       () => {
         const held = store.removalSeq();
         const was = syncIsOn(store) ? rowsSay(store) : null;
+        if (syncIsOn(store)) store.syncStep((t) => namesHere(store, t, targets.map((x) => x.targetId)));
         const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed), says);
         if (says !== null) clearStaleWake(store, says);
         if (syncIsOn(store)) store.syncStep((t) => rowsTaken(store, t, targets.map((x) => x.targetId)));
@@ -2009,6 +2010,7 @@ function chaseAbsent(store: Store, ids: readonly string[], opts: Pick<RemovalOpt
     () => {
       const held = store.removalSeq();
       const was = rowsSay(store);
+      store.syncStep((t) => namesHere(store, t, ids));
       const found = ids.map((id) => chaseRemoved(store, id, "self")).some((r) => r.removed.length + r.neutralized.length > 0);
       // The saved wake may quote what was just taken out, and there is nothing to ask it with.
       if (found) clearStaleWake(store, () => true);
