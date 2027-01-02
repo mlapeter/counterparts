@@ -759,7 +759,7 @@ describe("a delete brought by a merge, then taken back on the computer, and the 
       const id = await laptop.remember({ title: "The ferry", text: "The ferry leaves at nine." });
       assert.equal((await online.bring(await laptop.exported())).status, 200);
       await online.call("recall", { handle: id });
-      await online.call("remember", { remove: { id } });
+      const gone = await online.call("delete_memory", { id });
       const NEW = "The ferry leaves at ten, since the summer.";
       laptop.server.counterpart.store.revise(id, { body: NEW, reason: "corrected" });
       const inside = async <T>(fn: (s: Store) => T): Promise<T> => {
@@ -773,9 +773,11 @@ describe("a delete brought by a merge, then taken back on the computer, and the 
       };
       const res = await online.bring(await laptop.exported());
       assert.equal(res.status, 200, JSON.stringify(res.body));
-      assert.ok(await inside((s) => s.holdState(id) !== null), "a move-in takes no delete back");
+      assert.ok(await inside((s) => s.holdState(id) !== null), `a move-in takes no delete back: ${JSON.stringify(gone)}`);
       if (undo) {
-        await online.call("remember", { remove: { id, undo: true } });
+        await online.call("recall", { handle: "deleted" });
+        const back = await online.call("delete_memory", { id, undo: true });
+        assert.equal(back["reason"], "released", JSON.stringify(back));
         for (let twice = 0; twice < 2; twice += 1) {
           assert.equal((await online.bring(await laptop.exported())).status, 200);
           assert.deepEqual(await inside((s) => [s.holdState(id), s.row(id)?.body, s.versions(id).length]), [null, NEW, 1]);

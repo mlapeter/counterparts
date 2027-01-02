@@ -1237,21 +1237,63 @@ describe("what comes for a memory that is on a delete here", () => {
     const all = b.store.syncRead((t) => ["sync_aside", "sync_queue", "memories", "versions"].map((x) => JSON.stringify(t.db.all(`SELECT * FROM ${x}`))).join("\n"))!;
     for (const w of [OLD, NEW]) expect(all).not.toContain(w);
     expect((b.store.syncRead((t) => t.waiting()) ?? []).map((r) => r.reason)).toEqual([]);
+    // Why it didn't land is still said, without its words.
+    expect(b.store.syncRead((t) => t.db.all<{ outcome: string }>("SELECT outcome FROM sync_applied WHERE action_id LIKE 'mrg_%' AND outcome NOT IN ('own', 'applied', 'already')").map((r) => r.outcome))).toEqual(["blank"]);
   });
 
-  test("the same words under another id: joined, and its own tag and feeling come with the undo", async () => {
+  test("a card on a delete: another name and wording for it wait, and land with the undo", async () => {
     const [a, b] = [await lived("a"), await lived("b")];
-    const mine = await save(a, { title: "The boat", text: OLD, tags: ["timetable"] });
-    b.now = a.now + HOUR;
-    const id = await save(b, { title: "Ferry", text: OLD, tags: ["island"] });
-    b.store.syncStep((t) => void t.turnOn());
-    queueRows(b.store);
-    b.now += HOUR;
-    b.did(() => holdForRemoval(b.store, id));
-    a.now = b.now;
+    await save(a, { title: "Flue", text: "Odile fixed the flue.", people: ["Odile"] });
     await firstMerge(a, b);
-    expect(a.store.holdState(mine)).not.toBeNull();
-    await takeBack(b, a, id);
-    expect([b.store.holdState(id), unlanded(b), b.store.tagsOf(id).map((t) => t.tag).sort()]).toEqual([null, [], ["island", "timetable"]]);
+    const card = a.store.list({ type: "schema" }).find((id) => a.store.row(id)!.title === "Odile")!;
+    a.store.syncStep((t) => t.turnOff());
+    a.now += HOUR;
+    a.store.revise(card, { body: "# Odile\n\nMends kilns.\n", meta: { ...a.store.readProse(card).meta, aliases: ["Odie"] }, reason: "edit" } as never);
+    b.now = a.now + HOUR;
+    b.did(() => holdForRemoval(b.store, card));
+    await b.send();
+    a.now = b.now;
+    a.store.syncStep((t) => t.turnOn());
+    queueRows(a.store);
+    await a.send();
+    await exchange(b, a);
+    expect(unlanded(b)).toEqual([["card.save", "waiting", "on-a-delete"]]);
+    await takeBack(b, a, card);
+    for (const c of [a, b]) expect([c.name, unlanded(c), c.store.row(card)?.body, c.store.readProse(card).meta["aliases"]]).toEqual([c.name, [], "# Odile\n\nMends kilns.\n", ["Odie"]]);
   });
+
+  for (const ends of ["undone", "erased"] as const)
+    test(`the same words under another id, ${ends}: ${ends === "undone" ? "joined, with its own tag" : "no word or tag of either is left"}`, async () => {
+      const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
+      const [a, b] = [await lived("a"), await lived("b")];
+      const mine = await save(a, { title: "The boat", text: OLD, tags: ["timetable"] });
+      b.now = a.now + HOUR;
+      const id = await save(b, { title: "Ferry", text: OLD, tags: ["island"] });
+      b.store.syncStep((t) => void t.turnOn());
+      queueRows(b.store);
+      b.now += HOUR;
+      b.did(() => holdForRemoval(b.store, id));
+      a.now = b.now;
+      await firstMerge(a, b);
+      expect(a.store.holdState(mine)).not.toBeNull();
+      if (ends === "undone") {
+        await takeBack(b, a, id);
+        expect([b.store.holdState(id), unlanded(b), b.store.tagsOf(id).map((t) => t.tag).sort()]).toEqual([null, [], ["island", "timetable"]]);
+        expect([a.store.holdState(mine), unlanded(a), a.store.row(mine)?.body]).toEqual([null, [], OLD]);
+        return;
+      }
+      const left = (c: Computer): string => c.store.syncRead((t) => ["sync_aside", "sync_queue", "memories", "versions"].map((x) => JSON.stringify(t.db.all(`SELECT * FROM ${x}`))).join("\n"))!;
+      const clean = (c: Computer): void => { for (const w of [OLD, "The boat", "timetable"]) expect([c.name, w, left(c).includes(w)]).toEqual([c.name, w, false]); };
+      b.now += 26 * HOUR;
+      a.now = b.now;
+      sweepHeldRemovals(b.store, { now: b.now });
+      expect(b.store.isErased(id)).toBe(true);
+      clean(b);
+      sweepHeldRemovals(a.store, { now: a.now });
+      for (let i = 0; i < 2; i += 1) await exchange(b, a);
+      for (const c of [a, b]) {
+        clean(c);
+        expect([c.name, unlanded(c)]).toEqual([c.name, []]);
+      }
+    });
 });
