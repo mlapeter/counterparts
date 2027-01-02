@@ -20,9 +20,9 @@ import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { isCard } from "../../core/sync/describe.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
-import { mergeActionId } from "../../core/sync/record.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
-import { PAUSE_MS, lookBefore, queueRowsInTurns, rowOf, switchOn } from "../../core/sync/merge/queue.js";
+import { PAUSE_MS, lookBefore, queueRowsInTurns, rowOf, switchOn, waitingRows } from "../../core/sync/merge/queue.js";
+import { wordless } from "../../core/sync/merge/still-owed.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
 import { ACCOUNT } from "./account.js";
@@ -60,8 +60,6 @@ export const ROUND = {
 export const LEASE_MS = 3 * 60_000;
 /** New logs followed in one round. */
 const MAX_RESTARTS = 3;
-/** Old rows let go in one write. */
-const STALE_ROWS = 500;
 /** Room in a request for what is around the entries. */
 const ENVELOPE_ROOM = 64 * 1024;
 
@@ -275,32 +273,19 @@ class Round {
    * only those: what the log brought is no news to it. An entry of a claimed
    * night is no statement of a row, and goes or falls with the night.
    *
-   * In pieces, as `queueRowsInTurns`. Cut short, the next round reads all of
-   * them (`GAP_SINCE`, set with the first that goes).
+   * In pieces, as `queueRowsInTurns`. Nothing leaves the queue before what takes
+   * its place is in it, so cut short it is as it was, and read anew next time.
    */
   private async freshRows(): Promise<void> {
     const { store } = this;
-    const was = store.syncRead((t) => ({ at: t.get(ROUND.ROWS_AT), cursor: t.cursor(), mine: mergeActionId(t.computer() ?? "", ""), gap: t.get(STATE.GAP_SINCE) }));
-    if (was === null || was.at === undefined) return;
-    const now = store.now();
-    const only = new Set<string>();
-    for (let n = Number(was.at) === was.cursor ? 0 : STALE_ROWS; n === STALE_ROWS; ) {
-      this.go();
-      n = store.syncStep((t) => {
-        const stale = t.db.all<{ action_id: string; night: null }>(
-          "SELECT action_id, NULL AS night FROM sync_queue WHERE state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND json_extract(action, '$.night') IS NULL AND substr(action_id, 1, ?) = ? LIMIT ?",
-          was.mine.length, was.mine, STALE_ROWS,
-        );
-        for (const r of stale) only.add(rowOf(r.action_id));
-        return t.takeOut(stale, now);
-      });
+    const was = store.syncRead((t) => ({ at: t.get(ROUND.ROWS_AT), cursor: t.cursor(), computer: t.computer() }));
+    if (was === null || was.at === undefined || was.computer === null) return;
+    const { computer } = was;
+    if (Number(was.at) !== was.cursor) {
+      const only = new Set(store.syncRead((t) => waitingRows(t, computer))?.map((r) => rowOf(r.action_id)));
+      if (only.size > 0) await queueRowsInTurns(store, { only }, this.othersTurn);
     }
-    if (only.size > 0) await queueRowsInTurns(store, { only }, this.othersTurn);
-    store.syncStep((t) => {
-      // Another reason to read them, from before this or meanwhile, is the next round's.
-      if (was.gap === undefined && t.get(STATE.GAP_SINCE) === String(now)) t.set(STATE.GAP_SINCE, null);
-      t.set(ROUND.ROWS_AT, null);
-    });
+    store.syncStep((t) => t.set(ROUND.ROWS_AT, null));
   }
 
   private async receive(): Promise<void> {
@@ -433,16 +418,18 @@ class Round {
   }
 
   /**
-   * What waits and says a word of this deleted memory is taken back. Where an
-   * entry told of nothing else, nothing is owed for it, and the next round
-   * needn't read the whole store again (`GAP_SINCE`).
+   * What waits and says a word of this deleted memory is taken back, and where
+   * the account never had it, all that names it. Where an entry told of nothing
+   * else, nothing is owed for it, and the next round needn't read the whole
+   * store again (`GAP_SINCE`).
    */
   private keepsItsWords(id: Ref): boolean {
     return this.store.syncStep((t) => {
+      const known = t.travelled(id);
+      const gone = t.untriedNaming(id).map((r) => ({ ...r, a: readJson(r.action) })).filter(({ a }) => a === null || !known || !wordless(a, id));
       const gap = t.get(STATE.GAP_SINCE) ?? null;
-      const waits = t.db.all<{ action: string }>("SELECT action FROM sync_queue WHERE state IN ('queued', 'night') AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND instr(action, ?) > 0", JSON.stringify(id));
-      const n = t.takeBack(id, this.store.now());
-      if (waits.every((w) => ((a) => a !== null && a.words.length > 0 && a.words.every((x) => x === id))(readJson(w.action)))) t.set(STATE.GAP_SINCE, gap);
+      const n = t.takeOut(gone, this.store.now());
+      if (gone.every(({ a }) => a !== null && a.words.length > 0 && a.words.every((x) => x === id))) t.set(STATE.GAP_SINCE, gap);
       return n > 0;
     });
   }

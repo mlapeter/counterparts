@@ -25,7 +25,7 @@
  */
 import { HANDLERS } from "./handlers/index.js";
 import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
-import { isActionKind, payloadFault, readEnvelope } from "./kinds.js";
+import { idsIn, isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { mergeActionId } from "./record.js";
 import { readJson } from "./tables.js";
@@ -373,18 +373,6 @@ class Run {
     this.tables.keep({ id, action, state: as.is, reason: as.reason, retry: as.is === "aside" && as.retry, seq, receivedAt, at: this.store.now(), build: runningBuild() });
     this.counts[out.is] += 1;
   }
-}
-
-/** Every id an entry names, in its payload too: a night, a reflection or a disputed pair is in neither list. */
-function idsIn(a: AnyAction): Set<Ref> {
-  const ids = new Set<Ref>([...a.needs, ...a.words]);
-  const walk = (v: unknown): void => {
-    if (typeof v === "string") {
-      if (v.length <= 128 && /^[a-z]{2,4}_\S+$/.test(v)) ids.add(v);
-    } else if (typeof v === "object" && v !== null) for (const x of Object.values(v)) walk(x);
-  };
-  walk(a.payload);
-  return ids;
 }
 
 class SaidNo extends Error {}

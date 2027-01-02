@@ -110,6 +110,57 @@ test("status, with one folder off and another's setting unreadable: each says wh
   expect(syncNotes({ ...syncState(a.store), signedIn: true, toSend: 1, heldForFolders: 0, heldForOffFolders: 0 }, a.store)).toEqual(["1 change on this computer still to send."]);
 });
 
+/** Laptop and desk have X; the laptop corrects it while off, the desk deletes it; the laptop is on again. */
+async function correctedAndDeleted(): Promise<{ a: Computer; b: Computer; old: Ref; next: Ref; from: number }> {
+  const [a, b] = [await add("a"), await add("b")];
+  const old = await save(a, "The quill kettle is in the attic.");
+  for (const c of [a, b, a]) await round(c);
+  a.store.syncStep((t) => t.turnOff());
+  const next = await save(a, "The quill kettle is in the hall.");
+  a.store.did("a correction", () => a.store.supersede(old, next, "revised"));
+  await b.server.call("recall", { ids: [old] });
+  expect((await b.server.call("remember", { remove: { id: old } })).structuredContent["remove"]).toMatchObject({ ok: true });
+  await round(b);
+  const from = (await log.identity()).head;
+  turnOn(a.store, (await log.identity()).log);
+  return { a, b, old, next, from };
+}
+const undone = async ({ a, b, old, next }: Awaited<ReturnType<typeof correctedAndDeleted>>): Promise<void> => {
+  await b.server.call("remember", { remove: { id: old, undo: true } });
+  for (const c of [b, a, b, a]) await round(c);
+  for (const c of [a, b]) expect([c.name, c.store.row(old)?.archived, c.store.row(next)?.archived]).toEqual([c.name, 1, 0]);
+};
+
+test("what waited is not dropped because the other side is on a delete: it goes, and holds once that is undone", async () => {
+  await undone(await correctedAndDeleted());
+});
+
+test("cut short while the rows are read anew, nothing that waited is lost", async () => {
+  const w = await correctedAndDeleted();
+  for (let i = 0; i < 40; i += 1) await save(w.a, `The quill shelf ${String(i)} was oiled.`);
+  const ids = (): string[] => w.a.store.syncRead((t) => t.db.all<{ k: string }>("SELECT kind || json_extract(action, '$.needs') AS k FROM sync_queue WHERE state = 'queued' ORDER BY k").map((r) => r.k)) ?? [];
+  // The rows are queued, and the log read; then each write in turn is the last there is.
+  await round(w.a, {}, { read: () => Promise.reject(new SyncStopped("offline")) });
+  const was = ids();
+  let cuts = 0;
+  for (let at = 1; at < 60; at += 1) {
+    let n = 0;
+    const step = w.a.store.syncStep.bind(w.a.store);
+    let reading = false;
+    w.a.store.syncStep = ((f: never, o: never) => {
+      if (reading && ++n === at) throw new Error("cut");
+      return step(f, o);
+    }) as never;
+    const r = await round(w.a, {}, { append: () => Promise.reject(new SyncStopped("offline")), read: async (...x) => ((reading = true), await log.read(...x)) }).catch(() => null);
+    w.a.store.syncStep = step as never;
+    if (r !== null && r.stopped === "offline") break;
+    cuts += 1;
+    expect(ids()).toEqual(was);
+  }
+  expect(cuts).toBeGreaterThan(2);
+  await undone(w);
+});
+
 for (const when of ["between the reading and the sending", "between the first batch and the second"] as const)
   describe(`${when}: a batch goes by how things are when it is sent`, () => {
     /** Eight memories from before sync, and `did` at that moment of their first round. Answers which went, as each batch had them. */

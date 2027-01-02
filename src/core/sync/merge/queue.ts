@@ -8,13 +8,15 @@ import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
 import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
-import { FOLDERS_UNREAD, STATE } from "../tables.js";
+import { mergeActionId } from "../record.js";
+import { FOLDERS_UNREAD, STATE, readJson } from "../tables.js";
 import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
+import { stillOwed } from "./still-owed.js";
 import { addedAt, atOnce, readRows, readingRows, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionDraft, AnyAction, ComputerId, Instant, Ref } from "../types.js";
+import type { ActionDraft, ActionId, AnyAction, ComputerId, Instant, Ref } from "../types.js";
 import type { LeftBehind } from "./rows.js";
 
 export interface QueuedRows {
@@ -65,7 +67,12 @@ export async function queueRowsInTurns(store: Store, opts: QueueOptions, between
 export interface QueueOptions {
   readonly again?: boolean;
   readonly outOfRecall?: boolean;
-  /** Only the rows these entries were of (`rowOf`), as they are now. */
+  /**
+   * Only the rows these waiting entries are of (`rowOf`), as they are now. Each
+   * takes the place of what waited for it in the same write; what isn't brought
+   * again stays queued until the end, and then goes only for a reason
+   * (`still-owed.ts`). So a cut at any moment loses nothing.
+   */
   readonly only?: ReadonlySet<string>;
 }
 /** Which row an entry of the reader's is of, whatever has become of it since. */
@@ -185,7 +192,12 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
   // waits there; a second copy of the whole row would read as news. It is read again once a folder is set otherwise.
   let waits: ReturnType<typeof waitsItself> | null | undefined;
   let owed = false;
+  const again = new Set<string>();
   const one = (tables: SyncTables, draft: ActionDraft): void => {
+    if (opts.only !== undefined && !again.has(rowOf(draft.id as string))) {
+      again.add(rowOf(draft.id as string));
+      withoutGap(tables, () => tables.takeOut(waitingRows(tables, computer, rowOf(draft.id as string)), at));
+    }
     if (theirsStill(draft) && !tables.seen(draft.id as string)) return;
     const action = envelope(draft, computer, at);
     if (waits === undefined) waits = store.foldersStay() ? waitsItself(store, tables) : null;
@@ -212,8 +224,39 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
     yield;
   }
   const { left } = read.value;
+  if (opts.only !== undefined) {
+    const why = new Set(left.filter((l) => l.why !== "other-side-left").map((l) => l.id));
+    const rest = [...opts.only].filter((row) => !again.has(row));
+    for (let i = 0; i < rest.length; i += STEP_ROWS) {
+      store.syncStep((t) => {
+        for (const row of rest.slice(i, i + STEP_ROWS)) {
+          const gone = waitingRows(t, computer, row).filter((r) => ((a) => a === null || !stillOwed(store, t, a, why))(readJson(r.action)));
+          withoutGap(t, () => t.takeOut(gone, at));
+        }
+      });
+      yield;
+    }
+  }
   if (owed) store.syncStep((t) => t.set(STATE.FOLDERS_OWED, JSON.stringify({ folders: store.foldersSet(), again: opts.again === true })));
   return { queued, left: [...left, ...refused] };
+}
+
+/** What waits of this computer's own rows, was never tried, and is no part of a night: of one row, or of all. */
+export function waitingRows(t: SyncTables, computer: ComputerId, row?: string): { action_id: ActionId; night: null; action: string }[] {
+  const id = mergeActionId(computer, row ?? "");
+  // By range, which the index has. The next character after every one an id can hold ends it.
+  return t.db
+    .all<{ action_id: ActionId; night: null; action: string }>(
+      "SELECT action_id, NULL AS night, action FROM sync_queue WHERE action_id >= ? AND action_id < ? AND state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND json_extract(action, '$.night') IS NULL",
+      id, `${id}~`,
+    )
+    .filter((r) => row === undefined || rowOf(r.action_id) === row);
+}
+/** Taken out with what takes its place: nothing is owed for it. */
+function withoutGap(t: SyncTables, f: () => void): void {
+  const gap = t.get(STATE.GAP_SINCE) ?? null;
+  f();
+  t.set(STATE.GAP_SINCE, gap);
 }
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */

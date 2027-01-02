@@ -143,6 +143,18 @@ export function wordsOf<K extends ActionKind>(kind: K, payload: Payloads[K]): Re
   return ids(KINDS[kind].words(payload));
 }
 
+/** Every id an entry names, in its payload too: a night, a reflection or a disputed pair is in neither list. */
+export function idsIn(a: AnyAction): Set<Ref> {
+  const ids = new Set<Ref>([...a.needs, ...a.words]);
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") {
+      if (v.length <= 128 && /^[a-z]{2,4}_\S+$/.test(v)) ids.add(v);
+    } else if (typeof v === "object" && v !== null) for (const x of Object.values(v)) walk(x);
+  };
+  walk(a.payload);
+  return ids;
+}
+
 // ── reading what arrived ────────────────────────────────────────────────────
 
 export type EnvelopeRead = { readonly ok: true; readonly action: AnyAction } | { readonly ok: false; readonly why: string };
