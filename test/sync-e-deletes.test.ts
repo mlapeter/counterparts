@@ -1419,6 +1419,25 @@ describe("a computer that had sync off while the others went on", () => {
     expect(b.store.row(late)?.body).toBe(REDACTED_REFLECTION);
   });
 
+  test("an emptied reflection names none of the erased any more, and doesn't wait for a night that was taken out with it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const [id, second] = [await save(a, WORDS), await save(a, "Wendel waxed the blue door twice before the frost came.")];
+    const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: both", body: "The two of them stayed with me all week.", meta: { reflection: "rfl_both", cites: [id, second] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+    await rounds(a, b);
+    for (const x of [id, second]) {
+      await remove(a, x);
+      await rounds(a, b);
+      pass(DAY + HOUR);
+      await rounds(a, b);
+    }
+    for (const c of [a, b]) expect([c.name, c.store.row(entry)?.body, (JSON.parse(c.store.row(entry)!.meta) as { cites: unknown }).cites]).toEqual([c.name, REDACTED_REFLECTION, []]);
+    const night = { id: "rfl_late", dream: "drm_taken_out", date: "2026-12-01", startedAt: NOON, finishedAt: NOON, questions: [], shown: [], entry: REDACTED_REFLECTION, entryId: null, cites: [], share: null, shareCites: [], shareState: "none" as const, model: null };
+    a.did(() => null, () => [{ kind: "reflection", needs: ["drm_taken_out"], payload: night }, { kind: "reflection", needs: ["drm_not_yet"], payload: { ...night, id: "rfl_words", dream: "drm_not_yet", entry: "It was a quiet day." } }]);
+    await a.send();
+    await b.receive();
+    expect([b.store.reflection("rfl_late")?.entry, b.store.reflection("rfl_words"), b.store.syncRead((t) => t.waiting().length)]).toEqual([REDACTED_REFLECTION, undefined, 1]);
+  });
+
   test("the line an erase leaves of a reflection is no earlier wording of it: one sent again by a computer that still has the words doesn't bring them back", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);

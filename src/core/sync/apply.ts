@@ -23,6 +23,7 @@
  * WHILE THIS RUNS NOTHING IS RECORDED (`Store#syncStep` with `applying`), so
  * what arrives is never sent back as if this computer had done it.
  */
+import { REDACTED_REFLECTION } from "../store/reflection-words.js";
 import { noteNightTold, othersHaveIt } from "./delete-state.js";
 import { settledOverDeleted } from "./deletes.js";
 import { HANDLERS } from "./handlers/index.js";
@@ -436,7 +437,9 @@ class Run {
     const between = (a.kind === "settle" || a.kind === "settle.undo") && a.words.length === 0 && found.includes("here");
     // What it is about was erased here: delete beats edit, in either order.
     if (found[0] === "gone" && !between) return "moot";
-    if (found.includes("absent")) return { is: "waiting", reason: "not-here-yet" };
+    // A reflection an erase emptied, of a night that went with it: the night was taken out whole and is told to nobody again.
+    const emptied = a.kind === "reflection" && (a.payload as Payloads["reflection"]).entry === REDACTED_REFLECTION;
+    if (found.includes("absent") && !emptied) return { is: "waiting", reason: "not-here-yet" };
     if (found.includes("held") && !between) return { is: "waiting", reason: "on-a-delete" };
     return this.handle(a as Action, seq, receivedAt, a.needs.filter((_, i) => found[i] === "gone"));
   }

@@ -767,7 +767,10 @@ function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: s
   const named = body !== "" ? new Set<string>() : new Set([...told, ...(told.has(MY_PAGE) ? myPages(db) : [])]);
   for (const r of everyReason(db)) if (r.of !== id && (named.has(r.of) || (inReasons ?? says)(r.why))) r.takeOut();
   for (const m of entryMemories(db)) {
-    if (m.id === id || m.body === REDACTED_REFLECTION) continue;
+    if (m.id === id) continue;
+    // Its id too, whatever else of the row stays or went before.
+    if (m.cites.includes(id)) db.run("UPDATE memories SET meta = json_set(meta, '$.cites', json(?)) WHERE id = ?", JSON.stringify(m.cites.filter((x) => x !== id)), m.id);
+    if (m.body === REDACTED_REFLECTION) continue;
     const itself = told.has(m.id);
     const earlier = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ? AND body <> ?", m.id, REDACTED_REFLECTION);
     const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (itself || told.has(m.reflection)));
