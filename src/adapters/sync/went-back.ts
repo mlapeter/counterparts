@@ -9,7 +9,7 @@ import type { Store } from "../../core/store/index.js";
 import type { SyncTables } from "../../core/sync/tables.js";
 
 /** In `sync_state`, which is never sent: the id of the account this memory was in when an older copy took its place. Gone once sync is on. */
-const WENT_BACK = "round.wentBack";
+export const WENT_BACK = "round.wentBack";
 
 export interface Leaves {
   /** The account it is in, or was. */

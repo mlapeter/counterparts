@@ -88,8 +88,8 @@ import type { ParkStep, StartFreshPlan } from "./start-fresh.js";
 import { isInteractive, typed } from "./ui.js";
 import { passphraseFor } from "./passphrase.js";
 import { realProcessLister } from "./wire.js";
-import { clearSync } from "../sync/round.js";
-import { leaves, leavesWords, noteWentBack } from "../sync/went-back.js";
+import { ROUND, clearSync } from "../sync/round.js";
+import { WENT_BACK, leaves, leavesWords, noteWentBack } from "../sync/went-back.js";
 import { inTheirWords } from "../sync/state.js";
 import type { Leaves } from "../sync/went-back.js";
 import { EXIT, customConfigPath, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
@@ -308,6 +308,7 @@ function checkDecrypted(plain: Buffer, shown: string, env: Record<string, string
 /** What the account of the memory in use hasn't heard from it. One that can't be read says nothing, and is set aside whole. */
 function leftBehind(storeDir: string): Leaves | null {
   try {
+    if (!everInAnAccount(storeDir)) return null;
     const store = Store.open({ dir: storeDir, observer: true });
     try {
       return leaves(store);
@@ -317,6 +318,17 @@ function leftBehind(storeDir: string): Leaves | null {
   } catch {
     return null;
   }
+}
+
+/** Asked of the file alone: opening a store can write beside it (its word index), and one that never synced is left as it is. */
+function everInAnAccount(storeDir: string): boolean {
+  const file = join(storeDir, DATABASE_FILE);
+  // What a crash left in the log isn't seen by this look.
+  const log = statSync(`${file}-wal`, { throwIfNoEntry: false });
+  if (log !== undefined && log.size > 0) return true;
+  return readImmutable(file, (ask) =>
+    ask("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_state'").length > 0
+    && ask(`SELECT 1 FROM sync_state WHERE key IN ('${ROUND.ACCOUNT}', '${WENT_BACK}')`).length > 0);
 }
 
 /** `"…"`, for a path printed to be pasted. */
@@ -755,7 +767,7 @@ export async function importCommand(
   }
   // One of the backups that went aside is where they are now.
   const inSnaps = asideSnaps === null || final.snapshotsDir === null ? ".." : relative(realpathDeep(final.snapshotsDir), realpathDeep(source.path));
-  const fileNow = asideSnaps === null || inSnaps.startsWith("..") || isAbsolute(inSnaps) ? source.path : join(asideSnaps, inSnaps);
+  const fileNow = left === null || asideSnaps === null || inSnaps.startsWith("..") || isAbsolute(inSnaps) ? source.path : join(asideSnaps, inSnaps);
   io.out(
     decrypted !== null
       ? `The encrypted file you imported is still at ${fileNow}, as it was; nothing decrypted was left on disk.`
