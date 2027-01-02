@@ -1105,7 +1105,8 @@ describe("a computer that had sync off while the others went on", () => {
     pass(DAY + HOUR);
     expect((await syncRound(a.store, () => log, {})).stopped).toBeNull();
     const steps = sweepSteps(a.store, { now: a.now });
-    steps.next();
+    // An erase is done in several steps, and others get in between any two.
+    while (!all.some((id) => a.store.isErased(id))) expect(steps.next().done).not.toBe(true);
     const gone = all.filter((id) => a.store.isErased(id));
     expect(gone.length).toBe(1);
     const asked = all.find((id) => !a.store.isErased(id))!;
