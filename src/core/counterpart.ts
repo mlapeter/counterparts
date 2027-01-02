@@ -257,7 +257,7 @@ import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
 import type { CoreDecision, CoreDecisionActor } from "./sleep/index.js";
 import type { CyclePartial, CycleReport } from "./sleep/index.js";
-import { earlierHandoffOf, ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, assertSafeDataDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
+import { earlierHandoffOf, ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, chosenDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
 import type {
   AboutMark,
   AddFeelingsResult,
@@ -567,14 +567,10 @@ export class Counterpart {
   private deliveryWalk: { day: number; chapters: Map<string, ChapterHere> } | null = null;
 
   private constructor(opts: CounterpartOptions) {
-    // THE PATH GUARD, BEFORE ANYTHING OPENS (scar §2.13). `dataDir()` asserts
-    // this for the environment-resolved path, but an EXPLICIT `dir` reaches
-    // `Store.open` unchecked — so a caller who passes one aims straight at v1's
-    // live memory with nothing in the way. Found live while writing
-    // `test/counterpart.test.ts`, which created a directory under `~/.bansai`
-    // before this line existed. Filed in `INTERFACE-GAPS.md` §2: the assertion
-    // belongs in `Store.open` too, and this is not a substitute for that.
-    if (opts.dir !== undefined) assertSafeDataDir(opts.dir);
+    // THE PATH GUARD, BEFORE ANYTHING OPENS (scar §2.13), and the folder read
+    // from the caller's own options (`paths.ts#chosenDir`): what reaches the
+    // store below is rebuilt, and a mistake in the argument would be gone.
+    const dir = chosenDir(opts);
     this.observer = isObserver(opts);
     this.pageWriterModeOpt = opts.pageWriterMode ?? "session";
     this.sameLinksOn = opts.sameLinks !== "off";
@@ -591,7 +587,7 @@ export class Counterpart {
       // recall, self, prospective and span-buffer halves already got, and a
       // seeded or replayed brain stops stamping the run day on every row.
       now: this.nowFn,
-      ...(opts.dir === undefined ? {} : { dir: opts.dir }),
+      dir,
       ...(opts.embed === undefined ? {} : { embed: opts.embed }),
       ...(opts.retentionDays === undefined ? {} : { retentionDays: opts.retentionDays }),
       ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),

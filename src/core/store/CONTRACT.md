@@ -399,6 +399,10 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     the live paths as defaults by their own rule (`claude-code/primacy.ts`,
     `tools/parallel/bin/*`). Armed by `test/preload.ts` for the whole suite, so a forgetful
     test is REFUSED rather than redirected (LAUNCH-STATUS I21, owner ruling 2026-09-05).
+    **A mistake in the argument never reaches the default** (2027-01-01, `paths.ts#chosenDir`, whatever the guard says):
+    options that are not an object, a `dir` that is there and is undefined, blank or not text, and `dataDir`,
+    `storeDir`, `directory`, `folder` or `path` given for it throw `DIR_ARGUMENT_REFUSED`, naming what was passed.
+    Only a call with no `dir` key means the default, so a caller that may have no folder leaves the key out.
 15. **[M] A store directory is self-contained: copying or moving it never touches another
     store's files.** **Structural since the floor rather than enforced.** A row IS its
     memory, so there is nothing outside the database for a copy to reach, and there is no

@@ -254,6 +254,38 @@ export function dataDir(env: Record<string, string | undefined> = process.env): 
   return assertSafeDataDir(fallback);
 }
 
+/** Keys somebody passes meaning `dir`, as a configuration or a tool spells it. None is an option here. */
+const MEANT_DIR = ["dataDir", "storeDir", "directory", "folder", "path"] as const;
+
+/** A value, named for a refusal: what it is, and a text's first characters. */
+function named(v: unknown): string {
+  if (typeof v === "string") return v.trim().length === 0 ? "a blank string" : `the string ${JSON.stringify(v.slice(0, 120))}`;
+  if (v === null || v === undefined) return String(v);
+  return Array.isArray(v) ? "a list" : typeof v === "object" ? "an object" : `a ${typeof v}`;
+}
+
+/**
+ * THE FOLDER AN OPEN WAS GIVEN, or the default when it was given none
+ * (2027-01-01). The default is the person's own memory, and it used to answer
+ * for every mistake in the argument too: a string where the options go, a
+ * `dir` whose value was missing, `dataDir` for `dir`. Each is refused now, in
+ * words. Only a call with no `dir` key at all means the default, so a caller
+ * that may have no folder leaves the key out.
+ */
+export function chosenDir(opts: unknown): string {
+  const refuse = (passed: string): never => {
+    throw new StoreError("DIR_ARGUMENT_REFUSED", { passed, remedy: 'name the folder: { dir: "/a/folder" }, or leave dir out for the default store' });
+  };
+  if (typeof opts !== "object" || opts === null || Array.isArray(opts)) return refuse(`${named(opts)} instead of options`);
+  if ("dir" in opts) {
+    const dir = opts.dir;
+    return typeof dir === "string" && dir.trim().length > 0 ? assertSafeDataDir(dir) : refuse(`dir: ${named(dir)}`);
+  }
+  const meant = MEANT_DIR.find((k) => k in opts);
+  if (meant !== undefined) return refuse(`${meant}, which is not an option`);
+  return assertSafeDataDir(dataDir());
+}
+
 /**
  * Contract §5 G11: every top-level path in the data directory is classified —
  * in the backup set, or on an explicit exclusion list. A new directory that is
