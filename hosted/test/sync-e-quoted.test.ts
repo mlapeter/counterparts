@@ -555,6 +555,47 @@ describe("a night that was shown the memory, and says its words", () => {
       }));
   }
 
+  for (const undone of [false, true]) {
+    test(`the same, where the reflection itself was deleted in chat since${undone ? ", and is taken back after that" : ""}`, () =>
+      world(async (w) => {
+        const OTHER = "sixpence doorway";
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        for (const c of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
+        const ids = [await save(a, WORDS), await save(a, GATE)];
+        await real(w, a, b);
+        const reflection = String((await call(a, "reflect", { phase: "begin" }))["reflection"]);
+        await call(a, "reflect", { phase: "finish", reflection, title: `The ${OTHER}`, entry: `Hers is a ${OTHER}, and I like it.`, cites: [ids[0]!] });
+        await real(w, a, b);
+        const entry = a.store.reflection(reflection)!.entry_id!;
+        const remove = (undo: boolean): Promise<Record<string, unknown>> => call(a, "remember", { remove: { id: entry, ...(undo ? { undo: true } : {}) } });
+        await call(a, "recall", { ids: [entry] });
+        await remove(false);
+        await real(w, a, b);
+        assert.ok(w.online.isHeld(entry));
+        assert.equal(await cli(["remove", ids[0]!, "--confirm", "--dir", a.dir], { io: { out: () => undefined, err: () => undefined, prompt: async () => ids[0]! }, now: () => a.now }), 0);
+        await real(w, a, b);
+        await w.turn();
+        await real(w, a, b);
+        if (undone) {
+          await call(a, "recall", { handle: "deleted" });
+          await remove(true);
+          await real(w, a, b);
+          assert.deepEqual([a.store, b.store, w.online].map((x) => x.isHeld(entry)), [false, false, false]);
+        }
+        assert.deepEqual([a.store, b.store, w.online].map((x) => [x.dir.split("/").at(-1), holding(x.dir, OTHER)]), [["laptop", []], ["desk", []], ["online", []]]);
+        assert.equal(await w.inLog(OTHER), false);
+        // A computer that reads it all from the start has it as the others do, taken back before that or after.
+        const c = await w.add("new");
+        await real(w, a, b, c);
+        if (!undone) {
+          await call(a, "recall", { handle: "deleted" });
+          await remove(true);
+          await real(w, a, b, c);
+        }
+        for (const x of [a.store, b.store, w.online, c.store]) assert.deepEqual([x.isHeld(entry), x.row(entry)?.body], [false, "[This reflection was redacted: it was shown, cited or quoted a memory the owner removed.]"]);
+      }));
+  }
+
   test("erased in the middle of the night: what waited to go out doesn't say it", () =>
     world(async (w) => {
       const [a, b] = [await w.add("laptop"), await w.add("desk")];

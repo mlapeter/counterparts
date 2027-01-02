@@ -361,11 +361,16 @@ class Sieve {
     }
     const id = this.store.syncRead((t) => t.here(memory)) ?? memory;
     // On its own 24 hours: its own erase takes its entry, and an undo keeps it, a memory that says it too.
-    if (this.store.isHeld(id)) return;
+    // Not where this erase took its words by a link: an undo sends the row as it is then (`wordsAgain`), and nothing would
+    // empty this.
+    if (this.store.isHeld(id)) {
+      if (found.has("changed")) this.gone.push(a.id);
+      return;
+    }
     const now = this.asItIs(id);
     // Not here, or not this computer's to send: one that has it searches too.
     if (now === null) {
-      if (this.store.isErased(id)) this.gone.push(a.id);
+      if (this.store.isErased(id) || found.has("changed")) this.gone.push(a.id);
       return;
     }
     const still = this.said(now.map((d) => d.payload));
