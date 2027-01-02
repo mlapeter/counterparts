@@ -14,6 +14,7 @@ import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
 import { stillOwed } from "./still-owed.js";
 import { addedAt, atOnce, readRows, readingRows, renewed, withoutMark } from "./rows.js";
+import { repairBirthKindSubjects } from "../../schemas/tags.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, ActionId, AnyAction, ComputerId, Instant, Ref } from "../types.js";
@@ -88,6 +89,17 @@ export const rowOf = (id: string): string => whatOf(id).replace(/(?:\.|_u\d+(?:_
 const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-what-is-only-here", "made-from-not-known", "quotes-what-stays", "named-by-what-stays", "named-after-the-home-folder"]);
 
 /**
+ * A STORE THAT JOINS MENDS ITS OWN CARDS FIRST, before anything comes or goes.
+ * The once-per-store repair of the subject kinds an old rule gave runs on the
+ * first night otherwise, and there it took the kind off every person's card
+ * that had just come: who set it is noted only where it was set. Done now, an
+ * old store's wrong kinds are still taken back, and the night finds it done.
+ */
+export function mendBeforeJoining(store: Store): void {
+  if (!store.observer) repairBirthKindSubjects(store, true);
+}
+
+/**
  * SYNC IS TURNED ON, AND WHAT STAYS HERE IS WRITTEN DOWN IN THE SAME STEP
  * (review, 2027-01-01). The rows are read and sent later, and until then
  * another window may credit, mark or edit a memory from a folder that keeps
@@ -101,6 +113,7 @@ export function switchOn(store: Store, seen: Looked | null = lookBefore(store)):
   if (seen === null || store.syncRead((t) => t.on()) === true) return [];
   const { left } = seen;
   store.syncStep((t) => {
+    mendBeforeJoining(store);
     t.turnOn();
     noteDreaming(store);
     const cards: Ref[] = [...seen.cards];
