@@ -11,7 +11,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { releaseHold } from "../src/core/removal-hold.js";
-import { CONDITION_LINE } from "../src/core/said-line.js";
+import { AWAY_LINE, CONDITION_LINE } from "../src/core/said-line.js";
 
 const DAY = 86_400_000;
 const NEWS = "Priya is leaving the bakery in the spring for the mill at Otter Ford, and she has signed the papers for it already.";
@@ -94,7 +94,7 @@ test("the newer one is being deleted: what it asks is not said, at a save or in 
 });
 
 for (const own of ["", "Please don't tell Ines."]) {
-  test(`a newer one from a folder that's off says nothing through the older one, at a save or in a list${own === "" ? "" : "; the older one's own request is still said"}`, async () => {
+  test(`a newer one from a folder that's off isn't quoted beside the older one, which says that it asks, at a save, in a list and opened${own === "" ? "" : "; the older one's own request is still said"}`, async () => {
     const scopesFile = join(dir, "scopes.json");
     const AWAY = "/work/elsewhere";
     const turn = (mode: "on" | "off"): void => writeScopes(scopesFile, setScope(setScope(null, dir, "on", { at: "2026-12-01" }), AWAY, mode, { at: "2026-12-01" }));
@@ -112,8 +112,17 @@ for (const own of ["", "Please don't tell Ines."]) {
     const both = own === "" ? ASK : `${own} ${ASK}`;
     expect([await listed(), await beside("Ana")]).toEqual([both, both]);
     turn("off");
-    const want = own === "" ? undefined : own;
+    const want = own === "" ? AWAY_LINE : `${own} ${AWAY_LINE}`;
     expect([await listed(), await beside("Bo")]).toEqual([want, want]);
+    const open = async (): Promise<{ one: Near; all: string }> => {
+      const r = (await call("recall", { ids: [id] }));
+      return { one: (r["memories"] as Near[])[0]!, all: JSON.stringify(r) };
+    };
+    const opened = await open();
+    expect(opened.one.condition).toBe(AWAY_LINE);
+    expect(opened.all).not.toContain("Sam");
+    turn("on");
+    expect((await open()).one).not.toHaveProperty("condition");
   });
 }
 

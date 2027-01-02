@@ -318,6 +318,7 @@ export function standingOf(
 export const HEAD_MAX_STEPS = 50;
 
 type HeadStore = Pick<Store, "row" | "contradictionsOf">;
+type NewerStore = HeadStore & Partial<Pick<Store, "deniedIds">>;
 
 function liveRow(store: HeadStore, id: string): boolean {
   const r = store.row(id);
@@ -467,11 +468,15 @@ const NEWER_MAX = 20;
  * own title. So are the parts of a dream's fold, whose summary may have dropped
  * the request. A `corrected` one is archived and never listed. Never throws.
  *
- * `closed`: a newer one this reader isn't to be told of (its folder is off, or it is being deleted) is stepped over, and what is newer still is read. Not
- * asked of a fold's parts: the fold shows their words, so what they ask stands with them.
+ * ONE PLACE DECIDES WHICH OF THEM A READER IS TOLD OF (2027-01-02), for recall, a save and the wake. One being deleted is
+ * left out until an undo. One in a folder that is off for this reader (`closed`) is `away`: its words are never said, only
+ * that it asks for care (`said-line.ts#AWAY_LINE`), since a request dropped in silence protects nobody. What is newer than
+ * either is still read. Neither is asked of a fold's parts: the fold shows their words, so what they ask stands with them.
  */
-export function newerThan(store: HeadStore, id: string, closed: (id: string) => boolean = () => false): MemoryRow[] {
+function versionsOver(store: NewerStore, id: string, closed: (id: string) => boolean): { readonly newer: MemoryRow[]; readonly away: MemoryRow[] } {
   const out: MemoryRow[] = [];
+  const away: MemoryRow[] = [];
+  const deleted = deniedBy(store);
   const parts: (string | null)[] = [];
   try {
     const seen = new Set<string>([id]);
@@ -489,7 +494,7 @@ export function newerThan(store: HeadStore, id: string, closed: (id: string) => 
         seen.add(t);
         next.push(t);
         const r = liveRow(store, t) ? store.row(t) : undefined;
-        if (r !== undefined && !closed(t)) out.push(r);
+        if (r !== undefined && !deleted(t)) (closed(t) ? away : out).push(r);
       }
     }
     for (const t of parts) {
@@ -499,13 +504,36 @@ export function newerThan(store: HeadStore, id: string, closed: (id: string) => 
   } catch {
     /* a store that will not answer has nothing newer */
   }
-  return out;
+  return { newer: out, away };
+}
+
+/** Those whose words this reader may be told. */
+export function newerThan(store: NewerStore, id: string): MemoryRow[] {
+  return versionsOver(store, id, closedNow).newer;
+}
+
+/** Which memories are in a folder that is off, for whoever is being answered now (`readingWith`). */
+let closedNow: (id: string) => boolean = () => false;
+
+/**
+ * `run`, WITH THE FOLDERS THAT ARE OFF FOR ITS READER: every list the wake makes asks `withNewer`, from some fifteen
+ * places that know nothing of folders, so the door says it once (`lifecycle.ts`). `run` must not wait for anything: it is
+ * over when it returns.
+ */
+export function readingWith<T>(closed: (id: string) => boolean, run: () => T): T {
+  const was = closedNow;
+  closedNow = closed;
+  try {
+    return run();
+  } finally {
+    closedNow = was;
+  }
 }
 
 /** `src`, the words of memory `id`, with the newer versions of it beside them (`said-line.ts#SaidSource`). */
-export function withNewer<T extends SaidSource>(store: HeadStore, id: string, src: T): T {
-  const newer = newerThan(store, id);
-  return newer.length === 0 ? src : { ...src, newer };
+export function withNewer<T extends SaidSource>(store: NewerStore, id: string, src: T): T {
+  const { newer, away } = versionsOver(store, id, closedNow);
+  return newer.length + away.length === 0 ? src : { ...src, ...(newer.length === 0 ? {} : { newer }), ...(away.length === 0 ? {} : { away }) };
 }
 
 /** How many memories' requests are kept for one store (`requestsOf`). */
@@ -517,18 +545,20 @@ const REQUESTS = new WeakMap<object, Map<string, { readonly of: string; readonly
  * worked out once, and again only when one of them was written since. Recall's
  * lists read dozens a call, and one of 58 KB takes some 15 ms to search. `shown`: a row's words as a reader is shown them
  * (`self/mentions.ts#shownBody`; given, as importing it here would cycle), less the sentences about a memory just deleted.
- * `closed`: `newerThan`'s. The memory's own request is always said.
+ * `closed`: `versionsOver`'s. The memory's own request is always said.
  */
-export function requestsOf(store: HeadStore & Pick<Store, "removalSeq">, id: string, shown: (id: string, body: string) => string = (_id, body) => body, closed?: (id: string) => boolean): readonly string[] {
+export function requestsOf(store: NewerStore & Pick<Store, "removalSeq">, id: string, shown: (id: string, body: string) => string = (_id, body) => body, closed: (id: string) => boolean = closedNow): readonly string[] {
   const stored = store.row(id);
   if (stored === undefined) return [];
-  const [row, ...newer] = [stored, ...newerThan(store, id, closed)].map((r) => ({ ...r, body: shown(r.id, r.body) })) as [MemoryRow, ...MemoryRow[]];
-  const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}:${String(r.body.length)}`).join(" ") + ` ${String(store.removalSeq())}`; // a shown night changes with a delete (`store/shown.ts`)
+  const over = versionsOver(store, id, closed);
+  const [row, ...rest] = [stored, ...over.newer, ...over.away].map((r) => ({ ...r, body: shown(r.id, r.body) })) as [MemoryRow, ...MemoryRow[]];
+  const [newer, away] = [rest.slice(0, over.newer.length), rest.slice(over.newer.length)];
+  const of = `${String(away.length)} ` + [row, ...rest].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}:${String(r.body.length)}`).join(" ") + ` ${String(store.removalSeq())}`; // a shown night changes with a delete (`store/shown.ts`)
   let kept = REQUESTS.get(store);
   if (kept === undefined) REQUESTS.set(store, (kept = new Map()));
   const had = kept.get(id);
   if (had?.of === of) return had.asks;
-  const asks = sharingAsks({ title: row.title, body: row.body, newer });
+  const asks = sharingAsks({ title: row.title, body: row.body, newer, away });
   if (kept.size >= REQUESTS_KEPT) kept.clear();
   kept.set(id, { of, asks });
   return asks;

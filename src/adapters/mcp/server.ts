@@ -307,7 +307,7 @@ export function asksStillOpen(question: string): boolean {
   return STILL_OPEN_QUESTIONS.has(folded);
 }
 import { limitsSharing } from "../../core/excerpt.js";
-import { CONDITION_LINE, conditionOf, listedAs } from "../../core/said-line.js";
+import { AWAY_LINE, CONDITION_LINE, conditionOf, listedAs } from "../../core/said-line.js";
 import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY, wakeShown } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
@@ -4274,11 +4274,11 @@ export class McpServer {
     return listedAs(this.asksOf(id), title);
   }
 
-  /** What it and its newer versions ask of who may be told, without what a reader isn't shown of them, nor a newer one that is being deleted or whose folder is off. */
+  /** What it and its newer versions ask of who may be told, without what a reader isn't shown of them (`recall/standing.ts#versionsOver`). */
   private asksOf(id: string): readonly string[] {
     const store = this.counterpart.store.asShown();
     const pending = pendingKeys(store);
-    return requestsOf(store, id, (x, body) => shownBody(store, x, body, pending), (x) => store.deniedIds().includes(x) || this.folderShut(x));
+    return requestsOf(store, id, (x, body) => shownBody(store, x, body, pending), (x) => this.folderShut(x));
   }
 
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED, modeDefaulted = false): ToolResult {
@@ -4951,7 +4951,8 @@ export class McpServer {
       ...(result.reason === "no-argument"
         ? { refused: `Send a question (${RECALL_MODE_WORDS}), or ids, or a handle.` }
         : {}),
-      memories: bounded.memories.map((m) => ({ ...m })),
+      // Opened whole, its own request is in its words; that a newer one in a folder that's off asks for care is nowhere else.
+      memories: bounded.memories.map(({ id, ...m }) => ({ id, ...(this.asksOf(id).includes(AWAY_LINE) ? { condition: AWAY_LINE } : {}), ...m })),
       /** The label the ruling of 2026-09-04 put on every delivered chapter,
        *  glossed once here so `journal: true` on a row is not a bare boolean the
        *  reader has to guess the meaning of (`deliberate.ts#JOURNAL_GLOSS`).
