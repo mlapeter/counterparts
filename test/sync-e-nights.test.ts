@@ -1268,10 +1268,20 @@ describe("back after nights alone", () => {
 
   test("what only shares an everyday phrase with a deleted memory is left alone, and travels", async () => {
     const other = "At the end of the day the ferry crew eats soup on the jetty.";
-    const { a, b, ids } = await hidden(other, "At the end of the day the harbour office closes its shutters.");
+    const { a, b, ids } = await hidden(other, "At the end of the day the harbour office closes its shutters.", async (c) => {
+      for (const t of ["the nets are counted.", "the lamps are trimmed.", "the dog is walked home."]) await c.remember({ text: `At the end of the day ${t}` });
+    });
     expect([says(a, other), likeList(a.store)]).toEqual([1, []]);
     await days(2, b, a, b);
     for (const c of [a, b]) expect([c.name, c.store.isErased(ids.one), says(c, other)]).toEqual([c.name, true, 1]);
+  });
+
+  test("where nobody else says the phrase it may be a quotation: it is hidden here and asked about, never erased by itself", async () => {
+    const other = "At the end of the day the ferry crew eats soup on the jetty.";
+    const { a, b, id } = await hidden(other, "At the end of the day the harbour office closes its shutters.");
+    expect([says(a, other), likeList(a.store).map((x) => x.id)]).toEqual([0, [id]]);
+    await days(3, b, a, b);
+    expect([a.store.isErased(id), says(b, other)]).toEqual([false, 0]);
   });
 
   test("the account is back before a night alone has begun: whoever claims it has it, and nobody dreams it twice", async () => {

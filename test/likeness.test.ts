@@ -54,13 +54,15 @@ const HELD_OUT: readonly Said[] = [
 ];
 /** A store too small to say which words are everybody's. */
 const small = { list: () => [], docFrequency: () => new Map<string, number>() } as unknown as Parameters<typeof likenessTo>[0];
-const count = (sets: readonly Said[], k: keyof Said): number => sets.filter((s) => likenessTo(small, [s.d])(s[k])).length;
 
 describe("does a text say nearly what a deleted memory said", () => {
-  test("quotations and light changes are found; an everyday phrase or a shared name is not one", () => {
+  test("every quotation and light change is found, and no shared name; an everyday phrase only until other memories have it", () => {
     expect(TUNED.length + HELD_OUT.length).toBe(40);
-    expect((["q", "e", "p", "o", "n"] as const).map((k) => count(TUNED, k))).toEqual([24, 24, 0, 0, 0]);
-    expect((["q", "e", "p", "o", "n"] as const).map((k) => count(HELD_OUT, k))).toEqual([15, 15, 0, 2, 0]);
+    // Any six words in a row, which this takes the place of: 39, 18, 0, 21, 0.
+    const all = [...TUNED, ...HELD_OUT];
+    const both = (elsewhere: readonly string[]) => (["q", "e", "p", "o", "n"] as const).map((k) => all.filter((s) => likenessTo(small, [s.d], { elsewhere: () => elsewhere })(s[k])).length);
+    expect(both([])).toEqual([40, 40, 0, 19, 0]);
+    expect(both(all.flatMap((s) => [s.o, `${s.o} Twice.`, `${s.o} Again.`]))).toEqual([40, 40, 0, 4, 0]);
   });
 
   test("no memory is found in what was said of another", () => {
@@ -71,13 +73,71 @@ describe("does a text say nearly what a deleted memory said", () => {
     }
   });
 
+  test("a piece of six words or more is found, and one of nine whoever else says it", () => {
+    const say = (d: string, piece: string, elsewhere: readonly string[] = []): boolean => likenessTo(small, [d], { elsewhere: () => elsewhere })(`Snow fell, ${piece}, and birds circled.`);
+    for (const { d } of [...TUNED, ...HELD_OUT]) {
+      const w = d.replace(/[.,]/g, "").split(" ");
+      const pieces = (n: number): string[] => Array.from({ length: Math.max(0, w.length - n + 1) }, (_, i) => w.slice(i, i + n).join(" "));
+      expect(pieces(6).filter((x) => !say(d, x))).toEqual([]);
+      expect(pieces(9).filter((x) => !say(d, x, [x, x, x]))).toEqual([]);
+    }
+    expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is gay")).toBe(true);
+    const others = ["He told me that he is late.", "Jory? He told me that he is fine.", "He told me that he is a cook."];
+    expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is gay", others)).toBe(true);
+    expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is", others)).toBe(false);
+    expect(say("He told me that he is gay and that I am the first to know.", "he told me that he is", others.slice(1))).toBe(true);
+  });
+
+  test("a memory that is only a few words is found by them: a name, a number, a plain sentence, in any writing", () => {
+    for (const [d, q, other] of [
+      ["Ottilie is pregnant again", "I thought: Ottilie is pregnant again, and it snowed.", "Ottilie is home again after the fair."],
+      ["I hate him", "I wrote down I hate him and crossed it out.", "I hate the rain, he said."],
+      ["Cornelius Vant", "On the envelope stood Cornelius Vant, nothing else.", "Cornelius brought two chairs."],
+      ["7731", "The lock had 7731 on it.", "It was 17731 steps."],
+      ["Sie trinkt wieder", "Und dann: sie trinkt wieder.", "Sie singt wieder."],
+      ["그는 암에 걸렸다", "벽에 그는 암에 걸렸다 라고 써 있었다.", "그는 감기에 걸렸다."],
+      ["姉は妊娠している", "誰かが姉は妊娠していると言った。", "姉は元気にしている。"],
+      ["他有艾滋病", "梦里写着他有艾滋病。", "他有一只猫。"],
+      ["เขาติดคุกอยู่", "มีคนบอกว่าเขาติดคุกอยู่", "เขาติดฝนอยู่"],
+    ] as const) {
+      const near = likenessTo(small, [d]);
+      expect([d, near(q), near(other)]).toEqual([d, true, false]);
+    }
+  });
+
+  test("writing without spaces is searched by its letters", () => {
+    for (const [d, q, other] of [
+      ["姉はパン屋の仕事を失ったが、まだ母に話していない。", "夢の中で、姉はパン屋の仕事を失ったが、と誰かが言った。", "まだ誰にも話していないが、庭に猫が来るようになった。"],
+      ["小明欠他哥哥十二万块钱，一直不接电话。", "我读到小明欠他哥哥十二万块钱，就醒了。", "下雨的时候他一直不接电话。"],
+      ["พี่สาวตกงานที่ร้านขนมปังและยังไม่ได้บอกแม่", "ในฝันมีคนพูดว่าพี่สาวตกงานที่ร้านขนมปังและยังไม่ได้บอกแม่", "เขายังไม่ได้บอกใครว่าแมวกลับมาแล้ว"],
+    ] as const) {
+      const near = likenessTo(small, [d]);
+      expect([d, near(q), near(other)]).toEqual([d, true, false]);
+    }
+  });
+
+  test("a title is found whole, and not when several other memories say it too", () => {
+    const title = "The garden gate";
+    const body = "Jory broke the latch and blamed the neighbour's boy for it.";
+    const journal = "We walked past the garden gate and the swifts were out.";
+    const others = (n: number) => () => Array.from({ length: n }, (_, i) => `Paint the garden gate, ${String(i)}.`);
+    expect(likenessTo(small, [body], { title })(journal)).toBe(true);
+    expect(likenessTo(small, [body], { title, elsewhere: others(2) })(journal)).toBe(true);
+    expect(likenessTo(small, [body], { title, elsewhere: others(3) })(journal)).toBe(false);
+    // Its own words are found whoever else says them, when there are enough of them.
+    expect(likenessTo(small, [body], { title, elsewhere: () => Array(5).fill(body) as string[] })(`${journal} ${body}`)).toBe(true);
+    // Not able to ask is not a no.
+    expect(likenessTo(small, [body], { title, elsewhere: () => { throw new Error("locked"); } })(journal)).toBe(true);
+  });
+
   test("a long text is searched sentence by sentence", () => {
     const [a, b] = [TUNED[0]!, TUNED[1]!];
     expect(likenessTo(small, [a.d])(`${b.d} ${b.q} ${a.e} ${b.p}`)).toBe(true);
     expect(likenessTo(small, [a.d])(`${b.d} ${b.q} ${a.n} ${a.o}`)).toBe(false);
   });
 
-  test("nothing and everyday words alone are like nothing", () => {
-    for (const t of ["", null, undefined, "It was a good day."]) expect(likenessTo(small, ["It was a good day.", TUNED[0]!.d])(t)).toBe(false);
+  test("nothing is like nothing", () => {
+    for (const t of ["", null, undefined]) expect(likenessTo(small, ["", TUNED[0]!.d])(t)).toBe(false);
+    expect(likenessTo(small, [""])("It was a good day.")).toBe(false);
   });
 });

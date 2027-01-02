@@ -51,83 +51,64 @@ import type { AnyAction, ActionDraft, ActionId, MemoryAsWritten, Ref } from "./t
 import type { MemoryRow } from "../store/operational.js";
 import type { Store } from "../store/index.js";
 
-/** As long a run as the erase of a night's journal goes by (`owner-op-seam.ts#quotes`). */
-const RUN = 6;
-/** A whole title or text shorter than a run, when it is long enough to be this one's own. */
-const SHORT = { words: 3, chars: 15 };
 const NO_PAGE = -1;
-
-const wordsIn = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0);
-
-/**
- * WRITING WITHOUT SPACES BETWEEN ITS WORDS goes by its letters: a run of so
- * many, at least half of them that script's, or a whole text that has `short`
- * of them. Six words are about twelve letters of Chinese or Japanese, and
- * twice that of Thai and its neighbours.
- */
-const UNSPACED = [
-  { of: "zh", script: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u, run: 12, short: 5 },
-  { of: "th", script: /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u, run: 24, short: 12 },
-] as const;
-
-/** Each run in `text` that is long enough to tell. `whole`: of a text that was erased, so one shorter than a run counts as a whole. */
-function* runsIn(text: string, lengths: { has(key: string): boolean } | null): Generator<readonly [string, string]> {
-  const w = wordsIn(text);
-  const own = Math.min(w.length, RUN);
-  const sizes = lengths === null ? (own < RUN && (own < SHORT.words || text.trim().length < SHORT.chars) ? [] : [own]) : [3, 4, 5, RUN].filter((n) => lengths.has(`w${String(n)}`));
-  for (const n of sizes) for (let i = 0; i + n <= w.length; i += 1) yield [`w${String(n)}`, w.slice(i, i + n).join(" ")];
-  for (const u of UNSPACED) {
-    if (!u.script.test(text)) continue;
-    const letters = [...text.normalize("NFKC").toLowerCase()].filter((c) => /[\p{L}\p{M}\p{N}]/u.test(c));
-    const its = letters.map((c) => (u.script.test(c) ? 1 : 0));
-    const ns = lengths === null ? (letters.length < u.short ? [] : [Math.min(letters.length, u.run)]) : Array.from({ length: u.run - u.short + 1 }, (_, i) => u.short + i).filter((n) => lengths.has(`${u.of}${String(n)}`));
-    for (const n of ns) {
-      let count = its.slice(0, n).reduce<number>((a, b) => a + b, 0);
-      for (let i = 0; i + n <= letters.length; i += 1) {
-        if (count * 2 >= n && count >= u.short) yield [`${u.of}${String(n)}`, letters.slice(i, i + n).join("")];
-        count += (its[i + n] ?? 0) - (its[i] ?? 0);
-      }
-    }
-  }
-}
+/** A feeling's words shorter than this are a label, as a title is: "tired but happy" is anybody's. */
+const WORDS_OF_ITS_OWN = 6;
 
 /** How I begin the words of a feeling told later (`dream/reflect.ts`): mine, with a date, and the same on every feeling told that day. */
 const TOLD_LATER = /^(?:on reflection|looking back, awake), \d{4}-\d\d-\d\d(?:: |$)/;
 
-/** What these memories said, each text by itself. */
-function textsOf(store: Store, ids: readonly Ref[]): string[] {
-  return ids.flatMap((id) => {
+/** What these memories said, each text by itself, and what they are called: a name has to be found whole. */
+function textsOf(store: Store, ids: readonly Ref[]): { readonly said: readonly string[]; readonly called: readonly string[] } {
+  const [said, called] = [new Set<string>(), new Set<string>()];
+  const add = (to: Set<string>, x: string | null | undefined): void => void (typeof x === "string" && x.trim() !== "" && to.add(x));
+  for (const id of ids) {
     const doc = store.heldProse(id) ?? store.row(id);
     const row = store.row(id);
     // A handoff's title is its folder's, and every other handoff there has it.
     const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
-    return [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by.replace(TOLD_LATER, ""))].filter((x): x is string => typeof x === "string" && x !== "");
-  });
-}
-
-/** Every run of words these memories said, by its length: their titles, their earlier wordings, the words about their feelings. */
-function runsOf(store: Store, ids: readonly Ref[]): Map<string, Set<string>> {
-  const runs = new Map<string, Set<string>>();
-  for (const id of ids) {
-    for (const t of textsOf(store, [id])) {
-      for (const [n, run] of runsIn(t, null)) {
-        const into = runs.get(n) ?? new Set();
-        into.add(run);
-        runs.set(n, into);
-      }
+    for (const v of [doc, ...store.versions(id)]) {
+      add(said, v?.body);
+      if (titled) add(called, v?.title);
+    }
+    for (const f of store.feelingsFor(id)) {
+      const words = f.carried_by.replace(TOLD_LATER, "");
+      add(words.trim().split(/\s+/).length < WORDS_OF_ITS_OWN ? called : said, words);
     }
   }
-  return runs;
+  return { said: [...said], called: [...called] };
 }
 
 /**
- * Does a text say nearly what these did (`likeness.ts`)? Asked while they are still here. Writing without spaces goes by
- * its letters, a run as long as six words.
+ * What other live memories say that has a phrase: the list the erase asks too (`owner-op-seam.ts#saidByOthers`, which
+ * only the erase may import). Not a reflection's entry, which may be the very quotation that is to go.
+ */
+function saidByOthers(store: Store, ids: readonly Ref[], like: string): readonly string[] {
+  const rows = store.syncRead((t) => t.db.all<{ title: string | null; body: string }>(
+    `SELECT title, body FROM memories
+      WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND (body LIKE ? OR title LIKE ?) AND id NOT IN (${ids.map(() => "?").join(", ")})
+        AND id NOT IN (SELECT entry_id FROM reflections WHERE entry_id IS NOT NULL)
+      LIMIT 50`, like, like, ...ids,
+  ));
+  return (rows ?? []).map((r) => `${r.title ?? ""}\n${r.body}`);
+}
+
+/**
+ * Does a text say what these did, or nearly? By the one measure an erase goes by everywhere (`likeness.ts`), asked while
+ * they are still here: word for word, unless three other memories say it too, or a sentence that is nearly theirs.
  */
 export function likeThese(store: Store, ids: readonly Ref[]): (text: string | null | undefined) => boolean {
-  const near = likenessTo(store, textsOf(store, ids));
-  const runs = new Map([...runsOf(store, ids)].filter(([n]) => !n.startsWith("w")));
-  return (text) => near(text) || [...runsIn(text ?? "", runs)].some(([n, run]) => runs.get(n)?.has(run) === true);
+  const { said, called } = textsOf(store, ids);
+  const elsewhere = (like: string): readonly string[] => saidByOthers(store, ids, like);
+  const says = [likenessTo(store, said, { title: called[0] ?? null, elsewhere }), ...called.slice(1).map((title) => likenessTo(store, [], { title, elsewhere }))];
+  // The same words are met many times over: in an entry, in the next one, in an earlier wording.
+  const known = new Map<string, boolean>();
+  return (text) => {
+    if (text === null || text === undefined || text === "") return false;
+    const had = known.get(text) ?? says.some((f) => f(text));
+    known.set(text, had);
+    return had;
+  };
 }
 
 /** Entries the account hasn't said it has: as far as is known here, nobody has heard of what they say. */
@@ -237,7 +218,7 @@ class Sieve {
   private readonly store: Store;
   private readonly computer: string;
   private readonly names: ReadonlySet<Ref>;
-  private readonly runs: ReadonlyMap<string, ReadonlySet<string>>;
+  private readonly says: (text: string) => boolean;
   private readonly now = new Map<Ref, readonly ActionDraft[] | null>();
   private readonly again = new Set<Ref>();
   private readonly reasons: { readonly of: string; readonly id: ActionId; readonly draft: ActionDraft }[] = [];
@@ -252,7 +233,7 @@ class Sieve {
     this.store = store;
     this.computer = computer;
     this.names = new Set(names);
-    this.runs = runsOf(store, ids);
+    this.says = likeThese(store, ids);
     this.pageBody = readSelfPage(store)?.body ?? null;
     const row = findPageRow(store);
     for (const v of row === null ? [] : store.versions(row)) if (this.said(v.body).size > 0) this.pagePrints.add(store.syncRead((t) => copyOf(t, hashText(v.body))) ?? hashText(v.body));
@@ -267,12 +248,12 @@ class Sieve {
   /** Is this a memory of which an earlier wording was taken out? */
   readonly touched = (id: unknown): boolean => isRow(id) && this.again.has(this.store.syncRead((t) => t.here(id)) ?? id);
 
-  /** The runs found in any text of `value`. */
+  /** The texts of `value` that say it. */
   private said(value: unknown): Set<string> {
     const out = new Set<string>();
     const walk = (v: unknown): void => {
       if (typeof v === "string") {
-        for (const [n, run] of runsIn(v, this.runs)) if (this.runs.get(n)?.has(run) === true) out.add(run);
+        if (this.says(v)) out.add(v);
       } else if (Array.isArray(v)) v.forEach(walk);
       else if (v !== null && typeof v === "object") Object.values(v).forEach(walk);
     };
