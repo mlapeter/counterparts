@@ -850,6 +850,8 @@ export class Store {
   private readonly ops: Db;
   private readonly cache: Db;
   private readonly embed: Embedder | undefined;
+  /** `StoreOptions.indexLater`. */
+  private readonly indexLater: boolean;
   /**
    * The embedder's word weights (`Embedder.wordNorm`), kept apart from `embed`
    * because the open may switch the VECTOR channel off (held, ahead) and the
@@ -904,6 +906,7 @@ export class Store {
     this.noCardsHere = opts.personCards === "off";
     this.unread = new Set(this.noCardsHere ? PERSON_CARD_SWITCHES : []);
     this.embed = opts.embed;
+    this.indexLater = opts.indexLater === true;
     this.wordNormFn = opts.embed?.wordNorm;
     this.nowFn = opts.now ?? Date.now;
     this.configuredZone = opts.timeZone;
@@ -1202,7 +1205,7 @@ export class Store {
       // prose is a write of the same rows.
       reindexLexical: (id) => {
         const row = this.row(id);
-        if (row === undefined) return;
+        if (row === undefined || this.indexLater) return;
         indexDoc(this.cache, id, indexTextOf(row.title, row.body));
       },
     });
@@ -1212,7 +1215,7 @@ export class Store {
     // a hosted "Download my memory" file, or any `counterparts.sqlite` put in
     // place by hand, arrives with no `cache/`, and until now only
     // `verify --rebuild` filled one. Every writable door crosses this line.
-    if (!this.observer) this.reindexIfEmpty();
+    if (!this.observer && !this.indexLater) this.reindexIfEmpty();
     if (migration !== null) this.noteMigration(migration);
     // PRIVATE TO ITS USER (R1, `private.ts`): a store an older build left
     // readable by others is tightened the first time a writer opens it. Two
@@ -1416,7 +1419,7 @@ export class Store {
         // Same bargain: the counters are a retry hint, not memory.
       }
     }
-    if (identity?.rebuild === "inline" && (v.kind === "reset" || (v.kind === "tagged" && v.tag !== null))) {
+    if (!this.indexLater && identity?.rebuild === "inline" && (v.kind === "reset" || (v.kind === "tagged" && v.tag !== null))) {
       this.refillVectorsInline();
     }
   }
@@ -7789,7 +7792,7 @@ export class Store {
    * other failure still throws, as before.
    */
   private indexOne(doc: ProseDoc): void {
-    if (!this.indexHeld(doc.id)) return;
+    if (this.indexLater || !this.indexHeld(doc.id)) return;
     try {
       this.indexOneNow(doc);
     } catch (err) {

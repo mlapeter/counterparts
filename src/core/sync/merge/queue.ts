@@ -7,7 +7,7 @@
 import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
 import { ENTRY_FORMAT } from "../types.js";
-import { atOnce, readingRows, stepClock } from "./rows.js";
+import { addedAt, atOnce, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, AnyAction, ComputerId, Instant } from "../types.js";
@@ -43,16 +43,21 @@ const STEP_ROWS = 200;
 export function* queueingRows(store: Store, opts: { readonly again?: boolean } = {}): Generator<void, QueuedRows> {
   const computer = store.syncRead((t) => (t.on() ? t.computer() : null)) ?? null;
   if (computer === null) return { queued: 0, left: [] };
-  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
+  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), keep: (id, why) => store.syncStep((t) => t.keepHere(id, why, store.now())) });
   yield;
   const at = store.now();
   const refused: LeftBehind[] = [];
   let queued = 0;
   // A row another computer's reader sent here, and that hasn't changed since, is in the log already.
-  const theirs = new Set<string>();
-  if (opts.again !== true) for (const r of store.syncRead((t) => t.db.all<{ id: string }>("SELECT action_id AS id FROM sync_applied WHERE seq IS NOT NULL AND action_id LIKE 'mrg%'")) ?? []) theirs.add(whatOf(r.id));
+  const theirs = new Map<string, Instant>();
+  if (opts.again !== true) for (const r of store.syncRead((t) => t.db.all<{ id: string; at: number }>("SELECT action_id AS id, at FROM sync_applied WHERE seq IS NOT NULL AND action_id LIKE 'mrg%'")) ?? []) theirs.set(whatOf(r.id), r.at);
+  const theirsStill = (draft: ActionDraft): boolean => {
+    const came = theirs.get(whatOf(draft.id as string));
+    const of = (draft.payload as { memory?: { id?: string } }).memory?.id;
+    return came !== undefined && (of === undefined || addedAt(store, of) <= came);
+  };
   const one = (tables: SyncTables, draft: ActionDraft): void => {
-    if (theirs.has(whatOf(draft.id as string)) && !tables.seen(draft.id as string)) return;
+    if (theirsStill(draft) && !tables.seen(draft.id as string)) return;
     const action = envelope(draft, computer, at);
     const stray = strayIn(action.payload);
     // Never sent with a folder's path or a lived day in it. Named, so it is not a silent loss.
@@ -78,7 +83,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean } =
 }
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
-const whatOf = (id: string): string => id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, "");
+const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
 
 /** A draft of the reader's as the entry it becomes. */
 export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {

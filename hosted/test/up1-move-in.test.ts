@@ -41,7 +41,7 @@ import { memoryObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { MOVE_IN_WORDS, livedMemories } from "../src/move-in.js";
 import { LOCAL_V2_EARLIER_WORDS, plantTold, toldSet } from "../../src/core/told.js";
-import { stageFile } from "../src/move-in-stage.js";
+import { OLDEST_TAKEN, stageFile } from "../src/move-in-stage.js";
 import { Accounts } from "../src/accounts.js";
 import { eventLine, importCommand } from "../src/main.js";
 import { MOVE_IN_EXPIRED_WORDS } from "../src/pages.js";
@@ -846,7 +846,7 @@ describe("UP1 review (#939): a hostile file", () => {
       ["kind", [`UPDATE memories SET kind = '../../../escaped' WHERE id = '${heron}'`], MOVE_IN_WORDS.damaged],
       ["id", ["PRAGMA foreign_keys = OFF", `UPDATE memories SET id = 'mem_../../idescape' WHERE id = '${kiln}'`], MOVE_IN_WORDS.damaged],
       ["source", [`UPDATE memories SET source = 'invented' WHERE id = '${heron}'`], MOVE_IN_WORDS.damaged],
-      ["older", [`UPDATE meta SET value = '${String(SCHEMA_VERSION - 1)}' WHERE key = 'schemaVersion'`], MOVE_IN_WORDS.older],
+      ["older", [`UPDATE meta SET value = '${String(OLDEST_TAKEN - 1)}' WHERE key = 'schemaVersion'`], MOVE_IN_WORDS.older],
       ["newer", [`UPDATE meta SET value = '${String(SCHEMA_VERSION + 1)}' WHERE key = 'schemaVersion'`], MOVE_IN_WORDS.newer],
     ];
     const why: Record<string, string | undefined> = { kind: "memories.kind", id: "memories.id", source: "memories.source", older: undefined, newer: undefined };

@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
@@ -21,11 +22,12 @@ import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { McpServer } from "../../src/adapters/mcp/index.js";
-import { DATABASE_FILE, Store } from "../../src/core/store/index.js";
+import { DATABASE_FILE, Store, vacuumInto } from "../../src/core/store/index.js";
 import { openDb } from "../../src/core/store/db.js";
 import { importCommand } from "../src/main.js";
-import { MOVE_IN_WORDS, MoveIn } from "../src/move-in.js";
-import { BEFORE_MERGE, BEFORE_MERGE_MS, beforeOf, copyBefore, sweepBefore } from "../src/move-in-merge.js";
+import { MOVE_IN_DOING, MOVE_IN_WORDS, MoveIn, mergeLimitMs } from "../src/move-in.js";
+import type { MoveInResult } from "../src/move-in.js";
+import { BEFORE_MERGE, BEFORE_MERGE_MS, MAY_DIFFER, beforeOf, changedSince, copyBefore, sweepBefore } from "../src/move-in-merge.js";
 import { tenantDir } from "../src/tenants.js";
 import { tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
@@ -271,6 +273,7 @@ describe("a memory brought into an online one that has been lived in", () => {
         break;
       }
       assert.equal(r.why, "merge:timeout");
+      assert.equal(r.words, MOVE_IN_WORDS.tooLong);
       assert.equal(sha(online.db), was);
       assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
     }
@@ -289,6 +292,188 @@ describe("a memory brought into an online one that has been lived in", () => {
     assert.equal(r.ok, false);
     assert.ok(!r.ok && r.status === 413 && [MOVE_IN_WORDS.tooBig(quota), MOVE_IN_WORDS.tooBigTogether(quota)].includes(r.words), JSON.stringify(r));
     assert.equal(sha(online.db), was);
+  });
+});
+
+describe("the online memory stays in use while the two are put together", () => {
+  /** Done through a door of its own, `meanwhile` called at each thing it says it is doing, as it starts on it. */
+  async function watched(online: Online, go: (door: MoveIn) => Promise<MoveInResult>, meanwhile: (doing: string, scratch: string[]) => Promise<void> | void): Promise<{ r: MoveInResult; said: string[]; again: number }> {
+    const door = online.door();
+    const said: string[] = [];
+    let going = true;
+    const all = go(door).finally(() => (going = false));
+    const root = join(tmp.root, "data", "scratch");
+    while (going) {
+      const doing = door.doing(online.personId);
+      if (doing !== null && doing !== said.at(-1)) {
+        said.push(doing);
+        const mine = existsSync(root) ? readdirSync(root).filter((n) => n.startsWith("import-")) : [];
+        await meanwhile(doing, mine.flatMap((n) => readdirSync(join(root, n))));
+      }
+      await new Promise((ok) => setTimeout(ok, 2));
+    }
+    const control = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+    const again = control.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE action = 'store.import.again'")!.n;
+    control.close();
+    return { r: await all, said, again };
+  }
+  const RAIN = "It rained on the allotment all Saturday.";
+  /** The store has been copied, and what is done from now on is not in the copy. */
+  const copied = async (): Promise<void> => {
+    const root = join(tmp.root, "data", "scratch");
+    for (let n = 0; n < 5000; n += 1) {
+      if (readdirSync(root).some((d) => d.startsWith("import-") && existsSync(join(root, d, "merged", DATABASE_FILE)))) return;
+      await new Promise((ok) => setTimeout(ok, 1));
+    }
+    assert.fail("no copy was made");
+  };
+
+  test("questions are answered all the while, and it is done the first time", async () => {
+    const { laptop, online, kiln, choir } = await twoLives();
+    const file = await laptop.exported();
+    let answered = "";
+    const { r, said, again } = await watched(online, (d) => d.take(online.personId, bytes(file), file.length, { together: true }), async (doing) => {
+      if (doing !== MOVE_IN_DOING.together) return;
+      await copied();
+      answered = await online.recall("choir practice library");
+      await tool(`${online.r.origin}/mcp`, "wake", {}, bearer(online.access));
+      // What the backup beside it writes, with nobody there.
+      const db = openDb(online.db);
+      db.exec("CREATE TABLE IF NOT EXISTS _litestream_seq (id INTEGER PRIMARY KEY, seq INTEGER)");
+      db.exec("INSERT INTO _litestream_seq (id, seq) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET seq = seq + 1");
+      db.close();
+    });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.ok(answered.includes(choir));
+    assert.equal(again, 0);
+    assert.deepEqual(said, [MOVE_IN_DOING.checking, MOVE_IN_DOING.together, MOVE_IN_DOING.swapping]);
+    assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+  });
+
+  test("something saved meanwhile is never lost: it is done again with it, and what the first try made is gone at once", async () => {
+    const { laptop, online, kiln } = await twoLives();
+    const file = await laptop.exported();
+    let rain = "";
+    const { r, again } = await watched(online, (d) => d.take(online.personId, bytes(file), file.length, { together: true }), async (doing, scratch) => {
+      if (doing === MOVE_IN_DOING.together) {
+        await copied();
+        rain = await online.remember({ title: "Rain", text: RAIN });
+      }
+      if (doing === MOVE_IN_DOING.again) assert.deepEqual(scratch.filter((n) => /^(?:merged|other|as-copied\.sqlite)$/.test(n)), []);
+    });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(again, 1);
+    for (const [q, id] of [["rained allotment Saturday", rain], ["glaze kiln flue landlord", kiln]] as const) assert.ok((await online.recall(q)).includes(id));
+  });
+
+  test("something erased meanwhile stays erased, and its words are in nothing kept", async () => {
+    const { laptop, online } = await twoLives();
+    const rain = await online.remember({ title: "Rain", text: RAIN });
+    const file = await laptop.exported();
+    const { r, again } = await watched(online, (d) => d.take(online.personId, bytes(file), file.length, { together: true }), async (doing) => {
+      if (doing !== MOVE_IN_DOING.together) return;
+      await copied();
+      await online.r.app.tenants.withTenant(online.storeId, {}, async (_t, server) => {
+        const store = server.counterpart.store;
+        assert.equal(holdForRemoval(store, rain, { actor: "chat" }).ok, true);
+        assert.deepEqual(sweepHeldRemovals(store, { now: Date.now() + BEFORE_MERGE_MS + 60_000 }).failed, []);
+        assert.equal(store.isErased(rain), true);
+      });
+    });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(again, 1);
+    await online.r.app.tenants.close(online.storeId);
+    for (const db of [online.db, join(online.tenant, BEFORE_MERGE, DATABASE_FILE)]) assert.equal(readFileSync(db).includes("rained on the allotment"), false, db);
+  });
+
+  test("a memory that keeps changing: after two tries it is shut for it, it says so, and nothing said meanwhile is lost", async () => {
+    const { laptop, online, kiln } = await twoLives();
+    const file = await laptop.exported();
+    const saved: string[] = [];
+    const { r, said, again } = await watched(online, (d) => d.take(online.personId, bytes(file), file.length, { together: true }), async (doing) => {
+      if (doing !== MOVE_IN_DOING.together && doing !== MOVE_IN_DOING.again) return;
+      await copied();
+      saved.push(await online.remember({ title: `Rain ${String(saved.length)}`, text: `${RAIN} Week ${String(saved.length)}.` }));
+    });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(again, 2);
+    assert.equal(said.at(-1), MOVE_IN_DOING.shut(1));
+    assert.equal(saved.length, 2);
+    for (const id of [...saved, kiln]) assert.ok(JSON.stringify(await online.call("recall", { handle: id })).includes(id));
+  });
+
+  test("the way back is made the same way, and keeps what is said while it is", async () => {
+    const { laptop, online, kiln } = await twoLives();
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    let rain = "";
+    const { r, again } = await watched(online, (d) => d.undo(online.personId), async (doing) => {
+      if (doing === MOVE_IN_DOING.together) {
+        await copied();
+        rain = await online.remember({ title: "Rain", text: RAIN });
+      }
+    });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(again, 1);
+    assert.ok((await online.recall("rained allotment Saturday")).includes(rain));
+    assert.ok(!(await online.recall("glaze kiln flue landlord")).includes(kiln));
+  });
+
+  test("the time it may take goes by the size of the two", () => {
+    assert.equal(mergeLimitMs(1), 6 * 60_000);
+    assert.equal(mergeLimitMs(100 * 1024 * 1024), 15 * 60_000);
+  });
+});
+
+describe("what counts as changed while two memories are put together (`MAY_DIFFER`)", () => {
+  /** Every other table of a store. A new one goes here, or in `MAY_DIFFER` with what is lost when it is dropped. */
+  const COUNTS = ["belief_support", "contradiction_settles", "contradictions", "core_events", "cue_edges", "derivations", "dream_asks", "dream_changes", "dreams", "edges", "events", "feelings", "folder_projects", "memories", "memory_subjects", "memory_tags", "meta", "prospective", "recall_turns", "reflections", "removal_record", "removal_tombstone", "returns", "sync_applied", "sync_aside", "sync_clashes", "sync_computers", "sync_folders", "sync_local", "sync_log", "sync_nights", "sync_queue", "sync_refs", "sync_same", "sync_state", "sync_uses", "tag_merges", "traits", "versions", "wake_display"];
+
+  test("every table is placed on one side, and a line more, a line less or another value in one that counts is seen", () => {
+    const dir = join(tmp.root, "placed");
+    Store.open({ dir }).close();
+    const live = join(dir, DATABASE_FILE);
+    const db = openDb(live);
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.exec("PRAGMA ignore_check_constraints = ON");
+    const tables = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((t) => t.name);
+    assert.deepEqual(tables, [...COUNTS, ...MAY_DIFFER.tables.filter((t) => !t.startsWith("_litestream"))].sort());
+    let n = 0;
+    const then = (): string => {
+      const to = join(tmp.root, `then-${String((n += 1))}.sqlite`);
+      assert.ok(vacuumInto(live, to).ok);
+      return to;
+    };
+    const add = (t: string, v: number, over: Record<string, unknown> = {}): void => {
+      const cols = db.all<{ name: string; type: string; hidden: number }>(`PRAGMA table_xinfo("${t}")`).filter((c) => c.hidden === 0);
+      db.run(`INSERT INTO "${t}" (${cols.map((c) => `"${c.name}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, ...cols.map((c) => (over[c.name] !== undefined ? over[c.name] : /INT|REAL/i.test(c.type) ? v : `x${String(v)}`)) as never[]);
+    };
+    for (const t of COUNTS) {
+      const empty = then();
+      add(t, 900);
+      assert.deepEqual(changedSince(empty, live), [t], `${t}: a line more`);
+      const one = then();
+      assert.deepEqual(changedSince(one, live), []);
+      const last = db.all<{ name: string; pk: number }>(`PRAGMA table_info("${t}")`).sort((a, b) => a.pk - b.pk)[0]!.name;
+      db.run(`UPDATE "${t}" SET "${last}" = '901' WHERE rowid = (SELECT MAX(rowid) FROM "${t}")`);
+      assert.deepEqual(changedSince(one, live), [t], `${t}: another value in ${last}`);
+      db.run(`DELETE FROM "${t}" WHERE rowid = (SELECT MAX(rowid) FROM "${t}")`);
+      assert.deepEqual(changedSince(one, live), [t], `${t}: a line less`);
+    }
+    // In the log, only a new look-up may be passed over; in the settings, only the count of background processes.
+    const was = then();
+    add("events", 950, { name: "mcp.recall", dedup_key: null });
+    add("meta", 1, { key: "adapter.spawn.started.count" });
+    add("gate_session", 1);
+    assert.deepEqual(changedSince(was, live), []);
+    add("events", 951, { name: "mcp.recall", dedup_key: "once" });
+    assert.deepEqual(changedSince(was, live), ["events"]);
+    db.exec("DELETE FROM events WHERE seq = 951");
+    const one = then();
+    db.exec("DELETE FROM events WHERE seq = 950");
+    add("events", 952, { name: "mcp.recall", dedup_key: null });
+    assert.deepEqual(changedSince(one, live), ["events"], "one gone and one new is not nothing");
+    db.close();
+    assert.throws(() => changedSince(join(tmp.root, "not-there.sqlite"), live));
   });
 });
 
@@ -354,6 +539,41 @@ describe("a memory that has been lived in is never merged into by accident", () 
     online.r.app.accounts.residents.list = () => [{ ...real()[0], personId: online.personId } as ReturnType<typeof real>[number]];
     assert.equal(online.door().mayMerge(online.personId), false);
     for (const pre of [true, false]) await refusedAsBefore(online, () => both(online.door(), online, file, true, pre));
+  });
+});
+
+describe("a file in the format everyone has today (15), to a service on 16", () => {
+  /** What a build on format 15 exports: the same tables without sync's, and its number. */
+  async function today(laptop: Laptop, stamp = "15"): Promise<Buffer> {
+    const file = join(tmp.root, `of-${stamp}.sqlite`);
+    const bytes = await laptop.exported();
+    writeFileSync(file, bytes[0] === 0x1f ? gunzipSync(bytes) : bytes);
+    const db = openDb(file);
+    db.exec("PRAGMA journal_mode = DELETE");
+    for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'sync_%'")) db.exec(`DROP TABLE ${name}`);
+    db.run("UPDATE meta SET value = ? WHERE key = 'schemaVersion'", stamp);
+    db.close();
+    return readFileSync(file);
+  }
+
+  for (const sync of [false, true])
+    test(`into an empty online memory, sync ${sync ? "on" : "off"}: as it always was`, async () => {
+      const laptop = new Laptop();
+      const kiln = await laptop.remember({ title: "The kiln flue", text: "The glaze kiln needs a new flue; the landlord said yes in writing." });
+      const online = await Online.open(sync);
+      const res = await online.byPage(await today(laptop));
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+    });
+
+  test("put together with one that was lived in; and one older than that is still refused", async () => {
+    const { laptop, online, kiln, choir } = await twoLives();
+    const old = await online.bring(await today(laptop, "14"));
+    assert.deepEqual([old.status, old.body["words"] ?? old.body["error"]], [422, MOVE_IN_WORDS.older], JSON.stringify(old.body));
+    const res = await online.bring(await today(laptop));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+    assert.ok((await online.recall("choir practice library")).includes(choir));
   });
 });
 
