@@ -40,7 +40,7 @@ import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
 export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
-/** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for (`cli/removal.ts#finishBeside`). */
+/** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for (`finishBeside`). */
 export const SYNC_BESIDE = "beside ";
 
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
