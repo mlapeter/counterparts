@@ -36,6 +36,7 @@ import { createReadStream, statSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
 
 import type { Accounts } from "./accounts.js";
+import { ReadableDownloads } from "./downloads.js";
 import { LINK_MS, NO_ATTRIBUTION, cleanAttribution, cleanReferrer, publicSpots } from "./accounts.js";
 import type { Attribution } from "./accounts.js";
 import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
@@ -142,6 +143,8 @@ export interface PagesOptions {
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
   readonly exportSendMs?: number;
+  /** How long a download's reader may take nothing before it is let go. Default `EXPORT_IDLE_MS`. */
+  readonly exportIdleMs?: number;
   /**
    * PLG1: the hooks keys (`hooks-keys.ts`), only while `AppOptions.hooksDoor` is on. Absent: the account page
    * has no keys section and the two forms are a 404.
@@ -801,6 +804,8 @@ export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)ret
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
 /** The longest a download's sending may take (OWN1): 100 MB at ~1 Mbit/s, with room. */
 export const EXPORT_SEND_MS = 30 * 60 * 1000;
+/** The longest a download's reader may take nothing at all: then it is let go, and the file with it. */
+export const EXPORT_IDLE_MS = 2 * 60 * 1000;
 
 /** UP1: the command the "Bring your local memory" section shows, to run on the person's computer. */
 export const MOVE_UP_COMMAND = "counterparts export --move-up ~/my-memory";
@@ -1220,8 +1225,7 @@ ${
     });
   };
 
-  // OWN1: one readable download at a time in this process (its render and zip are synchronous).
-  let readableBusy = false;
+  const readables = new ReadableDownloads();
   const message = (res: ServerResponse, status: number, title: string, words: string, link?: { href: string; text: string }): void => {
     page(res, status, {
       title,
@@ -2164,11 +2168,10 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         const readable = p === "/account/export-readable";
         const make = readable ? opts.exportReadable : opts.exportStore;
         if (make === undefined) return false;
-        if (readable && readableBusy) {
+        if (readable && !readables.begin(personId)) {
           message(res, 429, "Try again in a minute", EXPORT_BUSY_WORDS, { href: "/account", text: "Your account" });
           return true;
         }
-        if (readable) readableBusy = true;
         // Watched from BEFORE the copy is made: a hang-up during it is seen however the runtime reports it.
         let hungUp = false;
         const onHangUp = (): void => {
@@ -2178,27 +2181,43 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         req.socket.once("close", onHangUp);
         req.once("aborted", onHangUp);
         try {
-          const out = await make(personId);
+          const out = await make(personId).finally(() => {
+            if (readable) readables.made();
+          });
           // Cleanup runs on every path below: the scratch copy is plaintext.
           let sent = false;
+          const cut = new AbortController();
+          const letGo = (): void => cut.abort();
+          const timers = [setTimeout(letGo, opts.exportSendMs ?? EXPORT_SEND_MS), setTimeout(letGo, opts.exportIdleMs ?? EXPORT_IDLE_MS)] as const;
+          let done = (): void => undefined;
           try {
             // Hung up while the copy was being made: nobody to send it to.
             if (hungUp || res.destroyed || req.socket.destroyed) return true;
+            const size = statSync(out.path).size;
+            if (readable) done = readables.send(personId, size, letGo);
             res.writeHead(200, {
               "Content-Type": readable ? "application/zip" : "application/vnd.sqlite3",
               "Content-Disposition": `attachment; filename="${out.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
-              "Content-Length": String(statSync(out.path).size),
+              "Content-Length": String(size),
               "Cache-Control": "no-store",
               "X-Content-Type-Options": "nosniff",
             });
             // `pipeline` closes the file and the response whatever happens, and rejects on an early hang-up.
-            // …and a deadline, because a runtime may never report a hang-up that comes after the form was read
-            // (bun 1.3: no close event, and the pipe waits forever), which would hold the scratch and the slot.
-            await pipeline(createReadStream(out.path), res, { signal: AbortSignal.timeout(opts.exportSendMs ?? EXPORT_SEND_MS) });
+            // …and a deadline, and a shorter one while nothing is taken: a reader may stall, and a runtime may never
+            // report a hang-up that comes after the form was read (bun 1.3: no close event, and the pipe waits forever).
+            const taken = async function* (file: AsyncIterable<Buffer>): AsyncIterable<Buffer> {
+              for await (const part of file) {
+                timers[1].refresh();
+                yield part;
+              }
+            };
+            await pipeline(createReadStream(out.path), taken, res, { signal: cut.signal });
             sent = true;
           } catch {
             /* a hang-up mid-send, or the file failed after the headers went: nothing more to say to this response */
           } finally {
+            for (const t of timers) clearTimeout(t);
+            done();
             out.cleanup();
           }
           // Audited only when the whole file went.
@@ -2208,7 +2227,6 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
           res.off("close", onHangUp);
           req.socket.off("close", onHangUp);
           req.off("aborted", onHangUp);
-          if (readable) readableBusy = false;
         }
       }
     }
