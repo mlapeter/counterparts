@@ -7,17 +7,16 @@ import { meet, meetStarter } from "../merge/meet.js";
 import { aboutOfRow, landAbout } from "./about.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { STANDS_AGAIN, TWO_REPLACEMENTS, TWO_SETTLES, UNDO_UNKNOWN, UNDO_UNNAMED } from "../stand-news.js";
-import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack, settlesBack, waitedFor } from "../named.js";
+import { MADE_BY_A_SETTLE, TWO_SOURCE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, saidOf, settleBack, settlesBack, waitedFor } from "../named.js";
 import { landFields, bornThere, noteBorn, ownLanded, ownSent } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
-import { actorOf, coreStands, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
+import { actorOf, coreStands, keepAnswer, outStands, pairFor, questionsOn, saidHere, sameSettle, settleStands, withEnded } from "./stands.js";
 import { correctsDeleted, namedBefore } from "../deletes.js";
 import type { ContradictionRow, Store } from "../../store/index.js";
 import type { Handler, Outcome } from "../apply.js";
-import type { Cause, Name } from "../named.js";
+import type { Answer, Cause, Name } from "../named.js";
 import type { SyncTables } from "../tables.js";
 import type { AnyAction, Instant, Payloads, Ref } from "../types.js";
-import type { Answer } from "./stands.js";
 
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
 export const save: Handler<"save"> = (sent) => {
@@ -154,7 +153,9 @@ const sourceKey = (pair: Ref): string => `stand.source.${pair}`;
  * given later. The one it beats is kept, and the person is told where theirs
  * was given, with the way to put it back. Builders C and D.
  */
-export const settle: Handler<"settle"> = ({ store, tables, action, receivedAt, payload: p, here, gone }) => {
+export const settle: Handler<"settle"> = (ctx) =>
+  withEnded(ctx.store, ctx.tables, ctx.here(ctx.payload.a), ctx.here(ctx.payload.b), () => settleOne(ctx));
+const settleOne: Handler<"settle"> = ({ store, tables, action, receivedAt, payload: p, here, gone }) => {
   const [a, b] = [here(p.a), here(p.b)];
   if (a === b) return { is: "already" };
   const answer: Answer = { ...nameOf(action), how: p.how, holds: p.holds === null ? null : here(p.holds), over: p.over === null ? null : here(p.over), actor: p.actor, why: p.why };
@@ -225,7 +226,9 @@ function settled(store: Store, tables: SyncTables, a: Ref, b: Ref, came: Answer 
  * an answer it had beaten stands again. `withdrawn`: nobody had settled it, and
  * the question itself is gone; one settled here stands. Builders C and D.
  */
-export const settleUndo: Handler<"settle.undo"> = (ctx) => {
+export const settleUndo: Handler<"settle.undo"> = (ctx) =>
+  withEnded(ctx.store, ctx.tables, ctx.here(ctx.payload.a), ctx.here(ctx.payload.b), () => undoOne(ctx));
+const undoOne: Handler<"settle.undo"> = (ctx) => {
   const { store, tables, action, payload: p, seq, here, gone } = ctx;
   const [a, b] = [here(p.a), here(p.b)];
   const pair = store.contradictionBetween(a, b);
@@ -247,7 +250,7 @@ export const settleUndo: Handler<"settle.undo"> = (ctx) => {
   const had = before.find((s) => sameName(s, of));
   noteSettleUndone(tables, a, b, of);
   const other = had === undefined ? underAnotherName(store, tables, [a, b], of) : null;
-  if (other !== null) return settleUndo({ ...ctx, payload: { ...p, ...other } });
+  if (other !== null) return undoOne({ ...ctx, payload: { ...p, ...other } });
   // A row read again says so to everybody, also to who never had it.
   if (had === undefined) return { is: "already", ...(isRow(action) ? {} : { clash: { what: UNDO_UNKNOWN, stands: p.pair } }) };
   if (had.stands) {
