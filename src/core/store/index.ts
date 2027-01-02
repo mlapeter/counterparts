@@ -276,6 +276,7 @@ import * as historyReads from "./reads-history.js";
 import * as wave2 from "./wave2.js";
 import * as tagReads from "./tag-reads.js";
 import type { CardLink, TagUse, UnkindedCard, UntaggedMemory } from "./tag-reads.js";
+import { TAKEN_OUT } from "./reasons.js";
 
 /** A belief gains no return of any kind (lane C, physics §5.13): the refusal, its fields unchanged. */
 /** The author's instant when one was given and is one, else now. */
@@ -3162,13 +3163,13 @@ export class Store {
     return added;
   }
 
-  /** Inside a write. The same words that stopped standing at the same instant are one version. */
+  /** Inside a write. The same words that stopped standing at the same instant are one version, also where an erase took out why. */
   private insertVersion(id: string, v: VersionAsWritten): boolean {
     const body = bodyForStorage(v.body, id);
     const hash = hashText(body);
     const had = this.ops.get(
-      "SELECT 1 FROM versions WHERE memory_id = ? AND content_hash = ? AND archived_at = ? AND reason = ? AND title IS ?",
-      id, hash, v.archivedAt, v.reason, v.title,
+      "SELECT 1 FROM versions WHERE memory_id = ? AND content_hash = ? AND archived_at = ? AND (reason = ? OR ? IN (reason, ?)) AND title IS ?",
+      id, hash, v.archivedAt, v.reason, TAKEN_OUT, v.reason, v.title,
     );
     if (had !== undefined) return false;
     const last = this.ops.get<{ n: number | null }>("SELECT MAX(seq) AS n FROM versions WHERE memory_id = ?", id)?.n ?? 0;

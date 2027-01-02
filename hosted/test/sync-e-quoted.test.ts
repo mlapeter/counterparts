@@ -865,6 +865,27 @@ describe("a night that was shown the memory, and says its words", () => {
       assert.deepEqual([w.online.row(other)?.archived_reason, holding(w.online.dir, MARK), w.online.removalRecord(id).at(-1)?.stage], ["(taken out with a deleted memory)", [], "complete"]);
     }));
 
+  test("why a memory was reworded quoted one that was erased with sync off: who joins later doesn't make that earlier wording two", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const [boat, id] = [await save(a, "The blue boat leaks a little at the stern."), await save(a, WORDS)];
+      await asTheDoor(w, a, b);
+      b.did(() => b.store.revise(boat, { body: "The blue boat leaks at the stern and was tarred.", reason: `So that it stands beside: ${WORDS}` }));
+      b.store.syncStep((t) => t.turnOff());
+      await removeIt(b, id);
+      w.pass(DAY + HOUR);
+      sweepHeldRemovals(b.store, { now: b.now });
+      assert.equal(b.store.isErased(id), true);
+      turnOn(b.store, (await w.log.identity()).log);
+      await asTheDoor(w, b, a);
+      const c = await w.add("attic");
+      for (let i = 0; i < 4; i += 1) {
+        await asTheDoor(w, a, b, c);
+        w.pass(11 * HOUR);
+      }
+      for (const x of [a, b, c]) assert.deepEqual([x.name, x.store.row(boat)?.body, x.store.versions(boat).map((v) => v.body), holding(x.dir, MARK)], [x.name, "The blue boat leaks at the stern and was tarred.", ["The blue boat leaks a little at the stern."], []]);
+    }));
+
   for (const cited of [true, false])
     test(`erased by its own clock with sync off, and taken back in time elsewhere: who joins later has the reflection that ${cited ? "named" : "quoted"} it whole`, () =>
       world(async (w) => {
