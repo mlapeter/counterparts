@@ -38,7 +38,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", TAKEN: "delete.taken.", HANGS: "delete.hangs.", ROWS: "delete.rows.", UNHEARD: "delete.unheard.", ALONE: "delete.alone.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
 /** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
 export const SYNC_BESIDE = "beside ";
@@ -430,11 +430,12 @@ export function holdDraftsSince(store: Store, from: number, but: Ref | null = nu
 /**
  * The `erase` entries for one memory: one for each delete of it that stands, or one that says no delete (`heldAt` null)
  * and always counts. `of`: whose deletes, for a handoff's earlier version, which goes with the handoff and has none.
+ * `rows`: the nights that quote it and don't say they had it, for a computer that never had its words to find them by.
  */
-export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always", of: Ref = id): ActionDraft[] {
+export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always", of: Ref = id, rows: readonly Ref[] = []): ActionDraft[] {
   const { standing } = asksOf(store, of);
   const asks: readonly (Instant | null)[] = over === "always" || standing.length === 0 ? [null] : standing;
-  return namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt } })));
+  return namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt, ...(rows.length === 0 ? {} : { rows }) } })));
 }
 
 /** Whose deletes count for it: its own, or its handoff's for an earlier version of one. */

@@ -84,7 +84,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
 
   hold: { fields: { id: memoryRef, heldAt: num, with: nul(memoryRef), unnamed: flag }, needs: none, words: none },
   release: { fields: { id: memoryRef, heldAt: num }, needs: none, words: none },
-  erase: { fields: { id: memoryRef, heldAt: nul(num) }, needs: none, words: none },
+  erase: { fields: { id: memoryRef, heldAt: nul(num), rows: opt(list(ref)) }, needs: none, words: none },
   "delete.found": { fields: { id: memoryRef, also: list(shape({ id: ref, how: one("copy", "gist", "version", "card", "journal", "only-there") })) }, needs: none, words: none },
 
   "handoff.write": {

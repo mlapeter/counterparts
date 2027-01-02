@@ -22,7 +22,7 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
+import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
@@ -216,7 +216,13 @@ function undoReached(store: Store, tables: SyncTables, id: Ref, asks: ReadonlySe
 /** An erase the account took. The words sync keeps of it go now; the memory's own go in this computer's own removal, which the sweep runs next. */
 export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"], at: Instant, action: string, seq: number | null): Outcome {
   const id = tables.here(p.id);
-  if (store.isErased(id)) return DONE;
+  if (store.row(id) === undefined && (p.rows ?? []).length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...(p.rows ?? [])])].join(" "));
+  tables.set(`${DELETE_KEY.UNHEARD}${id}`, null);
+  if (store.isErased(id)) {
+    // Erased here by its own clock, and another says now which nights quote it.
+    if (tables.get(`${DELETE_KEY.ROWS}${id}`) !== undefined) owesHanging(tables, id);
+    return DONE;
+  }
   // Undone in time, and erased by a computer that hadn't heard.
   if (p.heldAt !== null && asksOf(store, askedAs(store, id)).undone.has(p.heldAt)) {
     onlyHere(store, tables, id, p.heldAt, action, seq);
@@ -306,11 +312,16 @@ function nothingLeaves(store: Store, tables: SyncTables, id: Ref): void {
 }
 
 /**
- * A memory that isn't here, erased: its id is barred, so its words can't come later. There is no row and nothing of it to
- * chase, but sync may have kept words for it: that is owed to the files, and the sweep that folds them says `complete`.
+ * A memory that isn't here, erased: its id is barred, so its words can't come later. It has no row, but what hangs on it
+ * may have come (an update's copy of its feelings, a reflection that cites it), and sync may have kept words for it. The
+ * sweep chases it as it does any other (`removal.ts#chaseAbsent`), folds the files, and says `complete`.
  */
 function barId(store: Store, tables: SyncTables, id: Ref, reason: string): void {
   store.appendRemovalRecord({ memoryId: id, stage: "dark", actor: "self", reason });
+  owesHanging(tables, id);
+}
+function owesHanging(tables: SyncTables, id: Ref): void {
+  tables.set(`${DELETE_KEY.HANGS}${id}`, "1");
   owesFiles(tables);
 }
 
@@ -321,6 +332,8 @@ export function eraseAbsent(store: Store, id: Ref): void {
       store.syncStep((t) => {
         forgetWords(t, namesOf(store, id), store.now());
         barId(store, t, id, HELD_ERASE_WHY);
+        // Who had its words says which nights quote it. Until then, or as long as an undo is waited for, it isn't complete.
+        if (!onAccount(store)) t.set(`${DELETE_KEY.UNHEARD}${id}`, String(store.now() + ALONE_MS));
       }),
     () => eraseDrafts(store, id, "its-deletes"),
   );

@@ -1436,7 +1436,7 @@ describe("an erase cut short, and what is said of one", () => {
     await b.receive();
     expect(b.store.removalRecord(id).map((r) => r.stage)).toEqual(["dark"]);
     sweepHeldRemovals(b.store);
-    expect(b.store.removalRecord(id).map((r) => r.stage)).toEqual(["dark", "complete"]);
+    expect(b.store.removalRecord(id).map((r) => r.stage)).toEqual(["dark", "chased", "complete"]);
     expect(holding(b.dir, "watering can lore")).toEqual([]);
   });
 

@@ -261,7 +261,8 @@ export interface Payloads {
   /** Hidden everywhere at once. `heldAt` is the FIRST ask's, so a second buys no second day. `with`: the memory it went with. */
   hold: { readonly id: Ref; readonly heldAt: Instant; readonly with: Ref | null; readonly unnamed: boolean };
   release: { readonly id: Ref; readonly heldAt: Instant };
-  erase: { readonly id: Ref; readonly heldAt: Instant | null };
+  /** `rows`: dreams and reflections that quote it and name it nowhere. Ids, for a computer the memory never reached. */
+  erase: { readonly id: Ref; readonly heldAt: Instant | null; readonly rows?: readonly Ref[] };
   /** What another computer found that still says a deleted memory. Ids there, never words. */
   "delete.found": { readonly id: Ref; readonly also: readonly { readonly id: Ref; readonly how: "copy" | "gist" | "version" | "card" | "journal" | "only-there" }[] };
 

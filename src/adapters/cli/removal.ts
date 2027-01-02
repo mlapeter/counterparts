@@ -75,7 +75,7 @@ import { indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/sto
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
-import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
 import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter } from "../../core/sync/quoted.js";
 import type {
@@ -90,7 +90,7 @@ import type {
 // test pins this file AND that one: `chaseRemoved` is the box-2 half of the
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
-import { chaseRemoved } from "../../core/store/owner-op-seam.js";
+import { chaseRemoved, quotedByNights } from "../../core/store/owner-op-seam.js";
 import { exactCopiesOf, holdCardFacts, otherWordsOf } from "../../core/store/joined-copies.js";
 import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
@@ -1075,7 +1075,7 @@ export function ownerRemoval(
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
       return outOfSync(store, all, says, "before");
     }),
-    (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over)), ...(did?.again ?? [])],
+    (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over, t.targetId, quotedByNights(store, t.targetId))), ...(did?.again ?? [])],
   );
   told = null;
   for (const t of said) emit("cli.removal.stage", t);
@@ -1852,6 +1852,18 @@ export function* sweepSteps(
     }
     yield;
   }
+  // WHAT HANGS ON ONES THAT NEVER CAME, erased just now or by another computer: the same chase, by the links alone.
+  const hangs = store.syncRead((t) => keysUnder(t, DELETE_KEY.HANGS).map((k) => k.ref)) ?? [];
+  for (let i = 0; i < hangs.length; i += ABSENT_AT_ONCE) {
+    const some = hangs.slice(i, i + ABSENT_AT_ONCE);
+    try {
+      chaseAbsent(store, some, opts);
+    } catch (err) {
+      // Still owed, and no `complete` is said for them: the next sweep tries again.
+      for (const id of some) failed.push({ id, why: failureCode(err), attempt: 1 });
+    }
+    yield;
+  }
   // Or for words another computer's erase took out of what sync keeps here.
   const owing = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) ?? null;
   const fromSync = owing === null || owing.startsWith(SYNC_BESIDE) ? null : owing;
@@ -1967,6 +1979,32 @@ export function failureCode(err: unknown): string {
 }
 
 export { HELD_ERASE_WHY };
+
+/** A newcomer's log may have years of deletes: this many to one write. */
+const ABSENT_AT_ONCE = 50;
+
+/**
+ * THE CHASE OF MEMORIES THIS COMPUTER NEVER HAD (2027-01-02): it joined within their 24 hours, or was away since before
+ * they were written. What hangs on them came all the same: the words of a feeling an update had copied, a reflection that
+ * cites them, a night's journal. So it is the one chase, which goes by the id and doesn't ask for a row, and after it
+ * what sync keeps of the rows it changed, and the steps that follow any erase. Their own words it has nothing to look by:
+ * the nights that only quote them are named by whoever had those (`erase`'s `rows`).
+ */
+function chaseAbsent(store: Store, ids: readonly string[], opts: Pick<RemovalOptions, "onStep" | "wait">): void {
+  const mark = store.noteRows();
+  store.withAction(
+    () => {
+      const held = store.removalSeq();
+      const was = rowsSay(store);
+      for (const id of ids) chaseRemoved(store, id, "self");
+      store.syncStep((t) => ids.forEach((id) => [DELETE_KEY.HANGS, DELETE_KEY.ROWS].forEach((k) => t.set(`${k}${id}`, null))));
+      return { held, did: outOfSync(store, ids, () => false, "cleaned", was) };
+    },
+    (x) => [...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],
+  );
+  // What isn't done here is owed (`indexOwedSince`), or says nothing of theirs: none of their own words were ever here.
+  follow({ store, ids, mark, terms: "all", chased: [], left: [], ...(opts.wait === undefined ? {} : { wait: opts.wait }), ...(opts.onStep === undefined ? {} : { onStep: opts.onStep }) }, (step) => step.files !== true);
+}
 
 /**
  * What sync keeps of these goes: the entries that carry them, under every id other computers know them by, and the ones

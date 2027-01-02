@@ -574,14 +574,17 @@ export interface ChasedUnsaid extends UnfinishedErase {
 }
 
 /**
- * Deletes of a memory that never was here, erased, and not said to be complete: its id is barred, and what sync kept of it
- * is out of its rows and maybe still in the files. The sweep that folds them says so (`deletes.ts#barId`).
+ * Deletes of a memory that never was here, erased, and not said to be complete: its id is barred, and what hung on it here
+ * or sync kept of it is out of the rows and maybe still in the files. The sweep that folds them says so (`deletes.ts#barId`).
+ * Not one that is still to be chased, or that nobody who had its words has spoken of yet.
  */
 export function absentUnsaid(store: Store): { readonly id: string; readonly reason: string }[] {
   return store["ops"].all<{ id: string; reason: string | null }>(
-    `SELECT r.memory_id AS id, r.reason AS reason FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id
-      WHERE m.id IS NULL AND r.stage = 'dark' AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id)`,
-  ).map((r) => ({ id: r.id, reason: r.reason ?? "" }));
+    `SELECT r.memory_id AS id, (SELECT d.reason FROM removal_record d WHERE d.memory_id = r.memory_id AND d.stage = 'dark' ORDER BY d.seq DESC LIMIT 1) AS reason
+       FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id
+      WHERE m.id IS NULL AND r.stage IN ('dark', 'chased') AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id)`,
+  ).filter((r) => store.syncRead((t) => t.get(`${DELETE_KEY.HANGS}${r.id}`) !== undefined || Number(t.get(`${DELETE_KEY.UNHEARD}${r.id}`) ?? 0) > store.now()) !== true)
+    .map((r) => ({ id: r.id, reason: r.reason ?? "" }));
 }
 
 /**

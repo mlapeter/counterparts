@@ -10,7 +10,7 @@ import { describe, test } from "node:test";
 
 import { run as cli } from "../../src/adapters/cli/index.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
-import { syncRound } from "../../src/adapters/sync/round.js";
+import { syncRound, turnOn } from "../../src/adapters/sync/round.js";
 import type { RoundReport } from "../../src/adapters/sync/round.js";
 import { runNight } from "../../src/adapters/claude-code/night-run.js";
 import { Counterpart } from "../../src/core/counterpart.js";
@@ -21,11 +21,11 @@ import { Store } from "../../src/core/store/index.js";
 import { hashText } from "../../src/core/store/prose.js";
 import { findPageRow } from "../../src/core/self/page.js";
 import { pagesApart, pagesToJoin } from "../../src/core/sync/page.js";
-import type { LogEntry } from "../../src/core/sync/log.js";
+import type { AccountLog, LogEntry } from "../../src/core/sync/log.js";
 import type { ActionDraft, AnyAction, Ref } from "../../src/core/sync/types.js";
 import { computer } from "../../test/sync-d-fixture.js";
 import type { Computer } from "../../test/sync-d-fixture.js";
-import { settle } from "../src/sync-copy.js";
+import { drain, sendAgain, settle } from "../src/sync-copy.js";
 import { StoreLog } from "../src/sync-log.js";
 import { tempRoot } from "./helpers.js";
 import { HOUR } from "./sync-b-kit.js";
@@ -593,6 +593,87 @@ describe("a night that was shown the memory, and says its words", () => {
           await real(w, a, b, c);
         }
         for (const x of [a.store, b.store, w.online, c.store]) assert.deepEqual([x.isHeld(entry), x.row(entry)?.body], [false, "[This reflection was redacted: it was shown, cited or quoted a memory the owner removed.]"]);
+      }));
+  }
+
+  /** The log as the server's door gives it (`hosted/src/sync-door.ts`). */
+  const door = (w: World, c: Computer): AccountLog => {
+    const me = `cmp_${c.name}`;
+    const read: AccountLog["read"] = async (...x) => {
+      if (x[3]?.looking !== true) {
+        w.log.seen(me, x[1]);
+        if (w.log.owesRows(x[1])) await sendAgain(w.online);
+      }
+      await drain(w.online);
+      return w.log.read(...x);
+    };
+    return new Proxy(w.log as AccountLog, { get: (l, k) => (k === "read" ? read : (l[k as keyof AccountLog] as (...x: unknown[]) => unknown).bind(l)) });
+  };
+  const asTheDoor = async (w: World, ...cs: Computer[]): Promise<void> => {
+    for (const c of [...cs, ...cs]) {
+      const r = await syncRound(c.store, () => door(w, c), { between: () => void sweepHeldRemovals(c.store, { now: c.now }) });
+      assert.equal(r.stopped, null);
+      await w.turn();
+    }
+  };
+
+  for (const how of ["joins", "is back, away since before it was written"]) {
+    test(`a computer that ${how} within the 24 hours has no row of it: what hangs on it goes there too, what only quotes it once that is told, and it is called complete no sooner; sync off and on sends none of it`, () =>
+      world(async (w) => {
+        const [a, b] = [await w.add("laptop"), await w.add("desk")];
+        let c = how === "joins" ? null : await w.add("attic");
+        for (const x of [a, b]) for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) x.store.advanceClock(d);
+        if (c !== null) await asTheDoor(w, c);
+        const ids = [await save(a, WORDS), await save(a, GATE)];
+        a.did(() => a.store.addFeelings(ids[0]!, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "my aunt's pencil marks" }]));
+        const later = String((await a.remember({ text: "The neighbour has the key to the glasshouse now.", updates: ids[0], how: "changed" }))["id"]);
+        await call(a, "dream", { phase: "begin" });
+        await asTheDoor(w, a, b);
+        const dream = String((await call(a, "dream", { phase: "begin" }))["dream"]);
+        await call(a, "dream", { phase: "journal", dream, title: "An errand", text: "I ran the moon's own errand, twice." });
+        const reflection = String((await call(a, "reflect", { phase: "begin", dream }))["reflection"]);
+        await call(a, "reflect", { phase: "finish", reflection, entry: `I read it again: ${WORDS} It makes me laugh.`, cites: [], share: null });
+        // As one written by a night that doesn't say what it was shown.
+        a.store.syncStep((t) => {
+          t.db.run("UPDATE reflections SET shown = '[]', cites = '[]' WHERE id = ?", reflection);
+          t.db.run("UPDATE sync_queue SET action = json_set(action, '$.payload.shown', json('[]'), '$.payload.cites', json('[]')) WHERE kind = 'reflection' AND json_extract(action, '$.payload.id') = ?", reflection);
+        });
+        await asTheDoor(w, a, b);
+        const ITS = ["aunt's pencil", "moon's own errand", MARK];
+        const has = (x: { dir: string }): string[] => ITS.filter((m) => holding(x.dir, m).length > 0);
+        // The log's old words are emptied, and who reads from before that is sent the rows, which a deleted one isn't in.
+        w.pass(DAY + HOUR);
+        await w.turn();
+        await removeIt(a, ids[0]!);
+        await asTheDoor(w, a, b);
+        w.pass(3 * HOUR);
+        c ??= await w.add("attic");
+        await asTheDoor(w, c);
+        assert.deepEqual([c.store.row(ids[0]!), c.store.isHeld(ids[0]!), has(c)], [undefined, true, ITS]);
+
+        // Its own clock first: nobody who had the words has spoken yet.
+        w.pass(25 * HOUR);
+        const stages = (): string[] => c!.store.removalRecord(ids[0]!).map((r) => r.stage);
+        assert.equal((await syncRound(c.store, () => door(w, c!), { between: () => void sweepHeldRemovals(c!.store, { now: c!.now }) })).stopped, null);
+        sweepHeldRemovals(c.store, { now: c.now });
+        assert.equal(c.store.isErased(ids[0]!), true);
+        assert.deepEqual(has(c), [MARK]);
+        assert.equal(stages().includes("complete"), false, stages().join());
+
+        await w.turn();
+        await asTheDoor(w, a, b, c);
+        for (const x of [w.online, a.store, b.store, c.store]) {
+          assert.deepEqual([x.dir.split("/").at(-1), has(x)], [x.dir.split("/").at(-1), []]);
+          assert.deepEqual([x.feelingsFor(later).map((f) => [f.emotion, f.carried_by]), /redacted/.test(x.dream(dream)?.journal ?? ""), /redacted/.test(x.reflection(reflection)?.entry ?? "")], [[["proud", ""]], true, true]);
+        }
+        assert.equal(stages().at(-1), "complete");
+        const from = (await w.entries()).length;
+        c.store.syncStep((t) => t.turnOff());
+        w.pass(HOUR);
+        turnOn(c.store, (await w.log.identity()).log);
+        await asTheDoor(w, c, a);
+        const since = JSON.stringify((await w.entries()).slice(from)).toLowerCase();
+        assert.deepEqual(ITS.filter((m) => since.includes(m)), []);
       }));
   }
 
