@@ -287,7 +287,7 @@ describe("Backups", () => {
     assert.equal((yml.match(/meta-path:/g) ?? []).length, 1); // the control databases aren't a store: Litestream's default stays
     assert.match(yml, /control\/accounts\.sqlite/);
     // The "purged within 24 h" bound: snapshots every 12 h, kept 12 h (backup.ts#config).
-    assert.match(yml, /^snapshot:\n {2}interval: 12h\n {2}retention: 12h$/m);
+    assert.match(yml, /^snapshot:\n {2}interval: 6h\n {2}retention: 11h$/m);
     // Litestream's own lines reach the container's log (0.5.17 logs to stdout, which the sidecar doesn't keep).
     assert.match(yml, /^logging:\n {2}stderr: true$/m);
     assert.doesNotMatch(yml, new RegExp(litestreamKey(dek).replace(/[+/=]/g, ".")));
@@ -959,8 +959,8 @@ describe("a host's own per-tenant databases (backup.tenantDatabases)", () => {
       "  - interval: 1h",
       "l0-retention-check-interval: 5m",
       "snapshot:",
-      "  interval: 12h",
-      "  retention: 12h",
+      "  interval: 6h",
+      "  retention: 11h",
       "dbs:",
       ...control("accounts.sqlite"),
       ...control("oauth.sqlite"),
