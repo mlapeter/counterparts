@@ -2785,5 +2785,6 @@ its text, and that test is `core/likeness.ts` now.
 - **Cost**: 0.1 to 0.2 s more for an erase beside 30,000 memories (116 to 157 ms before, 293 to 363 ms now, bun).
 - **Not done**: earlier wordings of the memory aren't compared, as before. Light changes in Japanese, Chinese and Thai are
   mostly not found.
-- **`likeness.ts` builds its word lists when first asked**, not as it loads: its imports lead back to the store, and the
-  file that loaded first found the other half-made.
+- **What `likeness.ts` imports must not lead back to the store**, which holds the erase that asks it: in a ring of imports
+  the file loaded first finds another half-made (Node stopped on it), and the plugin's bundler can't cut a ring, so one of
+  its files went over 256 KiB. `contentWords` moved to `self/content-words.ts` for that.
