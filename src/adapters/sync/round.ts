@@ -43,7 +43,7 @@ export const ROUND = {
   ROWS_AT: "round.rowsAt",
   /** Sync was turned on, and which project each folder is hasn't been looked at yet. */
   FOLDERS_OWED: "round.foldersOwed",
-  /** The id this computer registered with, while sync isn't on yet: the next try goes by the same one. */
+  /** `{computer, here}`: the id this computer registered with, and its folder, while sync isn't on yet: the next try goes by the same one. */
   COMPUTER_NEXT: "round.computerNext",
   LEASE: "round.lease",
   /** When a round last got to the end. */

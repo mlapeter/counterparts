@@ -13,6 +13,7 @@ import { fenceBeside } from "../../src/adapters/scopes.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
 import { ACCOUNT, accountLog } from "../../src/adapters/sync/account.js";
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
+import { noteHere } from "../../src/adapters/sync/here.js";
 import { syncRound, turnOn } from "../../src/adapters/sync/round.js";
 import type { RoundReport } from "../../src/adapters/sync/round.js";
 import { writeSignIn } from "../../src/adapters/sync/sign-in-file.js";
@@ -46,7 +47,10 @@ async function who(email: string): Promise<SignedIn> {
   return s;
 }
 
-const keep = (dir: string, s: SignedIn): void => writeSignIn(dir, { origin: r.origin, client: s.clientId, access: s.access, refresh: s.refresh, until: Date.now() + 3_600_000 });
+const keep = (dir: string, s: SignedIn): void => {
+  writeSignIn(dir, { origin: r.origin, client: s.clientId, access: s.access, refresh: s.refresh, until: Date.now() + 3_600_000 });
+  within(dir, (store) => store.syncStep((t) => noteHere(t, dir)));
+};
 /** Everything in the account's log, as the server keeps it. */
 async function inLog(s: SignedIn): Promise<string> {
   const { storeId } = (await r.app.oauth.authenticateSync(s.access))!;
@@ -132,14 +136,14 @@ test("the server alone refuses what is meant for another account, before anythin
   const was = await inLog(bob);
   const p = paths(lied);
   assert.equal((await c.round(p.fetch)).stopped, "other-account");
-  assert.ok(p.asked.includes("/sync/append"), "the computer did try");
+  assert.ok(p.asked.includes("/sync/read"), "the computer did try");
   assert.equal(await inLog(bob), was);
   const { log } = (await call(r.origin, bob.access, "identity")).body as { log: string };
   const batch = [save("mem_strange0001", "A strange kiln.")];
   const wrong = await call(r.origin, bob.access, "append", { computer: "cmp_setup", account: ann.accountId, log, batch });
   assert.deepEqual([wrong.status, wrong.code], [403, "other-account"]);
   for (const s of [ann, bob]) for (const said of [s.account!, s.accountId!]) assert.ok(!wrong.text.includes(said), wrong.text);
-  const unsaid = await call(r.origin, bob.access, "append", { computer: "cmp_setup", log, batch });
+  const unsaid = await call(r.origin, bob.access, "append", { account: undefined, computer: "cmp_setup", log, batch });
   assert.deepEqual([unsaid.status, unsaid.code], [400, "bad-request"]);
   assert.equal(await inLog(bob), was);
 });
@@ -162,6 +166,30 @@ for (const [alone, inner] of [["the computer", agreed], ["the server", lied]] as
     const there = await inLog(ann);
     for (let i = 0; i < 3; i += 1) assert.ok(there.includes(`${name} kiln number ${String(i)}`), String(i));
   });
+
+test("the server alone refuses to read too: none of the other account comes into this store, by any call", async () => {
+  const c = await anns("six", 0);
+  const { log } = (await call(r.origin, bob.access, "register", { computer: "cmp_bobs", level: 1 })).body as { log: string };
+  const his = save("mem_strange0002", "Bob's strange well.");
+  assert.equal((await call(r.origin, bob.access, "append", { computer: "cmp_bobs", log, batch: [his] })).status, 200);
+  // Nothing followed yet: otherwise the other log's id is the first thing it would stumble on.
+  within(c.dir, (s) => s.syncStep((t) => t.db.run("DELETE FROM sync_state WHERE key IN ('log', 'cursor')")));
+  keep(c.dir, bob);
+  const p = paths(lied);
+  assert.equal((await c.round(p.fetch)).stopped, "other-account");
+  assert.ok(p.asked.includes("/sync/read"), "the computer did try");
+  assert.equal(within(c.dir, (s) => s.row("mem_strange0002")), undefined);
+  const night = { date: "2026-12-01" };
+  for (const [route, fields] of Object.entries({
+    register: { computer: "cmp_new", level: 1 }, computers: {}, read: { computer: "cmp_bobs", log, after: 0 }, blank: { computer: "cmp_bobs", log, memories: [] },
+    reset: { computer: "cmp_bobs", log }, claimNight: { computer: "cmp_bobs", log, ...night, cursor: 0, forMs: 1 }, endNight: { computer: "cmp_bobs", log, ...night, token: "0a", how: "done" },
+  })) {
+    const wrong = await call(r.origin, bob.access, route, { ...fields, account: ann.accountId });
+    assert.deepEqual([route, wrong.status, wrong.code], [route, 403, "other-account"]);
+    const unsaid = await call(r.origin, bob.access, route, { ...fields, account: undefined });
+    assert.deepEqual([route, unsaid.status, unsaid.code], [route, 400, "bad-request"]);
+  }
+});
 
 test("a store that doesn't know its account, and a server that won't say whose it is: nothing is asked or sent", async () => {
   const c = await anns("three", 1);

@@ -10,6 +10,9 @@ import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } 
 import { dirname, join } from "node:path";
 
 import { mkdirPrivate } from "../../core/store/private.js";
+import { hereNow, isHere, readHere, signedInHere } from "./here.js";
+import type { Here } from "./here.js";
+import type { Store } from "../../core/store/index.js";
 
 export interface SignIn {
   /** The server it is for. The tokens go there and nowhere else. */
@@ -25,7 +28,7 @@ export function signInPath(storeDir: string): string {
   return join(storeDir, "sessions", "sync", "sign-in.json");
 }
 
-/** Null when there is none, or it can't be read: then a person signs in again. */
+/** The file alone, whoever signed in with it (`signInOf`). Null when there is none, or it can't be read: then a person signs in again. */
 export function readSignIn(storeDir: string): SignIn | null {
   try {
     const file = signInPath(storeDir);
@@ -42,15 +45,37 @@ export function readSignIn(storeDir: string): SignIn | null {
 
 export const writeSignIn = (storeDir: string, s: SignIn): void => writeWhole(signInPath(storeDir), s);
 
-/** Where whoever talks to the account finds its sign-in, and keeps the next one. */
+/** This computer's sign-in for this store: `moved` when the file is there and belongs to the folder this one was copied from (`here.ts`). */
+export type SignedIn = { readonly is: "in"; readonly signIn: SignIn } | { readonly is: "none" | "moved"; readonly signIn: null };
+export function signInOf(store: Pick<Store, "dir" | "syncRead">): SignedIn {
+  const signIn = readSignIn(store.dir);
+  if (signIn === null) return { is: "none", signIn };
+  return signedInHere(store) ? { is: "in", signIn } : { is: "moved", signIn: null };
+}
+
+/**
+ * Where whoever talks to the account finds its sign-in, and keeps the next one.
+ * It was away for an answer meanwhile, and sync may have been turned off, or
+ * off and on with another: only the sign-in it asked with (`had`) is replaced
+ * or forgotten. Each answers what is kept now.
+ */
 export interface Kept {
   read(): SignIn | null;
-  write(s: SignIn): void;
-  forget(): void;
+  write(next: SignIn, had: SignIn): SignIn | null;
+  forget(had: SignIn): SignIn | null;
 }
-export const keptIn = (storeDir: string): Kept => ({ read: () => readSignIn(storeDir), write: (s) => writeSignIn(storeDir, s), forget: () => forgetSignIn(storeDir) });
+/** In a write of the store's, as turning on and off are, so that neither falls between the look and the change. */
+export const keptIn = (store: Store): Kept => {
+  const read = (): SignIn | null => signInOf(store).signIn;
+  const ifStill = (had: SignIn, change: () => void): SignIn | null =>
+    store.syncStep(() => {
+      if (read()?.refresh === had.refresh) change();
+      return read();
+    });
+  return { read, write: (next, had) => ifStill(had, () => writeSignIn(store.dir, next)), forget: (had) => ifStill(had, () => forgetSignIn(store.dir)) };
+};
 
-function writeWhole(file: string, s: SignIn | Unanswered): void {
+function writeWhole(file: string, s: SignIn | (Unanswered & { readonly here: Here })): void {
   mkdirPrivate(dirname(file));
   const tmp = `${file}.${String(process.pid)}.tmp`;
   try {
@@ -92,13 +117,15 @@ export function readUnanswered(storeDir: string): Unanswered | null {
   try {
     const r = JSON.parse(readFileSync(unansweredPath(storeDir), "utf8")) as Unanswered;
     const ok = typeof r.code === "string" && typeof r.until === "number" && typeof r.account.id === "string" && typeof r.account.email === "string" && typeof r.signIn.refresh === "string";
-    return ok && serverOrigin(r.signIn.origin) === r.signIn.origin ? r : null;
+    // One that came with a copied folder is another computer's, and that one's to end.
+    if (!ok || !isHere(storeDir, readHere((r as { here?: unknown }).here))) return null;
+    return serverOrigin(r.signIn.origin) === r.signIn.origin ? { signIn: r.signIn, account: r.account, code: r.code, until: r.until } : null;
   } catch {
     return null;
   }
 }
 
-export const writeUnanswered = (storeDir: string, u: Unanswered): void => writeWhole(unansweredPath(storeDir), u);
+export const writeUnanswered = (storeDir: string, u: Unanswered): void => writeWhole(unansweredPath(storeDir), { ...u, here: hereNow(storeDir) });
 
 export function forgetUnanswered(storeDir: string): void {
   rmSync(unansweredPath(storeDir), { force: true });
