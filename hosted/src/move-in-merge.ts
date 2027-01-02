@@ -425,7 +425,7 @@ export function dropCopyOfErased(tenant: string, now: number): void {
   if (before === null || !existsSync(live)) return;
   try {
     const gone = all(live, `SELECT DISTINCT r.memory_id AS id FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id WHERE (r.stage IN ('dark', 'chased', 'complete') AND COALESCE(m.body, '') = '')
-      OR (r.stage = 'erasing' AND r.reason = '${ERASED_ELSEWHERE}' AND NOT EXISTS (SELECT 1 FROM removal_record b WHERE b.memory_id = r.memory_id AND b.stage = 'released' AND b.seq > r.seq))`, false);
+      OR (r.stage = 'erasing' AND r.reason LIKE '${ERASED_ELSEWHERE}%' AND NOT EXISTS (SELECT 1 FROM removal_record b WHERE b.memory_id = r.memory_id AND b.stage = 'released' AND b.seq > r.seq))`, false);
     if (gone.length === 0) return;
     const kept = new Set(all(before.db, "SELECT id FROM memories WHERE body <> ''", true));
     if (gone.some((id) => kept.has(id))) dropBefore(tenant);

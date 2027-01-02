@@ -30,6 +30,7 @@ import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
 import { queueingRows } from "../../src/core/sync/merge/queue.js";
 import { endCarried } from "../../src/core/sync/handlers/handoffs.js";
 import { noteSent } from "../../src/core/sync/handlers/order.js";
+import { newActionId } from "../../src/core/sync/record.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { paths } from "../../src/core/store/paths.js";
 import { STATE } from "../../src/core/sync/tables.js";
@@ -182,7 +183,7 @@ export async function settle(store: Store): Promise<number | null> {
   await go(() => {
     if (store.syncRead((t) => t.db.get("SELECT 1 FROM sync_aside WHERE state = 'carried' LIMIT 1")) === undefined) return;
     const { ended, next } = endCarried(store);
-    if (ended > 0) store.syncStep((t) => t.set(RECLAIM_KEY, "1"));
+    if (ended > 0) store.syncStep((t) => t.set(RECLAIM_KEY, newActionId()));
     due.push(next);
   });
   await go(async () => due.push(await log.emptyOld(breathe)));
