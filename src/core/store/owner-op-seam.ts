@@ -751,7 +751,8 @@ function redactReflections(db: Db, id: string, title: string | null, body: strin
     // record did, and names the removed id among its citations. Its words go
     // (a line saying so, the hash matching it), the id leaves `meta.cites`,
     // and its earlier versions lose their words. The row stays — the
-    // reflection happened. The removal's cache rebuild then indexes the line.
+    // reflection happened. The removal then indexes the line (`Store#reindexSince`
+    // sees that the row changed).
     if (r.entry_id !== null && r.entry_id !== id) redactEntryMemory(db, r.entry_id, id);
     n += 1;
   }

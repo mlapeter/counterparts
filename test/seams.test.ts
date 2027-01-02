@@ -430,6 +430,7 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
       appendRemovalRecord: [{ memoryId: seedId, stage: "requested", actor: "owner" }],
       liftDenial: [seedId, 0],
       rebuildCache: [],
+      reindexSince: [{ whole: false, rows: new Map(), words: [] }],
       pruneDeadIndex: [],
       restemIndex: [],
       coverPostingsIndex: [],
