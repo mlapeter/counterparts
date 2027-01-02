@@ -9,7 +9,7 @@
  *   A B       that computer's turn: a round with the account if sync is on, erases that are due, its worker
  *   -A -B     sync is turned off there      +A +B  and on again, which is a turn too
  *   day       25 hours go by, the server's own timer with them
- *   nA nB     a second memory, N, saved there, before Q: Q quotes both then, where both can be read
+ *   nA nB     a second memory, N, saved there: Q quotes both, also where N is saved only after Q was told
  *   xA xB xO  N is deleted there      vA vB vO  and that is taken back
  *   eA eB     N is erased there at once, by the command, on a delete already or not
  *   C         a third computer joins, and has a turn                   c  another turn of it
@@ -36,7 +36,7 @@ const local = (s: Step): boolean => s !== "day" && place(s) !== "O" && !["turn",
 
 /** Can this follow, going by the order alone? */
 export function mayFollow(order: readonly Step[], s: Step, online: boolean, felt = false, two = false): boolean {
-  if (kind(s) === "n" && (!two || order.some((x) => kind(x) === "q"))) return false;
+  if (kind(s) === "n" && !two) return false;
   if (["x", "v", "e"].includes(kind(s)) && !order.some((x) => kind(x) === "n")) return false;
   if (kind(s) === "v" && !order.some((x) => kind(x) === "x")) return false;
   if (kind(s) === "h" && !felt) return false;

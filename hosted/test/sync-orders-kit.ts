@@ -45,6 +45,11 @@ const N_SAYS = "Old Farrow wound the plimsook clock eleven turns before walking 
 const N_WHOLE = `${N_SAYS} ${Array.from({ length: 60 }, (_, i) => `Weight ${String(i)} drops after ${String(i * 3 + 2)} minutes.`).join(" ")} Nobody else winds the plimsook one.`;
 /** Which of the two: each is looked at by what became of it. */
 export type Who = "M" | "N";
+/**
+ * The words of a feeling about another memory, which an erase doesn't look through, with or without sync (`owner-op-seam.ts`:
+ * only copies of its own feelings go). With `felt` every order is red for that one cause, so it is run to show it and no more.
+ */
+const NOT_CHASED = /^feelings\.carried_by|\((?:mark\.feelings|save)(?: \w+)?\)$/;
 /** Shares a phrase of five words with M, and is to be as it was whatever happens. */
 const CONTROL = "Tomas wants the third shelf of the larder painted before the frost.";
 const CONTROL_WHY = "he said so beside the third shelf of the larder";
@@ -150,6 +155,8 @@ export class Orders {
   /** N's, if there is one. */
   readonly n = new Map<Name, string>();
   private readonly of = (who: Who): Map<Name, string> => (who === "M" ? this.m : this.n);
+  /** Q says both, also where N is saved only after it (heard in the talk, told, and then kept). */
+  two = false;
   private readonly both = (): Who[] => (this.n.size === 0 ? ["M"] : ["M", "N"]);
   /** Every id that quotes, or took something of M over. */
   q: string | null = null;
@@ -411,11 +418,11 @@ export class Orders {
     await p.server.call("recall", { ids: [id] });
     const before = new Set(p.store.list());
     // With N there, the one row says both.
-    const says = this.n.size === 0 ? M_SAYS : `${M_SAYS} ${N_SAYS}`;
-    const tells = `What stays with me this week: ${M_WHOLE}${this.n.size === 0 ? "" : ` ${N_WHOLE}`}`;
+    const says = !this.two ? M_SAYS : `${M_SAYS} ${N_SAYS}`;
+    const tells = `What stays with me this week: ${M_WHOLE}${!this.two ? "" : ` ${N_WHOLE}`}`;
     switch (as) {
       case "late":
-        await this.felt(p, id, this.n.size === 0 ? `the zorblat lid rattled on ${n} that day` : says);
+        await this.felt(p, id, !this.two ? `the zorblat lid rattled on ${n} that day` : says);
         break;
       case "felt":
         await this.felt(p, this.ids(p).marked, says);
@@ -526,7 +533,11 @@ export class Orders {
 
   /** Where the word is in a place: `table.column [row's kind]`, or `file` with why no row says it. */
   words(p: Place, who: Who = "M"): string[] {
-    if (who === "N") return this.saying(p, N_WORD);
+    if (who === "N") {
+      const all = this.saying(p, N_WORD);
+      // What was felt about a memory that stands isn't looked through for another memory's words: `felt`, and the head of `NOT_CHASED`.
+      return this.carrier === "late" && this.stands(p) !== "gone" ? all.filter((x) => !NOT_CHASED.test(x)) : all;
+    }
     return [...this.saying(p, WORD), ...(this.carrier === "update" && !this.titleStays ? this.saying(p, TITLE_WORD).map((x) => `M's title in ${x}`) : [])];
   }
   /**

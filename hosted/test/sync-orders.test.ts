@@ -7,6 +7,7 @@
  *   SYNC_ORDERS_ONLINE=1          with the steps done at the online memory (qO, rO, dO, uO)
  *   SYNC_ORDERS_TWO=1             with a second memory, N, that Q quotes too (nA, nB, and then xA, vA, eA and so on)
  *   SYNC_ORDERS_STEPS=qA,dA,A     with these steps alone, for longer ones
+ *   SYNC_ORDERS_ENDS=B            only those that end so are looked at
  *   SYNC_ORDERS_FROM=qA.dA        only those that begin so
  *   SYNC_ORDERS_ONE=own:qA.dA.A   this one, told
  *   SYNC_ORDERS_OUT=<file>        each red one as a line of JSON, as it is found, and the counts
@@ -42,6 +43,7 @@ async function ran(carrier: Carrier, order: readonly Step[], look: boolean, tell
     if (tell) console.log(`${s}\n${[...w.places.values()].map((p) => `    ${p.name} M ${w.stands(p)}; ${w.words(p).join(", ")}${w.n.size === 0 ? "" : `\n      N ${w.stands(p, "N")}; ${w.words(p, "N").join(", ")}`}`).join("\n")}`);
   };
   try {
+    w.two = two || order.some((s) => s === "nA" || s === "nB");
     await w.saveM("A");
     say("sA");
     for (const s of order) {
@@ -66,6 +68,7 @@ const spent = { open: 0, steps: 0, finish: 0 };
 const out = (x: unknown): void => void (process.env["SYNC_ORDERS_OUT"] !== undefined && appendFileSync(process.env["SYNC_ORDERS_OUT"], `${JSON.stringify(x)}\n`));
 const only = process.env["SYNC_ORDERS_STEPS"]?.split(",");
 const two = process.env["SYNC_ORDERS_TWO"] === "1";
+const ends = process.env["SYNC_ORDERS_ENDS"];
 const online = process.env["SYNC_ORDERS_ONLINE"] === "1";
 
 /** Red on 0a8141203 or e12c58c43, each the shortest of its cause. */
@@ -108,7 +111,7 @@ for (const ask of (process.env["SYNC_ORDERS"] ?? "").split(",").filter((x) => x 
         const t0 = performance.now();
         while (todo.length > 0 && performance.now() - t0 < 60_000) {
           const o = todo.shift()!;
-          const look = deletes(o) && !endsIdle(o);
+          const look = deletes(o) && !endsIdle(o) && (ends === undefined || o.at(-1) === ends);
           if (n === Number(most) && !look) continue;
           const { found, next: then } = await ran(carrier, o, look);
           if (found === null) continue;
