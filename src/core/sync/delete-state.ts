@@ -26,6 +26,7 @@
  *   delete.blank.<entry>   an entry of my page that said an erased memory's words, to empty once the page is written anew
  *   delete.said.<memory>   deleted here: the ids its answer named as saying it too, so what comes later is told (ids)
  *   delete.left.<memory>   the rows were read while it was on a delete, and left it out: read again once it is back
+ *   delete.after.<memory>  what waited to be sent and still said it when its erase was heard of: emptied, and sent as it stands after that erase
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
@@ -37,7 +38,7 @@ import type { Store } from "../store/index.js";
 import type { QueueRow, SyncTables } from "./tables.js";
 import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
-export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left." } as const;
+export const DELETE_KEY = { HOLD: "delete.hold.", UNDID: "delete.undid.", ROUND: "delete.round", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim", LEFT: "delete.left.", AFTER: "delete.after." } as const;
 
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
 export const HOLD_WHY = "asked in chat";
@@ -55,6 +56,8 @@ export const LIKE = "hidden here: says nearly what was deleted with ";
 export const ELSEWHERE = " (on another computer)";
 /** The claim on a memory another computer erased: no undo, and the sweep takes it at once. */
 export const ERASED_ELSEWHERE = "erased on another computer";
+/** The same, of one that names no delete: asked to go for good, and no undo brings it back. */
+export const ELSEWHERE_FOR_GOOD = `${ERASED_ELSEWHERE}, for good`;
 /** The claim, and the erase, of a memory on its 24 hours that the person asked to have gone now (the console). Whoever finishes it waits for nothing. */
 export const ASKED_NOW = "erased for good at the console";
 /** The reason the sweep's erase records: fixed words, none of the memory's (§16 G9). Only an erase that says this can meet an undo that was in time. */
@@ -171,7 +174,7 @@ export function leftOut(store: Store, ids: readonly Ref[]): Ref[] {
   if (!isOn(store)) return [];
   const of = ids.filter((id) => store.syncRead((t) => t.get(`${DELETE_KEY.LEFT}${id}`)) !== undefined);
   if (of.length > 0) store.syncStep((t) => {
-    for (const id of of) t.set(`${DELETE_KEY.LEFT}${id}`, null);
+    for (const id of of) for (const k of [DELETE_KEY.LEFT, DELETE_KEY.AFTER]) t.set(`${k}${id}`, null);
     if (!onAccount(store) && t.get(STATE.ROWS_OWED) === undefined) t.set(STATE.ROWS_OWED, "new");
   });
   return of;
@@ -383,9 +386,6 @@ export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always
   return namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt } })));
 }
 
-/** The `release` entries: one for each delete undone, under every name it has. */
-export function releaseDrafts(store: Store, id: Ref, asks: readonly Instant[], at?: Instant): Extract<ActionDraft, { kind: "release" }>[] {
-  return namesOf(store, id).flatMap((name) => asks.map((heldAt) => ({ kind: "release" as const, id: newActionId(), ...(at === undefined ? {} : { at }), payload: { id: name, heldAt } })));
 /**
  * WHICH DELETES AN ERASED MEMORY'S ERASE WAS THE END OF. Null: of none, it was asked to go for good (the console), and
  * that counts always. One at the end of its 24 hours is the end of ITS deletes and no more: undone elsewhere in time,
@@ -397,6 +397,9 @@ export function endsOf(store: Store, id: Ref): readonly Instant[] | null {
   return standing.length === 0 && undone.size === 0 ? null : standing;
 }
 
+/** The `release` entries: one for each delete undone, under every name it has. */
+export function releaseDrafts(store: Store, id: Ref, asks: readonly Instant[], at?: Instant): Extract<ActionDraft, { kind: "release" }>[] {
+  return namesOf(store, id).flatMap((name) => asks.map((heldAt) => ({ kind: "release" as const, id: newActionId(), ...(at === undefined ? {} : { at }), payload: { id: name, heldAt } })));
 }
 
 /**

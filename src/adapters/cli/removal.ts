@@ -73,10 +73,10 @@ import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
 import { ERASING_META_KEY, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
-import { CLAIM_LEASE_MS, askedNow, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
-import { ASKED_NOW, DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, syncIsOn } from "../../core/sync/delete-state.js";
+import { CLAIM_LEASE_MS, absentUnsaid, askedNow, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, onAccount, syncIsOn } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
-import { emptyQuoted } from "../../core/sync/quoted.js";
+import { emptyQuoted, likeThese, sendAfter } from "../../core/sync/quoted.js";
 import type {
   ProseDoc,
   OwnerRemovalOutcome,
@@ -1038,18 +1038,19 @@ export function ownerRemoval(
   //    What sync keeps that only quotes it is found here too, by words that are
   //    gone after this (`core/sync/quoted.ts`).
   const over = opts.claimed === true && request.reason !== ASKED_NOW ? "its-deletes" : "always";
-  const quoted = store.withAction(
+  const all = [...targets.map((x) => x.targetId), ...copyIds];
+  const says = syncIsOn(store) ? likeThese(store, all) : null;
+  store.withAction(
     () => {
       // One being finished went dark when it was cut short, and was told of then.
       if (opts.finish !== true) append("dark");
       for (const c of copyIds) append("dark", undefined, c);
-      return outOfSync(store, [...targets.map((x) => x.targetId), ...copyIds]);
+      return outOfSync(store, all, says, "before");
     },
     (did) => [...targets.filter((t) => opts.finish !== true || t !== plan).flatMap((t) => eraseDrafts(store, t.targetId, over)), ...(did?.again ?? [])],
   );
 
   const chased: string[] = [];
-  if (quoted !== null && quoted.emptied > 0) chased.push(`sync(${String(quoted.emptied)} entries that quoted it)`);
   const unchased: string[] = [...new Set(targets.flatMap((t) => t.unchasable))];
   const leftAlone: string[] = [...new Set(targets.flatMap((t) => t.leftAlone))];
 
@@ -1143,12 +1144,13 @@ export function ownerRemoval(
       };
       store.withAction(
         () => {
+          const its = syncIsOn(store) ? likeThese(store, [e.id]) : null;
           record("dark");
-          return outOfSync(store, [e.id]);
+          chaseRemoved(store, e.id, request.actor);
+          return outOfSync(store, [e.id], its, "cleaned");
         },
         (did) => [...eraseDrafts(store, e.id, over, e.of), ...(did?.again ?? [])],
       );
-      chaseRemoved(store, e.id, request.actor);
       record("complete");
       earlierGone += 1;
     } catch {
@@ -1167,7 +1169,12 @@ export function ownerRemoval(
       }
     }
     const before = store.removalSeq();
-    const report = chaseRemoved(store, request.targetId, request.actor, copyIds);
+    // And in that same write, now that the rows are clean, whatever sync keeps that still says it, or waited for this.
+    const { report, did } = store.withAction(
+      () => ({ report: chaseRemoved(store, request.targetId, request.actor, copyIds), did: outOfSync(store, all, says, "cleaned") }),
+      (x) => x.did?.again ?? [],
+    );
+    if (did !== null && did.emptied > 0) chased.push(`sync(${String(did.emptied)} entries that quoted it)`);
     // A card's fact written from it, put on a hold by that.
     store.withAction(() => undefined, () => holdDraftsSince(store, before));
     for (const surface of report.removed) chased.push(`${surface.surface}(${surface.count})`);
@@ -1569,7 +1576,7 @@ export function* sweepSteps(
       const outcome = ownerRemoval(
         store,
         // One the person asked to have gone now, and that was cut short before it began, is still that one.
-        { targetId: hold.id, ...(askedNow(store, store.holdState(hold.id)) ? { actor: "owner", reason: ASKED_NOW } : { actor: "self", reason: HELD_ERASE_WHY }), requestedAt: now },
+        { targetId: hold.id, ...(askedNow(store, store.holdState(hold.id)) || saidElsewhere(store, store.holdState(hold.id)) === ELSEWHERE_FOR_GOOD ? { actor: "owner", reason: ASKED_NOW } : { actor: "self", reason: HELD_ERASE_WHY }), requestedAt: now },
         { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true, later },
       );
       if (outcome.unfinished === undefined) erased.push({ id: hold.id, finish: later[0] ?? (() => outcome.unchased.length) });
@@ -1589,6 +1596,8 @@ export function* sweepSteps(
   const since = owedSince(store);
   // Or for words another computer's erase took out of what sync keeps here.
   const fromSync = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) ?? undefined;
+  // Noted in the write that barred them: with no note any more, the files have been folded since.
+  const absent = absentUnsaid(store);
   if (fromSync !== undefined || erased.length > 0 || unsaid.length > 0 || (since !== null && old(since))) {
     try {
       // An erase killed before it reached the index, or one the index refused: all of it again, now.
@@ -1620,6 +1629,13 @@ export function* sweepSteps(
       } catch {
         /* it stands as it was */
       }
+    }
+  }
+  if (left.length === 0) {
+    try {
+      for (const u of absent) store.appendRemovalRecord({ memoryId: u.id, stage: "complete", actor: "self", reason: u.reason }, { unless: () => !absentUnsaid(store).some((x) => x.id === u.id) });
+    } catch {
+      /* the next sweep says it */
     }
   }
   const done: { id: string; unchased: number }[] = [];
@@ -1685,12 +1701,19 @@ export function failureCode(err: unknown): string {
 
 export { HELD_ERASE_WHY };
 
-/** What sync keeps of these goes: the entries that carry them, under every id other computers know them by, and the ones that only quote them. */
-function outOfSync(store: Store, ids: readonly string[]): ReturnType<typeof emptyQuoted> | null {
-  if (!syncIsOn(store)) return null;
+/**
+ * What sync keeps of these goes: the entries that carry them, under every id other computers know them by, and the ones
+ * that only quote them. `before` the rows are clean, so that nothing more of it is sent from here, and once they are.
+ */
+function outOfSync(store: Store, ids: readonly string[], says: ((text: string) => boolean) | null, when: "before" | "cleaned"): ReturnType<typeof emptyQuoted> | null {
+  if (!syncIsOn(store) || says === null) return null;
   return store.syncStep((t) => {
     const names = ids.flatMap((id) => namesOf(store, id));
     forgetWords(t, names, store.now());
-    return emptyQuoted(store, t, ids, names);
+    // The account sends nothing: its log is looked through once, when it can be told what stays.
+    if (when === "before" && onAccount(store)) return null;
+    const out = emptyQuoted(store, t, ids, names, { says, before: when === "before" });
+    if (ids[0] !== undefined) sendAfter(t, ids[0], out.after);
+    return out;
   });
 }

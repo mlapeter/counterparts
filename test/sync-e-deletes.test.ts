@@ -1008,6 +1008,165 @@ describe("what quotes an erased memory under another name", () => {
   });
 });
 
+describe("a computer that had sync off while the others went on", () => {
+  /** Known to both, then the desk turns sync off. Everything that hangs on it comes along. */
+  async function known(): Promise<{ a: Computer; b: Computer; id: Ref; later: Ref }> {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS, { title: "The spare key", tags: ["greenhouse"], feelings: [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "she told me by the rain butt" }] });
+    const later = await save(a, "The spare key went to the neighbour.", { updates: id, how: "changed" });
+    await rounds(a, b);
+    return { a, b, id, later };
+  }
+  const off = (c: Computer): void => c.store.syncStep((t) => t.turnOff());
+  const on = async (c: Computer): Promise<void> => void turnOn(c.store, (await log.identity()).log);
+
+  for (const [who, first] of [["the undo's", true], ["its own", false]] as const) {
+    test(`it heard the delete and never the undo, and erased by itself: ${who} round first, it has the memory back whole, and nobody loses it`, async () => {
+      const { a, b, id } = await known();
+      const c = await add("attic");
+      await rounds(c);
+      const was = JSON.stringify([b.store.row(id)?.body, b.store.tagsOf(id).map((t) => t.tag), b.store.feelingsFor(id).map((f) => f.carried_by)]);
+      await remove(a, id);
+      await rounds(a, b, c);
+      off(b);
+      pass(HOUR);
+      expect(await remove(a, id, true)).toMatchObject({ reason: "waits-for-account" });
+      await rounds(a);
+      pass(DAY);
+      await worker(b);
+      expect(b.store.isErased(id)).toBe(true);
+      pass(3 * DAY);
+      await on(b);
+      await rounds(...(first ? [a, b, c] : [b, a, c]));
+      for (const x of [a, b, c]) {
+        expect([x.store.isErased(id), x.store.holdState(id), x.store.row(id)?.superseded_by]).toEqual([false, null, null]);
+        expect(JSON.stringify(sc(await x.server.call("recall", { ids: [id] }))["memories"])).toContain(MARK);
+        expect(JSON.stringify([x.store.row(id)?.body, x.store.tagsOf(id).map((t) => t.tag), x.store.feelingsFor(id).map((f) => f.carried_by)])).toBe(was);
+      }
+    });
+  }
+
+  test("never undone, or asked to go for good at the console: what it erased meanwhile is erased everywhere", async () => {
+    const { a, b, id, later } = await known();
+    await remove(a, id);
+    await rounds(a, b);
+    off(b);
+    await confirm(b, later);
+    pass(DAY + HOUR);
+    await worker(b);
+    await on(b);
+    await rounds(b, a);
+    expect((await entries()).flatMap((e) => ((e.action as AnyAction).kind === "erase" ? [(e.action as AnyAction).payload as { id: Ref; heldAt: number | null }] : [])).map((x) => [x.id, x.heldAt === null])).toEqual(expect.arrayContaining([[id, false], [later, true]]));
+    for (const x of [a, b]) expect([x.store.isErased(id), x.store.isErased(later)]).toEqual([true, true]);
+  });
+
+  for (const days of [3, 13, 20]) {
+    test(`deleted only on the other, and on again after ${String(days)} days: nothing of it is sent, and none of it is in a file here once the erase is complete`, async () => {
+      const { a, b, id, later } = await known();
+      off(b);
+      await remove(a, id);
+      pass(DAY + HOUR);
+      await rounds(a);
+      const before = new Set((await entries()).map((e) => e.seq));
+      pass(days * DAY - DAY - HOUR);
+      await on(b);
+      for (let i = 0; i < 2; i += 1) {
+        await syncRound(b.store, () => log, {
+          between: () => {
+            sweepHeldRemovals(b.store);
+            if (b.store.removalRecord(id).at(-1)?.stage !== "complete") return;
+            expect(b.store.syncRead((t) => t.db.all("SELECT action FROM sync_queue WHERE action LIKE ? OR action LIKE ?", `%${MARK}%`, "%rain butt%"))).toEqual([]);
+            for (const w of [MARK, "rain butt"]) expect(holding(b.dir, w)).toEqual([]);
+          },
+        });
+      }
+      await rounds(b, a);
+      expect(b.store.removalRecord(id).at(-1)?.stage).toBe("complete");
+      const sent = JSON.stringify((await entries()).filter((e) => !before.has(e.seq)));
+      for (const w of [MARK, "rain butt"]) expect([sent.includes(w), holding(a.dir, w), holding(b.dir, w)]).toEqual([false, [], []]);
+      // The other memory goes on, with its feeling.
+      for (const x of [a, b]) expect([x.store.row(later)?.body, x.store.feelingsFor(later).length]).toEqual(["The spare key went to the neighbour.", 1]);
+    });
+  }
+
+  test("an undo answered here, and then another computer's own delete: the person hears that it is deleted after all", async () => {
+    const { a, b, id } = await known();
+    off(b);
+    await remove(b, id);
+    pass(HOUR);
+    expect(await remove(b, id, true)).toMatchObject({ ok: true, reason: "released" });
+    pass(HOUR);
+    await remove(a, id);
+    await rounds(a);
+    await on(b);
+    await rounds(b);
+    expect(b.store.holdState(id)).not.toBeNull();
+    expect(news(b)).toContain(id);
+  });
+});
+
+describe("an erase cut short, and what is said of one", () => {
+  test("another computer's erase, claimed here and killed before it began: the next turns finish it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(DAY + HOUR);
+    await rounds(a);
+    // The desk hears of it, and dies right after its claim; and then once more.
+    await syncRound(b.store, () => log);
+    expect(b.store.removalRecord(id).map((r) => r.reason)).toContain("erased on another computer");
+    for (let i = 0; i < 2; i += 1) {
+      expect(claimHold(b.store, id, clock)).toBe(true);
+      // Somebody else may be on it still.
+      sweepHeldRemovals(b.store);
+      expect(b.store.isErased(id)).toBe(false);
+      pass(6 * HOUR);
+    }
+    await round(b);
+    expect([b.store.isErased(id), holding(b.dir, MARK)]).toEqual([true, []]);
+  });
+
+  test("of a memory that never was here: complete only once the files are folded over what had waited for it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    a.did(() => a.store.tagMemory(id, ["watering can lore"], "write"));
+    const at = (await log.identity()).log;
+    const said = (kind: string): AnyAction[] => a.store.syncRead((t) => t.unsent(100))!.map((q) => JSON.parse(q.action) as AnyAction).filter((x) => x.kind === kind);
+    await log.append(at, said("mark.tags"));
+    await b.receive();
+    expect(holding(b.dir, "watering can lore")).not.toEqual([]);
+    await confirm(a, id);
+    await log.append(at, said("erase"));
+    await b.receive();
+    expect(b.store.removalRecord(id).map((r) => r.stage)).toEqual(["dark"]);
+    sweepHeldRemovals(b.store);
+    expect(b.store.removalRecord(id).map((r) => r.stage)).toEqual(["dark", "complete"]);
+    expect(holding(b.dir, "watering can lore")).toEqual([]);
+  });
+
+  test("the list of what is deleted gives no day for one that waits to be online, an undo says its day once, and a belief that rests on it is named", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    let belief = "";
+    a.did(() => {
+      belief = a.store.put({ type: "schema", kind: "fact", title: "Keys", body: "Keys want a dry place.", meta: { role: "element", groundedIn: [id] } } as Parameters<typeof a.store.put>[0]);
+    });
+    await rounds(a, b);
+    expect(String((await remove(a, id))["note"])).toContain(belief);
+    await rounds(a, b);
+    expect((await syncRound(a.store, () => { throw new SyncStopped("offline"); })).stopped).not.toBeNull();
+    pass(3 * DAY);
+    const list = sc(await a.server.call("recall", { handle: "deleted" }));
+    expect((list["items"] as Record<string, unknown>[])[0]).toMatchObject({ id, waitsToBeOnline: true });
+    expect(JSON.stringify(list["items"])).not.toContain("erasedAfter");
+    expect(String(list["note"])).toContain(ERASED_ONCE_ONLINE);
+    const undo = await remove(a, id, true);
+    expect(String(undo["detail"])).toMatch(/before \w{3} \d+ Dec 2026, [^,]*, the memory/);
+  });
+});
+
 describe("with sync off", () => {
   test("an erase that keeps failing stops neither its own copy's nor the next memory's", async () => {
     const a = await add("laptop");
@@ -1032,17 +1191,21 @@ describe("with sync off", () => {
     expect(a.store.isErased(id)).toBe(true);
   });
 
-  test("a delete, its undo and its erase leave nothing in sync's tables", async () => {
-    const a = await add("laptop");
-    a.store.syncStep((t) => t.turnOff());
-    const [id, two] = [await save(a, WORDS), await save(a, OTHER)];
-    await remove(a, id);
-    expect(await remove(a, id, true)).toMatchObject({ ok: true, reason: "released" });
-    await remove(a, two);
-    pass(DAY + HOUR);
-    await worker(a);
-    expect(a.store.isErased(two)).toBe(true);
-    for (const t of ["sync_queue", "sync_aside", "sync_refs", "sync_clashes"]) expect(a.store.syncRead((x) => x.db.all(`SELECT * FROM ${t}`))).toEqual([]);
-    expect(a.store.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.%'"))).toEqual([]);
-  });
+  for (const before of ["never on", "on before"] as const) {
+    test(`${before}: a delete, its undo and its erase leave nothing in sync's tables${before === "on before" ? " but when it was undone, for a delete still to be heard of" : ""}`, async () => {
+      const a = before === "on before" ? await add("laptop") : await computer(root, "laptop", log, clock, { keep: true });
+      if (before === "on before") a.store.syncStep((t) => t.turnOff());
+      else open.push(a);
+      const [id, two] = [await save(a, WORDS), await save(a, OTHER)];
+      await remove(a, id);
+      expect(await remove(a, id, true)).toMatchObject({ ok: true, reason: "released" });
+      await remove(a, two);
+      pass(DAY + HOUR);
+      await worker(a);
+      expect(a.store.isErased(two)).toBe(true);
+      for (const t of ["sync_queue", "sync_aside", "sync_refs", "sync_clashes"]) expect(a.store.syncRead((x) => x.db.all(`SELECT * FROM ${t}`))).toEqual([]);
+      expect(a.store.syncRead((t) => t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE 'delete.%'").map((r) => r.key))).toEqual(before === "on before" ? [`delete.undid.${id}`] : []);
+    });
+  }
+
 });

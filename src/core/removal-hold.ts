@@ -272,7 +272,12 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
   // One write (2026-12-23): a sweep landing between the memory's undo and its copy's would erase the copy an undo had
   // just called back. With sync on, whether the delete has left is asked inside it too.
   return store.removalStep(() => {
-    if (!syncIsOn(store)) return releaseTogether(store, id, opts);
+    if (!syncIsOn(store)) {
+      const out = releaseTogether(store, id, opts);
+      // Sync was on here and is off: a delete made elsewhere meanwhile comes when it is on again, and then the person hears so too.
+      if (out.ok && store.syncRead((t) => t.computer()) != null) store.syncStep((t) => t.set(`${DELETE_KEY.UNDID}${id}`, String(store.now())));
+      return out;
+    }
     if (store.isHeld(id) && heardElsewhere(store, id)) return askUndo(store, id);
     // Hidden here only, and nobody was told.
     const undone = likeOf(store, id) === null ? undoneBy(store, id) : [];
@@ -449,7 +454,8 @@ export function claimRetryAfter(claims: number): number {
 
 /** When the sweep may next act on one active hold: its window's end, or a failed claim's backoff. */
 export function holdNextAt(h: { at: number; claims: number; claimedAt: number | null; /** Another computer erased it. */ now?: boolean }): number {
-  if (h.now === true) return h.claimedAt ?? h.at;
+  // The first `erasing` is only what the other computer said; after it come this one's own tries.
+  if (h.now === true) return h.claims <= 1 || h.claimedAt === null ? (h.claimedAt ?? h.at) : h.claimedAt + claimRetryAfter(h.claims - 1);
   return h.claims === 0 || h.claimedAt === null ? h.at + REMOVAL_HOLD_MS : h.claimedAt + claimRetryAfter(h.claims);
 }
 
@@ -469,13 +475,14 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
     const held = store.holdState(id);
     if (held === null || (opts.console !== true && likeOf(store, id) !== null)) return false;
     const h = { ...held, at: countsFrom(store, held), now: erasedElsewhere(store, held) };
-    if (h.now) return true;
+    if (h.now && (opts.console !== true || h.claims <= 1)) return holdNextAt(h) <= now;
     if (opts.console !== true && !askedNow(store, held) && mayBeUndone(store, held, now)) return false;
     if (opts.console === true) return h.claims === 0 || h.claimedAt === null || now - h.claimedAt >= CLAIM_LEASE_MS;
     return holdNextAt(h) <= now;
   };
   return store.appendRemovalRecord(
-    { memoryId: id, stage: "erasing", actor: opts.actor ?? "self", reason: opts.console === true || askedNow(store, store.holdState(id)) ? ASKED_NOW : HOLD_WHY },
+    // A claim says why, as the last one did: cut short, it goes on by the same rule.
+    { memoryId: id, stage: "erasing", actor: opts.actor ?? "self", reason: opts.console === true || askedNow(store, store.holdState(id)) ? ASKED_NOW : (saidElsewhere(store, store.holdState(id)) ?? HOLD_WHY) },
     { unless: () => !claimable(), at: now },
   ) > 0;
 }
@@ -485,9 +492,13 @@ export function askedNow(store: Store, h: { id: string; claims: number } | null)
   return h !== null && h.claims > 0 && store.removalRecord(h.id).filter((r) => r.stage === "erasing").at(-1)?.reason === ASKED_NOW;
 }
 
-/** Was it erased on another computer, and not tried here yet? Then nothing is left to wait for. */
-function erasedElsewhere(store: Store, h: { id: string; claims: number }): boolean {
-  return h.claims > 0 && store.removalRecord(h.id).filter((r) => r.stage === "erasing").at(-1)?.reason === ERASED_ELSEWHERE;
+/** Was it erased on another computer? Then nothing is left to wait for, however often this one's own erase was cut short. */
+const erasedElsewhere = (store: Store, h: { id: string; claims: number }): boolean => saidElsewhere(store, h) !== null;
+
+/** That reason as it is on the record: of the end of a delete's 24 hours, or for good (`ELSEWHERE_FOR_GOOD`). */
+export function saidElsewhere(store: Store, h: { id: string; claims: number } | null): string | null {
+  const why = h === null || h.claims === 0 ? undefined : store.removalRecord(h.id).filter((r) => r.stage === "erasing").at(-1)?.reason;
+  return why?.startsWith(ERASED_ELSEWHERE) === true ? why : null;
 }
 
 /** Its undo was asked for here and waits for the account: nothing erases it meanwhile. */
@@ -541,6 +552,17 @@ export function unfinishedErases(store: Store): UnfinishedErase[] {
     if (row === undefined || isPageRow(row) || !store.isErased(r.id)) return [];
     return [{ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", tries: r.tries, at: r.at, last: r.last, nextAt: r.last + claimRetryAfter(r.tries + 1) }];
   });
+}
+
+/**
+ * Deletes of a memory that never was here, erased, and not said to be complete: its id is barred, and what sync kept of it
+ * is out of its rows and maybe still in the files. The sweep that folds them says so (`deletes.ts#barId`).
+ */
+export function absentUnsaid(store: Store): { readonly id: string; readonly reason: string }[] {
+  return store["ops"].all<{ id: string; reason: string | null }>(
+    `SELECT r.memory_id AS id, r.reason AS reason FROM removal_record r LEFT JOIN memories m ON m.id = r.memory_id
+      WHERE m.id IS NULL AND r.stage = 'dark' AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id)`,
+  ).map((r) => ({ id: r.id, reason: r.reason ?? "" }));
 }
 
 /**

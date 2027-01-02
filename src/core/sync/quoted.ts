@@ -230,11 +230,17 @@ class Sieve {
   /** Prints of the pages that say it, for taking them out of what is left. Never kept. */
   readonly pagePrints = new Set<string>();
 
-  constructor(store: Store, computer: string, ids: readonly Ref[], names: readonly Ref[]) {
+  /** Asked before the erase: what it still says may be gone after it, so nothing that says it is sent until then. */
+  private readonly before: boolean;
+  /** Emptied, and to be sent as they stand after the erase. */
+  readonly after = new Set<Ref>();
+
+  constructor(store: Store, computer: string, names: readonly Ref[], says: (text: string) => boolean, before: boolean) {
     this.store = store;
     this.computer = computer;
     this.names = new Set(names);
-    this.says = likeThese(store, ids);
+    this.says = says;
+    this.before = before;
     this.pageBody = readSelfPage(store)?.body ?? null;
     const row = findPageRow(store);
     for (const v of row === null ? [] : store.versions(row)) if (this.said(v.body).size > 0) this.pagePrints.add(store.syncRead((t) => copyOf(t, hashText(v.body))) ?? hashText(v.body));
@@ -329,6 +335,13 @@ class Sieve {
       return;
     }
     const still = this.said(now.map((d) => d.payload));
+    if (this.before && still.size > 0) {
+      // The others have one that was sent.
+      if (this.triesOf(a.id) === null) return;
+      this.after.add(id);
+      this.gone.push(a.id);
+      return;
+    }
     if ([...found].every((x) => still.has(x))) return;
     this.again.add(id);
     this.gone.push(a.id);
@@ -377,6 +390,11 @@ class Sieve {
     return { empty: [...this.gone, ...this.pages.filter((p) => !last.includes(p))], standing: [...this.standing, ...last, ...tried] };
   }
 
+  /** These too, which an earlier look left for after the erase. */
+  sendToo(ids: readonly Ref[]): void {
+    for (const id of ids) if (this.store.row(id) !== undefined && !this.store.isErased(id) && !this.store.isHeld(id)) this.again.add(id);
+  }
+
   /** What to send for the ones to be emptied, under ids of their own: the merge's may be the ones just emptied. */
   drafts(): ActionDraft[] {
     const fresh = newActionId().slice(4, 12);
@@ -385,17 +403,35 @@ class Sieve {
   }
 }
 
+/** Left for after the erase of this one. */
+export function sendAfter(t: SyncTables, id: Ref, those: readonly Ref[]): void {
+  const key = `${DELETE_KEY.AFTER}${id}`;
+  if (those.length > 0) t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), ...those])].join(" "));
+}
+
 /**
- * Empty what quotes these, in the write that erases them (`ids` with their words
- * still here, `names` what other computers call them). `again`: what to send in
- * their place, for the caller to record in that same write.
+ * Empty what quotes these (`names`: what other computers call them). `again`:
+ * what to send in their place, for the caller to record in that same write.
+ *
+ * ASKED TWICE. BEFORE the erase (`before`), on a computer: nothing it has still
+ * to send may leave with their words. What still says them as it stands may stop
+ * saying them by the erase itself, which redacts a reflection that cites them and
+ * takes their feelings' words off what came from them: emptied now, and `after`.
+ * THEN IN THE WRITE THAT CLEANS THE ROWS, by a search made while the words were
+ * here (`says`): only now can it be told what says them in its own right.
  */
-export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], names: readonly Ref[]): { readonly emptied: number; readonly again: readonly ActionDraft[] } {
+export function emptyQuoted(
+  store: Store,
+  t: SyncTables,
+  ids: readonly Ref[],
+  names: readonly Ref[],
+  opts: { readonly says?: (text: string) => boolean; readonly before?: boolean } = {},
+): { readonly emptied: number; readonly again: readonly ActionDraft[]; readonly after: readonly Ref[] } {
   const computer = t.computer();
-  if (computer === null) return { emptied: 0, again: [] };
+  if (computer === null) return { emptied: 0, again: [], after: [] };
   const places = ["sync_queue", "sync_aside", ...(t.get(STATE.LOG_IDENTITY) === undefined ? [] : (["sync_log"] as const))] as const;
   noteErasedFrom(t, ids, store.today());
-  const sieve = new Sieve(store, computer, ids, names);
+  const sieve = new Sieve(store, computer, names, opts.says ?? likeThese(store, ids), opts.before === true);
   sieve.noteEarlier(t, ids);
   const seen = new Set<ActionId>();
   // The log first: what is still in the queue comes after it.
@@ -405,6 +441,12 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
       if (seen.has(id)) continue;
       seen.add(id);
       sieve.take(readJson(one.get<{ action: string }>(id)?.action ?? ""));
+    }
+  }
+  if (opts.before !== true) {
+    for (const id of ids) {
+      sieve.sendToo((t.get(`${DELETE_KEY.AFTER}${id}`) ?? "").split(" ").filter((x) => x !== ""));
+      t.set(`${DELETE_KEY.AFTER}${id}`, null);
     }
   }
   const { empty, standing } = sieve.done();
@@ -442,7 +484,7 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
   for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
-  return { emptied: empty.length + aside, again };
+  return { emptied: empty.length + aside, again, after: [...sieve.after] };
 }
 
 /** Entries of a page that said it, once my page has been written since. Their numbers were kept, and nothing else. */

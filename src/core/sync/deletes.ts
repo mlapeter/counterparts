@@ -22,12 +22,12 @@
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
 import { applyIncoming } from "./apply.js";
-import { DELETE_KEY, ELSEWHERE, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
-import { cutUnsent, emptyPages, emptyQuoted, writtenUnsent } from "./quoted.js";
+import { DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, asksOf, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere } from "./delete-state.js";
+import { cutUnsent, emptyPages, emptyQuoted, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
-import { heldCopies, placeHold, readUndo, releaseTogether, undoneBy, wordsAgain } from "../removal-hold.js";
+import { heldCopies, placeHold, readUndo, releaseTogether, saidElsewhere, undoneBy, wordsAgain } from "../removal-hold.js";
 import { markWakeBehind } from "../self/behind.js";
 import { clearStaleWake } from "../self/index.js";
 import { cutTitles, restoreTitles } from "../self/deleted-titles.js";
@@ -231,11 +231,16 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
     tell(store, tables, holdDraftsSince(store, from, p.id));
     lookHere(store, tables, id, p.id, hideAround(store, id));
   }
-  // Its own sweep may be on it already: that one finishes it.
-  if (hold === null || hold.claims === 0) store.appendRemovalRecord({ memoryId: id, stage: "erasing", actor: "self", reason: ERASED_ELSEWHERE });
+  sayErased(store, id, p.heldAt === null ? ELSEWHERE_FOR_GOOD : ERASED_ELSEWHERE);
   if (!onAccount(store)) nothingLeaves(store, tables, id);
   clearStaleWake(store);
   return { is: "applied" };
+}
+
+/** On the record once, whatever a sweep here is doing with it: cut short, that one is taken up again without waiting for anybody. */
+function sayErased(store: Store, id: Ref, why: string): void {
+  const was = saidElsewhere(store, store.holdState(id));
+  if (was === null || (why === ELSEWHERE_FOR_GOOD && was !== why)) store.appendRemovalRecord({ memoryId: id, stage: "erasing", actor: "self", reason: why });
 }
 
 /** What a night here made of it goes on the same hold, as an exact copy does; what is only like it is hidden, and asked about. */
@@ -262,21 +267,24 @@ function nothingLeaves(store: Store, tables: SyncTables, id: Ref): void {
   for (const made of along) {
     const row = store.row(made);
     // What a night made of it goes right after it, not a day later. An exact copy goes in its own erase.
-    if (row !== undefined && /"(?:dream|reflection)":/.test(row.meta) && store.holdState(made)?.claims === 0) store.appendRemovalRecord({ memoryId: made, stage: "erasing", actor: "self", reason: ERASED_ELSEWHERE });
+    if (row !== undefined && /"(?:dream|reflection)":/.test(row.meta) && store.holdState(made)?.claims === 0) sayErased(store, made, ERASED_ELSEWHERE);
   }
   const all = [id, ...along];
   forgetWords(tables, along.flatMap((x) => namesOf(store, x)), store.now());
   cutUnsent(store, tables, all);
-  tell(store, tables, emptyQuoted(store, tables, all, all.flatMap((x) => namesOf(store, x))).again);
+  const { again, after } = emptyQuoted(store, tables, all, all.flatMap((x) => namesOf(store, x)), { before: true });
+  // Sent as they stand once its words are off them too; or, should the delete turn out to be undone, with all the rows.
+  sendAfter(tables, id, after);
+  if (after.length > 0) tables.set(`${DELETE_KEY.LEFT}${id}`, "1");
+  tell(store, tables, again);
 }
 
 /**
- * A memory that isn't here, erased: its id is barred, so its words can't come later. `complete` is said of the id alone:
- * there is no row, and nothing of it to chase. What sync kept of it is owed to the files by a note of its own.
+ * A memory that isn't here, erased: its id is barred, so its words can't come later. There is no row and nothing of it to
+ * chase, but sync may have kept words for it: that is owed to the files, and the sweep that folds them says `complete`.
  */
 function barId(store: Store, tables: SyncTables, id: Ref, reason: string): void {
   store.appendRemovalRecord({ memoryId: id, stage: "dark", actor: "self", reason });
-  store.appendRemovalRecord({ memoryId: id, stage: "complete", actor: "self", reason });
   owesFiles(tables);
 }
 
