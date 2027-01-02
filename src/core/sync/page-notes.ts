@@ -70,3 +70,6 @@ export function pageNeverWent(t: SyncTables, stands: WordsHash, waited: Readonly
   for (const seen = new Set<string>(); of !== null && waited.has(of) && !seen.has(of); of = waited.get(of) ?? null) seen.add(of);
   noteCopy(t, stands, { ...copy, of: of ?? "" });
 }
+
+/** Did an erase cut my page here, with nobody told yet? */
+export const pageCutWaits = (t: SyncTables): boolean => t.db.get(`SELECT 1 FROM sync_state WHERE key LIKE '${COPY}%' AND value LIKE '%"cut":true%' LIMIT 1`) !== undefined;

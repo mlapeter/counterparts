@@ -19,7 +19,8 @@ import { syncRound } from "../src/adapters/sync/round.js";
 import { syncState } from "../src/adapters/sync/state.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct } from "../src/core/counterpart.js";
-import { claimKey, pageClaims, storedTraceOf } from "../src/core/self/page.js";
+import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
+import { claimKey, pageClaims, readStoredPage, storedTraceOf } from "../src/core/self/page.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { unprintPages } from "../src/core/sync/page.js";
 import { computer } from "./sync-d-fixture.js";
@@ -74,6 +75,15 @@ async function saveOpen(text: string): Promise<string> {
   const s = openServer({ dir: a.dir, session: "s_open", scope: "/work/open", storeNow: () => clock, timeZone: "UTC", scopesFile: join(root, "scopes.json") });
   try {
     return String((await s.call("remember", { text })).structuredContent["id"]);
+  } finally {
+    s.counterpart.close();
+  }
+}
+async function removeOpen(id: string, undo = false): Promise<void> {
+  const s = openServer({ dir: a.dir, session: "s_open", scope: "/work/open", storeNow: () => clock, timeZone: "UTC", scopesFile: join(root, "scopes.json") });
+  try {
+    await s.call("recall", undo ? { handle: "deleted" } : { ids: [id] });
+    await s.call("remember", { remove: { id, ...(undo ? { undo } : {}) } });
   } finally {
     s.counterpart.close();
   }
@@ -188,6 +198,31 @@ test("three nights: no child is shown the sentence, the page here keeps it, and 
   expect(JSON.stringify(got)).not.toMatch(SECRET);
   expect(JSON.stringify(got)).not.toContain('"unseen"');
 });
+
+for (const says of ["another sentence", "the very sentence that stays here", "both"] as const)
+  test(`and one is on its delete, which ${says} says: the night sees neither, the page keeps both, an undo has all of it, and an erase takes what says it`, async () => {
+    await kept();
+    const ids = [...(says !== "another sentence" ? [await saveOpen(KILN)] : []), ...(says !== "the very sentence that stays here" ? [await saveOpen("The shed roof is mended.")] : [])];
+    for (const id of ids) await removeOpen(id);
+    // In a paragraph of its own: of one the night wrote anew, what it wasn't shown is only in the earlier version (`cut-night.ts#putBack`).
+    await nightly(looks("\n\nA plain thing came to me."));
+    const all = ["I keep the garden notes.", "The shed roof is mended.", "Odile came by.", KILN, "A plain thing came to me."];
+    const stored = (): string[] => pageClaims(readStoredPage(a.store)?.body ?? "");
+    expect(heard.filter((h) => h.includes("zanzibar kiln cools")).map((h) => h.slice(0, 300))).toEqual([]);
+    expect(stored()).toEqual(all);
+    if (says === "both") {
+      for (const id of ids) await removeOpen(id, true);
+      await rounds();
+      expect(pageClaims(body(a))).toEqual(all);
+      return;
+    }
+    await rounds();
+    pass(25 * HOUR);
+    await rounds();
+    sweepHeldRemovals(a.store, { now: clock });
+    expect(ids.map((id) => a.store.isErased(id))).toEqual([true]);
+    expect(stored()).toEqual(all.filter((x) => x !== (says === "another sentence" ? "The shed roof is mended." : KILN)));
+  });
 
 test("the room it is told leaves what it isn't shown its place", async () => {
   const long = `The zanzibar kiln cools ${"slowly and ".repeat(60)}well.`;

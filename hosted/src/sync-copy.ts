@@ -26,6 +26,7 @@ import { nextHoldAt, owingToSync } from "../../src/core/removal-hold.js";
 import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
+import { pageCutWaits } from "../../src/core/sync/page-notes.js";
 import { settlePage } from "../../src/core/sync/page-copy-again.js";
 import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
 import { queueingRows } from "../../src/core/sync/merge/queue.js";
@@ -206,7 +207,7 @@ async function exchange(store: Store, log: StoreLog): Promise<void> {
   }
   await nightsBefore(store, log);
   // My page, where an erase here took sentences from it: the computers that never had the memory can't cut it themselves.
-  store.syncStep((t) => settlePage(store, t));
+  if (store.syncRead(pageCutWaits) === true) store.syncStep((t) => settlePage(store, t));
   await drain(store);
   await catchUp(store);
   // Undos made online, now that the account has answered; then what only a word with the log finishes.

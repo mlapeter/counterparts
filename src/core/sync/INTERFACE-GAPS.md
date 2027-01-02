@@ -112,3 +112,7 @@ What a person sees in the 24 hours is each computer's own reading (`Store#asShow
 that is sent is never the shown one (`test/sync-j-stored-text.test.ts`), what hangs on a reflection's own memory goes with
 any cut of it, and a new wording that came in meanwhile is not the one that was cut (`deletes.ts#namesHere`). A card's fact
 erased by `person-cards-show clear` is told to nobody, so a night that quotes one goes whole on that computer alone.
+
+MY PAGE is cut already: each computer that has the words cuts its own, and the page as it stands then goes to the others
+(`page-notes.ts`). What is missing: on a computer the memory never reached, the page's EARLIER versions keep the sentence, as
+nothing tells it which one it was. The same `erase` could carry those versions' new text.
