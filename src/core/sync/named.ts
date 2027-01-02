@@ -61,6 +61,13 @@ function noteSettleBack(t: SyncTables, x: Ref, y: Ref, n: Name): void {
   if (!had.some((b) => b.at === n.at && b.computer === n.computer)) t.set(pairKey(x, y), JSON.stringify([...had, { at: n.at, computer: n.computer }]));
 }
 
+/** Every settle that was taken back, by its two memories. */
+export const settlesBack = (t: SyncTables): { readonly x: Ref; readonly y: Ref; readonly names: readonly Name[] }[] =>
+  t.db.all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE key LIKE 'stand.back.%'").map((r) => {
+    const [x, y] = r.key.slice("stand.back.".length).split(".") as [Ref, Ref];
+    return { x, y, names: JSON.parse(r.value) as Name[] };
+  });
+
 /** What a pair's source says when a settle made the pair, and nobody had asked. */
 export const MADE_BY_A_SETTLE: ReadonlySet<string> = new Set(["settle", "write", "fulfilled", "dream-merge", "reminder-moved", "fold", "interference", "retell"]);
 

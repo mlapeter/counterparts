@@ -11,7 +11,9 @@ import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
 import { supersede } from "../src/core/reconsolidation.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
+import { queueRows } from "../src/core/sync/merge/queue.js";
 import { TWO_SOURCE } from "../src/core/sync/named.js";
 import type { SettleActor } from "../src/core/reconsolidation.js";
 import type { Ref } from "../src/core/sync/types.js";
@@ -172,6 +174,46 @@ test("a memory replaced on two computers: whoever's gave way hears of it once, w
   await types(laptop, ...told[0]!.slice(told[0]!.indexOf("counterparts ") + "counterparts ".length).split(" "));
   await meet(laptop, desk);
   for (const c of [laptop, desk, await late()]) expect([c.name, c.store.row(theirs)!.archived, c.store.row(mine)!.archived]).toEqual([c.name, 1, 0]);
+});
+
+describe("an answer about a memory that is on a delete", () => {
+  const cases: [string, (laptop: Computer, desk: Computer, x: Ref, y: Ref) => Promise<void>][] = [
+    ["taken back where the delete hadn't come yet", async (laptop, desk, x, y) => {
+      desk.did(() => holdForRemoval(desk.store, y));
+      await takeBack(laptop, x, y);
+    }],
+    ["taken back after the delete, by the one that made it", async (_laptop, desk, x, y) => {
+      desk.did(() => holdForRemoval(desk.store, y));
+      await takeBack(desk, x, y);
+    }],
+    ["taken back and given the other way round", async (laptop, desk, x, y) => {
+      await takeBack(laptop, x, y);
+      await types(laptop, "settle", "--holds", x, "--against", y, "--how", "corrected");
+      desk.did(() => holdForRemoval(desk.store, y));
+    }],
+    ["taken back, and the delete after it, both unheard", async (_laptop, desk, x, y) => {
+      await takeBack(desk, x, y);
+      desk.did(() => holdForRemoval(desk.store, y));
+    }],
+  ];
+  const takeBack = async (c: Computer, x: Ref, y: Ref): Promise<void> => void (await types(c, "settle", "--undo", c.store.contradictionBetween(x, y)!.id));
+  for (const [name, act] of cases)
+    for (const off of [false, true])
+      test(`${name}: the earlier one is back everywhere${off ? ", also when it was done with sync off" : ""}`, async () => {
+        const { laptop, desk, x, y } = await pair();
+        settle(laptop, y, x, "session");
+        await meet(laptop, desk, laptop);
+        expect(live([laptop, desk], x, y)).toEqual([["laptop", false, true], ["desk", false, true]]);
+        if (off) for (const c of [laptop, desk]) c.store.syncStep((t) => t.turnOff());
+        await act(laptop, desk, x, y);
+        if (off) for (const c of [laptop, desk]) {
+          c.store.syncStep((t) => t.turnOn());
+          queueRows(c.store);
+        }
+        await meet(desk, laptop, desk);
+        await meet(laptop, desk);
+        expect(live([laptop, desk, await late()], x)).toEqual([["laptop", true], ["desk", true], ["attic", true]]);
+      });
 });
 
 describe("corrections of one memory", () => {

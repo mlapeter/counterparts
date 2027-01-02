@@ -20,6 +20,7 @@
  * WHAT STAYS has its reason in `left`, and is still in its own store.
  */
 import { changedAsWritten } from "../handlers/land.js";
+import { pairId } from "../handlers/stands.js";
 import { HANDOFF_META_SESSION, HANDOFF_ROLE, handoffAuthorship } from "../../handoff/index.js";
 import { unfade } from "../../physics/index.js";
 import { CORRECTED_REASON, provisionalOf, settleDetail } from "../../reconsolidation.js";
@@ -39,7 +40,7 @@ import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../a
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
-import { MADE_BY_A_SETTLE, OUT, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail } from "../named.js";
+import { MADE_BY_A_SETTLE, OUT, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
 import { undoneApart } from "../tag-words.js";
 import { STATE } from "../tables.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
@@ -802,7 +803,10 @@ class Reader {
       // One that is erased takes nothing with it: what was settled over the other still is, and what was taken back still was.
       const [a, b] = [this.going.has(c.a), this.going.has(c.b)];
       const both = a && b;
-      if (!both && !((a || b) && this.isGone(a ? c.b : c.a))) {
+      const other = a ? c.b : c.a;
+      // One on a delete may come back, and what was settled over this one with it. What was taken back of it is, all the same.
+      const held = !both && (a || b) && this.denied.has(other) && !this.isGone(other);
+      if (!both && !held && !((a || b) && this.isGone(other))) {
         if (!withdrawn) this.stays(c.id, "other-side-left");
         continue;
       }
@@ -819,6 +823,10 @@ class Reader {
           this.put(unsettledId(c.id, name), by?.at ?? c.updated_at, { kind: "settle.undo", ...alone, payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: null, of: name } });
           continue;
         }
+        if (held) {
+          this.stays(c.id, "other-side-left");
+          continue;
+        }
         this.put(settledId(c.id, name), s.at, {
           kind: "settle", ...alone,
           payload: { pair: c.id, a: c.a, b: c.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: !both || this.tellsOfHeld(s.why) ? null : s.why, archived: s.how === CORRECTED_REASON, first: this.named(name) },
@@ -830,6 +838,12 @@ class Reader {
         const why = last?.why ?? null;
         this.put(unsettledId(c.id, "asked"), last?.at ?? c.updated_at, { kind: "settle.undo", payload: { pair: c.id, a: c.a, b: c.b, actor: last?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why, withdrawn: true } });
       }
+    }
+    // The other one is erased, and the pair with it: that it was taken back is all that is left to say.
+    for (const { x, y, names } of store.syncRead((t) => settlesBack(t)) ?? []) {
+      const [id, other] = this.going.has(x) ? [x, y] : [y, x];
+      if (!this.going.has(id) || !this.isGone(other) || store.contradictionBetween(x, y) !== undefined) continue;
+      for (const of of names) this.put(unsettledId(`${id}_${other}`, of), of.at, { kind: "settle.undo", needs: [id], words: [], payload: { pair: pairId(x, y), a: id, b: other, actor: "session", why: null, of } });
     }
     for (const e of store.coreEvents({ limit: NO_LIMIT }).reverse()) {
       // The owner's own word on what is core. The rest of that history is this store's nights'.

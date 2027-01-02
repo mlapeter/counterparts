@@ -29,6 +29,8 @@ export const save: Handler<"save"> = (sent) => {
   };
   const out = byAnyName(ctx, () => meet(ctx) ?? born());
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
+  // A row says where it was when it was read, and a word or a settle since may say otherwise.
+  if (out.is === "applied" || out.is === "already") coreStands(ctx.store, ctx.tables, ctx.here(ctx.payload.memory.id));
   return out;
 };
 
