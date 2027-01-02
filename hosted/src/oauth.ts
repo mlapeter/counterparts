@@ -20,7 +20,7 @@
  *
  * Every URL is built from `publicOrigin`, never from a request's Host.
  */
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as querystring from "node:querystring";
 
@@ -43,7 +43,7 @@ import type { ClientType, Reason, Step } from "./oauth-refusals.js";
 import type { LinkCounts } from "./link-counts.js";
 import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
-import { COPY_SCRIPT, NOT_IN_A_NAME, RateLimit, clientIp, computerLabel, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
+import { COPY_SCRIPT, FORM_REFUSED_WORDS, NOT_IN_A_NAME, RateLimit, clientIp, computerLabel, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
 export const SCOPE = "memory";
 /**
@@ -197,6 +197,9 @@ export function isOurResource(value: unknown, publicOrigin: string): boolean {
 
 /** The hosts RFC 8252 calls loopback, as `URL#hostname` spells them. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** What a computer knows an account by: never changes, and isn't the id we use. */
+export const syncAccountId = (personId: string): string => `acc_${createHash("sha256").update(`counterparts sync account\n${personId}`).digest("hex").slice(0, 32)}`;
 
 /** A redirect URI we let a client register: https, http on loopback only (RFC 8252 §7.3), or a native app's own scheme. */
 export function redirectUriAcceptable(uri: unknown): boolean {
@@ -644,6 +647,19 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       /* a note, not a gate */
     }
   });
+  // WHOSE ACCOUNT A COMPUTER HAS JOINED, told to that computer alone, in the answer that gives it its first token: it shows
+  // the address and asks its person before anything is sent. `account_id` is the same for that account for good.
+  if (opts.sync === true) {
+    interface Given { readonly oidc?: { readonly route?: string; readonly params?: { readonly grant_type?: unknown }; readonly entities?: { readonly AuthorizationCode?: { readonly accountId?: string; readonly scope?: string } } }; readonly status?: number; body?: unknown }
+    (provider.use as unknown as (mw: (ctx: Given, next: () => Promise<void>) => Promise<void>) => void).call(provider, async (ctx, next) => {
+      await next();
+      if (ctx.oidc?.route !== "token" || ctx.status !== 200 || ctx.oidc.params?.grant_type !== "authorization_code") return;
+      const code = ctx.oidc.entities?.AuthorizationCode;
+      if (code?.accountId === undefined || code.scope !== SYNC_SCOPE || ctx.body === null || typeof ctx.body !== "object") return;
+      const email = accounts.person(code.accountId)?.email ?? null;
+      if (email !== null) ctx.body = { ...ctx.body, account: email, account_id: syncAccountId(code.accountId) };
+    });
+  }
   if (opts.onSyncSignOut !== undefined) {
     const signedOut = opts.onSyncSignOut;
     interface Ended { readonly oidc?: { readonly route?: string; readonly client?: { readonly clientId: string }; readonly entities?: Record<string, { readonly clientId?: string; readonly accountId?: string; readonly scope?: string } | undefined> }; readonly status?: number }
@@ -1019,7 +1035,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
 <p>On your account page it will be called <strong>${escapeHtml(computerLabel(client.clientName) ?? SYNC_NO_NAME)}</strong>. You can change it there.</p>
 <p class="muted">Allow this only if you just started it yourself, on this computer. You can disconnect it any time from your account page.</p>
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">
-<input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
+<input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser, personId))}">
 <p class="cp-account">It will sync with <strong>${escapeHtml(person.email ?? "")}</strong>&rsquo;s memory.</p>
 <button type="submit" name="decision" value="allow">Allow</button>
 <button type="submit" name="decision" value="deny">Deny</button>
@@ -1035,7 +1051,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
 <p>It&rsquo;s asking to <strong>read and add to your Counterparts memory</strong>, as you.</p>
 <p class="muted">It will send you back to ${escapeHtml(returnsTo(redirectUri))}. You can disconnect it any time from your account page.</p>
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">
-<input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
+<input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser, personId))}">
 <p class="cp-account">You&rsquo;ll connect ${escapeHtml(label)} to <strong>${escapeHtml(person.email ?? "")}</strong>&rsquo;s memory.</p>
 ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
 <button type="submit" name="decision" value="deny">Deny</button>
@@ -1046,9 +1062,9 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     }
     // POST: the person's answer.
     const form = await readForm(req);
-    if (form === null || !sameOrigin(req, origin) || !pages.csrf.check(parseCookies(req).get(pages.cookieNames.browser), form.get("csrf"))) {
+    if (form === null || !sameOrigin(req, origin) || !pages.csrf.check(parseCookies(req).get(pages.cookieNames.browser), form.get("csrf"), personId)) {
       lines.refused("allow", clientType(client.clientId, client.redirectUris ?? []), "form-expired");
-      page(res, 403, { title: "Start again", body: `<h1>Start again</h1><p>This form expired or came from somewhere else.</p>` });
+      page(res, 403, { title: "Start again", body: `<h1>Start again</h1><p>${escapeHtml(FORM_REFUSED_WORDS)}</p><p><a href="/oauth/allow/${escapeHtml(uid)}">Open it again</a></p>` });
       return;
     }
     /*

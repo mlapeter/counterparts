@@ -142,6 +142,8 @@ export interface Connected {
   /** The token response's `scope`, and its `id_token` if one came (none should). */
   scope: string | undefined;
   idToken: string | undefined;
+  /** All of that response. */
+  answer: Record<string, unknown>;
 }
 
 export interface ConnectOptions {
@@ -216,7 +218,7 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
     client,
     await oauth.authorizationCodeGrantRequest(as, client, oauth.None(), params, redirectUri, verifier, { additionalParameters: { resource: prm.resource }, ...insecure }),
   );
-  return { access: tokens.access_token, refresh: tokens.refresh_token!, browser, clientId: client.client_id, scope: tokens.scope, idToken: tokens.id_token };
+  return { access: tokens.access_token, refresh: tokens.refresh_token!, browser, clientId: client.client_id, scope: tokens.scope, idToken: tokens.id_token, answer: { ...tokens } };
 }
 
 /** DIR1: where the page after Allow's "Connect and go back to Claude" goes, or null when the answer isn't that page. */

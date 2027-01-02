@@ -19,7 +19,7 @@ import { escapeHtml } from "../src/web.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
-import { HOUR, action, computer, hold, save } from "./sync-b-kit.js";
+import { HOUR, action, computer, hold, save, switchTo } from "./sync-b-kit.js";
 
 const OWNER = "owner@example.com";
 const page = async (c: Connected): Promise<string> => (await c.browser.go("/account")).text();
@@ -181,6 +181,11 @@ test("the page says what came of it and offers a way back, once; only its own fo
     const form = formFields(await page(c), "/account/import/undo")!;
     assert.ok(form !== null);
     assert.equal((await c.browser.form("/account/import/undo", { csrf: "nope" })).status, 403);
+    // A page still open from when this browser was somebody else's undoes nothing of theirs.
+    await switchTo(r, c.browser, "ann@example.com");
+    const ofAnn = csrfOf(await page(c));
+    await switchTo(r, c.browser, OWNER);
+    assert.equal((await c.browser.form("/account/import/undo", { csrf: ofAnn })).status, 403);
     assert.ok(existsSync(kept));
     const undone = await c.browser.form("/account/import/undo", form);
     assert.equal(undone.status, 200);

@@ -46,6 +46,8 @@ export interface SignInAsk {
   readonly browser?: Browser;
   /** What the person presses. Default `allow`. */
   readonly decision?: string;
+  /** What happens in that browser between the page being shown and the press. */
+  readonly meanwhile?: (browser: Browser) => Promise<void>;
 }
 
 export interface SignedIn {
@@ -54,8 +56,17 @@ export interface SignedIn {
   readonly clientId: string;
   readonly browser: Browser;
   readonly scope: string | undefined;
+  /** Whose account it joined, as that answer said. */
+  readonly account: string | undefined;
+  readonly accountId: string | undefined;
   /** The Allow page as it was shown. */
   readonly html: string;
+}
+
+/** The same browser, signed out and in again as somebody else. */
+export async function switchTo(r: Rig, browser: Browser, email: string): Promise<void> {
+  await browser.form("/logout", { csrf: csrfOf(await (await browser.go("/account")).text()) });
+  await signInByLink(r, browser, email, "", "/account");
 }
 
 /** Everything the command line does to sign a computer in: registration, PKCE, the browser, the code. `{ refused }`: the error it was sent back with. */
@@ -77,6 +88,7 @@ export async function signInComputer(r: Rig, ask: SignInAsk = {}): Promise<Signe
       html = await res.text();
       const to = new URL(res.url).pathname;
       if (!html.includes("decision")) break;
+      await ask.meanwhile?.(browser);
       res = await followAllow(browser, await browser.form(to, { csrf: csrfOf(html), decision: ask.decision ?? "allow" }));
       continue;
     }
@@ -87,9 +99,9 @@ export async function signInComputer(r: Rig, ask: SignInAsk = {}): Promise<Signe
       const code = loc.searchParams.get("code");
       if (code === null) return { refused: loc.searchParams.get("error") ?? "nothing", html };
       const got = await fetch(endpoints.token_endpoint, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: reg.client_id, redirect_uri: redirectUri, code_verifier: verifier, resource: ask.tradeFor ?? resource }) });
-      const t = (await got.json()) as { access_token: string; refresh_token: string; scope?: string; error?: string };
+      const t = (await got.json()) as { access_token: string; refresh_token: string; scope?: string; account?: string; account_id?: string; error?: string };
       if (got.status !== 200) return { refused: t.error ?? String(got.status), html };
-      return { access: t.access_token, refresh: t.refresh_token, clientId: reg.client_id, browser, scope: t.scope, html };
+      return { access: t.access_token, refresh: t.refresh_token, clientId: reg.client_id, browser, scope: t.scope, account: t.account, accountId: t.account_id, html };
     }
     if (loc.pathname === "/login") res = await signInByLink(r, browser, ask.email ?? "someone@example.com", "", loc.searchParams.get("next")!);
     else res = await browser.go(loc.toString());

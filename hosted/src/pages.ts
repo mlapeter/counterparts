@@ -53,7 +53,7 @@ import type { MoveInResult } from "./move-in.js";
 import type { Waiting } from "./sync-log.js";
 import type { CookieNames } from "./web.js";
 import type { Reason } from "./oauth-refusals.js";
-import { COPY_SCRIPT, Csrf, RateLimit, clientIp, computerLabel, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
+import { COPY_SCRIPT, Csrf, FORM_REFUSED_WORDS, RateLimit, clientIp, computerLabel, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
 const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
@@ -73,6 +73,8 @@ export interface ConnectionView {
   readonly active: boolean;
   /** A computer signed in to sync (`oauth.ts#SYNC_SCOPE`), not an AI. */
   readonly sync?: true;
+  /** A computer that is signed in and has never synced: its person hasn't said yes there yet, or it was cut off before that. */
+  readonly joined?: false;
 }
 
 export interface PagesOptions {
@@ -789,6 +791,8 @@ export const MOVE_IN_LEAD_APART =
 /** What a computer sent and this memory couldn't take in yet: waiting for something else to arrive, or from a newer version. */
 export const SYNC_WAITING_WORDS = (n: number, since: string): string =>
   `${n === 1 ? "One change" : `${String(n)} changes`} from your computers ${n === 1 ? "is" : "are"} waiting to be added to this memory, ${n === 1 ? "" : "the oldest "}since ${since}. ${n === 1 ? "It is" : "They are"} kept until then.`;
+/** A computer that is signed in and hasn't joined: that waits for a yes on the computer itself. */
+export const SYNC_NOT_YET_WORDS = "It isn't syncing yet. Nothing has been sent from it or to it.";
 /** Clearing them (`/account/waiting`): said, asked once more, done. */
 export const SYNC_CLEAR_WORDS = {
   link: (n: number, of: number): string => (n === of ? (n === 1 ? "Clear it" : "Clear them") : `Clear ${String(n)} of them`),
@@ -1408,7 +1412,7 @@ ${why(`<p class="muted">${escapeHtml(!connect ? details : details === SENT_WORDS
     const at = person?.deleteAfter ?? now();
     const when = escapeHtml(deadlineWords(at, person?.timeZone ?? null));
     const short = escapeHtml(shortDeadline(at, person?.timeZone ?? null));
-    const token = escapeHtml(csrf.token(browser));
+    const token = escapeHtml(csrf.token(browser, personId));
     const due = at <= now();
     const deleteNow =
       opts.deleteAccount === undefined
@@ -1752,7 +1756,7 @@ ${switching}${form}`,
       const mayMerge = opts.moveIn?.mayMerge(personId) === true;
       const computers = (await opts.connections?.computers?.(personId)) ?? [];
       const waiting = (await opts.connections?.waiting?.(personId)) ?? null;
-      const token = escapeHtml(csrf.token(browser));
+      const token = escapeHtml(csrf.token(browser, personId));
       // Date AND time, in the person's own zone (OB1): two connections made the same day must differ.
       const { when, zoneName } = connectionTimes(person.timeZone);
       // TWO PAGES AT ONE ADDRESS. Nothing connected (SU2, SU3, WARM2 3a): the setup wizard, a choice of AI on top,
@@ -1866,7 +1870,7 @@ ${
 ${
   wayBack === null
     ? ""
-    : computers.length > 0
+    : computers.some((c) => c.joined !== false)
       ? `<p>${escapeHtml(MOVE_IN_UNDO_WORDS.offer(when(wayBack)))} ${escapeHtml(MOVE_IN_UNDO_WORDS.syncing)}</p>`
       : `<form method="post" action="/account/import/undo"><input type="hidden" name="csrf" value="${token}">
 <p>${escapeHtml(MOVE_IN_UNDO_WORDS.offer(when(wayBack)))}</p>
@@ -1922,8 +1926,8 @@ ${why(
           : `${waitingHtml}<ul class="cp-conns">${rows
               .map(
                 (c) =>
-                  `<li><strong>${c.sync === true ? "Sync: " : ""}${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— connected ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
-${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}${c.sync === true ? `<details><summary>Rename</summary><form method="post" action="/account/computer-name"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><label>Name <input type="text" name="name" value="${escapeHtml(c.client)}" maxlength="60" required autocomplete="off"></label> <button type="submit">Save</button></form></details>` : ""}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
+                  `<li><strong>${c.sync === true ? "Sync: " : ""}${escapeHtml(c.client)}${shared.has(c.client) && c.createdAt !== newestOf.get(c.client) ? " (older)" : ""}</strong> <span class="muted">— ${c.joined === false ? "signed in" : "connected"} ${when(c.createdAt)}; last used ${c.lastUsedAt === null ? "never" : when(c.lastUsedAt)}</span>
+${c.active ? "" : c.sync === true ? `<p class="cp-dead">Not syncing: sign in again on that computer</p>\n` : `<p class="cp-dead">Not working: <a href="#${stepFor(c)}">connect again</a>${reconnectFor(c)}</p>\n`}${c.active && c.joined === false ? `<p class="muted">${escapeHtml(SYNC_NOT_YET_WORDS)}</p>\n` : ""}${c.sync === true && c.joined !== false ? `<details><summary>Rename</summary><form method="post" action="/account/computer-name"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><label>Name <input type="text" name="name" value="${escapeHtml(c.client)}" maxlength="60" required autocomplete="off"></label> <button type="submit">Save</button></form></details>` : ""}<form method="post" action="/account/disconnect"><input type="hidden" name="csrf" value="${token}"><input type="hidden" name="id" value="${escapeHtml(c.id)}"><button type="submit">Disconnect</button></form></li>`,
               )
               .join("\n")}</ul>
 <p class="muted">${escapeHtml(DISCONNECT_WORDS)}${shared.size > 0 ? ` ${escapeHtml(SAME_NAME_WORDS)}` : ""}</p>
@@ -1997,8 +2001,8 @@ ${privacy}
       const active = personOf(req);
       const pending = active === null ? pendingOf(req) : null;
       const personId = active ?? pending;
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       if (p === "/account/keep") {
@@ -2161,7 +2165,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
         personId === null ||
         req.headers["origin"] !== opts.publicOrigin ||
         typeof presented !== "string" ||
-        !csrf.check(browser, presented) ||
+        !csrf.check(browser, presented, personId) ||
         typeof type !== "string" ||
         !/^application\/octet-stream\s*(;|$)/i.test(type)
       ) {
@@ -2184,8 +2188,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       {
@@ -2252,8 +2256,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       const made = zipOf(personId);
@@ -2280,8 +2284,8 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       if (p === "/account/hooks-key/revoke") {
@@ -2319,13 +2323,13 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       }
       const { n, since } = waiting.clearable;
       const { when } = connectionTimes(opts.accounts.person(personId)!.timeZone);
-      const connected = ((await opts.connections?.computers?.(personId)) ?? []).some((c) => c.active);
+      const connected = ((await opts.connections?.computers?.(personId)) ?? []).some((c) => c.active && c.joined !== false);
       const say = [...(connected ? [SYNC_CLEAR_WORDS.connected] : []), SYNC_CLEAR_WORDS.how, ...(waiting.n > n ? [SYNC_CLEAR_WORDS.kept] : [])];
       page(res, 200, {
         title: SYNC_CLEAR_WORDS.title,
         body: `<h1>${escapeHtml(SYNC_CLEAR_WORDS.title)}</h1><p>${escapeHtml(SYNC_CLEAR_WORDS.lead(n, when(since)))}</p>
 ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
-<form method="post" action="/account/waiting"><input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser))}"><input type="hidden" name="shown" value="${escapeHtml(waiting.shown)}"><button type="submit">${escapeHtml(SYNC_CLEAR_WORDS.button(n))}</button></form>
+<form method="post" action="/account/waiting"><input type="hidden" name="csrf" value="${escapeHtml(csrf.token(browser, personId))}"><input type="hidden" name="shown" value="${escapeHtml(waiting.shown)}"><button type="submit">${escapeHtml(SYNC_CLEAR_WORDS.button(n))}</button></form>
 <p><a href="/account">${escapeHtml(SYNC_CLEAR_WORDS.keep)}</a></p>`,
       });
       return true;
@@ -2333,8 +2337,8 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
     if (p === "/account/waiting" && req.method === "POST") {
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(parseCookies(req).get(names.browser), form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(parseCookies(req).get(names.browser), form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       const n = (await opts.connections?.clearWaiting?.(personId, form.get("shown") ?? "")) ?? null;
@@ -2346,8 +2350,8 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       const personId = personOf(req);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       const back = await opts.moveIn.undo(personId);
@@ -2359,8 +2363,8 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
       const form = await readForm(req);
       // Signing out is open to a pending delete too; the other two are not (R6).
       const personId = personOf(req) ?? (p === "/logout" ? pendingOf(req) : null);
-      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf")) || personId === null) {
-        message(res, 403, "Start again", "This form expired or came from somewhere else.", { href: "/account", text: "Your account" });
+      if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"), personId) || personId === null) {
+        message(res, 403, "Start again", FORM_REFUSED_WORDS, { href: "/account", text: "Your account" });
         return true;
       }
       if (p === "/logout") {

@@ -94,7 +94,8 @@ export interface AccountLog {
    * TAKE THE WORDS OF THESE MEMORIES OUT of every entry whose envelope names
    * one in `words`, and keep each entry's number and envelope. Idempotent.
    * Later entries that name one are refused `erased`. An accepted `erase` does
-   * the same by itself (6): this is for what goes without one.
+   * the same by itself (6), whatever it names; here a memory the account never
+   * had is passed over, and nothing is kept of its name.
    *
    * `entries`: and out of just these, by their own ids. That bars nothing later:
    * it is for one that quotes an erased memory and doesn't name it.

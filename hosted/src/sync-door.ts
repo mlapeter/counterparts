@@ -14,7 +14,7 @@
  * token (401, or 503 when it couldn't be checked); a JSON body (415); calls at
  * once, then the rate (429); at most `MAX_REQUEST_BYTES` (413); the version,
  * then exactly the fields the route knows, each checked (400); room in the
- * account (507). Then the store's own queue, where THE TOKEN IS CHECKED AGAIN:
+ * account, for what adds to it (507). Then the store's own queue, where THE TOKEN IS CHECKED AGAIN:
  * a body can take its time, and the account may have been disconnected, deleted
  * or handed on meanwhile.
  *
@@ -277,11 +277,10 @@ export function syncDoor(opts: SyncDoorOptions): Route {
     if (body === "gone") return null;
     if (body === "too-big") throw new Refusal("too-big");
     const a = ask(route, body);
-    if (route === "append") {
-      const { batch } = a as SyncAsk["append"];
-      if (!batchFits(batch)) throw new Refusal("too-big");
-      if (opts.room.full(caller.storeId, deletesOnly(batch) ? DELETES_ROOM : 0)) throw new Refusal("full");
-    }
+    const batch = route === "append" ? (a as SyncAsk["append"]).batch : null;
+    if (batch !== null && !batchFits(batch)) throw new Refusal("too-big");
+    // Taking words out is a delete too: past the limit it goes on, and no further than deletes do.
+    if ((batch !== null || route === "blank") && opts.room.full(caller.storeId, batch === null || deletesOnly(batch) ? DELETES_ROOM : 0)) throw new Refusal("full");
     const said = await opts.tenants.withTenant(caller.storeId, caller.timeZone === undefined ? {} : { timeZone: caller.timeZone }, (target, server) =>
       target.serial(async () => {
         const again = await check(token);
@@ -289,7 +288,7 @@ export function syncDoor(opts: SyncDoorOptions): Route {
         return answer(route, a, server.counterpart.store, tenantDir(opts.tenants.root, caller.storeId), again, opts.nameKept);
       }),
     );
-    if (route === "append") opts.room.grew(caller.storeId, body.length);
+    if (batch !== null || route === "blank") opts.room.grew(caller.storeId, body.length);
     return `${JSON.stringify(said)}\n`;
   };
 
