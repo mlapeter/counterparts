@@ -230,6 +230,19 @@ describe("a memory brought into an online one that has been lived in", () => {
     }
   });
 
+  test("a handoff comes from a folder where nothing else was ever saved", async () => {
+    const { laptop, online } = await twoLives();
+    const NEXT = "Next: ask the quarry for the smaller stones before Friday.";
+    const quarry = openServer({ dir: laptop.dir, session: "sess_quarry", scope: join(tmp.root, "quarry"), host: "claude-code", env: {}, scopesFile: join(tmp.root, "laptop", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+    const r = (await quarry.call("session_end", { handoff: NEXT, noDeposits: "nothing new" })).structuredContent;
+    quarry.counterpart.close();
+    assert.equal((r["handoff"] as { written: boolean }).written, true, JSON.stringify(r));
+    const res = await online.bring(await laptop.exported());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(/couldn't be brought/.test(JSON.stringify(res.body)), false, JSON.stringify(res.body));
+    assert.ok((await online.rows()).said.includes(NEXT));
+  });
+
   test("two pages and two nights on one date: both nights are there, the later page stands, and the other is in its history", async () => {
     const { laptop, online } = await twoLives();
     const night = (store: Store, n: string): void => {

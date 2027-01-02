@@ -16,6 +16,7 @@
  */
 import { createHash, createHmac } from "node:crypto";
 
+import { HANDOFF_ROLE } from "../../handoff/index.js";
 import { releaseHold } from "../../removal-hold.js";
 import { exactCopiesOf } from "../../store/joined-copies.js";
 import { applyIncoming } from "../apply.js";
@@ -232,6 +233,8 @@ function earlierOfDeleted(from: Store, into: Store): Ref[] {
 function nameFolders(from: Store, into: Store, key: string): { forget(t: SyncTables): void } {
   const folders = new Set<string>(from.folderProjects().map((f) => f.folder));
   for (const r of from.syncRead((t) => t.db.all<{ f: string }>("SELECT DISTINCT origin_scope AS f FROM memories WHERE origin_scope IS NOT NULL")) ?? []) folders.add(r.f);
+  // A handoff's folder is in its own bag, and may be one where nothing else was ever saved.
+  for (const r of from.syncRead((t) => t.db.all<{ f: unknown }>("SELECT DISTINCT json_extract(meta, '$.scope') AS f FROM memories WHERE type = 'schema' AND json_valid(meta) AND json_extract(meta, '$.role') = ?", HANDOFF_ROLE)) ?? []) if (typeof r.f === "string" && r.f !== "") folders.add(r.f);
   const added: string[] = [];
   const made: string[] = [];
   const at = into.now();
