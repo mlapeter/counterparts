@@ -1,5 +1,5 @@
 /** Doctor's `Sync` line (2027-01-01). Nothing at all while sync was never on; never a memory's words. */
-import { inTheirWords, syncLine, syncNeedsYou, syncNotes, syncState, stopped } from "../sync/state.js";
+import { fixOf, inTheirWords, syncLine, syncNeedsYou, syncNotes, syncState, stopped } from "../sync/state.js";
 import { strayKeys } from "../sync/sign-in-file.js";
 import { PLACE_IN_WORDS } from "../sync/this-computer.js";
 import { finding } from "./doctor-finding.js";
@@ -16,9 +16,10 @@ export function syncFindings(store: Store, route?: InstallRoute): Finding[] {
   const aside = Object.values(s.aside).reduce((a, b) => a + b, 0);
   const long = s.trouble !== null && store.now() - s.trouble.since > QUIET_MS;
   const amber = syncNeedsYou(s) || long || aside > 0 || s.heldForFolders > 0;
-  const fix = s.trouble === null ? (s.signedIn || s.account ? "" : stopped(s.blocked ? "blocked" : "signed-out").fix) : stopped(s.trouble.code).fix;
+  const fault = s.trouble?.fault;
+  const fix = s.trouble === null ? (s.signedIn || s.account ? "" : stopped(s.blocked ? "blocked" : "signed-out").fix) : fixOf(s.trouble);
   return [
-    finding("sync", amber ? "amber" : "green", "Sync", [syncLine(s, store), ...syncNotes(s, store, undefined, route)].join(" "), inTheirWords(fix ?? (amber ? "Run `counterparts sync --now` to try it now" : ""), route), {
+    finding("sync", amber ? "amber" : "green", "Sync", [syncLine(s, store), ...syncNotes(s, store, undefined, route), ...(fault === undefined ? [] : [`The error: ${fault.kind}${fault.place === null ? "" : ` at ${fault.place}`}.`])].join(" "), inTheirWords(fix ?? (amber ? "Run `counterparts sync --now` to try it now" : ""), route), {
       on: true,
       signedIn: s.signedIn,
       toSend: s.toSend,
@@ -26,6 +27,7 @@ export function syncFindings(store: Store, route?: InstallRoute): Finding[] {
       aside,
       heldForFolders: s.heldForFolders,
       stopped: s.trouble?.code ?? null,
+      ...(fault === undefined ? {} : { error: fault.kind, place: fault.place, times: s.trouble?.times ?? 1 }),
     }),
   ];
 }

@@ -16,7 +16,9 @@ import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { run } from "../src/adapters/cli/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { noteHere } from "../src/adapters/sync/here.js";
-import { ROUND } from "../src/adapters/sync/round.js";
+import { SyncStopped } from "../src/adapters/sync/http-log.js";
+import { ROUND, syncRound } from "../src/adapters/sync/round.js";
+import type { AccountLog } from "../src/core/sync/log.js";
 import { readSignIn, signInPath, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
 import { stopped, syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { endWayBack, noteWayBack, wayBack } from "../src/adapters/sync/way-back.js";
@@ -229,6 +231,47 @@ test("each install is told the command it has", async () => {
   expect(code).toBe(0);
   expect(out.join("\n")).toContain("Sync is on");
   expect(out.join("\n")).toContain("`/counterparts:sync on`");
+});
+
+test("an error on this computer is said to be its own; the third round in a row, that sync stands still and since when; the server's own fault is told apart", async () => {
+  const dir = join(root, "broken");
+  await cli("init", "--dir", dir);
+  const store = Store.open({ dir });
+  try {
+    store.syncStep((t) => (t.turnOn(), noteHere(t, dir)));
+    writeSignIn(dir, SIGN_IN);
+    const log = (identity: () => Promise<never>): AccountLog => ({ ...({} as AccountLog), identity });
+    const words = "the plum jam is under the stairs";
+    const here = async (kind = "TypeError"): Promise<string> => {
+      expect((await syncRound(store, () => log(() => Promise.reject(Object.assign(new Error(`${words}\n    at src/${words}.ts:1:1`), { name: kind }))))).stopped).toBe("here");
+      return syncNotes(syncState(store), store, true, "npm").join(" ");
+    };
+    for (let i = 0; i < 2; i += 1) {
+      const said = await here();
+      expect(said).toContain("something went wrong on this computer's side. Nothing is lost; it goes on by itself.");
+      expect(said).not.toContain("the account");
+      expect(syncFindings(store, "npm")).toMatchObject([{ severity: "green" }]);
+    }
+    const said = await here();
+    expect(said).toMatch(/Sync has stood still since today at .*: something went wrong on this computer's side, the same each time \(3 times now\)\..* Run `counterparts doctor`, and send its Sync line/);
+    const found = syncFindings(store, "npm");
+    expect(found).toMatchObject([{ severity: "amber", data: { stopped: "here", error: "TypeError", times: 3 } }]);
+    expect(found[0]!.detail).toContain("The error: TypeError");
+    expect(JSON.stringify(found) + String(store.syncRead((t) => t.get(ROUND.TROUBLE)))).not.toContain("plum");
+    expect(syncNotes(syncState(store), store, true, "plugin").join(" ")).toContain("Run `/counterparts:doctor`");
+    // One of our own code's says where.
+    await syncRound(store, () => log(() => Promise.resolve(null as never)));
+    expect(syncFindings(store, "npm")[0]!.detail).toMatch(/The error: TypeError at adapters\/sync\/round\.ts:\d+\./);
+    // Another error is another count.
+    expect(await here("RangeError")).not.toContain("stood still");
+
+    for (let i = 0; i < 4; i += 1) expect((await syncRound(store, () => log(() => Promise.reject(new SyncStopped("failed"))))).stopped).toBe("failed");
+    const theirs = syncNotes(syncState(store), store, true, "npm").join(" ");
+    expect(theirs).toContain("the account couldn't take it just now. Nothing is lost; it goes on by itself.");
+    expect(theirs).not.toContain("stood still");
+  } finally {
+    store.close();
+  }
 });
 
 test("the online memory, which keeps the log and signs in nowhere, is not told to sign in", async () => {
