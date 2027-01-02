@@ -21,7 +21,7 @@ import { ROUND, syncRound } from "../src/adapters/sync/round.js";
 import type { AccountLog } from "../src/core/sync/log.js";
 import { readSignIn, signInPath, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
 import { stopped, syncNotes, syncState } from "../src/adapters/sync/state.js";
-import { endWayBack, noteWayBack, wayBack } from "../src/adapters/sync/way-back.js";
+import { endWayBack, noteWayBack, wayBacks } from "../src/adapters/sync/way-back.js";
 import { snapshot, snapshotName } from "../src/adapters/cli/snapshot.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { Store } from "../src/core/store/index.js";
@@ -123,7 +123,7 @@ test("only a backup is ever removed on that day: not another folder, not one ins
   // Gone by hand: forgotten, and nothing more.
   noteWayBack(store, { at, where: join(root, "snapshots", snapshotName(at)) });
   expect(endWayBack(store)).toBe("removed");
-  expect(wayBack(store)).toBeNull();
+  expect(wayBacks(store)).toEqual([]);
   store.close();
 });
 
