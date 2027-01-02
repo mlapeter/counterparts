@@ -88,10 +88,11 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
 
   "handoff.write": {
     fields: { memory, project: text, session: nul(text), rewrite: nul(shape({ saw: text, earlier: nul(memory) })) },
-    needs: (p) => (p.rewrite === null ? [] : [p.memory.id]),
+    // None: a later computer may find the one it was written over gone from the log, and this is the handoff now.
+    needs: none,
     words: (p) => [p.memory.id, p.rewrite?.earlier?.id ?? null],
   },
-  "handoff.retire": { fields: { id: memoryRef, project: text, reason: text }, needs: (p) => [p.id], words: none },
+  "handoff.retire": { fields: { id: memoryRef, project: text, reason: text }, needs: none, words: none },
 
   "remind.move": { fields: { id: memoryRef, from: nul(text), to: nul(text), successor: nul(memoryRef), meta: bag }, needs: (p) => [p.id, p.successor], words: (p) => [p.id, p.successor] },
   "remind.done": { fields: { id: memoryRef, meta: bag }, needs: (p) => [p.id], words: (p) => [p.id] },
