@@ -162,8 +162,7 @@ ended up with canonical state spread across a prose store plus half a dozen side
      a failed day: the attempt day is recorded first (`vacuumTriedDay`), so it is asked once
      a day, and `doctor` is amber after three in a row (`vacuumFailures`); the log is folded
      on that path too. A cache from a newer build and an observer are skips. Box 2 is never
-     VACUUMed for this (Litestream would ship the whole rewrite). The worker VACUUMs it in one case, once per store: when
-     an earlier erase had left words in a reflection's `detail` (2027-01-01, `Store#clearOldReflectionWords`, G7).
+     VACUUMed for this (Litestream would ship the whole rewrite).
      **A write's index is lag, never a lost write** (same day, the step's review): every
      write commits box 2 first, so `indexOne` no longer throws when box 3's lock outlasts
      the busy timeout (a VACUUM, a slow disk). The id goes on a pending list in box 2's

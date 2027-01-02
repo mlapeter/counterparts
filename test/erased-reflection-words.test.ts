@@ -120,7 +120,7 @@ describe("the title of a reflection that was shown an erased memory", () => {
     expect(JSON.parse(c.store.reflection(reflection)!.detail)).toMatchObject({ title: "", line: "A quiet night, and a good one." });
   });
 
-  test("a busy file is tried again, and a stop after the rows goes on with the file", () => {
+  test("a busy file is left as it was, and tried again", () => {
     const { id, reflection, detail } = reflected();
     erase(id);
     asBefore(reflection, detail);
@@ -132,39 +132,44 @@ describe("the title of a reflection that was shown an erased memory", () => {
     expect(c.store.reflection(reflection)?.detail).toBe(detail);
     other.exec("ROLLBACK");
 
-    // The rows done, and the VACUUM refused.
-    const exec = c.store["ops"].exec;
-    c.store["ops"].exec = (sql: string) => {
-      if (sql === "VACUUM") throw new Error("killed here");
-      exec.call(c.store["ops"], sql);
-    };
-    expect(c.store.clearOldReflectionWords()).toBeNull();
-    c.store["ops"].exec = exec;
-    expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("pages");
-    expect(c.store.reflection(reflection)?.detail).not.toContain(MARK);
-    c.close();
     other.close();
-
-    c = Counterpart.open({ dir, now: () => now, timeZone: "UTC" });
-    sessionEnd();
+    expect(c.store.clearOldReflectionWords()).toBe(1);
     expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("done");
-    expect(holding()).toEqual([]);
   });
 
-  test("someone reading the whole while: the words are gone from every file once the store is closed", () => {
+  test("someone reading holds the log: the rows are emptied once, and `done` is said only when the log is clear", () => {
     const { id, reflection, detail } = reflected();
     erase(id);
     asBefore(reflection, detail);
     const reader = openDb(join(dir, DATABASE_FILE));
     reader.exec("BEGIN");
     reader.get("SELECT COUNT(*) AS n FROM reflections");
+    const began = performance.now();
     expect(c.store.clearOldReflectionWords()).toBe(1);
-    expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("done");
+    expect(c.store.clearOldReflectionWords()).toBe(0);
+    expect(performance.now() - began).toBeLessThan(2_000); // never the five seconds a write waits
+    expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("log");
+    expect(c.store.reflection(reflection)?.detail).not.toContain(MARK);
+    expect(holding()).not.toEqual([]);
+
+    // The rows are not gone over again: a title put there now is left alone.
+    asBefore(reflection, JSON.stringify({ title: "A quiet night" }));
     reader.exec("COMMIT");
     reader.close();
-    c.close();
+    sessionEnd();
+    expect(c.store.getMeta(OLD_REFLECTION_WORDS_KEY)).toBe("done");
+    expect(JSON.parse(c.store.reflection(reflection)!.detail).title).toBe("A quiet night");
     expect(holding()).toEqual([]);
-    c = Counterpart.open({ dir, now: () => now, timeZone: "UTC" });
+  });
+
+  test("words long enough for pages of their own are zeroed there too, and the connection goes back to what it was", () => {
+    const { id, reflection, detail } = reflected();
+    erase(id);
+    asBefore(reflection, JSON.stringify({ ...JSON.parse(detail), closeLine: `${MARK}. `.repeat(1_500) }));
+    const fast = JSON.stringify(c.store["ops"].get("PRAGMA secure_delete"));
+    expect(c.store.clearOldReflectionWords()).toBe(1);
+    expect(holding()).toEqual([]);
+    expect(JSON.stringify(c.store["ops"].get("PRAGMA secure_delete"))).toBe(fast);
   });
 
   test("an observer changes nothing", () => {

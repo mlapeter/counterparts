@@ -52,7 +52,7 @@ export function saidInDetail(json: string, keep?: ReadonlySet<string>): { readon
 /** Earlier erases emptied `line` already, so one there now was written after the erase. */
 const WRITTEN_SINCE: ReadonlySet<string> = new Set(["line"]);
 
-/** Meta: `pages` once the words are out of the rows and not yet out of the file, `done` after. */
+/** Meta: `log` once the words are out of the rows and maybe still in the write-ahead log, `done` after. */
 export const OLD_REFLECTION_WORDS_KEY = "erase.reflection-words";
 
 /**

@@ -6449,14 +6449,14 @@ export class Store {
 
   /**
    * ONCE PER STORE (2027-01-01, `reflection-words.ts`): the words that erases
-   * before then left in a redacted reflection's `detail`. Out of the rows first,
-   * in one transaction with the mark that says the file is next; then, only when
-   * there were any, out of the file's freed pages and its log, as a removal does
-   * (G17). Killed or refused in between, the next session's end goes on from the
-   * mark. The log is folded without waiting (`foldWal`): a reader that holds it
-   * leaves that to the next writer's close, and never costs a second VACUUM.
-   * Past the stance check it never throws. Returns how many reflections it
-   * emptied, null when there was nothing left to do or it could not.
+   * before then left in a redacted reflection's `detail`. Out of the rows, with
+   * `secure_delete` ON so that SQLite writes zeros where they were, in one
+   * transaction with the mark that says the log is next; then out of the log.
+   * No VACUUM: on a hosted store it would send the whole database to the backup
+   * again. The mark says `done` only once the log is clear; killed, refused or
+   * busy before that, the next session's end tries the log alone again. Past the
+   * stance check it never throws. Returns how many reflections it emptied, null
+   * when there was nothing left to do or it could not.
    */
   clearOldReflectionWords(): number | null {
     this.assertWritable("clearOldReflectionWords");
@@ -6464,22 +6464,31 @@ export class Store {
       const at = this.getMeta(OLD_REFLECTION_WORDS_KEY);
       if (at === "done") return null;
       let n = 0;
-      if (at !== "pages") {
-        this.mutate("clearOldReflectionWords", () => {
-          n = clearRedactedDetails(this.ops);
-          this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "pages");
-        });
+      if (at !== "log") {
+        this.ops.exec("PRAGMA secure_delete = ON");
+        try {
+          this.mutate("clearOldReflectionWords", () => {
+            n = clearRedactedDetails(this.ops);
+            this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "log");
+          });
+        } finally {
+          this.ops.exec("PRAGMA secure_delete = FAST");
+        }
         if (n === 0) return 0;
       }
-      this.ops.exec("VACUUM");
-      this.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
-      foldWal(this.ops);
+      if (this.logCleared()) this.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
       return n;
     } catch (err) {
       // A file another process is using, most often. Codes only.
       this.emit("store.reflection-words.failed", undefined, { code: errorCode(err) });
       return null;
     }
+  }
+
+  /** Box 2's log folded into the file and emptied, now and without waiting; false when a reader (a backup is one) holds it. */
+  private logCleared(): boolean {
+    const fold = foldWal(this.ops);
+    return !fold.busy && fold.error === undefined;
   }
 
   /**
