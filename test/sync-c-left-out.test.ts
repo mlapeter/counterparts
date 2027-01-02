@@ -252,3 +252,26 @@ for (const where of ["here", "on another computer"])
       await rounds(late, a, b);
       expect([a, b, late].map((s) => [s.name, s.store.row(y)?.body, s.store.row(y)?.archived, two.map((x) => s.store.row(x)?.body ?? "")])).toEqual(["laptop", "desk", "attic"].map((n) => [n, text, 0, ["", ""]]));
     });
+
+test("why one gave way to another, in somebody's words, goes with the other's erase from every table, and the first stays put away", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  const [x, y] = [await save(a, WORDS), await save(a, "The greenhouse key hangs by the kitchen door now.")];
+  const why = "Odile hung it there after the flood";
+  await rounds(a, b);
+  pass(60_000);
+  a.did(() => a.store.supersedeInto(x, y, why));
+  await rounds(a, b);
+  const all = (c: Computer): string => JSON.stringify(c.store.syncRead((t) => ["sync_state", "sync_queue", "sync_aside", "versions", "memories"].map((n) => t.db.all(`SELECT * FROM ${n}`))));
+  for (const c of [a, b]) expect([c.name, c.store.row(x)?.archived, all(c).includes("after the flood")]).toEqual([c.name, 1, true]);
+  await remove(b, y);
+  for (let i = 0; i < 3; i += 1) {
+    await rounds(b, a);
+    pass(20 * HOUR);
+  }
+  await rounds(b, a, b);
+  const late = await add("attic");
+  await rounds(late, a, b);
+  for (const c of [a, b, late]) expect([c.name, c.store.row(y)?.body ?? "", c.store.row(x)?.archived, all(c).includes("after the flood")]).toEqual([c.name, "", 1, false]);
+  expect(JSON.stringify(await log.read((await log.identity()).log, 0, 1_000))).not.toContain("after the flood");
+  expect(picture(b)).toEqual(picture(a));
+});

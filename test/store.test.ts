@@ -534,7 +534,9 @@ describe("no deletion surface (contract §5 G2, §16 G1)", () => {
     // `unarchiveTwin`, the second such repair — it puts back a card the
     // night's twin pass archived and refuses every other reason by name;
     // `CARD_TWIN_ARCHIVE_REASON` is its one reason and `TWIN_RECORD_PREFIX`
-    // where the pass recorded the card each twin stands under.
+    // where the pass recorded the card each twin stands under. Added
+    // 2027-01-01: `correctedOrChanged`, a question and no act: does this
+    // pair's settle outlive the erase. Sync asks the same one.
     expect(Object.keys(mod).filter((k) => k !== "default").sort()).toEqual([
       "CARD_TWIN_ARCHIVE_REASON",
       "MERGED_ARCHIVE_REASON",
@@ -542,6 +544,7 @@ describe("no deletion surface (contract §5 G2, §16 G1)", () => {
       "TWIN_RECORD_PREFIX",
       "UNMERGE_EVENT",
       "chaseRemoved",
+      "correctedOrChanged",
       "grantOwnerOps",
       "unarchiveMerged",
       "unarchiveTwin",
