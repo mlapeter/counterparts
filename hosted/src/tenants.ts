@@ -53,6 +53,7 @@ import { TUNABLES as SPAWN_TUNABLES } from "../../src/adapters/config.js";
 import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
 import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
+import { nextHoldAt } from "../../src/core/removal-hold.js";
 import { wakeBehind } from "../../src/core/self/index.js";
 import { localDate } from "../../src/core/time.js";
 import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
@@ -119,6 +120,11 @@ export interface TenantsOptions {
    * is swallowed by the server.
    */
   readonly onRemovalHeld?: (storeId: string, at: number) => void;
+  /**
+   * A store just opened has an erase waiting, from `at`: a hold, or one cut short (2027-01-01). The timer knows of most;
+   * of one that a build before this left half done it was told to forget.
+   */
+  readonly onEraseWaiting?: (storeId: string, at: number) => void;
   /**
    * What fills a store this open CREATED, before any call (DIR1: a reviewer's
    * sample account, `sample.ts#seedSample`), or null for an ordinary new
@@ -703,6 +709,12 @@ export class Tenants {
       }
     }
     this.tell("tenant.open", storeId);
+    try {
+      const at = nextHoldAt(server.counterpart.store);
+      if (at !== null) this.opts.onEraseWaiting?.(storeId, at);
+    } catch {
+      /* the next open asks again */
+    }
     const handle: Handle = { storeId, server, serial: serialQueue(), refs: 0, lastUsed: this.now(), closing: null, tenant, behind: null, idle: [] };
     const seeder = fresh ? (this.opts.seed?.(storeId) ?? null) : null;
     if (seeder !== null) {

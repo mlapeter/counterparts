@@ -24,7 +24,7 @@ import { eventLine } from "../src/main.js";
 import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { openDb } from "../../src/core/store/db.js";
-import { failureCode } from "../../src/adapters/cli/removal.js";
+import { failureCode, sweepSteps } from "../../src/adapters/cli/removal.js";
 import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
@@ -544,6 +544,35 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     await r.app.finishDueHolds();
     assert.equal((await stages()).at(-1), "complete");
     assert.equal(r.app.accounts.removalDueAt(who.storeId), null);
+  });
+
+  test("an erase an older version left half done, which the timer has forgotten, is finished once the store is opened", async () => {
+    let r = await rig();
+    const who = await connect(r, "older@example.com");
+    await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    const id = await r.app.tenants.withTenant(who.storeId, {}, (_t, server) => {
+      const store = server.counterpart.store;
+      const made = store.put({ type: "memory", kind: "fact", body: "Invented line about a harbour." });
+      assert.equal(holdForRemoval(store, made).ok, true);
+      r.clock.at += REMOVAL_HOLD_MS + 60_000;
+      // Killed once the row was blank, as far as its record goes.
+      const steps = sweepSteps(store, { now: r.clock.at });
+      steps.next();
+      steps.return({} as never);
+      assert.equal(store.removalRecord(made).at(-1)?.stage, "chased");
+      return Promise.resolve(made);
+    });
+    r.app.accounts.setRemovalDue(who.storeId, null);
+    for (const c of closers.splice(0).reverse()) await c();
+    r = await rig();
+    r.clock.at += REMOVAL_HOLD_MS + 10 * 3_600_000;
+    const last = (): Promise<string | undefined> => r.app.tenants.withTenant(who.storeId, {}, (_t, server) => Promise.resolve(server.counterpart.store.removalRecord(id).at(-1)?.stage));
+    // Nobody asks for it: the store is not even open, and no time is set.
+    await r.app.finishDueHolds();
+    assert.deepEqual([r.app.tenants.isOpen(who.storeId), r.app.accounts.removalDueAt(who.storeId)], [false, null]);
+    await last();
+    await r.app.finishDueHolds();
+    assert.equal(await last(), "complete");
   });
 
   test("several people's due at once: each store's own are erased, with everyone else let in between, and one that fails holds up nobody", async () => {

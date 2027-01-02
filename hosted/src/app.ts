@@ -764,6 +764,7 @@ export function createApp(opts: AppOptions): App {
       accounts.noteRemovalDue(storeId, at);
       accounts.audit(accounts.personOfStore(storeId), storeId, "removal.held", null);
     },
+    onEraseWaiting: (storeId, at) => accounts.noteRemovalDue(storeId, at),
     // A reviewer's account (DIR1, `main.ts reviewer`): its store fills with the sample at its first
     // open, through the tools, before any call; cleared once it ran, so it never runs twice.
     seed: (storeId) => (accounts.seedOf(storeId) === "sample" ? (server) => seedSample(server) : null),
