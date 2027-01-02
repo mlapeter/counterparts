@@ -27,7 +27,7 @@ import { runningBuild } from "../../store/operational.js";
 import { hashText } from "../../store/prose.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { PROJECT_META, addMarks, bear, metaHere } from "../handlers/birth.js";
-import { landAbout } from "../handlers/about.js";
+import { aboutOfRow, landAbout } from "../handlers/about.js";
 import { landFields, later, setStamps, stampsOf, stampsThere } from "../handlers/land.js";
 import { mergeActionId } from "../record.js";
 import { envelope } from "./queue.js";
@@ -179,7 +179,7 @@ function sameOne(ctx: Ctx, id: Ref, m: MemoryAsWritten, carried: Carried, names:
   setStamps(store, tables, id, stamps);
   addMarks(store, tables, id, m);
   const row = store.row(id) as MemoryRow;
-  landAbout(store, tables, id, { about: m.about, by: m.aboutBy, at: ("aboutAt" in ctx.payload ? ctx.payload.aboutAt : undefined) ?? action.at });
+  landAbout(store, tables, id, aboutOfRow(m, "marks" in ctx.payload ? ctx.payload.marks : undefined, action.at), ctx.receivedAt);
   const is = imprint(store, id) === before ? "already" : "applied";
   return clash === null ? { is } : { is, clash };
 }

@@ -3,23 +3,17 @@ import { normalizeTag } from "../../store/wave2.js";
 import { landTags } from "../tag-words.js";
 import { settingTravels } from "../defaults.js";
 import { coreWord, momentOf, nameOf, noteCame, noteCoreWord } from "../named.js";
-import { noteAboutGiven } from "./about.js";
+import { landAbout } from "./about.js";
 import { addFeelings, addTags, addTraits } from "./birth.js";
 import { stillFelt } from "./night-undone.js";
 import { coreStands } from "./stands.js";
 import { TAKEN_BACK, needing, ownTagsAfter, saying, spokenOver } from "./order.js";
 import type { Handler } from "../apply.js";
 
-/** What a memory is about, marked on another computer (`mark.about`): the last in the log stands. Builder D. */
-export const markAbout: Handler<"mark.about"> = (ctx) => {
-  const { store, payload: p } = ctx;
-  const id = ctx.here(p.id);
-  if (spokenOver(ctx, id, (a) => needing(id)(a) || needing(p.id)(a))) return { is: "already" };
-  const row = store.row(id);
-  if (row?.about === p.about && row.about_by === p.by) return { is: "already" };
-  store.setAbout(id, p.about, { by: p.by, why: p.why });
-  noteAboutGiven(ctx.tables, id, ctx.action.at);
-  return { is: "applied" };
+/** What a memory is about, marked on another computer (`mark.about`): which one stands is `about.ts`'s. Builder D. */
+export const markAbout: Handler<"mark.about"> = ({ store, tables, action, receivedAt, payload: p, here }) => {
+  const said = p.marks ?? { heads: [{ name: `${String(action.at)}.${action.computer}`, at: action.at, about: p.about, by: p.by }], gone: [] };
+  return { is: landAbout(store, tables, here(p.id), said, receivedAt, p.why) ? "applied" : "already" };
 };
 
 /** Tags put on or taken off on another computer (`mark.tags`). Tags join; what this computer did with one since stands. Builder D. */

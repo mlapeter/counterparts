@@ -9,9 +9,10 @@
 import { strengthAsWritten } from "../as-written.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
-import type { MemoryAsWritten, Ref, StrengthCarried } from "../types.js";
+import { aboutAllIn } from "../handlers/about.js";
+import type { AboutSaid, MemoryAsWritten, Ref, StrengthCarried } from "../types.js";
 
-export function saysAllOf(store: Store, t: SyncTables, m: MemoryAsWritten, names: readonly Ref[], strength: StrengthCarried | undefined): boolean {
+export function saysAllOf(store: Store, t: SyncTables, m: MemoryAsWritten, names: readonly Ref[], strength: StrengthCarried | undefined, marks: AboutSaid): boolean {
   const id = t.here(m.id);
   const row = store.row(id);
   if (row === undefined) return false;
@@ -20,7 +21,7 @@ export function saysAllOf(store: Store, t: SyncTables, m: MemoryAsWritten, names
     return here.every((x) => has.has(x));
   };
   return (
-    (row.about ?? null) === (m.about ?? null) && (row.about_by ?? null) === (m.aboutBy ?? null) &&
+    (row.about ?? null) === (m.about ?? null) && (row.about_by ?? null) === (m.aboutBy ?? null) && aboutAllIn(t, row, marks) &&
     all(store.tagsOf(id).map((x) => x.tag), m.tags.map((x) => x.tag)) &&
     all(store.feelingsFor(id).map((x) => x.id), m.feelings.map((x) => x.id)) &&
     all(store.traitsFor(id).map((x) => x.id), m.traits.map((x) => x.id)) &&

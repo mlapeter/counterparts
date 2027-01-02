@@ -21,6 +21,7 @@ import { isAbsolute } from "node:path";
 
 import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, cardToSend } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
+import { aboutTold } from "./handlers/about.js";
 import { writtenAfter } from "./handlers/land.js";
 import { causesStanding, nameInTrail } from "./named.js";
 import { travelMeta } from "./travel.js";
@@ -238,7 +239,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     case "about": {
       const row = store.row(note.id);
       if (row === undefined || row.about === null || row.about_by === null) return [];
-      return [{ kind: "mark.about", payload: { id: note.id, about: row.about, by: row.about_by, why: note.why } as Payloads["mark.about"] }];
+      return [{ kind: "mark.about", payload: { id: note.id, about: row.about, by: row.about_by, why: note.why, ...aboutTold(tables, row) } as Payloads["mark.about"] }];
     }
     case "tagged": {
       const on = store.tagsOf(note.id);

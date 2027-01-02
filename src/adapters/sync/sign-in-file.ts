@@ -23,6 +23,8 @@ export interface SignIn {
   readonly refresh: string;
   /** When `access` stops working, UTC ms. */
   readonly until: number;
+  /** When the server gave it, UTC ms by the server's clock: of two renewals of one sign-in, the later is the one that lives. */
+  readonly given?: number;
 }
 
 export function signInPath(storeDir: string): string {
@@ -60,10 +62,10 @@ export function signInOf(store: Pick<Store, "dir" | "syncRead">): SignedIn {
 function signedIn(storeDir: string): SignedIn {
   const o = open(storeDir, signInPath(storeDir));
   if (o.is !== "in") return { is: o.is, signIn: null };
-  const { origin, client, access, refresh, until } = (o.said ?? {}) as Record<string, unknown>;
+  const { origin, client, access, refresh, until, given } = (o.said ?? {}) as Record<string, unknown>;
   if (typeof origin !== "string" || serverOrigin(origin) !== origin) return { is: "none", signIn: null };
   if (![client, access, refresh].every((x) => typeof x === "string" && x !== "") || typeof until !== "number") return { is: "none", signIn: null };
-  return { is: "in", signIn: { origin, client: client as string, access: access as string, refresh: refresh as string, until } };
+  return { is: "in", signIn: { origin, client: client as string, access: access as string, refresh: refresh as string, until, ...(typeof given === "number" ? { given } : {}) } };
 }
 /** The file's, whichever database lies beside it. Null when there is none to use. */
 export const readSignIn = (storeDir: string): SignIn | null => signedIn(storeDir).signIn;
@@ -74,7 +76,8 @@ export const writeSignIn = (storeDir: string, s: SignIn): void => writeWhole(sto
  * Where whoever talks to the account finds its sign-in, and keeps the next one.
  * It was away for an answer meanwhile, and sync may have been turned off, or
  * off and on with another: only the sign-in it asked with (`had`) is replaced
- * or forgotten. Each answers what is kept now.
+ * or forgotten, and a renewal of it that another program was given earlier,
+ * which the server has ended by then. Each answers what is kept now.
  */
 export interface Kept {
   read(): SignIn | null;
@@ -84,12 +87,17 @@ export interface Kept {
 /** In a write of the store's, as turning on and off are, so that neither falls between the look and the change. */
 export const keptIn = (store: Store): Kept => {
   const read = (): SignIn | null => signInOf(store).signIn;
-  const ifStill = (had: SignIn, change: () => void): SignIn | null =>
+  const when = (is: (now: SignIn) => boolean, change: () => void): SignIn | null =>
     store.syncStep(() => {
-      if (read()?.refresh === had.refresh) change();
+      const now = read();
+      if (now !== null && is(now)) change();
       return read();
     });
-  return { read, write: (next, had) => ifStill(had, () => writeSignIn(store.dir, next)), forget: (had) => ifStill(had, () => forgetSignIn(store.dir)) };
+  return {
+    read,
+    write: (next, had) => when((now) => now.refresh === had.refresh || (now.client === next.client && (next.given ?? 0) > (now.given ?? 0)), () => writeSignIn(store.dir, next)),
+    forget: (had) => when((now) => now.refresh === had.refresh, () => forgetSignIn(store.dir)),
+  };
 };
 
 function writeWhole(storeDir: string, file: string, s: SignIn | Unanswered): void {

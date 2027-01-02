@@ -164,6 +164,12 @@ export interface ChangedThere {
   readonly fields: readonly { readonly field: string; readonly at: Instant; readonly computer: ComputerId | null; readonly said?: Instant }[];
 }
 
+/** Whose a memory is, as far as the sender knows: the markings nothing has replaced, and the names of the replaced ones (`handlers/about.ts`). */
+export interface AboutSaid {
+  readonly heads: readonly { readonly name: string; readonly at: Instant; readonly about: AboutMark; readonly by: AboutSetter }[];
+  readonly gone: readonly string[];
+}
+
 /** A memory, a card or a chapter as its door wrote it, whole. */
 export interface MemoryAsWritten {
   readonly id: Ref;
@@ -207,8 +213,8 @@ export interface ArchivedThere {
 
 export interface Payloads {
   // Saving
-  /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. `aboutAt`: when it was said whose it is, where that was later than the memory. */
-  save: { readonly memory: MemoryAsWritten; readonly aboutAt?: Instant; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere };
+  /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. */
+  save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere; readonly marks?: AboutSaid };
   /** What was added at the end of a session's journal. `before` is the hash of the body it was added to. */
   "journal.append": { readonly id: Ref; readonly added: string; readonly before: WordsHash; readonly meta: Readonly<Record<string, unknown>>; readonly model: string | null };
   /** Two tellings of one thing. Joined whichever way round they arrive. */
@@ -308,7 +314,7 @@ export interface Payloads {
   support: { readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean };
 
   // Marks on a memory. Adds are joined; a decision of the owner's is the last one in the log.
-  "mark.about": { readonly id: Ref; readonly about: AboutMark; readonly by: AboutSetter; readonly why: string | null };
+  "mark.about": { readonly id: Ref; readonly about: AboutMark; readonly by: AboutSetter; readonly why: string | null; readonly marks?: AboutSaid };
   "mark.tags": { readonly id: Ref; readonly added: readonly TagAsWritten[]; readonly removed: readonly string[] };
   "mark.feelings": { readonly id: Ref; readonly feelings: readonly FeelingAsWritten[] };
   "mark.traits": { readonly id: Ref; readonly traits: readonly TraitAsWritten[] };

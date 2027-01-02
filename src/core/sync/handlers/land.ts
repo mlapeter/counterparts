@@ -95,7 +95,7 @@ export function bornThere<K extends "save" | "card.save">(ctx: ApplyContext<K>):
   // Its sender knew already that the account had it before the moment it says.
   if (changed !== undefined && changed.born < ctx.action.at) noteBorn(ctx.tables, id, ctx.action.at, changed.born);
 }
-const bornOf = (tables: SyncTables, row: { readonly id: Ref; readonly created_at: number | null }): Instant => Math.min(row.created_at ?? 0, Number(tables.get(bornKey(row.id)) ?? Infinity));
+export const bornOf = (tables: SyncTables, row: { readonly id: Ref; readonly created_at: number | null }): Instant => Math.min(row.created_at ?? 0, Number(tables.get(bornKey(row.id)) ?? Infinity));
 
 /** When each field that ever changed here last did. One that isn't named is as it was born. */
 export const stampsOf = (store: Store, tables: SyncTables, id: Ref): Stamps => history(store, tables, id).f;

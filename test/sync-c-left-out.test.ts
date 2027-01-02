@@ -177,7 +177,7 @@ test("an answer read off the rows waits here unsent, the correction is erased an
   turnOn(a.store, (await log.identity()).log);
   const offline = new Proxy(log, { get: (l, m) => (m === "append" ? () => Promise.reject(new Error("offline")) : typeof l[m as keyof FakeLog] === "function" ? (l[m as keyof FakeLog] as () => unknown).bind(l) : l[m as keyof FakeLog]) });
   const cut = async (): Promise<unknown> => (await syncRound(a.store, () => offline, { between: () => void sweepHeldRemovals(a.store) })).stopped;
-  expect(await cut()).toBe("failed");
+  expect(await cut()).toBe("here");
   await remove(a, y);
   for (let i = 0; i < 3; i += 1) {
     pass(8 * 24 * HOUR);

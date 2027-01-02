@@ -598,7 +598,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   "repair-merged-beliefs": ["apply", "dry-run"],
   "claims-era": ["on", "off"],
   transcripts: ["on", "off", "drop"],
-  sync: ["on", "off", "now", "yes", "no", "port", "server"],
+  sync: ["on", "off", "now", "leave-account", "yes", "no", "port", "server"],
   // `--config` belongs to the two commands that READ or WRITE a host
   // configuration, and to no others. Declaring it everywhere would say the
   // console takes it for `note` or `recall`, which read no config at all — the
@@ -701,7 +701,7 @@ export const COMMAND_BLURB: Record<Command, string> = {
   "claims-era":
     "The old-claims era: memories written before this build reached the store are read by the curve at today's default for what they are about (work, the world, me, the owner or us). A default the old build filled in reads at today's, higher or lower; a claim made under the old field text reads at it only when that is lower, and the core, memories about the owner or us, said by the owner, protected, and dated ones still ahead or repeating keep their claim. No claim is rewritten. With no flags it says whether the era is on, since when, and how many memories it reads lower and higher; --off reads every claim as stored again (a memory let go at the floor meanwhile stays archived, readable by id), --on puts the same cutoff back. Reading works under observer; the switch refuses there.",
   sync:
-    "One memory on all your computers. With no flags it says whether this memory is synced and how that is going. --on signs this computer in to your online account through the browser and keeps the two the same from then on: what you save, correct or delete here happens there and on your other computers, and the text of your memories is also kept online. --off stops and signs out, and the memory here stays whole. It works in the background after each turn; --now does it at once. --on asks whose account it is before anything is sent; with no terminal to ask in, --yes or --no with the code it prints is the answer.",
+    "One memory on all your computers. With no flags it says whether this memory is synced and how that is going. --on signs this computer in to your online account through the browser and keeps the two the same from then on: what you save, correct or delete here happens there and on your other computers, and the text of your memories is also kept online. --off stops and signs out, and the memory here stays whole. It works in the background after each turn; --now does it at once. --on asks whose account it is before anything is sent; with no terminal to ask in, --yes or --no with the code it prints is the answer. A memory stays with the account it was first used with; --leave-account lets it go from that one, for a person who changes accounts or whose account is gone: it says what happens to what is here and there, and asks first.",
   transcripts:
     "Claude Code's own transcripts, read on this computer so your Claude can search what past sessions said (the npm install reads them, for folders this memory already holds; the plugin never does). With no flags it says whether they are read and what the search index holds; --off stops reading them, --on reads them again, --drop deletes the search index (it is rebuilt from what is still there).",
   rebrief: "Re-render and republish the wake bundle NOW, through the boundary's own renderer.",

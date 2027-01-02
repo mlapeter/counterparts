@@ -35,7 +35,7 @@ import { isHome } from "../../counterpart-projects.js";
 import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
-import { aboutGiven } from "../handlers/about.js";
+import { aboutTold } from "../handlers/about.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason } from "../delete-state.js";
@@ -489,8 +489,7 @@ class Reader {
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
         this.put(`card_${what}`, bornAt(row), { kind: "card.save", payload });
       } else {
-        const given = memory.about === null ? null : (this.store.syncRead((t) => aboutGiven(t, row.id)) ?? null);
-        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...(given === null ? {} : { aboutAt: given }), ...carried } });
+        this.put(`save_${what}`, bornAt(row), { kind: "save", payload: { memory, ...(memory.about === null ? {} : this.store.syncRead((t) => aboutTold(t, row))), ...carried } });
       }
     });
     this.going.add(row.id);

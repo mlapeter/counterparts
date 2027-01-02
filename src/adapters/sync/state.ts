@@ -94,20 +94,22 @@ export function inTheirWords(text: string, route: InstallRoute = installRoute(pr
   });
 }
 
+/** The server keeps nothing of a sign-in that ended, so it can't say why (2027-01-01). */
+const CLOSING = "If you set your account to be deleted, that's why";
 const SIGN_IN = "Run `counterparts sync --on` to sign in again";
 
-/** A memory that says no longer whose account it was in. `import` leaves every sign of sync behind. */
-export const NEW_START = "To sync it again, copy it into a fresh memory: run `counterparts backup --out <folder>`, close every other app that uses this memory, then run `counterparts import <file>` with the .sqlite file the backup made";
+/** A memory that says no longer whose account it was in, or whose account is gone. */
+export const LEAVE = "To sync it again, run `counterparts sync --leave-account` in a terminal: it says what that means, and asks";
 
 /** What stopped it, and what a person can do: null when there is nothing to do but wait. */
 export const STOPPED: Readonly<Record<string, { readonly words: string; readonly fix: string | null }>> = {
   offline: { words: "the account couldn't be reached", fix: null },
   "signed-out": { words: "this computer isn't signed in", fix: SIGN_IN },
-  token: { words: "this computer isn't signed in any more", fix: SIGN_IN },
+  token: { words: "this computer isn't signed in any more", fix: `${SIGN_IN}. ${CLOSING}` },
   moved: { words: "this memory isn't signed in on this computer: it was copied, moved or put back from a backup, or its sign-in here was removed", fix: SIGN_IN },
   blocked: { words: `this computer's half of the sign-in can't be read, so nothing is sent or read`, fix: `Make the folder ${PLACE_IN_WORDS} yours to read again, and sync goes on by itself. Or run \`counterparts sync --on\` to sign in as this user` },
   "other-account": { words: "this computer is signed in to another account than the one this memory syncs with, so nothing was sent or read", fix: SIGN_IN },
-  "no-account": { words: "this memory has no note of which account it syncs with, so nothing was sent or read", fix: NEW_START },
+  "no-account": { words: "this memory has no note of which account it syncs with, so nothing was sent or read", fix: LEAVE },
   full: { words: "your online memory is full, so new changes wait on this computer (deletes still go through)", fix: "Make room in your online memory, or write to support@counterparts.ai for more" },
   locked: { words: "your online account is set to be deleted, so it is closed", fix: "Cancel that on your account page, or turn sync off with `counterparts sync --off`" },
   "no-sync": { words: "the server answered, and has no sync", fix: "Try again later; if it goes on, write to support@counterparts.ai" },
@@ -211,7 +213,7 @@ export function signInLost(store: Store): { readonly line: string; told(): void 
   const lost = store.syncRead((t) => (t.on() && t.get(ROUND.LOST_TOLD) === undefined ? (((is) => (is === "moved" || is === "blocked" ? is : troubleOf(t)?.code))(signInOf(store).is)) : undefined));
   if (typeof lost !== "string" || !["token", "signed-out", "moved", "blocked", "other-account", "no-account"].includes(lost)) return null;
   return {
-    line: inTheirWords(lost === "blocked" ? `Sync has stopped: ${stopped(lost).words}. Nothing is lost. ${stopped(lost).fix ?? ""}.` : `Sync has stopped: ${stopped(lost === "signed-out" ? "token" : lost).words}. Nothing is lost, and new memories stay here until you sign in again. Run \`counterparts sync --on\`.`),
+    line: inTheirWords(lost === "blocked" ? `Sync has stopped: ${stopped(lost).words}. Nothing is lost. ${stopped(lost).fix ?? ""}.` : `Sync has stopped: ${stopped(lost === "signed-out" ? "token" : lost).words}. Nothing is lost, and new memories stay here until you sign in again. Run \`counterparts sync --on\`.${lost === "token" ? ` ${CLOSING}.` : ""}`),
     told: () => store.syncStep((t) => t.set(ROUND.LOST_TOLD, String(store.now()))),
   };
 }

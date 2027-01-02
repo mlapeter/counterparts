@@ -82,7 +82,7 @@ export interface QueueOptions {
  * was said of a memory's place in the core is one: the first word of it told
  * again without the last would put back what somebody took away.
  */
-export const rowOf = (id: string): string => whatOf(id).replace(/\..*$/, "").replace(/^(core_.+)_\d+_[0-9a-z]+$/, "$1");
+export const rowOf = (id: string): string => whatOf(id).replace(/(?:\.|_u\d+(?:_p\d+)?$).*$/, "").replace(/^(core_.+)_\d+_[0-9a-z]+$/, "$1");
 
 /** Why a row stays that holds for as long as what it came from does. The reader's other reasons may pass, or are asked each time. */
 const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-not-known", "quotes-what-stays", "named-by-what-stays", "named-after-the-home-folder"]);
