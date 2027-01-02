@@ -25,7 +25,7 @@
  */
 import { HANDLERS } from "./handlers/index.js";
 import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
-import { isActionKind, payloadFault, readEnvelope } from "./kinds.js";
+import { isActionKind, payloadFault, readEnvelope, reasonCutFor } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { readJson } from "./tables.js";
 import { ENTRY_FORMAT } from "./types.js";
@@ -330,9 +330,10 @@ class Run {
     return out.is;
   }
 
-  private decide(a: AnyAction, seq: number | null, receivedAt: Instant | null): Outcome | "blank" | "moot" {
+  private decide(whole: AnyAction, seq: number | null, receivedAt: Instant | null): Outcome | "blank" | "moot" {
     // First, whatever else is wrong with it: an entry kept aside would bring an erased memory's words back.
-    if (a.payload !== null && a.words.some((r) => presence(this.store, this.tables, r) === "gone")) return "moot";
+    if (whole.payload !== null && whole.words.some((r) => presence(this.store, this.tables, r) === "gone")) return "moot";
+    const a = reasonCutFor(whole, (r) => presence(this.store, this.tables, r) === "gone");
     if (a.format > ENTRY_FORMAT) return { is: "aside", reason: "newer-format", retry: true };
     if (!isActionKind(a.kind)) return { is: "aside", reason: "unknown-kind", retry: true };
     if (a.payload === null) return "blank";
