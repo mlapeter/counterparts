@@ -173,7 +173,9 @@ CREATE TABLE IF NOT EXISTS side_files (
 CREATE TABLE IF NOT EXISTS backup_let_go (
   store_id TEXT PRIMARY KEY,
   owed     INTEGER NOT NULL,
-  next_at  INTEGER NOT NULL
+  next_at  INTEGER NOT NULL,
+  -- When its database last changed, as the server left it at its last clean stop (ms).
+  left_at  INTEGER
 );
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
@@ -894,10 +896,17 @@ export class Accounts {
     this.db.run("UPDATE backup_let_go SET owed = owed - 1, next_at = ? WHERE store_id = ? AND owed > 0", this.now() + every, storeId);
   }
 
-  /** How many writes a store is still owed, and when the next is due (ms); null: nothing was ever owed. */
-  letGoOwed(storeId: string): { owed: number; nextAt: number } | null {
-    const row = this.db.get<{ owed: number; next_at: number }>("SELECT owed, next_at FROM backup_let_go WHERE store_id = ?", storeId);
-    return row === undefined ? null : { owed: row.owed, nextAt: row.next_at };
+  /** How many writes a store is still owed, when the next is due (ms), and when its database had last changed at the last clean stop; null: nothing was ever owed. */
+  letGoOwed(storeId: string): { owed: number; nextAt: number; leftAt: number | null } | null {
+    const row = this.db.get<{ owed: number; next_at: number; left_at: number | null }>("SELECT owed, next_at, left_at FROM backup_let_go WHERE store_id = ?", storeId);
+    return row === undefined ? null : { owed: row.owed, nextAt: row.next_at, leftAt: row.left_at };
+  }
+
+  /** A clean stop: when each store's database last changed, Litestream gone. The next start owes nothing to one still as it was left. */
+  letGoLeft(at: readonly { id: string; changed: number }[]): void {
+    this.db.transaction(() => {
+      for (const { id, changed } of at) this.db.run("UPDATE backup_let_go SET left_at = ? WHERE store_id = ?", changed, id);
+    });
   }
 
   // ── a chat's deletes, erased after their hold (HD1) ──────────────────────

@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
@@ -212,6 +212,37 @@ describe("a store nobody comes back to", () => {
     r = await p.start();
     seen.moved();
     assert.equal(await run(72), LET_GO_STEPS);
+  });
+});
+
+describe("a deploy", () => {
+  test("owes nothing to a store nobody used: Litestream moves its file's time as it stops, which is no change", async () => {
+    const wrapper = new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1");
+    const objects = memoryObjectStore();
+    let file = "";
+    const start = async (): Promise<Rig> => {
+      const stop = async (): Promise<void> => {
+        if (file !== "") utimesSync(file, new Date(), new Date());
+      };
+      const r = await rig(tmp.root, { finishEveryMs: HOUR, backup: { wrapper, sealer: RECOVERY.sealer, objects, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar: { reload: () => undefined, stop } } });
+      closers.push(r.close);
+      await r.app.start();
+      return r;
+    };
+    let r = await start();
+    const { storeId } = await person(r, "idle@example.com");
+    await savedAndDeleted(r.app, storeId);
+    await r.app.tenants.close(storeId);
+    file = fileOf(r.app, storeId);
+    const accounts = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+    closers.push(() => accounts.close());
+    // Its writes made, a day ago.
+    accounts.run("UPDATE backup_let_go SET owed = 0, next_at = ?", Date.now() - 24 * HOUR);
+    for (let i = 0; i < 2; i++) {
+      await r.close();
+      r = await start();
+      assert.equal(r.app.accounts.letGoOwed(storeId)!.owed, 0);
+    }
   });
 });
 

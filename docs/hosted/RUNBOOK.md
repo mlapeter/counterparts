@@ -858,8 +858,10 @@ node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts start-over <store
 For a product that names `tenantDatabases` (the journal's `app/app.sqlite`). If that file is lost while the store's
 own file stays, the product makes it again, empty. The sidecar streams the empty file, and Litestream 0.5.17
 snapshots a database that is behind its replica, so the bucket's latest state becomes the empty file. A plain
-`restore`, even `--force`, brings back the empty one. **Only a restore to a time before the loss works, and only
-a few hours back: 5 at worst, 12 at best** (`backup.ts#SNAPSHOT_HOURS`). Do it at once. There is no command for it yet. By hand, on the server
+`restore`, even `--force`, brings back the empty one. **Only a restore to a time before the loss works, and not for
+long: up to 12 hours back in a store in steady use, and in one that was quiet before the loss perhaps only until the next
+snapshot hour (00, 06, 12, 18 UTC) or the next start of Litestream.** So do steps 1 and 2 first, before anything else
+and before any deploy: the copy is safe once it is beside the live file. There is no command for it yet. By hand, on the server
 (`railway ssh`), with `<id>` the store id:
 
 ```sh
@@ -884,18 +886,66 @@ its file, and never make one for a store that is waiting.
 ### How far back a backup reaches
 
 Since 2027-01-01 a snapshot is taken every 6 hours and kept 11 (`backup.ts#SNAPSHOT_HOURS` says why). So a mistake in a
-database that is still there (rows lost, a file made empty) can be undone by hand only when it is noticed **within 5
-hours; after 12 it can't be**, from these backups. (Less than 5 if Litestream was down at a snapshot's hour: by as long
-as that snapshot came late.) A lost volume is another matter: that restores the latest state,
-whenever. What else exists:
+database that is still there (rows lost, a file made empty) can be undone by hand only for a short while:
+
+- **In a database in steady use** (the accounts database; a store its person uses all day): when it is noticed within 5
+  hours; after 12 it can't be. Less than 5 if Litestream was down at a snapshot's hour, by as long as that snapshot came
+  late.
+- **In a store nobody changed in the 11 hours before** (most stores, most of the time): perhaps only until the next
+  snapshot hour (00, 06, 12, 18 UTC) or the next start of Litestream, whichever comes first. Any sign-up, delete, pause or deploy
+  starts it again. The change that did the harm makes a new full copy due, and the old one goes with it.
+
+**So copy first:** restore to a side file at once (steps 1 and 2 above, with the database's own path), then look into what
+happened. Deploy nothing before the copy is there. A lost volume is another matter: that restores the latest state,
+whenever. What else exists for a mistake:
 
 - the copy a store's format change makes before it runs, on the volume, kept 14 days (only after such a release);
 - Railway's own short-term snapshots of the whole volume, on its schedule (restoring one puts everybody back);
 - an export a person made, which is theirs.
 
 **The deploy that brings this setting:** its first start removes every snapshot older than 11 hours at once. Started
-between 06:00 and 11:00 UTC, or 18:00 and 23:00, there is still one 6 hours old or more. Started just after noon or
-midnight UTC, the way back is short at first, and is 5 hours or more again after the next snapshot.
+between 06:00 and 11:00 UTC, or 18:00 and 23:00, a busy database still has one 6 hours old or more. **The worst time is the
+hour before noon or midnight UTC** (11:00 to 12:00, 23:00 to 24:00): measured, a start 11.5 hours after the last one leaves a way
+back of 1 hour, a start 1 hour after it 2.5 hours, and 8 hours after it 9.5. It is 5 hours or more again after the next
+snapshot or two.
+
+**The same start takes one new full copy of every database** (`backup.ts#lookBeforeStart`), and with it every older snapshot goes
+that is past 11 hours: **for a store that was quiet, the way back begins at this deploy** (timed with the real Litestream:
+its only older copy was gone about a second after the start). To be able to undo something from before it, have a copy of the volume first
+(Railway's own, above). **And look at the room first** (`df` on the volume): each copy is also written beside its store, where a
+quiet store's stays until its next change. Free at least the size of all the databases together. The copies are taken because an older build's restarts of
+Litestream could have damaged one, which can't be told from here. Once per database, and once more after going back to an
+older build and forward again. Going back is otherwise safe: the older build opens everything, keeps its own snapshot
+times, and ignores the one table and the one file (`litestream.copied.json`) this adds; what it can do again is damage a copy.
+
+**`backups: waits`** on `/readyz`, and `[hosted] backup.waits storeTag=…` in the log (again every hour): that store's database is
+held by something and is left out of the backups until it is let go. `backup.back` says it is streamed again. The rest of the
+server and the other stores' backups are as usual, and nothing restarts for it. The outside check goes red if it lasts
+over about three minutes. If it goes on, a restart of the server lets go of what it holds itself.
+
+### Is every backup what its store is?
+
+`hosted/src/backup-check.ts` brings each store's backup back, one at a time, and compares it with the live file row by row (a copy
+a restart of Litestream damaged can pass SQLite's own check). It is run by hand, and **it brings people's memories back into
+a temp folder on the server, if only for seconds**: the owner says yes first. On the server (`railway ssh`), from `/app`:
+
+```sh
+node --import ./src/adapters/node-hooks.mjs hosted/src/backup-check.ts --store <id or tag>   # one store: a test account first
+node --import ./src/adapters/node-hooks.mjs hosted/src/backup-check.ts --all                 # every store; --control: the accounts' databases too
+```
+
+It prints a tag per store with `same`, `differs` or `couldn't be restored`, and the counts; nothing of what is in a store.
+`differs` was asked twice, some seconds apart. Exit 0: all the same. 3 seconds a store, and its restore.
+
+- Beside the live files it reads only, 500 rows at a time (3.4 ms the longest in a store of 82 MB), at the lowest priority.
+  One exception: a store with a `-wal` and no `-shm`, which only a hard stop leaves, gets a `-shm`.
+- Each store's copy is in its own folder in the container's temp folder (mode 700), removed after each, and when stopped. A kill that
+  can't be caught leaves one: the next run removes it, and a redeploy does too.
+- It doesn't start without room for the largest store twice over. It doesn't look at memory: 289 MB for a store of 80 MB, and 46
+  for Litestream beside it, so compare the largest store with what the container has left before `--all`.
+- **`differs`, or `couldn't be restored`, for a store:** see first that it isn't one left out (`backups: waits`) and that uploads
+  land (`/readyz`), and run it again for that store. If it stays, the store itself is fine and its backup isn't: every database
+  gets a new full copy when the server starts without `litestream.copied.json` in the data root.
 
 ### The timed run on a test bucket
 
@@ -1005,7 +1055,7 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
 
   4. Check that people are in it: `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups`.
      **Nobody?** The bucket's newest copy is empty too. Keep holding and tell the coordinator at once: only a
-     restore to a time before the loss helps, and it reaches back 5 to 12 hours ("point in time, by hand", steps 1
+     restore to a time before the loss helps, and the way back is hours at most, so make the copy first ("point in time, by hand", steps 1
      and 2, with `/data/control/accounts.sqlite` as the database).
   5. Clear the start command and deploy. Once people can sign in, and within a day: `rm -r /data/saved-accounts`.
 

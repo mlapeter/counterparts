@@ -133,6 +133,7 @@ import {
   PRE_ROWS_READABLE_BY,
   assertLayoutClassified,
   assertSafeDataDir,
+  chosenDir,
   dataDir,
   paths,
   preRowsLeftoversAreEmpty,
@@ -915,7 +916,7 @@ export class Store {
     // reaching mkdirSync unchecked is how a test once deposited a skeleton
     // inside the live v1 store (found by the caller-universality build, fixed
     // at this root the same day).
-    this.dir = assertSafeDataDir(opts.dir ?? dataDir());
+    this.dir = chosenDir(opts);
     this.observer = isObserver(opts);
     this.retentionDays = opts.retentionDays ?? DEFAULT_RETENTION_DAYS;
     this.noCardsHere = opts.personCards === "off";
@@ -1440,8 +1441,9 @@ export class Store {
     }
   }
 
-  static open(opts: StoreOptions = {}): Store {
-    return new Store(opts);
+  /** `open()` is the default store; `open(undefined)` is a missing value, and refused (`paths.ts#chosenDir`). */
+  static open(opts?: StoreOptions): Store {
+    return new Store(arguments.length === 0 ? {} : (opts as StoreOptions));
   }
 
   private closed = false;

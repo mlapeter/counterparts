@@ -4,4 +4,5 @@
   there.
 - **Hosted: a backup can no longer fall behind without a word.** When the program that copies the databases restarted
   at the wrong moment, it could miss what was written just then. The server now looks before each start, and has it
-  copy the whole database again where that happened.
+  copy the whole database again where that happened. The first start with this copies every database anew, once, in case
+  one had already fallen behind.

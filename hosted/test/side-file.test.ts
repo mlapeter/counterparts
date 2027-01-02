@@ -319,6 +319,31 @@ describe("erased words in the write-ahead file", () => {
       await again.stop();
     }));
 
+  test("a file with nothing old in it isn't touched, though it could be emptied: the backup would take a whole new copy", () =>
+    bench(async ({ file, db, backup, accounts, id, clock, side }) => {
+      backup.close();
+      db.get("PRAGMA wal_checkpoint(TRUNCATE)");
+      db.run("INSERT INTO not_ours VALUES (1)");
+      // Folded before the backup starts, as `wal.ts` leaves it: it reads only the store's own, and keeps nobody from emptying this one.
+      db.get("PRAGMA wal_checkpoint(PASSIVE)");
+      const started = openDb(file);
+      started.exec("BEGIN");
+      started.get("SELECT COUNT(*) FROM sqlite_master");
+      const before = readFileSync(`${file}-wal`);
+      const s = side();
+      s.start([id]);
+      clock.at += LATER;
+      await s.run();
+      await s.stop();
+      assert.equal(accounts.sideFile(id), null);
+      assert.ok(readFileSync(`${file}-wal`).equals(before) && before.length > 0);
+      // It could have been, with that read still open.
+      assert.equal(db.get<{ busy: number }>("PRAGMA wal_checkpoint(TRUNCATE)")?.busy, 0);
+      started.exec("COMMIT");
+      started.close();
+      Object.assign(backup, { close: () => undefined });
+    }));
+
   whole("another erase while one is owed: its words are waited out too", () =>
     bench(async ({ file, db, backup, id, clock, side }) => {
       const s = side();
