@@ -127,7 +127,7 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
   if (s.heldForFolders > 0) {
     const file = scopesPath(join(store.dir, "..", "claude-code.json"));
-    out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: ${existsSync(file) ? `the folder settings (${file}) can't be read` : `this memory has no settings beside it (${join(dirname(file), "claude-code.json")})`}, so which folders keep theirs here can't be told. Nothing of ${s.heldForFolders === 1 ? "it" : "them"} was sent. Once ${existsSync(file) ? "that file is right" : "it has some (`counterparts install` writes them)"}, ${s.heldForFolders === 1 ? "it goes, or stays if its folder keeps its" : "they go, or stay if their folder keeps its"} memories here.`);
+    out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: ${existsSync(file) ? `the folder settings (${file}) can't be read` : `this memory has no settings beside it (${join(dirname(file), "claude-code.json")})`}, so which folders keep theirs here can't be told. Nothing new of ${s.heldForFolders === 1 ? "it" : "them"} was sent. Once ${existsSync(file) ? "that file is right" : "it has some (`counterparts install` writes them)"}, ${s.heldForFolders === 1 ? "it goes, or stays if its folder keeps its" : "they go, or stay if their folder keeps its"} memories here.`);
   }
   if (s.heldForOffFolders > 0) {
     const one = s.heldForOffFolders === 1;

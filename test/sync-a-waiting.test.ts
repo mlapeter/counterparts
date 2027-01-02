@@ -14,6 +14,7 @@ import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { foldersFenced } from "../src/adapters/scopes.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
+import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { notSameKey } from "../src/core/schemas/tags.js";
 import { Store } from "../src/core/store/index.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
@@ -97,6 +98,7 @@ for (const [why, stop] of Object.entries(stops)) {
       // The one taken back counts too: it is told of afresh, in case another computer let it go meanwhile.
       expect(counts()).toEqual(why === "off" ? [0, 2] : [2, 0]);
       expect([b.store.row(id)!.body, b.store.row(id)!.archived]).toEqual(["The kiln needs two hours to cool.", 0]);
+      expect(syncNotes(syncState(a.store), a.store).join(" ")).toContain(why === "off" ? "2 memories your account already has changed here in a folder that is off now" : "2 memories wait on this computer: the folder settings");
       // Who opens the store with no settings of its own, as doctor does, hears the same.
       const doctor = Store.open({ dir: a.dir, observer: true });
       expect([doctor.heldForFolders(), doctor.heldForOffFolders()]).toEqual(counts());
