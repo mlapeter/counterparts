@@ -26,6 +26,7 @@ import { FORGOTTEN_REASONS } from "../recall/standing.js";
 import { aboutTold } from "./handlers/about.js";
 import { writtenAfter } from "./handlers/land.js";
 import { causesStanding, nameInTrail } from "./named.js";
+import { ONLY_HERE } from "./made-from.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
 import type { MemoryStatus, SaidBy } from "../store/marks.js";
@@ -164,6 +165,12 @@ const MOVED_TO = "reminderMovedTo";
 const SPENT_BY = "reminderSpentBy";
 const DATES_WAS = "reminderWas";
 
+/** The one left of two, where the other is erased everywhere but here (its delete was taken back too late): the others know it as erased. */
+function leftOf(tables: SyncTables, p: { readonly a: Ref; readonly b: Ref }): Ref | null {
+  const [a, b] = [p.a, p.b].map((x) => tables.whyHere(x) === ONLY_HERE) as [boolean, boolean];
+  return a === b ? null : a ? p.b : p.a;
+}
+
 /** The settle that was just taken back here, by its name. */
 function lastUndone(store: Store, pair: Ref): Name | null {
   const trail = store.contradictionSettles({ pairId: pair });
@@ -229,6 +236,9 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       // the settle then, and recall calls it otherwise. So is a core memory that gave way to what had built up against it: an undo
       // puts away what was written for that. The settle has no room for it, so the pair goes first, as the rows send it.
       const same: ActionDraft[] = SAME_SAID.has(p.source) || p.source === PRESSURE_SOURCE ? [{ kind: "flag", at: p.created_at, payload: { pair: note.pair, a: p.a, b: p.b, source: p.source } }] : [];
+      // What frees the one that is left. That it gave way to what is only here goes as before.
+      const left = leftOf(tables, p);
+      if (left !== null && note.over !== left) return [{ kind: "settle", at: p.updated_at, needs: [left], words: [], payload: { pair: note.pair, a: p.a, b: p.b, how: note.how, holds: note.holds, over: note.over, actor: note.actor, why: null, archived: note.archived } }];
       return [...same, { kind: "settle", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, how: note.how, holds: note.holds, over: note.over, actor: note.actor, why: note.why, archived: note.archived } }];
     }
     case "unsettled": {
@@ -237,7 +247,8 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       if (note.withdrawn === true) return [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, withdrawn: true } }];
       const of = lastUndone(store, note.pair);
       // Ids only, without the reason somebody gave: an erase of one of the two would empty it, and the other would stay as the settle had left it.
-      return of === null ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: null, of } }];
+      const left = leftOf(tables, p);
+      return of === null ? [] : [{ kind: "settle.undo", at: p.updated_at, ...(left === null ? {} : { needs: [left], words: [] }), payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: null, of } }];
     }
     case "felt": {
       const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map((f) => feelingAsWritten(store, f));

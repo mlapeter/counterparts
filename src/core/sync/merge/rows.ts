@@ -42,7 +42,7 @@ import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../a
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { namedInHold } from "../page-named.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf } from "../delete-state.js";
-import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
+import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
 import { MADE_BY_A_SETTLE, OUT, allEnded, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
 import { undoneApart } from "../tag-words.js";
 import { DELETE_KEY, asSaid, keysUnder, rowNamed } from "../delete-keys.js";
@@ -853,7 +853,10 @@ class Reader {
       // One on a delete: this one gave way to it all the same, and is told so, by ids alone, as where it is erased. What had given
       // way to the one on a delete waits for its undo, or its erase.
       const held = !both && (a || b) && this.onDelete(other);
-      if (!both && !held && !((a || b) && this.isGone(other))) {
+      // Erased everywhere but here, where its delete was taken back too late: for the others it is an erased one. What frees this one
+      // is told by ids alone; that it gave way is told as an archive (`whatBecameOf`).
+      const onlyHere = !both && (a || b) && this.store.syncRead((t) => t.whyHere(other)) === ONLY_HERE;
+      if (!both && !held && !onlyHere && !((a || b) && this.isGone(other))) {
         if (!withdrawn) this.stays(c.id, "other-side-left");
         continue;
       }
@@ -872,7 +875,7 @@ class Reader {
           this.put(unsettledId(pairId(c.a, c.b), name), by?.at ?? c.updated_at, { kind: "settle.undo", ...alone, payload: { pair: c.id, a: c.a, b: c.b, actor: by?.actor ?? "session", why: null, of: name } });
           continue;
         }
-        if (keptBack || (held && (s.over === null || s.over === other))) {
+        if (keptBack || (held && (s.over === null || s.over === other)) || (onlyHere && s.over !== null && s.over !== other)) {
           this.stays(c.id, "other-side-left");
           continue;
         }

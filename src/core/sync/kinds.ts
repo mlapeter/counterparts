@@ -98,11 +98,13 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   settle: {
     fields: { pair: ref, a: memoryRef, b: memoryRef, how: text, holds: nul(memoryRef), over: nul(memoryRef), actor: text, why: nul(text), archived: flag, first: opt(first) },
     needs: (p) => [p.a, p.b],
-    // Its reason is all it has of anybody's words.
-    words: (p) => (p.why === null ? [] : [p.a, p.b]),
+    // Its reason is all it has of anybody's words. Either erased, that goes, and the answer stands: as `words`, all of it
+    // went, and the person's own answer was lost to one it had beaten (review, 2027-01-02).
+    words: none,
+    reasonOn: (p) => (p.why === null ? [] : [p.a, p.b]),
     wrote: "reason",
   },
-  "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text), withdrawn: opt(flag), of: opt(name) }, needs: (p) => [p.a, p.b], words: (p) => (p.why === null ? [] : [p.a, p.b]), wrote: "reason" },
+  "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text), withdrawn: opt(flag), of: opt(name) }, needs: (p) => [p.a, p.b], words: none, reasonOn: (p) => (p.why === null ? [] : [p.a, p.b]), wrote: "reason" },
 
   hold: { fields: { id: memoryRef, heldAt: num, with: nul(memoryRef), unnamed: flag, ...SAYS_IT }, needs: none, words: none, wrote: "none" },
   release: { fields: { id: memoryRef, heldAt: num }, needs: none, words: none, wrote: "none" },
@@ -198,7 +200,9 @@ export function withoutReason(a: AnyAction): AnyAction {
   const p = a.payload as unknown as Readonly<Record<string, unknown>> | null;
   if (!plain(p)) return a;
   const theirs = ["reason", "why"].filter((k) => typeof p[k] === "string" && !REASON_CODE.test(p[k]) && p[k] !== NO_LONGER_KEPT);
-  return theirs.length === 0 ? a : ({ ...a, payload: { ...p, ...Object.fromEntries(theirs.map((k) => [k, NO_LONGER_KEPT])) } } as unknown as AnyAction);
+  // An answer may be without one, and is told so elsewhere too (`merge/rows.ts`).
+  const instead = a.kind === "settle" || a.kind === "settle.undo" ? null : NO_LONGER_KEPT;
+  return theirs.length === 0 ? a : ({ ...a, payload: { ...p, ...Object.fromEntries(theirs.map((k) => [k, instead])) } } as unknown as AnyAction);
 }
 /** What is left of it once these are erased: without its reason where only that speaks of one of them. For one in its `words`, nothing is (`blanked`). */
 export const reasonCutFor = (a: AnyAction, erased: (id: Ref) => boolean): AnyAction => (a.payload !== null && reasonOn(a).some(erased) ? withoutReason(a) : a);
