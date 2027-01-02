@@ -8,21 +8,24 @@
  * store. Invented text only.
  */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
 import { holdForRemoval } from "../../src/core/removal-hold.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
+import { scriptArgs } from "../../src/adapters/runtime.js";
 import type { McpServer } from "../../src/adapters/mcp/index.js";
 import { DATABASE_FILE, Store } from "../../src/core/store/index.js";
 import { openDb } from "../../src/core/store/db.js";
 import { importCommand } from "../src/main.js";
 import { MOVE_IN_WORDS, MoveIn } from "../src/move-in.js";
-import { BEFORE_MERGE, BEFORE_MERGE_MS, beforeOf, sweepBefore } from "../src/move-in-merge.js";
+import { BEFORE_MERGE, BEFORE_MERGE_MS, beforeOf, copyBefore, sweepBefore } from "../src/move-in-merge.js";
 import { tenantDir } from "../src/tenants.js";
 import { tempRoot, tool } from "./helpers.js";
 import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
@@ -494,5 +497,37 @@ describe("the way back", () => {
     assert.ok(beforeOf(online.tenant, at)!.until <= Date.now() + BEFORE_MERGE_MS);
     assert.equal(sweepBefore(root, Date.now() + BEFORE_MERGE_MS), 1);
     assert.equal(existsSync(join(online.tenant, BEFORE_MERGE)), false);
+  });
+
+  test("a server killed while it makes the copy leaves nothing that is taken for one; the next time makes it whole", async () => {
+    const tenant = join(tmp.root, "t");
+    const store = Store.open({ dir: join(tenant, "store") });
+    closers.push(() => store.close());
+    store.put({ type: "memory", kind: "fact", body: "The invented ferry leaves at nine.", salience: { novelty: null, relevance: 0.5, emotional: 0, predictive: 0 } });
+    const db = openDb(join(store.dir, DATABASE_FILE));
+    db.exec("CREATE TABLE padding (x BLOB)");
+    db.exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) INSERT INTO padding SELECT randomblob(1000000) FROM n");
+    db.close();
+    const script = join(tmp.root, "copy.ts");
+    const from = (path: string): string => JSON.stringify(pathToFileURL(join(import.meta.dirname, path)).href);
+    writeFileSync(script, `import { Store } from ${from("../../src/core/store/index.ts")};\nimport { copyBefore } from ${from("../src/move-in-merge.ts")};\nconst [tenant, dir] = process.argv.slice(2) as [string, string];\ncopyBefore(tenant, Store.open({ dir }), Date.now());\n`);
+    const child = spawn(process.execPath, [...scriptArgs(script), tenant, store.dir], { stdio: "ignore", env: { ...process.env, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } });
+    const gone = new Promise((done) => child.once("exit", (_code, signal) => done(signal)));
+    const dir = join(tenant, BEFORE_MERGE);
+    const most = (): number => (existsSync(dir) ? Math.max(0, ...readdirSync(dir).map((f) => statSync(join(dir, f), { throwIfNoEntry: false })?.size ?? 0)) : 0);
+    while (most() < 1_000_000 && child.exitCode === null) await new Promise((r) => setTimeout(r, 1));
+    child.kill("SIGKILL");
+    assert.equal(await gone, "SIGKILL");
+    assert.ok(most() < statSync(join(store.dir, DATABASE_FILE)).size, "it was cut short");
+
+    assert.equal(beforeOf(tenant, Date.now()), null);
+    assert.equal(copyBefore(tenant, store, Date.now()), true);
+    const copy = openDb(beforeOf(tenant, Date.now())!.db);
+    try {
+      assert.equal(copy.get<{ n: number }>("SELECT COUNT(*) AS n FROM padding")?.n, 300);
+      assert.equal(copy.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories")?.n, store.list().length);
+    } finally {
+      copy.close();
+    }
   });
 });

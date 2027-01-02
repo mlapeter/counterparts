@@ -3491,7 +3491,8 @@ export const RESTORE_STEPS =
   "then counterparts verify --dir <store> --rebuild (with the embed key exported, or " +
   "the vectors are dropped and refilled over the following days). Everything comes back " +
   "with the copy — the memories, their versions and the journal are all in the database; " +
-  "the search index and the vectors are rebuilt. A copy holding operational.sqlite or " +
+  "the search index and the vectors are rebuilt. Going back loses what was saved after the " +
+  "copy was made, and brings back what was deleted after it: delete that again. A copy holding operational.sqlite or " +
   "prose/ is from BEFORE the floor changed and this build cannot open it: it is kept and " +
   "counted, never rotated, and the build tagged floor/v5-last reads it.";
 

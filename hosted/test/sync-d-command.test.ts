@@ -104,6 +104,7 @@ test("on, on a second computer, and what one remembers the other has", async () 
   assert.notEqual(was.row(early), undefined);
   assert.equal(was.syncRead((t) => t.on()), false);
   was.close();
+  assert.match(said.text, words("Going back to it loses what was saved since, and brings back what was deleted since"));
   // The sign-in is its owner's alone, and nobody reads it off the screen.
   const kept = readSignIn(dirOf("laptop"))!;
   assert.equal(statSync(signInPath(dirOf("laptop"))).mode & 0o777, 0o600);

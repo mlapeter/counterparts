@@ -74,6 +74,7 @@ import {
   isWithin,
 } from "../core/store/index.js";
 import { mkdirPrivate, paths } from "../core/store/index.js";
+import { wayBack } from "./sync/way-back.js";
 import type { Store } from "../core/store/index.js";
 import { openDb } from "../core/store/db.js";
 
@@ -406,9 +407,10 @@ export function runSnapshot(input: SnapshotRunInput): SnapshotRunReport {
   // directory, so a stale partial cannot be mistaken for anything and the count
   // of what was cleaned reaches the report even on a day that takes no copy.
   const cleaned = cleanPartials(dir, now, errors);
+  const spared = basename(wayBack(store)?.where ?? "") || null;
 
   if (input.config?.daily === false) {
-    const rotation = retireCopies(dir, cleaned, errors, now);
+    const rotation = retireCopies(dir, cleaned, errors, now, spared);
     if (rotation.deleted.length > 0) {
       note(
         counterpart,
@@ -491,7 +493,7 @@ export function runSnapshot(input: SnapshotRunInput): SnapshotRunReport {
     return done("failed", dir, null, 0, withCleaned(cleaned), null, errors, started);
   }
 
-  const rotation = rotate(dir, input.config?.keep, name, cleaned, errors, now);
+  const rotation = rotate(dir, input.config?.keep, name, cleaned, errors, now, spared);
   const mirror = mirrorTo(store, dir, name, input.config?.mirror, input.config?.keep, now, errors);
 
   note(
@@ -777,6 +779,8 @@ export function rotate(
   cleaned: number,
   errors: string[],
   now: number = Date.now(),
+  /** A copy with an end date of its own (`sync/way-back.ts`): neither counted nor taken here. */
+  spared: string | null = null,
 ): RotationReport {
   const limit = keepOf(keep);
   const read = readSnapshotsDir(dir);
@@ -784,7 +788,8 @@ export function rotate(
   const deleted: string[] = [];
   const rotationErrors: string[] = [];
   // Newest last. Everything before the final `limit` entries goes, oldest first.
-  const doomed = names.slice(0, Math.max(0, names.length - limit));
+  const counted = names.filter((n) => n !== spared);
+  const doomed = counted.slice(0, Math.max(0, counted.length - limit));
   for (const name of doomed) {
     if (name === justTaken) continue;
     try {
@@ -830,12 +835,13 @@ export function rotate(
  * daily or pre-migration, goes once it is `PRE_MIGRATION_KEEP_DAYS` old by the
  * date in its name. Younger ones stay, and so does anything that isn't ours.
  */
-function retireCopies(dir: string, cleaned: number, errors: string[], now: number): RotationReport {
+function retireCopies(dir: string, cleaned: number, errors: string[], now: number, spared: string | null): RotationReport {
   const read = readSnapshotsDir(dir);
   const deleted: string[] = [];
   const rotationErrors: string[] = [];
   // No daily copies to wait for, so the age alone decides, for both kinds.
   for (const name of expiredPreMigration([...read.names, ...read.preMigration], [], 0, now)) {
+    if (name === spared) continue;
     try {
       rmSync(join(dir, name), { recursive: true, force: true });
       deleted.push(name);
