@@ -16,7 +16,7 @@
  * drawing, so a reload (which starts this module over, at tron) draws right.
  */
 
-import type { SidebarTheme } from '../types'
+import type { SidebarTheme } from '../types/shapes'
 
 export type Palette = {
   /**
