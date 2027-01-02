@@ -5,7 +5,7 @@ import { needsOf, wordsOf } from "../../src/core/sync/kinds.js";
 import { newActionId } from "../../src/core/sync/record.js";
 import { ENTRY_FORMAT } from "../../src/core/sync/types.js";
 import type { ActionKind, AnyAction, MemoryAsWritten, Payloads } from "../../src/core/sync/types.js";
-import { SYNC_ERROR_HEADER, SYNC_PATHS } from "../../src/core/sync/wire.js";
+import { SYNC_ACCOUNT_HEADER, SYNC_ERROR_HEADER, SYNC_PATHS } from "../../src/core/sync/wire.js";
 import type { SyncRoute } from "../../src/core/sync/wire.js";
 import { Browser, bearer, csrfOf, followAllow, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -103,6 +103,7 @@ export async function signInComputer(r: Rig, ask: SignInAsk = {}): Promise<Signe
       const got = await fetch(endpoints.token_endpoint, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: reg.client_id, redirect_uri: redirectUri, code_verifier: verifier, resource: ask.tradeFor ?? resource }) });
       const t = (await got.json()) as { access_token: string; refresh_token: string; scope?: string; account?: string; account_id?: string; error?: string };
       if (got.status !== 200) return { refused: t.error ?? String(got.status), html };
+      if (typeof t.account_id === "string") whose.set(t.access_token, t.account_id);
       return { access: t.access_token, refresh: t.refresh_token, clientId: reg.client_id, browser, scope: t.scope, account: t.account, accountId: t.account_id, html };
     }
     if (loc.pathname === "/login") res = await signInByLink(r, browser, ask.email ?? "someone@example.com", "", loc.searchParams.get("next")!);
@@ -121,14 +122,27 @@ export interface Answered {
   readonly headers: Headers;
 }
 
-/** One call to the door, as a client makes it. */
+/** Whose each token is, for what a client says with every call. */
+const whose = new Map<string, string>();
+async function accountOf(origin: string, token: string): Promise<string | undefined> {
+  if (!whose.has(token)) {
+    const res = await fetch(`${origin}${SYNC_PATHS.identity}`, { method: "POST", headers: { "content-type": "application/json", ...bearer(token) }, body: '{"v":1}' });
+    await res.text();
+    const id = res.headers.get(SYNC_ACCOUNT_HEADER);
+    if (id !== null) whose.set(token, id);
+  }
+  return whose.get(token);
+}
+
+/** One call to the door, as a client makes it: it names the account the token is for, unless `fields` says otherwise. */
 export async function call(origin: string, token: string | null, route: SyncRoute | string, fields: unknown = {}, init: { readonly raw?: string; readonly headers?: Record<string, string>; readonly method?: string } = {}): Promise<Answered> {
   const path = Object.hasOwn(SYNC_PATHS, route) ? SYNC_PATHS[route as SyncRoute] : route;
   const method = init.method ?? "POST";
+  const meant = token !== null && init.raw === undefined && route !== "identity" && Object.hasOwn(SYNC_PATHS, route) && !Object.hasOwn(fields as object, "account") ? { account: await accountOf(origin, token) } : {};
   const res = await fetch(`${origin}${path}`, {
     method,
     headers: { "content-type": "application/json", ...(token === null ? {} : bearer(token)), ...init.headers },
-    ...(method === "GET" ? {} : { body: init.raw ?? JSON.stringify({ v: 1, ...(fields as object) }) }),
+    ...(method === "GET" ? {} : { body: init.raw ?? JSON.stringify({ v: 1, ...meant, ...(fields as object) }) }),
     signal: AbortSignal.timeout(60_000),
   });
   const text = await res.text();

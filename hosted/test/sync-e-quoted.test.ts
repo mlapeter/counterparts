@@ -70,6 +70,9 @@ async function world(run: (w: World) => Promise<void>): Promise<void> {
   };
   const round = async (c: Computer): Promise<void> => {
     await c.receive();
+    // As the door notes it: this one has read some, and not yet all, so the log goes on holding its words. One that never
+    // read is waited for a day only, and these tests are about what a search takes out, not about age.
+    log.seen(`cmp_${c.name}`, 1);
     sweepHeldRemovals(c.store, { now: c.now });
     for (let k = 0; k < 2; k += 1) {
       c.store.syncStep((t) => t.db.run("UPDATE sync_queue SET tried_at = ?, tries = tries + 1 WHERE state = 'queued'", c.now));

@@ -17,6 +17,7 @@
  *   project that only such memories or folders say.
  *   WHATEVER FOLLOWS a waiting entry on the same thing waits behind it, so the
  *   others never have a later change without the one before.
+ *   MY PAGE doesn't wait: its copy goes without what rests on one (`page-cut.ts`).
  *   A NIGHT WAITS WHOLE for settings that can't be read. Not for a folder that is
  *   off, which may be for good: it is told of without those, as a night over
  *   memories kept here is (`Store#settleHeldFolders` takes its mark off them).
@@ -26,6 +27,7 @@
 import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { MERGE_DAY_ARCHIVES } from "./defaults.js";
 import { isCard } from "./describe.js";
+import { NightWords } from "./night-words.js";
 import { readJson } from "./tables.js";
 import { KINDS_PAST_FULL } from "./wire.js";
 import type { Store } from "../store/index.js";
@@ -116,6 +118,7 @@ export function waitingNow(store: Store, t: SyncTables, enough = Number.POSITIVE
  */
 export function waitsItself(store: Store, t: SyncTables): (a: AnyAction) => Waits | null {
   const asked = new Map<Ref, Staying>();
+  const words = new NightWords(store);
   const staying = (id: Ref): Staying => {
     let s = asked.get(id);
     if (s === undefined) {
@@ -128,9 +131,9 @@ export function waitsItself(store: Store, t: SyncTables): (a: AnyAction) => Wait
   return (a) => {
     if (wordless(a) || KINDS_PAST_FULL.has(a.kind)) return null;
     const states = [...new Set([...a.needs, ...a.words])].map(staying);
-    // The page names nobody; its trace says what it rests on. For a folder that is off it is cut instead.
-    if (a.kind === "page.write") states.push(...texts(bagOf(bagOf(bagOf(a.payload)["meta"])["trace"])["cites"]).map(staying).filter((s) => s === "unread"));
     states.push(saysUnnamed(store, t, a, staying));
+    // A night's short words, and whether the night had one that stays can't be told.
+    if (words.of(a).unread) states.push("unread");
     return waits(any(states.filter((s) => s !== "kept")));
   };
 }
