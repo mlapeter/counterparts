@@ -6,102 +6,21 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-import { runOnce } from "../../src/adapters/claude-code/bin/runner.js";
-import { run } from "../../src/adapters/cli/index.js";
-import { openServer } from "../../src/adapters/mcp/index.js";
 import { NODE_HOOKS } from "../../src/adapters/runtime.js";
 import { SYNC_SERVER, accountOf } from "../../src/adapters/sync/account.js";
-import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { ROUND, turnOn } from "../../src/adapters/sync/round.js";
 import { readSignIn, readUnanswered, writeUnanswered } from "../../src/adapters/sync/sign-in-file.js";
-import { Store } from "../../src/core/store/index.js";
-import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
-import type { Rig } from "./oauth-rig.js";
+import { ANN, BOB, cli, dirOf, holds, laterThanItsLease, on, otherOf, peek, press, r, remember, root, start, stop, worker } from "./sync-d-rig.js";
 
-const ANN = "ann@example.com";
-const BOB = "bob@example.com";
-let root: string;
-let r: Rig;
-before(async () => {
-  root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-turn-on-"));
-  r = await rig(join(root, "hosted"), { sync: true });
-  writeFileSync(join(root, "claude-code.json"), "{}");
-});
-after(async () => {
-  await r.close();
-  rmSync(root, { recursive: true, force: true });
-});
+before(() => start("sync-d-turn-on"));
+after(stop);
 
-const browsers = new Map<string, Browser>();
-/** What a person does in the browser page the command opened. */
-async function press(url: string, email: string): Promise<void> {
-  const who = browsers.get(email) ?? new Browser(r.origin);
-  browsers.set(email, who);
-  let res = await who.go(url);
-  for (let i = 0; i < 12; i += 1) {
-    if (res.status === 200) {
-      res = await followAllow(who, await who.form(new URL(res.url).pathname, { csrf: csrfOf(await res.text()), decision: "allow" }));
-      continue;
-    }
-    const at = new URL(res.headers.get("location") ?? "", r.origin);
-    if (at.origin !== r.origin) return void (await fetch(at));
-    res = at.pathname === "/login" ? await signInByLink(r, who, email, "", at.searchParams.get("next")!) : await who.go(at.toString());
-  }
-  throw new Error(`the browser stopped at ${res.url}`);
-}
-
-const dirOf = (name: string): string => join(root, name);
-interface How { readonly as?: string; readonly fetch?: FetchLike; readonly mine?: () => Promise<string> }
-async function cli(name: string, args: string[], how: How = {}): Promise<{ code: number; text: string }> {
-  const out: string[] = [];
-  let pressed: Promise<void> = Promise.resolve();
-  const code = await run([...args, "--dir", dirOf(name)], {
-    io: { out: (l) => out.push(l), err: (l) => out.push(l), prompt: async (q: string) => (q.startsWith("Is that your account?") ? await (how.mine?.() ?? "yes") : new URL(r.origin).host) },
-    env: {},
-    home: join(root, "home"),
-    sync: { ...(how.fetch === undefined ? {} : { fetch: how.fetch }), open: (url) => void (pressed = press(url, how.as ?? ANN)) },
-  });
-  await pressed;
-  return { code, text: out.join("\n") };
-}
-const on = (name: string, how: How = {}): ReturnType<typeof cli> => cli(name, ["sync", "--on", "--server", r.origin], how);
-
-async function remember(name: string, scope = dirOf(name)): Promise<string> {
-  const server = openServer({ dir: dirOf(name), session: `sess_${name}`, scope, timeZone: "UTC" });
-  try {
-    return String((await server.call("remember", { text: `The kiln of ${name} was bought at an auction in spring.` })).structuredContent["id"]);
-  } finally {
-    server.counterpart.close();
-  }
-}
-function peek<T>(name: string, f: (s: Store) => T): T {
-  const store = Store.open({ dir: dirOf(name) });
-  try {
-    return f(store);
-  } finally {
-    store.close();
-  }
-}
-const holds = (name: string, id: string): boolean => peek(name, (s) => s.row(id) !== undefined);
 const tied = (name: string): { on: boolean; account: string | null; owed: boolean; signedIn: boolean } =>
   peek(name, (s) => ({ ...s.syncRead((t) => ({ on: t.on(), account: accountOf(t)?.email ?? null, owed: t.get(ROUND.ROWS_OWED) !== undefined }))!, signedIn: readSignIn(s.dir) !== null }));
-const worker = (name: string, now = (): number => Date.now()): ReturnType<typeof runOnce> =>
-  runOnce({ config: { dataDir: dirOf(name), snapshots: { daily: false } }, embedder: null, now, sync: { fetch: (url, init) => fetch(url, init), only: true } });
-/** What a killed round held until its time ran out. */
-const laterThanItsLease = (name: string): void => peek(name, (s) => s.syncStep((t) => t.set(ROUND.LEASE, null)));
-/** Another computer of theirs, with everything their account has. */
-async function otherOf(email: string, name: string): Promise<void> {
-  if (!peekable(name)) await cli(name, ["init"]);
-  const said = await on(name, { as: email });
-  assert.equal(said.code, 0, said.text);
-}
-const made = new Set<string>();
-const peekable = (name: string): boolean => made.has(name) || !made.add(name);
 
 /** `sync --on` in a process that kills itself before or after the first request to `path`. */
 async function killedAt(name: string, path: string, when: string): Promise<void> {
@@ -155,14 +74,14 @@ for (const [path, when, whole] of [["/sync/register", "before", false], ["/sync/
       assert.equal(await r.app.oauth.authenticateSync(left.signIn.access), null);
       const again = await on(name);
       assert.equal(again.code, 0, again.text);
-      assert.equal(peek(name, (s) => s.syncRead((t) => t.computer())), registered);
+      assert.equal(peek(name, (s) => s.syncRead((t) => t.computer())), (JSON.parse(registered!) as { computer: string }).computer);
     }
     await otherOf(ANN, "anns-other");
     assert.equal(holds("anns-other", id), true);
     assert.ok(peek("anns-other", (s) => s.row(id)?.meta)?.includes(`github.com/someone/${name}`), "with its project");
     await cli(name, ["sync", "--off"]);
     const bobs = await on(name, { as: BOB });
-    assert.match(bobs.text, /synced with another account before \(ann@example\.com\)/);
+    assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
     await otherOf(BOB, "bobs-other");
     assert.equal(holds("bobs-other", id), false);
   });
@@ -196,7 +115,7 @@ test("a yes typed in one terminal after another one joined somebody else's accou
     return "yes";
   } });
   assert.notEqual(bobs.code, 0);
-  assert.match(bobs.text, /synced with another account before \(ann@example\.com\)/);
+  assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
   await annStays("late", id);
 });
 
@@ -213,7 +132,7 @@ test("the same when it was joined after the yes, just before the step that would
     return res;
   } });
   assert.equal(once, true);
-  assert.match(bobs.text, /synced with another account before \(ann@example\.com\)/);
+  assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
   await annStays("later", id);
 });
 
@@ -225,7 +144,7 @@ test("the same for a yes by its code, for a sign-in that waited while another wa
   writeUnanswered(dirOf("coded"), u);
   const asked: string[] = [];
   const said = await cli("coded", ["sync", "--yes", "4821"], { fetch: async (url) => (asked.push(new URL(url).pathname), new Response("{}")) });
-  assert.match(said.text, /synced with another account before \(ann@example\.com\)/);
+  assert.match(said.text, /synced with another account before \(a…@example\.com\)/);
   assert.deepEqual(asked, ["/oauth/revoke"]);
   assert.equal(readUnanswered(dirOf("coded")), null);
   await annStays("coded", id);
