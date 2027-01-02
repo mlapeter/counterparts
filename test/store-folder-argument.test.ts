@@ -14,7 +14,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../src/adapters/config.js";
+import { Dashboard } from "../src/adapters/dashboard/index.js";
 import { launchOptions } from "../src/adapters/mcp/bin/serve.js";
+import { openServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { SpanBuffer } from "../src/core/remember/spans.js";
 import { Store, StoreError } from "../src/core/store/index.js";
@@ -41,6 +43,8 @@ describe("a mistake in the argument", () => {
     ["Store.open", (o) => Store.open(o as never)],
     ["Counterpart.open", (o) => Counterpart.open(o as never)],
     ["SpanBuffer", (o) => new SpanBuffer(o as never)],
+    ["openServer", (o) => openServer(o as never)],
+    ["Dashboard.open", (o) => Dashboard.open(o as never)],
   ];
   for (const [name, open] of openers) {
     test(`${name} refuses it, says what was passed, and opens nothing`, () => {
@@ -51,6 +55,7 @@ describe("a mistake in the argument", () => {
         for (const [given, said] of [
           ["/a/folder", 'the string "/a/folder" instead of options'],
           [null, "null instead of options"],
+          ["a line somebody wrote", "a string of 21 characters instead of options"],
           [7, "a number instead of options"],
           [["/a/folder"], "a list instead of options"],
           [{ dir: undefined }, "dir: undefined"],
@@ -71,6 +76,12 @@ describe("a mistake in the argument", () => {
       }
     });
   }
+
+  test("a missing value where the options go is a mistake; no argument at all is the default", () => {
+    const missing = undefined as unknown as { dir: string };
+    expect(refusal(() => Store.open(missing))).toEqual({ code: "DIR_ARGUMENT_REFUSED", passed: "undefined instead of options" });
+    expect(refusal(() => Counterpart.open(missing))).toEqual({ code: "DIR_ARGUMENT_REFUSED", passed: "undefined instead of options" });
+  });
 
   test("a blank folder in the configuration, the environment or a flag is none, and is never passed on", () => {
     for (const blank of ["", "  "]) {

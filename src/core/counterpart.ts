@@ -874,8 +874,8 @@ export class Counterpart {
     if (opts.identity !== undefined) this.self.ensureIdentityCore(opts.identity);
   }
 
-  static open(opts: CounterpartOptions = {}): Counterpart {
-    return new Counterpart(opts);
+  static open(opts?: CounterpartOptions): Counterpart {
+    return new Counterpart(arguments.length === 0 ? {} : (opts as CounterpartOptions));
   }
 
   close(): void {

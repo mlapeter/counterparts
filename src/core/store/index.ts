@@ -1379,8 +1379,9 @@ export class Store {
     }
   }
 
-  static open(opts: StoreOptions = {}): Store {
-    return new Store(opts);
+  /** `open()` is the default store; `open(undefined)` is a missing value, and refused (`paths.ts#chosenDir`). */
+  static open(opts?: StoreOptions): Store {
+    return new Store(arguments.length === 0 ? {} : (opts as StoreOptions));
   }
 
   private closed = false;

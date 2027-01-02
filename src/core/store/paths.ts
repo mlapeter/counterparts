@@ -257,9 +257,12 @@ export function dataDir(env: Record<string, string | undefined> = process.env): 
 /** Keys somebody passes meaning `dir`, as a configuration or a tool spells it. None is an option here. */
 const MEANT_DIR = ["dataDir", "storeDir", "directory", "folder", "path"] as const;
 
-/** A value, named for a refusal: what it is, and a text's first characters. */
+/** A value, named for a refusal: what it is. A folder's path is quoted; any other text might be somebody's words, so only its length (§5 G10). */
 function named(v: unknown): string {
-  if (typeof v === "string") return v.trim().length === 0 ? "a blank string" : `the string ${JSON.stringify(v.slice(0, 120))}`;
+  if (typeof v === "string") {
+    if (v.trim().length === 0) return "a blank string";
+    return /^(~|\.{1,2})?\/[^\n]*$/.test(v) ? `the string ${JSON.stringify(v.slice(0, 120))}` : `a string of ${v.length} characters`;
+  }
   if (v === null || v === undefined) return String(v);
   return Array.isArray(v) ? "a list" : typeof v === "object" ? "an object" : `a ${typeof v}`;
 }
