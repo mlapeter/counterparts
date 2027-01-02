@@ -564,12 +564,12 @@ export async function pictured(p: Place): Promise<Record<string, unknown>> {
   });
 }
 
-/** What is in recall, the same in every one of these places: words, tags, feelings, dates, people, marks. Leaves out what CONTRACT section 4 leaves to each store: what its own librarian archived and the tags its own nights took from people's cards, my page and `Me`, and the starters. */
+/** What is in recall, the same in every one of these places: words, tags, feelings, dates, people, marks. Leaves out what CONTRACT section 4 leaves to each store: what its own librarian archived and the tags its own nights took from people's cards, my page and `Me`, and the starters; what stays on a computer (`STAYS`); and handoffs, which the online memory has no folder for. */
 export async function alike(...places: Place[]): Promise<void> {
   const seen = [];
   for (const p of places) {
     const all = Object.entries(await pictured(p)) as [string, Said][];
-    seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told").map(([id, m]): [string, Said] => [id, { ...m, tags: (m["tags"] as string[]).filter((t) => !t.endsWith(":card")) }]).sort(([a], [b]) => (a < b ? -1 : 1))) });
+    seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told" && !JSON.stringify(m).toLowerCase().includes(STAYS) && !/"role":"(?:handoff|page)"/.test(JSON.stringify(m["meta"]))).map(([id, m]): [string, Said] => [id, { ...m, tags: (m["tags"] as string[]).filter((t) => !t.endsWith(":card")) }]).sort(([a], [b]) => (a < b ? -1 : 1))) });
   }
   const first = seen[0]!;
   for (const s of seen.slice(1)) {
@@ -577,6 +577,14 @@ export async function alike(...places: Place[]): Promise<void> {
     assert.deepEqual(s.has, first.has, `${s.name} isn't as ${first.name}`);
   }
 }
+/** My page's words, as `self_page` shows them: on each store a page of its own, and the same words. */
+export async function pageAlike(words: RegExp, ...places: Place[]): Promise<void> {
+  const bodies = [];
+  for (const p of places) bodies.push(await p.look((s) => s.list({ type: "schema", archived: false }).filter((id) => IS_PAGE.test(s.row(id)!.meta)).map((id) => s.readProse(id).body)));
+  for (const b of bodies) assert.deepEqual(b, bodies[0]);
+  assert.match(String(bodies[0]), words);
+}
+const IS_PAGE = /"role":"page"/;
 const difference = (a: Said, b: Said): string => JSON.stringify([a, b].map((x, i) => Object.entries(x).filter(([id]) => !(id in (i === 0 ? b : a))).map(([id, m]) => `${id}: ${String((m as Said)["body"]).slice(0, 80)}`)));
 
 /** A night that makes one memory of two, journals it, and reflects. */
@@ -604,9 +612,157 @@ export async function level(...ms: Machine[]): Promise<void> {
   }
 }
 
-/** Nothing queued, set aside, waiting or refused on this computer; `but` names the reasons that are right. */
+/** Nothing queued, set aside, waiting or refused on this computer; `but` names the reasons that are right. What waits for a folder that is off may be there (`heldForOffFolders`). */
 export async function settled(p: Place, but: readonly string[] = []): Promise<void> {
   const s = await p.look((store) => syncState(store));
   const left = Object.fromEntries(Object.entries({ ...s.refused, ...s.waiting, ...s.aside }).filter(([k]) => !but.includes(k)));
-  assert.deepEqual({ left, toSend: p.name === "online" ? 0 : s.toSend, held: s.heldForFolders, trouble: s.trouble }, { left: {}, toSend: 0, held: 0, trouble: null }, p.name);
+  assert.deepEqual({ left, toSend: p.name === "online" || s.heldForOffFolders > 0 ? 0 : s.toSend, held: s.heldForFolders, trouble: s.trouble }, { left: {}, toSend: 0, held: 0, trouble: null }, p.name);
 }
+
+// ── what should be so ───────────────────────────────────────────────────────
+
+interface Entry {
+  readonly id: string;
+  readonly text: string;
+  /** A word no other memory has, but an earlier or a later wording of it. */
+  readonly mark: string;
+  /** What a question about it says. */
+  readonly ask: string;
+  is: "live" | "put away" | "deleted" | "erased";
+  /** Deleted then. */
+  at?: number;
+  /** It stays on this computer. */
+  only?: Machine;
+  /** One a night made stands for it: it is shown under that one. */
+  under?: true;
+  /** Put away on this computer, by a correction that stays there. */
+  awayOn?: Machine;
+}
+
+/** Begins every word that must never leave its computer, in a memory, a folder's name or a git address. */
+export const STAYS = "quenby";
+
+/**
+ * EVERY MEMORY THERE EVER WAS, and what has to have become of it: kept by what
+ * the person did, never by what a store says. `check` asks every place. A text
+ * says its own mark between asterisks, which are taken out before it is saved. One that will be erased also says, between
+ * underscores, the word to ask for it by: a question's own words are kept up to 14
+ * days on a clock of their own (`clearIdleCarries`), and would be found by the
+ * search for the mark.
+ */
+const spent: Record<string, number> = {};
+const clocked = async <T>(k: string, f: () => Promise<T> | T): Promise<T> => { const t = performance.now(); try { return await f(); } finally { spent[k] = (spent[k] ?? 0) + performance.now() - t; } };
+process.on("exit", () => console.log(spent));
+export class Book {
+  readonly all: Entry[] = [];
+  private readonly w: World;
+  constructor(w: World) {
+    this.w = w;
+  }
+
+  /** The newest wording with this mark. */
+  id(mark: string): string {
+    const e = this.all.filter((x) => x.mark === mark).at(-1);
+    assert.ok(e !== undefined, mark);
+    return e.id;
+  }
+  private of(id: string): Entry {
+    const e = this.all.find((x) => x.id === id);
+    assert.ok(e !== undefined, id);
+    return e;
+  }
+  private add(id: string, marked: string, over: Partial<Entry> = {}): string {
+    const mark = /\*(\w+)\*/.exec(marked)?.[1];
+    assert.ok(mark !== undefined, `no mark in: ${marked}`);
+    this.all.push({ id, text: plain(marked), mark, ask: /_(\w+?)_/.exec(marked)?.[1] ?? mark, is: "live", ...over });
+    return id;
+  }
+
+  async save(p: Place, marked: string, more: Said = {}, at?: string): Promise<string> {
+    time.pass(MINUTE);
+    return this.add(await save(p, plain(marked), more, at), marked);
+  }
+  async correct(p: Place, id: string, marked: string): Promise<string> {
+    time.pass(MINUTE);
+    const next = await correct(p, id, plain(marked));
+    this.of(id).is = "put away";
+    return this.add(next, marked);
+  }
+  /** A correction of a shared memory whose folder is off since: new words, so they stay on this computer. */
+  async correctHere(m: Machine, id: string, marked: string): Promise<string> {
+    time.pass(MINUTE);
+    const next = await correct(m, id, plain(marked));
+    this.of(id).awayOn = m;
+    return this.add(next, marked, { only: m });
+  }
+  async forget(p: Place, id: string): Promise<void> {
+    time.pass(MINUTE);
+    const said = await forget(p, id);
+    assert.equal(said?.["ok"], true, JSON.stringify(said));
+    Object.assign(this.of(id), { is: "deleted", at: time.now() });
+  }
+  async undo(p: Place, id: string): Promise<void> {
+    time.pass(MINUTE);
+    const said = await undo(p, id);
+    // On a computer it counts once the account has it, which is before anyone is asked again.
+    assert.ok(said?.["ok"] === true || said?.["reason"] === "waits-for-account", JSON.stringify(said));
+    this.of(id).is = "live";
+  }
+  /** What a night there made of others. */
+  async found(p: Place, marked: string, from: readonly string[]): Promise<string> {
+    const id = await p.look((s) => s.list({ type: "memory", archived: false }).find((m) => s.readProse(m).body === plain(marked)));
+    assert.ok(id !== undefined, marked);
+    for (const x of from) this.of(x).under = true;
+    return this.add(id, marked);
+  }
+  stays(ids: readonly string[], on: Machine): void {
+    for (const id of ids) this.of(id).only = on;
+  }
+
+  /** `unheard`: marks, by their beginning, of what some of these places can't know yet. */
+  async check(places: readonly Place[], but: { readonly unheard?: readonly string[] } = {}): Promise<void> {
+    const wrong: string[] = [];
+    for (const e of this.all) {
+      if (e.is === "deleted" && time.now() - e.at! > DAY) e.is = "erased";
+      if (but.unheard?.some((m) => e.mark.startsWith(m)) === true) continue;
+      for (const p of places) {
+        const got = await clocked("standing", () => standing(p, e.id));
+        const mine = e.only === undefined || e.only === p;
+        const should = !mine ? "never here" : e.awayOn === p && e.is === "live" ? "put away" : e.is;
+        // What a night made one of may be put away by a store's own librarian, each on its own day (CONTRACT §10).
+        if (e.under === true && e.is === "live" && got.is === "put away" && got.text === e.text) continue;
+        if (got.is !== should && !(should === "erased" && got.is === "never here")) wrong.push(`${p.name}: "${e.text}" is ${got.is}, not ${should}`);
+        else if ((should === "live" || should === "put away") && got.text !== e.text) wrong.push(`${p.name}: "${e.text}" reads "${String(got.text)}"`);
+        // And as the person would ask. An earlier wording may be named under the one that stands.
+        if (should === "put away" || e.only === p || (e.under === true && should === "live")) continue;
+        const has = (await clocked("recalled " + p.name, () => recalled(p, `what about ${e.ask}?`))).includes(JSON.stringify(e.text).slice(1, -1));
+        if (has !== (should === "live")) wrong.push(`${p.name}: asked about ${e.ask}, the answer ${has ? "has" : "hasn't"} "${e.text}"`);
+      }
+    }
+    const on = this.w.machines.filter((m) => places.includes(m));
+    const account = ["the account", join(this.w.root, "hosted")] as const;
+    // THE ERASED: in no store and nothing beside one, nor in the account. A copy of a whole disk and a snapshot aren't stores.
+    for (const mark of new Set(this.all.filter((x) => x.is === "erased").map((x) => x.mark))) {
+      if (this.all.some((x) => x.mark === mark && x.is !== "erased")) continue;
+      for (const [name, dir] of [...on.map((m) => [m.name, m.dir] as const), account]) {
+        const left = await clocked("files", () => filesSaying(dir, mark));
+        if (left.length > 0) wrong.push(`${name}: "${mark}" was erased and is still in ${left.join(", ")}`);
+      }
+    }
+    // WHAT STAYS: in no request, no other computer's folder, and not in the account.
+    const keeper = this.all.find((e) => e.only !== undefined)?.only;
+    if (keeper !== undefined) {
+      assert.ok(filesSaying(keeper.dir, STAYS).length > 0, "the search finds what is there");
+      const went = this.w.requestsSaying(STAYS);
+      if (went.length > 0) wrong.push(`what stays was sent: ${[...new Set(went)].join(", ")}`);
+      for (const [name, dir] of [...this.w.machines.filter((m) => m !== keeper).map((m) => [m.name, m.home] as const), account]) {
+        const left = await clocked("files", () => filesSaying(dir, STAYS));
+        if (left.length > 0) wrong.push(`${name}: what stays is in ${left.join(", ")}`);
+      }
+    }
+    if (wrong.length > 0 && process.env["K_KEEP"] !== undefined) for (const m of on) cpSync(m.dir, join(process.env["K_KEEP"], m.name), { recursive: true });
+    if (wrong.length > 0 && process.env["K_KEEP"] !== undefined) cpSync(join(this.w.root, "hosted"), join(process.env["K_KEEP"], "hosted"), { recursive: true });
+    assert.deepEqual(wrong, []);
+  }
+}
+const plain = (marked: string): string => marked.replaceAll(/[*_]/g, "");
