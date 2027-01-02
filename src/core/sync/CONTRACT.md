@@ -87,6 +87,10 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 
 **A settle and what it did travel once** (`merge/rows.ts`). A memory a settle weakened goes as strong as it was without that settle, and one it took out of recall goes in recall: the settle does both where it arrives, and so its undo can put both back. Where the other memory of the pair stays on its computer no settle is sent, and the memory goes as it stands. A settle taken back is sent too (`settle.undo`); put together from a file, it takes back only the settle that computer brought, if that still stands.
 
+**What comes for a memory on a delete** (`merge/meet.ts`) waits as needing it: an undo lets it land in the log's order, an erase empties it.
+
+**A card's text that says a name only a memory kept here says**, in a sentence, stays here whole; its plain name goes (`as-written.ts#cardToSend`). A card named after the home folder stays.
+
 **A folder's own memories** (`waiting.ts`; working default, 2027-01-01). Whether a folder keeps its memories here is asked when a change is recorded and again when it would go.
 
 - **Its setting can't be read:** everything with words about its memories waits in the queue, and so does a whole night that touched one. It goes, or leaves the queue, once the setting reads.

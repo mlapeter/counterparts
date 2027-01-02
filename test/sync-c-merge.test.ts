@@ -391,6 +391,40 @@ describe("a whole life", () => {
     expect(a.store.readProse(card).meta["aliases"]).toEqual(aliases);
   });
 
+  for (const [what, name, open_, body, left] of [
+    ["inside a longer word of one that goes", "Zan", "Odile grows zantedeschia.", "# Odile\n\nAlso called: Zan\n", "# Odile"],
+    ["in a line older than the list", "Zanzibarrow", "Odile, or Ott, can't eat walnuts.", "# Odile\n\nMends kilns.\n\nAlso called: Zanzibarrow, Ott\n", "# Odile\n\nMends kilns.\n\nAlso called: Ott\n"],
+    ["in a sentence of the card: its text stays here, its plain name goes", "Zanzibarrow", "Odile can't eat walnuts.", "# Odile\n\nEveryone at the clinic says Zanzibarrow.\n", "# Odile\n"],
+  ] as const) {
+    test(`a name only a kept memory says, ${what}`, async () => {
+      const [a, b] = [await lived("a"), await lived("b")];
+      await save(a, { title: "Flue", text: `Odile, whom we call ${name}, fixed the flue.`, people: ["Odile"] });
+      const other = openServer({ dir: a.dir, session: "sess_open", scope: "/work/open", storeNow: () => a.now, timeZone: "UTC" });
+      await other.call("remember", { title: "Walnuts", text: open_, people: ["Odile"] });
+      other.counterpart.close();
+      const card = a.store.list({ type: "schema" }).find((id) => a.store.row(id)!.title === "Odile")!;
+      const meta = (aliases: string[]) => ({ ...a.store.readProse(card).meta, aliases });
+      a.store.revise(card, { body, meta: meta([name]), reason: "edit" } as never);
+      // The list as it is now, which the line may not say.
+      a.store.revise(card, { meta: meta(what.startsWith("in a line") ? ["Ott"] : [name]), reason: "alias-op" } as never);
+      a.store.fenceWith((folder) => folder === "/work/a");
+      b.store.fenceWith(() => false);
+      await firstMerge(a, b);
+      expect(b.store.row(card)?.title).toBe("Odile");
+      expect(b.store.row(card)!.body.trim()).toBe(left.trim());
+      // Then said once more, with sync on: its words with the list, its words alone, and the list alone.
+      a.did(() => a.store.revise(card, { body: `# Odile\n\n${name} again.\n`, meta: meta([name]), reason: "edit" } as never));
+      a.did(() => a.store.revise(card, { body: `# Odile\n\n${name} once more.\n`, reason: "edit" } as never));
+      a.did(() => a.store.revise(card, { meta: meta([name, "Ott"]), reason: "alias-op" } as never));
+      await exchange(a, b);
+      const sent = JSON.stringify(await log.read((await log.identity()).log, 0, 10_000));
+      expect(new RegExp(`\\b${name}\\b`).test(sent)).toBe(false);
+      expect(unlanded(b)).toEqual([]);
+      expect(a.store.row(card)!.body).toContain(`${name} once more`);
+      expect(b.store.row(card)!.body.trim()).toBe(left.trim());
+    });
+  }
+
   test("what a night made from a memory kept here and only waits to go is taken back when the rows are read", async () => {
     const a = await lived("a");
     a.store.fenceWith((folder) => folder === "/work/a");

@@ -19,7 +19,7 @@
  */
 import { isAbsolute } from "node:path";
 
-import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, withoutKeptNames } from "./as-written.js";
+import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, cardToSend } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
@@ -346,10 +346,17 @@ function revisedDraft(store: Store, note: Extract<Note, { did: "revised" }>): Ac
     return { kind: "remind.move", at, payload: { id, from: note.from, to: patch.eventDate, successor, meta: bag } };
   }
   if (row?.type === "schema" && meta !== undefined && meta["role"] === "entity" && Array.isArray(meta["aliases"])) {
-    const card = withoutKeptNames(store, id, { body: patch.body ?? "", meta });
-    return { kind: "card.revise", at, payload: { id, saw, ...(patch.title === undefined ? {} : { title: patch.title }), ...(patch.body === undefined ? {} : { body: card.body }), aliases: card.meta["aliases"] as string[], model, reason } };
+    const card = cardToSend(store, id, { body: patch.body ?? "", meta });
+    return { kind: "card.revise", at, payload: { id, saw, ...(patch.title === undefined ? {} : { title: patch.title }), ...(patch.body === undefined || card.body === null ? {} : { body: card.body }), aliases: card.aliases, model, reason } };
   }
   const { meta: _meta, ...rest } = patch;
   void _meta;
+  // A card's words alone. They stay here if they say a name only a memory kept here says.
+  if (patch.body !== undefined && row !== undefined && isCard(row)) {
+    const { body } = cardToSend(store, id, { body: patch.body, meta: store.readProse(id).meta });
+    const { body: _body, ...others } = rest;
+    void _body;
+    return { kind: "revise", at, payload: { id, saw, ...others, ...(body === null ? {} : { body }), ...(meta === undefined ? {} : { meta }), model: body === null ? null : model, reason } };
+  }
   return { kind: "revise", at, payload: { id, saw, ...rest, ...(meta === undefined ? {} : { meta }), model, reason } };
 }

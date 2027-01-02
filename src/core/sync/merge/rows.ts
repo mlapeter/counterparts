@@ -33,7 +33,7 @@ import { isHome } from "../../counterpart-projects.js";
 import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
-import { asWritten, strengthAsWritten, withoutKeptNames } from "../as-written.js";
+import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { UNNAMED, WITH, asksOf, cutFrom, plainReason } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
@@ -568,8 +568,7 @@ class Reader {
     const parts: VersionAsWritten[][] = [[]];
     let used = 0;
     const cut = this.cutOf(id);
-    // Names that go with the card as it stands have been looked at: only a version with another is looked at again.
-    const names = new Set(textsOf(whole.memory.meta["aliases"]));
+    const said = whole.memory.meta["role"] === "entity" ? saidOfCard(this.store, id) : undefined;
     for (const v of this.store.versions(id).filter((x) => x.successor_id === null && x.body !== "").sort((x, y) => y.seq - x.seq)) {
       if (cut?.versions.has(v.seq) === true) {
         this.stays(id, QUOTED_ERASED);
@@ -580,7 +579,7 @@ class Reader {
         continue;
       }
       const as = versionAsWritten(v);
-      const written = textsOf(as.meta["aliases"]).every((a) => names.has(a)) ? as : withoutKeptNames(this.store, id, as);
+      const written = said === undefined ? as : withoutKeptNames(this.store, id, as, said);
       const n = size(written) + 1;
       if (n > room) {
         this.stays(id, "version-too-big");
