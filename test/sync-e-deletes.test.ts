@@ -75,7 +75,7 @@ async function worker(c: Computer): Promise<void> {
 }
 /** One round with the account, as the worker runs it, and then the worker's own pass. */
 async function round(c: Computer): Promise<void> {
-  expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store) })).stopped).toBeNull();
+  expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store, { now: c.now }) })).stopped).toBeNull();
   await worker(c);
 }
 async function rounds(...cs: Computer[]): Promise<void> {
@@ -1395,6 +1395,51 @@ describe("a computer that had sync off while the others went on", () => {
     for (const x of [a, b]) expect([x.name, holding(x.dir, MARK)]).toEqual([x.name, []]);
     expect([a.store.versions(one)[0]?.reason, a.store.row(two)?.archived_reason]).toEqual([TAKEN_OUT, TAKEN_OUT]);
     expect(a.store.syncRead((t) => t.db.all("SELECT reason FROM core_events WHERE memory_id = ?", three))).toEqual([{ reason: `me (was unmarked): ${TAKEN_OUT}` }]);
+  });
+
+  test("cut short while it looks for what still says it, an erase has done nothing and doesn't say it is complete; the next turn does all of it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    const [nine, ten] = [await save(a, "The mill closes at nine on Fridays."), await save(a, "The mill closes at ten on Fridays.")];
+    const pair = await answer(a, ten, nine);
+    await rounds(a, b);
+    await remove(a, id);
+    await rounds(a, b);
+    const ops = a.store["ops"];
+    ops.run("CREATE TRIGGER stopped_here BEFORE UPDATE OF why ON contradiction_settles BEGIN SELECT RAISE(ABORT, 'stopped here'); END");
+    pass(DAY + HOUR);
+    await rounds(a);
+    const stages = (): string[] => a.store.removalRecord(id).map((r) => r.stage);
+    expect([stages().includes("erasing"), stages().includes("complete"), a.store.row(id)?.body]).toEqual([true, false, WORDS]);
+    expect(reasonOf(a, pair)).toEqual([["settle", expect.stringContaining(MARK)]]);
+    expect(await found(a, id)).toBe(false);
+    ops.run("DROP TRIGGER stopped_here");
+    pass(HOUR);
+    await rounds(a, b);
+    expect([stages().at(-1), reasonOf(a, pair), holding(a.dir, MARK), holding(b.dir, MARK)]).toEqual(["complete", [["settle", TAKEN_OUT]], [], []]);
+  });
+
+  test("and why my page was written, which comes where the memory is erased already: the page is the same page on both, and the reason goes", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    await rounds(a, b);
+    await remove(b, id);
+    await rounds(b);
+    pass(DAY + HOUR);
+    await rounds(b);
+    expect(b.store.isErased(id)).toBe(true);
+    // The laptop hasn't heard. Its page goes out as it had written it.
+    await a.server.call("self_page", {});
+    expect(sc(await a.server.call("self_page", { body: "I look after the garden notes.", reason: `Odile told me: ${WORDS}` }))["stored"]).toBe(true);
+    await a.send();
+    await b.receive();
+    expect(holding(b.dir, MARK)).not.toEqual([]);
+    await rounds(a, b);
+    await rounds(a, b);
+    for (const x of [a, b]) {
+      expect([x.name, x.server.counterpart.self.page()?.body]).toEqual([x.name, "I look after the garden notes."]);
+      expect([x.name, holding(x.dir, MARK)]).toEqual([x.name, []]);
+    }
   });
 
   test("what a night makes of one that is only here stays there, is counted, and goes if it is said", async () => {

@@ -525,7 +525,7 @@ export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): vo
   }
 }
 
-export { TAKEN_OUT } from "./tables.js";
+export { TAKEN_OUT } from "../store/reasons.js";
 
 /** In a `row.cut` key: all of it, an earlier handoff kept as a row of its own. */
 const WHOLE = "whole";

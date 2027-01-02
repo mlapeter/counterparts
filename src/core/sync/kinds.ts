@@ -7,6 +7,7 @@
  * compile. A field an entry has and this table doesn't is kept and ignored: a
  * newer build may add one without raising `ENTRY_FORMAT`.
  */
+import { NO_LONGER_KEPT, REASON_CODE } from "../store/reasons.js";
 import type { ActionKind, AnyAction, Instant, Payloads, Ref } from "./types.js";
 
 // ── the checks ──────────────────────────────────────────────────────────────
@@ -72,7 +73,7 @@ interface KindSpec<P> {
 
 const none = (): readonly Ref[] => [];
 /** A reason that is a code stays: screens and rules go by it. */
-export const REASON_CODE = /^[a-z][a-z0-9_.:-]{0,60}$/;
+export { REASON_CODE };
 
 export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived), changed: opt(changed), marks: opt(marks) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])], wrote: "all" },
@@ -189,7 +190,7 @@ function reasonOn(a: AnyAction): Ref[] {
 /** EVERY MEMORY WHOSE ERASE REACHES THIS ENTRY, for who keeps it. */
 export const reachedBy = (a: AnyAction): readonly Ref[] => (a.payload === null ? [] : [...new Set([...a.words, ...reasonOn(a)])]);
 
-export const NO_LONGER_KEPT = "(no longer kept)";
+export { NO_LONGER_KEPT };
 /** An entry without the reason somebody wrote, and still doing what it does. The same one when it has none. */
 export function withoutReason(a: AnyAction): AnyAction {
   const p = a.payload as unknown as Readonly<Record<string, unknown>> | null;

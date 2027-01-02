@@ -32,7 +32,7 @@
  */
 import { HANDOFF_ROLE } from "../handoff/index.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REVISE_REASON, NO_MENTIONS, recordMentions } from "../self/mentions.js";
-import { claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
+import { PAGE_META_CLEARED, PAGE_META_REASON, claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
 import { NOT_CARD_FACT } from "../store/card-fact.js";
 import { hashText } from "../store/prose.js";
 import { earlierHandoffOf } from "../store/index.js";
@@ -298,6 +298,21 @@ class Sieve {
   /** Is this a memory of which an earlier wording was taken out? */
   readonly touched = (id: unknown): boolean => isRow(id) && this.again.has(this.store.syncRead((t) => t.here(id)) ?? id);
 
+  /** Entries of my page that say it only in why it was written, which goes from them as they are. */
+  readonly whys: ActionId[] = [];
+  /** Those reasons, where its title and body say nothing of it. */
+  private onlyWhy(p: Readonly<Record<string, unknown>>): Set<string> {
+    const { meta, reason: _why, ...rest } = p;
+    const { [PAGE_META_REASON]: _its, [PAGE_META_CLEARED]: _cleared, ...other } = (meta ?? {}) as Readonly<Record<string, unknown>>;
+    return this.said([rest, other]).size > 0 ? new Set() : this.said(p);
+  }
+  /** One without them. */
+  withoutWhy(a: AnyAction): AnyAction {
+    const out = (v: unknown): unknown =>
+      typeof v === "string" ? (this.says(v) ? TAKEN_OUT : v) : Array.isArray(v) ? v.map(out) : v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, out(x)])) : v;
+    return { ...a, payload: out(a.payload) } as AnyAction;
+  }
+
   /** The texts of `value` that say it. */
   private said(value: unknown): Set<string> {
     const out = new Set<string>();
@@ -349,6 +364,7 @@ class Sieve {
     const about = (p["memory"] as { id?: unknown } | undefined)?.id ?? p["id"];
     if (this.changed.size > 0 && typeof about === "string" && (night || TELLS.has(a.kind)) && this.changed.has(this.store.syncRead((t) => t.here(about)) ?? about)) found.add("changed");
     if (found.size === 0) return;
+    if (a.kind === "page.write" && this.onlyWhy(p).size > 0) return void this.whys.push(a.id);
     if (a.kind === "page.write") {
       // The last one stands, and so does the one that is my page here.
       // One still to be sent goes empty: the cut that follows writes the page again. Tried before, it may be there all the same.
@@ -559,6 +575,12 @@ export function emptyQuoted(
       t.db.run(`UPDATE ${table} SET action = ?, blanked_at = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, a === null ? "{}" : JSON.stringify(blanked(a)), store.now(), id);
     }
   }
+  for (const id of sieve.whys) {
+    for (const table of places) {
+      const a = readJson(t.db.get<{ action: string }>(`SELECT action FROM ${table} WHERE action_id = ? AND blanked_at IS NULL`, id)?.action ?? "");
+      if (a !== null) t.db.run(`UPDATE ${table} SET action = ?${table === "sync_queue" ? ", rev = rev + 1" : ""} WHERE action_id = ?`, JSON.stringify(sieve.withoutWhy(a)), id);
+    }
+  }
   // WHAT IS SET ASIDE GOES WHATEVER IT IS ABOUT, a memory that isn't here or one that says it in its own right: nothing
   // here would ever send it again or let it go. Where it was written, the memory itself stands.
   for (const row of t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_aside WHERE blanked_at IS NULL")) {
@@ -578,12 +600,12 @@ export function emptyQuoted(
   }
   unprintPages(store, t, sieve.pagePrints);
   // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
-  if (empty.length + aside > 0 && places.length === 3) t.set("log.reclaim", newActionId());
+  if (empty.length + sieve.whys.length + aside > 0 && places.length === 3) t.set("log.reclaim", newActionId());
   const says = sieve.pageSays();
   if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
   for (const id of standing) t.set(`${DELETE_KEY.BLANK}${id}`, page);
-  return { emptied: empty.length + aside, again, after: [...sieve.after] };
+  return { emptied: empty.length + sieve.whys.length + aside, again, after: [...sieve.after] };
 }
 
 /** Entries of a page that said it, once my page has been written since. Their numbers were kept, and nothing else. */

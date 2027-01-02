@@ -3,7 +3,7 @@
  * else (`test/store.test.ts`). The erase there asks the same question of the same words (`quotes`).
  */
 import { DELETE_KEY, onAccount } from "../sync/delete-keys.js";
-import { reasonsOnRows } from "../sync/tables.js";
+import { everyReason } from "../sync/tables.js";
 import { saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import type { Store } from "./index.js";
@@ -55,12 +55,22 @@ export function rowsSaying(store: Store, id: string, inReasons?: ((text: string)
   // By what it says now: it may have been rewritten since. Its title is made from its first text, and alone names nothing.
   const entries = entriesOf(store).filter((m) => (m.cites.includes(id) || listed.has(m.reflection) || says(m.body)) && store.heldBack(m.id) === null && (all || store.othersHave(store.row(m.id)!)));
   const theirs = (x: string): boolean => ((r) => r !== undefined && store.heldBack(x) === null && (all || store.othersHave(r)))(store.row(x));
-  const reasons = (store.syncRead((t) => reasonsOnRows(t.db)) ?? [])
+  const pages = store.syncRead((t) => myPages(t.db)) ?? [];
+  const reasons = (store.syncRead((t) => everyReason(t.db)) ?? [])
     .filter((r) => r.of !== id && (inReasons ?? says)(r.why))
-    .filter((r) => ((pair) => (pair === undefined ? theirs(r.of) : theirs(pair.a) && theirs(pair.b)))(r.of.startsWith("mem_") ? undefined : store.contradiction(r.of)));
-  return [...new Set([...[...dreams, ...reflections].map((x) => x.id).filter(told), ...entries.map((m) => m.id), ...reasons.map((r) => r.of)])];
+    .flatMap(({ of }) => {
+      if (pages.includes(of)) return [MY_PAGE];
+      const pair = store.row(of) === undefined ? store.contradiction(of) : undefined;
+      return (pair === undefined ? theirs(of) : theirs(pair.a) && theirs(pair.b)) ? [of] : [];
+    });
+  return [...new Set([...[...dreams, ...reflections].map((x) => x.id).filter(told), ...entries.map((m) => m.id), ...reasons])];
 }
 const EVERY = 1_000_000;
+
+/** My page among those rows: every store has its own, under an id nobody else knows. */
+export const MY_PAGE = "pag_mine";
+/** Its row here, and any it had before. */
+export const myPages = (db: Db): readonly string[] => db.all<{ id: string }>("SELECT id FROM memories WHERE type = 'schema' AND kind = 'self' AND instr(meta, '\"role\":\"page\"') > 0").map((r) => r.id);
 
 /** Does a text say this memory: its title, or six words of it in a row? */
 export function sayer(title: string | null, body: string): (text: string) => boolean {

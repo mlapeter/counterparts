@@ -16,11 +16,13 @@
 import { randomBytes } from "node:crypto";
 
 import { blankCauses, causeReasons, noteOwn, unnoteOwn } from "./named.js";
-import { NO_LONGER_KEPT, REASON_CODE, reachedBy, reasonCutFor } from "./kinds.js";
+import { NO_LONGER_KEPT, REASON_CODE, TAKEN_OUT, reasonsOnRows } from "../store/reasons.js";
+import { reachedBy, reasonCutFor } from "./kinds.js";
 import { SYNC_LEVEL } from "./types.js";
 import { hashText } from "../store/prose.js";
 import { USE_TIER_WEIGHT } from "../physics/index.js";
 import type { Db, Row } from "../store/db.js";
+import type { Reason } from "../store/reasons.js";
 import type { UseTier } from "../physics/index.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, Instant, LogId, ProjectAddress, Ref } from "./types.js";
 
@@ -352,20 +354,10 @@ export function blankReasonsOn(db: Db, memory: Ref): void {
   blankCauses(db, memory, free);
 }
 
-/** What a reason says that said an erased memory's words. */
-export const TAKEN_OUT = "(taken out with a deleted memory)";
-
-/**
- * Every reason somebody wrote on a row, and whose row it is: a memory's, or a pair's. Not a code, and not one taken out
- * already. A mark's has the mark in front ("me (was unmarked): ..."), which the doctor reads, and stays.
- */
-export function reasonsOnRows(db: Db): { readonly of: Ref; readonly why: string; takeOut(): void }[] {
-  const rows = ([["contradiction_settles", "seq", "pair_id", "why"], ["memories", "rowid", "id", "archived_reason"], ["versions", "rowid", "memory_id", "reason"], ["core_events", "seq", "memory_id", "reason"]] as const).flatMap(([table, key, of, column]) =>
-    db.all<{ k: number; of: Ref; why: string }>(`SELECT ${key} AS k, ${of} AS "of", ${column} AS why FROM ${table} WHERE ${column} IS NOT NULL`).map((r) => {
-      const mark = table === "core_events" ? (/^[a-z]+ \(was [a-z]+\)(?:: |$)/.exec(r.why)?.[0] ?? "") : "";
-      return { of: r.of, why: r.why.slice(mark.length), takeOut: () => db.run(`UPDATE ${table} SET ${column} = ? WHERE ${key} = ?`, `${mark}${TAKEN_OUT}`, r.k) };
-    }));
-  return [...rows, ...causeReasons(db).map((r) => ({ ...r, takeOut: () => r.takeOut(TAKEN_OUT) }))].filter((r) => !["", NO_LONGER_KEPT, TAKEN_OUT].includes(r.why) && !REASON_CODE.test(r.why));
+/** Every reason somebody wrote, on a row (`store/reasons.ts`) or in sync's own note of why a memory is out. */
+export function everyReason(db: Db): Reason[] {
+  const written = (why: string): boolean => !["", NO_LONGER_KEPT, TAKEN_OUT].includes(why) && !REASON_CODE.test(why);
+  return [...reasonsOnRows(db), ...causeReasons(db).filter((r) => written(r.why)).map((r) => ({ of: r.of, why: r.why, takeOut: () => r.takeOut(TAKEN_OUT) }))];
 }
 
 /** An entry's JSON without its payload. One that won't read keeps nothing. */

@@ -124,9 +124,9 @@ async function removeIt(c: Computer, id: Ref): Promise<void> {
 }
 /** In place: the old words are a version of it. */
 const reword = (c: Computer, id: Ref, body: string): void => c.did(() => void c.store.revise(id, { body, reason: "said better" }));
-async function page(c: Computer, body: string): Promise<void> {
+async function page(c: Computer, body: string, reason = "kept up"): Promise<void> {
   await c.server.call("self_page", {});
-  const r = sc(await c.server.call("self_page", { body, reason: "kept up" }));
+  const r = sc(await c.server.call("self_page", { body, reason }));
   assert.equal(r["stored"], true, JSON.stringify(r));
 }
 /** The store's files that hold these words, as plain bytes. */
@@ -284,6 +284,29 @@ describe("as the online memory erases its copy, the log beside it is searched", 
       await w.rounds(b, a);
       for (const c of [a, b]) assert.equal(c.server.counterpart.self.page()?.body, "I look after the garden notes.");
       assert.ok(!(await w.inLog(MARK)));
+    }));
+
+  test("why my page was written says it: the page and its versions stay and the reason goes, in the log too and on one that joined meanwhile", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const why = `Odile told me: ${WORDS}`;
+      await page(a, "I look after the garden notes.", why);
+      await page(a, "I look after the garden notes, gladly.", why);
+      await page(a, "I look after the garden notes, and the gate.", why);
+      await w.rounds(a, b);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      const c = await w.add("attic");
+      await w.rounds(c);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b, c);
+      assert.ok(!(await w.inLog(MARK)));
+      for (const x of [a, b, c]) {
+        assert.equal(x.server.counterpart.self.page()?.body, "I look after the garden notes, and the gate.");
+        assert.deepEqual([x.name, holding(x.dir, MARK)], [x.name, []]);
+      }
     }));
 
   test("my page that says it stays until it is written without it, and then no version of it is there", () =>

@@ -45,9 +45,9 @@ import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import { COPIED, cameFrom } from "../sync/made-from.js";
 import { DELETE_KEY, keysUnder } from "../sync/delete-keys.js";
-import { blankReasonsOn, blankWords, hasSynced, reasonsOnRows, syncOn } from "../sync/tables.js";
+import { blankReasonsOn, blankWords, everyReason, hasSynced, syncOn } from "../sync/tables.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
-import { REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, entryMemories, quotes, sayer } from "./night-quotes.js";
+import { MY_PAGE, REDACTED_JOURNAL, REDACTED_JOURNAL_TITLE, entryMemories, quotes, sayer, myPages } from "./night-quotes.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -762,17 +762,18 @@ function redactWhatStillSaysIt(db: Db, id: string, title: string | null, body: s
   const says = sayer(title, body);
   let n = 0;
   // A reason on a row of others: what it says of it goes, and what was done stands.
-  for (const r of reasonsOnRows(db)) if (r.of !== id && (told.has(r.of) || (inReasons ?? says)(r.why))) r.takeOut();
+  const named = new Set([...told, ...(told.has(MY_PAGE) ? myPages(db) : [])]);
+  for (const r of everyReason(db)) if (r.of !== id && (named.has(r.of) || (inReasons ?? says)(r.why))) r.takeOut();
   for (const m of entryMemories(db)) {
     if (m.id === id || m.body === REDACTED_REFLECTION) continue;
-    const named = told.has(m.id);
+    const itself = told.has(m.id);
     const earlier = db.all<{ title: string | null; body: string }>("SELECT title, body FROM versions WHERE memory_id = ? AND body <> ?", m.id, REDACTED_REFLECTION);
-    const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (named || told.has(m.reflection)));
+    const was = earlier.some((v) => says(`${v.title ?? ""}\n${v.body}`)) || (earlier.length > 0 && (itself || told.has(m.reflection)));
     const all = m.cites.includes(id) || says(m.body);
-    if (!all && !named && !was && !says(m.title ?? "")) continue;
+    if (!all && !itself && !was && !says(m.title ?? "")) continue;
     // Only its reflection named: the text was found clean. Its title can't be asked here, and stays if it was rewritten too.
-    const since = named || told.has(m.reflection) ? rewrittenSince(db, m.id, null, told) : null;
-    redactEntryMemory(db, m.id, id, all || (named && since === null) ? null : { title: since === null ? !told.has(m.reflection) && !says(m.title ?? "") : since.title });
+    const since = itself || told.has(m.reflection) ? rewrittenSince(db, m.id, null, told) : null;
+    redactEntryMemory(db, m.id, id, all || (itself && since === null) ? null : { title: since === null ? !told.has(m.reflection) && !says(m.title ?? "") : since.title });
     n += 1;
   }
   return n;
