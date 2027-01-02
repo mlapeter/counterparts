@@ -25,6 +25,18 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
     const row = store.row(id);
     return row !== undefined && nights.memory(row) !== row;
   };
+  const stands = (id: string): boolean => {
+    const row = store.row(id);
+    return row !== undefined && row.archived === 0 && row.superseded_by === null;
+  };
+  /** A list of tags with a count, in the store's own order, without so many of each. */
+  const fewer = <K extends string, T extends { readonly tag: string } & Record<K, number>>(all: T[], count: K, less: ReadonlyMap<string, number>, limit?: number): T[] => {
+    const left = all
+      .map((t) => ({ ...t, [count]: t[count] - (less.get(t.tag) ?? 0) }))
+      .filter((t) => t[count] > 0)
+      .sort((a, b) => b[count] - a[count] || Buffer.compare(Buffer.from(a.tag), Buffer.from(b.tag)));
+    return limit === undefined || limit < 0 ? left : left.slice(0, limit);
+  };
   const shown: Partial<ReadOnlyStore> = {
     row: (id) => {
       const row = store.row(id);
@@ -86,13 +98,13 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
     traitsOn: (ids) => new Map([...store.traitsOn(ids)].map(([id, rows]) => [id, nights.beside(rows)])),
     traitsAll: (opts) => nights.beside(store.traitsAll(opts)),
     tagsOf: (id) => {
-      const gone = nights.tagsGone().get(id);
+      const gone = nights.tagsGone({ id }).get(id);
       return gone === undefined ? store.tagsOf(id) : store.tagsOf(id).filter((t) => !gone.has(t.tag));
     },
     memoriesTagged: (tag, opts) => {
-      const gone = nights.tagsGone();
+      const gone = nights.tagsGone({ tag: normalizeTag(tag) });
       if (gone.size === 0) return store.memoriesTagged(tag, opts);
-      const ids = store.memoriesTagged(tag, { ...opts, limit: Infinity }).filter((id) => gone.get(id)?.has(normalizeTag(tag)) !== true);
+      const ids = store.memoriesTagged(tag, { ...opts, limit: Infinity }).filter((id) => !gone.has(id));
       return opts?.limit === undefined ? ids : ids.slice(0, opts.limit);
     },
     tagUses: () => {
@@ -104,15 +116,23 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
       if (gone.size === 0) return store.tagCounts(opts);
       const less = new Map<string, number>();
       for (const [id, tags] of gone) {
-        const row = store.row(id);
-        if (row?.archived === 0 && row.superseded_by === null) for (const t of tags) less.set(t, (less.get(t) ?? 0) + 1);
+        if (stands(id)) for (const t of tags) less.set(t, (less.get(t) ?? 0) + 1);
       }
-      const all = store
-        .tagCounts()
-        .map((t) => ({ tag: t.tag, memories: t.memories - (less.get(t.tag) ?? 0) }))
-        .filter((t) => t.memories > 0)
-        .sort((a, b) => b.memories - a.memories || (a.tag < b.tag ? -1 : 1));
-      return opts?.limit === undefined ? all : all.slice(0, opts.limit);
+      return fewer(store.tagCounts(), "memories", less, opts?.limit);
+    },
+    tagNeighbours: (tags, opts) => {
+      const want = new Set(tags.map(normalizeTag));
+      const gone = nights.tagsGone({ on: [...want] });
+      if (gone.size === 0) return store.tagNeighbours(tags, opts);
+      const less = new Map<string, number>();
+      for (const [id, off] of gone) {
+        const on = stands(id) ? store.tagsOf(id).map((t) => t.tag) : [];
+        if (!on.some((t) => want.has(t))) continue;
+        // Out of every pair when none of the words asked about stays on it; else only its own gone tags are.
+        const apart = !on.some((t) => want.has(t) && !off.has(t));
+        for (const t of on) if (!want.has(t) && (apart || off.has(t))) less.set(t, (less.get(t) ?? 0) + 1);
+      }
+      return fewer(store.tagNeighbours(tags), "together", less, opts?.limit);
     },
     recallRows: () => nights.memories(store.recallRows()),
     memoryTexts: () => nights.memories(store.memoryTexts()),

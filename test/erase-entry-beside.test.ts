@@ -15,7 +15,8 @@ import { NIGHT_CHILD_ENV } from "../src/adapters/spawn.js";
 import { CUT_MARK } from "../src/core/cut-night.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { stillSaid } from "../src/core/other-words.js";
-import { releaseHold } from "../src/core/removal-hold.js";
+import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
+import { quotedByReason } from "../src/core/store/night-words.js";
 
 const SAID = "Zebulon sold the quagga saddle to pay the vet.";
 const DAY = 86_400_000;
@@ -82,7 +83,15 @@ const remove = async (id: string): Promise<string> => {
   expect(r["ok"]).toBe(true);
   return String(r["note"]);
 };
+/** The tables that still hold a word of it, of all there are. */
+const everywhere = (): string[] =>
+  c.store["ops"].all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").flatMap(({ name }) => (/quagga|zebulon/i.test(JSON.stringify(c.store["ops"].all(`SELECT * FROM "${name}"`))) ? [name] : []));
 const stored = (): string => JSON.stringify(["feelings", "traits", "memory_tags"].map((t) => c.store["ops"].all(`SELECT * FROM ${t} ORDER BY rowid`)));
+/** The lists made of tags, as shown, and with the store's own answer once nothing is held. */
+const lists = (): unknown => {
+  const s = c.store.asShown();
+  return [s.tagCounts(), s.tagCounts({ limit: 2 }), ...[["harbour"], ["zebulon"], ["Quagga Saddle", "harbour"], ["ferry"]].flatMap((t) => [s.tagNeighbours(t), s.tagNeighbours(t, { limit: 1 })]), s.memoriesTagged("harbour"), s.memoriesTagged("zebulon")];
+};
 /** Every read of them there is. */
 function read(entry: string): { tags: string[]; words: string[]; all: string } {
   const s = c.store.asShown();
@@ -92,6 +101,7 @@ function read(entry: string): { tags: string[]; words: string[]; all: string } {
 
 test("an entry that loses a sentence: the feeling and the tags that say it go, the others stay; an undo brings them back", async () => {
   const { id, entry } = await night(false);
+  c.store.tagMemory(await save("The harbour wall was painted."), ["harbour", "ferry", "zzz"], "night");
   const was = read(entry);
   expect(was.tags).toEqual(["harbour", "quagga saddle", "zebulon"]);
   const rows = stored();
@@ -114,9 +124,12 @@ test("an entry that loses a sentence: the feeling and the tags that say it go, t
 
   await remove(id);
   now += DAY + 60_000;
+  const held = lists();
   sweepHeldRemovals(c.store, { now });
   check();
-  expect(stored()).not.toMatch(/quagga|zebulon/i);
+  expect(everywhere()).toEqual([]);
+  // What was shown in those hours is what the erase left.
+  expect(held).toEqual(lists());
 });
 
 test("an entry that goes whole takes every tag, and the words of every feeling, with it", async () => {
@@ -175,4 +188,17 @@ test("the terminal's plan doesn't name such an entry for its feeling; an update 
   const next = String((await call("remember", { text: "I like the harbour early, and the evenings too by now.", kind: "self", updates: entry, how: "changed" }))["id"]);
   expect(c.store.feelingsFor(next).length + c.store.tagsOf(next).length).toBeGreaterThan(0);
   expect(JSON.stringify([c.store.tagsOf(next), c.store.feelingsFor(next)])).not.toMatch(/quagga|zebulon/i);
+});
+
+test("a feeling on a cut entry that the cut leaves is still named, never neither", async () => {
+  const { id, entry } = await night(false);
+  for (const words of ["the vet was paid", "quagga saddle, sold to pay the vet", "Zebulon", "paid the vet for the quagga", "sold the saddle to pay the vet", "the harbour"]) {
+    c.store["ops"].run("UPDATE feelings SET carried_by = ? WHERE memory_id = ?", words, entry);
+    const named = stillSaid(c.store, id, []).named.some((x) => x.id === entry);
+    expect(holdForRemoval(c.store, id).ok).toBe(true);
+    const gone = c.store.asShown().feelingsFor(entry).every((f) => f.carried_by === "");
+    expect([words, named && gone]).toEqual([words, false]);
+    if (!gone) expect([words, quotedByReason(c.store, c.store["ops"], c.store.row(id)!, [id])(words) && !named]).toEqual([words, false]);
+    expect(releaseHold(c.store, id).ok).toBe(true);
+  }
 });

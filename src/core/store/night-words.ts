@@ -449,7 +449,12 @@ export class SeenNights {
   private entryLeft(id: string): EntryLeft | null {
     const m = this.db.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ? AND source = 'reflection' AND body != ''", id);
     const r = m === undefined ? undefined : this.db.get<ReflectionRow>("SELECT * FROM reflections WHERE entry_id = ?", id);
-    return m === undefined || r === undefined ? null : (this.reflectionNow(r)?.entryMemory?.(m.title, m.body) ?? null);
+    if (m === undefined || r === undefined) return null;
+    return this.once(`entry ${id}`, JSON.stringify([m, r]), () => {
+      const left = this.reflectionNow(r)?.entryMemory?.(m.title, m.body) ?? null;
+      const said = new Map<string, boolean>();
+      return left === null ? null : { ...left, goes: (words) => said.get(words) ?? (said.set(words, left.goes(words)).get(words) as boolean) };
+    });
   }
 
   /** Feelings or trait nudges, those on such an entry without the words that go with it. */
@@ -463,16 +468,19 @@ export class SeenNights {
     });
   }
 
-  /** The tags that go with such entries, by memory; empty for most stores. */
-  tagsGone(): ReadonlyMap<string, ReadonlySet<string>> {
+  /** The tags that go with such entries, by memory: all of them, one memory's, one tag's, or those of entries with any of some tags. Empty for most stores. */
+  tagsGone(of: { readonly id?: string; readonly tag?: string; readonly on?: readonly string[] } = {}): ReadonlyMap<string, ReadonlySet<string>> {
     const gone = new Map<string, Set<string>>();
     if (this.without().length === 0) return gone;
-    const on = new Map<string, string[]>();
-    for (const t of this.db.all<{ id: string; tag: string }>("SELECT t.memory_id AS id, t.tag AS tag FROM memory_tags t JOIN reflections r ON r.entry_id = t.memory_id")) on.set(t.id, [...(on.get(t.id) ?? []), t.tag]);
-    for (const [id, tags] of on) {
-      const left = this.entryLeft(id);
-      const go = left === null ? [] : tags.filter((t) => left.goes(t));
-      if (go.length > 0) gone.set(id, new Set(go));
+    const rows = this.db.all<{ id: string; tag: string }>(
+      `SELECT t.memory_id AS id, t.tag AS tag FROM memory_tags t JOIN reflections r ON r.entry_id = t.memory_id
+        WHERE 1 = 1${of.id === undefined ? "" : " AND t.memory_id = ?"}${of.tag === undefined ? "" : " AND t.tag = ?"}${of.on === undefined ? "" : ` AND t.memory_id IN (SELECT memory_id FROM memory_tags WHERE tag IN (${of.on.map(() => "?").join(", ")}))`}`,
+      ...[of.id, of.tag, ...(of.on ?? [])].filter((x) => x !== undefined),
+    );
+    const entries = new Map<string, EntryLeft | null>();
+    for (const { id, tag } of rows) {
+      if (!entries.has(id)) entries.set(id, this.entryLeft(id));
+      if (entries.get(id)?.goes(tag) === true) gone.set(id, (gone.get(id) ?? new Set<string>()).add(tag));
     }
     return gone;
   }

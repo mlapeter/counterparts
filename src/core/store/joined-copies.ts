@@ -17,6 +17,7 @@ import { SETTLES_WHEN_META_KEY } from "../types.js";
 import { sentencesOf } from "../time.js";
 import { titleSays } from "../likeness.js";
 import { indexTerms } from "./cache.js";
+import type { EntryLeft } from "./night-words.js";
 import { hiddenRows, quotedByReason, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
 import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
 import type { Store } from "./index.js";
@@ -262,16 +263,23 @@ function sayingIt(store: Store, memory: { readonly id: string; readonly title: s
       memory.id,
     );
   });
-  // Nor those on a night's own entry that says it too: they go with the entry's words (`night-words.ts#besideWithout`).
-  const withEntry = (id: string): boolean =>
-    reflectionNights(db).some((r) => r.entry_id === id && reflectionWithout(r, memory.id, quotesOf(store, db, memory, gone)) !== null);
+  // Nor those on a night's own entry that go with its words (`night-words.ts#besideWithout`).
+  const entries = new Map<string, EntryLeft | null>();
+  const withEntry = (id: string, text: string): boolean => {
+    if (!entries.has(id)) {
+      const row = store.row(id);
+      const r = row?.source === "reflection" ? reflectionNights(db).find((x) => x.entry_id === id) : undefined;
+      entries.set(id, r === undefined || row === undefined ? null : (reflectionWithout(r, memory.id, quotesOf(store, db, memory, gone))?.entryMemory(row.title, row.body) ?? null));
+    }
+    return entries.get(id)?.goes(text) === true;
+  };
   const settles = db.all<{ id: string; text: string | null }>(
     `SELECT id, json_extract(meta, '$.${SETTLES_WHEN_META_KEY}') AS text FROM memories
       WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND meta LIKE '%"${SETTLES_WHEN_META_KEY}"%' AND json_valid(meta) ORDER BY id`,
   );
   const say = (rows: readonly { readonly id: string; readonly text: string | null }[], how: OtherWords["how"]): OtherWords[] =>
     rows.filter((r) => typeof r.text === "string" && may(r.text) && quotes(r.text)).map((r) => ({ id: r.id, how }));
-  const out = [...[...held.filter((m) => !carried.has(m.id) && quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id), ...carried].map((x) => ({ id: x, how: "says" as const })), ...say(beside, "feels").filter((x) => !withEntry(x.id)), ...say(settles, "settles")];
+  const out = [...[...held.filter((m) => !carried.has(m.id) && quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id), ...carried].map((x) => ({ id: x, how: "says" as const })), ...say(beside.filter((x) => !(may(x.text) && withEntry(x.id, x.text))), "feels"), ...say(settles, "settles")];
   const texts = letGo === undefined ? [] : [...new Set(quotes.letGo())];
   if (texts.length > 0) {
     const on = texts.map(() => "?").join(", ");

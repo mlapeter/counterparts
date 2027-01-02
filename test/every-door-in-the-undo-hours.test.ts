@@ -135,6 +135,10 @@ async function world(deleted: boolean, host?: string): Promise<World> {
   c.store.revise(closed, { meta: { unresolved: false, threadClosedBy: { reflection, why } }, reason: "thread-closed" });
   c.revisePage("# Who I am\n\nI keep the harbour book, and I like the early boats best.", { reason: why, by: "owner" });
   c.dreams.recordNightRun({ run: "nrn_x", date: "2026-12-01", kind: "night", session: "night", startedAt: clock - 900_000, timeoutMs: 1_000_000, state: "done", code: 0, endedAt: clock, dream, reflection, reason: null, detail: null });
+  // What hangs on the entry, as a later dream and the nightly tagging leave it.
+  c.store.addFeelings(entry, [{ whose: "self", core: "calm", emotion: "other", otherWord: WORD, strength: 0.9, carriedBy: SAID }], { source: "dream" });
+  c.store.tagMemory(entry, [WORD, "harbour"], "night");
+  c.store.tagMemory(near, ["harbour", "morning"], "night");
   // The next start is composed here, before the delete.
   c.sessionEnd({ date: "2026-12-01" });
   if (deleted) expect(holdForRemoval(c.store, id).ok).toBe(true);
