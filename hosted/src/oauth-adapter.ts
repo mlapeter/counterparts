@@ -31,6 +31,7 @@ import { dirname } from "node:path";
 
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
+import { SYNC_SCOPE } from "../../src/core/sync/wire.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS oidc (
@@ -66,6 +67,15 @@ const READABLE = new Set(["Grant", "Client"]);
 /** Rows whose id IS a bearer credential: its `jti` is never stored. */
 const BEARER = new Set(["AccessToken", "RefreshToken", "AuthorizationCode", "RegistrationAccessToken", "InitialAccessToken", "ClientCredentials", "DeviceCode", "BackchannelAuthenticationRequest", "PreAuthorizedCode"]);
 
+/**
+ * A COMPUTER'S RENEWAL WHOSE ANSWER WAS LOST (2027-01-02). The server has spent the refresh token and the computer never got
+ * the next one; asking again with the old one would end its sign-in (the library's rule, which stands for every AI). So
+ * for a sign-in to sync, the old one is taken ONCE more, this long after it was spent, and only while the one it was
+ * renewed to hasn't been used itself: then the answer had arrived, and whoever comes with the old one is somebody else.
+ * What the lost answer held is spent with it: should its holder turn up after all, two have the sign-in, and it ends.
+ */
+export const LATE_RENEWAL_MS = 10 * 60 * 1000;
+
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -78,6 +88,10 @@ export interface StoredPayload {
   accountId?: string;
   consumed?: number;
 }
+
+/** The refresh tokens of the same sign-in that came after this one: the library counts its renewals, and keeps when it began. */
+const RENEWED_FROM = "model = 'RefreshToken' AND grant_id = ? AND json_extract(payload, '$.iiat') = ? AND COALESCE(json_extract(payload, '$.rotations'), 0) > ?";
+const renewedFrom = (payload: StoredPayload): [string, number, number] => [payload.grantId ?? "", Number(payload["iiat"] ?? 0), Number(payload["rotations"] ?? 0)];
 
 /** One SQLite file for every model. `adapterFor(model)` is what oidc-provider's `adapter` option takes. */
 export class OidcStore {
@@ -289,8 +303,15 @@ export class OidcAdapter {
     if (row.expires_at !== null && row.expires_at <= Date.now()) return undefined;
     const payload = JSON.parse(row.payload) as StoredPayload;
     if (id !== null && BEARER.has(this.model)) payload.jti = id;
-    if (row.consumed_at !== null) payload.consumed = row.consumed_at;
+    if (row.consumed_at !== null && !this.mayComeAgain(payload, row.consumed_at)) payload.consumed = row.consumed_at;
     return payload;
+  }
+
+  /** A spent refresh token that is taken once more (`LATE_RENEWAL_MS`). */
+  private mayComeAgain(payload: StoredPayload, consumedAt: number): boolean {
+    if (this.model !== "RefreshToken" || payload["scope"] !== SYNC_SCOPE || payload["late"] === true) return false;
+    if (Date.now() - consumedAt * 1000 > LATE_RENEWAL_MS) return false;
+    return this.store.db.get(`SELECT 1 AS one FROM oidc WHERE ${RENEWED_FROM} AND consumed_at IS NOT NULL LIMIT 1`, ...renewedFrom(payload)) === undefined;
   }
 
   async find(id: string): Promise<StoredPayload | undefined> {
@@ -312,7 +333,18 @@ export class OidcAdapter {
   }
 
   async consume(id: string): Promise<void> {
-    this.store.db.run("UPDATE oidc SET consumed_at = ? WHERE model = ? AND key = ?", Math.floor(Date.now() / 1000), this.model, this.store.keyOf(this.model, id));
+    const [at, key] = [Math.floor(Date.now() / 1000), this.store.keyOf(this.model, id)];
+    this.store.db.transaction(() => {
+      const row = this.row("key = ?", key);
+      if (this.model === "RefreshToken" && row !== undefined && row.consumed_at !== null) {
+        // Taken once more. Not a second time; and what the lost answer held is spent, for good.
+        const payload = JSON.parse(row.payload) as StoredPayload;
+        this.store.db.run("UPDATE oidc SET payload = json_set(payload, '$.late', json('true')) WHERE model = ? AND key = ?", this.model, key);
+        this.store.db.run(`UPDATE oidc SET consumed_at = ?, payload = json_set(payload, '$.late', json('true')) WHERE ${RENEWED_FROM}`, at, ...renewedFrom(payload));
+        this.store.db.run("DELETE FROM oidc WHERE model = 'AccessToken' AND grant_id = ?", payload.grantId ?? "");
+      }
+      this.store.db.run("UPDATE oidc SET consumed_at = ? WHERE model = ? AND key = ?", at, this.model, key);
+    });
   }
 
   async destroy(id: string): Promise<void> {

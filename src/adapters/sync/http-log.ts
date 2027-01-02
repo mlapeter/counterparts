@@ -8,22 +8,29 @@
  * new one (`/oauth/token`), and the new one is on disk before it is used: the
  * server takes each refresh token once. So only the holder of the round's
  * lease (`round.ts`) may use this.
+ *
+ * WHOSE ACCOUNT: this store is tied to one (`account.ts#accountOf`), and a
+ * sign-in that is someone else's must not carry a word there, however it got
+ * here. So each token is first asked whose it is, with a call that sends
+ * nothing, every answer is compared again, and each batch names the account it
+ * is meant for, which the server compares too.
  */
-import { SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_RESOURCE_PATH, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../core/sync/wire.js";
-import { forgetSignIn, readSignIn, writeSignIn } from "./sign-in-file.js";
+import { SYNC_ACCOUNT_HEADER, SYNC_ERROR_HEADER, SYNC_PATHS, SYNC_RESOURCE_PATH, SYNC_VERSION_HEADER, SYNC_WIRE_VERSION } from "../../core/sync/wire.js";
 import type { AccountLog, Cursor, LogPage, NightClaim, OtherLog } from "../../core/sync/log.js";
 import type { ActionId, AnyAction, CalendarDate, ComputerId, LogId, Ref } from "../../core/sync/types.js";
 import type { SyncAnswer, SyncAsk, SyncErrorCode, SyncRoute } from "../../core/sync/wire.js";
-import type { SignIn } from "./sign-in-file.js";
+import type { Kept, SignIn } from "./sign-in-file.js";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 /**
- * Why a call came to nothing. The server's own codes, and four of this end's:
+ * Why a call came to nothing. The server's own codes, and five of this end's:
  * `offline` (no answer), `no-sync` (an answer that isn't the sync door's),
- * `signed-out` (nothing to sign in with), `unreadable` (a 200 that isn't what was asked).
+ * `signed-out` (nothing to sign in with), `unreadable` (a 200 that isn't what was asked),
+ * `no-account` (this store doesn't know which account it belongs to). The server
+ * says `other-account` too, and it means the same.
  */
-export type StopCode = SyncErrorCode | "offline" | "no-sync" | "signed-out" | "unreadable";
+export type StopCode = SyncErrorCode | "offline" | "no-sync" | "signed-out" | "moved" | "busy" | "unreadable" | "no-account";
 
 export class SyncStopped extends Error {
   readonly code: StopCode;
@@ -39,9 +46,12 @@ export const REQUEST_MS = 60_000;
 const EARLY_MS = 60_000;
 
 export interface HttpLogOptions {
-  readonly dir: string;
+  /** Where the sign-in is: on disk (`sign-in-file.ts#keptIn`), or in memory while sync is being turned on. */
+  readonly kept: Kept;
   readonly computer: ComputerId;
   readonly level: number;
+  /** The id of the account this store is tied to. */
+  readonly account: string;
   readonly fetch: FetchLike;
   readonly signal?: AbortSignal;
 }
@@ -49,6 +59,8 @@ export interface HttpLogOptions {
 export class HttpLog implements AccountLog {
   private readonly o: HttpLogOptions;
   private last: LogId | null = null;
+  /** The access token the server has said is this account's. */
+  private ours: string | null = null;
 
   constructor(o: HttpLogOptions) {
     this.o = o;
@@ -95,15 +107,25 @@ export class HttpLog implements AccountLog {
 
   // ── one call ──────────────────────────────────────────────────────────────
 
-  private async ask<R extends SyncRoute>(route: R, fields: SyncAsk[R]): Promise<SyncAnswer[R]> {
+  private async ask<R extends SyncRoute>(route: R, fields: Omit<SyncAsk[R], "account">): Promise<SyncAnswer[R]> {
     let renewed = false;
     let registered = route === "register";
     for (;;) {
-      const had = readSignIn(this.o.dir);
+      const had = this.o.kept.read();
       if (had === null) throw new SyncStopped("signed-out");
       const signIn = had.until - EARLY_MS > Date.now() ? had : await this.renew(had);
-      const res = await this.post(`${signIn.origin}${SYNC_PATHS[route]}`, { Authorization: `Bearer ${signIn.access}`, "Content-Type": "application/json" }, JSON.stringify({ v: SYNC_WIRE_VERSION, ...fields }));
+      const asking = this.ours !== signIn.access;
+      const res = await this.post(`${signIn.origin}${SYNC_PATHS[asking ? "identity" : route]}`, { Authorization: `Bearer ${signIn.access}`, "Content-Type": "application/json" }, JSON.stringify({ v: SYNC_WIRE_VERSION, ...(asking || route === "identity" ? {} : { account: this.o.account, ...fields }) }));
       if (res.headers.get(SYNC_VERSION_HEADER) === null) throw new SyncStopped(res.status >= 500 ? "offline" : "no-sync");
+      const whose = res.headers.get(SYNC_ACCOUNT_HEADER);
+      if (whose !== null && whose !== this.o.account) throw new SyncStopped("other-account");
+      // Nothing goes to a server that won't say whose account it is. A refusal from before it knew is its own answer, below.
+      if (whose === null && res.status === 200) throw new SyncStopped("no-sync");
+      if (asking && whose !== null) {
+        // Said with a refusal too: that one comes again with the call itself.
+        this.ours = signIn.access;
+        continue;
+      }
       if (res.status === 200) return this.answered(route, await this.body(res));
       const code = (res.headers.get(SYNC_ERROR_HEADER) ?? "failed") as SyncErrorCode;
       if (code === "token" && !renewed && signIn === had) {
@@ -144,13 +166,19 @@ export class HttpLog implements AccountLog {
     if (res.status !== 200) {
       // Only when the server says so: it is no good any more (disconnected on the account page, or a month unused), and a person has to sign in.
       const over = ["invalid_grant", "invalid_client"].includes(String((said as Record<string, unknown> | null)?.["error"]));
-      if (over) forgetSignIn(this.o.dir);
-      throw new SyncStopped(over ? "token" : "offline");
+      if (!over) throw new SyncStopped("offline");
+      return this.inItsPlace(this.o.kept.forget(had), had, "token");
     }
     const next = signInFrom(had.origin, had.client, said, had.refresh);
     if (next === null) throw new SyncStopped("unreadable");
-    writeSignIn(this.o.dir, next);
-    return next;
+    return this.inItsPlace(this.o.kept.write(next, had), had, "signed-out");
+  }
+
+  /** What is kept once a renewal was answered. Another window may have renewed the same one, and its is as good; a sign-in of a later turning on has its own round. */
+  private inItsPlace(now: SignIn | null, had: SignIn, gone: "token" | "signed-out"): SignIn {
+    if (now === null) throw new SyncStopped(gone);
+    if (now.client !== had.client) throw new SyncStopped("busy");
+    return now;
   }
 
   private async post(url: string, headers: Record<string, string>, body: string): Promise<Response> {
