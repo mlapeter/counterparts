@@ -36,7 +36,7 @@
 import { FENCE, HEADING, LIST_ENTRY, PAGE_META_BY, PAGE_META_REASON, PAGE_META_REVISED_DAY, PAGE_META_REVISED_ON, PAGE_META_SHORT, PAGE_META_TRACE, claimKey, clearedMarker, cutSentences, findPageRow, pageClaims, storedTraceOf } from "../self/page.js";
 import type { StoredTrace } from "../self/page.js";
 import { hashText } from "../store/prose.js";
-import { localDate } from "../time.js";
+import { addDays, localDate } from "../time.js";
 import { readJson } from "./tables.js";
 import type { Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
@@ -47,6 +47,8 @@ export interface SentCopy {
   readonly of: WordsHash;
   /** Keys of the sentences that stayed here. */
   readonly held: readonly string[];
+  /** That copy said an erased memory's words: once it no longer stands, `of` is `""`, a print nobody keeps. */
+  readonly erased?: true;
 }
 
 /** What is written down of a version by its print. */
@@ -236,29 +238,46 @@ export class PageHistory {
   private nightHad(i: number, sent: Sent): ReadonlySet<Ref> {
     const known = this.nights.get(i);
     if (known !== undefined) return known;
-    const { store } = this;
     const v = this.all[i] as Read;
-    const on = new Set<Ref>();
     const cited = new Set((v.trace?.claims ?? []).flatMap((c) => c.cites));
+    const day = typeof v.meta[PAGE_META_REVISED_ON] === "string" ? (v.meta[PAGE_META_REVISED_ON] as string) : localDate(v.at, this.store.zone());
+    const lived = v.meta[PAGE_META_REVISED_DAY];
+    const on = this.had(day, typeof lived === "number" ? lived : null, this.before(i), i, sent, v.unseen);
     for (const x of v.trace?.cites ?? []) if (!cited.has(x)) on.add(x);
-    const day = typeof v.meta[PAGE_META_REVISED_ON] === "string" ? (v.meta[PAGE_META_REVISED_ON] as string) : localDate(v.at, store.zone());
+    this.nights.set(i, on);
+    return on;
+  }
+
+  /** What a night at this moment had before it: for its words that aren't the page's (`night-words.ts`). */
+  hadAt(at: Instant, sent: Sent): ReadonlySet<Ref> {
+    const { store } = this;
+    const { day, standing } = this.nightOf(at);
+    const lived = day === store.today() ? store.livedDay() : (store.dreams({ limit: 1_000_000 }).find((d) => d.date === day)?.day ?? null);
+    return this.had(day, lived, standing, this.all.length, sent);
+  }
+  /** Two moments of one night that read the same page had the same before them. */
+  nightOf(at: Instant): { readonly day: string; readonly standing: number } {
+    return { day: localDate(at, this.store.zone()), standing: this.all.map((v) => !v.aside && v.at <= at).lastIndexOf(true) };
+  }
+
+  /** `b`: the page it read, or -1. `upTo`: the versions before this one may have gone. `unseen`: what it was shown that page without. */
+  private had(day: string, lived: number | null, b: number, upTo: number, sent: Sent, unseen: ReadonlySet<string> = new Set()): Set<Ref> {
+    const { store } = this;
+    const on = new Set<Ref>();
     // A night is filed under its own date or the day it closes.
-    const days = [day, new Date(Date.parse(`${day}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10)];
+    const days = [day, addDays(day, -1)];
     for (const d of store.dreams({ limit: 1_000_000 })) if (days.includes(d.date ?? localDate(d.started_at, store.zone()))) for (const x of ids(d.shown)) on.add(x);
     for (const r of store.reflections({ limit: 1_000_000 })) if (days.includes(r.date ?? localDate(r.started_at, store.zone()))) for (const l of [r.shown, r.cites, r.share_cites]) for (const x of ids(l)) on.add(x);
-    const lived = v.meta[PAGE_META_REVISED_DAY];
-    const fenced = this.fencedFrom !== null && typeof lived === "number" && lived > this.fencedFrom;
+    const fenced = this.fencedFrom !== null && lived !== null && lived > this.fencedFrom;
     for (const m of store.syncRead((t) => t.db.all<{ id: string; folder: string | null; created_at: number | null }>("SELECT id, origin_scope AS folder, created_at FROM memories WHERE learned_on IN (?, ?) AND type != 'schema'", ...days)) ?? []) {
       // Saved before its folder was turned off, and that on an earlier day. One saved after says the setting's date isn't the day it was turned off.
       const off = fenced && m.folder !== null ? store.folderFencedSince(m.folder) : null;
       const shut = off !== null && m.created_at !== null && m.created_at <= off && localDate(off, store.zone()) < day;
       if (!shut) on.add(m.id);
     }
-    const b = this.before(i);
     // What of that page the others have tells them nothing new.
-    const shared = b < 0 ? null : this.shared(i, sent);
-    if (b >= 0) for (const key of (this.all[b] as Read).keys) if (shared?.has(key) !== true && !v.unseen.has(key)) for (const x of this.restsOn(b, key, sent)) on.add(x);
-    this.nights.set(i, on);
+    const shared = b < 0 ? null : this.shared(upTo, sent);
+    if (b >= 0) for (const key of (this.all[b] as Read).keys) if (shared?.has(key) !== true && !unseen.has(key)) for (const x of this.restsOn(b, key, sent)) on.add(x);
     return on;
   }
 
@@ -274,7 +293,7 @@ export class PageHistory {
     for (let j = 0; j < i; j += 1) {
       const v = this.all[j] as Read;
       const went = sent(v.hash);
-      if (went !== null && went.of !== "") for (const k of v.keys) if (!went.held.includes(k)) on.add(k);
+      if (went !== null && (went.of !== "" || went.erased === true)) for (const k of v.keys) if (!went.held.includes(k)) on.add(k);
     }
     return on;
   }
@@ -304,7 +323,7 @@ export class PageHistory {
     const stay = opts.held ?? this.heldOf(i, sent);
     const body = withoutHeld(v.body, stay);
     const prev = b < 0 ? null : (this.all[b] as Read);
-    const saw = prev === null ? null : had === null ? prev.hash : had.of === "" ? null : had.of;
+    const saw = prev === null ? null : had === null ? prev.hash : had.of === "" && had.erased !== true ? null : had.of;
     const { [ARRIVED_META]: _a, [UNSEEN_META]: _u, ...meta } = v.meta;
     const cleared = clearedMarker(v.meta) !== null;
     const touched = stay.length > 0 || (had?.held.length ?? 0) > 0;
@@ -489,11 +508,22 @@ const READ = new WeakMap<Store, { readonly of: string; readonly pages: PageHisto
 
 /** What a line taken off my page rested on, for the memory that keeps it (`self/set-down.ts`). */
 export function linesRestOn(store: Store, lines: readonly string[]): Ref[] {
+  const pages = pagesOf(store);
+  if (pages === null) return [];
+  return [...new Set(lines.flatMap((l) => pageClaims(l).map(claimKey)).flatMap((k) => ((i) => (i < 0 ? [] : [...pages.restsOn(i, k)]))(pages.saying(k))))];
+}
+
+/** What a night at this moment had before it. Nothing, where nothing stays. */
+export function nightHadAt(store: Store, at: Instant): ReadonlySet<Ref> {
+  return pagesOf(store)?.hadAt(at, sentBy(store)) ?? new Set();
+}
+export const sentBy = (store: Store): Sent => (full) => store.syncRead((t) => sentCopy(t, full)) ?? null;
+
+export function pagesOf(store: Store): PageHistory | null {
+  if (!store.foldersStay()) return null;
   const page = findPageRow(store);
-  if (page === null || !store.foldersStay()) return [];
-  const of = `${store.today()} ${String(store.row(page)?.version_count ?? store.versions(page).length)} ${store.row(page)?.content_hash ?? ""}`;
+  const of = page === null ? store.today() : `${store.today()} ${String(store.row(page)?.version_count ?? store.versions(page).length)} ${store.row(page)?.content_hash ?? ""}`;
   let known = READ.get(store);
   if (known?.of !== of) READ.set(store, (known = { of, pages: new PageHistory(store) }));
-  const { pages } = known;
-  return [...new Set(lines.flatMap((l) => pageClaims(l).map(claimKey)).flatMap((k) => ((i) => (i < 0 ? [] : [...pages.restsOn(i, k)]))(pages.saying(k))))];
+  return known.pages;
 }
