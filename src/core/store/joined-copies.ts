@@ -232,7 +232,7 @@ function carryingItsTitle(store: Store, memory: { readonly id: string; readonly 
  * Left to those who look after them: a night's own entry (it is shown without those sentences already), a chapter and a
  * handoff (`self/mentions.ts`), a person card's fact.
  */
-function sayingIt(store: Store, memory: { readonly id: string; readonly title: string | null; readonly body: string }, gone: readonly string[]): OtherWords[] {
+function sayingIt(store: Store, memory: { readonly id: string; readonly title: string | null; readonly body: string }, gone: readonly string[], letGo?: (phrase: string) => void): OtherWords[] {
   const { ids, may } = maySay(store, memory.body);
   const db = store["ops"];
   const held = db.all<{ id: string; title: string | null; body: string }>(
@@ -265,11 +265,14 @@ function sayingIt(store: Store, memory: { readonly id: string; readonly title: s
   );
   const say = (rows: readonly { readonly id: string; readonly text: string | null }[], how: OtherWords["how"]): OtherWords[] =>
     rows.filter((r) => typeof r.text === "string" && may(r.text) && quotes(r.text)).map((r) => ({ id: r.id, how }));
-  return [...[...held.filter((m) => !carried.has(m.id) && quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id), ...carried].map((x) => ({ id: x, how: "says" as const })), ...say(beside, "feels"), ...say(settles, "settles")];
+  const out = [...[...held.filter((m) => !carried.has(m.id) && quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id), ...carried].map((x) => ({ id: x, how: "says" as const })), ...say(beside, "feels"), ...say(settles, "settles")];
+  const phrase = quotes.letGo();
+  if (phrase !== null) letGo?.(phrase);
+  return out;
 }
 
-/** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. */
-export function otherWordsOf(store: Store, id: string, taken: readonly string[]): OtherWords[] {
+/** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. `letGo`: told a phrase of it that so many others have that they aren't among these. */
+export function otherWordsOf(store: Store, id: string, taken: readonly string[], letGo?: (phrase: string) => void): OtherWords[] {
   const root = store.row(id);
   if (root === undefined || root.body === "") return [];
   const denied = new Set(store.deniedIds());
@@ -297,7 +300,7 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
     }
   }
   for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
-  for (const x of sayingIt(store, root, [id, ...taken])) add(x.id, x.how);
+  for (const x of sayingIt(store, root, [id, ...taken], letGo)) add(x.id, x.how);
   return [...out].map(([x, how]) => ({ id: x, how }));
 }
 

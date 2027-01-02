@@ -41,7 +41,13 @@ export interface StillSaid {
   readonly more: readonly string[];
   /** Still here, and not to be named, opened or described: their ids. */
   readonly unnamed: readonly string[];
+  /** A phrase of the deleted one that three or more others have: said in one sentence, and none of them listed for it. */
+  readonly shared: string | null;
 }
+
+/** That sentence's start; each door ends it in its own way. */
+export const sharedWords = (phrase: string): string => `Several other memories use some of the same words, such as "${phrase.length > SHARED_CHARS ? `${phrase.slice(0, SHARED_CHARS).trimEnd()}…` : phrase}"`;
+const SHARED_CHARS = 120;
 
 /** Where the words stand, for one that says it only there. */
 const BESIDE = { feels: "in the words beside a feeling", settles: "in what would settle it" } as const;
@@ -55,12 +61,16 @@ export interface StillSaidOptions {
   readonly here?: string;
 }
 
-const NOTHING: StillSaid = { said: null, named: [], more: [], unnamed: [] };
+const NOTHING: StillSaid = { said: null, named: [], more: [], unnamed: [], shared: null };
 
 /** What still says what `id` says, once it and its exact copies (`taken`) are gone. Asked while its words can be read. */
 export function stillSaid(store: Store, id: string, taken: readonly string[], opts: StillSaidOptions = {}): StillSaid {
-  const others = otherWordsOf(store, id, taken);
-  if (others.length === 0) return NOTHING;
+  let shared: string | null = null;
+  const own = store.row(id);
+  // Never of one that isn't named itself, or was told in confidence.
+  const quotable = opts.quiet !== true && own !== undefined && !soundsConfided(wordsOf(own));
+  const others = otherWordsOf(store, id, taken, (phrase) => void (shared = quotable ? phrase : null));
+  if (others.length === 0) return { ...NOTHING, shared };
   let hidden: (row: MemoryRow) => boolean;
   try {
     hidden = notToName(store, [id, ...others.map((o) => o.id)]);
@@ -101,7 +111,7 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
   // No door changes only those words: a later feeling goes beside the first, and an update keeps the earlier version.
   const partly = [...new Set(others.flatMap((o) => (o.how === "feels" || o.how === "settles" ? [BESIDE[o.how]] : [])))];
   const whole = partly.length === 0 ? "" : ` Where it is only ${partly.join(" or ")}, deleting removes that whole memory, not just those words.`;
-  return { said: `What it said may also be in ${one ? "another memory" : "other memories"}, and isn't gone from here or from the backups until ${one ? "that one is" : "those are"} deleted too: ${items.join("; ")}.${whole}`, named, more, unnamed };
+  return { said: `What it said may also be in ${one ? "another memory" : "other memories"}, and isn't gone from here or from the backups until ${one ? "that one is" : "those are"} deleted too: ${items.join("; ")}.${whole}`, named, more, unnamed, shared };
 }
 
 function someIds(l: readonly string[]): string {

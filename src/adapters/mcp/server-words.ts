@@ -1,4 +1,5 @@
 /** What the MCP server says: its name and version, its refusals, its notes to Claude Desktop, and the words its tools answer with (moved out of `server.ts`, 2026-10-11). */
+import { sharedWords } from "../../core/other-words.js";
 import type { StillSaid } from "../../core/other-words.js";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
@@ -780,6 +781,11 @@ export function copiesNote(n: number, reminders: readonly string[] = []): string
   if (n === 0) return null;
   const said = n === 1 ? "Its exact copy goes with it, and an undo brings back both." : `Its ${String(n)} exact copies go with it, and an undo brings back all of them.`;
   return reminders.length === 0 ? said : `${said} ${n === 1 ? "The copy's" : "A copy's"} own reminder, for ${reminders.join(" and ")}, goes too.`;
+}
+
+/** Where many others have a phrase of it (`StillSaid.shared`), or null. An offer, apart from the question: none of them is listed, and no yes covers them. */
+export function sharedNote(still: StillSaid): string | null {
+  return still.shared === null ? null : `${sharedWords(still.shared)}: tell the person, and offer to look them up if they want to check. No yes to anything else covers them.`;
 }
 
 /**

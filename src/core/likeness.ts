@@ -85,6 +85,8 @@ export interface LikenessOptions {
 export interface Likeness {
   (text: string | null | undefined): boolean;
   steps(text: string): Generator<void, boolean>;
+  /** The longest phrase found so far that was let go as everybody's, as the memory writes it; null when there was none. */
+  letGo(): string | null;
 }
 
 /** As long a run as this is a quotation, whatever its words: "what I said to her at the table was not". */
@@ -221,5 +223,11 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
       if (step.done === true) return step.value;
     }
   };
-  return Object.assign(now, { steps });
+  const letGo = (): string | null => {
+    const key = [...asked].filter(([, is]) => is).map(([k]) => k).sort((a, b) => b.length - a.length)[0];
+    if (key === undefined) return null;
+    const as = new RegExp(key.split(" ").map((w) => w.replace(/'/g, "['’‘]")).join("[^\\p{L}\\p{N}]*(?:s[^\\p{L}\\p{N}]+)?"), "iu");
+    return [...texts, title].map((t) => as.exec(t)?.[0].replace(/\s+/g, " ")).find((t) => t !== undefined) ?? null;
+  };
+  return Object.assign(now, { steps, letGo });
 }
