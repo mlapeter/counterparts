@@ -36,7 +36,10 @@
  *
  *   - `core`: the `full` flavor less the sidebar — memory alone (hooks, MCP
  *     server, commands), still named `counterparts`, so every install of it
- *     keeps its name. hooks.json is generated without `modules`, plugin.json
+ *     keeps its name. Its launcher is the full flavor's; the server-side
+ *     sources behind it are BUNDLED from 2027-01-01 (`bundleCoreJs`: fewer and
+ *     smaller files, for a directory check that timed out), each module still
+ *     reading as its `.ts` source. hooks.json is generated without `modules`, plugin.json
  *     without `types`, and nothing under `hooks/sidebar/` ships.
  *   - `sidebar`: the mod as a plugin of its own, `counterparts-sidebar`
  *     (`SIDEBAR_PLUGIN`), rooted at `hooks/sidebar/` (its `art/fox` and
@@ -98,7 +101,7 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, posix, relative, resolve, sep } from "node:path";
 import ts from "typescript";
-import { type BundleRequest, type BundleResult, bundleSync } from "./bundle-js.js";
+import { type BundleRequest, type BundleResult, CHUNK_DIR, bundleSync, entryOutput, entryStub } from "./bundle-js.js";
 
 export const REPO = resolve(import.meta.dir, "../..");
 const HERE = import.meta.dir;
@@ -304,7 +307,7 @@ export interface Plan {
   /** Said, not refused (the directory flavor nearing the file limit). */
   readonly warnings: readonly string[];
   readonly version: string;
-  /** The directory flavor's JavaScript: the bundle's entries (the given ones
+  /** The directory flavor's or core's JavaScript: the bundle's entries (the given ones
    *  and those it promoted) and the sources it holds (bundle-js.ts). */
   readonly bundled?: { readonly entries: readonly string[]; readonly inputs: readonly string[] };
   /** The dashboard page's JavaScript, bundled for the browser (`WEB_BUNDLE_FLAVORS`): the same. */
@@ -656,9 +659,9 @@ export function traceWeb(repo: string, web: string, problems: string[] = []): st
   return [...out].sort();
 }
 
-// ── bundling (the directory flavor) ────────────────────────────────────────
+// ── bundling (the directory flavor, and core) ──────────────────────────────
 
-/** Is this a source the directory flavor bundles? The TypeScript under
+/** Is this a source the directory flavor and core bundle? The TypeScript under
  *  `src/` — every one a server-side module, the dashboard's included (the
  *  browser is served `.js`, `.css` and `.html` only). The sidebar's `.ts(x)`
  *  under `hooks/` stay as they are: Claude Code compiles a hooks module itself. */
@@ -679,6 +682,30 @@ const bundles = new Map<string, BundleResult>();
  *  the Bun version, which `--check` names. */
 export function bundleDirectoryJs(repo: string, entries: readonly string[]): BundleResult {
   return bundleOnce({ repo, entries: [...entries].sort() });
+}
+
+/** Core's JavaScript (bundle-js.ts, "CORE, BUNDLED AS THE `.ts` TREE IT WAS"),
+ *  the same way: what it writes, and a stub at the own path of each of
+ *  `scripts`, which something starts by it. */
+export function bundleCoreJs(repo: string, scripts: readonly string[]): BundleResult {
+  const entryDir = CHUNK_DIR;
+  const b = bundleOnce({ repo, entries: [...scripts].sort(), moduleExt: ".ts", entryDir });
+  const problems = [...b.problems];
+  const outputs = { ...b.outputs };
+  for (const s of scripts) if (b.outputs[entryOutput(s, entryDir)] !== undefined) outputs[s] = entryStub(s, entryDir);
+  problems.push(...bunOnlyProblems(b.outputs));
+  return { ...b, outputs, problems };
+}
+
+/** What in bundled JavaScript only Bun could run: core runs under Node too.
+ *  (A source reaches `bun:sqlite` through its own `createRequire`, by runtime.) Pure. */
+export function bunOnlyProblems(outputs: Readonly<Record<string, string>>): string[] {
+  const problems: string[] = [];
+  for (const [f, js] of Object.entries(outputs)) {
+    if (/\b__require\(/.test(js)) problems.push(`${f} calls Bun's own require, which Node does not have: use createRequire in the source`);
+    if (/^import\b[^;]*\bfrom\s*["']bun(:[a-z]+)?["']/m.test(js)) problems.push(`${f} imports a Bun module, which Node does not have`);
+  }
+  return problems;
 }
 
 /** The dashboard page's JavaScript for the browser (`WEB_BUNDLE_FLAVORS`), the same way. */
@@ -738,19 +765,35 @@ export function bundleProblems(
   scripts: readonly string[],
   bundle: Pick<BundleResult, "inputs" | "entries" | "outputs">,
   copied: readonly string[],
+  /** The path a script is started by in this tree: its `.js` (the directory flavor), or its own (core's stubs). */
+  startedAt: (rel: string) => string = bundledPath,
 ): string[] {
   const problems: string[] = [];
   const traced = new Set(sources);
   for (const i of bundle.inputs) if (!traced.has(i)) problems.push(`the bundle holds ${i}, which the trace did not reach`);
   for (const s of scripts) {
     if (!bundle.entries.includes(s)) problems.push(`${s} is started or looked for by its path but is not an entry of the bundle`);
-    else if (bundle.outputs[bundledPath(s)] === undefined) problems.push(`${s} is started or looked for by its path but the bundle wrote no ${bundledPath(s)}`);
+    else if (bundle.outputs[startedAt(s)] === undefined) problems.push(`${s} is started or looked for by its path but the bundle wrote no ${startedAt(s)}`);
   }
   for (const f of copied) {
     if (f.startsWith("src/") && /\.(ts|tsx|mts|cts)$/.test(f)) problems.push(`${f} is TypeScript left in the bundled tree`);
     if (bundle.outputs[f] !== undefined) problems.push(`${f} is both bundled output and a file carried as it is`);
   }
   return problems;
+}
+
+/** Each traced source the bundle left out although a module it holds imports
+ *  it for its code, not for its types alone: `<module> imports <source>`. */
+export function leftOutInUse(repo: string, sources: readonly string[], inputs: readonly string[]): string[] {
+  const left = new Set(sources.filter((s) => !inputs.includes(s)));
+  const t = new Bun.Transpiler({ loader: "ts", tsconfig: { compilerOptions: { verbatimModuleSyntax: true } } as unknown as string });
+  return inputs.filter(isBundled).flatMap((i) =>
+    t
+      .scanImports(readFileSync(join(repo, i), "utf8").replace(/^#!.*\n/, "\n"))
+      .map((m) => (m.path.startsWith(".") ? resolveModule(repo, i, m.path) : null))
+      .filter((to): to is string => to !== null && left.has(to))
+      .map((to) => `${i} imports ${to}`),
+  );
 }
 
 /**
@@ -1031,6 +1074,14 @@ export function planBundle(repo: string = REPO, flavor: Flavor = "full"): Plan {
     generated["hooks/hooks.json"] = roots.hooks;
     // Memory alone: nothing of the sidebar, whatever names it.
     for (const f of copied) if (f.startsWith(`${SIDEBAR_DIR}/`)) problems.push(`${f} is the sidebar's, which core does not carry`);
+    // The server side, bundled (2026-12-04 did the page's): `.ts` to the code that runs in it.
+    copied = copied.filter((f) => !isBundled(f));
+    const bundled = bundleCoreJs(repo, traced.scripts);
+    bundledInfo = { entries: bundled.entries, inputs: bundled.inputs };
+    problems.push(...bundled.problems, ...bundleProblems(traced.files, traced.scripts, bundled, copied, (s) => s));
+    // A file an npm install's doctor tells the directory flavor by (host-wiring.ts).
+    for (const f of DIRECTORY_PROBED.map(bundledPath)) if (bundled.outputs[f] !== undefined) problems.push(`${f} marks the directory flavor, which core is not`);
+    Object.assign(generated, bundled.outputs);
   }
 
   const appHtml = `${DASHBOARD_WEB}/app.html`;
@@ -1139,6 +1190,8 @@ function finishPlan(repo: string, plan: Plan, problems: string[]): Plan {
     if (bytes >= MAX_FILE_BYTES) problems.push(`${f} is ${bytes} bytes, over the 5 MiB limit`);
     else if (flavor === "directory" && bytes > MAX_INSPECTED_BYTES) {
       problems.push(`${f} is ${bytes} bytes, over 256 KiB (the directory holds it for a reviewer)`);
+    } else if (flavor === "core" && bytes > MAX_INSPECTED_BYTES && /\.(js|mjs|ts)$/.test(f) && !f.includes("/vendor/")) {
+      problems.push(`${f} is ${bytes} bytes, over 256 KiB, and only a vendored library may be`);
     }
   }
   const count = new Set(all).size;
