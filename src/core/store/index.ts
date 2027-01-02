@@ -200,7 +200,7 @@ import { Doing, bornDrafts, isCard } from "../sync/describe.js";
 import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
-import { MADE_OF_KEPT, ONLY_HERE, madeFromAll } from "../sync/made-from.js";
+import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, hangsOnOnlyHere, madeFromAll, onlyHereFor } from "../sync/made-from.js";
 import { handedTo } from "../sync/handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
@@ -1913,7 +1913,7 @@ export class Store {
     if (row === undefined) return null;
     const own = this.folderFenced(folderOf(row));
     const made = own === true ? null : this.madeOfKept(row);
-    const why = own === true ? "fenced" : made === MADE_OF_KEPT ? made : own === null ? FOLDERS_UNREAD : made;
+    const why = own === true ? "fenced" : made === MADE_OF_KEPT || made === MADE_OF_ONLY_HERE ? made : own === null ? FOLDERS_UNREAD : made;
     if (why === null || this.wentAlready(row, why)) return null;
     if (!this.observer && syncOn(this.ops)) {
       this.syncStep((t) => {
@@ -1941,8 +1941,9 @@ export class Store {
     let off = own === true;
     if (own === null) return "unread";
     for (const x of madeFromAll(this, row)) {
-      const kept = this.syncRead((t) => t.whyHere(x)) ?? null;
-      if (kept === ONLY_HERE && this.othersHave(row)) continue;
+      const why = this.syncRead((t) => t.whyHere(x)) ?? null;
+      // What it hangs on that is only here, `heldBack` has asked. Its folder counts by itself.
+      const kept = onlyHereFor(why) ? null : why;
       const from = kept === null ? this.row(x) : undefined;
       const fenced = kept === null ? from !== undefined && this.folderFenced(folderOf(from)) : kept === FOLDERS_UNREAD ? null : kept !== NO_ADDRESS;
       if (fenced === null) return "unread";
@@ -2000,30 +2001,32 @@ export class Store {
   }
 
   /**
-   * Do the person's other computers have it? One made from a memory that is only here since its undo (`ONLY_HERE`) goes on
-   * as it did then: nothing in it is a secret of a folder's. What nobody else has yet stays with what it was made from.
+   * Do the person's other computers have it? Then it goes on as it did, whatever memory that is only here it was made
+   * from (`hangsOnOnlyHere`): nothing in it is a secret of a folder's.
    */
   othersHave(row: MemoryRow): boolean {
-    return this.wentAlready(row, ONLY_HERE);
+    return !onlyHereFor(this.syncRead((t) => t.whyHere(row.id))) && this.wentAlready(row, ONLY_HERE);
   }
 
   /** Was it made from a memory that stays here, or (`FOLDERS_UNREAD`) from one of which that can't be told now? Whether or not it went itself. */
-  private madeOfKept(row: MemoryRow): typeof MADE_OF_KEPT | typeof FOLDERS_UNREAD | null {
+  private madeOfKept(row: MemoryRow): typeof MADE_OF_KEPT | typeof MADE_OF_ONLY_HERE | typeof FOLDERS_UNREAD | null {
     let unread = false;
     for (const x of madeFromAll(this, row)) {
       let why = this.syncRead((t) => t.whyHere(x)) ?? null;
+      const alone = onlyHereFor(why);
+      if (alone) why = null;
       const from = why === null ? this.row(x) : undefined;
       if (from !== undefined) {
         const fenced = this.folderFenced(folderOf(from));
         why = fenced === false ? null : fenced ? "fenced" : FOLDERS_UNREAD;
-        if (why !== null && this.wentAlready(from, why)) why = null;
+        // One that is only here went once, and they have it no more.
+        if (why !== null && !alone && this.wentAlready(from, why)) why = null;
       }
-      if (why === ONLY_HERE && this.othersHave(row)) why = null;
       if (why === FOLDERS_UNREAD) unread = true;
       // A handoff kept for want of a git address is no secret of its folder's.
       else if (why !== null && why !== NO_ADDRESS) return MADE_OF_KEPT;
     }
-    return unread ? FOLDERS_UNREAD : null;
+    return hangsOnOnlyHere(this, row) ? MADE_OF_ONLY_HERE : unread ? FOLDERS_UNREAD : null;
   }
 
   /**

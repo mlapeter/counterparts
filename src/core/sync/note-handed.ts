@@ -1,7 +1,7 @@
 /** What a door hands a session, written down (`handed.ts` says why). Apart from it, so that what reads it (`made-from.ts`) isn't what this asks. */
 import { folderOf } from "../store/prose.js";
 import { BY_NIGHT, BY_SESSION, addHanded, handedAt } from "./handed.js";
-import { madeFromAll } from "./made-from.js";
+import { hangsOnOnlyHere, isOnlyHere, madeFromAll } from "./made-from.js";
 import { COMMON, tokens } from "./tokens.js";
 import type { Store } from "../store/index.js";
 import type { Ref } from "./types.js";
@@ -64,8 +64,9 @@ export function mayStay(store: Store, id: Ref): boolean {
   if (own(id)) return true;
   const row = store.row(id);
   if (row === undefined || !store.foldersStay()) return false;
-  for (const x of madeFromAll(store, row)) if (own(x)) return true;
-  return false;
+  const folder = (x: Ref): boolean => ((r) => r !== undefined && store.folderFenced(folderOf(r)) !== false)(store.row(x));
+  for (const x of madeFromAll(store, row)) if (isOnlyHere(store, x) ? folder(x) : own(x)) return true;
+  return hangsOnOnlyHere(store, row);
 }
 
 /** The memories that stay whose id or words are in this. */

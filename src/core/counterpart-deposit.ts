@@ -8,7 +8,7 @@ import { lineOf } from "./fit/index.js";
 import { cueModeOf, recurrenceOf, dateWasPatch, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import type { ReminderEnd } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
-import { ONLY_HERE } from "./sync/made-from.js";
+import { MADE_OF_ONLY_HERE, ONLY_HERE, isOnlyHere } from "./sync/made-from.js";
 import { contentHashOf, errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
@@ -738,7 +738,7 @@ function readerIdentityTarget(cp: Counterpart, p: Proposal): { over: string; abo
 function deletedProposals(cp: Counterpart): ReadonlySet<string> {
   const out = new Set<string>();
   try {
-    const onlyHere = cp.store.syncRead((t) => t.keptFor(ONLY_HERE)) ?? [];
+    const onlyHere = cp.store.syncRead((t) => [...t.keptFor(ONLY_HERE), ...t.keptFor(MADE_OF_ONLY_HERE)]) ?? [];
     for (const id of [...cp.store.deniedIds(), ...onlyHere]) {
       const ref = cp.store.row(id)?.origin_ref ?? null;
       if (ref !== null) out.add(ref);
@@ -1125,6 +1125,19 @@ export function carryAbout(cp: Counterpart, p: Proposal, sent: string | null | u
 }
 
 /**
+ * The memory a write revises is only on this computer since its delete was taken back (`sync/made-from.ts#ONLY_HERE`).
+ * The new wording goes to the others, who erased that one: its title, tags and trigger would take its words there again,
+ * and nobody said those. So they aren't carried, and the writer sends what still holds.
+ */
+function staysWithIt(cp: Counterpart, target: string): boolean {
+  try {
+    return isOnlyHere(cp.store, target);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A REVISION'S TITLE WHEN ITS WRITER SENT NONE (2026-10-14, Group 1 check-in,
  * lightly held): 5 of 7 untitled live memories since 10-05 were revisions
  * that carried `about`, `saidBy`, `status` and the date but not the title.
@@ -1144,7 +1157,7 @@ export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { car
   try {
     const row = cp.store.row(target);
     const title = row?.title ?? null;
-    if (row === undefined || title === null || title.trim().length === 0) return { asked: false };
+    if (row === undefined || title === null || title.trim().length === 0 || staysWithIt(cp, target)) return { asked: false };
     return { carried: { title, from: target }, asked: false };
   } catch {
     return { asked: false };
@@ -1232,7 +1245,7 @@ export function carryTags(cp: Counterpart, p: Proposal, sent: readonly string[] 
   if (screened !== null && screened.kept.length > 0) return { tags: [...screened.kept], from: null, ...dropped };
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   const none = screened === null || screened.dropped.length === 0 ? null : { tags: [], from: null, ...dropped };
-  if (target === null) return none;
+  if (target === null || staysWithIt(cp, target)) return none;
   let prior: string[];
   try {
     prior = cp.store.tagsOf(target).map((t) => t.tag);
@@ -1254,7 +1267,7 @@ export function carryTags(cp: Counterpart, p: Proposal, sent: readonly string[] 
 export function carrySettles(cp: Counterpart, p: Proposal): string | null {
   if (!p.unresolved || p.settlesWhen !== undefined || p.threadSaid !== true) return null;
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
-  if (target === null) return null;
+  if (target === null || staysWithIt(cp, target)) return null;
   try {
     const meta = cp.store.readProse(target).meta;
     // A thread the night closed and this write carries on keeps its trigger too (SO1 step 1).

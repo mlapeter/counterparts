@@ -9,7 +9,7 @@
 import { parseMeta } from "../store/prose.js";
 import { linesRestOn, nightHadAt } from "./page-cut.js";
 import { handedAtNight, nightDays } from "./handed.js";
-import { unnamedSources } from "./unnamed-sources.js";
+import { byNight, unnamedSources } from "./unnamed-sources.js";
 import type { Db } from "../store/db.js";
 import type { FeelingRow } from "../store/feelings.js";
 import type { MemoryRow } from "../store/operational.js";
@@ -23,6 +23,8 @@ export const MADE_OF_KEPT = "made-from-what-stays";
  * told it is back, so it stays; the others were told it is gone, so nothing sends it by itself.
  */
 export const ONLY_HERE = "erased-elsewhere-and-back-here";
+/** And of one that hangs on such a memory (`hangsOnOnlyHere`). A reason of its own: it has nothing to do with a folder. */
+export const MADE_OF_ONLY_HERE = "made-from-what-is-only-here";
 
 /**
  * A merge's, a gist's or a fold's, a reflection's, a belief's new wording's, a
@@ -89,6 +91,47 @@ export const hasWords = (f: Pick<FeelingRow, "carried_by" | "other_word" | "core
 
 /** `sync_state`, by feeling: the memories another computer said it was copied from. Ids, never words. */
 export const COPIED = "delete.copied.";
+
+/** What a newer wording names of the one it takes over from: an update's word for it, and a belief's. */
+const NEWER_OF = ["updates", "revisedFrom"] as const;
+
+/** `meta` without its link to a memory that is only here: to the others that one is gone, or never was. */
+export function withoutOnlyHere(store: Store, meta: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const gone = NEWER_OF.filter((k) => typeof meta[k] === "string" && isOnlyHere(store, meta[k]));
+  return gone.length === 0 ? meta : Object.fromEntries(Object.entries(meta).filter(([k]) => !(gone as readonly string[]).includes(k)));
+}
+/** Is it one the others had erased when it was brought back here, or made from one? Says nothing of its folder, which is asked by itself. */
+export const isOnlyHere = (store: Store, id: Ref): boolean => onlyHereFor(store.syncRead((t) => t.whyHere(id)));
+export const onlyHereFor = (why: string | null | undefined): boolean => why === ONLY_HERE || why === MADE_OF_ONLY_HERE;
+
+/**
+ * DOES IT HANG ON A MEMORY THAT IS ONLY HERE, with nothing between them that the others have? Then it stays too. Not as
+ * with a folder that keeps its own, which keeps what was made from it however far back (`madeFromAll`): nothing in this
+ * is a secret, only gone from the others. So the look back STOPS at the first memory they have: what comes of that goes
+ * to them, whoever made it.
+ *
+ * SAID ANEW, it doesn't hang on it: a newer wording of such a memory, said in a conversation, is what the person was told
+ * would reach the others, and goes as a memory of its own, without the link (`withoutOnlyHere`). One that a night made has
+ * its words from the memory and from nobody, and stays.
+ */
+export function hangsOnOnlyHere(store: Store, row: MemoryRow): boolean {
+  if (store.syncRead((t) => t.db.get("SELECT 1 FROM sync_local WHERE why IN (?, ?) LIMIT 1", ONLY_HERE, MADE_OF_ONLY_HERE) !== undefined) !== true || store.othersHave(row)) return false;
+  const seen = new Set<Ref>([row.id]);
+  for (const at of seen) {
+    const one = at === row.id ? row : store.row(at);
+    const bag = one === undefined ? {} : parseMeta(one.meta, one.id);
+    const anew = one === undefined || byNight(one, bag) ? [] : NEWER_OF.map((k) => bag[k]);
+    for (const x of madeFrom(store, one)) {
+      if (isOnlyHere(store, x)) {
+        if (!anew.includes(x)) return true;
+        continue;
+      }
+      const from = store.row(x);
+      if (from !== undefined && !store.othersHave(from)) seen.add(x);
+    }
+  }
+  return false;
+}
 
 /** By what it says of itself alone. */
 function saidFrom(store: Store, row: Pick<MemoryRow, "id" | "meta">): Ref[] {

@@ -16,7 +16,7 @@ import { LIKE_HERE } from "../../core/sync/delete-state.js";
 import { ERASED_ONCE_ONLINE } from "../../core/sync/deletes.js";
 import { deletesThatWait } from "../../core/removal-hold.js";
 import { pageHeld } from "../../core/sync/page-cut.js";
-import { MADE_OF_KEPT } from "../../core/sync/made-from.js";
+import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE } from "../../core/sync/made-from.js";
 import { STATE } from "../../core/sync/tables.js";
 import { ROUND, troubleOf } from "./round.js";
 import { signInOf } from "./sign-in-file.js";
@@ -45,6 +45,8 @@ export interface SyncState {
   readonly pageHeld: number;
   /** What a night or a session made from a memory that stays, and so stays too. A chapter and its summary are one. */
   readonly madeHeld: number;
+  /** Brought back here after the others had erased them, and what was made from those alone. */
+  readonly onlyHere: number;
   /** Reason → how many. This computer's that will not travel. */
   readonly refused: Readonly<Record<string, number>>;
   /** Other computers' that wait for something, and those set aside. */
@@ -68,6 +70,7 @@ export function syncState(store: Store): SyncState {
       trouble: troubleOf(t),
       pageHeld: pageHeld(store, t),
       madeHeld: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_local l JOIN memories m ON m.id = l.memory_id WHERE l.why = ? AND m.type <> 'schema' AND m.archived = 0 AND NOT EXISTS (SELECT 1 FROM sync_local o WHERE o.memory_id = m.origin_ref AND o.why = l.why)", MADE_OF_KEPT)?.n ?? 0,
+      onlyHere: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_local l JOIN memories m ON m.id = l.memory_id WHERE l.why IN (?, ?) AND m.type <> 'schema' AND m.archived = 0", ONLY_HERE, MADE_OF_ONLY_HERE)?.n ?? 0,
       toSend: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_queue WHERE state = 'queued'")?.n ?? 0,
       refused: count("SELECT reason, COUNT(*) AS n FROM sync_queue WHERE state = 'refused' GROUP BY reason ORDER BY n DESC"),
       waiting: count("SELECT reason, COUNT(*) AS n FROM sync_aside WHERE state = 'waiting' GROUP BY reason ORDER BY n DESC"),
@@ -75,7 +78,7 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, pageHeld: 0, madeHeld: 0, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), deletesWaiting: deletesThatWait(store).length, heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: is === "in", moved: is === "moved", server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, pageHeld: 0, madeHeld: 0, onlyHere: 0, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), deletesWaiting: deletesThatWait(store).length, heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: is === "in", moved: is === "moved", server: signIn?.origin ?? null };
 }
 
 /**
@@ -160,6 +163,7 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   if (s.deletesWaiting > 0 && s.trouble !== null) out.push(`${n(s.deletesWaiting, "deleted memory is", "deleted memories are")} hidden here and not erased yet. ${s.deletesWaiting === 1 ? ERASED_ONCE_ONLINE : ERASED_ONCE_ONLINE.replace("It's", "They're")}`);
   if (s.on && s.pageHeld > 0) out.push(`${n(s.pageHeld, "sentence", "sentences")} of your counterpart's page ${s.pageHeld === 1 ? "is" : "are"} only on this computer, so the page is shorter on the others: ${s.pageHeld === 1 ? "it" : "they"} may come from a memory of a folder that keeps its memories here. Nothing was taken out of the page here.`);
   if (s.on && s.madeHeld > 0) out.push(`${n(s.madeHeld, "memory", "memories")} here ${s.madeHeld === 1 ? "was" : "were"} made from one of a folder that keeps its memories here, or has words of one (a night's merge, or a chapter that says it drew on one), so ${s.madeHeld === 1 ? "it stays" : "they stay"} on this computer too.`);
+  if (s.on && s.onlyHere > 0) out.push(`${n(s.onlyHere, "memory is", "memories are")} only on this computer: your other computers had erased ${s.onlyHere === 1 ? "it" : "them"} when ${s.onlyHere === 1 ? "it was" : "they were"} brought back here, or a night here made ${s.onlyHere === 1 ? "it from one like that" : "them from ones like that"}. To have ${s.onlyHere === 1 ? "it" : "one"} on the others too, say it again.`);
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
   // Told elsewhere, or put right by itself: an undo that came too late, what was erased meanwhile, a night another

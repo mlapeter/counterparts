@@ -72,7 +72,7 @@ const now = (store: Store, row: MemoryRow): Words => wordsOf(store, `${row.id} $
 const ever = (store: Store, row: MemoryRow): Words =>
   read([row.title, row.body, ...store.versions(row.id).flatMap((v) => [v.title, v.body]), ...store.feelingsFor(row.id).map((f) => f.carried_by), ...store.tagsOf(row.id)].filter((x) => typeof x === "string" && x !== "").join("\n\n"));
 
-const byNight = (row: MemoryRow, bag: Readonly<Record<string, unknown>>): boolean => typeof bag["dream"] === "string" || row.birth_route === "dream" || row.birth_route === "reflection";
+export const byNight = (row: MemoryRow, bag: Readonly<Record<string, unknown>>): boolean => typeof bag["dream"] === "string" || row.birth_route === "dream" || row.birth_route === "reflection";
 
 /**
  * The memories this one has words of and doesn't name, of those the night that

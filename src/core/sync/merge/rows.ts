@@ -31,13 +31,13 @@ import { earlierHandoffOf } from "../../store/index.js";
 import { createHmac, randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import { isHome } from "../../counterpart-projects.js";
-import { hashText } from "../../store/prose.js";
+import { folderOf, hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, endsOf, likeOf, plainReason } from "../delete-state.js";
-import { MADE_OF_KEPT, ONLY_HERE, madeFrom } from "../made-from.js";
+import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";
 import { mergeActionId } from "../record.js";
@@ -490,16 +490,24 @@ class Reader {
    * memory's. Written down (`keep`), so that what is done to it later doesn't send it either.
    */
   private madeOfKept(row: MemoryRow): boolean {
-    // One that is only here since its undo keeps back what nobody else has, and not what they have from it (`Store#othersHave`).
-    const theirs = this.store.othersHave(row);
-    return madeOfKept(this.store, row, (x) => this.isKept(x) && !(theirs && this.store.syncRead((t) => t.whyHere(x)) === ONLY_HERE));
+    return this.madeOfFolders(row) || hangsOnOnlyHere(this.store, row);
+  }
+  /** One that is only here since its undo counts by its folder alone: what hangs on it is asked by a rule of its own. */
+  private madeOfFolders(row: MemoryRow): boolean {
+    return madeOfKept(this.store, row, (x) => {
+      if (!this.isKept(x)) return false;
+      const from = onlyHereFor(this.heldBack(x)) ? this.store.row(x) : undefined;
+      return from === undefined || this.folderFenced(folderOf(from)) === true;
+    });
   }
   private keepWhatWasMade(id: Ref): void {
     // It went before, or came from another computer: what becomes of it has to follow, so it goes on as it was.
-    if (typeof bagOf(this.store.row(id)?.meta ?? "{}")[FROM_COMPUTER_META] === "string" || this.store.syncRead((t) => t.travelled(id)) === true) return;
+    const row = this.store.row(id);
+    const why = row !== undefined && !this.madeOfFolders(row) && hangsOnOnlyHere(this.store, row) ? MADE_OF_ONLY_HERE : MADE_OF_KEPT;
+    if (typeof bagOf(row?.meta ?? "{}")[FROM_COMPUTER_META] === "string" || this.store.syncRead((t) => t.travelled(id)) === true) return;
     this.kept.add(id);
-    this.stays(id, MADE_OF_KEPT);
-    this.keep(id, MADE_OF_KEPT);
+    this.stays(id, why);
+    this.keep(id, why);
   }
 
   /**

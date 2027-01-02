@@ -37,7 +37,7 @@ export function queueRows(store: Store, opts: { readonly again?: boolean } = {})
 }
 
 /** Why a row stays that holds for as long as what it came from does. The reader's other reasons may pass, or are asked each time. */
-const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-not-known", "quotes-what-stays", "named-by-what-stays", "named-after-the-home-folder"]);
+const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "made-from-what-is-only-here", "made-from-not-known", "quotes-what-stays", "named-by-what-stays", "named-after-the-home-folder"]);
 
 /**
  * SYNC IS TURNED ON, AND WHAT STAYS HERE IS WRITTEN DOWN IN THE SAME STEP

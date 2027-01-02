@@ -29,7 +29,7 @@
  *   delete.after.<memory>  what waited to be sent and still said it when its erase was heard of: emptied, and sent as it stands after that erase
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
-import { MADE_OF_KEPT, ONLY_HERE, madeFromAll } from "./made-from.js";
+import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, madeFromAll } from "./made-from.js";
 import { newActionId } from "./record.js";
 import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
@@ -318,6 +318,8 @@ export function othersHaveIt(t: SyncTables, id: Ref, at: Instant, seq?: number |
   const [log, erased] = (t.get(`${DELETE_KEY.ALONE}${id}`) ?? "").split(" ");
   if (seq !== undefined && (seq === null || (log === t.log() && seq <= Number(erased)))) return;
   t.unkeep(id);
+  // What hung on it is asked afresh, as its rows are read: it may hang on another.
+  for (const x of t.keptFor(MADE_OF_ONLY_HERE)) t.unkeep(x);
   t.set(`${DELETE_KEY.ALONE}${id}`, null);
   if (called !== id) t.set(`${DELETE_KEY.CALLED}${id}`, called);
   if (t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(at));

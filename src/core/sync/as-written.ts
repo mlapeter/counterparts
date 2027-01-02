@@ -10,7 +10,7 @@
 import { rowToSalience } from "../store/operational.js";
 import { travelMeta } from "./travel.js";
 import type { AboutMark, AboutSetter, MemoryStatus, SaidBy } from "../store/marks.js";
-import { ONLY_HERE, copiedFrom } from "./made-from.js";
+import { copiedFrom, isOnlyHere, withoutOnlyHere } from "./made-from.js";
 import type { FeelingRow } from "../store/feelings.js";
 import type { BirthRoute, SubjectKind } from "../store/operational.js";
 import type { Store } from "../store/index.js";
@@ -69,7 +69,7 @@ export function asWritten(store: Store, id: Ref): MemoryAsWritten | null {
     confidence: row.confidence ?? null,
     origin: { session: row.origin_session, ref: row.origin_ref, spanHash: typeof spanHash === "string" ? spanHash : null },
     project: row.origin_scope === null ? null : (store.syncRead((t) => t.addressOf(row.origin_scope as string)) ?? null),
-    meta: travelMeta(doc.meta),
+    meta: travelMeta(withoutOnlyHere(store, doc.meta)),
     tags: store.tagsOf(id).map((t) => ({ tag: t.tag, via: t.via })),
     feelings: store.feelingsFor(id).map((f) => feelingAsWritten(store, f)),
     traits: store.traitsFor(id).map(traitAsWritten),
@@ -144,7 +144,7 @@ export function withoutKeptNames<T extends { readonly title?: string | null; rea
 export function feelingAsWritten(store: Store, f: FeelingRow): FeelingAsWritten {
   const from = copiedFrom(store, f);
   // Theirs are erased everywhere but here, and don't come back to the others with this one.
-  if (from.some((x) => store.syncRead((t) => t.whyHere(x)) === ONLY_HERE)) return feelingAsWritten(store, { ...f, carried_by: "", other_word: f.other_word === null ? null : f.core });
+  if (from.some((x) => isOnlyHere(store, x))) return feelingAsWritten(store, { ...f, carried_by: "", other_word: f.other_word === null ? null : f.core });
   return {
     id: f.id, whose: f.whose, core: f.core, emotion: f.emotion, otherWord: f.other_word, strength: f.strength, valence: f.valence, beneath: f.beneath_id,
     carriedBy: f.carried_by, source: f.source, model: f.model, at: f.created_at, recordedLater: f.recorded_later,
