@@ -10,9 +10,11 @@ import type { Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { Ref } from "./types.js";
 
-/** Out of recall since another memory took its place, `except` the one asked for. Faded, or put away by a person: no. */
+/** Out of recall since another memory corrected it or took its place, `except` the one asked for. Faded, or put away by a person: no. */
 export const gaveWay = (store: Store, t: SyncTables, id: Ref, except?: Ref): boolean =>
-  store.row(id)?.archived === 1 && causesStanding(store, t, id).some((c) => c.by !== null && c.by !== except);
+  store.row(id)?.archived === 1 &&
+  (t.db.get("SELECT 1 FROM contradictions WHERE over = ? AND state = 'settled' AND how = 'corrected' AND holds IS NOT NULL AND holds <> ?", id, except ?? "") !== undefined ||
+    causesStanding(store, t, id).some((c) => c.by !== null && c.by !== except));
 
 /** Memories with just the words of `id` that had given way here. Not one that stays on this computer: nobody else has it. */
 function among(store: Store, t: SyncTables, id: Ref, same: readonly Ref[]): { again?: readonly Ref[] } {
