@@ -912,7 +912,8 @@ snapshot or two.
 **The same start takes one new full copy of every database** (`backup.ts#lookBeforeStart`), and with it every older snapshot goes
 that is past 11 hours: **for a store that was quiet, the way back begins at this deploy** (timed with the real Litestream:
 its only older copy was gone about a second after the start). To be able to undo something from before it, have a copy of the volume first
-(Railway's own, above). It takes the copies since an older build's restarts of
+(Railway's own, above). **And look at the room first** (`df` on the volume): each copy is also written beside its store, where a
+quiet store's stays until its next change. Free at least the size of all the databases together. The copies are taken because an older build's restarts of
 Litestream could have damaged one, which can't be told from here. Once per database, and once more after going back to an
 older build and forward again. Going back is otherwise safe: the older build opens everything, keeps its own snapshot
 times, and ignores the one table and the one file (`litestream.copied.json`) this adds; what it can do again is damage a copy.
@@ -937,9 +938,11 @@ It prints a tag per store with `same`, `differs` or `couldn't be restored`, and 
 `differs` was asked twice, some seconds apart. Exit 0: all the same. 3 seconds a store, and its restore.
 
 - Beside the live files it reads only, 500 rows at a time (3.4 ms the longest in a store of 82 MB), at the lowest priority.
+  One exception: a store with a `-wal` and no `-shm`, which only a hard stop leaves, gets a `-shm`.
 - Each store's copy is in its own folder in the container's temp folder (mode 700), removed after each, and when stopped. A kill that
   can't be caught leaves one: the next run removes it, and a redeploy does too.
-- It doesn't start without room for the largest store twice over.
+- It doesn't start without room for the largest store twice over. It doesn't look at memory: 289 MB for a store of 80 MB, and 46
+  for Litestream beside it, so compare the largest store with what the container has left before `--all`.
 - **`differs`, or `couldn't be restored`, for a store:** see first that it isn't one left out (`backups: waits`) and that uploads
   land (`/readyz`), and run it again for that store. If it stays, the store itself is fine and its backup isn't: every database
   gets a new full copy when the server starts without `litestream.copied.json` in the data root.
