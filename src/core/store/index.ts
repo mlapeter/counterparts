@@ -5306,8 +5306,8 @@ export class Store {
    * Does this text say a memory that is deleted and can still be undone? The erase's own test (`quotedByReason`), for a
    * writer that would otherwise store the words again behind the delete (`self/index.ts#revisePage`). READ-ONLY.
    */
-  saysDeleted(text: string): boolean {
-    return this.asShown().saysDeleted(text);
+  saysHidden(text: string): boolean {
+    return this.asShown().saysHidden(text);
   }
 
   read(id: string): StoredMemory {

@@ -2561,7 +2561,7 @@ export class Self {
     try {
       const held = this.heldSince(this.store.now() - PAGE_HELD_KEEP_MS, SAYS_DELETED)[0];
       if (held === undefined || (readSelfPage(this.store)?.version ?? NO_PAGE_VERSION) !== held.at) return null;
-      const says = (words: string): boolean => this.store.saysDeleted(words);
+      const says = (words: string): boolean => this.store.saysHidden(words);
       if (!(held.cut ?? []).some((s) => !says(s))) return null;
       return this.revisePage(held.body, {
         by: held.by,
@@ -2925,7 +2925,7 @@ export class Self {
     // the erase, since nothing recorded that this page says it. The page as sent is kept on a row the erase takes with the
     // memory, for an undo (`pageWholeAgain`). A sentence that stood on the page already is left to what the delete found
     // on it (`mentions.ts`): it is in the earlier versions in any case. The owner's own hand writes what it likes.
-    const says = (words: string): boolean => this.store.saysDeleted(words);
+    const says = (words: string): boolean => this.store.saysHidden(words);
     let keepWhole: ((at: number) => void) | null = null;
     let leftOut = 0;
     if (opts.by !== "owner") {

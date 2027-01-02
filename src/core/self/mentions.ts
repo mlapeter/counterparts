@@ -138,7 +138,7 @@ export function mentionCount(m: Mentions): number {
 
 /**
  * A TEXT WITHOUT WHAT SAYS A DELETED MEMORY, and the sentences that went (2027-01-02, `Self#revisePage`). `says` is the
- * erase's own test (`Store#saysDeleted`), asked of each heading and sentence that isn't in `stood` word for word, then of
+ * erase's own test (`Store#saysHidden`), asked of each heading and sentence that isn't in `stood` word for word, then of
  * two and three such neighbours that say it only together. Empty when what is left would still say it: in a code block,
  * or over more sentences than that.
  */

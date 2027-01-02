@@ -4010,7 +4010,7 @@ and a file that would not be written. The sign is the earlier version the cut ke
   as too long. DEL1 had looked at the page as it stood at the delete, so nothing recorded that this one says it: the
   words stood on the page after the erase, and in its earlier versions for good.
 - **Off the page, not hidden on it.** `revisePage` leaves out each sentence that says the memory by the erase's own test
-  (`Store#saysDeleted`), so no version ever holds it. The page as sent waits on a `self.page.refused` row
+  (`Store#saysHidden`), so no version ever holds it. The page as sent waits on a `self.page.refused` row
   (`says-a-deleted-memory`), which the erase empties like any held page (`store/reasons.ts`); an undo writes it back
   (`pageWholeAgain`, from the undo itself, and at a worker's boundary if that was cut short).
 - **What is about it in other words** (it names its id, rests on it, or shares three rare words) is recorded as at a
