@@ -384,7 +384,7 @@ describe("and nobody misses anything", () => {
       assert.equal((await w.entries()).length, n);
     }));
 
-  for (const since of ["left as it was"])
+  for (const since of ["left as it was", "reworded since"])
     test(`a memory that once quoted an erased one still reaches a computer that joins late, without the quote: ${since}`, () =>
       world(async (w) => {
         // An account with no computer yet: what it holds goes in as rows, each under its row's own id.

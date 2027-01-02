@@ -40,7 +40,7 @@ import { newActionId } from "../../src/core/sync/record.js";
 import type { AccountLog, Cursor, LogEntry, LogPage, NightClaim, OtherLog, Receipt, RefusedBecause } from "../../src/core/sync/log.js";
 import { STATE, blankWords, blanked, readJson } from "../../src/core/sync/tables.js";
 import type { SyncTables } from "../../src/core/sync/tables.js";
-import type { ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, MemoryAsWritten, Payloads, Ref } from "../../src/core/sync/types.js";
+import type { ActionId, ActionKind, AnyAction, CalendarDate, ComputerId, Instant, LogId, Payloads, Ref } from "../../src/core/sync/types.js";
 import { CLAIM_MAX_MS, CLAIM_MIN_MS, MAX_BATCH, MAX_ENTRY_BYTES, MAX_PAGE_BYTES } from "../../src/core/sync/wire.js";
 import type { ComputerSeen } from "../../src/core/sync/wire.js";
 
@@ -496,9 +496,9 @@ export class StoreLog implements AccountLog {
   /**
    * ROWS TO SEND AGAIN WHOSE OWN ENTRY WAS EMPTIED FOR WHAT IT SAID, not for its
    * age, go as entries of their own. An earlier wording had quoted a memory erased
-   * since (`quoted.ts`), so the row is sent without its earlier wordings, which
-   * nothing here can search any more. The old id stays shut: whatever else still
-   * had that entry would bring the quote back under it.
+   * since (`quoted.ts`), and is left out of what is sent of the row from then on
+   * (`merge/rows.ts`). The old id stays shut: whatever else still had that entry
+   * would bring the quote back under it.
    */
   freshIds(t: SyncTables): void {
     const shut = t.db.all<{ action_id: string; rev: number; queued_at: number; action: string; seq: number } & Row>(
@@ -509,7 +509,7 @@ export class StoreLog implements AccountLog {
     for (const row of shut) {
       const a = readJson(row.action);
       if (a === null) continue;
-      t.enqueue({ ...withoutEarlier(a), id: newActionId() }, row.queued_at);
+      t.enqueue({ ...a, id: newActionId() }, row.queued_at);
       t.markSent(row.action_id, row.rev, row.seq, this.store.now());
     }
   }
@@ -653,15 +653,6 @@ function tooDeep(value: unknown): boolean {
     level = level.flatMap((v) => (v !== null && typeof v === "object" ? Object.values(v).filter((x) => x !== null && typeof x === "object") : []));
   }
   return false;
-}
-
-/** A row as it stands now: no wording it had before, and no fingerprint of one. */
-function withoutEarlier(a: AnyAction): AnyAction {
-  const p = withoutWhy(a).payload as Record<string, unknown> | null;
-  if (p === null || typeof p !== "object") return a;
-  const { earlier: _earlier, ...rest } = p;
-  const m = rest["memory"] as MemoryAsWritten | undefined;
-  return { ...a, payload: m === undefined ? rest : { ...rest, memory: { ...m, origin: { ...m.origin, spanHash: null } } } } as AnyAction;
 }
 
 /** An entry that still does what it does, without its writer's reason for it, or the fingerprint of what they had read (`saw`: empty is unknown). */
