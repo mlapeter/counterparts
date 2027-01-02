@@ -35,9 +35,9 @@ import { MENTION_CUT_BODY, MENTION_CUT_REVISE_REASON, NO_MENTIONS, recordMention
 import { claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
 import { hashText } from "../store/prose.js";
 import { earlierHandoffOf } from "../store/index.js";
+import { likenessTo } from "../likeness.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
-import { likenessTo } from "./likeness.js";
 import { madeFrom } from "./made-from.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";

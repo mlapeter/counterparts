@@ -1,8 +1,7 @@
 /**
- * DOES A TEXT SAY NEARLY WHAT A DELETED MEMORY SAID? (builder E, 2027-01-01.)
- * Asked only where nothing links the two (`quoted.ts#madeUnsent` goes by the
- * links), so the answer never erases anything: it hides, and the person is
- * asked.
+ * DOES A TEXT SAY NEARLY WHAT A DELETED MEMORY SAID? (2027-01-01.) Asked only
+ * where nothing links the two: a link (made from it, was shown it, changed it)
+ * says more than any words do. A phrase that everybody uses is no answer.
  *
  * STRONG, and nothing else counts:
  *   a run of six words that both have, two of them telling;
@@ -20,10 +19,10 @@
  * pairs. Any six words in a row, which this takes the place of: 39, 18 and
  * none; 19 of 40 everyday phrases, and 89 other pairs.
  */
-import { STOPWORDS } from "../recall/reference.js";
-import { contentWords } from "../self/set-down.js";
-import { sentencesOf } from "../time.js";
-import type { Store } from "../store/index.js";
+import { STOPWORDS } from "./recall/reference.js";
+import { contentWords } from "./self/set-down.js";
+import { sentencesOf } from "./time.js";
+import type { Store } from "./store/index.js";
 
 const RUN = 6;
 const TELLING = 2;
