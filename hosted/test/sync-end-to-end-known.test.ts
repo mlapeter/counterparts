@@ -361,6 +361,18 @@ async function onlyOnTheLaptop({ w, laptop, desk }: Home): Promise<string> {
   await level(laptop, desk);
   return id;
 }
+known("K-10", "`sync --on` killed right after it turned sync on: `sync` says it is on, and doesn't still ask whose account it is", async ({ ann }) => {
+  // It dies within moments of the step, so now and then just before it: then sync is off, and the question is right.
+  for (let i = 0; i < 5; i += 1) {
+    const m = await ann.computer(`den${String(i)}`);
+    await save(m, ATTIC);
+    await m.syncOnKilled({ at: "kept" });
+    const { text } = await m.cli(["sync"]);
+    if (!text.startsWith("Sync is on")) continue;
+    assert.doesNotMatch(text, /If that is your account|Nothing new has been sent yet/);
+    return;
+  }
+}, true);
 known("K-9", "what is only on one computer is replaced there by a new wording, in a session: that one reaches the others", async (h) => {
   const id = await onlyOnTheLaptop(h);
   const now = await correct(h.laptop, id, HALL, "changed");

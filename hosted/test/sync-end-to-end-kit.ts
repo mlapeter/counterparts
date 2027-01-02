@@ -33,6 +33,7 @@ import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import type { Seat, SeatAct } from "../../src/core/counterpart.js";
 import type { NightRun } from "../../src/core/dream/index.js";
 import { Store } from "../../src/core/store/index.js";
+import { signInPath } from "../../src/adapters/sync/sign-in-file.js";
 import { troubleOf } from "../../src/adapters/sync/round.js";
 import { syncState } from "../../src/adapters/sync/state.js";
 import { picture } from "../../test/sync-d-fixture.js";
@@ -322,6 +323,13 @@ export class Person {
     throw new Error(`the browser stopped at ${res.url}: ${String(res.status)}`);
   }
 
+  /** Their computers, a line for each, as their account page lists them. */
+  async computers(): Promise<string[]> {
+    await this.page();
+    const html = await (await this.browser.go("/account")).text();
+    return [...html.matchAll(/<li><strong>Sync: (.*?)<\/li>/gsu)].map((m) => m[1]!.replace(/<details.*?<\/details>/su, "").replace(/<[^>]*>/gu, " ").replace(/\s+/gu, " ").trim());
+  }
+
   /** Signed in at their account page, and the token its forms carry. */
   private async page(): Promise<string> {
     let res = await this.browser.go("/account");
@@ -587,13 +595,29 @@ export class Machine implements Place {
   async nightKilled(ids: readonly string[], text: string): Promise<void> {
     await this.killed({ night: { ids, text } });
   }
+  /** `counterparts sync --on` in a process of its own, Allow pressed and "yes" typed, that dies at its nth request of all (none counted: at the question), or, `at: "kept"`, within moments of the sign-in being kept. */
+  async syncOnKilled(how: { readonly when: "before" | "after"; readonly nth: number } | { readonly at: "asked" | "kept" }): Promise<void> {
+    await this.killed({ on: this.of.world.r.origin, ...how });
+  }
   private async killed(how: Said): Promise<void> {
     const kid = fileURLToPath(new URL("./sync-end-to-end-kid.ts", import.meta.url));
     const p = spawn(process.execPath, [...(process.versions["bun"] === undefined ? ["--import", NODE_HOOKS] : []), kid], {
       env: { PATH: process.env["PATH"], HOME: this.home, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_UPDATE_CHECK: "off", KID: JSON.stringify({ now: time.now(), root: this.of.world.root, name: this.name, work: this.work, ...how }) },
-      stdio: ["ignore", "ignore", "pipe"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
     let err = "";
+    // The browser is this process's. It may end at a computer that is no longer there.
+    p.stdout.on("data", (d: Buffer) => {
+      const url = /^OPEN (.+)$/mu.exec(d.toString("utf8"))?.[1];
+      if (url !== undefined) void this.of.press(url).catch(() => undefined);
+    });
+    if (how["at"] === "kept") {
+      const look = (): void => {
+        if (existsSync(signInPath(this.dir))) p.kill("SIGKILL");
+        else if (p.exitCode === null) setImmediate(look);
+      };
+      look();
+    }
     p.stderr.on("data", (d: Buffer) => (err += d.toString("utf8")));
     const signal = await new Promise((done) => p.once("exit", (_c, s) => done(s)));
     assert.equal(signal, "SIGKILL", `it was to die at ${JSON.stringify(how)}: ${err}`);
