@@ -75,7 +75,7 @@ import { indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/sto
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, unfinishedErases } from "../../core/removal-hold.js";
-import { DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, syncIsOn } from "../../core/sync/delete-state.js";
+import { DELETE_KEY, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, namesOf, syncIsOn } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
 import { emptyQuoted } from "../../core/sync/quoted.js";
 import type {
@@ -1624,9 +1624,6 @@ export function finishBeside(store: Store, opts: { onEvent?: RemovalOptions["onE
   }
   return [...still];
 }
-
-/** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
-const SYNC_BESIDE = "beside ";
 
 function waitingBeside(store: Store): ReturnType<typeof besideWaiting> {
   try {

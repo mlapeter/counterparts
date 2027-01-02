@@ -781,8 +781,8 @@ describe("switched off after use", () => {
       assert.ok(wal().includes("first lantern"));
       let folded: Buffer = Buffer.alloc(0);
       let ticks = 0;
+      // Apple's SQLite cuts the file by itself, so the words may be gone one look before the server has noted it.
       const owed = (): boolean => r.app.accounts.sideFile(r.app.accounts.liveStoreIds()[0]!) !== null;
-      // Until it is known too: Apple's SQLite (bun on a Mac) cuts the file by itself, a look before that is seen.
       for (; ticks < 8 && (owed() || wal().includes("first lantern")); ticks += 1) {
         // Litestream folds a minute after something was written, and then writes a row of its own. A turn that
         // committed every time would keep the file beginning again for good.

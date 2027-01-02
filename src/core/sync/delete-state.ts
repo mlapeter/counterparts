@@ -29,6 +29,9 @@ import type { ActionDraft, ActionId, Instant, Ref } from "./types.js";
 
 export const DELETE_KEY = { HOLD: "delete.hold.", UNDO: "delete.undo.", BACK: "delete.back.", CUT: "row.cut.", SINCE: "delete.since.", SAID: "delete.said.", BLANK: "delete.blank.", RECLAIM: "delete.reclaim" } as const;
 
+/** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for (`cli/removal.ts#finishBeside`). */
+export const SYNC_BESIDE = "beside ";
+
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
 export const HOLD_WHY = "asked in chat";
 /** What a joined exact copy's hold records: the memory it went with, by id. */
