@@ -385,7 +385,9 @@ export class Orders {
     time.pass(1_000);
     await this.at(n).server.call("recall", { handle: "deleted" });
     const r = sc(await this.at(n).server.call("remember", { remove: { id, undo: true } }));
-    if ((r["remove"] as Said | undefined)?.["ok"] !== true) throw new Error(`undo: ${JSON.stringify(r).slice(0, 400)}`);
+    const got = r["remove"] as Said | undefined;
+    // Sent already: it is asked for, and counts once it reaches the account.
+    if (got?.["ok"] !== true && got?.["reason"] !== "waits-for-account") throw new Error(`undo: ${JSON.stringify(r).slice(0, 400)}`);
     this.askedOf(who).set(`${n} ${id}`, "undone");
   }
 
