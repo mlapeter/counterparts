@@ -15,6 +15,7 @@ import { notSameKey } from "../src/core/schemas/tags.js";
 import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { draftsOf, isLaterPart, madeHereWords, readRows } from "../src/core/sync/merge/rows.js";
+import { supersede, undo } from "../src/core/reconsolidation.js";
 import type { QueuedRows } from "../src/core/sync/merge/queue.js";
 import type { Ref } from "../src/core/sync/types.js";
 import { computer, picture } from "./sync-d-fixture.js";
@@ -934,5 +935,94 @@ describe("what was deleted", () => {
     const again = await save(b, { title: "Odile's move after all", text: FACT });
     await firstMerge(a, b);
     for (const c of [a, b]) expect([c.name, liveSaying(c, FACT)]).toEqual([c.name, [again]]);
+  });
+});
+
+describe("what a settle did to the older memory is done once where both arrive", () => {
+  const SAID = ["The ferry to the island leaves at nine.", "The ferry to the island leaves at ten.", "The ferry to the island leaves at noon."];
+  const ferries = async (c: Computer): Promise<[Ref, Ref, Ref]> => {
+    const ids: Ref[] = [];
+    for (const text of SAID) ids.push(await save(c, { text }));
+    return ids as [Ref, Ref, Ref];
+  };
+  const changed = (c: Computer, holds: Ref, over: Ref): string => {
+    const r = c.did(() => supersede(c.store, { holds, over, how: "changed", source: "settle", actor: "owner" }));
+    if (!r.ok) throw new Error(r.reason);
+    return r.pair;
+  };
+  const back = (c: Computer, pair: string): void => expect(c.did(() => undo(c.store, { pair, actor: "owner" })).ok).toBe(true);
+  const fades = (c: Computer, ids: readonly Ref[]): number[] => ids.map((id) => c.store.row(id)!.fade);
+
+  test("an ordinary first merge: as weak as on the one that settled it, and as strong again on both once it is taken back", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const [nine, ten] = await ferries(a);
+    const pair = changed(a, ten, nine);
+    expect(fades(a, [nine, ten])).toEqual([0.5, 1]);
+    await firstMerge(a, b);
+    expect(fades(b, [nine, ten])).toEqual([0.5, 1]);
+    back(a, pair);
+    await exchange(a, b);
+    for (const c of [a, b]) expect([c.name, ...fades(c, [nine, ten])]).toEqual([c.name, 1, 1]);
+  });
+
+  test("two settles over one memory, one of them taken back, before the merge and after it", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const [nine, ten, noon] = await ferries(a);
+    const first = changed(a, ten, nine);
+    const second = changed(a, noon, nine);
+    expect(fades(a, [nine])).toEqual([0.25]);
+    await firstMerge(a, b);
+    expect(fades(b, [nine])).toEqual([0.25]);
+    back(a, first);
+    await exchange(a, b);
+    expect([fades(a, [nine]), fades(b, [nine])]).toEqual([[0.5], [0.5]]);
+    const c = await lived("c");
+    await firstMerge(b, c);
+    await exchange(a, b, c);
+    expect(fades(c, [nine])).toEqual([0.5]);
+    back(a, second);
+    await exchange(a, b, c);
+    for (const x of [a, b, c]) expect([x.name, ...fades(x, [nine])]).toEqual([x.name, 1]);
+  });
+
+  test("time and use after the settle stand on top of it", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const [nine, ten] = await ferries(a);
+    changed(a, ten, nine);
+    for (const d of [3, 9]) {
+      a.now = NOON + d * 24 * HOUR;
+      const row = a.store.row(nine)!;
+      a.did(() => a.store.updatePhysics(nine, { uses: row.uses + 1, reinforcedDays: row.reinforced_days + 1, lastUsedDay: a.store.livedDay() }));
+    }
+    b.now = a.now;
+    await firstMerge(a, b);
+    const of = (c: Computer): unknown => ((r) => [r.fade, r.uses, r.reinforced_days])(c.store.row(nine)!);
+    expect(of(b)).toEqual(of(a));
+  });
+
+  test("the newer one stays on its computer: no settle is sent, and the older goes as weak as it is", async () => {
+    const a = await lived("a");
+    const [nine, ten] = await ferries(a);
+    changed(a, ten, nine);
+    const { drafts } = readRows(a.store, { computer: "cmp_invented", heldBack: (id) => (id === ten ? "fenced" : null) });
+    expect(drafts.filter((d) => d.kind === "settle")).toEqual([]);
+    const saved = drafts.find((d) => d.kind === "save" && (d.payload as { memory: { id: Ref } }).memory.id === nine);
+    expect((saved?.payload as { strength: { fade: number } }).strength.fade).toBe(0.5);
+  });
+
+  test("days it was used on, told again to one that comes late, are counted once; a tag too", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const [nine] = await ferries(a);
+    a.did(() => a.store.tagMemory(nine, ["harbour"], "author"));
+    await firstMerge(a, b);
+    for (const d of [1, 2, 4]) {
+      for (const c of [a, b]) c.now = NOON + d * 24 * HOUR;
+      a.did(() => a.store.creditMark({ memoryId: nine, date: new Date(a.now).toISOString().slice(0, 10), tier: "referenced", at: a.now, computer: a.store.syncRead((t) => t.computer())!, session: null, cued: false }));
+      await exchange(a, b);
+    }
+    const c = await lived("c", a.now);
+    await firstMerge(a, c);
+    const of = (x: Computer): unknown => ((r) => [r.uses, r.reinforced_days, x.store.tagsOf(nine).length, x.store.returnsOf(nine).length])(x.store.row(nine)!);
+    expect(of(c)).toEqual(of(a));
   });
 });

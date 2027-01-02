@@ -85,6 +85,8 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 
 **Going back after a merge** (`unmerge`, `merge/since.ts`) asks no clock. Right after a merge the ids of what the store holds, and keyed prints of each thing on a memory, are written beside the copy from before; what it holds later and the note doesn't was said here since, and is carried into the copy. Before a second merge, what was said online since the first goes into the kept copy and the note is made again, so an undo only ever tells what was said since the last one. A delete that stands now stands after, whoever made it. Only a copy with no note (made when a computer first synced) goes by the moments on the entries.
 
+**A settle and what it did travel once** (`merge/rows.ts`). A memory a settle weakened goes as strong as it was without that settle, and one it took out of recall goes in recall: the settle does both where it arrives, and so its undo can put both back. Where the other memory of the pair stays on its computer no settle is sent, and the memory goes as it stands. A settle taken back is sent too (`settle.undo`); put together from a file, it takes back only the settle that computer brought, if that still stands.
+
 **A folder's own memories** (`waiting.ts`; working default, 2027-01-01). Whether a folder keeps its memories here is asked when a change is recorded and again when it would go.
 
 - **Its setting can't be read:** everything with words about its memories waits in the queue, and so does a whole night that touched one. It goes, or leaves the queue, once the setting reads.

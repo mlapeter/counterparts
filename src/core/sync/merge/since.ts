@@ -12,6 +12,7 @@
  */
 import { createHmac } from "node:crypto";
 
+import { needsOf } from "../kinds.js";
 import { withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { ActionDraft, Instant, MemoryAsWritten, Ref, VersionAsWritten } from "../types.js";
@@ -78,10 +79,23 @@ export function doneSince(drafts: readonly ActionDraft[], was: Noted, before: St
   const ids = new Set(was.ids);
   const whole = new Map<Ref, boolean>();
   const out: ActionDraft[] = [];
+  // Whether what the merge brought stays, for something was said of it here: decided before what hangs on it.
+  for (const d of drafts) {
+    const m = savedOf(d)?.memory;
+    const said = m === undefined ? undefined : was.rows[m.id];
+    if (m === undefined || said === undefined || whole.has(m.id) || before.row(m.id) !== undefined) continue;
+    const had = new Set(said);
+    whole.set(m.id, !had.has(wordsOf(print, m)) || m.feelings.some((f) => !had.has(print("f", f))) || m.traits.some((t) => !had.has(print("n", t))) || (m.about !== null && m.aboutBy !== null && m.aboutBy !== "upgrade" && !had.has(aboutOf(print, m))) || m.tags.some((t) => !had.has(tagOf(print, t.tag)) && !BY_A_NIGHT.has(t.via)));
+  }
+  // What lies only between memories that were brought and stay: a settle, a replacement, an archive of one.
+  const among = (d: ActionDraft): boolean => {
+    const of = d.needs ?? needsOf(d.kind, d.payload as never);
+    return of.length > 0 && of.every((id) => whole.get(id) === true && before.row(id) === undefined);
+  };
   for (const d of drafts) {
     const s = savedOf(d);
     if (s === null) {
-      if (!ids.has(entryOf(d)) || standsInBefore(d, before)) out.push(d);
+      if (!ids.has(entryOf(d)) || standsInBefore(d, before) || among(d)) out.push(d);
       continue;
     }
     const m = s.memory;
@@ -91,7 +105,7 @@ export function doneSince(drafts: readonly ActionDraft[], was: Noted, before: St
       continue;
     }
     const had = new Set(said);
-    // A later part of one long history goes where the first went.
+    // Brought by the merge; or a later part of one long history, which goes where the first went.
     const first = whole.get(m.id);
     if (first === true) out.push(d);
     if (first !== undefined) continue;
@@ -100,13 +114,6 @@ export function doneSince(drafts: readonly ActionDraft[], was: Noted, before: St
     const tags = m.tags.filter((t) => !had.has(tagOf(print, t.tag)));
     const about = m.about !== null && m.aboutBy !== null && !had.has(aboutOf(print, m));
     const words = !had.has(wordsOf(print, m));
-    const row = before.row(m.id);
-    if (row === undefined) {
-      const of = words || feelings.length > 0 || traits.length > 0 || (about && m.aboutBy !== "upgrade") || tags.some((t) => !BY_A_NIGHT.has(t.via));
-      whole.set(m.id, of);
-      if (of) out.push(d);
-      continue;
-    }
     whole.set(m.id, words);
     const removed = before.tagsOf(m.id).map((t) => t.tag).filter((t) => had.has(tagOf(print, t)) && !m.tags.some((x) => x.tag === t));
     if (words) out.push({ ...d, payload: { ...d.payload, ...withoutBrought(s, had, print, before, { feelings, traits, tags, about }) } } as ActionDraft);

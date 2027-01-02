@@ -824,6 +824,27 @@ describe("a correction taken back on the computer after a move-in, and the compu
     assert.ok((await online.recall("when does the ferry leave in the morning")).includes("leaves at nine"));
   });
 
+  test("one that only weakened the older: as weak online as on the computer, once, and as strong again when it is taken back", async () => {
+    const { laptop, online } = await twoLives();
+    const nine = await laptop.remember({ title: "Ferry time", text: NINE });
+    await laptop.remember({ title: "Ferry time now", text: TEN, updates: nine });
+    const store = laptop.server.counterpart.store;
+    const fade = async (): Promise<number[]> => {
+      await online.r.app.tenants.close(online.storeId);
+      const s = Store.open({ dir: join(online.tenant, "store"), observer: true });
+      try {
+        return [store.row(nine)!.fade, s.row(nine)!.fade];
+      } finally {
+        s.close();
+      }
+    };
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await fade(), [0.5, 0.5]);
+    await settle(laptop.dir, "--undo", store.contradictions()[0]!.id);
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    assert.deepEqual(await fade(), [1, 1]);
+  });
+
   test("what the online side settled by itself since stands, also when it was the same answer", async () => {
     const { laptop, online, nine, pair } = await corrected();
     await onlineSettle(online, "--undo", pair);
@@ -1022,6 +1043,23 @@ describe("the way back", () => {
       assert.equal(now.said.includes("The glaze kiln has its new flue."), false);
     });
   }
+
+  test("two the computer brought that were both spoken of online stay, and what was settled between them stays too", async () => {
+    const { laptop, online } = await twoLives();
+    const nine = await laptop.remember({ title: "Ferry time", text: "The ferry leaves at nine in the morning." });
+    const ten = await laptop.remember({ title: "Ferry time now", text: "The ferry leaves at ten in the morning.", updates: nine });
+    assert.equal((await online.bring(await laptop.exported())).status, 200);
+    for (const id of [nine, ten]) {
+      await online.call("recall", { handle: id });
+      const r = await online.call("remember", { feelingsNow: [{ id, emotion: "amused", core: "joy", strength: 0.4, carried_by: "the old board", whose: "owner" }] });
+      assert.equal((r["feelingsNow"] as { recorded: number }).recorded, 1, JSON.stringify(r));
+    }
+    const see = (s: Store): unknown => [s.row(nine)?.fade, s.row(ten)?.archived, s.contradictions()[0]?.state, s.feelingsFor(nine).length];
+    const was = await inside(online, see);
+    assert.deepEqual(was, [0.5, 0, "settled", 1]);
+    assert.ok((await online.door().undo(online.personId)).ok);
+    assert.deepEqual(await inside(online, see), was);
+  });
 
   for (const min of [10, -10]) {
     test(`the computer's clock ${Math.abs(min)} minutes ${min > 0 ? "ahead" : "behind"}: after an undo what it brought is gone, its delete stands, and what was said online is there`, async () => {

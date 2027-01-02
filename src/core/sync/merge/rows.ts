@@ -20,7 +20,8 @@
  * WHAT STAYS has its reason in `left`, and is still in its own store.
  */
 import { HANDOFF_META_SESSION, HANDOFF_ROLE, handoffAuthorship } from "../../handoff/index.js";
-import { CORRECTED_REASON } from "../../reconsolidation.js";
+import { unfade } from "../../physics/index.js";
+import { CORRECTED_REASON, provisionalOf, settleDetail } from "../../reconsolidation.js";
 import { pendingKeys, shownBody } from "../../self/mentions.js";
 import { claimKey, clearedMarker, cutSentences, findPageRow } from "../../self/page.js";
 import { NOT_SAME_PREFIX } from "../../schemas/tags.js";
@@ -671,6 +672,10 @@ class Reader {
       }
     }
     const settles = store.contradictionSettles({ limit: NO_LIMIT });
+    const cuts = new Map<Ref, number[]>();
+    const cut = (f: { readonly id: Ref; readonly factor: number } | null): void => {
+      if (f !== null) cuts.set(f.id, [...(cuts.get(f.id) ?? []), f.factor]);
+    };
     yield;
     for (const c of store.contradictions({ limit: NO_LIMIT }).reverse()) {
       if (this.timeUp()) yield;
@@ -693,9 +698,12 @@ class Reader {
         continue;
       }
       this.put(`flag_${c.id}`, c.created_at, { kind: "flag", payload: { pair: c.id, a: c.a, b: c.b, source: c.source } });
+      // Only proposed: this store's own cut until somebody answers, and never told. The question is.
+      if (c.state === "unsettled") cut(provisionalOf(store, c)?.fade ?? null);
       if (c.state !== "settled" || c.how === null) continue;
       const s = trail.filter((x) => x.action === "settle" && x.undone === 0).at(-1);
       const why = s?.why ?? null;
+      if (s !== undefined) cut(settleDetail(s.detail).fade);
       this.put(settledId(c.id, s?.seq ?? 0), s?.at ?? c.updated_at, {
         kind: "settle",
         payload: {
@@ -704,11 +712,29 @@ class Reader {
         },
       });
     }
+    this.uncut(cuts);
     for (const e of store.coreEvents({ limit: NO_LIMIT }).reverse()) {
       // The owner's own word on what is core. The rest of that history is this store's nights'.
       if (e.actor !== "owner" || !this.going.has(e.memory_id) || (e.action !== "promoted" && e.action !== "demoted" && e.action !== "reaffirmed")) continue;
       this.put(`core_${e.memory_id}_${String(e.seq)}`, e.at, { kind: "mark.core", payload: { id: e.memory_id, action: e.action, reason: e.reason, actor: "owner" } });
     }
+  }
+
+  /**
+   * WEAKENED ONCE, NOT TWICE (2027-01-01). A settle that is sent weakens the older memory where it arrives, by that store's
+   * own arithmetic, and undoes that there if it is taken back. So its memory goes as strong as it was without it. Where the
+   * other side stays here no settle is sent, and the cut goes with the memory.
+   */
+  private uncut(cuts: ReadonlyMap<Ref, readonly number[]>): void {
+    if (cuts.size === 0) return;
+    this.drafts.forEach((d, i) => {
+      if (d.kind !== "save" && d.kind !== "card.save") return;
+      const by = cuts.get(d.payload.memory.id);
+      const strength = d.payload.strength;
+      if (by === undefined || strength === undefined) return;
+      const fade = by.reduce((f, factor) => unfade(f, factor), strength.fade);
+      this.drafts[i] = { ...d, payload: { ...d.payload, strength: { ...strength, fade } } } as ActionDraft;
+    });
   }
 
   private isLater(x: Ref, y: Ref): boolean {
