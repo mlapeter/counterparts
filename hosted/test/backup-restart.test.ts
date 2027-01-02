@@ -67,11 +67,13 @@ function wal(db: string): { size: number; salts: string } | null {
   return { size, salts: head.subarray(16, 24).toString("hex") };
 }
 
-async function serve(sidecar: LitestreamSidecar, onEvent?: (name: string) => void): Promise<Rig> {
+/** One server's keys and bucket, for a test that starts it more than once. */
+const kept = (): { wrapper: EnvKeyWrapper; objects: ReturnType<typeof memoryObjectStore> } => ({ wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"), objects: memoryObjectStore() });
+async function serve(sidecar: LitestreamSidecar, onEvent?: (name: string) => void, same = kept()): Promise<Rig> {
   const r = await rig(tmp.root, {
     finishEveryMs: 3_600_000,
     ...(onEvent === undefined ? {} : { onEvent: (name) => onEvent(name) }),
-    backup: { wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"), sealer: RECOVERY.sealer, objects: memoryObjectStore(), bucket: "bkt", endpoint: "https://local.invalid", sidecar, leftOutRetryMs: 100 },
+    backup: { ...same, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://local.invalid", sidecar, leftOutRetryMs: 100, leftOutSayMs: 1_000 },
   });
   closers.push(r.close);
   await r.app.start();
@@ -232,6 +234,13 @@ describe("before each start", () => {
     await sleep(400);
     assert.equal(s.starts.length, held, "no restart while it can't help");
     assert.equal(events.filter((e) => e === "backup.waits").length, 1);
+    const ready = async (): Promise<{ status: number; backups: string }> => {
+      const res = await fetch(`${r.origin}/readyz`);
+      return { status: res.status, backups: ((await res.json()) as { checks: Record<string, string> }).checks["backups"]! };
+    };
+    assert.deepEqual(await ready(), { status: 200, backups: "waits" }, "said, and nothing a platform would restart the server for");
+    await until("it to be said again", () => events.filter((e) => e === "backup.waits").length === 2);
+    assert.equal(events.includes("backup.back"), false);
 
     reader.exec("COMMIT");
     s.look = () => wal(file)?.size ?? 0;
@@ -239,6 +248,138 @@ describe("before each start", () => {
     assert.equal(s.starts.at(-1)!.saw, 0);
     assert.ok(s.starts.at(-1)!.config.includes(storeId));
     assert.equal(r.app.backups!.inConfig(storeId), true);
+    assert.equal(events.filter((e) => e === "backup.back").length, 1);
+    assert.deepEqual(await ready(), { status: 200, backups: "ok" });
+  });
+
+  test("the same file, folded whole with something in it that Litestream hasn't read: the next save would begin it again, so it is emptied first", async () => {
+    const s = standIn();
+    const r = await serve(s.sidecar);
+    const { storeId, file, say } = await person(r);
+    for (let i = 0; i < 5; i++) await say(note(i));
+    const meta = join(tenantDir(r.app.tenants.root, storeId), LITESTREAM_META);
+    readToEnd(file, meta);
+    const salts = wal(file)!.salts;
+    await say(note(5));
+    const other = openDb(file);
+    other.get("PRAGMA wal_checkpoint(PASSIVE)");
+    other.close();
+    assert.equal(wal(file)!.salts, salts);
+    s.look = () => wal(file)?.size ?? 0;
+    await s.sidecar.reload();
+    assert.equal(s.starts.at(-1)!.saw, 0);
+  });
+});
+
+describe("a copy an older build's restart had damaged", () => {
+  /** The configuration as an older build leaves it. */
+  const asOlder = (): void => {
+    const path = join(tmp.root, "data", "litestream.yml");
+    const yml = readFileSync(path, "utf8");
+    const was = yml.split("\n").filter((l) => !/looked at before each start/.test(l)).join("\n");
+    assert.notEqual(was, yml);
+    writeFileSync(path, was);
+  };
+
+  test("at the first start every database is emptied once, one that is held as soon as it can be, and again only after an older build ran", async () => {
+    const same = kept();
+    const events: string[] = [];
+    let s = standIn();
+    let r = await serve(s.sidecar, undefined, same);
+    const { storeId, file, say } = await person(r);
+    const accounts = join(tmp.root, "data", "control", "accounts.sqlite");
+    const metas = [[file, join(tenantDir(r.app.tenants.root, storeId), LITESTREAM_META)], [accounts, join(tmp.root, "data", "control", ".accounts.sqlite-litestream")]] as const;
+    await say(note(0));
+    // Somebody else has both open, so their write-ahead files outlive the server.
+    const holders = [openDb(file), openDb(accounts)];
+    closers.push(() => holders.forEach((h) => h.close()));
+    /** The server again, its databases' files written to and read to their ends by Litestream: nothing looks wrong. */
+    const again = async (held = false): Promise<(number | null)[]> => {
+      holders[0]!.exec("CREATE TABLE IF NOT EXISTS restart_test (x); INSERT INTO restart_test VALUES (1)");
+      holders[1]!.exec("UPDATE people SET id = id");
+      if (held) {
+        holders[0]!.exec("BEGIN");
+        holders[0]!.get("SELECT COUNT(*) FROM restart_test");
+      }
+      for (const [db, meta] of metas) readToEnd(db, meta);
+      s = standIn();
+      const saw: (number | null)[] = [];
+      s.look = () => {
+        for (const [db] of metas) saw.push(wal(db)?.size ?? 0);
+        return 0;
+      };
+      r = await serve(s.sidecar, (name) => void events.push(name), same);
+      return saw.slice(0, 2);
+    };
+    await r.close();
+    assert.ok((await again()).every((size) => size! > 0), "this build's own restart: nothing is emptied");
+
+    await r.close();
+    asOlder();
+    const first = await again(true);
+    assert.equal(first[1], 0, "the accounts database");
+    assert.ok(first[0]! > 0);
+    assert.equal(r.app.backups!.inConfig(storeId), false, "the held one waits, and the server serves");
+    await r.close();
+    holders[0]!.exec("COMMIT");
+    const second = await again();
+    assert.equal(second[0], 0, "not forgotten");
+    assert.ok(second[1]! > 0, "and the other not again");
+
+    await r.close();
+    assert.ok((await again()).every((size) => size! > 0));
+    await r.close();
+    asOlder();
+    assert.deepEqual(await again(), [0, 0], "an older build ran in between, and may have damaged them anew");
+    await r.close();
+  });
+
+  (LITESTREAM_REAL === undefined ? test.skip : test)("with the real Litestream: it is right row for row after the first start, and after the next hourly files", { timeout: 180_000 }, async () => {
+    const replicas = join(tmp.root, "replicas");
+    const same = kept();
+    let child: ChildProcess | null = null;
+    closers.push(() => child?.kill("SIGKILL"));
+    const real = (faster?: number): LitestreamSidecar =>
+      new LitestreamSidecar({
+        binary: realLitestream({ dir: tmp.root, replicas, real: LITESTREAM_REAL!, ...(faster === undefined ? {} : { faster }) }),
+        configPath: join(tmp.root, "data", "litestream.yml"),
+        env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" },
+        spawnFn: (cmd, args, env) => (child = spawn(cmd, args, { stdio: "ignore", env })),
+      });
+    const sidecar = real();
+    let r = await serve(sidecar, undefined, same);
+    const { storeId, file, say } = await person(r);
+    const replica = join(replicas, "tenants", storeId);
+    let n = 0;
+    const back = (): string => {
+      const out = join(tmp.root, `back${String(++n)}.sqlite`);
+      const got = spawnSync(LITESTREAM_REAL!, ["restore", "-o", out, `file://${replica}`], { encoding: "utf8" });
+      return got.status === 0 ? databaseDigest(out) : got.stderr;
+    };
+    // As the older build did: no look before the start, and nothing noticed.
+    sidecar.beforeStart = undefined;
+    for (let i = 0; i < 20; i++) await say(note(i));
+    await sleep(3_000);
+    await sidecar.stop();
+    const before = wal(file)!.salts;
+    let i = 20;
+    while (wal(file)!.salts === before && i < 400) await say(note(i++));
+    await say(note(i++));
+    await sidecar.reload();
+    await sleep(4_000);
+    assert.notEqual(back(), databaseDigest(file), "damaged");
+
+    await r.close();
+    asOlder();
+    // An hour is five seconds from here: the hourly files are where the old rows would come back from.
+    r = await serve(real(720), undefined, same);
+    await sleep(4_000);
+    assert.equal(back(), databaseDigest(file), "after the first start");
+    const hourly = (): number => (existsSync(join(replica, "ltx", "3")) ? readdirSync(join(replica, "ltx", "3")).length : 0);
+    await until("an hourly file", () => hourly() > 0, 30_000);
+    await sleep(6_000);
+    assert.equal(back(), databaseDigest(file), "after the next hourly files");
+    await r.close();
   });
 });
 

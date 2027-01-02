@@ -2179,6 +2179,7 @@ describe("WAL, the busy timeout, and I39", () => {
       "busy_timeout",
       "foreign_keys",
       "secure_delete",
+      "wal_autocheckpoint",
       "synchronous",
     ]);
     // …with the journal-mode decision between the second and the fourth.

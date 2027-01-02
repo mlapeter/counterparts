@@ -87,6 +87,8 @@ export interface AppBackupOptions {
   readonly sidecar?: Sidecar | null;
   /** How long until a database left out of a start of the sidecar is tried again (`backup.ts#LEFT_OUT_RETRY_MS`; tests shorten it). */
   readonly leftOutRetryMs?: number;
+  /** How often one still left out is said again (`backup.ts#LEFT_OUT_SAY_MS`; tests shorten it). */
+  readonly leftOutSayMs?: number;
   /**
    * A product's own per-tenant SQLite databases to back up beside each store,
    * relative to the tenant's dir (the living journal: `["app/app.sqlite"]`).
@@ -161,7 +163,7 @@ export interface AppOptions {
    * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
    * sign-in was recognised, its name and whose results it gets.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "backup.waits" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "backup.waits" | "backup.back" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /**
    * Our own and test addresses (globs, `funnel.ts#patternsFrom`), left out of the daily totals of sign-in links
    * (`link-counts.ts`). Absent: the built-in ones.
@@ -487,14 +489,15 @@ export function createApp(opts: AppOptions): App {
             }
           },
           // A database left out of a start of Litestream until nothing holds it (`Backups.lookBeforeStart`): logged by tag.
-          onLeftOut: (storeId) => {
+          onLeftOut: (storeId, what) => {
             try {
-              opts.onEvent?.("backup.waits", storeId === CONTROL_KEY_ID ? "control" : storeTag(storeId));
+              opts.onEvent?.(`backup.${what}`, storeId === CONTROL_KEY_ID ? "control" : storeTag(storeId));
             } catch {
               /* a log, not a gate */
             }
           },
           ...(opts.backup.leftOutRetryMs === undefined ? {} : { leftOutRetryMs: opts.backup.leftOutRetryMs }),
+          ...(opts.backup.leftOutSayMs === undefined ? {} : { leftOutSayMs: opts.backup.leftOutSayMs }),
           // A server database whose folder resolves outside the data root (a symlink): audited with its path, logged.
           onServerDatabase: (rel, what) => {
             accounts.audit(null, null, `backup.server.${what}`, rel);
@@ -1112,10 +1115,11 @@ export function createApp(opts: AppOptions): App {
     return made;
   };
   /**
-   * At a start: a store owed nothing that we know of may still have had something erased, by a build from before this (or
-   * one rolled back to), or by a command run while the server was stopped. Its first write is due now when it has no
-   * row; otherwise when its database changed after its last write here (Litestream's own checkpoint follows that by a
-   * minute or so, hence the quarter hour).
+   * At a start, before Litestream's (which moves the files' times): a store owed nothing that we know of may still have had
+   * something erased, by a build from before this (or one rolled back to), or by a command run while the server was
+   * stopped. Its first write is due now when it has no row; otherwise when its database isn't as the last clean stop left
+   * it. After a stop that wasn't clean: when it changed after its last write here (Litestream's own checkpoint follows that
+   * by a minute or so, hence the quarter hour).
    */
   const oweLetGoSince = (): void => {
     if (backups === null) return;
@@ -1124,7 +1128,7 @@ export function createApp(opts: AppOptions): App {
       if (changed === null || !accounts.wasOpened(id)) continue;
       const had = accounts.letGoOwed(id);
       if (had === null) accounts.oweLetGo(id, LET_GO_STEPS, 0);
-      else if (changed > had.nextAt - LET_GO_EVERY_MS + 15 * 60_000) oweLetGo(id);
+      else if (changed !== had.leftAt && changed > had.nextAt - LET_GO_EVERY_MS + 15 * 60_000) oweLetGo(id);
     }
   };
   let closing = false;
@@ -1254,7 +1258,8 @@ export function createApp(opts: AppOptions): App {
     }
     return checks;
   };
-  const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks });
+  // `waits` is said and stays ready: one store's database is held, which no restart helps, should a platform restart on `/readyz`.
+  const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off" || v === "waits"), checks });
   /**
    * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
    * healthcheck"), so it is red only when this process doesn't answer or its control databases' handles don't work.
@@ -1324,8 +1329,9 @@ export function createApp(opts: AppOptions): App {
     if (!fileReads("control", "control", "accounts.sqlite", "people") || !fileReads("control", "control", "oauth.sqlite", "oidc")) checks["control"] = "down";
     if (keys !== null && !fileReads("keys", "keys", "keys.sqlite", "store_keys")) checks["keys"] = "down";
     const sidecar = opts.backup?.sidecar ?? null;
+    // "waits": some database is left out of the backups until nothing holds it (`Backups.lookBeforeStart`).
     // "stale": the sidecar runs, and no upload has been seen landing in R2 for `uploadsStaleMs` (`UploadWatch`; cached, no R2 call here).
-    checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : "ok";
+    checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : backups?.waits() === true ? "waits" : "ok";
     return report(checks);
   };
 
@@ -1559,8 +1565,8 @@ export function createApp(opts: AppOptions): App {
             }
           }
         }
-        await backups.release();
         oweLetGoSince();
+        await backups.release();
       }
       // The sidecar runs from here: the upload watch's grace starts now. Its first look (the baseline) isn't
       // awaited: a slow R2 must not add to the boot, and the grace clock doesn't need the baseline.
@@ -1684,6 +1690,13 @@ export function createApp(opts: AppOptions): App {
       // A retry still waiting on the bucket must not start the sidecar again (`Backups.reload`).
       backups?.hold();
       await opts.backup?.sidecar?.stop();
+      if (backups !== null) {
+        try {
+          accounts.letGoLeft(accounts.liveStoreIds().flatMap((id) => ((changed) => (changed === null ? [] : [{ id, changed }]))(backups.changedAt(id))));
+        } catch {
+          /* the next start goes by the times alone */
+        }
+      }
       demo?.close();
       o.close();
       keys?.close();
