@@ -309,7 +309,9 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
    chase blanks the row's body, hash and `meta` (its `origin.spanHash`) — which address a span.
    An exact copy the night joined to the memory goes in the same transaction, on the same hold
    and undo (2026-12-23, `joined-copies.ts`); one reworded, brought back or joined for another
-   reason stays and is named.
+   reason stays and is named. So is any other belief or memory that still says it in its own words, unless
+   three or more others have the phrase too (2027-01-02, `joined-copies.ts#sayingIt`). Only memories held now
+   count as others: not one put away, replaced, or deleted and not erased yet; after an undo it counts again.
    `origin_ref` stays, on purpose: it holds a proposal's id, and the authored door reads it so
    that words said again after a delete are kept again. The deposit rows in `events` keep their
    id and counts and lose the saved text's hash, in the same transaction (2026-12-23). The

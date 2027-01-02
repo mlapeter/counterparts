@@ -6,6 +6,11 @@
  * or page fails here until it is called (or is left out below, with why).
  *
  * A new door is caught by what it says, not by how it reads the store.
+ *
+ * WHAT IT DOESN'T PROVE. Commands are all called, their flags are not listed from the code. Nine commands are left out
+ * by name, with why. Nine kinds of tool call are refused in this store, pinned below, with why. And a few places were
+ * changed by reading the code alone, as no call here showed the word before: the core list, the "aha" line, a dated
+ * reminder's words, the titles under Elsewhere, and the write-up check's title.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";

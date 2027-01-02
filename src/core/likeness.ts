@@ -85,6 +85,8 @@ export interface LikenessOptions {
 export interface Likeness {
   (text: string | null | undefined): boolean;
   steps(text: string): Generator<void, boolean>;
+  /** The others' texts for which a phrase found so far was let go as everybody's, of those that were read. */
+  letGo(): readonly string[];
 }
 
 /** As long a run as this is a quotation, whatever its words: "what I said to her at the table was not". */
@@ -107,6 +109,10 @@ const UNSPACED = [
   { script: /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u, content: /./u, run: 20, telling: 0, whole: 8 },
 ] as const;
 const lettersOf = (text: string): string[] => [...text.normalize("NFKC").toLowerCase()].filter((c) => /[\p{L}\p{M}\p{N}]/u.test(c));
+
+/** Is a title long enough to say something, and not only to call it something? "The harbour book" isn't. */
+export const titleSays = (title: string): boolean =>
+  wordsOf(title).length >= RUN || UNSPACED.some((u) => lettersOf(title).filter((c) => u.script.test(c)).length >= u.run);
 
 /** Each run of `n` in `list`. */
 function* runsOf(list: readonly string[], n: number): Generator<readonly string[]> {
@@ -138,7 +144,7 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
   // The others' texts a search has found so far. Those that share one phrase mostly share the next, which then needs no
   // search: one reading of the store for a long text pasted into many, not one for each of its runs (2027-01-02).
   let searched = 0;
-  const read = new Map<string, { readonly words: string; letters?: string }>();
+  const read = new Map<string, { readonly text: string; readonly words: string; letters?: string }>();
   const ask = (phrase: readonly string[], unspaced: boolean): boolean => {
     const as = unspaced ? phrase.join("") : ` ${phrase.join(" ")} `;
     const several = (): boolean => {
@@ -155,7 +161,7 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
       for (const t of opts.elsewhere?.(`%${phrase.join(unspaced ? "" : "%").replace(/'/g, "_")}%`) ?? []) {
         const n = (found.get(t) ?? 0) + 1;
         found.set(t, n);
-        read.set(n === 1 ? t : `${t}\n${" ".repeat(n)}`, { words: ` ${wordsOf(t).join(" ")} ` });
+        read.set(n === 1 ? t : `${t}\n${" ".repeat(n)}`, { text: t, words: ` ${wordsOf(t).join(" ")} ` });
       }
       return several();
     } catch {
@@ -240,5 +246,9 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
       if (step.done === true) return step.value;
     }
   };
-  return Object.assign(now, { steps });
+  const letGo = (): string[] => {
+    const as = [...asked].filter(([, is]) => is).map(([k]) => ({ words: ` ${k} `, letters: k.replaceAll(" ", "") }));
+    return [...read.values()].filter((of) => as.some((p) => of.words.includes(p.words) || of.letters?.includes(p.letters) === true)).map((of) => of.text);
+  };
+  return Object.assign(now, { steps, letGo });
 }

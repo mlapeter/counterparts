@@ -338,7 +338,7 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.equal(first["ok"], true, JSON.stringify(first));
     const note = String(first["note"]);
     assert.ok(note.startsWith(`Deleted: "Ottoline runs the kiln every Friday evening.". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. What it said may also be in other memories, and isn't gone from here or from the backups until those are deleted too: "Ottoline fires the kiln on Fridays." (${plain}); 1 not named here (${held}). About the deleted one: `), note);
-    assert.ok(note.endsWith("Ask the person whether the other memories should go too; don't open or describe the one not named here. On a yes, delete each by its id."), note);
+    assert.ok(note.endsWith("Ask the person whether the other memory should go too. On a yes, delete it by its id. That yes doesn't cover the one not named here: say that it is in a folder that's off, or can't be named here for another reason. Don't open or describe it, and delete it by its id only if the person, told that, asks for it."), note);
     assert.doesNotMatch(JSON.stringify(first), /selling|Bram|gone from our backups/);
     assert.equal((await call("delete_memory", { session: other, id: held }))["reason"], "not-shown");
     // The yes may come later than the server keeps an idle store open.
