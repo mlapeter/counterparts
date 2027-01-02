@@ -210,6 +210,12 @@ export interface OpenDbOptions {
    */
   readonly wal?: boolean;
   /**
+   * `PRAGMA wal_autocheckpoint` for this connection: the pages in the `-wal` at which a commit here folds them into the
+   * database. Absent: SQLite's own, 1000. A host whose backups are read from the `-wal` by another program sets it higher,
+   * so that the program does the folding (hosted's `wal.ts#STREAMED_WAL_PAGES`). Kept by the connection, never the file.
+   */
+  readonly walPages?: number;
+  /**
    * The connection's busy wait, set first as always (I39). Absent:
    * `BUSY_TIMEOUT_MS`. 0 for a peek that would rather answer "can't read it
    * now" than wait (`operational.ts#peekMeta`, review of #668): the open's own
@@ -619,6 +625,7 @@ export function openDb(path: string, opts: OpenDbOptions = {}): Db {
   // Connection-local: it writes nothing to the file, so an observer may set it.
   exec("PRAGMA secure_delete = FAST");
   if (opts.wal === true) convertToWal(db);
+  if (opts.walPages !== undefined) exec(`PRAGMA wal_autocheckpoint = ${String(Math.trunc(opts.walPages))}`);
   // FULL, not WAL's usual NORMAL: that is a durability ruling for the owner to
   // make, not a cleanup to make on the way past. TUNABLE — the one knob here
   // that trades fsyncs for commit speed.

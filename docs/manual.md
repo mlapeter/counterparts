@@ -99,7 +99,7 @@ Look with `recall` or `self_page`, correct with `updates`, and delete one memory
 - [local] `counterparts remove <id>` shows what would go; with `--confirm` it asks them to type the id back, then deletes that memory for good. It needs a terminal, and it is the person's to run. `--confirm` also finishes a memory deleted in chat, at once.
 - [local] `counterparts delete conversation-text`, `counterparts delete backups` or `counterparts delete activity-log` deletes one kind of data and nothing else (since 0.3.21).
 - [local] `counterparts settle` lists memories that disagree and how each pair was settled; `counterparts core` lists what became part of who I am, and `counterparts core --demote <id>` sends one back.
-- Delete one memory, on a memory shown in this conversation, after saying which one. It's hidden at once and erased after 24 hours, and recall's handle `deleted` lists what's waiting.
+- Delete one memory, on a memory shown in this conversation, after saying which one. It's hidden at once and erased after 24 hours, and recall's handle `deleted` lists what's waiting. [local] With sync on, a computer that can't reach the account keeps it hidden and erases it once it has been online after the 24 hours, or after 14 days if it can't get online.
 - [local] `remember` with `remove` and the memory's id deletes it; `remove` with `undo: true` brings it back before then.
 - [hosted] The `delete_memory` tool with the memory's id deletes it; `undo: true` brings it back before then.
 
@@ -133,7 +133,7 @@ If something seems off (no wake, no night), check before guessing: `status`, and
 
 [local] `counterparts connect --host codex` lets Codex read this memory as itself.
 
-- [local] `counterparts connect --host codex` adds four hooks to Codex's hooks.json and the memory server to its config.toml (in ~/.codex, or CODEX_HOME). The person then approves the hooks once in Codex's /hooks and restarts Codex; until then the tools work and the hooks are skipped. `counterparts doctor` says which hooks are approved.
+- [local] `counterparts connect --host codex` adds four hooks to Codex's hooks.json, the memory server to its config.toml, and a short marked note to its AGENTS.md telling Codex to look things up and save (in ~/.codex, or CODEX_HOME). The person then approves the hooks once in Codex's /hooks and restarts Codex; until then Codex looks things up and saves when it judges it should, and the hooks are skipped. `counterparts doctor` says which hooks are approved.
 - What works there: a wake at the start of each session, recall on each prompt, the end-of-session ask, and each turn kept for write-up. Memories written there are labelled with Codex and the model.
 - Codex's model reads this memory as itself, not as the counterpart whose memory it is: the self page is shown for history, and it writes in its own voice. A memory it marks "about: me" is kept as its own note, never the counterpart's self, and one it marks "about: us" as its own note about it and the person, never the counterpart's us. It can't write the self page, dream, reflect or hold the first meeting.
 - No nights run in Codex: dreams and reflection stay in Claude Code. A Codex that Claude Code itself starts (the Codex plugin's rescue or review) does nothing, since Claude Code already records that work.

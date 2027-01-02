@@ -2720,18 +2720,47 @@ keeps it now:
   row the erase changed (a reflection blanked, an old memory back) is indexed again as it stands. It compares the
   rows before and after, so nobody has to list them.
 - **The bytes.** They were never the rebuild's: a VACUUM and a TRUNCATE checkpoint on both files, as before. A sweep
-  does it once, at its end, a file a step, and each erase's `complete` waits for it. Killed before that, or the files
-  were busy, the next sweep does it and says `complete` for what was left at `chased` (`meta` `removalReclaimOwed`,
-  set before every erase, the console's too); killed before the index, the next erase or sweep rebuilds the lot
-  (`cacheErasing`). While either stands a sweep asks to be run again in an hour, so a hosted store stays due. Nothing is
-  taken over sooner than that: another worker's erase, running now, looks the same (four sweeps at once each said
-  `complete`, and could each have rebuilt the index).
+  does it once, at its end, a file a step, and each erase's `complete` waits for it.
+- **`complete` is said when nothing is left to do, and not before** (second review). What an erase does once the row is
+  blank is one list, `removal.ts#AFTER`, and each step needs only the store and the id. A kill, or a step that could not
+  be done, leaves the record at `chased`; a later sweep does the whole list again (`removal-hold.ts#chasedUnsaid`) and
+  says it. The record is the only sign, so an erase an older build left at `chased` is among them, however old. Until
+  now a busy file or index was said as `complete [1 surface unchased]`. That is left for what was missed before the
+  blanking (a capture file that could not be reached), which nobody can try again. A sweep takes one over after an hour,
+  then after 2, 4, and so on up to a day; from its first try doctor tells of it.
+- **Done but for the write-ahead file.** The `-wal` can't be emptied while somebody has a read open on it, and on a
+  server the backup always does. The erase waited five seconds for that on the server's one thread, said `complete`
+  over words still in the file, and, once `complete` had to be true, did it all again each hour with a VACUUM the backup
+  then sent. Now nobody waits there (`wait: false`, `db.ts#foldWal`), nothing is done twice, and the record gets a second
+  `chased` row that names the round the file was in. No stage of its own: an older build takes `chased` for what it is.
+  A sweep then only reads the `-wal` (`write-ahead.ts`), every hour, after a day daily, and says `complete` once a later
+  round has written over all of it, or it was emptied. Until a day has passed nobody is told, since nothing is wrong. On a
+  person's own computer nobody has the file open and it is emptied at once, or tried again for a second. Never waited for inside the
+  checkpoint, which keeps the write lock meanwhile: with others saving that went on for two minutes. What empties
+  the file on a server is its own matter: `HoldSweepReport.beside` names the databases, and `finishBeside` is asked after.
+- **Its words as learned cues.** The erase asks about its own words. Whoever finishes it doesn't have them, so then every
+  cue word goes that no memory says: one put away, replaced or on a hold still says its own.
+- **What a person does meanwhile stands** (third review). The comparison with the index takes seconds in a large memory,
+  and the list of deleted ids read before it was used after it: a memory undone in between lost its words in the index
+  for good. So what a write goes by is read again inside that write: the deleted ids, the exact copies (one brought back
+  or corrected since the plan was erased all the same), a person's card (written over with what it said before). And an
+  undo indexes its memory after its own write is committed, not inside it, where an erase still saw it as deleted and
+  nobody else could save until the index was free. If the index stays busy it goes on the pending list. What is left:
+  a save that lands in the comparison is indexed again, and in a process with no embedder loses its vector to the backfill.
+  `test/erase-beside-saves.test.ts`.
+- **The index is owed, in one note for all** (`meta` `cacheErasing`). Two erases at once shared it, and the first to
+  finish cleared it for the other, whose words could stay for good. Now the write that blanks a row also changes the
+  note, to a value nobody wrote before, and a finisher clears it only if it still says what it said before the rows were
+  read. So with no note, every row blanked so far is in the index as it stands. One that finds a note there as it
+  begins rebuilds the whole index: two at once cost a rebuild. `test/erase-two-at-once.test.ts` has two and three real
+  processes, killed and not.
 - **A busy index** is left for the next sweep. **One that can't be read** is rebuilt whole, as before. Where its pages are
   damaged the rebuild fails too, as it did: the erase says `cache` wasn't reached, and each sweep tries again.
 - **What was left over in the index.** An entry with no live row goes, and so does a pending one. See below for the
   rest. `test/erase-index.test.ts` reads the raw files for all of it.
 
-**With no embedder, the other memories keep their vectors**: a rebuild dropped every one of them.
+**With no embedder, the other memories keep their vectors**: a rebuild dropped every one of them. Not where the whole
+index is rebuilt: at a store's first erase with this build (below), or after one cut short. The backfill makes them again.
 
 **A vector follows its words** (outside review of c0de50bf7). An edit in a process with no embedder kept the vector of
 the old words: the night cuts a deleted memory's sentences from a chapter that way, so the chapter was still found by
@@ -2784,3 +2813,28 @@ another erase. That was so before, and the entry above is what puts it right, fo
 A local store is swept by every background worker. A hosted one is opened only when it has something due: the sweep now
 counts these in that time, but one killed before this build, whose due time a later sweep had cleared, waits for that
 person's next delete.
+
+## 2027-01-01 — a reflection's title outlived an erase
+
+An erase replaced a reflection's entry and share, and emptied its own line. Its title stayed in `detail`, where reading
+the night showed it, and so did the reasons it gave for what it closed or kept. `reflection-words.ts#saidInDetail` names
+the keys that hold words; a key it doesn't know is read by its value (a space, or anything not plain ASCII, is words).
+Folder paths and the build stay. **A new key in `detail` that can hold one plain word belongs in its `SAID` list.**
+
+**Earlier erases' leftovers go once per store**, at a session's end: only rows whose entry is the redaction line, and
+all their words, since nothing says which memory each came from. The `line` stays there: earlier erases emptied it, so
+one found now was written since. The mark (`erase.reflection-words` in `meta`) goes `log` with the rows and `done` once
+the log is clear (`Store#logCleared`, which never waits: a reader, or hosted's backup, can hold it). Until then each
+session's end tries the log alone again. Hosted runs this too, in the worker child its wakes start.
+
+**No VACUUM**, which on hosted would send the whole database to the backup again. The rows are emptied under
+`secure_delete = ON`. On a 70 MB store, one title added 12 KB to the log, ten 87 KB, 500 3.2 MB; a VACUUM added 70 MB.
+What that leaves: our connections run `secure_delete = FAST` (Bun's own default; set under Node too since 2026-10-26),
+which doesn't zero whole freed pages. An erase ends with a VACUUM, so an old copy can only come from a record written
+again after it, or an erase whose VACUUM was refused, and only when the record is long enough for pages of its own. On
+160 invented stores: none in the 80 whose record wasn't written again; in 4 of the 80 made to have one, with reasons
+of up to 4,000 characters. Nothing that reads the store can see it, and the next erase's VACUUM clears it, so no VACUUM locally either.
+
+**What this does not reach.** A reflection begun and never finished has no redaction line, so what an earlier erase left
+in its `detail` (a belief the dream proposed) can't be told from a live one's. A title sent again the same day, after the
+erase, goes with the old one. An older build erasing in this store after `done` leaves the title as it used to.

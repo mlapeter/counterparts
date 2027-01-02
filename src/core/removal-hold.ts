@@ -89,9 +89,19 @@ function ownHolds(store: Store): (ReturnType<Store["holds"]>[number] & { readonl
   return store.holds().filter((h) => heldWith(store, h.id) === null && likeOf(store, h.id) === null).map((h) => ({ ...h, from: countsFrom(store, h) }));
 }
 
-/** When the sweep may next act on any hold, or on an erase cut short (epoch ms), or null when there is neither. */
+/**
+ * When the sweep may next act on any hold, or on an erase cut short before the blanking or after it (epoch ms), or null
+ * when there is neither. One that waits only for the write-ahead file (`besideWaiting`) has nothing to act on: the sweep
+ * says itself when it looks again.
+ */
 export function nextHoldAt(store: Store): number | null {
-  const at = [...ownHolds(store).map((h) => holdNextAt({ ...h, at: h.from, now: erasedElsewhere(store, h) }) + (mayBeUndone(store, h, store.now()) ? ALONE_MS : 0)), ...unfinishedErases(store).map((u) => u.nextAt)];
+  const at = [...ownHolds(store).map((h) => holdNextAt({ ...h, at: h.from, now: erasedElsewhere(store, h) }) + (mayBeUndone(store, h, store.now()) ? ALONE_MS : 0)), ...unfinishedErases(store).map((u) => u.nextAt), ...chasedUnsaid(store).map((u) => u.nextAt)];
+  return at.length === 0 ? null : Math.min(...at);
+}
+
+/** When anything of an erase in this store is next to be looked at, the write-ahead file too; for whoever has lost that time. */
+export function eraseWaitsAt(store: Store): number | null {
+  const at = [nextHoldAt(store), ...besideWaiting(store).map((w) => w.at + CLAIM_LEASE_MS)].filter((x) => x !== null);
   return at.length === 0 ? null : Math.min(...at);
 }
 
@@ -478,7 +488,8 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
     if (held === null || (opts.console !== true && likeOf(store, id) !== null)) return false;
     const h = { ...held, at: countsFrom(store, held), now: erasedElsewhere(store, held) };
     if (h.now && (opts.console !== true || h.claims <= 1)) return holdNextAt(h) <= now;
-    if (opts.console !== true && !askedNow(store, held) && mayBeUndone(store, held, now)) return false;
+    // Asked here too: an undo may have been asked for since the sweep made its list.
+    if (opts.console !== true && !askedNow(store, held) && (undoWaits(store, id) || mayBeUndone(store, held, now))) return false;
     if (opts.console === true) return h.claims === 0 || h.claimedAt === null || now - h.claimedAt >= CLAIM_LEASE_MS;
     return holdNextAt(h) <= now;
   };
@@ -508,7 +519,7 @@ export function undoWaits(store: Store, id: string): boolean {
   return store.syncRead((t) => t.get(`${DELETE_KEY.UNDO}${id}`) !== undefined) === true;
 }
 
-/** An erase that began and never reached the memory's words (`unfinishedErases`). */
+/** An erase that began and never reached the memory's words (`unfinishedErases`), or nothing after them (`chasedUnsaid`). */
 export interface UnfinishedErase {
   readonly id: string;
   readonly actor: "owner" | "self";
@@ -556,6 +567,12 @@ export function unfinishedErases(store: Store): UnfinishedErase[] {
   });
 }
 
+/** An erase whose row is blank and whose record hasn't come to `complete` (`chasedUnsaid`). */
+export interface ChasedUnsaid extends UnfinishedErase {
+  /** What its `chased` says wasn't reached, and can't be any more: it goes on the record's last line too. */
+  readonly missed: string | null;
+}
+
 /**
  * Deletes of a memory that never was here, erased, and not said to be complete: its id is barred, and what sync kept of it
  * is out of its rows and maybe still in the files. The sweep that folds them says so (`deletes.ts#barId`).
@@ -568,30 +585,69 @@ export function absentUnsaid(store: Store): { readonly id: string; readonly reas
 }
 
 /**
- * Erases whose words are gone and whose record stops at `chased`: the process
- * died before the files were folded, or before it could say so. The sweep that
- * folds them next says `complete`, for the reason and the actor of the erase.
- * One running now looks the same: `at` is when it was chased.
+ * DONE BUT FOR THE WRITE-AHEAD FILE (2027-01-01): what the record says of an erase whose every step was done, except that
+ * the `-wal` could not be emptied, somebody having a read open on it. Beside a backup that is always so. It is a second
+ * `chased` row, because a build from before this knows that stage and takes it as what it is: erased, not complete. Its
+ * reason is these words and, for each file, the round its `-wal` was in (`store/write-ahead.ts`).
  */
-export function chasedUnsaid(store: Store): { readonly id: string; readonly actor: "owner" | "self"; readonly reason: string; readonly at: number }[] {
+const BESIDE = "done but for the write-ahead file: ";
+export type BesideRounds = Readonly<Record<string, string>>;
+
+/** An erase that waits for nothing but that. */
+export interface BesideWait extends Omit<ChasedUnsaid, "nextAt"> {
+  /** By the file's name in the store ("store", "index"). */
+  readonly rounds: BesideRounds;
+}
+
+/** Say that this one waits for that alone. Nothing of it is done a second time. */
+export function noteBeside(store: Store, id: string, actor: "owner" | "self", rounds: BesideRounds, opts: { unless: () => boolean; at: number }): void {
+  store.appendRemovalRecord({ memoryId: id, stage: "chased", actor, reason: `${BESIDE}${Object.entries(rounds).map(([file, round]) => `${file} ${round}`).join(", ")}` }, opts);
+}
+
+/** The erases waiting for that alone, oldest first. `at` is since when. */
+export function besideWaiting(store: Store): BesideWait[] {
+  return chasedRows(store).flatMap(({ beside, ...u }) => (beside === null ? [] : [{ ...u, rounds: Object.fromEntries(beside.slice(BESIDE.length).split(", ").map((x) => x.split(" ") as [string, string])) }]));
+}
+
+/**
+ * Erases whose row is blank and whose record hasn't come to `complete`: the process died, or a step that follows the
+ * blanking could not be done (the console's `AFTER`). Words of theirs may be anywhere those steps clean, so a
+ * sweep does every one of them again before it says `complete`, for the reason and the actor of the erase. This is the
+ * record alone, so one a build from before this left at `chased` is among them, however long ago. One running now looks
+ * the same, and is left alone as long as an unfinished one is. One that waits only for the write-ahead file isn't here:
+ * there is no step to do again (`besideWaiting`).
+ */
+export function chasedUnsaid(store: Store): ChasedUnsaid[] {
+  return chasedRows(store).flatMap(({ beside, ...u }) => (beside === null ? [{ ...u, nextAt: u.last + claimRetryAfter(u.tries + 1) }] : []));
+}
+
+/** Every erase past the blanking and short of `complete`. `beside`: its last row, when that says it waits for the write-ahead file. */
+function chasedRows(store: Store): (Omit<ChasedUnsaid, "nextAt"> & { readonly beside: string | null })[] {
   return store["ops"]
-    .all<{ id: string; actor: string; reason: string | null; at: number }>(
-      `SELECT r.memory_id AS id, r.actor AS actor, r.at AS at, d.reason AS reason
-         FROM removal_record r
-         JOIN memories m ON m.id = r.memory_id
-         JOIN removal_record d ON d.seq = (SELECT MIN(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id AND x.stage = 'dark')
-        WHERE r.stage = 'chased' AND m.body = '' AND m.content_hash = ''
-          AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id)
-        ORDER BY r.seq`,
+    .all<{ id: string; actor: string; reason: string | null; missed: string | null; beside: string | null; at: number; last: number; tries: number }>(
+      `WITH s AS (SELECT memory_id AS id, MAX(at) AS last,
+                         MIN(CASE WHEN stage = 'dark' THEN seq END) AS dark,
+                         MAX(CASE WHEN stage = 'chased' AND substr(COALESCE(reason, ''), 1, ${String(BESIDE.length)}) <> '${BESIDE}' THEN seq END) AS chased,
+                         MAX(seq) AS newest,
+                         MAX(CASE WHEN stage = 'complete' THEN seq END) AS said
+                    FROM removal_record GROUP BY memory_id)
+       SELECT s.id AS id, c.actor AS actor, d.reason AS reason, c.reason AS missed, s.last AS last,
+              CASE WHEN n.stage = 'chased' AND n.seq > c.seq THEN n.reason END AS beside,
+              CASE WHEN n.stage = 'chased' THEN n.at ELSE c.at END AS at,
+              (SELECT COUNT(*) FROM removal_record r WHERE r.memory_id = s.id AND r.stage = 'erasing' AND r.seq > s.chased) AS tries
+         FROM s JOIN memories m ON m.id = s.id JOIN removal_record c ON c.seq = s.chased JOIN removal_record d ON d.seq = s.dark
+              JOIN removal_record n ON n.seq = s.newest
+        WHERE m.body = '' AND m.content_hash = '' AND s.chased > COALESCE(s.said, 0)
+        ORDER BY c.seq`,
     )
-    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", at: r.at }));
+    .map((r) => ({ id: r.id, actor: r.actor === "self" ? "self" : "owner", reason: r.reason ?? "", missed: r.missed, beside: r.beside, tries: r.tries, at: r.at, last: r.last }));
 }
 
 /** Take up one erase cut short: true for one caller only, as `claimHold` is. */
 export function claimUnfinished(store: Store, id: string, now: number): boolean {
   return store.appendRemovalRecord(
     { memoryId: id, stage: "erasing", actor: "self", reason: "an erase cut short, taken up again" },
-    { unless: () => !unfinishedErases(store).some((u) => u.id === id && u.nextAt <= now), at: now },
+    { unless: () => ![...unfinishedErases(store), ...chasedUnsaid(store)].some((u) => u.id === id && u.nextAt <= now), at: now },
   ) > 0;
 }
 
@@ -670,6 +726,9 @@ export const deletesThatWait = (store: Store): string[] => (syncIsOn(store) ? ow
  */
 export const REMOVAL_OVERDUE_MS = 48 * 60 * 60 * 1000;
 
+/** How long an erase may wait for the write-ahead file alone before that is said out loud. */
+export const BESIDE_OVERDUE_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Active holds that are OVERDUE at `now`, oldest first: more than
  * `REMOVAL_OVERDUE_MS` past their erase time, or CLAIMED and not finished
@@ -678,11 +737,16 @@ export const REMOVAL_OVERDUE_MS = 48 * 60 * 60 * 1000;
  * where it is still seen (review of 474db3cf, R1-a). A claim younger than the
  * lease is an erase running now, and is not.
  *
- * And erases cut short or failing (`unfinishedErases`), which are on no hold:
- * once a sweep has taken one up, or its time to be taken up is here.
+ * And erases cut short or failing (`unfinishedErases`, and `blanked` the ones
+ * that got past the row: `chasedUnsaid`), which are on no hold: once a sweep has
+ * taken one up, or its time to be taken up is here. One that waits only for the write-ahead file (`beside`) is as it
+ * should be next to a backup, and is told once that has lasted more than `BESIDE_OVERDUE_MS`.
  */
-export function overdueHolds(store: Store, now: number): { id: string; at: number; claims: number; unfinished?: true }[] {
-  const cut = unfinishedErases(store).filter((u) => u.tries > 0 || now - u.last >= CLAIM_LEASE_MS);
+export function overdueHolds(store: Store, now: number): { id: string; at: number; claims: number; unfinished?: true; blanked?: true; beside?: true }[] {
+  const due = (u: UnfinishedErase): boolean => u.tries > 0 || now - u.last >= CLAIM_LEASE_MS;
+  const cut = unfinishedErases(store).filter(due);
+  const behind = chasedUnsaid(store).filter(due);
+  const beside = besideWaiting(store).filter((w) => now - w.at > BESIDE_OVERDUE_MS);
   const late = ownHolds(store)
     .filter(
       (h) =>
@@ -690,7 +754,7 @@ export function overdueHolds(store: Store, now: number): { id: string; at: numbe
         (h.claims > 0 && h.claimedAt !== null && now - h.claimedAt >= CLAIM_LEASE_MS),
     )
     .map((h) => ({ id: h.id, at: h.at, claims: h.claims }));
-  return [...late, ...cut.map((u) => ({ id: u.id, at: u.at, claims: u.tries + 1, unfinished: true as const }))];
+  return [...late, ...cut.map((u) => ({ id: u.id, at: u.at, claims: u.tries + 1, unfinished: true as const })), ...behind.map((u) => ({ id: u.id, at: u.at, claims: u.tries + 1, unfinished: true as const, blanked: true as const })), ...beside.map((w) => ({ id: w.id, at: w.at, claims: w.tries, unfinished: true as const, beside: true as const }))];
 }
 
 /** Recall's handle for the holds waiting (HD1): each by title, with when it goes, to undo one. */

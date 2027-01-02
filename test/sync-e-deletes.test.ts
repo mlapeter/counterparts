@@ -1091,6 +1091,27 @@ describe("a computer that had sync off while the others went on", () => {
     expect(deleteNews(a.store).lines).toEqual([expect.stringContaining("that delete stands")]);
   });
 
+  test("three due at once, and an undo of one asked for while the sweep is at the first: it is left until the account has answered", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const all = [await save(a, WORDS), await save(a, "The boat shed has a new lock."), await save(a, "The lantern hangs by the stairs.")];
+    await rounds(a, b);
+    for (const id of all) await remove(a, id);
+    await rounds(a, b);
+    pass(DAY + HOUR);
+    expect((await syncRound(a.store, () => log, {})).stopped).toBeNull();
+    const steps = sweepSteps(a.store, { now: a.now });
+    steps.next();
+    const gone = all.filter((id) => a.store.isErased(id));
+    expect(gone.length).toBe(1);
+    const asked = all.find((id) => !a.store.isErased(id))!;
+    expect(await remove(a, asked, true)).toMatchObject({ reason: "waits-for-account" });
+    while (steps.next().done !== true);
+    expect(all.map((id) => a.store.isErased(id))).toEqual(all.map((id) => id !== asked));
+    await rounds(a, b);
+    // Asked too late for the account: it goes, and that is told.
+    expect([a.store.isErased(asked), deleteNews(a.store).lines]).toEqual([true, [expect.stringContaining("too late")]]);
+  });
+
   test("taken back here after the others had erased it: it stays, whole and only here, that is said at once and once more, and saying it again reaches the others", async () => {
     const { a, b, id, later } = await known();
     const c = await add("attic");

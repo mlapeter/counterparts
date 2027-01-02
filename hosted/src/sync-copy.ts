@@ -35,7 +35,10 @@ import { paths } from "../../src/core/store/paths.js";
 import { STATE } from "../../src/core/sync/tables.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { AnyAction } from "../../src/core/sync/types.js";
+import type { SyncTables } from "../../src/core/sync/tables.js";
 import { DELETE_KEY } from "../../src/core/sync/delete-state.js";
+import { SYNC_BESIDE } from "../../src/adapters/cli/removal.js";
+import { walRound } from "../../src/core/store/write-ahead.js";
 import { newActionId } from "../../src/core/sync/record.js";
 import { rebuild } from "./clear-file.js";
 import { beforeOf, dropBefore } from "./move-in-merge.js";
@@ -291,7 +294,9 @@ const RECLAIM_REST = 50;
  * Otherwise when to try again.
  */
 async function reclaim(store: Store, beside: () => void): Promise<number | null> {
-  const was = store.syncRead((t) => RECLAIM_KEYS.map((k) => t.get(k))) ?? [];
+  // What waits for the `-wal` alone has nothing to rebuild: `finishBeside` ends it.
+  const owed = (t: SyncTables, k: string): string | undefined => ((v) => (v?.startsWith(SYNC_BESIDE) === true ? undefined : v))(t.get(k));
+  const was = store.syncRead((t) => RECLAIM_KEYS.map((k) => owed(t, k))) ?? [];
   if (was.every((x) => x === undefined)) return null;
   const began = store.now();
   const notBefore = reclaimAfter.get(store) ?? 0;
@@ -303,10 +308,13 @@ async function reclaim(store: Store, beside: () => void): Promise<number | null>
   if (got === "busy") return began + RECLAIM_RETRY_MS;
   // Before the keys go: cut short between the two, it is rebuilt once more, and no words are forgotten.
   if (got === "beside") beside();
+  // An erase's own isn't over yet: nothing may call it complete while the words are beside the store (`cli/removal.ts`).
+  const round = got === "beside" ? walRound(paths.operational(store.dir)) : null;
+  const then = (k: string): string | null => (k === DELETE_KEY.RECLAIM && round !== null ? `${SYNC_BESIDE}${JSON.stringify({ store: round })}` : null);
   // One that says something else now is of words taken out since.
   const more = store.syncStep((t) => {
-    RECLAIM_KEYS.forEach((k, i) => t.get(k) === was[i] && t.set(k, null));
-    return RECLAIM_KEYS.some((k) => t.get(k) !== undefined);
+    RECLAIM_KEYS.forEach((k, i) => was[i] !== undefined && t.get(k) === was[i] && t.set(k, then(k)));
+    return RECLAIM_KEYS.some((k) => owed(t, k) !== undefined);
   });
   const next = store.now() + RECLAIM_REST * Math.ceil(performance.now() - from);
   reclaimAfter.set(store, next);

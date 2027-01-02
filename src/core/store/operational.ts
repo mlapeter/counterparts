@@ -1384,6 +1384,8 @@ export interface TombstoneRow extends Row {
 }
 
 export interface OpenOperationalOptions {
+  /** `OpenDbOptions.walPages`, for this connection. */
+  readonly walPages?: number;
   /**
    * May this open CREATE or MIGRATE the database? False for an instrument: an
    * observer that ran the DDL would be writing at open — which is both a
@@ -1561,7 +1563,7 @@ export function openOperational(path: string, opts: OpenOperationalOptions = {})
   // A WRITER converts the file to WAL; an instrument reads the mode and leaves
   // it, for the same reason it does not run the DDL — changing the journal mode
   // takes the write lock (`db.ts#convertToWal`).
-  const db = openDb(path, { wal: opts.initialize !== false });
+  const db = openDb(path, { wal: opts.initialize !== false, ...(opts.walPages === undefined ? {} : { walPages: opts.walPages }) });
   const found = readSchemaVersion(db);
   if (found === String(SCHEMA_VERSION)) {
     if (opts.initialize !== false) {
