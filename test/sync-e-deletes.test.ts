@@ -1438,6 +1438,32 @@ describe("a computer that had sync off while the others went on", () => {
     expect([b.store.reflection("rfl_late")?.entry, b.store.reflection("rfl_words"), b.store.syncRead((t) => t.waiting().length)]).toEqual([REDACTED_REFLECTION, undefined, 1]);
   });
 
+  test("a reflection an erase emptied while it waited for its night waits for nothing any more", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    const night = { id: "rfl_waits", dream: "drm_never_comes", date: "2026-12-01", startedAt: NOON, finishedAt: NOON, questions: [], shown: [id], entry: `I read it again: ${WORDS}`, entryId: null, cites: [id], share: null, shareCites: [], shareState: "none" as const, model: null, detail: {} };
+    a.did(() => null, () => [{ kind: "reflection", needs: ["drm_never_comes", id], payload: night as never }]);
+    await rounds(a, b);
+    expect(b.store.syncRead((t) => t.waiting().length)).toBe(1);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    await rounds(a, b);
+    expect([b.store.isErased(id), b.store.syncRead((t) => [t.waiting().length, t.aside().length]), holding(b.dir, MARK)]).toEqual([true, [0, 0], []]);
+  });
+
+  test("a name whose wording can't be read empties the whole row, and isn't passed over", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: one", body: "It stayed with me all week, in words of its own.", meta: { reflection: "rfl_one", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+    await rounds(a, b);
+    a.did(() => null, () => [{ kind: "erase", payload: { id, heldAt: null, parts: [{ id: entry, what: "text", at: 1.5, by: "cmp one", said: -1 }] } }]);
+    await a.send();
+    await rounds(b);
+    expect([b.store.isErased(id), b.store.row(entry)?.body]).toEqual([true, REDACTED_REFLECTION]);
+  });
+
   for (const how of ["erased with sync off", "erased with sync on, and its rows are read again"] as const)
     test(`a reflection only one computer ties to the erased memory is emptied on the others too: ${how}`, async () => {
       const [a, b] = [await add("laptop"), await add("desk")];
@@ -1541,7 +1567,9 @@ describe("a computer that had sync off while the others went on", () => {
       const [a, b, c] = [await add("laptop"), await add("desk"), await add("attic")];
       const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
       a.did(() => a.store.addFeelings(entry, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.5, carriedBy: `because ${WORDS}` }]));
+      a.did(() => a.store.tagMemory(entry, ["blue watering can"], "self"));
       await rounds(a, b, c);
+      expect(c.store.tagsOf(entry).map((t) => t.tag)).toEqual(["blue watering can"]);
       // The memory itself never leaves the first one.
       off(a);
       const id = await save(a, WORDS);
@@ -1558,7 +1586,7 @@ describe("a computer that had sync off while the others went on", () => {
         await rounds(a, b, c);
         pass(13 * HOUR);
       }
-      for (const x of [a, b, c]) expect([x.name, x.store.row(entry)?.title, x.store.row(entry)?.body, x.store.feelingsFor(entry).map((f) => f.carried_by), holding(x.dir, MARK)]).toEqual([x.name, calm.title, calm.body, [""], []]);
+      for (const x of [a, b, c]) expect([x.name, x.store.row(entry)?.title, x.store.row(entry)?.body, x.store.feelingsFor(entry).map((f) => f.carried_by), x.store.tagsOf(entry), holding(x.dir, MARK)]).toEqual([x.name, calm.title, calm.body, [""], [], []]);
     });
 
   test("nor do they come back under the name another computer gave the same reflection, and nobody is asked which of the two is right", async () => {
