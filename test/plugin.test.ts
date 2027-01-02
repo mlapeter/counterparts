@@ -708,7 +708,7 @@ describe("ensureFirstRun", () => {
     expect(takeFirstRunNotice(noticeIn())).toBe(true);
     expect(takeFirstRunNotice(noticeIn())).toBe(false);
     const line = firstRunLine(defaultChoice().path, home);
-    expect(line).toStartWith("Counterparts is set up: a memory that stays on this computer, in ~/.counterparts.");
+    expect(line).toStartWith("Counterparts is set up: a memory kept on this computer, in ~/.counterparts.");
     expect(line).not.toContain("\n");
   });
 
@@ -1203,7 +1203,7 @@ describe("plugin-run.sh", () => {
   // found the configuration there and said nothing, so a new user was never
   // told a memory had been set up.
 
-  const FIRST_RUN_LINE = "Counterparts is set up: a memory that stays on this computer, in ~/.counterparts.";
+  const FIRST_RUN_LINE = "Counterparts is set up: a memory kept on this computer, in ~/.counterparts.";
   const wake = (stdout: string): { systemMessage?: string; hookSpecificOutput?: { additionalContext?: string } } =>
     JSON.parse(stdout) as { systemMessage?: string; hookSpecificOutput?: { additionalContext?: string } };
 

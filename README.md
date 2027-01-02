@@ -18,13 +18,15 @@ npm install -g counterparts@latest
 counterparts
 ```
 
-Use claude.ai or ChatGPT? There's a hosted version with nothing to install (a separate
-memory, kept on our server): https://counterparts.ai
+Use claude.ai or ChatGPT? There's a hosted version with nothing to install (a memory
+kept on our server, separate from this one unless you turn on sync): https://counterparts.ai
 
-- **It's yours.** One SQLite database under `~/.counterparts`. No account and no API keys.
-  Read it, search it, export it or delete it.
-- **It never goes to us.** Memories reach the model only as context inside the Claude Code
-  session you're already running. [The details](#what-leaves-your-machine).
+- **It's yours.** One SQLite database under `~/.counterparts`. It needs no account and no
+  API keys. Read it, search it, export it or delete it.
+- **Nothing goes to us unless you turn on sync.** Without it, memories reach the model only
+  as context inside the Claude Code session you're already running. Sync keeps one memory the
+  same on all your computers, through an online account, and is off until you turn it on.
+  [The details](#what-leaves-your-machine).
 - **What setup touches.** It adds hooks to `~/.claude/settings.json`, backed up first, and
   registers a local MCP server with Claude Code. `counterparts uninstall` takes both out
   and keeps your memory unless you say otherwise.
@@ -186,11 +188,12 @@ removed. They're kept if you or your AI save them, and you can forget any memory
 
 ### What leaves your machine
 
-- **Your memory leaves only through Claude Code (or Claude Desktop, or Codex) itself.**
+- **Unless you turn on sync (below), your memory leaves only through Claude Code (or Claude
+  Desktop, or Codex) itself.**
   Counterparts puts memories into the session as context, so they go to the model's
   provider exactly as the rest of your conversation does, under the account and terms you
   already have. Counterparts has no server in that path and no API key of its own.
-- **One request of its own.** Once a day, the background worker that Claude Code's hooks
+- **One small request of its own.** Once a day, the background worker that Claude Code's hooks
   start asks registry.npmjs.org for the newest version number. It sends nothing about you
   or your memory. To stop it, set `"updateCheck": false` in
   `~/.counterparts/claude-code.json`, or ask Claude to stop the update reminders.
@@ -200,10 +203,36 @@ removed. They're kept if you or your AI save them, and you can forget any memory
 - **Installed as a plugin**, on a Mac or Linux computer with neither Bun nor Node, it
   downloads one prebuilt Counterparts program from this repository's releases and checks
   its sha256 first. `COUNTERPARTS_BINARY_DOWNLOAD=off` forbids that.
-- **No telemetry, no analytics, no account.**
+- **No telemetry, no analytics, and no account unless you turn on sync.**
 
-Hosted Counterparts, for claude.ai and ChatGPT, is a separate service that does keep your
-memory on our server. It is open as a free beta:
+**Sync, off until you turn it on.** It keeps one memory the same on all your computers,
+through your account at Counterparts Online. You turn it on with `counterparts sync --on`
+(`/counterparts:sync on` in the plugin), sign in in your browser, and say that the account it
+shows is yours. None of your memory is sent before that. Once it is on:
+
+- **What is sent:** the text of your memories, journal, notes for the next session, dreams and
+  the page Claude keeps about itself, with their titles, tags, feelings and dates, and which
+  are used; your corrections and deletes; the web address of a project's code; and this
+  computer's name.
+- **Where it goes:** to your account on our server at https://app.counterparts.ai, over an
+  encrypted connection, and from there to your other computers that have sync on. It is kept
+  on our server as a hosted memory is, in a form the server can read.
+- **When:** in the background when a session starts and after Claude answers, and when you run
+  `counterparts sync --now`.
+- **What is not sent:** the conversation text Counterparts keeps on this computer, where your
+  folders are on your disk, and memories from a folder you set to off or read only. A memory
+  can itself quote a conversation or mention a folder.
+- **If you turn a folder off later,** what it already shared stays shared, and deletes still go.
+  If a night's summary puts something from a folder you keep on this computer into different
+  words, without naming where it came from, Counterparts can't always tell, and that summary
+  can be synced.
+- **If you delete a memory,** the delete goes to your other computers too. One that is
+  switched off, or where you turned sync off, keeps its copy until it syncs again.
+- **Turning it off:** `counterparts sync --off` stops it and signs this computer out. The
+  memory on this computer stays whole, and what your online account already has stays there.
+
+Hosted Counterparts, for claude.ai and ChatGPT, keeps your memory on our server.
+It is open as a free beta:
 [app.counterparts.ai](https://app.counterparts.ai/login).
 
 ## Using it
