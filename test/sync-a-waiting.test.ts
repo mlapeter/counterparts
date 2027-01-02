@@ -112,6 +112,26 @@ for (const [why, stop] of Object.entries(stops)) {
       same();
     });
 
+    test("a night's text that has words of one of its own and doesn't name it waits, and goes with it", async () => {
+      set("on");
+      const id = await save("Bettina hid the lighthouse keys under the third flowerpot.");
+      const walk = String((await open.call("remember", { text: "Bettina walks the harbour wall at low tide." })).structuredContent["id"]);
+      await round(a);
+      await round(b);
+      stop();
+      const [took, plain] = ["Bettina's walks end at a flowerpot with lighthouse keys.", "Bettina goes where the water has just been."].map((body) => a.did(() => a.store.put({ type: "memory", kind: "fact", body, meta: { dream: "drm_1", sources: [walk] }, origin: { scope: "/work/open" } }))) as [string, string];
+      await round(a);
+      await round(b);
+      expect(await sent()).not.toMatch(/flowerpot with/);
+      expect([took, plain].map((x) => b.store.has(x))).toEqual([false, true]);
+      expect(a.store.heldForFolders() + a.store.heldForOffFolders()).toBeGreaterThan(0);
+      set("on");
+      await round(a);
+      await round(b);
+      expect([id, took].map((x) => b.store.has(x))).toEqual([true, true]);
+      same();
+    });
+
     test("a memory made from one of its own waits too, whatever folder it was made in; another folder's goes meanwhile", async () => {
       set("on");
       const id = await save("The kiln needs two hours to cool.");

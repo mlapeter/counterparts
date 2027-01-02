@@ -124,6 +124,7 @@ A session's `why` for an answer goes as its saves do, unless it saved in a folde
 **A source a night didn't name** (`unnamed-sources.ts`; working default, 2027-01-01). The night is asked to name every memory a new text draws on. Its merges, gists, folds and beliefs are also compared with the memories that stay here and that the night had before it. One it quotes (six words in a row) or has two telling words of counts as its source, so the text stays and the status counts it. A word doesn't tell when a source it names says it, or any open memory the night had.
 - **A paraphrase still gets through**: the same thing in other words, or with one telling word. So does a memory the night opened itself that wasn't in what it was shown.
 - It also holds back some that took nothing. On invented nights none of 55; over long notes of one project, where much of the wording is shared, 2 to 10 in 100.
+- **It goes when its source may**: with a folder turned on again, or settings that read again. A memory first saved while its folder kept its memories here stays for good, and so does what was made from it.
 
 ## 9. FILE OWNERSHIP
 
