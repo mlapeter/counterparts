@@ -14,7 +14,7 @@ import { forgetErased } from "../src/core/dream/cards.js";
 import { PERSON_CARD_PREFIX } from "../src/core/person-card.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 import { EXACT_JOIN, JOINED_REASON, JOIN_RECORD_PREFIX, exactCopiesOf } from "../src/core/store/joined-copies.js";
-import { REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
+import { REMOVAL_HOLD_MS, Store, drain } from "../src/core/store/index.js";
 
 let root: string;
 let s: Store;
@@ -178,6 +178,40 @@ test("an undo whose process is killed before it is indexed is on the worker's li
   const other2 = put("The thimblevz is in the drawer.");
   holdForRemoval(s, other2);
   expect([releaseHold(s, other2).ok, finds("thimblevz"), s.pendingIndexIds()]).toEqual([true, 1, []]);
+}, 30_000);
+
+test("changed by somebody the index kept out, just as its undo is indexed: it stays on the list", () => {
+  const back = put("The ferry leaves at ninevz.");
+  expect(holdForRemoval(s, back).ok).toBe(true);
+  const them = Store.open({ dir: join(root, "store"), snapshotsDir: join(root, "snaps"), timeZone: "UTC" });
+  // The index held against them once the undo has read the row, and for them alone.
+  them["cache"].transaction = () => {
+    throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+  };
+  const unpend = s["unpendIndex"].bind(s);
+  s["unpendIndex"] = (done) => {
+    s["unpendIndex"] = unpend;
+    them.revise(back, { body: "The ferry leaves at tenvz." });
+    return unpend(done);
+  };
+  expect(releaseHold(s, back).ok).toBe(true);
+  expect(s.pendingIndexIds()).toEqual([back]);
+  them.close();
+  s.reindexPending();
+  expect([finds("ninevz"), finds("tenvz"), s.pendingIndexIds()]).toEqual([0, 1, []]);
+}, 30_000);
+
+test("another erase begun while one reads the rows: the first compares them all afterwards, since what it read may be of after the other", () => {
+  const them = Store.open({ dir: join(root, "store"), snapshotsDir: join(root, "snaps"), timeZone: "UTC" });
+  s["pieceMs"] = 0;
+  const alone = drain(s.noteRows());
+  expect(alone.whole).toBe(false);
+  drain(s.reindexSince(alone));
+  const reading = s.noteRows();
+  expect(reading.next().done).not.toBe(true);
+  drain(them.noteRows());
+  expect(drain(reading).whole).toBe(true);
+  them.close();
 }, 30_000);
 
 test("an undo that waits for the index keeps nobody from saving, and writes what the memory says by then", async () => {

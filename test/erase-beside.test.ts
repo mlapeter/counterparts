@@ -269,6 +269,19 @@ describe("what is different from that", () => {
     expect([out.waits, stages().at(-1), holding()]).toEqual([undefined, "complete", []]);
   });
 
+  test("whoever read it stops, and keeps the file open: the next sweep on a person's own computer empties it and says so", () => {
+    const r = reader(main());
+    sweepHeldRemovals(s, { now: clock });
+    // Past what a round takes before SQLite begins again, so no later one would reach the end of it.
+    for (let n = 0; n < 60; n++) s.put({ type: "memory", kind: "fact", body: `Row ${String(n)} `.repeat(3000) });
+    r.exec("COMMIT");
+    for (let n = 0; n < 200; n++) s.put({ type: "memory", kind: "fact", body: `Later note ${String(n)}.` });
+    expect([finishBeside(s), stages().at(-1)]).toEqual([[main()], "chased"]);
+    clock += HOUR + 1;
+    expect(sweepHeldRemovals(s, { now: clock })).toMatchObject({ beside: [], nextAt: null });
+    expect([stages().at(-1), holding()]).toEqual(["complete", []]);
+  }, 30_000);
+
   test("the owner's erase beside a reader says it is not finished, and the worker's sweep ends it", () => {
     const r = reader(main());
     const out = ownerRemoval(s, { targetId: id, actor: "owner", reason: "asked", requestedAt: clock });
