@@ -81,6 +81,8 @@ export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action
   dropTakenBack(tables, old, store.now());
   const out = outStands(store, tables, old);
   if (out.changed) return { is: "applied" };
+  // Out of recall since it came here, as the librarian there had left it: with the reason, and not what it gave way to (`merge/rows.ts`, `archived`).
+  if (mergeDayArchive(payload.reason) !== "travels" && store.row(old)?.superseded_by === null && store.restoreSuperseded(old, payload.reason, { authoredAt: action.at })) return { is: "applied" };
   return { is: "already", ...(known || isRow(action) ? {} : { clash: { what: UNDO_UNKNOWN, stands: old, other: by } }) };
 };
 
