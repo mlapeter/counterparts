@@ -92,6 +92,18 @@ test("with folder settings that can't be read nothing of a folder is sent, it sa
   expect(line()).not.toContain("waits");
 });
 
+test("status, with one folder off and another's setting unreadable: each says what waits and why, and none of it reads as about to go", async () => {
+  const a = await add("a");
+  writeFileSync(join(root, "scopes.json"), "{");
+  const said = syncNotes({ ...syncState(a.store), signedIn: true, toSend: 4, heldForFolders: 1, heldForOffFolders: 2 }, a.store);
+  expect(said).toEqual([
+    "4 changes on this computer haven't been sent, what waits for its folder included.",
+    `1 memory waits on this computer: the folder settings (${join(root, "scopes.json")}) can't be read, so which folders keep theirs here can't be told. Nothing new of it was sent. Once that file is right, it goes, or stays if its folder keeps its memories here.`,
+    "2 memories that your account already has were changed here, in a folder that is off or read only now. What is new about them stays on this computer, and goes if the folder is turned on again. What was shared before stays shared.",
+  ]);
+  expect(syncNotes({ ...syncState(a.store), signedIn: true, toSend: 1, heldForFolders: 0, heldForOffFolders: 0 }, a.store)).toEqual(["1 change on this computer still to send."]);
+});
+
 test("a folder turned off while what it holds waits to be sent: that stays; what may have gone already is followed, until the account is a new one", async () => {
   const a = await add("a");
   const off = (folder: boolean): void => a.store.fenceWith((f) => folder && f === "/work/a");
