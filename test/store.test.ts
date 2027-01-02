@@ -1921,6 +1921,7 @@ describe("observer mode is enforced at the store seam", () => {
     appendRemovalRecord: [{ memoryId: "mem_000000000000", stage: "requested", actor: "owner" }],
     liftDenial: ["mem_000000000000", 0],
     rebuildCache: [],
+    reindexSince: [{ whole: false, rows: new Map(), words: [] }],
     pruneDeadIndex: [],
     restemIndex: [],
     coverPostingsIndex: [],

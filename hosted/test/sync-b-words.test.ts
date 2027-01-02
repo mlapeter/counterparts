@@ -290,16 +290,19 @@ describe("and nobody misses anything", () => {
       await first.close();
       const off = await rig(root, { sync: false, publicOrigin: first.origin });
       const person = off.app.accounts.personByIdentity("email", ANN)!;
-      const rows = await off.app.oauth.connections.computers(person);
-      assert.equal(rows.length, 3);
-      assert.equal((await fetch(`${off.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: b.signedIn.refresh, token_type_hint: "refresh_token", client_id: b.signedIn.clientId }) })).status, 200);
-      const browser = new Browser(off.origin);
-      await signInByLink(off, browser, ANN, "", "/account");
-      const html = await (await browser.go("/account")).text();
-      const ofA = a.signedIn.clientId;
-      const grant = off.app.oauth.store.grantsOf(person).find((g) => g.clientId === ofA)!.id;
-      assert.equal((await browser.form("/account/disconnect", { csrf: csrfOf(html), id: grant })).status, 303);
-      await off.close();
+      try {
+        const rows = await off.app.oauth.connections.computers(person);
+        assert.equal(rows.length, 3);
+        assert.equal((await fetch(`${off.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: b.signedIn.refresh, token_type_hint: "refresh_token", client_id: b.signedIn.clientId }) })).status, 200);
+        const browser = new Browser(off.origin);
+        await signInByLink(off, browser, ANN, "", "/account");
+        const html = await (await browser.go("/account")).text();
+        const ofA = a.signedIn.clientId;
+        const grant = off.app.oauth.store.grantsOf(person).find((g) => g.clientId === ofA)!.id;
+        assert.equal((await browser.form("/account/disconnect", { csrf: csrfOf(html), id: grant })).status, 303);
+      } finally {
+        await off.close();
+      }
       const on = await rig(root, { sync: true, publicOrigin: first.origin });
       try {
         const left = (await on.app.tenants.withTenant(on.app.accounts.person(person)!.storeId!, {}, async (_t, s) => s.counterpart.store.syncRead((t) => t.db.all<{ id: string; left_at: number | null }>("SELECT id, left_at FROM sync_computers ORDER BY id"))))!;
@@ -381,7 +384,7 @@ describe("and nobody misses anything", () => {
       assert.equal((await w.entries()).length, n);
     }));
 
-  for (const since of ["left as it was"])
+  for (const since of ["left as it was", "reworded since"])
     test(`a memory that once quoted an erased one still reaches a computer that joins late, without the quote: ${since}`, () =>
       world(async (w) => {
         // An account with no computer yet: what it holds goes in as rows, each under its row's own id.

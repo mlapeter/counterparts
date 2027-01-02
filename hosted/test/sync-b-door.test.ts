@@ -19,6 +19,7 @@ import type { SyncRoute } from "../../src/core/sync/wire.js";
 import type { AppOptions } from "../src/app.js";
 import { SYNC_NOT_YET_WORDS } from "../src/pages.js";
 import { errorLine } from "../src/server.js";
+import { SYNC_RESETS_PER_DAY } from "../src/sync-door.js";
 import { escapeHtml } from "../src/web.js";
 import { openReadOnly } from "../src/signups.js";
 import { RESTORED_MARKER } from "../src/tenants.js";
@@ -249,6 +250,12 @@ describe("a call that isn't right", () => {
       const emptied = (await ann.ask("reset")).body as { ok: boolean; log: string };
       assert.equal(emptied.ok, true);
       assert.deepEqual((await ann.ask("reset")).body, { ok: false, reason: "other-log", log: emptied.log });
+      // It sends all the account holds once more, so it can't be had over and over: by this person, that is.
+      for (let i = 2; i < SYNC_RESETS_PER_DAY; i += 1) assert.equal((await ann.ask("reset")).status, 200);
+      refused(await ann.ask("reset"), 429, "rate-limited");
+      assert.equal((await ann.append(save("mem_c", "c"))).status, 200, "the rest goes on");
+      const ben = await computer(r, "cmp_ben", { email: BEN });
+      assert.equal((await ben.ask("reset")).status, 200);
     }));
 
   test("two computers sending at once get one order between them", () =>

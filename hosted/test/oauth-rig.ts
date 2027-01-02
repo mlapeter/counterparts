@@ -89,6 +89,8 @@ export async function rig(dataRoot: string, extra: Partial<AppOptions> = {}): Pr
     // A restart of the one before, at its address: `extra.publicOrigin`.
     const port = extra.publicOrigin !== undefined && attempt === 1 ? Number(new URL(extra.publicOrigin).port) : await freePort();
     const origin = `http://127.0.0.1:${String(port)}`;
+    // Node's fetch keeps the last one's connections until it has seen them close.
+    if (extra.publicOrigin === origin) await new Promise((r) => setTimeout(r, 50));
     const app = createApp({
       dataRoot: join(dataRoot, "data"),
       publicOrigin: origin,

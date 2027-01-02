@@ -35,8 +35,8 @@
  *      row, its BODY and every archived version's body, its edges, its
  *      prospective windows, the gate rows that name it, the hash on its
  *      deposit rows, and its own content pointers; `origin_ref` stays) by `chaseRemoved` on the store's owner-op seam, which
- *      appends the `chased` stage inside its own transaction; box 3 by a
- *      rebuild that skips and logs the denied id. *(Until the floor — schema
+ *      appends the `chased` stage inside its own transaction; box 3 by
+ *      `Store#reindexSince`, which takes out every denied id. *(Until the floor — schema
  *      v6, 2026-09-20 — there was a box 1 to chase here as well: the memory's
  *      prose file and every archived version file. The words are columns now,
  *      so they go with the row, in one transaction; see `reclaim` below for
@@ -71,7 +71,7 @@ import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
 import type { Mentions } from "../../core/self/mentions.js";
 import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
-import { indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
+import { ERASING_META_KEY, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
 import { claimHold, dueHolds, heldCopies, nextHoldAt, removalRefusal } from "../../core/removal-hold.js";
 import { DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, syncIsOn } from "../../core/sync/delete-state.js";
@@ -226,6 +226,8 @@ export interface RemovalOptions extends PlanOptions {
   onEvent?: (name: string, data: Record<string, string | number | boolean | null>) => void;
   /** HD1: the caller (the hold sweep) has already claimed this held memory (`claimHold`). */
   claimed?: boolean;
+  /** The sweep folds the files itself, once for several (`sweepSteps`): how this one's record is finished then, given what stayed behind. Returns how many surfaces did. */
+  later?: ((left: readonly string[]) => number)[];
 }
 
 /** Everything `planRemoval` can say instead of `ok`. */
@@ -1004,7 +1006,7 @@ export function ownerRemoval(
   // there is nothing left to match on. It never enters the plan, the report or
   // any record — the seam receives a FUNCTION, not a string (§16 G15).
   const doomedBodies = new Map<string, string>();
-  /** With its title, for the cue words' chase after the cache rebuild (R3). Never recorded. */
+  /** With its title, for the cue words' chase after the index's (R3). Never recorded. */
   let doomedText = "";
   // Through a hold too (HD1): the sweep's erase of a held memory strikes its
   // span by content when the mint recorded no hash, and sweeps its cue words.
@@ -1015,6 +1017,9 @@ export function ownerRemoval(
     doomedText += `${doomed.title ?? ""}\n${doomed.body}\n`;
   }
   /* null: already gone; the hashes are the chase then, or nothing is */
+
+  // What every row says now: the erase changes some of them, and the index follows (`Store#reindexSince`).
+  const before = store.noteRows(doomedText);
 
   // 4. DARK — the deny-list is live from this line onward (§16 G12).
   //    With sync on the person's other computers are told in the same write, and
@@ -1202,15 +1207,15 @@ export function ownerRemoval(
     unchased.push(`journal (threw) — the markdown copy may still be under ${JOURNAL_STILL_THERE}`);
   }
 
-  // Box 3: the rebuild skips every denied id and LOGS the skip, so the cache
-  // comes back without the memory and with a record that it was left out.
+  // Box 3: every denied id goes from it, and each row the chase rewrote is indexed again as it stands.
+  // The bytes go with the VACUUM below.
   try {
-    store.rebuildCache();
+    store.reindexSince(before);
     chased.push("cache");
     // ITS WORDS AS LEARNED CUES (review of #613, R3 cue learning): a word of
     // this memory's that no memory holds any more must not live on as a cue
     // to another memory (`cue_edges` keeps index terms, and only ones the
-    // index held: kept true after the removal). Asked after the rebuild,
+    // index held: kept true after the removal). Asked after that,
     // which is what says the index no longer holds them.
     const terms = indexTerms(doomedText);
     if (terms.length > 0) {
@@ -1247,7 +1252,8 @@ export function ownerRemoval(
   // a checkpoint contended by another reader is reported as unchased, which is
   // true and actionable, rather than taking the removal down after the rows
   // have already gone.
-  chaseWriteAheadLog(store.dir, chased, unchased);
+  // In a sweep this waits for its end, once for all it erased (`sweepSteps`), and the record's last word with it.
+  if (opts.later === undefined) chaseWriteAheadLog(store.dir, chased, unchased);
 
   // THE SIDEBAR'S STATUS FILE (2026-10-14) holds a few memories' words for the
   // Claude Code sidebar, beside the configuration: deleted when it names this
@@ -1263,15 +1269,25 @@ export function ownerRemoval(
   // but a reader coming back to it months later has only that word. So when
   // anything went unchased the count rides on the stage's own `reason`, beside
   // the owner's: the console's sentence is ephemeral and this is not.
-  const addendum = unchased.length === 0 ? undefined : `${unchased.length} surface${unchased.length === 1 ? "" : "s"} unchased — see the console report`;
-  for (const t of targets) append("complete", addendum, t.targetId);
-  emit("cli.removal.complete", {
-    target: request.targetId,
-    chased: chased.length,
-    unchased: unchased.length,
-    contamination: plan.contamination.length,
-    ...(copyIds.length === 0 ? {} : { copies: copyIds.length }),
-  });
+  const finish = (): void => {
+    const addendum = unchased.length === 0 ? undefined : `${unchased.length} surface${unchased.length === 1 ? "" : "s"} unchased — see the console report`;
+    for (const t of targets) append("complete", addendum, t.targetId);
+    emit("cli.removal.complete", {
+      target: request.targetId,
+      chased: chased.length,
+      unchased: unchased.length,
+      contamination: plan.contamination.length,
+      ...(copyIds.length === 0 ? {} : { copies: copyIds.length }),
+    });
+  };
+  if (opts.later === undefined) finish();
+  else {
+    opts.later.push((left) => {
+      unchased.push(...left);
+      finish();
+      return unchased.length;
+    });
+  }
 
   return { chased, unchased, leftAlone, notes };
 }
@@ -1289,7 +1305,7 @@ export function chaseWriteAheadLog(dir: string, chased: string[], unchased: stri
   //
   // The first draft checkpointed box 2 and called the surface done. Box 3 is
   // also in WAL and also holds the removed memory's text — as `doc_tokens`
-  // rows, rewritten by the `rebuildCache()` one step earlier — and the OLD
+  // rows, taken out by `reindexSince` one step earlier — and the OLD
   // pages sit in `cache/cache.sqlite` until something folds them over.
   // Reviewer B found the words there in 3 of 5 runs of one shape while the
   // console printed `unchased: nothing`: the owner told the directory was
@@ -1451,12 +1467,33 @@ export function sweepHeldRemovals(
   store: Store,
   opts: { now?: number; onEvent?: RemovalOptions["onEvent"] } = {},
 ): HoldSweepReport {
+  const steps = sweepSteps(store, opts);
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
+
+/**
+ * The same sweep a step at a time (2027-01-01, a server's: everyone on it waits
+ * while a step runs, and it lets them in between two): one erase, or the
+ * reclaim that ends it. THE FILES ARE FOLDED ONCE, at the end, for all it
+ * erased: the VACUUM is most of what an erase costs in a large memory, and the
+ * last one clears what every one before it freed. Each erase's `complete` waits
+ * for that, so the record never says more than is so. A sweep cut short before
+ * it leaves `RECLAIM_OWED_META_KEY`, and the next one folds them, whether or not
+ * anything is due.
+ */
+export function* sweepSteps(
+  store: Store,
+  opts: { now?: number; onEvent?: RemovalOptions["onEvent"] } = {},
+): Generator<void, HoldSweepReport> {
   const now = opts.now ?? store.now();
   // An undo that waited for the account and has its answer comes first.
   settleDeletes(store);
   const due = dueHolds(store, now);
   opts.onEvent?.("cli.removal.sweep.listed", { due: due.length });
-  const erased: { id: string; unchased: number }[] = [];
+  const erased: { id: string; finish: (left: readonly string[]) => number }[] = [];
   const failed: { id: string; why: string; attempt: number }[] = [];
   let skipped = 0;
   // What was held with another, and isn't joined to it here, is a delete of its own once that one is gone: listed again.
@@ -1476,37 +1513,63 @@ export function sweepHeldRemovals(
       skipped += 1;
       continue;
     }
+    const later: ((left: readonly string[]) => number)[] = [];
     try {
       // Deleted on another computer, and never here: nothing to remove, and its id stays barred. Also in an online memory
       // that no computer syncs with yet: a merge brought the delete.
       if (store.row(hold.id) === undefined) {
         eraseAbsent(store, hold.id);
-        erased.push({ id: hold.id, unchased: 0 });
+        erased.push({ id: hold.id, finish: () => 0 });
         continue;
       }
+      // Before anything goes, so that a sweep killed at any point after it is made good by the next.
+      store.setMeta(RECLAIM_OWED_META_KEY, "1");
       const outcome = ownerRemoval(
         store,
         { targetId: hold.id, actor: "self", reason: HELD_ERASE_WHY, requestedAt: now },
-        { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true },
+        { ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }), claimed: true, later },
       );
-      erased.push({ id: hold.id, unchased: outcome.unchased.length });
+      erased.push({ id: hold.id, finish: later[0] ?? (() => outcome.unchased.length) });
     } catch (err) {
       failed.push({ id: hold.id, why: failureCode(err), attempt: hold.claims + 1 });
       // One that can't be erased keeps nothing else waiting: its copies go on their own.
       list.push(...heldCopies(store, hold.id).filter((id) => !tried.has(id)).flatMap((id) => store.holds(id)));
     }
+    yield;
   }
-  // Words another computer's erase took out of what sync keeps here: the file is folded when no removal above did it.
-  if (store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) === "1") {
-    const left: string[] = [];
+  const left: string[] = [];
+  try {
+    // An erase killed before it reached the index: all of it again, now.
+    if (store.getMeta(ERASING_META_KEY) !== undefined) store.reindexSince(store.noteRows());
+  } catch {
+    left.push("cache");
+  }
+  // Owed by the erases above, or for words another computer's erase took out of what sync keeps here.
+  const fromSync = store.syncRead((t) => t.get(DELETE_KEY.RECLAIM)) === "1";
+  if (fromSync || store.getMeta(RECLAIM_OWED_META_KEY) !== undefined) {
     chaseWriteAheadLog(store.dir, [], left);
-    if (left.length === 0) store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, null));
+    if (left.length === 0) {
+      store.updateMeta(RECLAIM_OWED_META_KEY, () => null);
+      if (fromSync) store.syncStep((t) => t.set(DELETE_KEY.RECLAIM, null));
+    }
+  }
+  const done: { id: string; unchased: number }[] = [];
+  for (const e of erased) {
+    try {
+      done.push({ id: e.id, unchased: e.finish(left) });
+    } catch {
+      // Erased, and its last record could not be written: counted, as anything left over is.
+      done.push({ id: e.id, unchased: left.length + 1 });
+    }
   }
   const active = store.holds();
   const nextAt = nextHoldAt(store);
-  opts.onEvent?.("cli.removal.sweep", { due: tried.size, erased: erased.length, failed: failed.length, skipped, waiting: active.length });
-  return { due: tried.size, erased, failed, skipped, nextAt };
+  opts.onEvent?.("cli.removal.sweep", { due: tried.size, erased: done.length, failed: failed.length, skipped, waiting: active.length });
+  return { due: tried.size, erased: done, failed, skipped, nextAt };
 }
+
+/** Box 2 `meta`: a sweep's erases are done and the files not yet folded over them (`sweepSteps`). */
+const RECLAIM_OWED_META_KEY = "removalReclaimOwed";
 
 /**
  * Why an erase failed, as a short constant and never an error's message (G1 L6:

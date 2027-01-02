@@ -14,6 +14,7 @@
  * is the plain write it was.
  */
 import { draftsOfNight } from "./night-drafts.js";
+import { STATE } from "./tables.js";
 import type { SyncTables } from "./tables.js";
 import type { ActionDraft, CalendarDate, ComputerId, Instant, Ref } from "./types.js";
 import type { Store } from "../store/index.js";
@@ -26,6 +27,12 @@ export const NIGHT = {
   MINE: "night.mine",
   /** What the account last answered when it was not this computer's (`Elsewhere`). */
   NOT: "night.not",
+  /** When a round last got through to the account, to the hour or so. */
+  HEARD: "night.heard",
+  /** When the night in `WANT` was first asked for. */
+  ASKED: "night.asked",
+  /** The date of a night this computer may dream without the account (`goAlone`). */
+  ALONE: "night.alone",
   /** `<date> <computer>`: the last night another computer's entries came from. */
   CAME: "night.came",
   /** + a reflection's id: it was shown a memory that has been erased since (`shownErased`). */
@@ -109,17 +116,57 @@ export function noteErasedFrom(t: SyncTables, ids: readonly Ref[], today: Calend
   }
 }
 
-/** May a dream begin here on this date? With sync on, only by the computer that has the night. */
-export function mayDream(store: Store, date: CalendarDate): boolean {
+/** Is this date's night this computer's, by the account's word? With sync off, always. */
+export function hasNight(store: Store, date: CalendarDate): boolean {
   if (store.syncRead((t) => t.on()) !== true) return true;
   const mine = nightMine(store);
   return mine !== null && mine.date === date && mine.stage === "running";
 }
 
+/** May a dream begin here on this date? With sync on, by the computer that has the night, or by one that has long been alone. */
+export const mayDream = (store: Store, date: CalendarDate): boolean => hasNight(store, date) || store.syncRead((t) => t.get(NIGHT.ALONE)) === date;
+
+/** So long without a word from the account, and a computer dreams by itself again. */
+export const ALONE_AFTER_MS = 3 * 24 * 60 * 60_000;
+/** A round runs within minutes of a turn. A night asked for this long ago has had its chance. */
+const ANSWER_MS = 5 * 60_000;
+
+/** A round got through. */
+export function heardFrom(t: SyncTables, now: Instant): void {
+  const was = Number(t.get(NIGHT.HEARD) ?? 0);
+  if (now - was >= 60 * 60_000 || now < was) t.set(NIGHT.HEARD, String(now));
+}
+
+/**
+ * NIGHTS DON'T STOP FOR GOOD (main's word, 2027-01-01): signed out, or an
+ * account or a network that is gone. A few nights are skipped, so that two
+ * computers don't dream the same; after `ALONE_AFTER_MS` this one goes on as a
+ * store without sync. What it does is sent as ordinary changes once the account
+ * is back, and nights are claimed again. Asked only once the account was tried
+ * for this very night. Never the online memory: its account is in its own file.
+ */
+export function goAlone(store: Store, date: CalendarDate): boolean {
+  if (store.observer) return false;
+  return (
+    store.syncStep((t) => {
+      const heard = t.get(NIGHT.HEARD);
+      if (!t.on() || t.get(STATE.LOG_IDENTITY) !== undefined || heard === undefined || store.now() - Number(heard) < ALONE_AFTER_MS) return false;
+      t.set(NIGHT.ALONE, date);
+      t.set(NIGHT.WANT, null);
+      return true;
+    }) === true
+  );
+}
+
 /** Somebody here wants this night: the next round with the account asks for it (`nights.ts#nightsAfter`). */
 export function askNight(store: Store, date: CalendarDate): void {
   if (store.observer || store.syncRead((t) => t.on()) !== true || mayDream(store, date) || nightElsewhere(store, date) !== null) return;
+  const asked = store.syncRead((t) => (t.get(NIGHT.WANT) === date ? Number(t.get(NIGHT.ASKED) ?? store.now()) : null)) ?? null;
+  if (asked !== null && store.now() - asked >= ANSWER_MS && goAlone(store, date)) return;
   store.syncStep((t) => {
+    // Counted from here where no round ever got through.
+    if (t.get(NIGHT.HEARD) === undefined) heardFrom(t, store.now());
+    if (asked === null) t.set(NIGHT.ASKED, String(store.now()));
     t.set(NIGHT.WANT, date);
     t.set(NIGHT.NOT, null);
   });
