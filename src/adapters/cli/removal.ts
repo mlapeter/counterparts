@@ -91,7 +91,8 @@ import type {
 // test pins this file AND that one: `chaseRemoved` is the box-2 half of the
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
-import { chaseRemoved, quotedByNights } from "../../core/store/owner-op-seam.js";
+import { chaseRemoved } from "../../core/store/owner-op-seam.js";
+import { quotedByNights } from "../../core/store/night-quotes.js";
 import { exactCopiesOf, holdCardFacts, otherWordsOf } from "../../core/store/joined-copies.js";
 import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
