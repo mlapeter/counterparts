@@ -719,7 +719,7 @@ const saysHolds = async (p: Place, a: string, over: string, how: string): Promis
 };
 // An answer about two memories ends with the erase of either, and never comes back.
 for (const how of ["corrected", "changed"] as const)
-  known("K-17", `she said a memory is right against another, over what a conversation online said, and the other is erased: a correction of it (${how}) made and taken back with sync off doesn't put it away elsewhere`, async (h) => {
+  holds("K-17", `she said a memory is right against another, over what a conversation online said, and the other is erased: a correction of it (${how}) made and taken back with sync off doesn't put it away elsewhere`, async (h) => {
     const { laptop, desk, online, everywhere } = h;
     const right = await save(laptop, ATTIC);
     const other = await save(desk, PRESS);
@@ -743,7 +743,7 @@ for (const how of ["corrected", "changed"] as const)
   });
 // Taking back ends the one answer it takes back; what she said herself stands over what a conversation says.
 for (const back of [true, false])
-  (back ? known : holds)("K-18", `"both stand", said on the laptop with sync off; ${back ? "she answers otherwise on the desk and takes that back; " : ""}later a conversation online has one hold: her "both stand" is the answer everywhere`, async (h) => {
+  holds("K-18", `"both stand", said on the laptop with sync off; ${back ? "she answers otherwise on the desk and takes that back; " : ""}later a conversation online has one hold: her "both stand" is the answer everywhere`, async (h) => {
     const { w, laptop, desk, online, everywhere } = h;
     const [a, b] = [await save(laptop, ATTIC), await save(desk, PRESS)];
     await level(laptop, desk);
@@ -782,6 +782,84 @@ for (const off of [true, false])
     await alike(...everywhere);
     await w.nothingOfErased();
   });
+// The computer she deletes on hears of nothing any more after that one round, and its own 24 hours never end for anybody.
+for (const night of ["named and quoted it", "only quoted it", "told it in a memory said anew since", "was shown it and told another", "made a gist of it"] as const)
+  for (const before of ["days before", "the same evening"] as const)
+    holds("E-7", `deleted on the laptop, which syncs once and is never seen again; its night ${night}, ${before}: no words of it anywhere else, nor on a computer that joins`, async (h) => {
+      const { w, ann, laptop, desk, online } = h;
+      const ids = [await save(laptop, BARREL), await save(desk, PRESS)];
+      await level(laptop, desk);
+      assert.ok(await nightQuoting(laptop, night.startsWith("was shown") ? [ids[1]!] : ids, { cite: night !== "only quoted it", gist: night.startsWith("made") }));
+      if (before === "days before") await daysLater(h);
+      if (night === "told it in a memory said anew since") {
+        const entry = (await laptop.look((s) => s.list({ type: "memory" }).find((id) => /^What stays with me/.test(s.readProse(id).body))))!;
+        await correct(laptop, entry, `I see it otherwise now. ${BARREL} That one I keep.`, "changed");
+        await level(laptop);
+      }
+      await forget(laptop, ids[0]!);
+      assert.equal((await laptop.cli(["sync", "--now"])).code, 0);
+      laptop.offline = true;
+      await allDays(w, [desk], 2);
+      const mini = await ann.computer("mini");
+      await mini.syncOn();
+      await allDays(w, [desk, mini]);
+      await is([desk, online], ids[0]!, "erased");
+      await alike(desk, online, mini);
+      await w.nothingOfErased([desk, online, mini]);
+      // It may tell it in other words: what was shown it is emptied too.
+      if (night.startsWith("was shown")) for (const p of [desk, online, mini]) assert.equal(await p.look((s) => s.reflections({ limit: 9 }).some((x) => String(x.entry).includes(PRESS))), false, p.name);
+      for (const p of [desk, online, mini]) await settled(p, ["undone", "erased", "too-late"]);
+    });
+// The desk has the same words as the laptop under an id of its own, so that its telling of the answer is an entry of its own too.
+for (const twin of [true, false])
+  (twin ? known : holds)("K-20", `a conversation online answers about two memories for a reason that quotes a third, while sync is off on the desk, where the third is deleted and erased by its own clock${twin ? "; the desk has one of the two under an id of its own" : ""}: no words of the third anywhere, the account's log too`, async (h) => {
+    const { w, laptop, desk, online, everywhere } = h;
+    const [third, a] = [await save(laptop, BARREL), await save(laptop, ATTIC)];
+    await level(laptop, desk);
+    await desk.syncOff();
+    const b = await save(laptop, PRESS);
+    if (twin) await save(desk, PRESS);
+    await level(laptop);
+    await online.tool("recall", { ids: [a, b] });
+    await online.tool("remember", { settle: { holds: a, over: b, how: "open", why: `since ${BARREL}` } });
+    await forget(desk, third);
+    for (let d = 0; d < 2; d += 1) {
+      await w.pass(26 * HOUR);
+      await desk.worker();
+    }
+    await is([desk], third, "erased");
+    await desk.syncOn();
+    await daysLater(h);
+    await is(everywhere, third, "erased");
+    await alike(...everywhere);
+    await w.nothingOfErased();
+  });
+for (const cite of [true, false])
+  for (const joins of [false, true])
+    holds("E-7", `only the laptop had it, and it never went out; the desk's reflection, which went, tells it${cite ? " beside one it names" : ""}; the laptop deletes it, syncs once and is never seen again: no words of it ${joins ? "on a computer that joins" : "anywhere else"}`, async (h) => {
+      const { w, ann, laptop, desk, online } = h;
+      const named = await save(desk, PRESS);
+      await level(laptop, desk);
+      laptop.offline = true;
+      const id = await save(laptop, BARREL);
+      assert.ok(await nightQuoting(desk, [named], { cite, heard: [BARREL] }));
+      await allDays(w, [desk], 2);
+      await forget(laptop, id);
+      laptop.offline = false;
+      assert.equal((await laptop.cli(["sync", "--now"])).code, 0);
+      laptop.offline = true;
+      const all = [desk];
+      if (joins) {
+        const mini = await ann.computer("mini");
+        await mini.syncOn();
+        all.push(mini);
+      }
+      await allDays(w, all);
+      w.removed.set(id, JSON.stringify([null, BARREL, []]));
+      await w.nothingOfErased();
+      await alike(...all, online);
+      for (const p of [...all, online]) await settled(p, ["undone", "erased", "too-late"]);
+    });
 known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
   await w.pass(2 * HOUR);
   const id = await save(laptop, ATTIC);
