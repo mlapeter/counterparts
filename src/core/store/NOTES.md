@@ -2884,10 +2884,10 @@ files are written anew once, the next time anybody sweeps. A backup sends that s
 |---|---|---|---|---|
 | 1,000 | 18 | 31 ms | 33, 77 ms | 50 ms |
 | 8,000 | 40 | 38 ms | 67, 722 ms | 548 ms |
-| 30,000 | 95 | 62 ms | 267, 1,930 ms | 602 ms |
-| 30,000, every vector dropped (once per store) | 125 | 99 ms | 254, 3,328 ms | 605 ms |
+| 30,000 (6 erases) | 87 to 117 | 54 to 92 ms | 188 to 267, 1,388 to 3,328 ms | 763 ms |
+| 30,000, every vector dropped (once per store; 4 erases) | 105 to 125 | 64 to 99 ms | 181 to 229, 1,806 to 2,483 ms | the same |
 
-No save failed. Database files of 87 and 261 MB took 0.7 to 1.3 and 2.0 s, an index of 811 MB up to 9.8 s.
+No save failed. The times of the queue are of the helper called directly, not through a server. Database files of 87 and 261 MB took 0.7 to 1.3 and 2.0 s, an index of 811 MB up to 9.8 s.
 
 **Somebody who stopped reading and kept the file open.** The `-wal` has grown past what a round takes by then, later
 rounds never reach its end, and the record said "waiting" though the words were gone. A sweep on a person's own computer
