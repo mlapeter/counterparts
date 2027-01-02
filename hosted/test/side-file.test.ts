@@ -218,6 +218,25 @@ describe("erased words in the write-ahead file", () => {
       backup.close();
     }));
 
+  whole("an erase that waits, whose time was lost, in a store nobody opens: found by the first look after a start", { timeout: 60_000 }, () =>
+    served({}, async ({ r, storeId, file, backup, clock }) => {
+      const { accounts } = r.app;
+      await r.app.tenants.close(storeId);
+      accounts.setRemovalDue(storeId, null);
+      backup.begins();
+      // What a start notes, in a server that hasn't looked at it yet.
+      accounts.sideFileOwed(storeId, "", clock.at);
+      clock.at += LATER;
+      await r.app.clearSideFiles();
+      assert.equal(accounts.removalDueAt(storeId), clock.at, "given a time again, with the store still shut");
+      assert.equal(r.app.tenants.isOpen(storeId), false);
+      for (let i = 0; i < 3 && accounts.sideFile(storeId) !== null; i += 1) ((clock.at += LATER), await r.app.clearSideFiles());
+      assert.equal(holds(`${file}-wal`), false);
+      const stage = await r.app.tenants.withTenant(storeId, {}, (_t, server) => Promise.resolve(server.counterpart.store.removalRecord(server.counterpart.store.tombstones().at(-1)!.id).at(-1)?.stage));
+      assert.equal(stage, "complete");
+      backup.close();
+    }));
+
   whole("the erase's own record ends once its words have left the file, and not before; another sweep meanwhile doesn't begin the wait anew; a start opens no store that waits for nothing", { timeout: 60_000 }, () =>
     served({}, async ({ r, storeId, file, backup, clock }) => {
       const { accounts } = r.app;

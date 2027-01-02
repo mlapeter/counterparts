@@ -69,7 +69,7 @@ import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
 import { openReadOnly } from "./signups.js";
-import { isLocked } from "../../src/core/store/db.js";
+import { isLocked, openDb } from "../../src/core/store/db.js";
 import { onboarding } from "./onboarding.js";
 import { MOVE_IN_WORDS, MoveIn } from "./move-in.js";
 import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
@@ -414,6 +414,21 @@ export interface RetentionReport {
 
 /** How often the timer runs the retention pass (AR1): once a day is plenty for a 365-day limit. */
 export const RETENTION_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/** Is an erase or a hold unfinished in this store? A plain read of its record: no store is opened, and no day is lived. */
+function eraseOpen(database: string): boolean {
+  const db = openDb(database, { busyTimeoutMs: 100 });
+  try {
+    if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'removal_record'") === undefined) return false;
+    return (
+      db.get(
+        "SELECT 1 FROM removal_record r WHERE r.stage NOT IN ('complete', 'released', 'restored') AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id) LIMIT 1",
+      ) !== undefined
+    );
+  } finally {
+    db.close();
+  }
+}
 
 export function createApp(opts: AppOptions): App {
   if (!isAbsolute(opts.dataRoot)) throw new Error("the hosted data root must be an absolute path");
@@ -1037,6 +1052,10 @@ export function createApp(opts: AppOptions): App {
     aside: (id, fn) => tenants.aside(id, fn),
     now: opts.now ?? Date.now,
     onError: (id, err) => onError("tenant", storeTag(id), err),
+    // An erase whose time was lost (an older build swept in between) in a store nobody opens: the sweep is given one.
+    onFirstLook: (id, database) => {
+      if (accounts.removalDueAt(id) === null && eraseOpen(database)) accounts.noteRemovalDue(id, (opts.now ?? Date.now)());
+    },
     // An erase that waited only for that is complete now (`cli/removal.ts#finishBeside`). Its store is opened only when the timer
     // has one due there, which a waiting erase always leaves: a start looks at every store.
     onClear: async (id) => {
