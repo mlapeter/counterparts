@@ -631,7 +631,8 @@ A prune is recorded — counts, kind, dates, never a body and never a content ha
 §2.20) — and is the only physics-driven removal. **It is archival, never deletion**: the row
 keeps its words and stays readable by id. Two states, kept apart since 2026-10-10 (review 03
 C3/D4): BELOW REACH (§5.4b — computed, revivable, deliberate recall still finds it) and
-EXITED (archived here). `D_floor` 90 → 14 (decided by b2+f8, lightly held): exit follows
+EXITED (archived here; back only when the same words are said again awake, `bring-back.ts`, 2027-01-02).
+`D_floor` 90 → 14 (decided by b2+f8, lightly held): exit follows
 reach — a default note reaches the floor in ~34 lived days, a felt or salient one in months
 to years. The journal, chapters' copies and live handoffs are never pruned (`sleep/prune.ts`).
 If any later change would DELETE rows, it waits for the owner (synthesis §8 A).
