@@ -96,13 +96,14 @@ describe("two ids, one memory", () => {
     readonly m: Machine;
     round(): Promise<void>;
   }
-  async function world(run: (w: { join(name: string): Promise<Mine>; wordsGo(): Promise<void>; log(): Promise<string> }) => Promise<void>): Promise<void> {
+  async function world(run: (w: { online<T>(fn: (s: Store) => T): Promise<T>; join(name: string): Promise<Mine>; wordsGo(): Promise<void>; log(): Promise<string> }) => Promise<void>): Promise<void> {
     const r = await rig(tmp.root, { sync: true });
     const machines: Machine[] = [];
     let browser: Browser | undefined;
     const online = <T>(fn: (s: Store) => T | Promise<T>): Promise<T> => r.app.tenants.withTenant(r.app.accounts.liveStoreIds()[0]!, {}, async (_t, server) => fn(server.counterpart.store));
     try {
       await run({
+        online,
         join: async (name) => {
           const c = await computer(r, `cmp_${name}`, browser === undefined ? { email: "ann@example.com" } : { browser });
           browser ??= c.signedIn.browser;
@@ -176,6 +177,69 @@ describe("two ids, one memory", () => {
       assert.equal(holdForRemoval(attic.m.store, own(attic)).ok, true);
       await all(attic, late);
       assert.ok(ids.some((id) => late.m.store.holdState(id) !== null), "the delete found it");
+    }));
+
+  /** The online memory's own librarian. Nothing it does here is for the log. */
+  const TWO = ["Kelp dries on the lower rail.", "The lower rail is where the kelp dries."] as const;
+  const live = (c: Mine, ...ids: string[]): string[] => ids.filter((id) => c.m.store.row(id)?.archived === 0);
+
+  test("what the online memory's librarian archived comes to a computer that joins late as it is there, and nothing waits for it", () =>
+    world(async (w) => {
+      const [desk, attic] = [await w.join("desk"), await w.join("attic")];
+      const [x, y] = [String((await desk.m.remember({ text: TWO[0] }))["id"]), String((await desk.m.remember({ text: TWO[1] }))["id"])];
+      const gone = String((await desk.m.remember({ text: "An old note somebody threw away: the blue tin." }))["id"]);
+      await all(desk, attic);
+      await w.online((s) => {
+        s.supersedeInto(x, y, "dream-merge");
+        // A delete from before deletes had a day's hold: its words go nowhere.
+        s.archive(gone, "removed-by-owner");
+      });
+      assert.deepEqual(live(desk, x, y), [x, y], "each computer's librarian is its own");
+      await w.wordsGo();
+      const late = await w.join("late");
+      // Done to the archived one where it is still live, before the late one reads and after.
+      desk.m.did(() => desk.m.store.setAbout(x, "the kelp rail", { by: "session" }));
+      await all(desk, late);
+      assert.deepEqual([late.m.store.row(x)?.archived, late.m.store.row(x)?.archived_reason], [1, "dream-merge"]);
+      assert.deepEqual(live(late, x, y), [y]);
+      assert.equal(late.m.store.search("kelp dries lower rail").some((h) => h.id === x), false);
+      assert.equal(late.m.store.row(gone), undefined);
+      assert.equal((await w.log()).includes("blue tin"), false);
+      desk.m.now += 60_000;
+      desk.m.did(() => void desk.m.store.revise(x, { body: "Kelp dries on the top rail.", reason: "said better" }));
+      await all(desk, late);
+      assert.equal(late.m.store.row(x)?.body, "Kelp dries on the top rail.");
+      assert.deepEqual([late.m.store.syncRead((t) => t.waiting())!.length, late.m.store.syncRead((t) => t.aside())!.length], [0, 0]);
+      // The night that joined them is taken back online.
+      await w.online((s) => {
+        s.restoreSuperseded(x, "dream-merge");
+        s.archive(y, "dream-undone");
+      });
+      await all(late);
+      assert.deepEqual(live(late, x), [x], "brought back there, it comes back here");
+    }));
+
+  test("one that had both already, archived the other way round, keeps its own: one live copy of it on each", () =>
+    world(async (w) => {
+      const [desk, late] = [await w.join("desk"), await w.join("late")];
+      const [x, y] = [String((await desk.m.remember({ text: TWO[0] }))["id"]), String((await desk.m.remember({ text: TWO[1] }))["id"])];
+      const own = String((await late.m.remember({ text: "The spare oars are in the loft." }))["id"]);
+      await all(desk, late);
+      late.m.store.supersedeInto(y, x, "merged");
+      await w.online((s) => s.supersedeInto(x, y, "merged"));
+      await w.wordsGo();
+      // It starts over, as one that was away for longer than the words stay.
+      late.m.store.syncStep((t) => t.setCursor(0));
+      await all(late, desk, late);
+      assert.deepEqual(live(late, x, y, own), [x, own]);
+      assert.deepEqual(await w.online((s) => [x, y, own].filter((id) => s.row(id)?.archived === 0)), [y, own]);
+      assert.deepEqual(live(desk, x, y, own), [x, y, own]);
+      // And a computer with a memory of its own that says the archived one's words: that one stays live.
+      const third = await w.join("third");
+      const mine = String((await third.m.remember({ text: TWO[0] }))["id"]);
+      await all(third, desk, late);
+      assert.ok(live(third, y).length === 1 && third.m.store.list({ type: "memory", archived: false }).some((id) => third.m.store.row(id)!.body === TWO[0]), mine);
+      for (const c of [desk, late, third]) assert.equal(c.m.store.syncRead((t) => t.waiting())!.length, 0);
     }));
 
   test("and a card that became one by its name", () =>

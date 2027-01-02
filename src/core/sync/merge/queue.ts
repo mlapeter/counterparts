@@ -82,10 +82,10 @@ const STEP_ROWS = 200;
  * the same order. Whoever runs it notes that it is done only after the last
  * step, and runs it inside the store's own turn (`rows.ts#readingRows`).
  */
-export function* queueingRows(store: Store, opts: { readonly again?: boolean } = {}): Generator<void, QueuedRows> {
+export function* queueingRows(store: Store, opts: { readonly again?: boolean; readonly outOfRecall?: boolean } = {}): Generator<void, QueuedRows> {
   const computer = store.syncRead((t) => (t.on() ? t.computer() : null)) ?? null;
   if (computer === null) return { queued: 0, left: [] };
-  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), keep: (id, why) => store.syncStep((t) => t.keepHere(id, why, store.now())) });
+  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep: (id, why) => store.syncStep((t) => t.keepHere(id, why, store.now())) });
   yield;
   const at = store.now();
   const refused: LeftBehind[] = [];
