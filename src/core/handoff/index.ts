@@ -820,7 +820,7 @@ export function laterQuote(m: SaidSource & { readonly title: string | null }): {
   const words = excerpt(title, LAST_HERE_TITLE_BYTES);
   const more = bare(words) !== bare(m.body);
   const limited = more ? limitsSharing(flatten(own)) || limitsSharing(flatten(m.body)) : limitsSharing(flatten(own)) && !limitsSharing(words);
-  return limited || (m.newer !== undefined && sharingAsks(m).length > 0) ? null : { title, more };
+  return limited || ((m.newer ?? m.away) !== undefined && sharingAsks(m).length > 0) ? null : { title, more };
 }
 
 /**

@@ -566,7 +566,7 @@ export function hintLine(doc: Pick<ProseDoc, "title" | "body">, t: Pick<SelfTuna
 export function hintWithheld(doc: Pick<ProseDoc, "title" | "body"> & SaidSource, t: Pick<SelfTunables, "WAKE_LINE_BYTES">): boolean {
   const title = limitsSharing(oneLine(doc.title));
   const { text, cut } = hintLine(doc, t);
-  if (doc.newer !== undefined && sharingAsks(doc).length > 0) return true;
+  if ((doc.newer ?? doc.away) !== undefined && sharingAsks(doc).length > 0) return true;
   return cut ? title || limitsSharing(oneLine(doc.body)) : title && !limitsSharing(text);
 }
 
