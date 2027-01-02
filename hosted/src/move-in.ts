@@ -68,8 +68,8 @@ import { DATABASE_FILE } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Backups } from "./backup.js";
 import { QUOTA_CONTACT } from "./limits.js";
-import { beforeOf, dropBefore, keepFirst, sweepBefore } from "./move-in-merge.js";
-import type { MergeAnswer } from "./move-in-merge.js";
+import { asCopied, beforeOf, dropBefore, dropTry, keepFirst, sweepBefore } from "./move-in-merge.js";
+import type { BeforeMerge, MergeAnswer } from "./move-in-merge.js";
 import { livedMemories } from "./move-in-stage.js";
 import type { StageAnswer, StageRefusal } from "./move-in-stage.js";
 import { LITESTREAM_META, RESTORED_MARKER, oldLitestreamMeta, storeTag, tenantDir } from "./tenants.js";
@@ -124,7 +124,17 @@ export const MOVE_IN_WORDS = {
   damaged: "This file is damaged, or wasn't made by Counterparts as it stands, so it wasn't taken. Make it again with counterparts export --move-up and try again. Nothing was changed.",
   newer: "This memory was made by a newer Counterparts than the online service runs. Try again after the service updates, usually within a few days. Nothing was changed.",
   older: "This memory was made by an older Counterparts than the online service runs. Update Counterparts on your computer, run counterparts export --move-up again, and choose the new file. Nothing was changed.",
+  tooLong: "Putting the two together took longer than we allow, so it was stopped. Sending it again won't help: write to us, and we'll look at it. Nothing was changed.",
   failed: "Something went wrong taking this in, so it wasn't. Your online memory is as it was. Try again, or write to us. Nothing was changed.",
+} as const;
+
+/** What is going on, for the page to show while it waits (`MoveIn#now`). */
+export const MOVE_IN_DOING = {
+  checking: "Checking your file\u2026",
+  together: "Putting the two together. Your online memory can be used meanwhile.",
+  again: "Something in your online memory changed meanwhile, so it's being done again. It can still be used.",
+  swapping: "Nearly done. Your online memory is closed for a few seconds.",
+  shut: (ms: number): string => `Your online memory kept changing, so it is closed while the two are put together, for ${ms <= 60_000 ? "about a minute" : `about ${String(Math.ceil(ms / 60_000))} minutes`}. An AI that asks it something meanwhile has to wait.`,
 } as const;
 
 /** What moving in did, or why not: `status` is the HTTP answer for the page's request; `why` is for the log, never shown. */
@@ -177,6 +187,12 @@ export interface Staged {
 export const STAGE_SCRIPT = fileURLToPath(new URL("./move-in-stage-bin.ts", import.meta.url));
 /** How long staging may take before the child is stopped: a 100 MB store took 42 s here, end to end with vectors (NOTES); room for a slower machine. */
 export const STAGE_TIMEOUT_MS = 5 * 60_000;
+/** How long putting two together may take, each time it is tried: 32 MB took under 20 s here (NOTES), and a slower machine with more on it gets more. */
+export const mergeLimitMs = (bytes: number): number => STAGE_TIMEOUT_MS + 60_000 * Math.ceil(bytes / (10 * 1024 * 1024));
+/** How often two are put together with the online memory in use, before it is shut for it. */
+export const OPEN_TRIES = 2;
+/** Comparing the store with its copy, while it is shut: a second at 50,000 memories. */
+const COMPARE_TIMEOUT_MS = 30_000;
 const STAGE_REFUSALS: readonly StageRefusal[] = ["tooBig", "encrypted", "notMemory", "damaged", "newer", "older", "failed"];
 
 /** The child's environment: the basics, where the static table lives, and nothing of the server's (its keys). */
@@ -254,14 +270,20 @@ async function runMergeChild(
   cap: number,
   embed: boolean,
   timeoutMs: number,
-  what: { readonly base: string; readonly other: string; readonly timeZone?: string; readonly mergedAt?: number },
+  what: { readonly base: string; readonly other: string; readonly timeZone?: string; readonly mergedAt?: number; /** The online one is in use. */ readonly open?: boolean },
 ): Promise<MergeAnswer> {
-  const a = await runChild(scratch, ["-", String(cap), embed ? "1" : "0", what.mergedAt === undefined ? "merge" : "undo", what.base, what.other, what.timeZone ?? "-", String(what.mergedAt ?? 0)], timeoutMs);
+  const a = await runChild(scratch, ["-", String(cap), embed ? "1" : "0", what.mergedAt === undefined ? "merge" : "undo", what.base, what.other, what.timeZone ?? "-", String(what.mergedAt ?? 0), ...(what.open === true ? ["open"] : [])], timeoutMs);
   if (typeof a === "string") return { ok: false, status: 500, key: "failed", where: `merge:${a}` };
   const counts = ["memories", "lived", "bytes", "added", "joined", "aside", "stayed", "alsoEarlier", "clashes", "firstHold"] as const;
   if (a["ok"] === true && counts.every((k) => isCount(a[k]))) return { ok: true, ...(Object.fromEntries(counts.map((k) => [k, a[k]])) as Record<(typeof counts)[number], number>) };
   if (a["ok"] === false && isCount(a["status"]) && ["tooBig", "failed", "notEmpty", "syncing"].includes(String(a["key"]))) return { ok: false, status: a["status"], key: a["key"] as "tooBig" | "failed" | "notEmpty" | "syncing", ...whereOf(a) };
   return { ok: false, status: 500, key: "failed", where: "merge:child" };
+}
+
+/** Is the online store, shut now, as it was when it was copied? Unsure is no. */
+async function asItWas(scratch: string, db: string): Promise<boolean> {
+  const a = await runChild(scratch, ["-", "1", "0", "changed", asCopied(scratch), db], COMPARE_TIMEOUT_MS);
+  return typeof a !== "string" && a["ok"] === true && Array.isArray(a["changed"]) && a["changed"].length === 0;
 }
 
 /**
@@ -374,6 +396,8 @@ export interface MoveInOptions {
   readonly stageTimeoutMs?: number;
   /** Tests: the same for putting two together. */
   readonly mergeTimeoutMs?: number;
+  /** Tests: how often with the online memory in use (`OPEN_TRIES`). */
+  readonly openTries?: number;
   /** Tests: the clock the copy from before a merge is kept by. */
   readonly now?: () => number;
   /** Tests: the free bytes the volume has (default: `statfs`; a failure reads as none). */
@@ -393,10 +417,25 @@ export const MAX_RECEIVING = 2;
 /** How often the copies from before a merge are looked at. */
 export const SWEEP_BEFORE_EVERY_MS = 10 * 60 * 1000;
 
+interface SwapWhat {
+  /** Null: the way back from a merge. */
+  readonly staged: Staged | null;
+  readonly scratch: string;
+  readonly how?: TakeOptions;
+}
+
+/** Put together while the online memory was in use. */
+interface Ahead {
+  readonly put: Extract<MergeAnswer, { ok: true }>;
+  /** Of an undo: the merge it goes back from. */
+  readonly mergedAt: number | null;
+}
+
 /** The web door's half: the checks before a byte is read, the upload, the stage, the swap. */
 export class MoveIn {
   private busy = false;
   private receiving = 0;
+  private readonly saying = new Map<string, string>();
   private readonly opts: MoveInOptions;
   constructor(opts: MoveInOptions) {
     this.opts = opts;
@@ -536,6 +575,7 @@ export class MoveIn {
       this.busy = true;
       mine = true;
       at.stage = "stage";
+      this.saying.set(personId, MOVE_IN_DOING.checking);
       const staged = await stageUpload(scratch, upload, cap, {
         embed: this.opts.embed === true,
         ...(this.opts.stageTimeoutMs === undefined ? {} : { timeoutMs: this.opts.stageTimeoutMs }),
@@ -546,12 +586,73 @@ export class MoveIn {
       return this.failed(personId, storeId, at.stage, err);
     } finally {
       if (scratch !== null) rmSync(scratch, { recursive: true, force: true });
-      if (mine) this.busy = false;
+      if (mine) {
+        this.busy = false;
+        this.saying.delete(personId);
+      }
     }
   }
 
-  /** The swap, with the store held shut (the module's steps 1-5). */
-  private async swap(personId: string, storeId: string, what: { readonly staged: Staged | null; readonly scratch: string; readonly how?: TakeOptions }, at: { stage: MoveInStage }): Promise<MoveInResult> {
+  /** What this person's move-in is doing now, in a sentence, or null. */
+  doing(personId: string): string | null {
+    return this.saying.get(personId) ?? null;
+  }
+
+  /**
+   * The swap. Where two are put together it is done first with the online memory in use, and swapped in only if that
+   * is unchanged once it is shut; after `OPEN_TRIES` of those, with it shut from the start.
+   */
+  private async swap(personId: string, storeId: string, what: SwapWhat, at: { stage: MoveInStage }): Promise<MoveInResult> {
+    let took = 0;
+    try {
+      const merging = what.staged === null || (this.holdsMemories(storeId) && this.mayMerge(personId) && what.how?.together === true);
+      for (let n = merging ? (this.opts.openTries ?? OPEN_TRIES) : 0; ; n -= 1) {
+        let ahead: Ahead | null = null;
+        if (n > 0) {
+          at.stage = "merge";
+          this.saying.set(personId, took === 0 ? MOVE_IN_DOING.together : MOVE_IN_DOING.again);
+          const before = what.staged === null ? this.before(storeId) : null;
+          if (what.staged === null && before === null) return refuse(409, MOVE_IN_WORDS.noWayBack);
+          const began = Date.now();
+          const put = await this.putTogether(personId, storeId, what, before, true);
+          took = Date.now() - began;
+          if (!put.ok) {
+            dropTry(what.scratch);
+            // The copy to go back to may have gone while it was read: something in it was erased.
+            if (what.staged === null && this.before(storeId) === null) return refuse(409, MOVE_IN_WORDS.noWayBack);
+            return this.notTogether(personId, storeId, put);
+          }
+          ahead = { put, mergedAt: before?.mergedAt ?? null };
+          this.saying.set(personId, MOVE_IN_DOING.swapping);
+        } else if (merging) this.saying.set(personId, MOVE_IN_DOING.shut(took));
+        const r = await this.swapShut(personId, storeId, what, ahead, at);
+        if (r !== "again") return r;
+        this.opts.accounts.audit(personId, storeId, "store.import.again", "the online memory changed while the two were put together");
+      }
+    } finally {
+      this.saying.delete(personId);
+    }
+  }
+
+  private before(storeId: string): BeforeMerge | null {
+    return beforeOf(tenantDir(this.opts.tenants.root, storeId), this.now());
+  }
+
+  /** The child's merge, or its undoing. `open`: the store is in use, so it works from one copy of it. */
+  private async putTogether(personId: string, storeId: string, what: SwapWhat, before: BeforeMerge | null, open: boolean): Promise<MergeAnswer> {
+    const db = join(tenantDir(this.opts.tenants.root, storeId), "store", DATABASE_FILE);
+    const two = before === null ? { base: db, other: (what.staged as Staged).db } : { base: before.db, other: db, mergedAt: before.mergedAt };
+    const limit = this.opts.mergeTimeoutMs ?? mergeLimitMs(statSync(two.base).size + statSync(two.other).size);
+    return await runMergeChild(what.scratch, this.quotaOf(storeId), this.opts.embed === true, limit, { ...two, ...this.tenantOf(personId), ...(open ? { open } : {}) });
+  }
+
+  private notTogether(personId: string, storeId: string, put: Extract<MergeAnswer, { ok: false }>): MoveInResult {
+    const words = put.key === "tooBig" ? MOVE_IN_WORDS.tooBigTogether(this.quotaOf(storeId)) : put.where === "merge:timeout" ? MOVE_IN_WORDS.tooLong : MOVE_IN_WORDS[put.key];
+    return this.refused(personId, storeId, refuse(put.status, words, put.where), put.where ?? "merge");
+  }
+
+  /** With the store held shut (the module's steps 1-5). "again": what was made `ahead` is of a store that has changed since, and is gone. */
+  private async swapShut(personId: string, storeId: string, what: SwapWhat, ahead: Ahead | null, at: { stage: MoveInStage }): Promise<MoveInResult | "again"> {
     const { accounts, tenants, backups } = this.opts;
     const tenant = tenantDir(tenants.root, storeId);
     let next!: Pick<Staged, "db" | "dir" | "memories" | "bytes">;
@@ -579,16 +680,23 @@ export class MoveIn {
       if (apart !== null) return apart;
       if (what.staged === null || holds) {
         at.stage = "merge";
-        const cap = this.quotaOf(storeId);
-        const put = await runMergeChild(what.scratch, cap, this.opts.embed === true, this.opts.mergeTimeoutMs ?? STAGE_TIMEOUT_MS, {
-          ...(before === null ? { base: db, other: (what.staged as Staged).db } : { base: before.db, other: db, mergedAt: before.mergedAt }),
-          ...this.tenantOf(personId),
-        });
-        if (!put.ok) return this.refused(personId, storeId, refuse(put.status, put.key === "tooBig" ? MOVE_IN_WORDS.tooBigTogether(cap) : MOVE_IN_WORDS[put.key], put.where), put.where ?? "merge");
+        if (ahead !== null && (ahead.mergedAt !== (before?.mergedAt ?? null) || !(await asItWas(what.scratch, db)))) {
+          dropTry(what.scratch);
+          return "again";
+        }
+        const put = ahead?.put ?? (await this.putTogether(personId, storeId, what, before, false));
+        if (!put.ok) return this.notTogether(personId, storeId, put);
         merge = put;
         const dir = join(what.scratch, "merged");
         next = { db: join(dir, DATABASE_FILE), dir, memories: put.memories, bytes: put.bytes };
-      } else next = what.staged;
+      } else {
+        // Made ahead for a store that held something, and it is empty now.
+        if (ahead !== null) {
+          dropTry(what.scratch);
+          return "again";
+        }
+        next = what.staged;
+      }
       if (backups !== null) {
         // Set BEFORE the pause is awaited: a reload that fails after the store left the configuration must still
         // put it back (`resumeStore` on a store that never left is a no-op reload).
