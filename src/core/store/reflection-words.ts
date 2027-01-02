@@ -27,14 +27,15 @@ const NO_NAME = /^(?:me|us|[a-z]+_[0-9a-f]+)$/;
  * The words in a `detail`, or null when it says nothing. `without`: the same
  * `detail` with them emptied (out of a list, left out). A key named in neither
  * set is read by its value: ids, dates and codes are plain ASCII with no space,
- * and stay. `keep`: keys to leave as they are.
+ * and stay. `keep`: keys to leave as they are. `goes`: only the words it is true of (left out: all).
  */
-export function saidInDetail(json: string, keep?: ReadonlySet<string>): { readonly words: string; readonly without: string } | null {
+export function saidInDetail(json: string, keep?: ReadonlySet<string>, goes: (words: string) => boolean = () => true): { readonly words: string; readonly without: string } | null {
   const words: string[] = [];
   const clean = (v: unknown, key: string): unknown => {
     if (NOT_SAID.has(key) || keep?.has(key) === true) return v;
     if (typeof v === "string") {
       if (v === "" || (key === "subject" ? NO_NAME.test(v) : !SAID.has(key) && /^[\x21-\x7e]*$/.test(v))) return v;
+      if (!goes(v)) return v;
       words.push(v);
       return "";
     }
@@ -70,55 +71,57 @@ const parsed = (json: string): Record<string, unknown> => {
  * it, when `gone` says so of a memory it rests on or of the belief it became,
  * or `quoted` of what it says. The erased id leaves its `sources`; the rows, the
  * other ids and the decision stay.
- * Inside the caller's transaction. Returns how many rows it emptied.
+ * What a change's `detail`, or a reflection's, becomes: null when it stays as it is. Asked by the erase, which stores it,
+ * and as a night is read while the erase can still be undone (`night-words.ts`).
  */
-export function clearCandidates(db: Db, gone: (id: string) => boolean, quoted: (text: string) => boolean = () => false): number {
-  const reflections = db
-    .all<{ id: string; detail: string }>("SELECT id, detail FROM reflections WHERE detail LIKE '%\"beliefCandidates\"%' OR detail LIKE '%\"candidatesDecided\"%'")
-    .map((r) => ({ id: r.id, detail: parsed(r.detail) }));
+export function candidatesWithout(db: Db, gone: (id: string) => boolean, quoted: (text: string) => boolean = () => false): { readonly change: (id: string, detail: string) => string | null; readonly reflection: (detail: string) => string | null } {
   const became = new Set<unknown>();
-  for (const r of reflections) for (const [candidate, belief] of listed(r.detail["candidatesDecided"]).map(listed)) if (typeof belief === "string" && gone(belief)) became.add(candidate);
+  for (const r of db.all<{ detail: string }>("SELECT detail FROM reflections WHERE detail LIKE '%\"candidatesDecided\"%'")) {
+    for (const [candidate, belief] of listed(parsed(r.detail)["candidatesDecided"]).map(listed)) if (typeof belief === "string" && gone(belief)) became.add(candidate);
+  }
   const goes = (candidate: unknown, d: Record<string, unknown>): boolean =>
     became.has(candidate) || listed(d["sources"]).some((x) => typeof x === "string" && gone(x)) || (typeof d["statement"] === "string" && quoted(d["statement"]));
   const emptied = (d: Record<string, unknown>): Record<string, unknown> => {
     const without = parsed(saidInDetail(JSON.stringify(d))?.without ?? JSON.stringify(d));
     return Array.isArray(without["sources"]) ? { ...without, sources: without["sources"].filter((x) => typeof x !== "string" || !gone(x)) } : without;
   };
+  return {
+    change: (id, detail) => {
+      const d = parsed(detail);
+      if (!goes(id, d)) return null;
+      became.add(id);
+      const now = JSON.stringify(emptied(d));
+      return now === JSON.stringify(d) ? null : now;
+    },
+    reflection: (detail) => {
+      const d = parsed(detail);
+      const kept = listed(d["beliefCandidates"]).map((pair) => {
+        const [candidate, x] = listed(pair) as [unknown, Record<string, unknown> | undefined];
+        return x !== null && typeof x === "object" && goes(candidate, x) ? [candidate, emptied(x)] : pair;
+      });
+      const now = JSON.stringify({ ...d, beliefCandidates: kept });
+      return kept.length === 0 || now === JSON.stringify(d) ? null : now;
+    },
+  };
+}
 
+/** Stores it, every dream's and reflection's. Inside the caller's transaction. Returns how many rows it emptied. */
+export function clearCandidates(db: Db, gone: (id: string) => boolean, quoted?: (text: string) => boolean): number {
+  const without = candidatesWithout(db, gone, quoted);
   let n = 0;
   for (const c of db.all<{ dream_id: string; seq: number; detail: string }>("SELECT dream_id, seq, detail FROM dream_changes WHERE action = 'belief-candidate'")) {
-    const id = `${c.dream_id}#${String(c.seq)}`;
-    const d = parsed(c.detail);
-    if (!goes(id, d)) continue;
-    became.add(id);
-    const now = JSON.stringify(emptied(d));
-    if (now === JSON.stringify(d)) continue;
+    const now = without.change(`${c.dream_id}#${String(c.seq)}`, c.detail);
+    if (now === null) continue;
     db.run("UPDATE dream_changes SET detail = ? WHERE dream_id = ? AND seq = ?", now, c.dream_id, c.seq);
     n += 1;
   }
-  for (const r of reflections) {
-    const kept = listed(r.detail["beliefCandidates"]).map((pair) => {
-      const [candidate, d] = listed(pair) as [unknown, Record<string, unknown> | undefined];
-      return d !== null && typeof d === "object" && goes(candidate, d) ? [candidate, emptied(d)] : pair;
-    });
-    const now = JSON.stringify({ ...r.detail, beliefCandidates: kept });
-    if (kept.length === 0 || now === JSON.stringify(r.detail)) continue;
+  for (const r of db.all<{ id: string; detail: string }>("SELECT id, detail FROM reflections WHERE detail LIKE '%\"beliefCandidates\"%'")) {
+    const now = without.reflection(r.detail);
+    if (now === null) continue;
     db.run("UPDATE reflections SET detail = ? WHERE id = ?", now, r.id);
     n += 1;
   }
   return n;
-}
-
-/** What `clearCandidates` asks `quoted` about. */
-export function proposedStatements(db: Db): string[] {
-  const said = (d: unknown): string[] => {
-    const statement = d !== null && typeof d === "object" ? (d as Record<string, unknown>)["statement"] : undefined;
-    return typeof statement === "string" ? [statement] : [];
-  };
-  return [
-    ...db.all<{ detail: string }>("SELECT detail FROM dream_changes WHERE action = 'belief-candidate'").flatMap((c) => said(parsed(c.detail))),
-    ...db.all<{ detail: string }>("SELECT detail FROM reflections WHERE detail LIKE '%\"beliefCandidates\"%'").flatMap((r) => listed(parsed(r.detail)["beliefCandidates"]).flatMap((pair) => said(listed(pair)[1]))),
-  ];
 }
 
 /** The same, for what earlier erases passed by: known by the ids, which they left. One that only quoted an erased memory can't be told. */

@@ -3389,7 +3389,7 @@ export class McpServer {
     // first, marked (review of #493).
     for (const id of deposit.reminder?.chainSkipped ?? []) {
       seen.add(id);
-      const row = this.counterpart.store.row(id);
+      const row = this.counterpart.store.asShown().row(id);
       if (row === undefined || row.event_date === null) continue;
       out.push({ id, title: row.title ?? lineOf({ body: row.body }), eventDate: row.event_date, skipped: true });
     }
@@ -3581,7 +3581,7 @@ export class McpServer {
   private slotOf(deposit: DepositResult): Record<string, unknown> {
     const s = deposit.slot;
     if (s === undefined) return {};
-    const row = this.counterpart.store.row(s.over);
+    const row = this.counterpart.store.asShown().row(s.over);
     const title = row === undefined ? null : (row.title ?? lineOf({ body: row.body }));
     return { slot: { pair: s.pair, over: s.over, ...(title === null ? {} : { title }), ...(theySaid(row) === null ? {} : { saidBy: THEY_SAID }), rule: s.rule }, slotHint: this.settleHint(SLOT_HINT) };
   }
@@ -4261,7 +4261,7 @@ export class McpServer {
 
   /** A listed memory's title, with what it and its newer versions say of who may be told (`said-line.ts#listedAs`, 2026-12-23). */
   private listed(id: string, title: string): { title: string; condition?: string } {
-    return listedAs(requestsOf(this.counterpart.store, id), title);
+    return listedAs(requestsOf(this.counterpart.store.asShown(), id), title);
   }
 
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED, modeDefaulted = false): ToolResult {

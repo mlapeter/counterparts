@@ -1048,7 +1048,10 @@ export class Recall {
     // A journal's sentences about a deleted memory, left out until the night cuts
     // them, as recall and the wake leave them (DEL2, `self/mentions.ts#shownBody`).
     const pending = pendingKeys(this.store);
-    const shown = (id: string, doc: ProseDoc): ProseDoc => {
+    // A night, without a memory deleted and not yet erased (`store/shown.ts`): matched as stored, said as shown.
+    const nights = this.store.asShown();
+    const shown = (id: string, was: ProseDoc): ProseDoc => {
+      const doc = this.store.row(id)?.source === "reflection" ? nights.readProse(id) : was;
       const body = shownBody(this.store, id, doc.body, pending);
       return body === doc.body ? doc : { ...doc, body };
     };

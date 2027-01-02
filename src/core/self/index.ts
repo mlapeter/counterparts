@@ -4726,7 +4726,7 @@ export class Self {
     let doc = docs.get(id);
     if (doc === undefined) {
       try {
-        doc = this.store.readProse(id);
+        doc = this.store.asShown().readProse(id);
       } catch {
         return { statement: id };
       }

@@ -168,7 +168,7 @@ import { REDACTION_RE, scanSecrets } from "../../src/core/encode/secrets.js";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { RECURRING_META, recurrenceOfRow } from "../../src/core/store/index.js";
-import type { Store } from "../../src/core/store/index.js";
+import type { ReadOnlyStore, Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
 import { CLAIMED_DEFAULT_META_KEY } from "../../src/core/mint.js";
 import { CORRECTED_REASON } from "../../src/core/reconsolidation.js";
@@ -1278,7 +1278,7 @@ function carryFeelings(store: Store, kept: KeptMemory): void {
 }
 
 /** A kept memory's marks from its row in the visitor's own store, or null when it is no longer live there. */
-export function keptMarks(store: Store, id: string, changedFrom: string | null, withCurve = false): DemoKeptMarks | null {
+export function keptMarks(store: ReadOnlyStore, id: string, changedFrom: string | null, withCurve = false): DemoKeptMarks | null {
   const row = store.row(id);
   if (row === undefined || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) return null;
   const phys = rowToPhysics(row, store.today());
@@ -1338,7 +1338,7 @@ export function keptMarks(store: Store, id: string, changedFrom: string | null, 
  * `by` only when the panel lists it (`listed`), else null. Null when the store keeps it current, or no longer has it
  * (a forgotten one is the reconcile's, not this).
  */
-export function storeKeptState(store: Store, id: string, listed: (id: string) => boolean): { state: DemoKeptState; by: string | null } | null {
+export function storeKeptState(store: ReadOnlyStore, id: string, listed: (id: string) => boolean): { state: DemoKeptState; by: string | null } | null {
   const row = store.row(id);
   if (row === undefined || store.isHeld(id)) return null;
   const pairs = store.contradictionsOf([id]).get(id) ?? [];

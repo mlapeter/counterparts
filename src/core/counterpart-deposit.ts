@@ -597,7 +597,7 @@ function retellFor(cp: Counterpart, id: string, p: Proposal, ctx: SessionEndDepo
       { source: RETELL_SOURCE, retarget: cp["retargetLinks"] },
     );
     if (!out.ok || out.how !== "changed") return null;
-    const row = cp.store.row(found.over);
+    const row = cp.store.asShown().row(found.over);
     const title = row === undefined ? null : (row.title ?? lineOf({ body: row.body }));
     return { pair: out.pair, over: found.over, title, cosine: found.cosine };
   } catch {
@@ -1111,6 +1111,8 @@ export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { car
     const row = cp.store.row(target);
     const title = row?.title ?? null;
     if (row === undefined || title === null || title.trim().length === 0) return { asked: false };
+    // A night's title that says a memory just deleted is not carried into a new one.
+    if (cp.store.asShown().row(target)?.title !== title) return { asked: true };
     return { carried: { title, from: target }, asked: false };
   } catch {
     return { asked: false };

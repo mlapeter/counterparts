@@ -4153,7 +4153,7 @@ export class Counterpart {
         let what = "";
         let asks: readonly string[] = [];
         try {
-          const doc = this.store.readProse(due.memoryId);
+          const doc = this.store.asShown().readProse(due.memoryId);
           what = plainWhat(doc, due.eventDate);
           asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
         } catch {
@@ -4273,7 +4273,7 @@ export class Counterpart {
         let asks: readonly string[] = [];
         let settles = "";
         try {
-          const doc = this.store.readProse(due.memoryId);
+          const doc = this.store.asShown().readProse(due.memoryId);
           title = doc.title?.trim() ?? "";
           what = plainWhat(doc, due.eventDate);
           asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
@@ -6116,7 +6116,7 @@ export class Counterpart {
       const promoted = this.store.coreEvents({ memoryId: id, action: "promoted", limit: 1 })[0];
       let body: string | null = null;
       try {
-        const doc = this.store.readProse(id);
+        const doc = this.store.asShown().readProse(id);
         body = (doc.title ?? doc.body).split("\n")[0] ?? "";
       } catch {
         body = null;

@@ -126,6 +126,7 @@ import type {
 } from "./operational.js";
 import { grantOwnerOps } from "./owner-op-seam.js";
 import { ERASED_TO_KEY, FILES_ASKED_KEY, FILES_OWED_KEY, FIRST_MARK_KEY, OLD_REFLECTION_WORDS_KEY, clearErasedCandidates, clearRedactedDetails, emptiedBefore, erasedSoFar } from "./reflection-words.js";
+import { shownStore } from "./shown.js";
 import { rollbackHeld } from "./rollback-hold.js";
 import {
   DATABASE_FILE,
@@ -5290,6 +5291,16 @@ export class Store {
   row(id: string): (MemoryRow & FeelingPeak) | undefined {
     return memoryReads.row(this, id);
   }
+
+  /**
+   * THE SAME READS FOR WHAT SHOWS TEXT TO A PERSON OR A MODEL (2027-01-02): a night as it reads without a memory that is
+   * deleted and can still be undone (`shown.ts`). Every other read here gives what is stored, always: what writes, copies
+   * or sends takes that.
+   */
+  asShown(): ReadOnlyStore {
+    return (this.shownAs ??= shownStore(this, this.ops, (id) => this.isDenied(id), new Set(WRITE_METHODS)));
+  }
+  private shownAs: ReadOnlyStore | null = null;
 
   read(id: string): StoredMemory {
     return memoryReads.read(this, id);

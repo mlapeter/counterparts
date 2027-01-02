@@ -34,7 +34,7 @@ import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
 import { RECURRING_META, datesWas } from "../../core/prospective/index.js";
 import type { ReminderWas } from "../../core/prospective/index.js";
 import { earlierHandoffOf, stemTerm } from "../../core/store/index.js";
-import type { ProseDoc } from "../../core/store/index.js";
+import type { ProseDoc, ReadOnlyStore } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
 import { nightKindOf, readNight } from "./nights.js";
 import type { NightSummary } from "./nights.js";
@@ -688,7 +688,7 @@ export function expandHandle(
   /** `wholeNight`: a night's journal and entry uncut (the handle path); among `ids`, a summary. */
   how: { readonly wholeNight?: boolean } = {},
 ): DeliberateResult {
-  const store = counterpart.store;
+  const store = counterpart.store.asShown();
   const storeSize = store.list({ archived: false }).length;
   // The expansion path scores nothing, so no channel is consulted and none is
   // reported dark: `none` here means "not asked", not "asked and empty".
@@ -745,7 +745,7 @@ export function expandHandle(
       if (row === undefined || row.superseded_by !== null || opts.closed?.has(id) === true) continue;
       let title: string | null = null;
       try {
-        const doc = store.readProse(id);
+        const doc = store.asShown().readProse(id);
         // Another folder's handoff is no match here, so two of them are not
         // named as a choice, and a memory titled like one still opens.
         if (handoffElsewhere(doc, opts.scope)) continue;
@@ -837,7 +837,7 @@ function handoffElsewhere(doc: ProseDoc, scope: string | undefined): boolean {
 
 /** `handoffElsewhere` by id. A row whose words will not read is left to the
  *  read after it, which answers for it as it always has. Never throws. */
-function handoffElsewhereById(store: Counterpart["store"], id: string, scope: string | undefined): boolean {
+function handoffElsewhereById(store: ReadOnlyStore, id: string, scope: string | undefined): boolean {
   if (scope === undefined) return false;
   try {
     return handoffElsewhere(store.readProse(id), scope);
@@ -858,7 +858,7 @@ function expandChapter(
   opts: DeliberateOptions,
   base: { path: "handle"; semantic: SemanticSource; storeSize: number; ambiguous: readonly string[] },
 ): DeliberateResult {
-  const store = counterpart.store;
+  const store = counterpart.store.asShown();
   const got = resolveChapter(store, address);
   if (!got.ok) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
   const c = got.chapter;
@@ -915,7 +915,7 @@ function expandChapter(
  * (#307, reverted).
  */
 export function provenanceOf(
-  store: Counterpart["store"],
+  store: ReadOnlyStore,
   id: string,
   reader: string | null = null,
   spans?: Counterpart["spans"],
@@ -943,7 +943,7 @@ const CLAUDE_AI_HANDOFF_TITLE = handoffTitle(CLAUDE_AI_SCOPE);
  * read. Never throws.
  */
 export function provenanceParts(
-  store: Counterpart["store"],
+  store: ReadOnlyStore,
   id: string,
   reader: string | null = null,
   spans?: Counterpart["spans"],
@@ -1020,7 +1020,7 @@ export function nightlyMade(row: { source: string | null; origin_ref: string | n
   return null;
 }
 
-function fromField(store: Counterpart["store"], id: string, reader: string, spans?: Counterpart["spans"]): { from?: string } {
+function fromField(store: ReadOnlyStore, id: string, reader: string, spans?: Counterpart["spans"]): { from?: string } {
   const from = provenanceOf(store, id, reader, spans);
   return from === null ? {} : { from };
 }
@@ -1031,7 +1031,7 @@ function fromField(store: Counterpart["store"], id: string, reader: string, span
  * that stands and the one before itself, so all of them can be opened and none
  * but the newest reads as current. Never throws.
  */
-function handoffVersions(store: Counterpart["store"], id: string, of: string | null): { standing?: string } {
+function handoffVersions(store: ReadOnlyStore, id: string, of: string | null): { standing?: string } {
   try {
     const denied = new Set(store.deniedIds());
     const all = store.earlierHandoffs(of ?? id).filter((e) => !denied.has(e.id));
@@ -1062,7 +1062,7 @@ const DATE_WAS_WORDS: Readonly<Record<ReminderWas["how"], string>> = {
  * unless this asker may not see that one. A date the memory has again is not
  * told as gone. Never throws.
  */
-function withDateWas(store: Counterpart["store"], id: string, field: { standing?: string }, closed?: ReadonlySet<string>): { standing?: string } {
+function withDateWas(store: ReadOnlyStore, id: string, field: { standing?: string }, closed?: ReadonlySet<string>): { standing?: string } {
   try {
     const row = store.row(id);
     if (row === undefined || row.type !== "memory") return field;
@@ -1083,7 +1083,7 @@ function withDateWas(store: Counterpart["store"], id: string, field: { standing?
 
 /** A memory's standing as a result field, or nothing. Never throws. */
 /** A read by id names its "same as" memories (S2) beside its standing, those this asker may see. */
-function withSameAs(store: Counterpart["store"], id: string, field: { standing?: string }, closed?: ReadonlySet<string>): { standing?: string } {
+function withSameAs(store: ReadOnlyStore, id: string, field: { standing?: string }, closed?: ReadonlySet<string>): { standing?: string } {
   try {
     const denied = new Set(store.deniedIds());
     // Nor one the night's reader may not be shown (`closed`): not named either.
@@ -1096,7 +1096,7 @@ function withSameAs(store: Counterpart["store"], id: string, field: { standing?:
   }
 }
 
-function standingField(store: Counterpart["store"], id: string, byId: boolean): { standing?: string } {
+function standingField(store: ReadOnlyStore, id: string, byId: boolean): { standing?: string } {
   try {
     const s = standingOf(store, id, { byId });
     return s === null ? {} : { standing: s.note };
@@ -1131,7 +1131,7 @@ export interface PerIdOutcome {
  * memory settled over `changed` is still live and keeps its own credit, as
  * before. No head: `id`, which the boundary refuses as before. Never throws.
  */
-export function creditTargetOf(store: Counterpart["store"], id: string): string {
+export function creditTargetOf(store: ReadOnlyStore, id: string): string {
   try {
     const row = store.row(id);
     if (row === undefined || (row.superseded_by === null && row.archived !== 1)) return id;

@@ -410,7 +410,8 @@ export function scanOne(
   let doc: ProseDoc;
   let physics: MemoryPhysics;
   try {
-    doc = store.readProse(id);
+    // As it is shown: a night's entry, without a memory just deleted (`store/shown.ts`).
+    doc = store.asShown().readProse(id);
     physics = store.physicsOf(id);
   } catch {
     // A memory whose prose has gone missing must not take the whole briefing
@@ -960,7 +961,7 @@ function enumerateOne(store: Store, id: string, day: number): EnumeratedElement 
   let doc: ProseDoc;
   let physics: MemoryPhysics;
   try {
-    doc = store.readProse(id);
+    doc = store.asShown().readProse(id);
     physics = store.physicsOf(id);
   } catch {
     return null;

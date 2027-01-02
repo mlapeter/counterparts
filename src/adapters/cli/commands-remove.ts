@@ -704,7 +704,7 @@ function searchForRemoval(
         break;
       }
       if (removalRefusal(store, hit.id) !== null) continue;
-      const row = store.row(hit.id);
+      const row = store.asShown().row(hit.id);
       if (row === undefined) continue;
       out.push({ id: hit.id, line: candidateLine(row) });
     }
@@ -739,7 +739,7 @@ function inspectForRemoval(
       // asked once more now that the person has had time to pick.
       const plan = planRemoval(store, id, planOpts);
       if (!plan.valid) return { refused: { id, reason: plan.reason }, entries: [] };
-      const row = store.row(id);
+      const row = store.asShown().row(id);
       entries.push({ line: row === undefined ? id : candidateLine(row), plan, said: stillSaidOf(store, plan, planOpts.on) });
     }
     return { refused: null, entries };

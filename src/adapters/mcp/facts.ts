@@ -201,7 +201,7 @@ import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../cor
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { owedOf, recurringWindowAt, withTunables } from "../../core/prospective/index.js";
 import { PLAN_STATUSES, statusOf, stemTerm, tokenize } from "../../core/store/index.js";
-import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/index.js";
+import type { ContradictionRow, ReadOnlyStore, RecallRow, SameLink } from "../../core/store/index.js";
 import { addDays, calendarOverlaps, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence, readLooseDate } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
@@ -527,7 +527,7 @@ function dueBy(question: string, today: string, read: TimeAsk | null): { cue: st
  * the subject way and "the last session" then answer nothing.
  */
 export interface FactsSource {
-  readonly store: Counterpart["store"];
+  readonly store: ReadOnlyStore;
   readonly recall: { readonly tunables: Counterpart["recall"]["tunables"] };
   readonly schemas?: Pick<Counterpart["schemas"], "subjectsIn" | "aliasIndex">;
   readonly comingUp?: Counterpart["comingUp"];
@@ -1236,7 +1236,7 @@ function alike(a: Likeness, b: Likeness): number {
  * will not read (that row is skipped).
  */
 export function factsRecall(ctx: FactsContext, question: string, opts: { page?: number } = {}): FactsResult {
-  const store = ctx.counterpart.store;
+  const store = ctx.counterpart.store.asShown();
   const zone = store.zone();
   const now = store.now();
   const today = localDate(now, zone);
@@ -2391,7 +2391,7 @@ function factItem(
   faded: boolean,
   due: DueSaid | null,
 ): FactItem {
-  const store = ctx.counterpart.store;
+  const store = ctx.counterpart.store.asShown();
   const journal = row.type === "episode";
   let text = doc.body;
   let chapter: FactItem["chapter"];

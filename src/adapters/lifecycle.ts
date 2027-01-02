@@ -1141,7 +1141,7 @@ export class Lifecycle implements HostLifecycle {
       if (aha === null) return null;
       return {
         kind: "aha",
-        text: ahaLine(store.readProse(aha.memoryId).body, aha.memoryId),
+        text: ahaLine(store.asShown().readProse(aha.memoryId).body, aha.memoryId),
         commit: () => {
           markAha(store, input.sessionId);
           this.emit("adapter.meet.aha", { step: aha.step });

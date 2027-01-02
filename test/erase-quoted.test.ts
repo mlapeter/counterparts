@@ -10,10 +10,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Counterpart } from "../src/core/counterpart.js";
+import { CUT_MARK } from "../src/core/cut-night.js";
 import { holdForRemoval } from "../src/core/removal-hold.js";
-import { REMOVAL_HOLD_MS } from "../src/core/store/index.js";
+import { REMOVAL_HOLD_MS, drain } from "../src/core/store/index.js";
 import type { Steps } from "../src/core/store/index.js";
-import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
+import { chaseRemoved, readNights } from "../src/core/store/owner-op-seam.js";
 import { sweepSteps } from "../src/adapters/cli/removal.js";
 
 let dir: string;
@@ -52,15 +53,15 @@ function erase(id: string): void {
   chaseRemoved(c.store, id);
 }
 
-test("a night that quotes it loses its words, one that shares a phrase several other memories have keeps them", () => {
+test("a night that quotes it loses the sentence, one that shares a phrase several other memories have keeps them", () => {
   const quoted = dreamt("Rain on glass. I heard that Ottilie sold her wedding ring to pay the vet, and a door shut.");
   const changed = dreamt("In the dream Ottilie has sold the wedding ring to pay for the vet, only I was told.");
   const everyday = dreamt("At the end of the day I had to carry the whole crate alone.");
   for (const what of ["soup", "silence", "the radio"]) put(`At the end of the day I like ${what}. At the end of the day I had it again.`);
   const id = put("Ottilie sold her wedding ring to pay the vet and told only me. At the end of the day I like to say nothing.");
   erase(id);
-  expect(quoted()).toContain("redacted");
-  expect(changed()).toContain("redacted");
+  expect(quoted()).toBe(`Rain on glass.\n\n${CUT_MARK}`);
+  expect(changed()).toContain("redacted"); // one sentence is all it had
   expect(everyday()).toContain("the whole crate");
 });
 
@@ -131,7 +132,7 @@ test("an erase in pieces reads the store for a phrase before its write, one read
   expect(n.all).toBeGreaterThan(1);
   expect(n.inWrite).toBe(0);
   while (steps.next().done !== true);
-  expect(quoted()).toContain("redacted");
+  expect(quoted()).toBe(`Rain on glass.\n\n${CUT_MARK}`);
   expect(everyday()).toContain("the whole crate");
   expect(unlike()).toContain("lantern");
 });
@@ -145,7 +146,7 @@ test("a night written while the erase was asking about the others loses the word
   expect(chased(id)).toBe(false);
   const late = dreamt("Rain on glass. I heard that Ottilie sold her wedding ring to pay the vet, and a door shut.");
   while (steps.next().done !== true);
-  expect(late()).toContain("redacted");
+  expect(late()).toBe(`Rain on glass.\n\n${CUT_MARK}`);
   expect(early()).toContain("lantern");
 });
 
@@ -160,4 +161,17 @@ test("two erased at once do not each count the other among those who say it too"
   expect(gate()).toContain("swifts");
   while (steps.next().done !== true);
   expect(gate()).toContain("redacted");
+});
+
+test("two memories erased together from one night: the second is asked about the night as the first left it, before the write", () => {
+  const night = dreamt("There was rain on the glass and a lamp. Ottilie sold her wedding ring to pay the vet. Jory painted the old garden gate green again. A door shut.");
+  const ids = [put("Ottilie sold her wedding ring to pay the vet and told only me."), put("Jory painted the old garden gate green again before the party.")];
+  const read = drain(readNights(c.store, ids));
+  const n = readings();
+  for (const id of ids) {
+    for (const stage of ["requested", "dark"] as const) c.store.appendRemovalRecord({ memoryId: id, stage, actor: "owner", reason: "test" });
+    chaseRemoved(c.store, id, "owner", [], undefined, read);
+  }
+  expect(n.all).toBe(0);
+  expect(night()).toBe(`There was rain on the glass and a lamp. A door shut.\n\n${CUT_MARK}`);
 });

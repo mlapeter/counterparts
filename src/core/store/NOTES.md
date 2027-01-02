@@ -2954,3 +2954,39 @@ them along did every one; where there are more, the clean-up runs again, at a se
 
 **Left as it is:** `indexOne` after a save can still write older words over a newer edit from another process, when the
 two meet between its read and its write. The next erase, edit or `verify --rebuild` puts it right.
+
+## A night loses the sentences, not itself, and from the delete on (2027-01-02)
+
+An erase emptied every dream journal and reflection that only quoted the memory, and until the erase, in the 24 hours an
+undo has, both were still read whole: recall "last night", a chat's start, the dashboard, the next dream.
+
+- **One decision, asked twice** (`night-words.ts`): by the erase, which stores it, and from the hold on by
+  `Store#asShown()` (`shown.ts`), the store as a person or a model is shown it. Nothing stored changes, so an undo needs no
+  copy.
+- **The store's own reads give what is stored.** One reader with both answers would let sync send the cut text as the real
+  one, and a second finish or a rewrite store it. So the cut is its own object, with no write methods, and what shows a
+  night asks for it: recall, a chat's start, the dashboard, the terminal, the Markdown export, the next night's bundles.
+  **A new place that shows a night's words reads `store.asShown()`.** What catches one that doesn't is
+  `every-door-in-the-undo-hours.test.ts`: a night that says a made-up word, the memory deleted, then every tool, command,
+  hook and dashboard page, named from the code, and the word may be in no answer. Reading the code for
+  doors had missed several; calling them found them. `night-in-the-undo-hours.test.ts` holds the undo, the erase and what may write.
+- **What goes** (`cut-night.ts`): the sentences the word test finds, in the fewest neighbouring ones that hold it; any
+  sentence half of whose words of meaning are the memory's; the ones after it that point back ("That ...", "It ...").
+  Where a paragraph isn't plainly English, pointing back can't be told, so the paragraph goes. A title, an own line or a
+  heading goes when it says it too, or names what only the lost sentences named. A share goes whole.
+- **A night that was shown the memory, cited it or changed it goes whole**, as before, and so does one with nothing left.
+- **A sentence elsewhere in the night can still hint at it** in other words. That isn't found.
+- **A belief a dream proposed** is part of the night: `reflection-words.ts#candidatesWithout` decides it for both, too. In
+  those hours it is neither offered, adopted nor let go (`reflect.ts#candidateGone`).
+- **What is kept by a row's revision or hash goes stale**, since neither changes at the delete: recall's "what this memory
+  asks" (`standing.ts#requestsOf`) is kept by the removal record's place as well.
+- **Not covered in those hours**: a copy of the whole database, which holds the deleted memory too, and the word index: a
+  search for the deleted words can still find the night, which then shows without them.
+- **The erase asks before its write** (`night-words.ts#askedOfNights`, called by `readNights`, the entry above): it decides
+  every night once without writing, with a word test that collects what it is asked and is answered a piece at a time, until
+  nothing is open; the second of two memories finds the nights as the first left them. With 300 nights of 800 words that
+  share phrases with the memory, at 30,000 memories: longest piece 87 ms, 52 of it here.
+- **Cost**, 30,000 memories and 400 dreams and reflections, a fresh process each. With nothing deleted, as before. With
+  one or ten deletes waiting, the first facts search works out every night once: about half a second to a second on top of
+  2 to 3; the next ones are as before, until the removal record grows. A chat's start takes up to 80 ms more (420 to
+  500), and recall "last dream" goes from about 10 to about 50 ms, or 130 with ten waiting.
