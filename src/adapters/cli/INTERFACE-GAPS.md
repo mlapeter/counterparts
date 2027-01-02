@@ -468,5 +468,6 @@ back by hand isn't noticed, so turning sync on again doesn't say that it was an 
 
 **`start-fresh` and the day that copy goes.** `import` carries the date into the memory that takes over, with where the
 copy is by then, so it still goes on its day. `start-fresh` moves the same folders, doesn't open the memory it sets aside,
-and carries nothing: the copy then stays with that memory until somebody deletes it. Owed: read the note from the file
+and carries nothing: the copy then stays with that memory until somebody deletes it. It can't say so either: by its name that copy is a
+backup like any other (`snapshotName`), and only the note in the memory tells them apart. Owed: read the note from the file
 alone, and hand it to `carryWayBacks` where the new store's beginning is recorded. About 20 lines and a test.
