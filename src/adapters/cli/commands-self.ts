@@ -120,7 +120,8 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
       io.out("  The cost: each name is held by two cards again, so a new memory naming it links to neither, and the night will not merge them again.");
       io.out("  The links the night gave the older card (memories that named it while the twins lived) stay: they are true.");
       // Not told to the others yet (`schemas/INTERFACE-GAPS.md` §9).
-      if (counterpart.store.syncRead((t) => t.on()) === true) io.out("  Sync is on: they stay two on this computer only. Your online memory and your other computers still show one.");
+      // Turned off and on again, the rows are read anew and they hear of it: so "for now".
+      if (back > 0 && counterpart.store.syncRead((t) => t.on()) === true) io.out("  Sync is on, and putting them back isn't sent: for now, your online memory and your other computers still show one.");
       return EXIT.ok;
     } finally {
       counterpart.close();
