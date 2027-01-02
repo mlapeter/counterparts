@@ -1,0 +1,7 @@
+- **A folder you turned off stays off however its path is written.** On Windows, and on a Mac where Counterparts runs on
+  Node rather than Bun, the setting was looked up letter for letter. Windows and most Macs take `c:\work` and `C:\Work`
+  for one folder, so if a session gave the path in other letters than the setting did, a folder set to off, paused or
+  observer was treated as on: what was said there was recorded and could become memories. Editors often write a small
+  drive letter, so on Windows this could happen without typing anything unusual. It also held for a folder on a network
+  share on Windows (`\\server\...`): its setting was saved and then not read. Your settings need no change. If you turned
+  a folder off on one of these, look for memories from it and delete those you don't want. Linux wasn't affected.

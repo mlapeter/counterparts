@@ -85,12 +85,12 @@ export function canonicalScopePath(dir: string): string {
   // key, governed only by an entry under that exact name — no directory is its
   // ancestor, because it is not a path (`hosts.ts#isPseudoScope`).
   if (isPseudoScope(dir)) return dir;
-  const abs = resolve(dir);
+  const abs = withDrive(resolve(dir));
   let head = abs;
   const tail: string[] = [];
   for (;;) {
     try {
-      return tail.length === 0 ? realpathSync(head) : join(realpathSync(head), ...tail);
+      return tail.length === 0 ? onDisk(head) : join(onDisk(head), ...tail);
     } catch {
       const parent = dirname(head);
       // The filesystem root did not resolve either: nothing here exists, so the
@@ -100,6 +100,31 @@ export function canonicalScopePath(dir: string): string {
       head = parent;
     }
   }
+}
+
+/**
+ * ONE FOLDER, MANY SPELLINGS. Windows and macOS usually take `c:\work` for `C:\Work` and `~/work` for `~/Work`, and
+ * `realpathSync` hands back whichever was typed, so a folder set to `off` was on under another (2027-01-01). The
+ * system's own call answers with the name on the disk. Linux tells them apart and keeps the call it had. Where the
+ * system's call can't answer (some network and memory disks), the plain one still does.
+ */
+function onDisk(path: string): string {
+  if (process.platform !== "win32" && process.platform !== "darwin") return realpathSync(path);
+  try {
+    return withDrive(realpathSync.native(path));
+  } catch {
+    return withDrive(realpathSync(path));
+  }
+}
+
+/** A drive's letter, always the large one. */
+function withDrive(path: string): string {
+  return process.platform === "win32" ? path.replace(/^[a-z](?=:)/, (c) => c.toUpperCase()) : path;
+}
+
+/** A whole path, as a key may be: `/work`, `C:\work`, or a share (`\\server\work`, which is also what a mapped drive resolves to). */
+function isWholePath(key: string): boolean {
+  return key.startsWith("/") || /^[A-Za-z]:[\\/]/.test(key) || key.startsWith("\\\\");
 }
 
 /** The file's name. It sits BESIDE the configuration, never inside a store. */
@@ -334,8 +359,9 @@ export function parseRegistry(raw: unknown): {
   for (const [path, value] of Object.entries(scopesRaw as Record<string, unknown>)) {
     // An absolute path, or a pseudo-scope (Claude Desktop's `claude-desktop:`,
     // which its `scope` tool writes under that name). On Windows a folder is
-    // `C:\…` (W1, 2026-11-09: every Windows scope read back as unset).
-    if (!path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path) && !isPseudoScope(path)) {
+    // `C:\…` (W1, 2026-11-09: every Windows scope read back as unset), or
+    // `\\server\…` (2027-01-01: the same, for a folder on a share).
+    if (!isWholePath(path) && !isPseudoScope(path)) {
       refuse(path, "the key is not an absolute path");
       continue;
     }
