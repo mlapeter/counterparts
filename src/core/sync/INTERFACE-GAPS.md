@@ -36,7 +36,26 @@ wait for each computer's own look, not for a list.
 To settle first: an undo that came in time elsewhere has to give the row its words back, so the entry must say for which
 delete it was emptied; and what two deletes both emptied comes back only when both are undone.
 
-## 4. The same words once more: two cases that end wrong
+## 4. Rewriting a reflection's memory in place
+
+Today: no door does it. A correction of a reflection's memory makes a new memory, and `reflect` writes its entry once. Only
+`Store#revise` itself can, and the tests that do so call it directly.
+
+Whoever builds such a door has to keep:
+
+- **An erase names a wording, not the row** (`deletes.ts#namesHere`). The new wording needs its stamp (when, by whom, when by
+  that clock), as `revise` sends it. Without one it counts as the first wording and goes with the erase.
+- **The words before it stay in `versions`.** They go with an erase of what they quoted, also where the new text stays.
+- **What hung on the row goes with any wording taken**: its tags, and the words of its feelings and traits, also those
+  given to the new wording. A door that wants to keep those has to say of which wording they were.
+- **A reflection that cites the deleted memory, or was shown it, goes whole**, rewritten or not.
+- **A newer wording that quotes too** is named only by a computer that has the deleted words. If the rewriting is made after
+  every such computer has erased, nobody can name it.
+- **Not held today:** the row is rewritten after the delete, and a computer that joins within the 24 hours brings the same
+  reflection in the old words under an id of its own. The erase names only what the row said before, so that computer's copy
+  keeps the old words, and its erase is called complete.
+
+## 5. The same words once more: two cases that end wrong
 
 Both are in CONTRACT as known limits (review, 2027-01-02), and to be settled before sync has real memories.
 

@@ -797,6 +797,51 @@ describe("a night that was shown the memory, and says its words", () => {
       assert.deepEqual([w.online.removalRecord(id).at(-1)?.stage, a.store.removalRecord(id).at(-1)?.stage, holding(a.dir, MARK), await w.inLog(MARK)], ["complete", "complete", [], false]);
     }));
 
+  test("a feeling and a tag that reach an emptied reflection from a computer that hadn't heard come in without the words, and the log keeps none", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const id = await save(a, WORDS);
+      const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [id] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      await asTheDoor(w, a, b);
+      await removeIt(a, id);
+      // Away the whole time, and it says more of the reflection.
+      b.did(() => b.store.addFeelings(entry, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.5, carriedBy: `because ${WORDS}` }]));
+      b.did(() => b.store.tagMemory(entry, [`${MARK} key`], "session"));
+      for (let i = 0; i < 5; i += 1) {
+        await asTheDoor(w, a);
+        w.pass(11 * HOUR);
+      }
+      assert.deepEqual([a.store.isErased(id), w.online.isErased(id), w.online.row(entry)?.body.includes("redacted")], [true, true, true]);
+      for (let i = 0; i < 3; i += 1) {
+        await asTheDoor(w, b, a);
+        for (const s of [w.online, a.store]) assert.deepEqual([s.feelingsFor(entry).filter((f) => f.carried_by !== ""), JSON.stringify(s.syncRead((t) => t.db.all("SELECT tag FROM memory_tags WHERE memory_id = ?", entry)))], [[], "[]"]);
+        w.pass(11 * HOUR);
+      }
+      for (const s of [w.online, a.store, b.store]) assert.deepEqual([s.dir.split("/").at(-1), s.feelingsFor(entry).map((f) => [f.emotion, f.carried_by]), holding(s.dir, MARK)], [s.dir.split("/").at(-1), [["proud", ""]], []]);
+      assert.equal(await w.inLog(MARK), false);
+    }));
+
+  test("online, a delete of a memory that never came isn't complete by its own clock while who had its words is away: what quotes it may be there", () =>
+    world(async (w) => {
+      const a = await w.add("laptop");
+      const id = await save(a, WORDS);
+      const other = await save(a, GATE);
+      a.did(() => a.store.archive(other, `Because ${WORDS}`));
+      await removeIt(a, id);
+      await asTheDoor(w, a);
+      w.pass(DAY + HOUR);
+      for (let i = 0; i < 3; i += 1) {
+        await w.turn();
+        w.pass(HOUR);
+      }
+      assert.deepEqual([w.online.isErased(id), holding(w.online.dir, MARK).length > 0, w.online.removalRecord(id).some((r) => r.stage === "complete")], [true, true, false]);
+      for (let i = 0; i < 3; i += 1) {
+        await asTheDoor(w, a);
+        w.pass(11 * HOUR);
+      }
+      assert.deepEqual([w.online.row(other)?.archived_reason, holding(w.online.dir, MARK), w.online.removalRecord(id).at(-1)?.stage], ["(taken out with a deleted memory)", [], "complete"]);
+    }));
+
   test("erased in the middle of the night: what waited to go out doesn't say it", () =>
     world(async (w) => {
       const [a, b] = [await w.add("laptop"), await w.add("desk")];
