@@ -51,7 +51,6 @@ import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentEvent, ResidentsOptions } from "./residents.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
 import { Store, indexOwedSince } from "../../src/core/store/index.js";
-import { walRound } from "../../src/core/store/write-ahead.js";
 import { vacuumInto } from "../../src/core/store/pre-migration.js";
 import { zipDirectory } from "./zip.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LET_GO_EVERY_MS, LET_GO_STEPS, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
@@ -1087,13 +1086,14 @@ export function createApp(opts: AppOptions): App {
     now: opts.now ?? Date.now,
     onError: (id, err) => onError("tenant", storeTag(id), err),
     onBeside: (id) => sideFiles.owe(id),
-    onDone: (id, marks, indexRound) =>
+    onDone: (id, marks, rounds) =>
       tenants.withTenant(id, {}, (t, server) =>
         t.serial(async () => {
           const { store } = server.counterpart;
-          // Cleared since the file was new: then nothing of it is left. Else its round now, which is no older.
-          const round = accounts.sideFile(id) === null ? null : walRound(paths.operational(store.dir));
-          finishFiles(store, { marks, at: (opts.now ?? Date.now)(), rounds: { ...(round === null ? {} : { store: round }), ...(indexRound === null ? {} : { index: indexRound }) } });
+          // Cleared since the file was new: then nothing of it is left. Else the round it was written in, and never the one it
+          // is in by now: nothing begins that one anew for it, and it would be waited for without end.
+          const round = accounts.sideFile(id) === null ? null : rounds.store;
+          finishFiles(store, { marks, at: (opts.now ?? Date.now)(), rounds: { ...(round === null ? {} : { store: round }), ...(rounds.index === null ? {} : { index: rounds.index }) } });
           if (filesWaiting(store).length > 0 || filesOwed(store) !== null) return false;
           // The time of the next sweep, which had counted on this.
           if (indexOwedSince(store) === null) accounts.setRemovalDue(id, eraseWaitsAt(store));

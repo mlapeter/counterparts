@@ -215,6 +215,13 @@ describe("the title of a reflection that was shown an erased memory", () => {
     expect(asked()).toBeNull();
     erase(id);
     expect(asked()).not.toBeNull();
+
+    // And one marked under the first name only.
+    c.store.updateMeta(OLD_REFLECTION_WORDS_KEY, () => null);
+    c.store.updateMeta(FILES_ASKED_KEY, () => null);
+    c.store.setMeta("erase.reflection-words", "done");
+    expect(c.store.clearOldReflectionWords()).toBe(0);
+    expect(filesOwed(c.store)).not.toBeNull();
   });
 
   test("an observer changes nothing", () => {

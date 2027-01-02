@@ -144,6 +144,9 @@ export const FILES_OWED_KEY = "erase.files";
 /** Meta: this store was asked once whether its clean-up calls for that. */
 export const FILES_ASKED_KEY = "erase.files-asked";
 
+/** The mark's first name, in a store cleaned by the build of #1237: it emptied reflections, and this clean-up finds those done. */
+export const FIRST_MARK_KEY = "erase.reflection-words";
+
 /** For a store cleaned by a build that didn't ask: is there a row an erase has emptied? */
 export function emptiedBefore(db: Db): boolean {
   return (

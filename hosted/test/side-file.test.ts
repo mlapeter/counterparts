@@ -119,6 +119,8 @@ async function bench(run: (b: Bench) => Promise<void>, much = 400): Promise<void
 async function served(
   extra: Partial<AppOptions>,
   run: (s: { r: Rig; who: Awaited<ReturnType<typeof connect>>; storeId: string; file: string; backup: ReturnType<typeof backupOf>; clock: { at: number } }) => Promise<void>,
+  /** Once the database's own file is new, and before the index's. */
+  between: (backup: ReturnType<typeof backupOf>) => void = () => undefined,
 ): Promise<void> {
   const { root, remove } = tempRoot("side-file-app");
   const clock = { at: Date.now() };
@@ -139,6 +141,8 @@ async function served(
     clock.at += REMOVAL_HOLD_MS + MINUTE;
     r.app.accounts.noteRemovalDue(storeId, clock.at - 1);
     assert.equal(await r.app.finishDueHolds(), 1);
+    await r.app.rewriteFiles();
+    between(backup);
     await filesAnew(r.app, storeId, clock);
     await run({ r, who, storeId, file, backup, clock });
   } finally {
@@ -201,6 +205,19 @@ describe("erased words in the write-ahead file", () => {
       backup.close();
     });
   });
+
+  whole("the file begins again between the two writings anew, and nobody begins it again after: complete all the same", { timeout: 60_000 }, () =>
+    served(
+      {},
+      async ({ r, storeId, file, backup, clock }) => {
+        for (let i = 0; i < 3 && r.app.accounts.sideFile(storeId) !== null; i += 1) ((clock.at += LATER), await r.app.clearSideFiles());
+        assert.deepEqual([r.app.accounts.sideFile(storeId), holds(file), holds(`${file}-wal`)], [null, false, false]);
+        const stage = await r.app.tenants.withTenant(storeId, {}, (_t, server) => Promise.resolve(server.counterpart.store.removalRecord(server.counterpart.store.tombstones().at(-1)!.id).at(-1)?.stage));
+        assert.equal(stage, "complete");
+        backup.close();
+      },
+      (backup) => backup.begins(),
+    ));
 
   whole("cleared by a server that stopped before the erase's record said so: the next one's look at every store says it", { timeout: 60_000 }, () =>
     served({}, async ({ r, storeId, file, backup, clock }) => {

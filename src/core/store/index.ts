@@ -125,7 +125,7 @@ import type {
   WakeDisplayRow,
 } from "./operational.js";
 import { grantOwnerOps } from "./owner-op-seam.js";
-import { FILES_ASKED_KEY, FILES_OWED_KEY, OLD_REFLECTION_WORDS_KEY, clearErasedCandidates, clearRedactedDetails, emptiedBefore } from "./reflection-words.js";
+import { FILES_ASKED_KEY, FILES_OWED_KEY, FIRST_MARK_KEY, OLD_REFLECTION_WORDS_KEY, clearErasedCandidates, clearRedactedDetails, emptiedBefore } from "./reflection-words.js";
 import { rollbackHeld } from "./rollback-hold.js";
 import {
   DATABASE_FILE,
@@ -6857,7 +6857,7 @@ export class Store {
           this.mutate("clearOldReflectionWords", () => {
             n = clearRedactedDetails(this.ops) + clearErasedCandidates(this.ops);
             this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "log");
-            if (n > 0) this.setMeta(FILES_OWED_KEY, this.owedNow());
+            if (n > 0 || (this.getMeta(FIRST_MARK_KEY) !== undefined && emptiedBefore(this.ops))) this.setMeta(FILES_OWED_KEY, this.owedNow());
             this.setMeta(FILES_ASKED_KEY, "1");
           });
         } finally {
