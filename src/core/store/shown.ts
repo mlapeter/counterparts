@@ -13,6 +13,9 @@ import type { ReadOnlyStore, Store } from "./index.js";
 import { SeenNights } from "./night-words.js";
 import { REDACTED_REFLECTION } from "./reflection-words.js";
 
+/** Not reads, though no write method either: they belong to who holds the store. */
+const NOT_A_READ: ReadonlySet<PropertyKey> = new Set(["close", "guardWrites", "removalStep", "findSubjectsWith"]);
+
 export function shownStore(store: Store, db: Db, isDenied: (id: string) => boolean, writes: ReadonlySet<PropertyKey>): ReadOnlyStore {
   const nights = new SeenNights(store, db, isDenied);
   const withoutWordings = (id: string): boolean => {
@@ -66,6 +69,8 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
     memoryTextsForCards: () => nights.memories(store.memoryTextsForCards()),
     memoryTextsSince: (at) => nights.memories(store.memoryTextsSince(at)),
     liveMemoryTexts: () => nights.memories(store.liveMemoryTexts()),
+    memoriesWrittenHereSince: (scope, since, until, limit) => nights.memories(store.memoriesWrittenHereSince(scope, since, until, limit)),
+    openDreamChanges: (action, limit) => store.openDreamChanges(action, limit).map((c) => ({ ...c, ...nights.change(c) })),
     untaggedMemories: (limit) => {
       const { memories, total } = store.untaggedMemories(limit);
       return { memories: nights.memories(memories), total };
@@ -77,7 +82,7 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
   return new Proxy(store, {
     get(target, name) {
       if (Object.hasOwn(shown, name)) return shown[name as keyof typeof shown];
-      if (writes.has(name)) throw new StoreError("OBSERVER_REFUSED", { site: String(name) });
+      if (writes.has(name) || NOT_A_READ.has(name)) throw new StoreError("OBSERVER_REFUSED", { site: String(name) });
       const value: unknown = Reflect.get(target, name, target);
       if (typeof value !== "function") return value;
       const had = bound.get(name);

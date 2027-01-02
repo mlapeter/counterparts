@@ -2535,14 +2535,16 @@ export class Reflections {
     const sentBack = [...new Set([...stringIds(prior["sentBack"]).filter((p) => !sentAgain(p)), ...missed.map((m) => /^[a-z]+/.exec(m)?.[0] ?? "unnamed")])];
     if (sentBack.length > 0) this.store.updateReflection(row.id, { detail: { ...detail, sentBack, sentBackAt: this.store.now() } });
 
-    const how = shareStands
+    const how = shareStands && this.shown.reflection(row.id)?.share !== null
       ? [
           this.closeHow(row.id, proposed, said.map((x) => x.id)),
           coreLine === null ? null : coreHow(decidedAll, this.ctx.ownerName() ?? "the owner"),
           joinProposed === null ? null : joinHow(row.id, joinProposed, this.ctx.ownerName() ?? "the owner"),
         ].filter((x): x is string => x !== null)
       : [];
-    const handBack = this.handBack(row, !shareLocked && share.offered ? shareText : null, nothingMuch, pageStands, [...tellAlso, ...coreTell], how.length > 0 ? how.join(" ") : null);
+    // A share that says a memory deleted since an earlier finish is off while the delete can be undone (`store/shown.ts`).
+    const offer = !shareLocked && share.offered && this.shown.reflection(row.id)?.share_state === "offered";
+    const handBack = this.handBack(row, offer ? shareText : null, nothingMuch, pageStands, [...tellAlso, ...coreTell], how.length > 0 ? how.join(" ") : null);
     return {
       ok: true,
       outcome: {

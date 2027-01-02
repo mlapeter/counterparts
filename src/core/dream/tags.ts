@@ -65,8 +65,11 @@ export interface TagsBundle {
 }
 
 /** What the night is asked tonight. Reads only. */
-export function tagsBundle(store: Store, closed?: ReadonlySet<string>): TagsBundle {
+export function tagsBundle(store: Store, fenced?: ReadonlySet<string>): TagsBundle {
   if (!SCHEMAS.TAGS_NIGHT) return { on: false, memories: [], untagged: 0, vocabulary: [], pairs: [], cards: [], unkinded: 0 };
+  // A memory deleted and not erased yet (HD1) is asked past too: its row still stands.
+  const held = store.holds().map((h) => h.id);
+  const closed = held.length === 0 ? fenced : new Set([...(fenced ?? []), ...held]);
   // What the night may not read (`dream/slices.ts`) is asked past, so it never holds a night's places.
   const asked = store.asShown().untaggedMemories(SCHEMAS.TAGS_BACKFILL_PER_NIGHT + (closed?.size ?? 0));
   const untagged = { total: asked.total, memories: asked.memories.filter((m) => closed?.has(m.id) !== true).slice(0, SCHEMAS.TAGS_BACKFILL_PER_NIGHT) };

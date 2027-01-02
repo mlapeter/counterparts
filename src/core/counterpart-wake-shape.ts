@@ -623,10 +623,11 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const lane = safe(() => laneHeld(store, day), (_id: string) => null as "waiting" | "parked" | null);
   const folders = ourFolders;
   const rule = { craftTravels: cp.self.tunables.PROJECTS_TRAVEL, craftSince: craftSince(store) };
+  // Said as they are shown: one may be a night's entry, without a memory just deleted (`store/shown.ts`).
   const openRows = open.items
     .filter((i) => i.parked !== true)
     .map((i) => {
-      const r = store.row(i.id);
+      const r = store.asShown().row(i.id);
       const place = r === undefined ? "personal" : threadPlace({ about: r.about ?? null, kind: r.kind as Kind, originScope: r.origin_scope ?? null, journal: false }, folders, rule);
       return { i, r, here: place === "here", at: Math.min(factAt(i.id), r?.created_at ?? Infinity) };
     })
@@ -710,7 +711,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const at = `${id} ${lead}`;
     let s = saidMemo.get(at);
     if (s === undefined) {
-      const row = store.row(id);
+      const row = store.asShown().row(id);
       s = row === undefined || row.type !== "memory" ? null : saidLine(withNewer(store, id, row), { lead });
       saidMemo.set(at, s);
     }
@@ -724,7 +725,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const plainWords = (c: Cue): string => {
     let words = plainMemo.get(c.id);
     if (words === undefined) {
-      const asks = sharingAsks(withNewer(store, c.id, { title: store.row(c.id)?.title ?? null, body: c.body })).filter((a) => !c.body.includes(a));
+      const asks = sharingAsks(withNewer(store, c.id, { title: store.asShown().row(c.id)?.title ?? null, body: c.body })).filter((a) => !c.body.includes(a));
       words = asks.length === 0 ? c.body : `${c.body} — ${asks.join(" ")}`;
       plainMemo.set(c.id, words);
     }
@@ -1679,7 +1680,7 @@ export function owedItems(cp: Counterpart, scope: string, exportsFrom?: (scope: 
   const found: (Omit<OwedItem, "terms"> & { readonly text: string })[] = [];
   for (const f of asked.length === 0 ? [] : store.openThreadTouches({ at: store.today(), ids: asked })) {
     if (!f.asked || f.dated) continue;
-    const r = store.row(f.id);
+    const r = store.asShown().row(f.id);
     if (r === undefined || r.status !== "asked" || r.superseded_by !== null) continue;
     if (threadPlace({ about: r.about ?? null, kind: r.kind as Kind, originScope: r.origin_scope ?? null, journal: false }, folders, rule) === "out") continue;
     let needs: string | null = null;
@@ -1697,7 +1698,7 @@ export function owedItems(cp: Counterpart, scope: string, exportsFrom?: (scope: 
   const handText = (h: Handoff): string => {
     const named = leadOf(h.body, SHAPE.LEAD_LINES, SHAPE.LEAD_BYTES).lines.join(" ").match(MEMORY_ID) ?? [];
     return [firstRealSentence(h.body), ...named.flatMap((id) => {
-      const r = denied.has(id) ? undefined : store.row(id);
+      const r = denied.has(id) ? undefined : store.asShown().row(id);
       return r === undefined ? [] : [titleOfRow(r)];
     })].join(" ");
   };
@@ -2000,7 +2001,7 @@ function elsewhereFacts(
     const key = gate.norm(m.scope);
     const had = best.get(key);
     if (had !== undefined && had.at >= m.at) continue;
-    const row = store.row(m.id);
+    const row = store.asShown().row(m.id);
     best.set(key, { id: m.id, title: row === undefined ? flatten(m.title) : titleOfRow(row), at: m.at, fact: Math.min(m.at, factAt(m.id)) });
   }
   for (const ch of cp["chaptersInWindow"](store.livedDay()).values()) {
@@ -2075,7 +2076,7 @@ function nightClosedLine(cp: Counterpart, day: number, folders: ReadonlySet<stri
   const max = OPEN_CLOSE_TUNABLES.MORNING_TITLE_CHARS;
   const clip = (t: string): string => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
   const named = mine.slice(0, OPEN_CLOSE_TUNABLES.MORNING_SHOWN).map((x) => {
-    const r = store.row(x.id);
+    const r = store.asShown().row(x.id);
     const s = r === undefined ? null : saidLine(withNewer(store, x.id, r), { lead: clip(titleOfRow(r)), max });
     return `${s === null ? x.id : s.text}${x.why.length === 0 ? "" : ` — ${x.why}`} [${x.id}]`;
   });

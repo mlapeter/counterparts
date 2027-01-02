@@ -148,6 +148,9 @@ describe("in the hours a delete can be undone", () => {
     // What writes, copies or sends reads what is stored, and the shown store writes nothing.
     expect(c.store.readProse(n.entry)).toMatchObject({ title: entry.title!, body: entry.body });
     expect(() => (c.store.asShown() as Store).revise(n.entry, { body: "x" })).toThrow("OBSERVER_REFUSED");
+    // Nor is it a way to the store itself: what belongs to whoever holds the store is refused here.
+    for (const held of ["close", "guardWrites", "removalStep", "findSubjectsWith"] as const) expect(() => (c.store.asShown() as unknown as Record<string, () => void>)[held]?.()).toThrow("OBSERVER_REFUSED");
+    expect(c.store.deniedIds()).toContain(n.id);
     expect(saying(await read(n))).toEqual([]);
 
     releaseHold(c.store, n.id);
@@ -269,7 +272,7 @@ describe("in the hours a delete can be undone", () => {
  */
 const READERS: Readonly<Record<string, string>> = {
   "hosted/src/resident-chat.ts": "shown",
-  "src/adapters/claude-code/doctor-self-page.ts": "dates and states",
+  "src/adapters/claude-code/doctor-self-page.ts": "the last dream's title, as shown; else dates and states",
   "src/adapters/claude-code/doctor.ts": "counts, states and ids",
   "src/adapters/claude-code/night-run.ts": "ids and states",
   "src/adapters/cli/commands-self.ts": "ids",
@@ -297,6 +300,24 @@ const READERS: Readonly<Record<string, string>> = {
   "src/core/self/index.ts": "cited ids",
   "src/core/self/measures.ts": "cited ids",
 };
+test("the other lists of the shown store leave it out too", async () => {
+  const n = await night();
+  const lists = (s: Pick<Store, "memoriesWrittenHereSince" | "openDreamChanges" | "aboutUsWrittenSince">): string => JSON.stringify([s.memoriesWrittenHereSince(dir, 0, now + 1, 50).filter((r) => r.id !== n.id), s.openDreamChanges("belief-candidate"), s.aboutUsWrittenSince(0, now + 1, 50).filter((r) => r.id !== n.id)]);
+  expect(lists(c.store.asShown())).toContain(MARK);
+  holdForRemoval(c.store, n.id);
+  expect(lists(c.store.asShown())).not.toContain(MARK);
+  expect(lists(c.store)).toContain(MARK);
+});
+
+test("an update of a night's entry, sent with no title, asks for one and doesn't take the old one", async () => {
+  const n = await night();
+  const words = "I like the harbour early, more than I said.";
+  holdForRemoval(c.store, n.id);
+  const r = await call("remember", { text: words, kind: "self", updates: n.entry, how: "changed" });
+  expect(JSON.stringify(r)).not.toContain(MARK);
+  expect(c.store.row(String(r["id"] ?? r["memoryId"]))?.title ?? null).toBeNull();
+});
+
 test("every file that reads the nights says how it leaves a deleted memory out", () => {
   const repo = join(import.meta.dir, "..");
   const files = ["src", "hosted/src"].flatMap((root) => (readdirSync(join(repo, root), { recursive: true }) as string[]).map((f) => `${root}/${f.replaceAll("\\", "/")}`));

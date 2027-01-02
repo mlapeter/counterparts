@@ -745,7 +745,7 @@ export function expandHandle(
       if (row === undefined || row.superseded_by !== null || opts.closed?.has(id) === true) continue;
       let title: string | null = null;
       try {
-        const doc = store.readProse(id);
+        const doc = store.asShown().readProse(id);
         // Another folder's handoff is no match here, so two of them are not
         // named as a choice, and a memory titled like one still opens.
         if (handoffElsewhere(doc, opts.scope)) continue;

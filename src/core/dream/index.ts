@@ -2730,7 +2730,7 @@ export class Dreams {
 
   /** The marked hand-back line of a journaled dream, or null. The reflection's hand-back opens with it. */
   handBackOf(id: string): string | null {
-    const dream = this.store.dream(id);
+    const dream = this.shown.dream(id);
     if (dream === undefined || dream.state !== "journaled") return null;
     return this.handBack(id, dream.title ?? "", this.counts(id));
   }
