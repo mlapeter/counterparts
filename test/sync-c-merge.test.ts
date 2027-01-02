@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openDb } from "../src/core/store/db.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
 import { draftsOf, isLaterPart, readRows } from "../src/core/sync/merge/rows.js";
@@ -431,6 +432,31 @@ describe("a whole life", () => {
     expect(again?.kind === "save" ? [again.payload.memory.body, again.payload.memory.origin.spanHash] : null).toEqual(["Odile waters the seedlings at seven.", null]);
     expect(drafts.flatMap((d) => (d.kind === "page.write" ? [[d.payload.body, d.payload.saw]] : []))).toEqual([["I look after the garden notes, gladly.", ""]]);
     expect(drafts.flatMap((d) => (d.kind === "handoff.write" ? [[d.payload.memory.body, d.payload.rewrite]] : []))).toEqual([["Next: pot the tomatoes.", null]]);
+  });
+
+  test("put together with the word index left for the end: stopped before that, the next ordinary open finds both sides'", async () => {
+    const { computerOf, mergeStores } = await import("../src/core/sync/merge/stores.js");
+    const { DATABASE_FILE, Store, vacuumInto } = await import("../src/core/store/index.js");
+    const [a, b] = [await lived("a"), await lived("b", NOON + HOUR)];
+    await save(a, { title: "Kiln flue", text: "The glaze kiln needs a new flue before the winter." });
+    await save(b, { title: "Choir", text: "Choir practice moved to Thursdays at the library." });
+    for (const c of [a, b]) {
+      mkdirSync(join(root, `${c.name}2`));
+      vacuumInto(join(c.dir, DATABASE_FILE), join(root, `${c.name}2`, DATABASE_FILE));
+    }
+    const later = (n: string): Computer["store"] => Store.open({ dir: join(root, n), indexLater: true });
+    const [from, into] = [later("a2"), later("b2")];
+    expect(mergeStores(from, into, { computer: computerOf(from), backup: () => true }).ok).toBe(true);
+    from.close();
+    into.close();
+    const cache = openDb(join(root, "b2", "cache", "cache.sqlite"));
+    expect(cache.get<{ n: number }>("SELECT COUNT(*) AS n FROM doc_lens")?.n).toBe(0);
+    cache.close();
+    const c = await computer(root, "b2", log, NOON + 2 * HOUR, { keep: true });
+    open.push(c);
+    const found = async (question: string): Promise<string> => JSON.stringify((await c.server.call("recall", { question })).structuredContent);
+    expect(await found("glaze kiln flue")).toContain("needs a new flue");
+    expect(await found("choir practice library")).toContain("moved to Thursdays");
   });
 
   for (const when of ["a minute apart", "at one instant"])
