@@ -455,6 +455,16 @@ export function clearIdleCarries(store: Store, maxMs: number): number {
   });
 }
 
+/**
+ * AT AN ERASE, EVERY CONVERSATION'S (2027-01-02). Somebody who looked for a memory before deleting it typed its words, and
+ * nothing says which of these came from it. So all go: a running chat loses one turn of carry, its train until the next
+ * turns make it again, and what a memory it was shown could still have learned from the words that showed it.
+ * Throws when it couldn't be done.
+ */
+export function clearCarries(store: Store): number {
+  return store.dropGateRecords(CUES_KIND, () => true) + clearIdleCarries(store, Number.NEGATIVE_INFINITY);
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // The LAGGED SEMANTIC CUE — per-session, one turn old, on the same table
 // ═══════════════════════════════════════════════════════════════════════════
