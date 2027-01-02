@@ -255,8 +255,10 @@ export const PAGE_STYLE = [
   "[hidden]{display:none!important}",
   // A "Why?" / "Details" fold: the reasons and edge cases, closed, small, under what they explain.
   ".cp-why{margin:.25rem 0 1rem}.cp-why>summary{display:inline-flex;align-items:center;gap:.35rem;font:600 13px/1.4 var(--sans);color:var(--ink-2);list-style:none}.cp-why>summary::-webkit-details-marker{display:none}",
-  ".cp-why>summary::before{content:\"i\";display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border:1px solid var(--field);border-radius:999px;font:700 11px/1 var(--sans)}",
+  ".cp-why>summary::before{content:\"i\";flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border:1px solid var(--field);border-radius:999px;font:700 11px/1 var(--sans)}",
   ".cp-why[open]>summary{margin-bottom:.5rem}.cp-why p{font-size:.9em}",
+  // TURN ON: claude.ai's message, the button and its quiet copy button in one row.
+  ".cp-turn-on{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem}.cp-turn-on button{margin:0}",
   // A box to copy from with its Copy button on it (WARM2): the connector address, and the instructions as a short scroll.
   ".cp-box{position:relative;margin:0 0 1rem}.cp-box .cp-paste{padding-right:92px;margin:0}",
   ".cp-box .cp-copy{position:absolute;top:6px;right:6px;min-height:34px;margin:0;padding:0 14px;font-size:13px;background:var(--panel)}",
@@ -296,9 +298,10 @@ export const PAGE_STYLE = [
 
 /**
  * The Copy buttons' few lines (11-25; shared by the account page and the OAuth error page since WARM2): the
- * clipboard is written in the click, from the box's own text; the button says so for two seconds, then its own word.
+ * clipboard is written in the click, from the box's own text; the button says so for two seconds, then its own word. Refused, a closed fold
+ * holding the text opens, so there is something to select.
  */
-export const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild,o=w.nodeValue;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue=o},2000)};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},function(){done("Select it and copy")})}catch(e){done("Select it and copy")}})})`;
+export const COPY_SCRIPT = `document.querySelectorAll("button[data-copy]").forEach(function(b){var w=b.firstChild,o=w.nodeValue;b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy"));if(!t)return;var done=function(s){w.nodeValue=s;setTimeout(function(){w.nodeValue=o},2000)},no=function(){var d=t.closest&&t.closest("details");if(d)d.open=true;done("Select it and copy")};try{navigator.clipboard.writeText(t.textContent).then(function(){done("Copied")},no)}catch(e){no()}})})`;
 
 /**
  * The pages' Content-Security-Policy: nothing loads; the one style and any script carry the nonce. `connectSelf`

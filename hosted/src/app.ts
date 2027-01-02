@@ -1095,9 +1095,12 @@ export function createApp(opts: AppOptions): App {
             const now = (opts.now ?? Date.now)();
             // A step at a time: between two, everyone else's calls get in. This store's own wait, as they did.
             const steps = sweepSteps(server.counterpart.store, { now });
+            const others = (): Promise<unknown> => new Promise((r) => setImmediate(r));
+            // Before the first too: another person's sweep may have just ended.
+            await others();
             let step = steps.next();
             while (step.done !== true) {
-              await new Promise((r) => setImmediate(r));
+              await others();
               step = steps.next();
             }
             const swept = step.value;

@@ -935,6 +935,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
     App actions, every tool on Always allow except Delete a memory; "Say hi" names @Counterparts. Still no Gemini
     block (one tried 12-05 brought no wake).
+    **TURN ON (2027-01-01):** claude.ai's step 3 leads with "Turn on memory in Claude", a link to a new claude.ai chat with
+    `pages.ts#TURN_ON_MESSAGE` in its box (the person presses send; a button beside it copies the same text). The
+    message asks Claude to keep, in its own built-in memory, to wake before the first reply and to save with remember. It
+    is the site's `content.ts#TURN_ON_MESSAGE` byte for byte, and is page text only: never in a tool's description, the
+    server's instructions or wake's answer. The pasted block is the fallback, in a fold below. The page after Allow gives
+    the message to copy, without the link: Claude isn't connected until that page's own button is pressed.
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
     as" with Sign out beside it; the dashboard as a primary button-styled link (`a.cp-button`); the steps or the
     connected AIs; the time zone; download; delete; and last, under its own heading "What we keep, and your

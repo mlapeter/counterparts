@@ -408,3 +408,47 @@ describe("copies an earlier erase left", () => {
     await expectAllGone([main, ...copies]);
   });
 });
+
+test("an erase killed as the memory, or any of its copies, went dark: the next sweep finishes them all", async () => {
+  for (const at of [1, 2, 3]) {
+    const { main, copies } = await joined(A, B, C);
+    let now = Date.now() + REMOVAL_HOLD_MS + 3_600_000;
+    use((s) => {
+      expect(holdForRemoval(s, main).ok).toBe(true);
+      let left = at;
+      sweepHeldRemovals(s, {
+        now,
+        onEvent: (name, data) => {
+          if (name === "cli.removal.stage" && data["stage"] === "dark" && --left === 0) throw new Error("killed");
+        },
+      });
+      expect(s.row(main)!.body).not.toBe("");
+      for (let i = 0; i < 3; i++) sweepHeldRemovals(s, { now: (now += 24 * 3_600_000) });
+      expect([at, ...[main, ...copies].map((id) => s.row(id)!.body)]).toEqual([at, "", "", ""]);
+    });
+    expect([at, holding(MARK)]).toEqual([at, []]);
+    dir = join(root, `store${String(at)}`);
+  }
+}, 60_000);
+
+test("a copy the person took back in chat stays, though the erase of the memory it was deleted with is killed and finished later", async () => {
+  const { main, copies } = await joined(A, B);
+  const copy = copies[0]!;
+  const chat = server(A);
+  await chat.call("recall", { ids: [main, copy] });
+  expect((sc(await chat.call("remember", { remove: { id: main } }))["remove"] as { ok: boolean }).ok).toBe(true);
+  const back = sc(await chat.call("remember", { remove: { id: copy, undo: true } }))["remove"];
+  shut();
+  let now = Date.now() + REMOVAL_HOLD_MS + 3_600_000;
+  use((s) => {
+    expect([back, s.holdState(copy), s.holdState(main) !== null]).toMatchObject([{ ok: true }, null, true]);
+    sweepHeldRemovals(s, {
+      now,
+      onEvent: (name, data) => {
+        if (name === "cli.removal.stage" && data["stage"] === "dark") throw new Error("killed");
+      },
+    });
+    for (let i = 0; i < 2; i++) sweepHeldRemovals(s, { now: (now += 24 * 3_600_000) });
+    expect([s.row(main)!.body, s.row(copy)!.body]).toEqual(["", WORDS]);
+  });
+}, 60_000);

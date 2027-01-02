@@ -74,6 +74,8 @@ export interface OwnerRemovalOutcome {
    */
   leftAlone: string[];
   notes: RemovalNote[];
+  /** Hidden, and their words still in the database: the chase failed. A sweep tries again. Absent at none. */
+  unfinished?: string[];
 }
 
 export interface OwnerRemovalPort {

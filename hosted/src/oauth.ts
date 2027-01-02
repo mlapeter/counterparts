@@ -35,7 +35,7 @@ import { QUOTA_CONTACT } from "./limits.js";
 import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS, cameThroughSite, pluginStepUrl } from "./directory-arrival.js";
 import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
-import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
+import { CLAUDE_INSTRUCTIONS_ARRIVAL_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
 import { DECLINED_DESCRIPTION, ONLY_SCOPE_DESCRIPTION, RefusalLines, STUCK_DESCRIPTION, reasonOf } from "./oauth-refusals.js";
@@ -73,7 +73,7 @@ export const ARRIVAL_ONCE_SCRIPT = `(function(){var a=document.querySelector("a.
 /** DIR1: the page after Allow (`arrivalPage`). The steps themselves are the account page's (`pages.ts`). */
 export const ARRIVAL_WORDS = {
   heading: "Two quick things so it works well",
-  lead: "Copy the instructions now if you can; the second step is done in claude.ai once you're back.",
+  lead: "Copy the message now if you can; you do both in Claude once you're back there.",
   later: "Both stay on your account page too, until Claude first keeps something.",
   /** Over the button, which stays in view (12-28, ROADMAP): leaving without it is not connected, and it never waits for the steps. */
   oneLeft: "One click left: this connects Claude.",
@@ -859,7 +859,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    * clicks Connect in Claude's directory goes through our sign-up and Allow and lands back in claude.ai, and never
    * sees steps 2 and 3 (Always allow, the instructions), without which Claude often won't read its memory. So a
    * claude.ai connect whose account hasn't finished setup (`pages.ts#setupFinished`) gets them here, in view, the
-   * account page's own words (`CLAUDE_PERMISSIONS_STEP`, `CLAUDE_INSTRUCTIONS_STEP`), with one button on.
+   * account page's own words (`CLAUDE_PERMISSIONS_STEP`, `CLAUDE_INSTRUCTIONS_ARRIVAL_STEP`), with one button on.
    * How it stays safe and still connects:
    *   - the Allow is already saved (`interactionResult`) and the button is a plain link to the library's resume,
    *     the same address the usual hand-back refreshes to (GM1), so `form-action 'self'` holds and no code is made
@@ -887,7 +887,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     return `<h1>${escapeHtml(ARRIVAL_WORDS.heading)}</h1>
 <p>${escapeHtml(ARRIVAL_WORDS.lead)}</p>
 <ol class="cp-steps">
-${step(1, CLAUDE_STEP_TITLES[2], CLAUDE_INSTRUCTIONS_STEP)}
+${step(1, CLAUDE_STEP_TITLES[2], CLAUDE_INSTRUCTIONS_ARRIVAL_STEP)}
 ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
 </ol>
 <p class="muted">${escapeHtml(ARRIVAL_WORDS.later)}</p>

@@ -157,6 +157,9 @@ import {
   deindexDoc,
   forgetAvgDocLen,
   forgetDoc,
+  forgetNeighbours,
+  markVectorsFollowWords,
+  vectorsFollowWords,
   docFrequency,
   embeddingCount,
   indexDoc,
@@ -2262,7 +2265,7 @@ export class Store {
     const { doc, seq, hash } = out;
     const { model: _model, reason, authoredAt: _at, unless: _unless, touch: _touch, ...changed } = patch;
     this.note({ did: "revised", id, saw: out.saw, from: out.from, patch: changed, reason: reason ?? "revise", at: out.at });
-    this.indexOne(doc);
+    this.indexOne(doc, patch.body === undefined && patch.title === undefined);
     this.emit("store.revise", id, { seq, hash });
     return seq;
   }
@@ -5349,11 +5352,24 @@ export class Store {
   reindexSince(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     this.assertWritable("reindexSince");
     const terms = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", TERMS_META_KEY)?.value;
-    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION) {
-      const report = this.rebuildCache();
-      this.updateMeta(ERASING_META_KEY, () => null);
-      return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
+    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache)) return this.reindexAll();
+    try {
+      return this.reindexChanged(mark);
+    } catch (err) {
+      // Busy is for a later try (the note stands). Anything else is an index that can't be read: made again.
+      if (isLocked(err)) throw err;
+      return this.reindexAll();
     }
+  }
+
+  /** In one transaction: one cut short leaves the index as it was, and its note. */
+  private reindexAll(): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+    const report = this.cache.transaction(() => this.rebuildCache());
+    this.updateMeta(ERASING_META_KEY, () => null);
+    return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
+  }
+
+  private reindexChanged(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     const now = this.rowsAsIndexed();
     const denied = new Set(this.deniedIds());
     const changed = new Set<string>(this.pendingIndexIds());
@@ -5390,13 +5406,13 @@ export class Store {
    */
   private leftInIndex(denied: ReadonlySet<string>, changed: ReadonlySet<string>, said: readonly string[]): Set<string> {
     const left = new Set<string>();
-    const live = new Map<string, Set<string>>();
+    // Nobody's words are held but the erase's: the rows are read twice, a few hundred at a time.
+    const live = new Set<string>();
     const lens = new Map(this.cache.all<{ id: string; len: number }>("SELECT memory_id AS id, len FROM doc_lens").map((r) => [r.id, r.len]));
-    for (const row of this.ops.all<{ id: string; title: string | null; body: string }>("SELECT id, title, body FROM memories WHERE archived = 0 AND superseded_by IS NULL")) {
-      const terms = indexTerms(indexTextOf(row.title, row.body));
-      live.set(row.id, new Set(terms));
-      if ((lens.get(row.id) ?? 0) !== terms.length) left.add(row.id);
-    }
+    this.eachLiveRow((id, terms) => {
+      live.add(id);
+      if ((lens.get(id) ?? 0) !== terms.length) left.add(id);
+    });
     for (const r of this.cache.all<{ id: string }>(
       "SELECT memory_id AS id FROM doc_lens UNION SELECT memory_id FROM doc_tokens UNION SELECT memory_id FROM embeddings UNION SELECT memory_id FROM ranking",
     )) {
@@ -5406,12 +5422,33 @@ export class Store {
     for (const id of [...denied, ...changed, ...left]) {
       for (const r of this.cache.all<{ token: string }>("SELECT token FROM doc_tokens WHERE memory_id = ?", id)) words.add(r.token);
     }
+    const indexed = new Map<string, string[]>();
     for (const word of words) {
       for (const r of this.cache.all<{ id: string }>("SELECT memory_id AS id FROM doc_tokens WHERE token = ?", word)) {
-        if (live.get(r.id)?.has(word) !== true) left.add(r.id);
+        const has = indexed.get(r.id);
+        if (has === undefined) indexed.set(r.id, [word]);
+        else has.push(word);
       }
     }
+    this.eachLiveRow((id, terms) => {
+      const has = indexed.get(id);
+      if (has === undefined || left.has(id)) return;
+      const says = new Set(terms);
+      if (has.some((word) => !says.has(word))) left.add(id);
+    });
     return left;
+  }
+
+  private eachLiveRow(each: (id: string, terms: string[]) => void): void {
+    for (let after = ""; ; ) {
+      const rows = this.ops.all<{ id: string; title: string | null; body: string }>(
+        "SELECT id, title, body FROM memories WHERE id > ? AND archived = 0 AND superseded_by IS NULL ORDER BY id LIMIT 400",
+        after,
+      );
+      for (const row of rows) each(row.id, indexTerms(indexTextOf(row.title, row.body)));
+      if (rows.length < 400) return;
+      after = rows.at(-1)!.id;
+    }
   }
 
   private rowsAsIndexed(): Map<string, string> {
@@ -5485,6 +5522,7 @@ export class Store {
       }
       indexed += 1;
     }
+    if (!keepVectors) markVectorsFollowWords(this.cache);
     // Vectors whose memory is no longer canonical do NOT survive a rebuild —
     // `keepVectors` preserves the cache, it does not resurrect a removed
     // memory's trace (§16 G12) or keep an orphan the set diff would then report
@@ -7202,6 +7240,17 @@ export class Store {
   }
 
   /**
+   * The words of a memory whose erase was cut short: dark, and not yet blanked.
+   * For the console's erase that finishes it, as `heldProse`
+   * is for a held one's: what it says is how its other copies are found.
+   */
+  unfinishedProse(id: string): ProseDoc | null {
+    const row = this.row(id);
+    if (row === undefined || rowTombstoned(row) || !this.isErased(id)) return null;
+    return this.docOf(row);
+  }
+
+  /**
    * The token channel's read. `norm` is the document-length normalization
    * (`cache.ts#LengthNorm`); recall passes its own CAL values, and the two
    * callers that are not recall take the default.
@@ -7914,10 +7963,10 @@ export class Store {
    * runner step 0b) — words, vector and neighbours, as this would have. Any
    * other failure still throws, as before.
    */
-  private indexOne(doc: ProseDoc): void {
+  private indexOne(doc: ProseDoc, sameWords = false): void {
     if (!this.indexHeld(doc.id)) return;
     try {
-      this.indexOneNow(doc);
+      this.indexOneNow(doc, sameWords);
     } catch (err) {
       if (!isLocked(err)) {
         if (this.indexing === null || !this.recording) throw err;
@@ -8010,11 +8059,18 @@ export class Store {
     return { indexed, deindexed, failed, left: left === null || left === undefined ? 0 : parsePending(left).length };
   }
 
-  private indexOneNow(doc: ProseDoc): void {
+  private indexOneNow(doc: ProseDoc, sameWords = false): void {
     const text = indexText(doc);
     const vec = this.embed && !noVector(doc.type, doc.meta["role"]) ? this.embed(text) : null;
     if (vec === null) {
-      indexDoc(this.cache, doc.id, text);
+      // Its old vector was made of words it may no longer say (a sentence cut from it at night, by a process with no
+      // embedder): gone, so that the backfill makes one of what it says now.
+      this.cache.transaction(() => {
+        indexDoc(this.cache, doc.id, text);
+        if (sameWords) return;
+        this.cache.run("DELETE FROM embeddings WHERE memory_id = ?", doc.id);
+        forgetNeighbours(this.cache, doc.id);
+      });
       return;
     }
     // The per-write check (re-review MAJOR A): a long-lived handle whose file
