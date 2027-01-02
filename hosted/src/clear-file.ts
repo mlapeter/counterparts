@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 /** `limit`: there was more than is done at once. `failed`: SQLite's code, such as a full disk. Both leave the store as it was. */
 export type Overwritten = { readonly is: "clear" | "busy" | "limit" } | { readonly is: "failed"; readonly code: string };
@@ -75,7 +76,8 @@ export async function rebuild(database: string): Promise<Rebuilt> {
 function rebuildHere(database: string): Rebuilt {
   let db: ReturnType<typeof openDb> | null = null;
   try {
-    db = openDb(database, { busyTimeoutMs: 100 });
+    // As the server's other connections (`wal.ts`): the backup folds the file, not this.
+    db = openDb(database, { busyTimeoutMs: 100, walPages: STREAMED_WAL_PAGES });
     db.exec("VACUUM");
     return emptied(db) ? "clear" : "beside";
   } catch (err) {
@@ -216,8 +218,11 @@ function withWal<T>(database: string, fn: (wal: Wal | null) => T): T {
   }
 }
 
-/** Is nothing in it but the round in use? Only asked of one that isn't large. */
-export const nothingOlder = (database: string): boolean => withWal(database, (wal) => wal === null || wal.older(true) === 0);
+/** Up to this size its slots are read here: 15 ms measured for 60 MB, and as a rule it is a quarter of that at most (`wal.ts`). */
+const READ_HERE_BYTES = 64 * 1024 * 1024;
+
+/** Is nothing in it but the round in use? False for one too large to ask that here. */
+export const nothingOlder = (database: string): boolean => size(`${database}-wal`) <= READ_HERE_BYTES && withWal(database, (wal) => wal === null || wal.older(true) === 0);
 
 /** Which round the `-wal` is in. Null: there is nothing in it. */
 export const roundOf = (database: string): string | null => withWal(database, (wal) => wal?.round() ?? null);

@@ -466,3 +466,51 @@ export function formatLike(previous: string | null, doc: unknown): string {
   const body = JSON.stringify(doc, null, indent).replace(/\n/g, eol);
   return previous === null || /\r?\n$/.test(previous) ? `${body}${eol}` : body;
 }
+
+/** The lines that fence our block in Codex's own instructions file. */
+export const CODEX_AGENTS_BEGIN = "<!-- counterparts:begin (written by `counterparts connect --host codex`; `counterparts disconnect --host codex` removes it) -->";
+export const CODEX_AGENTS_END = "<!-- counterparts:end -->";
+const AGENTS_BEGIN_MARK = "<!-- counterparts:begin";
+
+/** Our block in `text`, marker to marker; "broken" when one marker is there without the other, or there are two. */
+function agentsSpan(text: string): { from: number; to: number } | "broken" | null {
+  const from = text.indexOf(AGENTS_BEGIN_MARK);
+  const end = text.indexOf(CODEX_AGENTS_END);
+  if (from === -1 && end === -1) return null;
+  if (from === -1 || end < from) return "broken";
+  if (text.indexOf(AGENTS_BEGIN_MARK, from + 1) !== -1 || text.indexOf(CODEX_AGENTS_END, end + 1) !== -1) return "broken";
+  return { from, to: end + CODEX_AGENTS_END.length };
+}
+
+/** Is our block whole in this text? */
+export function hasCodexAgents(text: string): boolean {
+  const span = agentsSpan(text);
+  return span !== null && span !== "broken";
+}
+
+/**
+ * OUR BLOCK IN `AGENTS.md` (2027-01-01): added after everything the person wrote,
+ * rewritten in place, or taken out (`block` null). Every other byte stays. A
+ * half-removed block is "broken" and left alone: guessing where it ends could
+ * take the person's own words.
+ */
+export function mergeCodexAgents(text: string, block: string | null): { text: string; changed: boolean; had: boolean; broken: boolean } {
+  const span = agentsSpan(text);
+  if (span === "broken") return { text, changed: false, had: true, broken: true };
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const ours = block === null ? null : [CODEX_AGENTS_BEGIN, ...block.split("\n"), CODEX_AGENTS_END].join(eol);
+  if (span === null) {
+    if (ours === null) return { text, changed: false, had: false, broken: false };
+    // One blank line is ours too: disconnect takes it back with the block.
+    const gap = text.length === 0 ? "" : text.endsWith("\n") ? eol : eol + eol;
+    return { text: text + gap + ours + eol, changed: true, had: false, broken: false };
+  }
+  let { from, to } = span;
+  if (ours !== null) {
+    const next = text.slice(0, from) + ours + text.slice(to);
+    return { text: next, changed: next !== text, had: true, broken: false };
+  }
+  if (text.startsWith(eol, to)) to += eol.length;
+  if (text.slice(0, from).endsWith(eol + eol)) from -= eol.length;
+  return { text: text.slice(0, from) + text.slice(to), changed: true, had: true, broken: false };
+}

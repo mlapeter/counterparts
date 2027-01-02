@@ -545,15 +545,16 @@ export function markTwiceSaid(markPath: string): boolean {
 /**
  * The line a new install is announced with, for the configuration at
  * `configPath`. ONE LINE (2026-10-12, Mike's fresh-user trial: the three-line
- * notice read as machinery): that it is set up, that it stays on this
- * computer and where, and how to turn dreaming off. A memory parked beside it
+ * notice read as machinery): that it is set up, that it is kept on
+ * this computer and where, and how to turn dreaming off. "Kept", not "stays":
+ * it has to be true with sync on too (2027-01-01). A memory parked beside it
  * is the one case that adds a sentence.
  */
 export function firstRunLine(configPath: string, home: string): string {
   const base = dirname(configPath);
   const parked = parkedBeside(base);
   return (
-    `Counterparts is set up: a memory that stays on this computer, in ${tildeOf(base, home)}. ` +
+    `Counterparts is set up: a memory kept on this computer, in ${tildeOf(base, home)}. ` +
     // A NEW MEMORY DREAMS BY DEFAULT (2026-10-11): said once, here, with the
     // way to turn it off, by saying so (`core/onboarding.ts#NEW_INSTALL_DREAMING_LINE_PLUGIN`).
     NEW_INSTALL_DREAMING_LINE_PLUGIN +

@@ -20,7 +20,7 @@ It changes nothing and sends nothing. Show its lines as they are. If sync is off
 - It is off, and nothing of this memory is sent until they turn it on with `/counterparts:sync on`.
 - Once it is on, this computer's memory and their account at Counterparts Online (https://app.counterparts.ai) are kept the same, and so are their other computers that do this.
 - What is sent: the text of the memories, journal, handoffs, dreams and the page Claude keeps about itself, with their titles, tags, feelings and dates, and every correction and delete; the git address of a project a memory belongs to; and this computer's name.
-- What is not sent: the conversation text Counterparts keeps, the paths of folders, and memories from a folder set to off or to just read. A memory can itself quote a few words or mention a path.
+- What is not sent: the conversation text Counterparts keeps, the paths of folders, and memories from a folder set to off or to just read. A memory can itself quote a few words or mention a path. If a night's summary puts something from a folder you keep on this computer into different words, without naming where it came from, Counterparts can't always tell, and that summary can be synced.
 - When: in the background when a session starts and after Claude answers, and when they run `/counterparts:sync now`.
 - `/counterparts:sync off` stops it. The memory here stays whole, and what the online account already has stays there. Privacy policy: https://counterparts.ai/privacy
 

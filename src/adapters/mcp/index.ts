@@ -88,6 +88,7 @@ export type { StdioOptions } from "./stdio.js";
 
 import { Counterpart } from "../../core/counterpart.js";
 import type { CounterpartEvent } from "../../core/counterpart.js";
+import { chosenDir } from "../../core/store/index.js";
 import type { Embedder } from "../../core/store/index.js";
 import type { ToldSurface } from "../../core/told.js";
 import { McpServer } from "./server.js";
@@ -128,6 +129,8 @@ export interface OpenServerOptions extends Omit<McpServerOptions, "counterpart">
   sameLinks?: "on" | "off";
   /** Person cards off on this host, whatever the store says (`StoreOptions.personCards`). Absent: the store decides. */
   personCards?: "off";
+  /** `OpenDbOptions.walPages` for the store's database: a host whose backups are streamed from its `-wal`. Absent: SQLite's own. */
+  walPages?: number;
   /** "Coming up" names what is ahead (`CounterpartOptions.comingUpAhead`, 2026-12-22, an experiment). Absent: off. */
   comingUpAhead?: boolean;
   /** The host's look-back and story reserve (`CounterpartOptions.lookBack`, A, 2026-12-04). Absent: off. */
@@ -154,11 +157,13 @@ function embedOf(embedder: OpenServerOptions["embedder"]): Embedder | undefined 
  * ARGUMENTS, never as ambient state this file reads for itself (scar §2.13).
  */
 export function openServer(opts: OpenServerOptions = {}): McpServer {
+  // The caller's own options, so a mistake in them is refused and not dropped.
+  const dir = chosenDir(opts);
   const embed = opts.embed ?? embedOf(opts.embedder);
   let server: McpServer | undefined;
   const counterpart = Counterpart.open({
     ...(embed === undefined ? {} : { embed }),
-    ...(opts.dir === undefined ? {} : { dir: opts.dir }),
+    dir,
     ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),
     ...(opts.timeZone === undefined ? {} : { timeZone: opts.timeZone }),
     ...(opts.pageWriterMode === undefined ? {} : { pageWriterMode: opts.pageWriterMode }),
@@ -166,6 +171,7 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
     ...(opts.sameLinks === undefined ? {} : { sameLinks: opts.sameLinks }),
     ...(opts.personCards === "off" ? { personCards: "off" as const } : {}),
+    ...(opts.walPages === undefined ? {} : { walPages: opts.walPages }),
     ...(opts.comingUpAhead === true ? { comingUpAhead: true } : {}),
     ...(opts.lookBack === true ? { lookBack: true } : {}),
     ...(opts.toldSurface === undefined ? {} : { toldSurface: opts.toldSurface }),

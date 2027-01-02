@@ -888,13 +888,13 @@ function firstDream(dreaming: MeetContext["dreaming"], web = false): string {
  */
 export const FIRST_LINE_OPEN = "Hi, I have Counterparts now:";
 
-/** Step 1 of the first offer: the introduction, then the choice. Exported for the demo, whose own offer is the introduction (`hosted/src/demo.ts#demoMeetText`). */
+/** Step 1 of the first offer ("kept on this computer": true with sync on as well, where "stays" wouldn't be): the introduction, then the choice. Exported for the demo, whose own offer is the introduction (`hosted/src/demo.ts#demoMeetText`). */
 export function firstStep(web: boolean): string[] {
   return [
     "1. Introduce yourself in one warm line, close to this, and don't ask anything in it:",
     web
       ? `   "${FIRST_LINE_OPEN} a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you."`
-      : `   "${FIRST_LINE_OPEN} a memory that's mine and stays on this computer, so I can carry what matters from one session to the next, and grow along with you."`,
+      : `   "${FIRST_LINE_OPEN} a memory that's mine, kept on this computer, so I can carry what matters from one session to the next, and grow along with you."`,
     "   Then the choice, asked once: \"Want to take about five minutes to get to know each other?\" Now (about 5 minutes) · Later. Now → no meet call: go on to the next step. Later → meet {step: \"later\"}, then carry on with whatever they want, and don't offer again this session. If they never want it → meet {step: \"skipped\"}.",
   ];
 }
@@ -963,7 +963,7 @@ export function meetingInstructions(ctx: MeetContext): string {
     "If they ask, now or later (say these, don't paraphrase):",
     ctx.web === true
       ? `   what's kept: "${WEB_RETENTION_LINE}"`
-      : `   where it lives: everything is in ${ctx.home} on this computer. What's kept: "${ctx.otherApp === true ? LOCAL_APP_RETENTION_LINE : ctx.desktopChat === true ? DESKTOP_RETENTION_LINE : RETENTION_LINE}"`,
+      : `   where it lives: everything is in ${ctx.home} on this computer, and if you turn on sync, your online account keeps a copy of your memories too. What's kept: "${ctx.otherApp === true ? LOCAL_APP_RETENTION_LINE : ctx.desktopChat === true ? DESKTOP_RETENTION_LINE : RETENTION_LINE}"`,
     `   removing it: ${ctx.web === true ? WEB_UNINSTALL : ctx.uninstall}.`,
     ...(ctx.plugin ? ["   anything else (turn it off, pause it here, forget something, undo a dream): they say it, and you do it with the counterparts tools. Never hand them a `counterparts` command: this install has none."] : []),
   );

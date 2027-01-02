@@ -133,7 +133,7 @@ If something seems off (no wake, no night), check before guessing: `status`, and
 
 [local] `counterparts connect --host codex` lets Codex read this memory as itself.
 
-- [local] `counterparts connect --host codex` adds four hooks to Codex's hooks.json and the memory server to its config.toml (in ~/.codex, or CODEX_HOME). The person then approves the hooks once in Codex's /hooks and restarts Codex; until then the tools work and the hooks are skipped. `counterparts doctor` says which hooks are approved.
+- [local] `counterparts connect --host codex` adds four hooks to Codex's hooks.json, the memory server to its config.toml, and a short marked note to its AGENTS.md telling Codex to look things up and save (in ~/.codex, or CODEX_HOME). The person then approves the hooks once in Codex's /hooks and restarts Codex; until then Codex looks things up and saves when it judges it should, and the hooks are skipped. `counterparts doctor` says which hooks are approved.
 - What works there: a wake at the start of each session, recall on each prompt, the end-of-session ask, and each turn kept for write-up. Memories written there are labelled with Codex and the model.
 - Codex's model reads this memory as itself, not as the counterpart whose memory it is: the self page is shown for history, and it writes in its own voice. A memory it marks "about: me" is kept as its own note, never the counterpart's self, and one it marks "about: us" as its own note about it and the person, never the counterpart's us. It can't write the self page, dream, reflect or hold the first meeting.
 - No nights run in Codex: dreams and reflection stay in Claude Code. A Codex that Claude Code itself starts (the Codex plugin's rescue or review) does nothing, since Claude Code already records that work.
@@ -149,7 +149,7 @@ If something seems off (no wake, no night), check before guessing: `status`, and
 - One account is one memory, with no folders: the `scope` tool pauses it or turns it off.
 - Nights run in the day's first chat when the person says yes to its one question (on `auto`, after the `wake` and before the answer; see Nights and dreams), or from the person's own routine.
 - Limits in the beta: about 120 calls a minute and 1,500 an hour; a store of up to 100 MB. Over a limit, the tool says so; nothing is lost.
-- A hosted memory and a local one are separate. [local] `counterparts connect` keeps the hosted connector out of Claude Code, so one session never sees two memories.
+- A hosted memory and a local one are separate, unless the person turns on sync. [local] `counterparts sync --on` keeps the two the same, and their other computers that do it; `counterparts sync` alone says how it stands. [local] `counterparts connect` keeps the hosted connector out of Claude Code, so one session never sees two memories.
 
 ## Taking your hosted memory home
 
@@ -164,7 +164,7 @@ A "Download my memory" file becomes a local memory in one command; the old one i
 - [local] Backups from before the import belong to the memory set aside, and moved with it. To keep a portable copy of the old memory too, `counterparts export --out <dir>` before importing; `counterparts import` reads that copy back later, asking for the passphrase.
 - [local] By hand, if the command isn't there (an older install): with nothing holding the memory, mv ~/.counterparts/store ~/.counterparts/store-before-hosted, then mkdir -m 700 ~/.counterparts/store, then mv the downloaded file to ~/.counterparts/store/counterparts.sqlite and chmod 600 it. Don't drop the file into the old folder over its database: the search index and write-ahead files beside it belong to the other memory. Right after, `counterparts doctor` shows three ambers (permissions, journal mode, an empty word index) that clear at the first session; `counterparts verify --rebuild` builds the word index sooner.
 - The download is not encrypted. Once it is in place, delete the copy left in Downloads.
-- The hosted account and its memory stay as they were until the person deletes the account; the two don't sync.
+- The hosted account and its memory stay as they were until the person deletes the account; the two don't sync unless the person turns sync on.
 
 ## What's new
 
