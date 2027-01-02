@@ -48,7 +48,7 @@ import { reasonsOnRows, takeReasonsOut } from "./reasons.js";
 import type { Reason } from "./reasons.js";
 import { contentWords } from "../self/content-words.js";
 import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
-import type { EntryWords, Quotes } from "./night-words.js";
+import type { EntryWords, NightsAsked, Quotes } from "./night-words.js";
 import { ERASED_TO_KEY, REDACTED_REFLECTION, clearCandidates, erasedSoFar } from "./reflection-words.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -154,11 +154,11 @@ export interface ChaseReport {
 /** The archived-reason a neutralized row carries, so raw SQL reads honestly too. */
 export const REMOVED_REASON = "removed-by-owner";
 
-/** What `readNights` found: of each memory, as it stood then, which texts of the nights say it. */
+/** What `readNights` found: of each memory, as it stood then, which texts of the nights say it, and what is left of each. */
 export interface NightsRead {
   /** The newest line of the removal record then. */
   readonly at: number;
-  readonly of: ReadonlyMap<string, { readonly title: string | null; readonly body: string; readonly said: ReadonlyMap<string, boolean> }>;
+  readonly of: ReadonlyMap<string, { readonly title: string | null; readonly body: string; readonly asked: NightsAsked }>;
 }
 
 /**
@@ -183,8 +183,8 @@ export function* readNights(store: Store, ids: readonly string[]): Generator<voi
     if (over()) yield;
     step = asked.next();
   }
-  const said = step.value;
-  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, said: said.get(id) ?? new Map<string, boolean>() }])) };
+  const answers = step.value;
+  return { at, of: new Map(memories.map(({ id, title, body }) => [id, { title, body, asked: answers.get(id) ?? { said: new Map<string, boolean>(), cuts: new Map() } }])) };
 }
 
 /** Was a memory erased since, other than those it was asked for? Inside the write. */
@@ -332,9 +332,9 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // (`cut-night.ts`, 2027-01-02). Asked before the words below are blanked.
     const its = { title: row?.title ?? null, body: row?.body ?? "" };
     const read = nights === undefined || outOfDate(db, nights) ? undefined : nights.of.get(id);
-    const known = read !== undefined && read.body === its.body && read.title === its.title ? read.said : undefined;
+    const known = read !== undefined && read.body === its.body && read.title === its.title ? read.asked : undefined;
     let asked: Quotes | null = null;
-    const quoted: Quotes = Object.assign((text: string): boolean => known?.get(text) ?? (asked ??= quotesOf(store, db, its, all))(text), { words: contentWords(its.body) });
+    const quoted: Quotes = Object.assign((text: string): boolean => known?.said.get(text) ?? (asked ??= quotesOf(store, db, its, all))(text), { words: contentWords(its.body), cuts: known?.cuts ?? new Map() });
     const journals = redactDreamJournals(db, id, quoted);
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
