@@ -16,7 +16,8 @@ import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { supersede } from "../src/core/reconsolidation.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer, picture } from "./sync-d-fixture.js";
-import type { Ref } from "../src/core/sync/types.js";
+import { wordless } from "../src/core/sync/merge/still-owed.js";
+import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import type { Computer } from "./sync-d-fixture.js";
 
 const HOUR = 3_600_000;
@@ -165,4 +166,37 @@ describe("done while sync was off here, to a memory deleted meanwhile on another
       expect(JSON.stringify(page)).not.toMatch(/watering can|where she said/);
     });
   }
+});
+
+test("an answer read off the rows waits here unsent, the correction is erased and the corrected one deleted meanwhile: the rounds go on, and it is corrected still at the undo", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  const [x, y] = [await save(a, WORDS), await save(a, "The greenhouse key hangs by the kitchen door now.")];
+  await rounds(a, b);
+  a.store.syncStep((t) => t.turnOff());
+  KINDS["a settle"]!.does(a.store, x, y);
+  turnOn(a.store, (await log.identity()).log);
+  const offline = new Proxy(log, { get: (l, m) => (m === "append" ? () => Promise.reject(new Error("offline")) : typeof l[m as keyof FakeLog] === "function" ? (l[m as keyof FakeLog] as () => unknown).bind(l) : l[m as keyof FakeLog]) });
+  const cut = async (): Promise<unknown> => (await syncRound(a.store, () => offline, { between: () => void sweepHeldRemovals(a.store) })).stopped;
+  expect(await cut()).toBe("failed");
+  await remove(a, y);
+  for (let i = 0; i < 3; i += 1) {
+    pass(8 * 24 * HOUR);
+    sweepHeldRemovals(a.store);
+  }
+  expect(a.store.isErased(y)).toBe(true);
+  await remove(a, x);
+  await save(b, "The desk lamp needs a new bulb.");
+  const waits = (a.store.syncRead((t) => t.unsent()) ?? []).filter((q) => q.kind === "settle").map((q) => (JSON.parse(q.action) as { payload: unknown }).payload);
+  expect(waits).toContain(null);
+  await rounds(b, a, b);
+  await remove(a, x, true);
+  await rounds(a, b);
+  const late = await add("attic");
+  await rounds(late);
+  for (const c of [a, b, late]) expect([c.name, c.store.contradictionBetween(x, y)?.state, c.store.isHeld(x), c.store.row(x)?.archived]).toEqual([c.name, "settled", false, 1]);
+});
+
+test("an answer that an erase has emptied, between two that are deleted again: it is ids only, and doesn't stop the round", () => {
+  const emptied = { id: "mrg_cmp_x_settle_y", kind: "settle", at: 1, computer: "cmp_x", needs: ["mem_aaaaaaaaaaaa", "mem_bbbbbbbbbbbb"], words: ["mem_aaaaaaaaaaaa"], payload: null } as unknown as AnyAction;
+  expect(wordless(emptied, "mem_bbbbbbbbbbbb" as Ref)).toBe(true);
 });

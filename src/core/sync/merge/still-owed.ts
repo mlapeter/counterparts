@@ -15,9 +15,9 @@ import type { AnyAction, Ref } from "../types.js";
 /** Kinds whose text may say what any memory they name says. */
 const TELLS: ReadonlySet<string> = new Set(["page.write", "night", "reflection"]);
 
-/** Ids only, as far as this memory goes: none of its words are in it. An answer or its undo with no reason given is that too. */
+/** Ids only, as far as this memory goes: none of its words are in it. An answer or its undo with no reason given is that too, and so is one an erase has emptied. */
 export const wordless = (a: AnyAction, id: Ref): boolean =>
-  (a.kind === "settle" || a.kind === "settle.undo") ? (a.payload as { why?: string | null }).why === null : !TELLS.has(a.kind) && !a.words.includes(id);
+  a.payload === null ? true : a.kind === "settle" || a.kind === "settle.undo" ? (a.payload as { why?: string | null }).why === null : !TELLS.has(a.kind) && !a.words.includes(id);
 
 /** What this entry says and the new reading doesn't: does somebody still have to hear it? `left`: what the reader left out, and it said why. */
 export function stillOwed(store: Store, t: SyncTables, a: AnyAction, left: ReadonlySet<Ref>): boolean {
