@@ -310,10 +310,10 @@ export function correctsDeleted(store: Store, tables: SyncTables, action: AnyAct
   tables.clash({ action: action.id, what: `${NEWS.NEWER}${action.computer}:${id}`, stands: was, other: id, at: store.now() });
 }
 
-/** The same, of two memories that were there already and were settled apart. Not one that only says the other again (a fold, a night's merge). */
+/** The same, of two memories that were there already and were settled apart. By the person: what a night settled, or only says again (a merge, a fold), is no newer word of theirs. */
 export function settledOverDeleted(store: Store, tables: SyncTables, action: Action<"settle">): void {
-  const { pair, how, holds, over } = action.payload ?? {};
-  if (holds == null || over == null || (how !== "changed" && how !== "corrected") || SAME_SAID.has(store.contradiction(pair ?? "")?.source ?? "")) return;
+  const { pair, how, holds, over, actor } = action.payload ?? {};
+  if (holds == null || over == null || (how !== "changed" && how !== "corrected") || (actor !== "session" && actor !== "owner") || SAME_SAID.has(store.contradiction(pair ?? "")?.source ?? "")) return;
   correctsDeleted(store, tables, action, tables.here(holds), over);
 }
 

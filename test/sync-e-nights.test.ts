@@ -1105,6 +1105,25 @@ describe("back after nights alone", () => {
     for (const c of cs) expect([c.store.isErased(its), fades(c)]).toEqual([true, [c.name, 1, 1]]);
   });
 
+  test("a night's merge of what was deleted elsewhere meanwhile isn't told as the person's own correction of it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await b.server.call("recall", { ids: [ids.one] });
+    expect(sc(await b.server.call("remember", { remove: { id: ids.one } }))["remove"]).toMatchObject({ ok: true });
+    await merge(a, d, ids);
+    await journal(a, d);
+    await rounds(a);
+    const [its] = merged(a) as [Ref];
+    expect((await logged()).some((x) => x.kind === "settle")).toBe(true);
+    await b.receive();
+    const told = deleteNews(b.store).lines.join("\n");
+    expect(b.store.row(its)).toBeDefined();
+    expect(told).not.toContain("correction");
+    await rounds(b, a);
+    expect(deleteNews(b.store).lines.join("\n")).not.toContain("correction");
+  });
+
   test("what a night made of it while sync was off goes with the delete, and comes back with the undo", async () => {
     for (const undone of [false, true]) {
       const [a, b] = [await add("laptop"), await add("desk")];

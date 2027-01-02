@@ -451,7 +451,7 @@ export function emptyQuoted(store: Store, t: SyncTables, ids: readonly Ref[], na
   }
   unprintPages(store, t, sieve.pagePrints);
   // So the online memory's words leave its file too, if this removal's own pass over it is held up (`sync-log.ts#RECLAIM_KEY`).
-  if (empty.length + aside > 0 && places.length === 3) t.set("log.reclaim", "1");
+  if (empty.length + aside > 0 && places.length === 3) t.set("log.reclaim", newActionId());
   const says = sieve.pageSays();
   if (says.length > 0 && ids[0] !== undefined) recordMentions(store, ids[0], { ...NO_MENTIONS, page: says }, store.now());
   const page = String(readSelfPage(store)?.version ?? NO_PAGE);
