@@ -19,6 +19,7 @@
  *
  * WHAT STAYS has its reason in `left`, and is still in its own store.
  */
+import { handedAtNight, nightDays } from "../handed.js";
 import { HANDOFF_META_SESSION, HANDOFF_ROLE, handoffAuthorship } from "../../handoff/index.js";
 import { pendingKeys, shownBody } from "../../self/mentions.js";
 import { claimKey, clearedMarker, cutSentences, findPageRow } from "../../self/page.js";
@@ -482,10 +483,10 @@ class Reader {
       if (from) this.nightsHere.set(id, MADE_OF_KEPT);
       else if (known.length === 0) this.nightsHere.set(id, FROM_UNKNOWN);
     };
-    for (const d of store.dreams({ limit: NO_LIMIT })) if (d.journal !== null) of(d.id, [...idsIn(d.shown), ...store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2])], null);
+    for (const d of store.dreams({ limit: NO_LIMIT })) if (d.journal !== null) of(d.id, [...idsIn(d.shown), ...handedAtNight(store, nightDays(d.date)), ...store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2])], null);
     for (const r of store.reflections({ limit: NO_LIMIT })) {
       if (r.entry === null && r.share === null) continue;
-      of(r.id, [...idsIn(r.shown), ...idsIn(r.cites), ...idsIn(r.share_cites)], r.dream_id);
+      of(r.id, [...idsIn(r.shown), ...handedAtNight(store, nightDays(r.date)), ...idsIn(r.cites), ...idsIn(r.share_cites)], r.dream_id);
       if (r.entry_id !== null && this.nightsHere.has(r.id) && !this.kept.has(r.entry_id)) this.keepWhatWasMade(r.entry_id);
     }
   }

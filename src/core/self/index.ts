@@ -2732,7 +2732,9 @@ export class Self {
     if (stood !== null) {
       try {
         const on = new Set(pageClaims(stood.body).map(claimKey));
-        back = (night ? keptFromNight(this.store) : this.readWithout).filter((k) => on.has(k) && opts.takesOut?.has(k) !== true);
+        // A line it sets down word for word, it saw.
+        const named = new Set((opts.setDown ?? []).flatMap((n) => pageClaims(n.line)).map(claimKey));
+        back = (night ? keptFromNight(this.store) : this.readWithout).filter((k) => on.has(k) && opts.takesOut?.has(k) !== true && !named.has(k));
       } catch {
         untold = true;
       }

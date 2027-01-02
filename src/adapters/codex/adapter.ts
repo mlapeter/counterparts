@@ -28,6 +28,7 @@ import {
   INJECTION_OVERBUDGET_EVENT,
   WAKE_INJECTED_EVENT,
 } from "../../core/counterpart.js";
+import { noteHanded } from "../../core/sync/handed.js";
 import { TUNABLES as RECALL_TUNABLES } from "../../core/recall/tunables.js";
 import type { BoundaryKind } from "../../core/remember/index.js";
 import { isDirectoryScope, projectFolder } from "../../core/self/work.js";
@@ -189,6 +190,13 @@ export class CodexAdapter extends Lifecycle {
 
   /** Dispatch by name: what the entry script calls. */
   hook(name: CodexHookName, input: CodexHookInput): CodexHookResult {
+    const out = this.hookIn(name, input);
+    // What it was handed of what stays on this computer (`sync/handed.ts`).
+    noteHanded(this.counterpart.store, input.sessionId ?? null, out.injection, false);
+    return out;
+  }
+
+  private hookIn(name: CodexHookName, input: CodexHookInput): CodexHookResult {
     switch (name) {
       case "session-start":
         return this.sessionStart(input);

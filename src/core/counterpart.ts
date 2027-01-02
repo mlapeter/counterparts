@@ -6456,7 +6456,8 @@ export class Counterpart {
     try {
       this.nightClosed = on === undefined ? NOTHING_CLOSED : closedToNight(this.store, on);
       // A night that reads my page without what stays here (`Self#nightPage`) reads no memory that stays either, whatever its folder.
-      const stays = this.self.nightCuts() ? this.store.keptHere() : [];
+      // Nor does the nightly run ever, page or not.
+      const stays = this.self.nightAlone || this.self.nightCuts() ? this.store.keptHere() : [];
       if (stays.length > 0) this.nightClosed = new Set([...this.nightClosed, ...stays]);
     } catch {
       this.nightClosed = NOTHING_CLOSED;
