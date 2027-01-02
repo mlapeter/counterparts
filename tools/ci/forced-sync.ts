@@ -18,7 +18,7 @@ import { split, testFiles } from "./suite-parts.js";
 const SYNC_OFF = "it says a fresh store has nothing to mend, and a store that syncs with no account signed in has";
 const ONE_THREAD = "its two processes are one thread, so the second can't wait for the first to finish its write; two real ones are in test/sync-a-days.test.ts";
 
-const ONE_WRITE = "with sync on, going dark and telling the other computers are one write, so a cut inside it takes both back; the cut just after it is the same file's \"with sync on\"";
+const ONE_WRITE = "with sync on, going dark and telling the other computers are one write, so a cut inside it takes both back; the promise itself (killed at each step, finished by the next turn) is test/sync-j-erase-killed.test.ts";
 
 const NO_ACCOUNT = "it starts the real nightly run, or the memory server, as its own process, which has no account to give it the night; with one, test/sync-e-nights.test.ts";
 const FINISH = "the finish is one write with sync on, so one cut short takes its births back, and the retry may make them";
