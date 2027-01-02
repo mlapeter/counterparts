@@ -130,6 +130,7 @@ import type { FolderOn, SessionPhase } from "./sessions.js";
 import { syncsHere } from "./sync/account.js";
 import { SYNC_ONLY_ENV, planSpawn, spawnDetached } from "./spawn.js";
 import { noteFolder } from "./sync/folders.js";
+import { wayBackDue } from "./sync/way-back.js";
 import type { SpawnOutcome, Spawner } from "./spawn.js";
 
 /** A turn as the host reports it. `source` is what makes G10/G11 decidable;
@@ -2464,15 +2465,16 @@ export class Lifecycle implements HostLifecycle {
    * SYNC AT A SESSION'S START (2027-01-01): what another computer did since
    * comes in beside the first turn, in a worker that does only that. The hook
    * waits for nothing: it reads a folder's git files and starts a process.
-   * With sync off it is one read.
+   * With sync off it is two reads.
    */
   private syncAtStart(input: SessionInput): void {
     const store = this.counterpart.store;
     try {
-      if (store.syncRead((t) => t.on()) !== true) return;
+      const on = store.syncRead((t) => t.on()) === true;
       // Before the session's first write: a handoff goes by its project's address.
-      if (isDirectoryScope(input.scope)) noteFolder(store, input.scope);
-      if (!syncsHere(store)) return;
+      if (on && isDirectoryScope(input.scope)) noteFolder(store, input.scope);
+      // Or the copy from before sync has reached its day: the same worker removes it.
+      if (!(on && syncsHere(store)) && (this.config.observer === true || !wayBackDue(store, this.nowFn()))) return;
       const plan = planSpawn({
         config: this.config,
         command: this.command,

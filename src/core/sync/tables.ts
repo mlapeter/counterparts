@@ -66,7 +66,8 @@ export const SYNC_DDL: readonly string[] = [
      at        INTEGER NOT NULL,
      outcome   TEXT NOT NULL
    )`,
-  // What arrived and is not applied: `waiting` for an id, or `aside` with its
+  // What arrived and is not applied: `waiting` for an id, `carried` by the
+  // online memory for other computers (`handlers/handoffs.ts`), or `aside` with its
   // reason. `retry` 1: worth another try (a newer build, a fault that passes).
   // `build`: the one that put it here, so one build tries once.
   `CREATE TABLE IF NOT EXISTS sync_aside (
@@ -442,7 +443,7 @@ export class SyncTables {
 
   // ── waiting, and set aside ────────────────────────────────────────────────
 
-  keep(row: { readonly id: ActionId; readonly action: unknown; readonly state: "waiting" | "aside"; readonly reason: string; readonly retry: boolean; readonly seq: number | null; readonly receivedAt: Instant | null; readonly at: Instant; readonly build: string }): void {
+  keep(row: { readonly id: ActionId; readonly action: unknown; readonly state: "waiting" | "aside" | "carried"; readonly reason: string; readonly retry: boolean; readonly seq: number | null; readonly receivedAt: Instant | null; readonly at: Instant; readonly build: string }): void {
     const a = row.action as Partial<AnyAction> | null;
     this.db.run(
       `INSERT INTO sync_aside (action_id, state, reason, retry, kind, computer, seq, received_at, since, build, action)

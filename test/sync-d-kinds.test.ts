@@ -190,6 +190,24 @@ describe("handoffs", () => {
     expect(unlanded(b)).toEqual([]);
   });
 
+  test("one that still waited for a folder when it was retired is finished with, and doesn't come back", async () => {
+    a.store.syncStep((t) => t.setAddress("/work/a", ADDRESS, NOON));
+    const id = handoffs(a).write({ scope: "/work/a", body: "The flue is half done.", session: "s1" }).id!;
+    const write: ActionDraft = { kind: "handoff.write", payload: { memory: sent(a, id), project: ADDRESS, session: "s1", rewrite: null } };
+    tell(a, write);
+    await meet(a, b);
+    expect(unlanded(b)).toHaveLength(1);
+    handoffs(a).clear("/work/a", { session: "s1" });
+    tell(a, { kind: "handoff.retire", payload: { id, project: ADDRESS, reason: "handoff-cleared" } });
+    await meet(a, b);
+    expect(unlanded(b)).toEqual([]);
+    b.store.syncStep((t) => t.setAddress("/elsewhere/kiln", ADDRESS, NOON));
+    // Its row sent again, as it was written.
+    tell(a, { ...write, at: NOON });
+    await meet(a, b);
+    expect(handoffs(b).readAll("/elsewhere/kiln")).toEqual([]);
+  });
+
   test("one for a project with no folder here waits for the folder", async () => {
     a.store.syncStep((t) => t.setAddress("/work/a", ADDRESS, NOON));
     const id = handoffs(a).write({ scope: "/work/a", body: "The flue is half done.", session: "s1" }).id!;

@@ -73,7 +73,13 @@ export const MERGE_DAY_ARCHIVES: Readonly<Record<string, "travels" | "stays" | "
   "cards-night-undone": "stays",
 };
 
-/** A reason the table doesn't name stays. */
+/**
+ * A reason the table doesn't name is somebody's own words, since it names every
+ * one the code writes: a person or a session decided it, so it travels. (It
+ * stayed until 2027-01-01, and then a computer that joined later never got the
+ * memory, while what was done to it waited there for good.) None at all stays.
+ */
 export function mergeDayArchive(reason: string | null): "travels" | "stays" | "erase" {
-  return (reason !== null && Object.hasOwn(MERGE_DAY_ARCHIVES, reason) ? MERGE_DAY_ARCHIVES[reason] : undefined) ?? "stays";
+  if (reason === null) return "stays";
+  return (Object.hasOwn(MERGE_DAY_ARCHIVES, reason) ? MERGE_DAY_ARCHIVES[reason] : undefined) ?? "travels";
 }

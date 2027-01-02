@@ -11,15 +11,19 @@ import { join } from "node:path";
 import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/folders.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
 import { run } from "../src/adapters/cli/index.js";
+import { snapshot } from "../src/adapters/cli/snapshot.js";
+import { Store } from "../src/core/store/index.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
-import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
+import { ROUND, clearSync, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { AccountLog } from "../src/core/sync/log.js";
-import type { AnyAction, Ref } from "../src/core/sync/types.js";
-import { STATE } from "../src/core/sync/tables.js";
+import { envelope } from "../src/core/sync/merge/queue.js";
+import { newActionId } from "../src/core/sync/record.js";
+import type { ActionDraft, AnyAction, MemoryAsWritten, Ref } from "../src/core/sync/types.js";
+import { STATE, SYNC_TABLES } from "../src/core/sync/tables.js";
 import { MAX_ENTRY_BYTES } from "../src/core/sync/wire.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
@@ -119,6 +123,118 @@ test("a replacement that waits, here or set aside, keeps no print of the old wor
     expect(await run(["remove", old, "--confirm", "--dir", c.dir], { io, now: () => c.now })).toBe(0);
     expect([c.name, keeps(c)]).toEqual([c.name, false]);
   }
+});
+
+test("gone back to the copy from before sync, and turned on again: what was deleted since is deleted again", async () => {
+  const a = await add("a");
+  const id = await save(a, "The kiln needs two hours to cool.");
+  const copy = join(root, "copy");
+  expect(snapshot(a.store, copy).ok).toBe(true);
+  await round(a);
+  const io = { out: () => undefined, err: () => undefined, prompt: async () => id };
+  expect(await run(["remove", id, "--confirm", "--dir", a.dir], { io, now: () => a.now })).toBe(0);
+  await round(a);
+  const was = Store.open({ dir: copy });
+  expect(was.row(id)).toBeDefined();
+  was.syncStep((t) => clearSync(t)); // The real one is made before sync is ever on.
+  turnOn(was, (await log.identity()).log);
+  for (let i = 0; i < 2; i += 1) expect((await syncRound(was, () => through(log))).stopped).toBeNull();
+  // As any delete from another computer: put away at once, and its words gone a day later.
+  expect(was.holdState(id)).not.toBeNull();
+  sweepHeldRemovals(was, { now: was.now() + DAY + 3_600_000 });
+  expect(was.isErased(id)).toBe(true);
+  was.close();
+});
+
+test("a memory put away for a reason in somebody's own words reaches a computer that joins once the log's words are gone", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  const [old, by, away] = [await save(a, "The kiln needs two hours to cool."), await save(a, "The kiln needs a whole night to cool."), await save(a, "The blue glaze runs when it is put on too thick.")];
+  a.did(() => a.store.supersedeInto(old, by, "I measured it again"));
+  a.did(() => a.store.archive(away, "we stopped using it"));
+  await round(a);
+  await round(b);
+  same(a, b);
+  // As the account does a day later: the words leave the log, and its rows go in again for who comes next.
+  const { log: id } = await log.identity();
+  const page = await log.read(id, 0, 1_000);
+  if (!page.ok) throw new Error(page.reason);
+  await log.blank(id, [], page.entries.map((e) => e.action as AnyAction).filter((x) => x.words.length > 0).map((x) => x.id));
+  b.store.syncStep((t) => t.set(ROUND.ROWS_OWED, "again"));
+  await round(b);
+  const late = await add("late");
+  await round(late);
+  same(a, late);
+  expect(late.store.row(old)!.superseded_by).toBe(by);
+  expect(late.store.syncRead((t) => [t.waiting(), t.aside()])).toEqual([[], []]);
+});
+
+describe("a memory two computers each had goes by two ids, and a later computer is told both", () => {
+  const Y = "mem_00000000000y";
+  const WORDS = "The kiln needs two hours to cool.";
+  /** The row as it is sent again, and what was done to it under its other id. */
+  async function row(): Promise<{ readonly id: Ref; readonly late: Computer; readonly again: AnyAction; give(...of: AnyAction[]): Promise<void> }> {
+    const [a, late] = [await add(`a${String(open.length)}`), await add(`late${String(open.length)}`)];
+    const id = await save(a, WORDS);
+    const again = entry({ kind: "save", payload: { memory: asWritten(a.store, id)!, names: [Y] } });
+    return { id, late, again, give: async (...of) => {
+      expect((await log.append((await log.identity()).log, of)).ok).toBe(true);
+      expect((await round(late)).stopped).toBeNull();
+    } };
+  }
+  const entry = (draft: ActionDraft): AnyAction => envelope({ id: newActionId(), ...draft }, "cmp_elsewhere", NOON + 1);
+  const revised = (): AnyAction => entry({ kind: "revise", payload: { id: Y, saw: "", body: "The kiln needs three hours to cool.", model: null, reason: "correction" } });
+  const hold = { kind: "hold", payload: { id: Y, heldAt: NOON, with: null, unnamed: false } } as const;
+  const everything = (c: Computer): string => JSON.stringify([...SYNC_TABLES, "memories", "versions"].map((t) => c.store.syncRead((x) => x.db.all(`SELECT * FROM ${t}`))));
+
+  test("a correction under the other id lands, before the memory and after it", async () => {
+    for (const first of [true, false]) {
+      const { id, late, again, give } = await row();
+      await give(...(first ? [revised(), again] : [again, revised()]));
+      expect([first, late.store.row(id)?.body]).toEqual([first, "The kiln needs three hours to cool."]);
+      expect(late.store.syncRead((t) => t.waiting())).toEqual([]);
+      log = new FakeLog(() => NOON + 2);
+    }
+  });
+
+  test("known here by its other id it is that memory; two that are both here stay two", async () => {
+    const { id, late, again, give } = await row();
+    await give(entry({ kind: "save", payload: { memory: { ...(again.payload as { memory: MemoryAsWritten }).memory, id: Y, body: "The kiln cools in two hours." } } }));
+    await give(again);
+    expect([late.store.row(id), late.store.syncRead((t) => t.here(id))]).toEqual([undefined, Y]);
+    const Z = "mem_00000000000z";
+    await give(entry({ kind: "save", payload: { memory: { ...(again.payload as { memory: MemoryAsWritten }).memory, id: Z, body: "The glaze is blue." } } }));
+    await give(entry({ kind: "save", payload: { memory: (again.payload as { memory: MemoryAsWritten }).memory, names: [Z] } }));
+    expect(late.store.row(Z)?.body).toBe("The glaze is blue.");
+    expect(late.store.syncRead((t) => t.here(Z))).toBe(Z);
+  });
+
+  test("a delete under the other id holds and erases it, before the memory and after it", async () => {
+    for (const first of [true, false]) for (const way of ["hold", "erase"] as const) {
+      const { id, late, again, give } = await row();
+      const del = way === "hold" ? entry(hold) : entry({ kind: "erase", payload: { id: Y, heldAt: null } });
+      await give(...(first ? [del, again] : [again, del]));
+      const out = (): boolean => late.store.row(id) === undefined || late.store.holdState(id) !== null || late.store.isErased(id);
+      expect([first, way, out()]).toEqual([first, way, true]);
+      late.now += DAY + 3_600_000;
+      await round(late, { between: () => void sweepHeldRemovals(late.store, { now: late.now }) });
+      if (way === "hold") await give(entry({ kind: "erase", payload: { id: Y, heldAt: NOON } }));
+      late.now += DAY + 3_600_000;
+      await round(late, { between: () => void sweepHeldRemovals(late.store, { now: late.now }) });
+      expect([first, way, everything(late).includes("two hours to cool")]).toEqual([first, way, false]);
+      // Sent once more by a computer that hadn't heard: it stays gone.
+      await give({ ...again, id: newActionId() });
+      expect([first, way, everything(late).includes("two hours to cool")]).toEqual([first, way, false]);
+      log = new FakeLog(() => NOON + 2);
+    }
+  });
+
+  test("its delete undone under the other id, the memory that waited for that comes in", async () => {
+    const { id, late, again, give } = await row();
+    await give(entry(hold), again);
+    expect(late.store.row(id)).toBeUndefined();
+    await give(entry({ kind: "release", payload: { id: Y, heldAt: NOON } }));
+    expect([late.store.row(id)?.body, late.store.syncRead((t) => t.here(Y))]).toEqual([WORDS, id]);
+  });
 });
 
 test("an entry read with its words gone, and sent again with them, lands", async () => {

@@ -24,10 +24,12 @@
  * what arrives is never sent back as if this computer had done it.
  */
 import { HANDLERS } from "./handlers/index.js";
+import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
 import { isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { readJson } from "./tables.js";
 import { ENTRY_FORMAT } from "./types.js";
+import { KINDS_PAST_FULL } from "./wire.js";
 import { isLocked } from "../store/db.js";
 import { runningBuild } from "../store/operational.js";
 import { StoreError } from "../store/errors.js";
@@ -35,6 +37,15 @@ import type { LogPage } from "./log.js";
 import type { AsideRow, SyncTables } from "./tables.js";
 import type { Action, ActionId, ActionKind, AnyAction, Instant, Payloads, Ref } from "./types.js";
 import type { Store } from "../store/index.js";
+
+// ── how much may wait, and how much one call does about it ──────────────────
+
+/** Entries that wait. Past it one is kept all the same (`OVERFLOW`), and lands when what it needs does; only the look at each page's end passes it over. */
+export const MAX_WAITING = 2_000;
+export const OVERFLOW = "too-many-waiting";
+/** One call's: entries that waited and land, and looks at ones that may. What is left is said (`more`) and goes on in the next, so that nobody else stands still meanwhile. */
+export const MAX_LANDED = 500;
+const MAX_LOOKS = 5_000;
 
 // ── what a handler is ───────────────────────────────────────────────────────
 
@@ -74,6 +85,8 @@ export interface ApplyReport {
   readonly counts: Readonly<Record<Became, number>>;
   /** Entries kept from before that landed now. */
   readonly landed: readonly ActionId[];
+  /** Entries that waited may be left that can land: `retryAside`, until it lands none. */
+  readonly more: boolean;
 }
 
 export type ApplyRefusal = {
@@ -100,22 +113,24 @@ export function applyIncoming(store: Store, page: LogPage, opts: ApplyOptions = 
     if (page.after > tables.cursor()) return { ok: false, reason: "gap" };
     const run = new Run(store, tables, opts);
     for (const e of page.entries) run.take(e.action, e.seq, e.receivedAt, `unread_${page.log}_${String(e.seq)}`);
+    run.look();
     tables.moveCursor(page.through);
-    return { ok: true, cursor: tables.cursor(), counts: run.counts, landed: run.landed };
+    return { ok: true, cursor: tables.cursor(), counts: run.counts, landed: run.landed, more: run.spent() };
   }, { applying: true });
 }
 
 /**
  * TRY WHAT WAS SET ASIDE AGAIN: after an update, each entry worth it once per
- * build (`again`: all of them now), oldest first. And whatever waited.
+ * build (`again`: all of them now), oldest first. And whatever waited, at
+ * most `MAX_LANDED` of it: the caller asks again until none lands.
  */
 export function retryAside(store: Store, opts: ApplyOptions & { readonly again?: boolean } = {}): readonly ActionId[] {
   if (store.observer) return [];
   return store.syncStep((tables) => {
     if (!tables.on()) return [];
     const run = new Run(store, tables, opts);
-    for (const row of tables.aside()) if (row.retry === 1 && (opts.again === true || row.build !== runningBuild())) run.again(row);
-    run.settle();
+    for (const row of tables.aside()) if (row.retry === 1 && row.reason !== OVERFLOW && (opts.again === true || row.build !== runningBuild())) run.again(row);
+    run.look();
     return run.landed;
   }, { applying: true });
 }
@@ -125,6 +140,7 @@ export function retryAside(store: Store, opts: ApplyOptions & { readonly again?:
 class Run {
   readonly counts: Record<Became, number> = { applied: 0, already: 0, blank: 0, moot: 0, waiting: 0, aside: 0 };
   readonly landed: ActionId[] = [];
+  private looks = 0;
   private readonly store: Store;
   private readonly tables: SyncTables;
   private readonly handlers: Handlers;
@@ -154,7 +170,7 @@ class Run {
       return;
     }
     const was = this.one(a, seq, receivedAt);
-    if (was === "applied" || was === "already") this.settle();
+    if (was === "applied" || was === "already") this.settle(a);
   }
 
   /** One kept row, tried again. True when it is done with. */
@@ -168,18 +184,68 @@ class Run {
     return true;
   }
 
-  /** What waited and needn't any more, oldest first, until nothing else lands. Before the entry after the one it waited for. */
-  settle(): void {
-    for (let moved = true; moved; ) {
-      moved = false;
-      for (const row of this.tables.waiting()) if (this.ready(row) && this.again(row)) moved = true;
+  /**
+   * What waited for something this entry brought, oldest first, until nothing
+   * else lands. Before the entry after it. Only those that wait for an id it
+   * names: looking at all of them after each entry stood still for a minute
+   * with 20,000 waiting.
+   */
+  settle(by: AnyAction): void {
+    for (let landed = [by]; landed.length > 0; ) {
+      const ids = this.waitingFor(landed);
+      landed = [];
+      for (const id of ids) {
+        if (this.spent()) return;
+        const row = this.tables.kept(id);
+        const a = row === undefined ? null : readJson(row.action);
+        if (row !== undefined && a !== null && this.ready(a) && this.again(row)) landed.push(a);
+      }
     }
   }
 
+  /** Once a page: for what no entry brings (a folder, an undo made here). Those past the limit move up first, as far as there is room. */
+  look(): void {
+    const room = MAX_WAITING - this.count();
+    if (room > 0) this.tables.db.run("UPDATE sync_aside SET state = 'waiting', reason = 'not-here-yet', retry = 0 WHERE action_id IN (SELECT action_id FROM sync_aside WHERE state = 'aside' AND reason = ? ORDER BY seq, since LIMIT ?)", OVERFLOW, room);
+    for (const row of this.tables.waiting()) {
+      if (this.spent()) return;
+      const a = readJson(row.action);
+      // Landed meanwhile, after one before it.
+      if (a !== null && this.tables.kept(row.action_id) !== undefined && this.ready(a) && this.again(row)) this.settle(a);
+    }
+  }
+
+  spent(): boolean {
+    return this.landed.length >= MAX_LANDED || this.looks >= MAX_LOOKS;
+  }
+
+  private count(): number {
+    return this.tables.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_aside WHERE state = 'waiting'")?.n ?? 0;
+  }
+
+  private waitingFor(landed: readonly AnyAction[]): ActionId[] {
+    const { db } = this.tables;
+    if (db.get("SELECT 1 FROM sync_aside WHERE state = 'waiting' LIMIT 1") === undefined) return [];
+    const ids = new Set<Ref>();
+    for (const a of landed) for (const id of idsIn(a)) for (const name of [id, this.tables.here(id)]) ids.add(name);
+    for (const id of [...ids]) for (const other of this.tables.otherNames(id)) ids.add(other);
+    const found = new Map<ActionId, { readonly seq: number | null; readonly since: number }>();
+    for (const id of ids) {
+      if (found.size >= MAX_LOOKS) break;
+      const rows = db.all<{ action_id: string; seq: number | null; since: number }>(
+        `SELECT a.action_id, a.seq, a.since FROM sync_refs r JOIN sync_aside a ON a.action_id = r.action_id
+         WHERE r.ref = ? AND r.how = 'needs' AND r.place = 'aside' AND (a.state = 'waiting' OR a.reason = ?) ORDER BY a.seq, a.since LIMIT ?`,
+        id, OVERFLOW, MAX_LOOKS,
+      );
+      for (const r of rows) found.set(r.action_id, r);
+    }
+    return [...found].sort(([, x], [, y]) => (x.seq ?? 0) - (y.seq ?? 0) || x.since - y.since).map(([id]) => id);
+  }
+
   /** Cheap, asked before a try, so that waiting costs no savepoint and counts nothing. */
-  private ready(row: AsideRow): boolean {
-    const a = readJson(row.action);
-    return a !== null && Array.isArray(a.needs) && a.needs.every((r) => !["absent", "held"].includes(presence(this.store, this.tables, r)));
+  private ready(a: AnyAction): boolean {
+    this.looks += 1;
+    return Array.isArray(a.needs) && a.needs.every((r) => !["absent", "held"].includes(presence(this.store, this.tables, r)));
   }
 
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {
@@ -234,9 +300,31 @@ class Run {
   }
 
   private keep(id: ActionId, action: unknown, out: Extract<Outcome, { is: "waiting" | "aside" }>, seq: number | null, receivedAt: Instant | null): void {
-    this.tables.keep({ id, action, state: out.is, reason: out.reason, retry: out.is === "aside" && out.retry, seq, receivedAt, at: this.store.now(), build: runningBuild() });
+    const write = (action as AnyAction | null)?.kind === "handoff.write" ? (action as Action<"handoff.write">) : null;
+    // The last one a session wrote is the handoff: those it replaced stop waiting, or being carried.
+    if (out.is === "waiting" && write !== null && write.payload !== null) dropWrites(this.store, this.tables, write.payload.memory.id, id);
+    if (out.reason === CARRIED && write !== null) {
+      this.tables.keep({ id, action: asCarried(write), state: "carried", reason: CARRIED, retry: false, seq, receivedAt, at: this.store.now(), build: runningBuild() });
+      return;
+    }
+    // Never a delete: one of those that can't be done yet is looked at each time.
+    const over = out.is === "waiting" && !KINDS_PAST_FULL.has(String((action as AnyAction).kind)) && this.tables.kept(id)?.state !== "waiting" && this.count() >= MAX_WAITING;
+    const as = over ? { is: "aside" as const, reason: OVERFLOW, retry: true } : out;
+    this.tables.keep({ id, action, state: as.is, reason: as.reason, retry: as.is === "aside" && as.retry, seq, receivedAt, at: this.store.now(), build: runningBuild() });
     this.counts[out.is] += 1;
   }
+}
+
+/** Every id an entry names, in its payload too: a night, a reflection or a disputed pair is in neither list. */
+function idsIn(a: AnyAction): Set<Ref> {
+  const ids = new Set<Ref>([...a.needs, ...a.words]);
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") {
+      if (v.length <= 128 && /^[a-z]{2,4}_\S+$/.test(v)) ids.add(v);
+    } else if (typeof v === "object" && v !== null) for (const x of Object.values(v)) walk(x);
+  };
+  walk(a.payload);
+  return ids;
 }
 
 class SaidNo extends Error {}

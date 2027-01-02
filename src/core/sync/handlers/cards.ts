@@ -1,11 +1,11 @@
 /** CARDS and what rests on them. */
 import { meetCard } from "../merge/meet.js";
-import { bear } from "./birth.js";
+import { bear, byAnyName } from "./birth.js";
 import { landFields } from "./land.js";
 import type { Handler } from "../apply.js";
 
 /** Somebody's card made on another computer (`card.save`): one that is here already, by id or by name (`merge/meet.ts`), or a new one. Builder D. */
-export const cardSave: Handler<"card.save"> = (ctx) => meetCard(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength });
+export const cardSave: Handler<"card.save"> = (ctx) => byAnyName(ctx, () => meetCard(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength }));
 
 /** A card changed on another computer (`card.revise`). Other names are joined; the rest is the later change (`land.ts`). Builder D. */
 export const cardRevise: Handler<"card.revise"> = (ctx) => {

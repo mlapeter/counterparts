@@ -363,12 +363,18 @@ describe("a night that was shown the memory, and says its words", () => {
       const waits = (): string => JSON.stringify(a.store.syncRead((t) => t.db.all("SELECT kind, action FROM sync_queue WHERE state = 'night'")) ?? []).toLowerCase();
       await dreamed(w, a, ids, async () => {
         assert.ok(waits().includes(MARK));
-        await removeIt(a, ids[0]!);
-        for (const id of saying(a)) await removeIt(a, id);
-        w.pass(DAY + HOUR);
-        sweepHeldRemovals(a.store, { now: a.now });
+        // "Remove it now", and what says it too.
+        for (const id of [ids[0]!, ...saying(a).filter((x) => x !== ids[0])]) assert.equal(await cli(["remove", id, "--confirm", "--dir", a.dir], { io: { out: () => undefined, err: () => undefined, prompt: async () => id }, now: () => a.now }), 0);
         assert.ok(a.store.isErased(ids[0]!));
         assert.equal(waits().includes(MARK), false);
+        const dream = a.store.dreams({ limit: 1 })[0]!.id;
+        assert.equal((await call(a, "dream", { phase: "propose", dream, changes: [{ action: "gist", text: `Odile looks after things: ${WORDS}`, sources: ids }] }))["reason"], "erased-since");
       });
+      assert.match(b.store.dreams({ limit: 1 })[0]?.journal ?? "not here yet", /not here yet/);
+      // And the dreamer, who had read it, wrote it down after that.
+      await real(w, a, b);
+      for (const s of [a.store, b.store, w.online]) assert.deepEqual([s.dir.split("/").at(-1), holding(s.dir, MARK)], [s.dir.split("/").at(-1), []]);
+      assert.equal(await w.inLog(MARK), false);
+      assert.match(b.store.dreams({ limit: 1 })[0]?.journal ?? "", /^\[This dream's journal was redacted/);
     }));
 });
