@@ -23,7 +23,7 @@
  */
 import { isStandNews, standLine } from "./stand-news.js";
 import { applyIncoming } from "./apply.js";
-import { asNamed, partNamed, partOf, rowNamed } from "./delete-keys.js";
+import { asNamed, asSaid, partNamed, partOf, rowNamed } from "./delete-keys.js";
 import type { Wording } from "./delete-keys.js";
 import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, calledElsewhere, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { stampsOf } from "./handlers/land.js";
@@ -115,7 +115,9 @@ function hideIt(store: Store, tables: SyncTables, p: Payloads["hold"], receivedA
   const id = tables.here(p.id);
   if (store.isErased(id)) return DONE;
   const asks = asksOf(store, id);
-  if (asks.undone.has(p.heldAt) || asks.standing.includes(p.heldAt)) return DONE;
+  if (asks.undone.has(p.heldAt)) return DONE;
+  noteNamed(tables, id, p);
+  if (asks.standing.includes(p.heldAt)) return DONE;
   // Hidden here only for a likeness, and now deleted: that delete's own 24 hours are what counts.
   if (likeOf(store, id) !== null) dropAsks(store, id, asks.standing);
   const now = store.holdState(id);
@@ -419,6 +421,33 @@ export function nameWhatSays(store: Store, id: Ref, says: (text: string) => bool
 }
 
 /**
+ * WHAT A DELETE NAMES ALREADY, where the others never had the memory and may have a row that says it, or get one still
+ * from what waits here: this computer may never come back to say its erase, and they have nothing to find it by.
+ */
+export function namedInHold(store: Store, id: Ref): Pick<Payloads["hold"], "rows" | "parts"> {
+  const row = store.row(id);
+  if (row === undefined || row.body === "" || store.othersHave(row)) return {};
+  return asSaid(store.syncRead((t) => namesSaid(store, t, rowsSaying(store, id, likeThese(store, [id]), { soon: true }))) ?? []);
+}
+type Named = Readonly<Record<string, readonly string[]>>;
+/** By the delete's own moment, so that those of one taken back count for nothing. */
+function noteNamed(tables: SyncTables, id: Ref, p: Payloads["hold"]): void {
+  const named = asNamed(p);
+  if (named.length === 0) return;
+  const had = JSON.parse(tables.get(`${DELETE_KEY.HOLDS}${id}`) ?? "{}") as Named;
+  tables.set(`${DELETE_KEY.HOLDS}${id}`, JSON.stringify({ ...had, [String(p.heldAt)]: [...new Set([...(had[String(p.heldAt)] ?? []), ...named])] }));
+}
+/** The memory goes: what its deletes that stand had named is what its erase names. */
+function namedByHolds(store: Store, tables: SyncTables, id: Ref): void {
+  const was = tables.get(`${DELETE_KEY.HOLDS}${id}`);
+  if (was === undefined) return;
+  const standing = new Set(asksOf(store, id).standing.map(String));
+  const all = Object.entries(JSON.parse(was) as Named).flatMap(([at, named]) => (standing.has(at) ? named : []));
+  if (all.length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...all])].join(" "));
+  tables.set(`${DELETE_KEY.HOLDS}${id}`, null);
+}
+
+/**
  * ONE ROW MAY SAY TWO MEMORIES, and the delete of one be undone elsewhere. Erased here by its own clock it empties the
  * row, and then nobody here can tell that it said the other: that one's erase would name nothing, and those who never
  * had it keep its words. So right before rows are emptied they are noted, by id and wording, for every other memory they
@@ -450,6 +479,7 @@ export function noteSaidAlso(store: Store, ids: readonly Ref[]): void {
  */
 export function namesHere(store: Store, tables: SyncTables, ids: readonly Ref[]): void {
   for (const id of ids) {
+    namedByHolds(store, tables, id);
     const named = tables.get(`${DELETE_KEY.ROWS}${id}`);
     if (named === undefined) continue;
     const out = named.split(" ").flatMap((x) => {

@@ -33,6 +33,7 @@ import { correctedOrChanged } from "../store/joined-copies.js";
 import { DELETE_KEY, asSaid, keysUnder, onAccount } from "./delete-keys.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, madeFromAll } from "./made-from.js";
 import { firstOf, forgetStands, nameInTrail } from "./named.js";
+import { namedInHold } from "./deletes.js";
 import { newActionId } from "./record.js";
 import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
@@ -445,11 +446,12 @@ export function holdDraftsSince(store: Store, from: number, but: Ref | null = nu
       const why = plainReason(r.reason ?? "");
       if (why.startsWith(LIKE)) return [];
       const main = why.startsWith(WITH) ? why.slice(WITH.length) : null;
+      const named = namedInHold(store, r.memory_id);
       return namesOf(store, r.memory_id).flatMap((name, i): ActionDraft[] => {
         if (name === but) return [];
         const id = newActionId();
         store.syncStep((t) => setTold(t, name, { ...toldOf(t, name), [String(r.at)]: id }));
-        return [{ kind: "hold", id, at: r.at, payload: { id: name, heldAt: r.at, with: i === 0 ? main : r.memory_id, unnamed: why === UNNAMED } }];
+        return [{ kind: "hold", id, at: r.at, payload: { id: name, heldAt: r.at, with: i === 0 ? main : r.memory_id, unnamed: why === UNNAMED, ...named } }];
       });
     });
 }
