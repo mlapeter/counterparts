@@ -16,7 +16,7 @@
  * deletes is gone everywhere a day later, this copy too. It is in no backup,
  * and an account's delete takes it with the folder.
  */
-import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
@@ -168,10 +168,39 @@ function makeBefore(tenant: string, at: number, firstHold: number, make: (to: st
   mkdirSync(dir, { mode: 0o700 });
   const until = Math.min(at + BEFORE_MERGE_MS, firstHold > 0 ? firstHold : Number.MAX_SAFE_INTEGER);
   const db = join(dir, DATABASE_FILE);
-  writeFileSync(join(dir, INFO), JSON.stringify({ mergedAt: at, until }), { mode: 0o600 });
-  if (make(db)) return { db, mergedAt: at, until };
-  rmSync(dir, { recursive: true, force: true });
-  return null;
+  // The note last: it is what says there is a whole copy. Killed before it, `beforeOf` clears what there is.
+  const part = `${db}.part`;
+  if (!make(part)) {
+    rmSync(dir, { recursive: true, force: true });
+    return null;
+  }
+  renameSync(part, db);
+  const note = join(dir, INFO);
+  writeFileSync(`${note}.part`, JSON.stringify({ mergedAt: at, until }), { mode: 0o600 });
+  flush(`${note}.part`);
+  renameSync(`${note}.part`, note);
+  return { db, mergedAt: at, until };
+}
+
+/** On the disk, not only handed to the system. */
+function flush(path: string): void {
+  const fd = openSync(path, "r+");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Does it open, and is every page it says it has there? One cut short opens too: its first page is whole. */
+function isWhole(path: string): boolean {
+  const db = openReadOnly(path, true);
+  try {
+    const one = (sql: string): number => Number(Object.values((db.prepare(sql).all() as Record<string, unknown>[])[0] ?? {})[0]);
+    return one("SELECT COUNT(*) FROM memories") >= 0 && one("PRAGMA page_count") * one("PRAGMA page_size") === statSync(path).size;
+  } finally {
+    db.close();
+  }
 }
 
 /**
@@ -182,7 +211,11 @@ function makeBefore(tenant: string, at: number, firstHold: number, make: (to: st
 export function copyBefore(tenant: string, store: Store, at: number): boolean {
   if (beforeOf(tenant, at) !== null) return true;
   const firstHold = Math.min(Number.MAX_SAFE_INTEGER, ...store.holds().map((h) => h.at + REMOVAL_HOLD_MS));
-  return makeBefore(tenant, at, firstHold, (to) => vacuumInto(join(store.dir, DATABASE_FILE), to).ok) !== null;
+  return makeBefore(tenant, at, firstHold, (to) => {
+    if (!vacuumInto(join(store.dir, DATABASE_FILE), to).ok || !isWhole(to)) return false;
+    flush(to);
+    return true;
+  }) !== null;
 }
 
 /**
