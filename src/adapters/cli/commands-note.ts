@@ -417,7 +417,7 @@ export async function recallCommand(
       let felt = "";
       try {
         const born = counterpart.store.physicsOf(m.id).birthDay;
-        felt = feelingsLine(counterpart.store.feelingsFor(m.id), counterpart.store.livedDay() - born);
+        felt = feelingsLine(counterpart.store.asShown().feelingsFor(m.id), counterpart.store.livedDay() - born);
       } catch {
         felt = "";
       }

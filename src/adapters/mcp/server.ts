@@ -6136,7 +6136,7 @@ export class McpServer {
     if (how === null || how === "open" || from === null || from === deposit.memoryId) return {};
     const store = this.counterpart.store;
     try {
-      const rows = store.feelingsFor(from);
+      const rows = store.asShown().feelingsFor(from);
       if (rows.length === 0 || store.feelingsFor(deposit.memoryId).length > 0) return {};
       if (how === "corrected") {
         const said = rows.map((f) => `${f.whose}: ${f.other_word ?? f.emotion} ${String(Math.round(f.strength * 100) / 100)}`);

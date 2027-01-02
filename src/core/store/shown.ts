@@ -12,6 +12,7 @@ import type { Db } from "./db.js";
 import type { ReadOnlyStore, Store } from "./index.js";
 import { SeenNights } from "./night-words.js";
 import { SeenReasons } from "./reasons.js";
+import { normalizeTag } from "./wave2.js";
 import { REDACTED_REFLECTION } from "./reflection-words.js";
 
 /** Not reads, though no write method either: they belong to who holds the store. */
@@ -77,6 +78,42 @@ export function shownStore(store: Store, db: Db, isDenied: (id: string) => boole
         .map((r) => nights.reflection(r))
         .filter((r) => r.share_state === state)
         .slice(0, limit),
+    feelingsFor: (id) => nights.beside(store.feelingsFor(id)),
+    feelingsSince: (at) => nights.beside(store.feelingsSince(at)),
+    feelingsLive: () => nights.beside(store.feelingsLive()),
+    feelingsOn: (ids) => new Map([...store.feelingsOn(ids)].map(([id, rows]) => [id, nights.beside(rows)])),
+    traitsFor: (id) => nights.beside(store.traitsFor(id)),
+    traitsOn: (ids) => new Map([...store.traitsOn(ids)].map(([id, rows]) => [id, nights.beside(rows)])),
+    traitsAll: (opts) => nights.beside(store.traitsAll(opts)),
+    tagsOf: (id) => {
+      const gone = nights.tagsGone().get(id);
+      return gone === undefined ? store.tagsOf(id) : store.tagsOf(id).filter((t) => !gone.has(t.tag));
+    },
+    memoriesTagged: (tag, opts) => {
+      const gone = nights.tagsGone();
+      if (gone.size === 0) return store.memoriesTagged(tag, opts);
+      const ids = store.memoriesTagged(tag, { ...opts, limit: Infinity }).filter((id) => gone.get(id)?.has(normalizeTag(tag)) !== true);
+      return opts?.limit === undefined ? ids : ids.slice(0, opts.limit);
+    },
+    tagUses: () => {
+      const gone = nights.tagsGone();
+      return gone.size === 0 ? store.tagUses() : store.tagUses().filter((t) => gone.get(t.memoryId)?.has(t.tag) !== true);
+    },
+    tagCounts: (opts) => {
+      const gone = nights.tagsGone();
+      if (gone.size === 0) return store.tagCounts(opts);
+      const less = new Map<string, number>();
+      for (const [id, tags] of gone) {
+        const row = store.row(id);
+        if (row?.archived === 0 && row.superseded_by === null) for (const t of tags) less.set(t, (less.get(t) ?? 0) + 1);
+      }
+      const all = store
+        .tagCounts()
+        .map((t) => ({ tag: t.tag, memories: t.memories - (less.get(t.tag) ?? 0) }))
+        .filter((t) => t.memories > 0)
+        .sort((a, b) => b.memories - a.memories || (a.tag < b.tag ? -1 : 1));
+      return opts?.limit === undefined ? all : all.slice(0, opts.limit);
+    },
     recallRows: () => nights.memories(store.recallRows()),
     memoryTexts: () => nights.memories(store.memoryTexts()),
     memoryTextsForCards: () => nights.memories(store.memoryTextsForCards()),

@@ -17,7 +17,7 @@ import { SETTLES_WHEN_META_KEY } from "../types.js";
 import { sentencesOf } from "../time.js";
 import { titleSays } from "../likeness.js";
 import { indexTerms } from "./cache.js";
-import { quotedByReason } from "./night-words.js";
+import { quotedByReason, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
 import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
 import type { Store } from "./index.js";
 import type { MemoryRow } from "./operational.js";
@@ -262,13 +262,16 @@ function sayingIt(store: Store, memory: { readonly id: string; readonly title: s
       memory.id,
     );
   });
+  // Nor those on a night's own entry that says it too: they go with the entry's words (`night-words.ts#besideWithout`).
+  const withEntry = (id: string): boolean =>
+    reflectionNights(db).some((r) => r.entry_id === id && reflectionWithout(r, memory.id, quotesOf(store, db, memory, gone)) !== null);
   const settles = db.all<{ id: string; text: string | null }>(
     `SELECT id, json_extract(meta, '$.${SETTLES_WHEN_META_KEY}') AS text FROM memories
       WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND meta LIKE '%"${SETTLES_WHEN_META_KEY}"%' AND json_valid(meta) ORDER BY id`,
   );
   const say = (rows: readonly { readonly id: string; readonly text: string | null }[], how: OtherWords["how"]): OtherWords[] =>
     rows.filter((r) => typeof r.text === "string" && may(r.text) && quotes(r.text)).map((r) => ({ id: r.id, how }));
-  const out = [...[...held.filter((m) => !carried.has(m.id) && quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id), ...carried].map((x) => ({ id: x, how: "says" as const })), ...say(beside, "feels"), ...say(settles, "settles")];
+  const out = [...[...held.filter((m) => !carried.has(m.id) && quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id), ...carried].map((x) => ({ id: x, how: "says" as const })), ...say(beside, "feels").filter((x) => !withEntry(x.id)), ...say(settles, "settles")];
   const texts = letGo === undefined ? [] : [...new Set(quotes.letGo())];
   if (texts.length > 0) {
     const on = texts.map(() => "?").join(", ");

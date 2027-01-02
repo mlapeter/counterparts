@@ -976,7 +976,7 @@ function ownerNamesOf(cp: Counterpart): string[] {
 /** The tags a memory carries; none when they cannot be read. */
 function tagsOfRow(cp: Counterpart, id: string): string[] {
   try {
-    return cp.store.tagsOf(id).map((t) => t.tag);
+    return cp.store.asShown().tagsOf(id).map((t) => t.tag);
   } catch {
     return [];
   }
@@ -1203,7 +1203,7 @@ export function carryTags(cp: Counterpart, p: Proposal, sent: readonly string[] 
   if (target === null) return none;
   let prior: string[];
   try {
-    prior = cp.store.tagsOf(target).map((t) => t.tag);
+    prior = cp.store.asShown().tagsOf(target).map((t) => t.tag);
   } catch {
     return none;
   }

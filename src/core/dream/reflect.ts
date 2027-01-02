@@ -4161,7 +4161,7 @@ export class Reflections {
 
   /** One memory as the reflection is shown it, at the fidelity its fit gave it. */
   private item(row: MemoryRow, placed: Pick<Placed, "fidelity" | "text" | "chars">): ReflectItem {
-    const feelings = this.store
+    const feelings = this.shown
       .feelingsFor(row.id)
       .sort((a, b) => b.strength - a.strength)
       .slice(0, REFLECT_TUNABLES.FEELINGS_SHOWN)
