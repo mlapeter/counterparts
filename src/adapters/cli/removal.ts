@@ -90,7 +90,8 @@ import type {
 // test pins this file AND that one: `chaseRemoved` is the box-2 half of the
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
-import { chaseRemoved } from "../../core/store/owner-op-seam.js";
+import { chaseRemoved, readNights } from "../../core/store/owner-op-seam.js";
+import type { NightsRead } from "../../core/store/owner-op-seam.js";
 import { exactCopiesOf, holdCardFacts, lastRecorded, otherWordsOf } from "../../core/store/joined-copies.js";
 import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
@@ -1054,6 +1055,15 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
   const earlier = store.earlierHandoffs().filter((e) => (e.of === request.targetId || gone(store, e.of)) && !gone(store, e.id));
   for (const e of earlier) doomedText += `${store.row(e.id)?.title ?? ""}\n${store.row(e.id)?.body ?? ""}\n`;
 
+  // Which nights quote them, while nobody waits for that (`owner-op-seam.ts#readNights`).
+  yield;
+  let nights: NightsRead | undefined;
+  try {
+    nights = yield* readNights(store, [...targets.map((t) => t.targetId), ...earlier.map((e) => e.id)]);
+  } catch {
+    /* the chase asks for itself */
+  }
+
   // What every row says now: the erase changes some of them, and the index follows (`Store#reindexSince`).
   yield;
   const before = yield* store.noteRows();
@@ -1164,7 +1174,8 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
         store.appendRemovalRecord({ memoryId: e.id, stage, actor: request.actor, reason: `${request.reason} [with ${e.of}]` });
       };
       record("dark");
-      chaseRemoved(store, e.id, request.actor);
+      chaseRemoved(store, e.id, request.actor, [], undefined, nights);
+      yield;
       earlierGone.push(e);
     } catch {
       /* counted below */
@@ -1175,7 +1186,7 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
   /** Before the blanking, and so for good. */
   const missed = unchased.length;
   try {
-    const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed));
+    const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed), nights);
     for (const surface of report.removed) chased.push(`${surface.surface}(${surface.count})`);
     for (const surface of report.neutralized) {
       chased.push(`${surface.surface}(${surface.count}, tombstoned)`);

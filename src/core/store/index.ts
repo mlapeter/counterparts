@@ -1210,6 +1210,8 @@ export class Store {
         this.assertWritable(site);
         return this.ops.transaction(() => fn(this.ops));
       },
+      read: (fn) => fn(this.ops),
+      over: () => pieces(this.pieceMs),
       oweIndex: () => this.setMeta(ERASING_META_KEY, this.owedNow()),
       rawRow: (id) => this.row(id),
       isDenied: (id) => this.isDenied(id),

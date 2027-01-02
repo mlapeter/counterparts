@@ -52,6 +52,16 @@ export function saidInDetail(json: string, keep?: ReadonlySet<string>): { readon
 /** Earlier erases emptied `line` already, so one there now was written after the erase. */
 const WRITTEN_SINCE: ReadonlySet<string> = new Set(["line"]);
 
+const listed = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const parsed = (json: string): Record<string, unknown> => {
+  try {
+    const v: unknown = JSON.parse(json);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
 /**
  * THE BELIEFS A DREAM PROPOSED (`belief-candidate`), the one change of a
  * dream's whose `detail` holds words: a statement, and who it is about. It
@@ -63,15 +73,6 @@ const WRITTEN_SINCE: ReadonlySet<string> = new Set(["line"]);
  * Inside the caller's transaction. Returns how many rows it emptied.
  */
 export function clearCandidates(db: Db, gone: (id: string) => boolean, quoted: (text: string) => boolean = () => false): number {
-  const listed = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-  const parsed = (json: string): Record<string, unknown> => {
-    try {
-      const v: unknown = JSON.parse(json);
-      return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-    } catch {
-      return {};
-    }
-  };
   const reflections = db
     .all<{ id: string; detail: string }>("SELECT id, detail FROM reflections WHERE detail LIKE '%\"beliefCandidates\"%' OR detail LIKE '%\"candidatesDecided\"%'")
     .map((r) => ({ id: r.id, detail: parsed(r.detail) }));
@@ -106,6 +107,18 @@ export function clearCandidates(db: Db, gone: (id: string) => boolean, quoted: (
     n += 1;
   }
   return n;
+}
+
+/** What `clearCandidates` asks `quoted` about. */
+export function proposedStatements(db: Db): string[] {
+  const said = (d: unknown): string[] => {
+    const statement = d !== null && typeof d === "object" ? (d as Record<string, unknown>)["statement"] : undefined;
+    return typeof statement === "string" ? [statement] : [];
+  };
+  return [
+    ...db.all<{ detail: string }>("SELECT detail FROM dream_changes WHERE action = 'belief-candidate'").flatMap((c) => said(parsed(c.detail))),
+    ...db.all<{ detail: string }>("SELECT detail FROM reflections WHERE detail LIKE '%\"beliefCandidates\"%'").flatMap((r) => listed(parsed(r.detail)["beliefCandidates"]).flatMap((pair) => said(listed(pair)[1]))),
+  ];
 }
 
 /** The same, for what earlier erases passed by: known by the ids, which they left. One that only quoted an erased memory can't be told. */

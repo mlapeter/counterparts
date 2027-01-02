@@ -43,13 +43,14 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { likenessTo } from "../likeness.js";
+import type { Likeness } from "../likeness.js";
 import { unfade } from "../physics/index.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
-import { REDACTED_REFLECTION, clearCandidates, saidInDetail } from "./reflection-words.js";
+import { REDACTED_REFLECTION, clearCandidates, proposedStatements, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
-import { SAME_SAID, holdCardFacts } from "./joined-copies.js";
+import { SAME_SAID, holdCardFacts, lastRecorded } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -102,6 +103,10 @@ export type OwnerOpSite = "chaseRemoved" | "unarchiveMerged" | "unarchiveTwin";
 export interface OwnerOpAccess {
   readonly dir: string;
   ownerMutate<T>(site: OwnerOpSite, fn: (db: Db) => T): T;
+  /** A reading beside any write. */
+  read<T>(fn: (db: Db) => T): T;
+  /** Says when a piece of work has lasted long enough (`store/index.ts#Steps`). */
+  over(): () => boolean;
   /** The index is owed what this write does to the rows (`store/index.ts#ERASING_META_KEY`). Inside the write. */
   oweIndex(): void;
   rawRow(id: string): MemoryRow | undefined;
@@ -147,6 +152,61 @@ export interface ChaseReport {
 /** The archived-reason a neutralized row carries, so raw SQL reads honestly too. */
 export const REMOVED_REASON = "removed-by-owner";
 
+/** What `readNights` found: of each memory, as it stood then, which texts of the nights say it. */
+export interface NightsRead {
+  /** The newest line of the removal record then. */
+  readonly at: number;
+  readonly of: ReadonlyMap<string, { readonly title: string | null; readonly body: string; readonly said: ReadonlyMap<string, boolean> }>;
+}
+
+const likenessOf = (store: Store, db: Db, row: { title: string | null; body: string } | undefined, erased: readonly string[]): Likeness =>
+  likenessTo(store, [row?.body ?? ""], { title: row?.title ?? null, elsewhere: saidByOthers(db, erased) });
+
+/**
+ * WHICH NIGHTS QUOTE THESE MEMORIES, asked BEFORE the write that erases them (2027-01-02), in pieces: for a phrase it
+ * finds it reads the whole store, and inside the write nobody could save meanwhile. `chaseRemoved` takes the answers; a
+ * night written since, or a memory that says something else by then, it asks about itself. It asks about everything
+ * again when ANOTHER memory was erased in between: each would have counted the other among those that have a phrase too.
+ */
+export function* readNights(store: Store, ids: readonly string[]): Generator<void, NightsRead> {
+  const access = GRANTS.get(store);
+  const of = new Map<string, { title: string | null; body: string; said: Map<string, boolean> }>();
+  if (access === undefined) return { at: 0, of };
+  const at = lastRecorded(store);
+  const over = access.over();
+  const texts = access.read((db) => [
+    ...new Set([
+      ...db.all<DreamWords>("SELECT title, journal FROM dreams WHERE journal IS NOT NULL OR title IS NOT NULL").filter((d) => d.journal !== REDACTED_JOURNAL).map(dreamSays),
+      ...db.all<ReflectionWords>("SELECT entry, share, detail FROM reflections").map((r) => reflectionSays(r)?.text ?? ""),
+      ...proposedStatements(db),
+    ]),
+  ]);
+  if (over()) yield;
+  for (const id of ids) {
+    const row = access.rawRow(id);
+    if (row === undefined) continue;
+    const said = new Map<string, boolean>();
+    of.set(id, { title: row.title, body: row.body, said });
+    const like = access.read((db) => likenessOf(store, db, row, ids));
+    if (over()) yield;
+    for (const text of texts) {
+      const asking = like.steps(text);
+      let step = asking.next();
+      while (step.done !== true) {
+        if (over()) yield;
+        step = asking.next();
+      }
+      said.set(text, step.value);
+      if (over()) yield;
+    }
+  }
+  return { at, of };
+}
+
+/** Was a memory erased since, other than those it was asked for? Inside the write. */
+const outOfDate = (db: Db, nights: NightsRead): boolean =>
+  db.all<{ id: string }>("SELECT memory_id AS id FROM removal_record WHERE seq > ? AND stage = 'chased'", nights.at).some((r) => !nights.of.has(r.id));
+
 /**
  * Remove one memory's box-2 state, in ONE transaction, and append the `chased`
  * stage inside it — so the record and the removal land together or not at all.
@@ -182,10 +242,12 @@ export const REMOVED_REASON = "removed-by-owner";
  *
  * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
  *
+ * `nights`: what `readNights` found a moment ago. Without it everything is asked here.
+ *
  * It refuses outright unless the id is already dark: a chase without a record
  * is the one outcome worse than a chase that did not happen (§16 G10).
  */
-export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string): ChaseReport {
+export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = [], missed?: string, nights?: NightsRead): ChaseReport {
   const access = GRANTS.get(store);
   if (access === undefined) {
     throw new StoreError("OWNER_OP_UNGRANTED", { id, site: "chaseRemoved" });
@@ -279,7 +341,10 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // dream's own. The journal row stays — the dream happened, and its changes
     // stay listed — but its title and entry are replaced by a line saying they
     // were redacted. Asked before the words below are blanked.
-    const quoted = likenessTo(store, [row?.body ?? ""], { title: row?.title ?? null, elsewhere: saidByOthers(db, all) });
+    const read = nights === undefined || outOfDate(db, nights) ? undefined : nights.of.get(id);
+    const known = read !== undefined && read.body === (row?.body ?? "") && read.title === (row?.title ?? null) ? read.said : undefined;
+    let like: Likeness | null = null;
+    const quoted = (text: string): boolean => known?.get(text) ?? (like ??= likenessOf(store, db, row, all))(text);
     const journals = redactDreamJournals(db, id, quoted);
     // v9: A REFLECTION that was shown it, cited it, or quotes it, the same
     // way: its entry and its share are replaced by a line saying so, and the
@@ -616,6 +681,22 @@ function blankCopiedFeelingWords(db: Db, id: string): number {
   return n;
 }
 
+interface DreamWords {
+  readonly title: string | null;
+  readonly journal: string | null;
+}
+const dreamSays = (d: DreamWords): string => `${d.title ?? ""}\n${d.journal ?? ""}`;
+interface ReflectionWords {
+  readonly entry: string | null;
+  readonly share: string | null;
+  readonly detail: string;
+}
+/** Null: already redacted, and no line sent since (a later `finish`). */
+const reflectionSays = (r: ReflectionWords): { readonly text: string; readonly own: ReturnType<typeof saidInDetail> } | null => {
+  const own = saidInDetail(r.detail);
+  return r.entry === REDACTED_REFLECTION && own === null ? null : { text: `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.words ?? ""}`, own };
+};
+
 /** What a redacted dream journal says instead, title and entry. */
 const REDACTED_JOURNAL_TITLE = "(redacted)";
 const REDACTED_JOURNAL =
@@ -667,8 +748,7 @@ function redactDreamJournals(db: Db, id: string, quotes: (text: string) => boole
     } catch {
       shown = false;
     }
-    const text = `${d.title ?? ""}\n${d.journal ?? ""}`;
-    const quoted = quotes(text);
+    const quoted = quotes(dreamSays(d));
     if (!shown && !changed.has(d.id) && !quoted) continue;
     db.run("UPDATE dreams SET title = ?, journal = ? WHERE id = ?", REDACTED_JOURNAL_TITLE, REDACTED_JOURNAL, d.id);
     n += 1;
@@ -714,10 +794,9 @@ function redactReflections(db: Db, id: string, quotes: (text: string) => boolean
     const shown = without(r.shown, id);
     const cites = without(r.cites, id);
     const shareCites = without(r.share_cites, id);
-    const own = saidInDetail(r.detail);
-    const text = `${r.entry ?? ""}\n${r.share ?? ""}\n${own?.words ?? ""}`;
-    // A row already redacted is read again only for a line sent since (a later `finish`).
-    const quoted = (r.entry !== REDACTED_REFLECTION || own !== null) && quotes(text);
+    const says = reflectionSays(r);
+    const own = says?.own ?? null;
+    const quoted = says !== null && quotes(says.text);
     if (!shown.had && !cites.had && !shareCites.had && !quoted) continue;
     db.run(
       `UPDATE reflections
