@@ -30,7 +30,7 @@ const SENTENCES = {
   "Japanese and an emoji": "Samは毎朝コーヒーを飲む☕️",
 };
 /** Names, stubs, pleasantries, a clause with its verb missing. */
-const FRAGMENTS = ["東京", "田中さん", "テスト", "プレースホルダー", "母は京都", "北京", "占位符", "谢谢你", "没有", "กรุงเทพ", "ทดสอบ", "ขอบคุณครับ", "서울", "김민수", "감사합니다", "네 알겠습니다", "東京 ☕️", "☕️☕️☕️"];
+const FRAGMENTS = ["東京", "田中さん", "テスト", "プレースホルダー", "母は京都", "北京", "占位符", "谢谢你", "没有", "กรุงเทพ", "ทดสอบ", "ขอบคุณครับ", "서울", "김민수", "감사합니다", "네 알겠습니다", "東京 ☕️", "☕️☕️☕️", "ㅋㅋㅋ ㅎㅎㅎ ㅠㅠㅠ"];
 
 let dir: string;
 const open: { close(): void }[] = [];
@@ -118,5 +118,21 @@ describe("the meaning table can't tell these words apart", () => {
     const r = (await s.call("remember", { content: "私の父は京都に住んでいます。", kind: "fact" })).structuredContent;
     expect(r["stored"]).toBe(true);
     expect(r["slot"]).toBeUndefined();
+  });
+
+  test.skipIf(resolveStaticWeights({ env: {} }) === null)("and the nights leave both as they are, like two English sentences", async () => {
+    const s = server(openStaticEmbedder({ env: {} }).embed);
+    const c = s.counterpart;
+    c.store.advanceClock("2026-09-01");
+    const said = ["母は京都に住んでいる。", "父は京都に住んでいる。", "我妈妈住在北京。", "我爸爸住在北京。", "엄마는 부산에 사신다.", "아빠는 부산에 사신다.", "แม่ของฉันอยู่ที่เชียงใหม่", "พ่อของฉันอยู่ที่เชียงใหม่", "The ferry to the island leaves at seven.", "Odile keeps bees behind the greenhouse."];
+    const ids: string[] = [];
+    for (const content of said) ids.push(String((await s.call("remember", { content, kind: "fact" })).structuredContent["id"]));
+    for (const date of ["2026-09-02", "2026-09-03", "2026-09-04"]) await c.sessionEnd({ date });
+    const after = ids.map((id) => c.store.row(id)!);
+    expect(after.map((r) => r.body)).toEqual(said);
+    for (const r of after) expect([r.body, r.archived, r.superseded_by, r.fade]).toEqual([r.body, 0, null, 1]);
+    const rows = (sql: string): number => c.store["ops"].get<{ n: number }>(sql)!.n;
+    expect(rows("SELECT COUNT(*) AS n FROM contradictions")).toBe(0);
+    expect(rows("SELECT COUNT(*) AS n FROM derivations")).toBe(0);
   });
 });

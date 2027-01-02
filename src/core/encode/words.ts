@@ -269,7 +269,11 @@ export function meaningBlind(text: string): boolean {
 
 let segmenter: Intl.Segmenter | undefined;
 
-/** The normalized form's words: at its spaces, and inside a run of a script written without them, by the runtime's own dictionary. */
+/**
+ * The normalized form's words: at its spaces, and inside a run of a script
+ * written without them, by the runtime's own dictionary. No fallback: a Node
+ * built with no Intl can't run this file's other patterns either.
+ */
 function floorWords(normalized: string): string[] {
   return normalized
     .split(" ")
@@ -286,15 +290,15 @@ function floorWords(normalized: string): string[] {
  * set on English (2027-01-01: "母は京都に住んでいる。" was two words short and
  * nine characters short). Words: `floorWords`. Characters: a space is counted
  * between words where the script writes none, and a character that says more
- * than one letter does counts as more: 3 for Han, 2 for a Hangul syllable, 1.5
- * for kana. So the same sentence measures about the same in each, and a stub
- * still falls short. A text in a spaced alphabet measures as it always did.
+ * than one letter does counts as more: 3 for Han, 2 for a Hangul syllable
+ * (a lone letter, as in ㅋㅋㅋ, is one), 1.5 for kana. So the same sentence
+ * measures about the same in each, and a stub still falls short. A text in a spaced alphabet measures as it always did.
  */
 export function floorMeasure(normalized: string): { chars: number; words: number } {
   if (!DENSE.test(normalized)) return { chars: normalized.length, words: normalized.length === 0 ? 0 : normalized.split(" ").length };
   // Composed first: a Mac can hand over a syllable or a voiced kana in pieces.
   const words = floorWords(normalized.normalize("NFC"));
   let chars = 0;
-  for (const c of words.join(" ")) chars += /\p{Script=Han}/u.test(c) ? 3 : /\p{Script=Hangul}/u.test(c) ? 2 : /[\p{Script=Hiragana}\p{Script=Katakana}ー]/u.test(c) ? 1.5 : c.length;
+  for (const c of words.join(" ")) chars += /\p{Script=Han}/u.test(c) ? 3 : /[가-힣]/.test(c) ? 2 : /[\p{Script=Hiragana}\p{Script=Katakana}ー]/u.test(c) ? 1.5 : c.length;
   return { chars: Math.floor(chars), words: words.length };
 }
