@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { syncRound } from "../src/adapters/sync/round.js";
+import { syncState } from "../src/adapters/sync/state.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
@@ -126,4 +127,44 @@ test("another name for somebody the others know, said only in a kept memory, isn
   a.did(() => a.server.counterpart.schemas.addAliases(card, ["Zanzi"], "Ottoline, whom we call Zanzi, fixed the flue.", a.store.livedDay()));
   expect(a.store.row(card)!.meta).toContain("Zanzi");
   expect(raw()).not.toContain("Zanzi");
+});
+
+test("a night that names only open memories, and has words of a kept one it was shown: that stays too, and is counted; what took nothing goes", async () => {
+  const biopsy = await keep("Rosalind told me her biopsy is on the 19th at St. Columba's and that she hasn't told Tomas.");
+  await keep("Imke will run the bakery for three weeks in February if the operation goes ahead.");
+  const van = await here("Rosalind moved the bread deliveries to Tuesdays because the van is shared with the florist now.");
+  const oven = await here("The new oven arrived at the bakery. Rosalind and Tomas spent the evening working out its hot corner.");
+  const rye = await here("Rosalind kept the small rye at its old price when the sourdough went up.");
+  await round();
+  const call = async (tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await a.server.call(tool, args)).structuredContent;
+  await call("dream", { phase: "begin" });
+  await round();
+  const d = String((await call("dream", { phase: "begin" }))["dream"]);
+  const did = await call("dream", { phase: "propose", dream: d, changes: [
+    { action: "gist", sources: [van, oven], text: "Rosalind pushes the changes through because her biopsy is on the 19th at St. Columba's." },
+    { action: "gist", fold: true, sources: [van, rye], text: "Imke, a sister, may take over in February, should there be an operation." },
+    { action: "gist", sources: [oven, rye], text: "Rosalind decides quickly about the bakery once she can name who it is for." },
+    { action: "gist", sources: [oven, van], text: "She is facing something medical and hides it from those around her." },
+  ] });
+  const made = (did["made"] as { id: string }[]).map((m) => m.id);
+  expect(made).toHaveLength(4);
+  // The last is the same thing in other words: nothing finds that (CONTRACT, section 8).
+  expect(made.map(why)).toEqual(["made-from-what-stays", "made-from-what-stays", null, null]);
+  await call("dream", { phase: "journal", dream: d, title: "Flour", text: "I dreamed of flour." });
+  const r = await call("reflect", { phase: "begin" });
+  const done = await call("reflect", { phase: "finish", reflection: r["reflection"], title: "Morning", entry: "I thought of the bakery.", cites: [van],
+    beliefs: { births: [
+      { subject: "me", about: "me", statement: "I hold steady for Rosalind until her biopsy on the 19th.", cites: [van, oven] },
+      { subject: "me", about: "me", statement: "I notice small kindnesses before large plans.", cites: [van, rye] },
+    ] } });
+  expect(JSON.stringify(done)).not.toContain("needs-a-lived-cite");
+  const belief = (words: string): string => a.store.list({ type: "schema" }).find((id) => a.store.row(id)!.body.includes(words))!;
+  expect([why(belief("hold steady")), why(belief("small kindnesses"))]).toEqual(["made-from-what-stays", null]);
+  await round();
+  const sent = raw() + (await account());
+  expect(sent).not.toMatch(/biopsy|columba|imke/i);
+  expect(sent).toContain("once she can name who it is for");
+  expect(sent).toContain("small kindnesses");
+  expect(syncState(a.store).madeHeld).toBeGreaterThanOrEqual(2);
+  expect(a.store.row(biopsy)).toBeDefined();
 });

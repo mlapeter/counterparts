@@ -144,7 +144,7 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
     out.push(`${n(s.heldForOffFolders, "memory", "memories")} that your account already has ${one ? "was" : "were"} changed here, in a folder that is off or read only now. What is new about ${one ? "it" : "them"} stays on this computer, and goes if the folder is turned on again. What was shared before stays shared.`);
   }
   if (s.on && s.pageHeld > 0) out.push(`${n(s.pageHeld, "sentence", "sentences")} of your counterpart's page ${s.pageHeld === 1 ? "is" : "are"} only on this computer, so the page is shorter on the others: ${s.pageHeld === 1 ? "it" : "they"} may come from a memory of a folder that keeps its memories here. Nothing was taken out of the page here.`);
-  if (s.on && s.madeHeld > 0) out.push(`${n(s.madeHeld, "memory", "memories")} here ${s.madeHeld === 1 ? "was" : "were"} made from one of a folder that keeps its memories here (a night's merge, or a chapter that says it drew on one), so ${s.madeHeld === 1 ? "it stays" : "they stay"} on this computer too.`);
+  if (s.on && s.madeHeld > 0) out.push(`${n(s.madeHeld, "memory", "memories")} here ${s.madeHeld === 1 ? "was" : "were"} made from one of a folder that keeps its memories here, or has words of one (a night's merge, or a chapter that says it drew on one), so ${s.madeHeld === 1 ? "it stays" : "they stay"} on this computer too.`);
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
   // Told elsewhere, or put right by itself: an undo that came too late, what was erased meanwhile, a night another computer took over.

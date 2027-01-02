@@ -97,7 +97,7 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 
 | Written by a night | When it had a memory that stays |
 |---|---|
-| a merge, a gist, a fold, with title and tags; a belief, new or reworded | goes, unless a memory it names as its source stays (`made-from.ts`). It says its source, so words it took from another memory without naming it are not found |
+| a merge, a gist, a fold, with title and tags; a belief, new or reworded | goes, unless a memory it names as its source stays (`made-from.ts`), or one it doesn't name whose words it has (below) |
 | a dream's title and journal; a reflection's entry, title, share, questions | the whole stays when anything it was shown stays (`made-from.ts`) |
 | a line set down from my page, its why, and the practice it became | stay when the line or the night had one (`made-from.ts`) |
 | my page, and the reason it was written for | the page goes without such sentences; the reason becomes "amended" (`page-cut.ts`) |
@@ -110,6 +110,10 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 | a pair that disagrees, a link, what kind a card is, a use, a replay | no words of its own |
 
 A session's `why` for an answer goes as its saves do, unless it saved in a folder that stays or used a memory that stays. A chapter that says it drew on one (`drewOn`) stays with its summary. Settings that can't be read: the entry waits whole. A reason left out isn't sent later if the folder is turned on again.
+
+**A source a night didn't name** (`unnamed-sources.ts`; working default, 2027-01-01). The night is asked to name every memory a new text draws on. Its merges, gists, folds and beliefs are also compared with the memories that stay here and that the night had before it. One it quotes (six words in a row) or has two telling words of counts as its source, so the text stays and the status counts it. A word doesn't tell when a source it names says it, or any open memory the night had.
+- **A paraphrase still gets through**: the same thing in other words, or with one telling word. So does a memory the night opened itself that wasn't in what it was shown.
+- It also holds back some that took nothing. On invented nights none of 55; over long notes of one project, where much of the wording is shared, 2 to 10 in 100.
 
 ## 9. FILE OWNERSHIP
 
