@@ -56,6 +56,7 @@ import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWat
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
 import { LinkCounts } from "./link-counts.js";
 import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
+import { SideFiles } from "./side-file.js";
 import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
 import type { AlertEvent, AlertsConfig } from "./alerts.js";
@@ -375,6 +376,8 @@ export interface App {
   finishPendingDeletes(): Promise<number>;
   /** Erase every chat's delete whose 24-hour hold has passed (HD1): the timer while serving, and tests. Returns how many were erased. */
   finishDueHolds(): Promise<number>;
+  /** The looks now due at files beside stores that may still hold erased words (`side-file.ts`): its own timer while serving, and tests. Returns how many are clear now. */
+  clearSideFiles(): Promise<number>;
   /** AR1: account events, and deleted accounts' tombstones, past `RETENTION_MS` erased (the timer once a day, and tests). */
   pruneRetention(): Promise<RetentionReport>;
   /** End every reviewer account whose codes have all expired, its connections too (DIR1 review): start-up, the timer while serving, and tests. Returns whom. */
@@ -1004,6 +1007,14 @@ export function createApp(opts: AppOptions): App {
    * says each still-overdue one once more. Never logged itself.
    */
   const overdueSaid = new Set<string>();
+  // What an erase leaves in the file beside the store while backups read it (`side-file.ts`).
+  const sideFiles = new SideFiles({
+    accounts,
+    databaseOf: (id) => join(tenantDir(tenants.root, id), "store", DATABASE_FILE),
+    aside: (id, fn) => tenants.aside(id, fn),
+    now: opts.now ?? Date.now,
+    onError: (id, err) => onError("tenant", storeTag(id), err),
+  });
   const finishDueHolds = async (): Promise<number> => {
     let erased = 0;
     for (const storeId of accounts.removalsDue()) {
@@ -1035,6 +1046,7 @@ export function createApp(opts: AppOptions): App {
         );
         erased += report.erased.length;
         if (report.erased.length > 0) {
+          sideFiles.owe(storeId);
           const unchased = report.erased.reduce((n, e) => n + e.unchased, 0);
           accounts.audit(personId, storeId, "removal.erased", `${String(report.erased.length)} erased, ${String(unchased)} surfaces unchased`);
         }
@@ -1522,6 +1534,7 @@ export function createApp(opts: AppOptions): App {
       endExpiredReviewers();
       // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).
       await residentChat?.reload();
+      sideFiles.start(backups === null ? [] : accounts.liveStoreIds());
       if (retryTimer === null) {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
@@ -1586,6 +1599,7 @@ export function createApp(opts: AppOptions): App {
     keepAccount,
     finishPendingDeletes,
     finishDueHolds,
+    clearSideFiles: () => sideFiles.run(),
     pruneRetention,
     endExpiredReviewers,
     checkAlerts: () => alerts?.check() ?? Promise.resolve(),
@@ -1599,6 +1613,7 @@ export function createApp(opts: AppOptions): App {
       if (retryTimer !== null) clearInterval(retryTimer);
       retryTimer = null;
       await pruning?.catch(() => undefined);
+      await sideFiles.stop();
       if (uploadsTimer !== null) clearInterval(uploadsTimer);
       uploadsTimer = null;
       await tenants.closeAll();

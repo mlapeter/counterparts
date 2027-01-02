@@ -562,6 +562,31 @@ export class Tenants {
     };
   }
 
+  /**
+   * Run `fn` while nobody else uses this store: in its queue when it is open, and held shut for that moment when it
+   * isn't. Opens nothing, so no day is lived and its idle time goes on. Null, and nothing run, when it can't be now:
+   * locked, deleted, closing or held.
+   */
+  async aside<T>(storeId: string, fn: () => Promise<T>): Promise<T | null> {
+    const h = this.open.get(storeId);
+    if (this.retired.has(storeId) || this.isLocked(storeId) || this.holds.has(storeId) || (h !== undefined && h.closing !== null)) return null;
+    if (h === undefined) {
+      const release = await this.hold(storeId);
+      try {
+        return await fn();
+      } finally {
+        release();
+      }
+    }
+    h.refs += 1;
+    try {
+      return await h.serial(fn);
+    } finally {
+      h.refs -= 1;
+      if (h.refs === 0) for (const wake of h.idle.splice(0)) wake();
+    }
+  }
+
   /** Is this store held shut now (`hold`)? */
   isHeld(storeId: string): boolean {
     return this.holds.has(storeId);
