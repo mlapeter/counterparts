@@ -2043,7 +2043,8 @@ function outOfSync(store: Store, ids: readonly string[], says: ((text: string) =
     if (when === "before" && onAccount(store)) return null;
     const out = emptyQuoted(store, t, ids, names, { says, before: when === "before", ...(was === null ? {} : { changed: changedSince(store, was) }) });
     if (ids[0] !== undefined) sendAfter(t, ids[0], out.after);
-    if (when === "cleaned" && !onAccount(store)) lookForUntold(t);
+    // With sync off nobody has to look: all rows are read when it is on again.
+    if (when === "cleaned" && syncIsOn(store) && !onAccount(store)) lookForUntold(t);
     return out;
   });
 }

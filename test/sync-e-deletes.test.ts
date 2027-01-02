@@ -1475,6 +1475,38 @@ describe("a computer that had sync off while the others went on", () => {
       }
     });
 
+  for (const first of ["the one undone", "the one that stands"] as const)
+    test(`one reflection says two deleted memories, and only one of the deletes is undone elsewhere: it goes on every computer for the other; ${first} was erased first`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const OTHER = "Wendel keeps the brass sextant beneath the chapel organ.";
+      const id = await save(a, WORDS);
+      const two = a.did(() => a.store.put({ type: "memory", kind: "fact", body: OTHER, learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: both", body: `The two stay with me: ${WORDS} ${OTHER}`, meta: { reflection: "rfl_two", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      await rounds(a, b);
+      expect([b.store.row(entry)?.body.includes("sextant"), b.store.row(two)?.body]).toEqual([true, OTHER]);
+      await remove(b, id);
+      await rounds(b, a);
+      off(a);
+      if (first === "the one that stands") {
+        // Asked for outright, so it goes at once.
+        await confirm(a, two);
+      }
+      await remove(b, id, true);
+      await rounds(b);
+      if (first === "the one undone") await remove(a, two);
+      pass(DAY + HOUR);
+      await worker(a);
+      await worker(a);
+      expect([a.store.isErased(id), a.store.isErased(two)]).toEqual([true, true]);
+      await on(a);
+      const c = await add("attic");
+      for (let i = 0; i < 4; i += 1) {
+        await rounds(a, b, c);
+        pass(13 * HOUR);
+      }
+      for (const x of [a, b, c]) expect([x.name, x.store.row(id)?.body, x.store.isErased(two), holding(x.dir, "sextant")]).toEqual([x.name, WORDS, true, []]);
+    });
+
   test("a reflection an erase emptied while it waited for its night waits for nothing any more", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);
