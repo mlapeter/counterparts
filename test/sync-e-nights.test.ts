@@ -282,6 +282,34 @@ describe("a claimer that stops", () => {
     same(a, b, c);
   });
 
+  test("stops while its night is going out, and never comes back: the next night is another's, and it is shown all of it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const mine = await given(a);
+    await merge(a, mine, ids);
+    await journal(a, mine);
+    let n = 0;
+    const cut: AccountLog = {
+      ...through(log),
+      append: (...x) => {
+        if (++n > 1) throw new SyncStopped("offline");
+        return log.append(...x);
+      },
+    };
+    expect((await syncRound(a.store, () => cut, { batch: 1 })).stopped).toBe("offline");
+    await rounds(b);
+    // What had gone stands there beside the two it was made from: neither is put away for it.
+    expect([out(b, ids.one), out(b, ids.two)]).toEqual([false, false]);
+    pass(24 * 60 * MINUTE);
+    b.store.advanceClock("2026-12-02");
+    const d = await given(b);
+    for (const id of Object.values(ids)) expect(b.store.dream(d)?.shown).toContain(id);
+    expect(await merge(b, d, ids)).not.toMatchObject({ reason: expect.anything() });
+    await journal(b, d);
+    await rounds(b);
+    expect([out(b, ids.one), out(b, ids.two)]).toEqual([true, true]);
+  });
+
   for (const [how, again] of [
     ["the account's log begins anew", async () => log.reset("asked")],
     ["sync is turned off and on", async (c: Computer) => {
