@@ -30,7 +30,7 @@ import { noteRound } from "./delete-state.js";
 import { MAX_BATCH } from "./wire.js";
 import { HELD, NIGHT, forgetHeld, heardFrom, keepMine, nightMine } from "./night-door.js";
 import { dreaming, nothingHalfDreamed, rowsAfterNight } from "./night-unfinished.js";
-import { readJson } from "./tables.js";
+import { STATE, readJson } from "./tables.js";
 import type { Mine } from "./night-door.js";
 import type { AccountLog } from "./log.js";
 import type { SyncTables } from "./tables.js";
@@ -210,7 +210,7 @@ function lose(store: Store, mine: Mine, to: { why: "held" | "done"; by: Computer
         const made = mine.dream === null ? [] : [mine.dream, ...madeBy(store, mine.dream)];
         takeBack(store, mine.dream);
         forgetHeld(t, left.map((r) => r.action_id));
-        without(t, new Set(made));
+        without(t, new Set(made), store.now());
       }
       keepMine(t, null);
       if (to !== null) t.set(NIGHT.NOT, JSON.stringify({ date: mine.date, ...to }));
@@ -236,12 +236,24 @@ function takeBack(store: Store, dream: Ref | null): void {
   }).undo(d.id);
 }
 
-/** What was done since and needs something only that dream made would wait for it elsewhere for ever: it goes without. */
-function without(t: SyncTables, gone: ReadonlySet<Ref>): void {
+/** What says something of its own, whatever it rests on. */
+const OF_ITS_OWN: ReadonlySet<string> = new Set(["save", "card.save", "reflection", "night"]);
+/**
+ * What was done since and needs something only that dream made would wait for it elsewhere for ever: it goes without. What
+ * was only about that (a feeling on a memory the night merged, a tag, a settle) stays here with it: nobody else will have it.
+ */
+function without(t: SyncTables, gone: ReadonlySet<Ref>, at: Instant): void {
   if (gone.size === 0) return;
   for (const r of t.db.all<{ action_id: string; action: string }>("SELECT action_id, action FROM sync_queue WHERE state = 'queued' AND blanked_at IS NULL")) {
     const a = readJson(r.action);
     if (a === null || !a.needs.some((x) => gone.has(x))) continue;
+    if (!OF_ITS_OWN.has(a.kind)) {
+      // Nothing is owed for it, so the rows needn't be read again.
+      const gap = t.get(STATE.GAP_SINCE) ?? null;
+      t.takeOut([{ action_id: r.action_id, night: a.night ?? null }], at);
+      t.set(STATE.GAP_SINCE, gap);
+      continue;
+    }
     const p = a.payload as Readonly<Record<string, unknown>> | null;
     const now: AnyAction = { ...a, needs: a.needs.filter((x) => !gone.has(x)), payload: p !== null && typeof p["dream"] === "string" && gone.has(p["dream"]) ? { ...p, dream: null } : p };
     t.db.run("UPDATE sync_queue SET action = ?, rev = rev + 1 WHERE action_id = ?", JSON.stringify(now), r.action_id);

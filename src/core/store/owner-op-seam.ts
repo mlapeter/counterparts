@@ -182,7 +182,7 @@ export const REMOVED_REASON = "removed-by-owner";
  * chased the same way inside the same transaction. The caller has taken each
  * one dark; this door never chooses them.
  *
- * `inReasons`: does somebody's reason say these, by the erase's own measure, asked while the words were here (`sync/quoted.ts#likeThese`).
+ * `inReasons`: does somebody's reason say these, by the erase's own measure, asked while the words were here (`sync/says-it.ts#likeThese`).
  * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
  *
  * It refuses outright unless the id is already dark: a chase without a record
