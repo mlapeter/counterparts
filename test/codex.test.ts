@@ -11,7 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database as ObsDatabase } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -709,6 +709,51 @@ describe("counterparts connect --host codex", () => {
     expect(existsSync(join(codexHome, "AGENTS.md"))).toBe(false);
     await cli("disconnect");
     expect(readFileSync(join(codexHome, "AGENTS.override.md"), "utf8")).toBe("Mine.\n");
+  });
+
+  test("a file that can't be read exactly stops connect and disconnect before anything is written", async () => {
+    for (const name of ["AGENTS.md", "AGENTS.override.md"]) {
+      const path = join(codexHome, name);
+      const bytes = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]); // "caf\u00e9" in Latin-1
+      writeFileSync(path, bytes);
+      for (const verb of ["connect", "disconnect"] as const) {
+        const r = await cli(verb);
+        expect(r.code).toBe(EXIT.refused);
+        expect(r.said).toContain("could not be read");
+      }
+      expect(readFileSync(path).equals(bytes)).toBe(true);
+      // The same for one the account may not open (root may open anything, so the directory form of it).
+      rmSync(path);
+      mkdirSync(path);
+      expect((await cli("connect")).code).toBe(EXIT.refused);
+      rmSync(path, { recursive: true });
+    }
+    expect(existsSync(hooksPath())).toBe(false);
+    symlinkSync(join(root, "nowhere.md"), join(codexHome, "AGENTS.md"));
+    expect((await cli("connect")).code).toBe(EXIT.refused);
+    expect(readdirSync(codexHome)).toEqual(["AGENTS.md"]);
+  });
+
+  test("a linked AGENTS.md stays a link, the file behind it is edited, and its mode is kept", async () => {
+    const real = join(root, "dotfiles-AGENTS.md");
+    const path = join(codexHome, "AGENTS.md");
+    writeFileSync(real, "Mine.\n");
+    chmodSync(real, 0o644);
+    symlinkSync(real, path);
+    await cli("connect");
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf8")).toContain(CODEX_AGENTS_BEGIN);
+    expect(statSync(real).mode & 0o777).toBe(0o644);
+    await cli("disconnect");
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf8")).toBe("Mine.\n");
+  });
+
+  test("an AGENTS.md that connect made goes with disconnect", async () => {
+    await cli("connect");
+    expect(existsSync(join(codexHome, "AGENTS.md"))).toBe(true);
+    await cli("disconnect");
+    expect(existsSync(join(codexHome, "AGENTS.md"))).toBe(false);
   });
 
   test("a half-deleted note is left alone and said, never guessed at", async () => {

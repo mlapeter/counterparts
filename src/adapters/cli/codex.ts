@@ -15,7 +15,7 @@
  * person's (CX1 §5 route i): nothing here writes a `trusted_hash`, and the last
  * line says to approve the hooks in Codex's `/hooks`.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { CONFIG_ENV, CONFIG_FLAG } from "../config-path.js";
@@ -85,12 +85,49 @@ export interface CodexWireInput {
 
 export type CodexWireOutcome = "ok" | "refused" | "failed";
 
-/** Write `text` to `path` whole: a temp file beside it, then one rename. */
+/**
+ * Write `text` to `path` whole: a temp file beside it, then one rename. A link is
+ * followed (a dotfiles setup keeps its link, and its own copy is the one edited),
+ * and a file that was there keeps its mode.
+ */
 function writeWhole(path: string, text: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.counterparts-${String(process.pid)}.tmp`;
-  writeFileSync(tmp, text, { mode: 0o600 });
-  renameSync(tmp, path);
+  const target = isLink(path) ? realpathSync(path) : path;
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = `${target}.counterparts-${String(process.pid)}.tmp`;
+  try {
+    writeFileSync(tmp, text, { mode: 0o600 });
+    if (existsSync(target)) chmodSync(tmp, statSync(target).mode & 0o777);
+    renameSync(tmp, target);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** The file's words, or null when there is no file. Throws when it is there and cannot be read exactly (2027-01-01):
+ *  taking that for "absent" wrote a new file over the person's own. */
+function readExactly(path: string): string | null {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    if (isLink(path)) throw new Error("it is a link to a file that isn't there");
+    return null;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error("it is not UTF-8 text");
+  }
 }
 
 function readText(path: string): string | null {
@@ -114,8 +151,18 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
     return "refused";
   }
 
-  // READ BOTH BEFORE WRITING EITHER: a file we cannot read whole is refused, and nothing changes.
-  const hooksRaw = readText(hooksPath);
+  // READ THEM ALL BEFORE WRITING ANY: a file we cannot read whole is refused, and nothing changes.
+  const raws = new Map<string, string | null>();
+  for (const path of [hooksPath, tomlPath, ...CODEX_AGENTS_FILES.map((f) => join(codex, f))]) {
+    try {
+      raws.set(path, readExactly(path));
+    } catch (err) {
+      io.err(`refused: ${tilde(path, home)} could not be read (${err instanceof Error ? err.message : String(err)}), so none of Codex's files was changed. Fix that file (or move it aside), then run this again.`);
+      io.err("Nothing has changed.");
+      return "refused";
+    }
+  }
+  const hooksRaw = raws.get(hooksPath) ?? null;
   let hooksDoc: unknown = {};
   if (hooksRaw !== null && hooksRaw.trim().length > 0) {
     try {
@@ -126,11 +173,11 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
       return "refused";
     }
   }
-  const tomlRaw = readText(tomlPath) ?? "";
+  const tomlRaw = raws.get(tomlPath) ?? "";
   // A config.toml this command cannot read line by line is refused whole (CX2 fix round): never appended to.
   const problem = tomlProblem(tomlRaw);
   if (problem !== null) {
-    io.err(`refused: ${tilde(tomlPath, home)} does not read as TOML (${problem}), so neither of Codex's files was changed. Fix that line (Codex will not start with it either), then run this again.`);
+    io.err(`refused: ${tilde(tomlPath, home)} does not read as TOML (${problem}), so none of Codex's files was changed. Fix that line (Codex will not start with it either), then run this again.`);
     io.err("Nothing has changed.");
     return "refused";
   }
@@ -158,7 +205,7 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
   }
 
   // AGENTS.md: connect writes the file Codex will read; disconnect looks in both.
-  const agentsAll = CODEX_AGENTS_FILES.map((name) => ({ path: join(codex, name), raw: readText(join(codex, name)) }));
+  const agentsAll = CODEX_AGENTS_FILES.map((name) => ({ path: join(codex, name), raw: raws.get(join(codex, name)) ?? null }));
   const reads = agentsAll.find((f) => f.raw !== null && f.raw.trim().length > 0)?.path ?? join(codex, "AGENTS.md");
   const agents = agentsAll
     .filter((f) => (direction === "wire" ? f.path === reads : f.raw !== null))
@@ -169,7 +216,7 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
     io.out(`Codex (${verb}, dry run — nothing written):`);
     for (const e of hooks.events) io.out(`  hook ${e.event}: ${e.outcome}`);
     io.out(`  MCP server "${CODEX_MCP_NAME}" in ${tilde(tomlPath, home)}: ${toml.changed ? (direction === "wire" ? (toml.had ? "updated" : "added") : "removed") : "unchanged"}`);
-    for (const a of agents) io.out(`  memory lines in ${tilde(a.path, home)}: ${a.changed ? (direction === "wire" ? (a.had ? "updated" : "added") : "removed") : "unchanged"}`);
+    for (const a of agents) io.out(`  memory lines in ${tilde(a.path, home)}: ${a.broken ? "only part of our note is there, so it would be left alone" : a.changed ? (direction === "wire" ? (a.had ? "updated" : "added") : "removed") : "unchanged"}`);
     return "ok";
   }
 
@@ -185,7 +232,9 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
     for (const a of agents) {
       if (!a.changed) continue;
       if (a.raw !== null) io.out(`Backed up ${tilde(a.path, home)} to ${tilde(copyToFreeBackup(a.path, now), home)}.`);
-      writeWhole(a.path, a.text);
+      // A file that held only our note was ours: it goes with the note, unless it is the person's link.
+      if (direction === "unwire" && a.text.length === 0 && !isLink(a.path)) rmSync(a.path);
+      else writeWhole(a.path, a.text);
     }
   } catch (err) {
     io.err(`failed: could not write Codex's files (${err instanceof Error ? err.message : String(err)}). What was backed up is beside each file.`);
@@ -221,7 +270,7 @@ export function wireCodex(input: CodexWireInput, direction: "wire" | "unwire"): 
     io.out("One step is yours: Codex runs a new hook only once you approve it.");
     io.out("  1. Start Codex, type /hooks, and approve the four Counterparts hooks (SessionStart, UserPromptSubmit, Stop, SessionEnd).");
     io.out("  2. Quit Codex and start it again. The next session wakes with the memory.");
-    io.out("Until then Codex looks things up and saves when it judges it should, and the hooks are skipped. `counterparts doctor` says which hooks are approved.");
+    io.out(agents.some((a) => a.broken) ? "Until then the memory tools work and the hooks are skipped. `counterparts doctor` says which hooks are approved." : "Until then Codex looks things up and saves when it judges it should, and the hooks are skipped. `counterparts doctor` says which hooks are approved.");
     io.out("Codex reads this memory as itself, not as your counterpart, and runs no dreams or reflection: those stay in Claude.");
   } else {
     io.out(

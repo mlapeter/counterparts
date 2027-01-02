@@ -55,3 +55,6 @@ worked at once. So `connect` writes a marked block there and `disconnect` takes 
 - Codex reads `AGENTS.override.md` alone when it has words in it, so the note follows it there.
 - Measured with the file in the project folder, where Codex reads the same kind of file; not yet from `~/.codex`.
 - Not measured: approved hooks. The Stop ask may save too, and then a chat may hold the same fact twice.
+- The same with Codex's default permissions: it called `recall` and `remember` in a non-interactive run without asking.
+- The review found that `readText` took any unreadable file for an absent one and wrote over it, and that the rename replaced a
+  linked file with a plain one. Both were true of `hooks.json` and `config.toml` too; all four paths are now read exactly or refused.
