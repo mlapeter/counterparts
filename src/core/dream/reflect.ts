@@ -2624,8 +2624,9 @@ export class Reflections {
   }
 
   /**
-   * Is a memory it was proposed from deleted? Its words go with the erase a day later (`reflection-words.ts#clearCandidates`);
-   * until then it is out of sight like the memory, neither offered nor adopted nor let go, and an undo brings it back.
+   * Is a memory among these deleted? What rests on it goes with the erase a day later (a proposal:
+   * `reflection-words.ts#clearCandidates`); until then it is out of sight like the memory: a proposal is neither offered
+   * nor adopted nor let go, and no new belief rests on it. An undo brings it back.
    */
   private restsOnDeleted(sources: readonly string[]): boolean {
     const denied = new Set(this.store.deniedIds());
@@ -2765,7 +2766,8 @@ export class Reflections {
     const lived = (id: unknown): string | null => {
       if (typeof id !== "string" || !ctx.shown.has(id)) return "not-shown-or-gone";
       const r = this.store.row(id);
-      if (r === undefined || !this.showable(r)) return "not-shown-or-gone";
+      // Nor one deleted since it was shown: it is out of sight at once, and an undo lets it back a belief again.
+      if (r === undefined || !this.showable(r) || this.restsOnDeleted([id])) return "not-shown-or-gone";
       if (r.source === "dreamed" || r.source === "reflection") return "not-lived";
       // Never a belief's lived cite (CX2): another model's note about itself.
       if (isReaderHostRow(r)) return "not-lived";

@@ -159,6 +159,22 @@ describe("in the day before the erase, through the memory server's own tools", (
     expect(await finish(dream, reflection)).toContain('"written":1');
   });
 
+  test("no belief is born from a memory deleted since it was shown, and after an undo one is", async () => {
+    const { ids } = await dreamt();
+    const reflection = String((await call("reflect", { phase: "begin" }))["reflection"]);
+    const birth = async (statement: string, ...cites: string[]): Promise<{ text: string; restsOn: unknown }> => {
+      const r = await call("reflect", { phase: "finish", reflection, title: "Quiet", entry: "A quiet night.", cites: [], beliefs: { births: [{ subject: "me", statement, cites }] } });
+      const text = JSON.stringify((r["beliefs"] as Record<string, unknown>)["births"]);
+      const id = /sch_[0-9a-f]+/.exec(text)?.[0];
+      return { text, restsOn: id === undefined ? null : c.store.readProse(id).meta["groundedIn"] };
+    };
+    await remove(ids[0]!);
+    expect((await birth("I see hiding in labour quickly.", ids[0]!)).text).toContain("needs-a-lived-cite");
+    expect((await birth("Late yards make me fret.", ids[0]!, ids[1]!)).restsOn).toEqual([ids[1]]);
+    await remove(ids[0]!, true);
+    expect((await birth("I see hiding in labour quickly.", ids[0]!)).restsOn).toEqual([ids[0]]);
+  });
+
   test("erased once it was offered, it can't be adopted in other words", async () => {
     const { ids, dream } = await dreamt();
     const { reflection } = await begin(dream);
