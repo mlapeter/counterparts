@@ -209,6 +209,34 @@ function unprinted(a: AnyAction, touched: (id: unknown) => boolean, pages: Reado
   return p[at] === "" ? null : { ...a, payload: { ...p, [at]: "" } };
 }
 
+/** The kinds that say what a memory says, or what was felt about it. */
+const TELLS: ReadonlySet<string> = new Set(["save", "card.save", "revise", "card.revise", "journal.append", "handoff.write", "mark.feelings"]);
+
+/** What every memory, dream and reflection here says, for `changedSince`. Only compared, and never kept. */
+export function rowsSay(store: Store): ReadonlyMap<Ref, string> {
+  return (
+    store.syncRead((t) => {
+      const out = new Map<Ref, string>();
+      const add = (sql: string): void => t.db.all<{ id: string; was: string }>(sql).forEach((x) => out.set(x.id, `${out.get(x.id) ?? ""}|${x.was}`));
+      add("SELECT id, content_hash || '|' || length(body) || '|' || COALESCE(title, '') AS was FROM memories");
+      add("SELECT memory_id AS id, rowid || ':' || COALESCE(other_word, '') || ':' || carried_by AS was FROM feelings WHERE carried_by <> '' OR other_word IS NOT NULL ORDER BY rowid");
+      add("SELECT id, COALESCE(title, '') || '|' || COALESCE(journal, '') AS was FROM dreams");
+      add("SELECT id, COALESCE(entry, '') || '|' || COALESCE(share, '') || '|' || detail AS was FROM reflections");
+      return out;
+    }) ?? new Map()
+  );
+}
+
+/**
+ * WHAT AN ERASE TOOK WORDS FROM THAT ISN'T THE ERASED MEMORY: it goes by links too (a reflection that cites it loses its
+ * title and its entry, in whatever words they tell of it), and no search finds those. The rows are asked, as the index asks
+ * them (`Store#reindexSince`), so nobody has to keep a list of what an erase clears.
+ */
+export function changedSince(store: Store, was: ReadonlyMap<Ref, string>): ReadonlySet<Ref> {
+  const now = rowsSay(store);
+  return new Set([...was].filter(([id, said]) => now.get(id) !== said).map(([id]) => id));
+}
+
 /** Goes through entries and says which to empty, and what to send again for them. */
 class Sieve {
   private readonly gone: ActionId[] = [];
@@ -235,7 +263,11 @@ class Sieve {
   /** Emptied, and to be sent as they stand after the erase. */
   readonly after = new Set<Ref>();
 
-  constructor(store: Store, computer: string, names: readonly Ref[], says: (text: string) => boolean, before: boolean) {
+  /** The rows this erase took words from (`changedSince`). */
+  private readonly changed: ReadonlySet<Ref>;
+
+  constructor(store: Store, computer: string, names: readonly Ref[], says: (text: string) => boolean, before: boolean, changed: ReadonlySet<Ref>) {
+    this.changed = changed;
     this.store = store;
     this.computer = computer;
     this.names = new Set(names);
@@ -304,6 +336,8 @@ class Sieve {
     // A night that was shown it is taken out whole, as its journal here is (`owner-op-seam.ts#redactDreamJournals`).
     const night = a.kind === "night" || a.kind === "reflection";
     if (night && ["shown", "cites", "shareCites"].some((k) => Array.isArray(p[k]) && (p[k] as unknown[]).some((x) => this.names.has(String(x))))) found.add("shown");
+    const about = (p["memory"] as { id?: unknown } | undefined)?.id ?? p["id"];
+    if (this.changed.size > 0 && typeof about === "string" && (night || TELLS.has(a.kind)) && this.changed.has(this.store.syncRead((t) => t.here(about)) ?? about)) found.add("changed");
     if (found.size === 0) return;
     if (a.kind === "page.write") {
       // The last one stands, and so does the one that is my page here.
@@ -320,7 +354,7 @@ class Sieve {
       this.gone.push(a.id);
       return;
     }
-    const memory = (p["memory"] as { id?: unknown } | undefined)?.id ?? p["id"];
+    const memory = about;
     if (night || !isRow(memory)) {
       this.gone.push(a.id);
       return;
@@ -465,20 +499,21 @@ export function sendAfter(t: SyncTables, id: Ref, those: readonly Ref[]): void {
  * saying them by the erase itself, which redacts a reflection that cites them and
  * takes their feelings' words off what came from them: emptied now, and `after`.
  * THEN IN THE WRITE THAT CLEANS THE ROWS, by a search made while the words were
- * here (`says`): only now can it be told what says them in its own right.
+ * here (`says`): only now can it be told what says them in its own right. And
+ * what the erase itself took words from, whatever they were (`changed`).
  */
 export function emptyQuoted(
   store: Store,
   t: SyncTables,
   ids: readonly Ref[],
   names: readonly Ref[],
-  opts: { readonly says?: (text: string) => boolean; readonly before?: boolean } = {},
+  opts: { readonly says?: (text: string) => boolean; readonly before?: boolean; readonly changed?: ReadonlySet<Ref> } = {},
 ): { readonly emptied: number; readonly again: readonly ActionDraft[]; readonly after: readonly Ref[] } {
   const computer = t.computer();
   if (computer === null) return { emptied: 0, again: [], after: [] };
   const places = ["sync_queue", "sync_aside", ...(t.get(STATE.LOG_IDENTITY) === undefined ? [] : (["sync_log"] as const))] as const;
   noteErasedFrom(t, ids, store.today());
-  const sieve = new Sieve(store, computer, names, opts.says ?? likeThese(store, ids), opts.before === true);
+  const sieve = new Sieve(store, computer, names, opts.says ?? likeThese(store, ids), opts.before === true, opts.changed ?? new Set());
   sieve.noteEarlier(t, ids);
   const seen = new Set<ActionId>();
   // The log first: what is still in the queue comes after it.
