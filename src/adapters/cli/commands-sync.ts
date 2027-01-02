@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { DEFAULT_STORE_SUBDIR, defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
-import { addDays, localDate, readableDate } from "../../core/time.js";
+import { readableDate } from "../../core/time.js";
 import { settleDeletes } from "../../core/sync/deletes.js";
 import { copyFirst } from "../../core/sync/merge/first.js";
 import { STATE } from "../../core/sync/tables.js";
@@ -21,21 +21,22 @@ import type { ConfigChoice } from "../config-path.js";
 import { installRoute } from "../plugin.js";
 import type { InstallRoute } from "../plugin.js";
 import { fenceStore } from "../scopes.js";
-import { keepOf } from "../snapshots.js";
 import { INSTALL_SYNCS, SYNC_SERVER, accountLog, computerName, realFetch } from "../sync/account.js";
 import { noteFolders } from "../sync/folders.js";
 import { SyncStopped } from "../sync/http-log.js";
 import { syncRound, turnOn } from "../sync/round.js";
 import { signIn, signOut } from "../sync/sign-in.js";
 import { forgetSignIn, readSignIn, serverOrigin, writeSignIn } from "../sync/sign-in-file.js";
+import { noteWayBack, wayBack } from "../sync/way-back.js";
 import { NO_SYNC_HERE, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { sweepHeldRemovals } from "./removal.js";
-import { EXIT, hostConfigFor, openCounterpart, resolveDir, snapshotsDirBeside, snapshotsKeptBeside } from "./commands-shared.js";
+import { EXIT, hostConfigFor, openCounterpart, resolveDir, snapshotsDirBeside } from "./commands-shared.js";
 import { snapshot, snapshotName } from "./snapshot.js";
 import type { Store } from "../../core/store/index.js";
 import type { FetchLike } from "../sync/http-log.js";
 import type { RoundReport } from "../sync/round.js";
+import type { WayBack } from "../sync/way-back.js";
 import type { SignInFailed } from "../sync/sign-in.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
@@ -81,13 +82,12 @@ export async function syncEntry(parsed: Parsed, io: Io, env: Record<string, stri
     return EXIT.refused;
   }
   const dir = host.config.dataDir ?? join(dirname(configPath), DEFAULT_STORE_SUBDIR);
-  return await syncCommand(dir, io, parsed, observer || host.config.observer === true, false, env, opts.sync, { path: configPath, snapshots: host.config.snapshots?.dir, keep: keepOf(host.config.snapshots?.keep) });
+  return await syncCommand(dir, io, parsed, observer || host.config.observer === true, false, env, opts.sync, { path: configPath, snapshots: host.config.snapshots?.dir });
 }
 
 interface Beside {
   readonly path: string;
   readonly snapshots: string | undefined;
-  readonly keep: number;
 }
 
 export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, observer: boolean, namedDir: boolean, env: Record<string, string | undefined>, seam: SyncSeam = {}, config?: Beside): Promise<number> {
@@ -138,10 +138,16 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
   }
 }
 
+/** The copy from before sync, its day, and what going back to it costs. Said when sync is turned on, and by `sync` until it goes. */
+const howBack = (w: WayBack): string =>
+  `You can go back to how this memory was before sync: a copy is in ${w.where}, until ${readableDate(w.until)}: that day it is removed, or the next time Counterparts runs after it. Going back to it loses what was saved since, and brings back what was deleted since: you would have to delete that again.`;
+
 function tell(store: Store, io: Io, syncs = true): void {
   const s = syncState(store);
   io.out(syncLine(s, store));
   for (const line of syncNotes(s, store, syncs, "npm")) io.out(`  ${line}`);
+  const w = wayBack(store);
+  if (w !== null && existsSync(w.where)) io.out(`  ${howBack(w)}`);
 }
 
 async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundReport> {
@@ -221,6 +227,7 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     io.err("Not turned on: a copy of this memory is made first, and it couldn't be. Check that the disk has room, and run this again. Nothing was changed.");
     return EXIT.failed;
   }
+  if (copy.is === "made") noteWayBack(store, copy);
   writeSignIn(store.dir, signed.signIn);
   // The id this computer goes by is made with the switch. Put back if the account says no.
   store.syncStep((t) => t.turnOn());
@@ -239,10 +246,6 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
   }
   noteFolders(store);
   io.out("");
-  if (copy.is === "made") {
-    const kept = folder === null ? "until you delete it" : `until about ${readableDate(addDays(localDate(copy.at, store.zone()), config?.keep ?? snapshotsKeptBeside(store.dir)))}, like this computer's other daily backups`;
-    io.out(`You can go back to how this memory was: a copy is in ${copy.where}, ${kept}. Going back loses what was saved here since, and brings back what was deleted since.`);
-  }
   io.out("Signed in. Bringing this memory and your online one together. This can take a few minutes the first time; if you stop it, it goes on by itself in the background.");
   const r = await round(store, io, fetch);
   tell(store, io);

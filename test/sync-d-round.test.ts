@@ -11,8 +11,10 @@ import { join } from "node:path";
 import { gitAddress, noteFolder, normalAddress } from "../src/adapters/sync/folders.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
 import { run } from "../src/adapters/cli/index.js";
+import { snapshot } from "../src/adapters/cli/snapshot.js";
+import { Store } from "../src/core/store/index.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
-import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
+import { ROUND, clearSync, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { asWritten } from "../src/core/sync/as-written.js";
@@ -119,6 +121,27 @@ test("a replacement that waits, here or set aside, keeps no print of the old wor
     expect(await run(["remove", old, "--confirm", "--dir", c.dir], { io, now: () => c.now })).toBe(0);
     expect([c.name, keeps(c)]).toEqual([c.name, false]);
   }
+});
+
+test("gone back to the copy from before sync, and turned on again: what was deleted since is deleted again", async () => {
+  const a = await add("a");
+  const id = await save(a, "The kiln needs two hours to cool.");
+  const copy = join(root, "copy");
+  expect(snapshot(a.store, copy).ok).toBe(true);
+  await round(a);
+  const io = { out: () => undefined, err: () => undefined, prompt: async () => id };
+  expect(await run(["remove", id, "--confirm", "--dir", a.dir], { io, now: () => a.now })).toBe(0);
+  await round(a);
+  const was = Store.open({ dir: copy });
+  expect(was.row(id)).toBeDefined();
+  was.syncStep((t) => clearSync(t)); // The real one is made before sync is ever on.
+  turnOn(was, (await log.identity()).log);
+  for (let i = 0; i < 2; i += 1) expect((await syncRound(was, () => through(log))).stopped).toBeNull();
+  // As any delete from another computer: put away at once, and its words gone a day later.
+  expect(was.holdState(id)).not.toBeNull();
+  sweepHeldRemovals(was, { now: was.now() + DAY + 3_600_000 });
+  expect(was.isErased(id)).toBe(true);
+  was.close();
 });
 
 test("an entry read with its words gone, and sent again with them, lands", async () => {

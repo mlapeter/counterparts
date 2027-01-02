@@ -18,6 +18,9 @@ import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { ROUND } from "../src/adapters/sync/round.js";
 import { readSignIn, signInPath, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
 import { stopped, syncNotes, syncState } from "../src/adapters/sync/state.js";
+import { endWayBack, noteWayBack, wayBack } from "../src/adapters/sync/way-back.js";
+import { snapshot, snapshotName } from "../src/adapters/cli/snapshot.js";
+import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { Store } from "../src/core/store/index.js";
 import { planBundle, writeBundle } from "../tools/plugin-bundle/build.js";
 import { STATE, SYNC_TABLES } from "../src/core/sync/tables.js";
@@ -62,6 +65,63 @@ test("a session's start: nothing while sync is off; on, it notes the folder and 
   } finally {
     a.counterpart.close();
   }
+});
+
+test("the copy from before sync stays until the day the person is told, however many backups come after, and goes that day", async () => {
+  const dir = join(root, "store");
+  const day = 86_400_000;
+  const at = Date.now();
+  await cli("init", "--dir", dir);
+  const snaps = join(root, "snapshots");
+  const where = join(snaps, snapshotName(at));
+  const store = Store.open({ dir });
+  expect(snapshot(store, where).ok).toBe(true);
+  const { until } = noteWayBack(store, { at, where });
+  const names = [1, 2, 3].map((n) => snapshotName(at + n * day));
+  for (const n of names) expect(snapshot(store, join(snaps, n)).ok).toBe(true);
+  store.close();
+  expect(await cli("sync", "--dir", dir)).toContain(`You can go back to how this memory was before sync: a copy is in ${where}, until `);
+  // Backups by count would have taken it: it is older than the newest two.
+  const config = { dataDir: dir, snapshots: { dir: snaps, keep: 2 } } as never;
+  const worker = (n: number) => runOnce({ config, embedder: null, now: () => at + n * day, date: new Date(at + n * day).toISOString().slice(0, 10) });
+  await worker(4);
+  expect([existsSync(where), existsSync(join(snaps, names[0]!)), existsSync(join(snaps, names[2]!))]).toEqual([true, false, true]);
+  const started: SpawnPlan[] = [];
+  const start = (n: number): void => {
+    const a = openAdapter({ dataDir: dir }, { command: "/bin/true", args: ["runner"], now: () => at + n * day, spawner: (p: SpawnPlan) => (started.push(p), { pid: 4242 }) });
+    a.noteSession("start", { sessionId: `s${String(n)}`, scope: root });
+    a.counterpart.close();
+  };
+  start(13);
+  expect(started).toHaveLength(0);
+  await worker(13);
+  expect(existsSync(where)).toBe(true);
+  // Its day: with sync off, a session's start alone sends the worker.
+  expect(until > new Date(at + 12 * day).toISOString().slice(0, 10)).toBe(true);
+  start(14);
+  expect(started).toHaveLength(1);
+  await worker(14);
+  expect(existsSync(where)).toBe(false);
+  expect(await cli("sync", "--dir", dir)).not.toContain("before sync");
+});
+
+test("only a backup is ever removed on that day: not another folder, not one inside the store", async () => {
+  const dir = join(root, "store");
+  await cli("init", "--dir", dir);
+  const at = Date.now() - 30 * 86_400_000;
+  const store = Store.open({ dir });
+  for (const where of [join(root, "photos"), join(dir, snapshotName(at))]) {
+    mkdirSync(where);
+    noteWayBack(store, { at, where });
+    expect(endWayBack(store)).toBe("failed");
+    expect(existsSync(where)).toBe(true);
+    rmSync(where, { recursive: true });
+  }
+  // Gone by hand: forgotten, and nothing more.
+  noteWayBack(store, { at, where: join(root, "snapshots", snapshotName(at)) });
+  expect(endWayBack(store)).toBe("removed");
+  expect(wayBack(store)).toBeNull();
+  store.close();
 });
 
 test("an install that doesn't sync says so, and turns nothing on", async () => {
