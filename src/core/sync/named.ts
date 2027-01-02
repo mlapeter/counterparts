@@ -332,6 +332,17 @@ export function causeInRow(store: Pick<Store, "versions">, row: MemoryRow): Caus
 export const waitedFor = (t: SyncTables, by: Ref): readonly Ref[] =>
   t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key >= 'stand.out.' AND key < 'stand.out/' AND instr(value, ?) > 0", JSON.stringify(by)).map((r) => r.key.slice(OUT.length));
 
+/**
+ * A correction whose other memory is on a delete, or stays on its computer, is told as an archive too, under the settle's own
+ * name (`merge/rows.ts`). Where that settle is beaten, the archive is: it is the same word.
+ */
+function settleBeaten(t: SyncTables, old: Ref, c: Cause): boolean {
+  if (c.by !== null || c.why !== CORRECTED) return false;
+  const beaten = t.db.all<{ at: number; detail: string }>("SELECT at, detail FROM contradiction_settles WHERE over = ? AND action = 'settle' AND how = ? AND undone = 1", old, CORRECTED).map(nameInTrail);
+  const ended = allEnded(t).flatMap((e) => e.was.filter((s) => s.over === old && s.how === CORRECTED && !s.stands));
+  return [...beaten, ...ended].some((s) => sameName(s, c));
+}
+
 /** What put it out of recall and stands, the latest last. */
 export function causesStanding(store: Pick<Store, "versions" | "row">, t: SyncTables, old: Ref): readonly Cause[] {
   const known = causesOf(t, old);
@@ -340,5 +351,5 @@ export function causesStanding(store: Pick<Store, "versions" | "row">, t: SyncTa
   // One whose new memory hadn't come yet is in the row without it, under the cause's own moment: the same cause, not another.
   const told = (c: Cause, s: Cause): boolean => (s.by === null ? c.why === s.why && (c.by === null || c.at === s.at || store.row(c.by) === undefined) : c.by === s.by);
   const all = seen === null || known.some((c) => told(c, seen)) ? known : [...known, seen];
-  return all.filter((c) => !causeBack(t, old, c)).sort((x, y) => momentOf(t, x) - momentOf(t, y) || ((x.computer ?? "") < (y.computer ?? "") ? -1 : (x.computer ?? "") > (y.computer ?? "") ? 1 : (x.by ?? "") < (y.by ?? "") ? -1 : 1));
+  return all.filter((c) => !causeBack(t, old, c) && !(known.includes(c) && settleBeaten(t, old, c))).sort((x, y) => momentOf(t, x) - momentOf(t, y) || ((x.computer ?? "") < (y.computer ?? "") ? -1 : (x.computer ?? "") > (y.computer ?? "") ? 1 : (x.by ?? "") < (y.by ?? "") ? -1 : 1));
 }
