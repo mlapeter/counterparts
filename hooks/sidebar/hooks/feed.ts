@@ -16,7 +16,7 @@
  * disagree.
  */
 
-import type { SidebarMeet, SidebarOnboarding, SidebarRow, SidebarSaved } from '../types';
+import type { SidebarMeet, SidebarOnboarding, SidebarRow, SidebarSaved } from '../types/shapes';
 import { MECHS, mechById } from './mechanisms';
 import type { MechId } from './mechanisms';
 import { cells, ellipsizeCells, headCells } from './width';

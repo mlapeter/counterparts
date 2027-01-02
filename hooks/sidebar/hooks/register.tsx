@@ -67,7 +67,7 @@ import type {
   SidebarTheme,
   SidebarToday,
   SidebarView,
-} from '../types'
+} from '../types/shapes'
 import type { BodyProps } from './body'
 import { header } from './desktop'
 import {

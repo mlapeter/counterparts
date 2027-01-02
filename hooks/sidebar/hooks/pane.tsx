@@ -19,7 +19,7 @@
 
 import type { Elements } from 'claude-code'
 
-import type { SidebarScope } from '../types'
+import type { SidebarScope } from '../types/shapes'
 import { shortDir } from './feed'
 import { clip } from './sections'
 import type { Line } from './sections'

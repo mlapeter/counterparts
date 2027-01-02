@@ -161,10 +161,10 @@ function fitSegs(segs: readonly Seg[], w: number): Seg[] {
  * One switch: `view ● sidebar ○ quiet`, the one that is on lit; a click on the row turns it to the other.
  * Narrower than that (an inline pane), the label goes first, then the words are cut.
  */
-function switchLine(label: string, opts: readonly [string, string][], on: string, key: string, w: number): Line {
+function switchLine(label: string, opts: readonly [string, string][], chosen: string, key: string, w: number): Line {
   const dots: Seg[] = []
   for (const [value, word] of opts) {
-    const lit = value === on
+    const lit = value === chosen
     dots.push({ t: ' ', c: P.mid })
     dots.push({ t: lit ? '●' : '○', c: lit ? P.accent : P.dim })
     dots.push({ t: ` ${word}`, c: lit ? P.hi : P.dim })

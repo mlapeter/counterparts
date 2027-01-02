@@ -10,7 +10,7 @@
  * and a dot here mean the same mechanism. Pure data: no `$`, no engine.
  */
 
-import type { SidebarMechId } from '../types';
+import type { SidebarMechId } from '../types/shapes';
 
 export type Rgb = readonly [number, number, number];
 

@@ -9,7 +9,7 @@
  * file (NOTES, "The split").
  */
 
-import type { SidebarScope, SidebarMeet } from '../types'
+import type { SidebarScope, SidebarMeet } from '../types/shapes'
 import type { Glance } from './feed'
 import type { FullPane } from './pane'
 import type { Status } from './status'
