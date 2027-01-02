@@ -34,6 +34,8 @@ type Said = Record<string, unknown>;
 
 /** In M and in what quotes it, and in nothing else: not in a folder's name, a session's or an id. */
 export const WORD = "zorblat";
+/** In M's title alone, where the carrier is `update`. */
+const TITLE_WORD = "quimbel";
 export const M_SAYS = "The zorblat kettle stands behind seven copper pans on the third shelf of the boathouse.";
 /** M whole: long enough to fill pages of its own in the database file, which a row that is emptied leaves behind there. */
 const M_WHOLE = `${M_SAYS} ${Array.from({ length: 110 }, (_, i) => `Hook ${String(i)} holds ladle number ${String(i * 7 + 3)}.`).join(" ")} The last ladle is the zorblat one.`;
@@ -259,6 +261,7 @@ export class Orders {
   }
   /** Time goes by, and the server is up all the while. */
   async pass(ms: number, whole = true): Promise<void> {
+    this.titleTold();
     time.pass(ms);
     await this.onlineTimer();
     if (whole) await this.worker(this.at("O"));
@@ -286,7 +289,7 @@ export class Orders {
   private later = new Set<string>();
   async saveM(n: Name): Promise<void> {
     // An open item, so that it stands in the wake the worker saves.
-    const more: Said = { settles: "when it is mended", title: this.carrier === "update" ? "The zorblat kettle and its pans" : "Where a kettle stands" };
+    const more: Said = { settles: "when it is mended", title: this.carrier === "update" ? "The quimbel kettle and its pans" : "Where a kettle stands" };
     if (this.carrier === "feeling") more["feelings"] = [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "how the zorblat lid caught the light that evening" }];
     const id = await this.save(this.at(n), M_WHOLE, more);
     this.m.set(n, id);
@@ -312,6 +315,7 @@ export class Orders {
   }
   async remove(n: Name): Promise<void> {
     const id = this.seen(n)!;
+    if (this.qs.some((x) => this.at(n).store.row(x) !== undefined)) this.titleStays = true;
     time.pass(1_000);
     await this.at(n).server.call("recall", { ids: [id] });
     const r = sc(await this.at(n).server.call(n === "O" ? "delete_memory" : "remember", n === "O" ? { id } : { remove: { id } }));
@@ -459,6 +463,20 @@ export class Orders {
 
   /** Where the word is in a place: `table.column [row's kind]`, or `file` with why no row says it. */
   words(p: Place): string[] {
+    return [...this.saying(p, WORD), ...(this.carrier === "update" && !this.titleStays ? this.saying(p, TITLE_WORD).map((x) => `M's title in ${x}`) : [])];
+  }
+  /**
+   * A TITLE THAT A NEWER WORDING TOOK OVER stays with it, where that one was there as the delete was made, or had reached
+   * the account before the old one was erased there: others have it under that title by then (`World.takenOver` in
+   * `sync-end-to-end-kit.ts`). Any other goes.
+   */
+  private titleStays = false;
+  private titleTold(): void {
+    const o = this.places.get("O");
+    if (this.carrier !== "update" || o === undefined || this.m.size === 0) return;
+    if (this.stands(o) !== "gone" && this.qs.some((id) => o.store.row(id)?.title?.includes(TITLE_WORD) === true)) this.titleStays = true;
+  }
+  private saying(p: Place, WORD: string): string[] {
     const out: string[] = [];
     const files = filesSaying(p.dir, WORD);
     if (files.length === 0) return out;
@@ -560,7 +578,8 @@ export class Orders {
           if (new Set(texts.values()).size > 1) say("undone, and not the same words everywhere", `${kindOf(id, this)}: ${[...texts].map(([n, t]) => `${n} "${t.slice(0, 60)}"`).join("; ")}`);
           else if (/redacted|taken out/i.test([...texts.values()][0]!)) say("undone, and its words are gone", kindOf(id, this));
         }
-        if (!this.laterStands(all[0]!)) for (const p of all) for (const t of ["taken out with a deleted memory", "no longer kept"]) if (p.store.syncRead((x) => JSON.stringify(x.db.all("SELECT why AS w FROM contradiction_settles UNION ALL SELECT reason FROM core_events UNION ALL SELECT reason FROM versions UNION ALL SELECT meta FROM memories")).includes(t)) === true) say("undone, and a reason is gone", p.name);
+        // One that joins once the log has let its words go gets a reason's place without the reason, with no delete at all.
+        if (!this.laterStands(all[0]!)) for (const p of all.filter((x) => x.name !== "C" && x.name !== "D")) for (const t of ["taken out with a deleted memory", "no longer kept"]) if (p.store.syncRead((x) => JSON.stringify(x.db.all("SELECT why AS w FROM contradiction_settles UNION ALL SELECT reason FROM core_events UNION ALL SELECT reason FROM versions UNION ALL SELECT meta FROM memories")).includes(t)) === true) say("undone, and a reason is gone", p.name);
       }
     }
     if (!early && this.clean !== null)
