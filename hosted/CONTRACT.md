@@ -149,7 +149,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     the email is sent without being awaited, so the response time doesn't say it either. Every ask, refused or not,
     writes one `login_links` row in one commit (a refused one is dead on arrival and keeps no address), so the disk
     write doesn't say it. Rows a day past expiry are swept by the next ask.
-13. **Every form is CSRF-bound** (an HMAC of the browser cookie) and Origin-checked. After login, only our own paths
+13. **Every form is CSRF-bound** (an HMAC of the browser cookie, and on a signed-in page of the person it was shown to, so
+    a page opened as one person does nothing once the browser is signed in as another) and Origin-checked. After login, only our own paths
     (`/account`, `/dashboard/`, an Allow page) are followed, checked on the path AFTER dot-segments resolve: `//evil`, `/\evil`,
     `/oauth/..//evil` and schemes all fall back to `/account`. Under `/oauth/` only an Allow page
     (`/oauth/allow/<uid>`), and bare: no query, no fragment (ACC2, 2026-12-04). Never `/oauth/authorize?…`, whose
