@@ -250,25 +250,27 @@ export class Orders {
   async turn(n: Name, whole = true): Promise<void> {
     const p = this.at(n);
     time.pass(5_000);
+    const apart = this.erasedApart(p);
     if (this.on(n)) {
       const r = await syncRound(p.store, () => p.log!, { between: () => void sweepHeldRemovals(p.store) });
       if (r.stopped !== null) this.found.push({ what: "a round stopped", where: `${n}: ${r.stopped} ${p.store.syncRead((t) => t.get("round.trouble")) ?? ""}` });
     }
-    const apart = this.on(n) ? [] : this.erasedApart(p);
-    if (whole) await this.worker(p);
+        if (whole) await this.worker(p);
     // A KNOWN LIMIT (`sync/CONTRACT.md` 13, known difference 6): the same sentence saved on two computers, one deleted and
-    // erased with sync off before that computer had heard of the other's. The other's is a memory of its own, and stands.
-    for (const { id, others } of apart) if (p.store.isErased(id)) for (const x of others) this.later.add(x);
+    // erased before that computer had heard of the other's: with sync off, or with sync on and the other's not sent yet. The
+    // other's is a memory of its own, and stands. A round reads to the end and then erases, so one that it could have heard
+    // of is known here by now, and both have to go.
+    for (const { id, others } of apart) if (p.store.isErased(id) && others.every((x) => this.unknown(p, x))) for (const x of others) this.later.add(x);
     this.complete();
   }
+  private readonly unknown = (p: Place, id: string): boolean => p.store.row(id) === undefined && p.store.syncRead((t) => t.here(id)) === id;
   /** Deleted here and not erased yet, where nothing here knows of the others with the same words. */
   private erasedApart(p: Place): { readonly id: string; readonly others: readonly string[] }[] {
     const ids = [...this.m.values()];
-    const unknown = (id: string): boolean => p.store.row(id) === undefined && p.store.syncRead((t) => t.here(id)) === id;
     return ids
       .filter((id) => this.deleted.get(`${p.name} ${id}`) === "asked" && p.store.holdState(id) !== null && !p.store.isErased(id))
       .map((id) => ({ id, others: ids.filter((x) => x !== id) }))
-      .filter(({ others }) => others.length > 0 && others.every((x) => unknown(x) && ![...this.deleted.keys()].some((k) => k.endsWith(` ${x}`))));
+      .filter(({ others }) => others.length > 0 && others.every((x) => this.unknown(p, x) && ![...this.deleted.keys()].some((k) => k.endsWith(` ${x}`))));
   }
   private async worker(p: Place): Promise<void> {
     const out = await runOnce({ config: { dataDir: p.dir, timeZone: ZONE, injectionBudgetBytes: 9_000, snapshots: { enabled: false } } as never, embedder: null, build: null, session: `sess_${p.name}_w` });
