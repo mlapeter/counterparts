@@ -352,10 +352,11 @@ describe("the log in a person's store", () => {
   test("words in the write-ahead file, which can't be emptied while backups read from it: written over once it has begun again and stood so for two looks", () =>
     onStore(async ({ log, clock, store }) => {
       const file = paths.operational(store.dir);
-      await add(log, save("mem_a", "heron one"));
+      // Words that are nowhere else: a memory that was applied would hold them too.
+      store.syncStep((t) => t.set("words", "heron one ".repeat(2_000)));
       await settle(store);
       const backup = backupOf(file);
-      await log.blank(await idOf(log), ["mem_a"]);
+      store.syncStep((t) => (t.set("words", null), t.set(RECLAIM_KEY, "1")));
       const look = async (): Promise<number> => (clock.at = (await settle(store))!);
       assert.equal(await settle(store), NOON + MINUTE);
       clock.at += MINUTE;
@@ -409,7 +410,7 @@ describe("the log in a person's store", () => {
       backup.close();
     }));
 
-  test("it is not done in another round than the one looked at, nor while somebody writes; and nobody's save is lost to it", { skip: cutsIt }, () =>
+  (cutsIt ? test.skip : test)("it is not done in another round than the one looked at, nor while somebody writes; and nobody's save is lost to it", () =>
     onStore(async ({ log, store }) => {
       const { file, backup } = await behind(store, log);
       const round = roundOf(file)!;
@@ -436,7 +437,7 @@ describe("the log in a person's store", () => {
       backup.close();
     }));
 
-  test("more than is done at once is said once and left for hours, with the store as it was; then it is tried again", { skip: cutsIt }, () =>
+  (cutsIt ? test.skip : test)("more than is done at once is said once and left for hours, with the store as it was; then it is tried again", () =>
     onStore(async ({ log, clock, store }) => {
       const { file, backup } = await behind(store, log, "The boat is on the slip. ".repeat(2_000));
       const little = { ...BOUNDS, bytes: 8_192 };
