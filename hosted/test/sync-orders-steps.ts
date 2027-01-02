@@ -131,8 +131,7 @@ export async function take(w: Orders, s: Step): Promise<boolean> {
       await w.remove(p);
       return true;
     case "u":
-      await w.undo(p);
-      return true;
+      return await w.undo(p);
     case "n":
       await w.saveN(p);
       return true;
@@ -140,8 +139,7 @@ export async function take(w: Orders, s: Step): Promise<boolean> {
       await w.remove(p, "N");
       return true;
     case "v":
-      await w.undo(p, "N");
-      return true;
+      return await w.undo(p, "N");
     case "e":
       await w.erase(p, "N");
       return true;

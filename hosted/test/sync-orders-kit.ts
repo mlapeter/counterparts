@@ -169,6 +169,8 @@ export class Orders {
   readonly deleted = new Map<string, "asked" | "undone">();
   private readonly deletedN = new Map<string, "asked" | "undone">();
   private readonly askedOf = (who: Who): Map<string, "asked" | "undone"> => (who === "M" ? this.deleted : this.deletedN);
+  /** When it was last deleted, anywhere. */
+  private readonly askedAt = new Map<Who, number>();
   /** Where one of them was erased, `<place> <who>`: it may come back there, undone elsewhere. */
   private readonly erasedAt = new Set<string>();
   private controlWas = "";
@@ -368,6 +370,7 @@ export class Orders {
     await this.at(n).server.call("recall", { ids: [id] });
     const r = sc(await this.at(n).server.call("remember", { remove: { id } }));
     const got = r["remove"] as Said;
+    this.askedAt.set(who, time.now());
     if (got["ok"] !== true) throw new Error(`remove: ${JSON.stringify(r).slice(0, 400)}`);
     this.askedOf(who).set(`${n} ${id}`, "asked");
   }
@@ -380,15 +383,18 @@ export class Orders {
     if (code !== 0) throw new Error(`erase: ${told.join(" ").slice(0, 400)}`);
     this.askedOf(who).set(`${n} ${id}`, "asked");
   }
-  async undo(n: Name, who: Who = "M"): Promise<void> {
+  /** False: the 24 hours were over, and it was said so. */
+  async undo(n: Name, who: Who = "M"): Promise<boolean> {
     const id = this.held(n, who)!;
     time.pass(1_000);
     await this.at(n).server.call("recall", { handle: "deleted" });
     const r = sc(await this.at(n).server.call("remember", { remove: { id, undo: true } }));
     const got = r["remove"] as Said | undefined;
+    if (got?.["ok"] !== true && got?.["reason"] === "not-shown" && time.now() - (this.askedAt.get(who) ?? 0) > 24 * HOUR) return false;
     // Sent already: it is asked for, and counts once it reaches the account.
     if (got?.["ok"] !== true && got?.["reason"] !== "waits-for-account") throw new Error(`undo: ${JSON.stringify(r).slice(0, 400)}`);
     this.askedOf(who).set(`${n} ${id}`, "undone");
+    return true;
   }
 
   /** Something felt about M, where it can be read. */
