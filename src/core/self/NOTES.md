@@ -4041,7 +4041,9 @@ and a file that would not be written. The sign is the earlier version the cut ke
   quoted sentences, as a second net for a write that names no version, until the next night has cut them; `--now` settles
   that record at once, as it always did.
 - **Read and written in one transaction** (`Store#inOneWrite`; the page written, cut, restored or kept): an erase another
-  process finished between the two had its words put back for good.
+  process finished between the two had its words put back for good. The index comes after the
+  commit: inside, every set-down could wait for a busy index with the store locked, and with twelve of them another
+  session's save failed.
 - **A page sent back exactly as shown is the stored one**, also where two paragraphs look alike without the sentence.
 - **In a store under 100 memories** DEL1 doesn't look by words, and its answer sounded as if exact quotations had been
   found. Chapters, summaries and handoffs that say the memory word for word are named there, and stay as written.

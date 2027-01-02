@@ -359,3 +359,67 @@ test("the page's history still says who wrote each version, and why, after an er
   expect(w.c.selfPageVersions().map((v) => [v.seq, v.reason, v.by])).toEqual([[3, "the second", "writer"], [2, "the first", "owner"]]);
   w.c.close();
 });
+
+/** A page of seven lines and a night that sets six of them down; each line has a word of its own. */
+const LINES = ["walrusine", "lanternfish", "okapiton", "marzipane", "plumiron", "bluedrawer"].map((x) => `I learned that the ${x} ropes need tar before every winter storm.`);
+function settingDown(w: World): readonly string[] {
+  w.c.revisePage(`## Core\n\nI stay.\n\n## Lately\n\n${LINES.map((x) => `- ${x}`).join("\n")}`, { reason: "first", by: "owner" });
+  const out = w.night("## Core\n\nI stay.\n\n## Lately\n\n- New words.", { setDown: LINES.map((line) => ({ line, why: "done" })) });
+  expect(out.setDown?.ids).toHaveLength(6);
+  return out.setDown?.ids ?? [];
+}
+const found = (c: Counterpart): number => ["walrusine", "lanternfish", "okapiton", "marzipane", "plumiron", "bluedrawer"].filter((x) => c.store.search(x, 5).length > 0).length;
+
+test("a page is written while the index is busy: nobody else waits for that, and the index follows", () => {
+  const w = open();
+  const other = Counterpart.open({ dir: w.dir, now: w.now, timeZone: "UTC", identity: { name: "Mike" } });
+  other.store["ops"].exec("PRAGMA busy_timeout = 1");
+  // Another process holds the index for long, as an erase does.
+  other.store["cache"].exec("BEGIN IMMEDIATE");
+  const reindex = w.c.store["reindexThese"].bind(w.c.store);
+  const saved: string[] = [];
+  let tries = 0;
+  w.c.store["reindexThese"] = (ids) => {
+    tries += 1;
+    // While this one waits for the index, the other saves.
+    other.store.setMeta(`test.saved.${String(tries)}`, "yes");
+    saved.push(other.store.getMeta(`test.saved.${String(tries)}`) ?? "");
+    return reindex(ids);
+  };
+  const ids = settingDown(w);
+  expect([...new Set(saved)]).toEqual(["yes"]);
+  // One wait for the two page writes each, not one for every line.
+  expect(tries).toBe(2);
+  expect(w.c.store.pendingIndexIds()).toEqual(expect.arrayContaining([...ids]));
+  other.store["cache"].exec("ROLLBACK");
+  w.c.store["reindexThese"] = reindex;
+  // The worker, or this process a little later.
+  expect(other.store.reindexPending().failed).toBe(0);
+  expect([found(other), found(w.c), other.store.pendingIndexIds()]).toEqual([6, 6, []]);
+  other.close();
+  w.c.close();
+});
+
+test("a page's set-downs reach the index when it is made anew just before the commit, and when the process ends just after it", () => {
+  for (const ends of [false, true]) {
+    const w = open();
+    const other = Counterpart.open({ dir: w.dir, now: w.now, timeZone: "UTC", identity: { name: "Mike" } });
+    const store = w.c.store;
+    const write = store.inOneWrite.bind(store);
+    store.inOneWrite = <T>(fn: () => T): T =>
+      write(() => {
+        const made = fn();
+        if (!ends) other.store.rebuildCache();
+        return made;
+      });
+    // Ended between the commit and the index: nothing after the commit happens.
+    if (ends) store["reindexThese"] = () => ({ indexed: 0, deindexed: 0, failed: 1, left: 0 });
+    const ids = settingDown(w);
+    if (ends) expect(other.store.pendingIndexIds()).toEqual(expect.arrayContaining([...ids]));
+    else expect([found(other), store.pendingIndexIds()]).toEqual([6, []]);
+    w.c.close();
+    other.store.reindexPending();
+    expect(found(other)).toBe(6);
+    other.close();
+  }
+});

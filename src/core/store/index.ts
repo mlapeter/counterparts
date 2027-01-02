@@ -1587,11 +1587,41 @@ export class Store {
 
   /**
    * READ AND WRITE WITH NOBODY IN BETWEEN: `fn` inside one write transaction, which another process's erase waits for.
-   * For a write that puts back what it has just read (my page, 2027-01-02). Short, and nothing in it waits.
+   * For a write that puts back what it has just read (my page, 2027-01-02).
+   *
+   * THE INDEX COMES AFTER THE COMMIT, as an undo's does (`reindexUndone`). Inside, each save of a set-down could wait for a
+   * busy index while nobody else could save, and an index made anew meanwhile couldn't see the rows. Inside they only go
+   * on the index's list, with the write itself: ended in between, the worker indexes them.
    */
   inOneWrite<T>(fn: () => T): T {
-    return this.mutate("inOneWrite", fn);
+    if (this.toIndex !== null) return this.mutate("inOneWrite", fn);
+    const ids = (this.toIndex = new Set<string>());
+    let out: T;
+    try {
+      out = this.mutate("inOneWrite", () => {
+        const made = fn();
+        for (const id of ids) this.pendIndex(id);
+        return made;
+      });
+    } finally {
+      this.toIndex = null;
+    }
+    let busy = false;
+    for (const id of ids) {
+      try {
+        // One wait for a busy index, not one for each.
+        if (!busy) busy = this.hardlyWaiting(() => this.reindexThese([id])).failed > 0;
+      } catch {
+        busy = true;
+      }
+      if (busy) this.indexAgainSoon(id);
+      else for (const w of this.writtenMeanwhile) w.add(id);
+    }
+    return out;
   }
+
+  /** What a write inside `inOneWrite` saved, to be indexed once that is committed. */
+  private toIndex: Set<string> | null = null;
 
   /** The one slot `guardWrites` fills. */
   private writeGuard: ((site: string) => void) | null = null;
@@ -7515,6 +7545,11 @@ export class Store {
    * other failure still throws, as before.
    */
   private indexOne(doc: ProseDoc, sameWords = false): void {
+    if (this.toIndex !== null) {
+      // One whose words stayed is in the index as it is.
+      if (!sameWords) this.toIndex.add(doc.id);
+      return;
+    }
     try {
       this.hardlyWaiting(() => this.indexOneNow(doc, sameWords));
       // One whose words stayed kept its vector, whatever that was made of.
@@ -7621,6 +7656,7 @@ export class Store {
    * worker brings box 3 in line with what the row IS by then (`reindexPending`).
    */
   private deindexOne(id: string): void {
+    if (this.toIndex !== null) return void this.toIndex.add(id);
     try {
       this.hardlyWaiting(() => deindexDoc(this.cache, id));
     } catch (err) {
