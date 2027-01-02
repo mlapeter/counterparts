@@ -86,7 +86,8 @@ export async function rig(dataRoot: string, extra: Partial<AppOptions> = {}): Pr
   // first. A free-port probe races with other test files' listeners (Node's parallel runner): when the bind loses,
   // drop that app and try a new port rather than fail the test.
   for (let attempt = 1; ; attempt++) {
-    const port = await freePort();
+    // A restart of the one before, at its address: `extra.publicOrigin`.
+    const port = extra.publicOrigin !== undefined && attempt === 1 ? Number(new URL(extra.publicOrigin).port) : await freePort();
     const origin = `http://127.0.0.1:${String(port)}`;
     const app = createApp({
       dataRoot: join(dataRoot, "data"),

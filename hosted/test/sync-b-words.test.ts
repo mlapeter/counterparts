@@ -28,8 +28,8 @@ import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
 import { formFields, tempRoot } from "./helpers.js";
-import { connect, csrfOf, firstCall, rig } from "./oauth-rig.js";
-import type { Browser, Rig } from "./oauth-rig.js";
+import { Browser, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
 import { HOUR, action, call, computer, hold, release, save } from "./sync-b-kit.js";
 import type { Computer } from "./sync-b-kit.js";
 
@@ -180,8 +180,8 @@ describe("words leave the log", () => {
 
   test("when the last computer goes, at once: taken off on the account page, or signing itself out", () =>
     world(async (w) => {
-      for (const how of ["page", "itself"] as const) {
-        const a = await w.join(how);
+      for (const how of ["page", "itself", "cut off"] as const) {
+        const a = await w.join(how.replace(" ", "-"));
         const words = `The ferry bell rings twice (${how}).`;
         await told(a, words);
         await a.round();
@@ -190,16 +190,20 @@ describe("words leave the log", () => {
           const html = await (await a.signedIn.browser.go("/account")).text();
           const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
           await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
+        } else if (how === "cut off") {
+          // Its refresh token used twice, which ends the sign-in: somebody else may have it.
+          const refresh = (): Promise<Response> => fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
+          assert.deepEqual([(await refresh()).status, (await refresh()).status], [200, 400]);
         } else {
           const res = await fetch(`${w.r.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: a.signedIn.refresh, token_type_hint: "refresh_token", client_id: a.signedIn.clientId }) });
           assert.equal(res.status, 200);
         }
         assert.equal(await w.inLog(words), false, how);
         // On again: from what the online memory holds.
-        const again = await w.join(`${how}2`);
+        const again = await w.join(`${how.replace(" ", "-")}2`);
         await again.round();
         assert.ok(again.m.store.list({ archived: false }).some((id) => again.says(id) === words));
-        const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
+        const row = (await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!)).find((c) => c.active);
         const html = await (await again.signedIn.browser.go("/account")).text();
         await again.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
       }
@@ -244,6 +248,39 @@ describe("and nobody misses anything", () => {
         await next.app.start();
         assert.deepEqual([ann, ben].map((id) => next.app.accounts.removalDueAt(id) !== null), [sync, false]);
         await next.close();
+      }
+    } finally {
+      remove();
+    }
+  });
+
+  test("a computer taken off, or signed out, while the switch is off is waited for no more once it is on again", async () => {
+    const { root, remove } = tempRoot("sync-b-off");
+    try {
+      const first = await rig(root, { sync: true });
+      const a = await computer(first, "cmp_a", { email: ANN });
+      const b = await computer(first, "cmp_b", { browser: a.signedIn.browser });
+      const c = await computer(first, "cmp_c", { browser: a.signedIn.browser });
+      await first.close();
+      const off = await rig(root, { sync: false, publicOrigin: first.origin });
+      const person = off.app.accounts.personByIdentity("email", ANN)!;
+      const rows = await off.app.oauth.connections.computers(person);
+      assert.equal(rows.length, 3);
+      assert.equal((await fetch(`${off.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: b.signedIn.refresh, token_type_hint: "refresh_token", client_id: b.signedIn.clientId }) })).status, 200);
+      const browser = new Browser(off.origin);
+      await signInByLink(off, browser, ANN, "", "/account");
+      const html = await (await browser.go("/account")).text();
+      const ofA = a.signedIn.clientId;
+      const grant = off.app.oauth.store.grantsOf(person).find((g) => g.clientId === ofA)!.id;
+      assert.equal((await browser.form("/account/disconnect", { csrf: csrfOf(html), id: grant })).status, 303);
+      await off.close();
+      const on = await rig(root, { sync: true, publicOrigin: first.origin });
+      try {
+        const left = (await on.app.tenants.withTenant(on.app.accounts.person(person)!.storeId!, {}, async (_t, s) => s.counterpart.store.syncRead((t) => t.db.all<{ id: string; left_at: number | null }>("SELECT id, left_at FROM sync_computers ORDER BY id"))))!;
+        assert.deepEqual(left.map((x) => [x.id, x.left_at !== null]), [["cmp_a", true], ["cmp_b", true], ["cmp_c", false]]);
+        assert.equal((await call(on.origin, c.token, "identity")).status, 200);
+      } finally {
+        await on.close();
       }
     } finally {
       remove();

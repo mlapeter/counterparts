@@ -184,22 +184,30 @@ export class StoreLog implements AccountLog {
     });
   }
 
-  /** These are the person's sign-ins that still stand: a computer whose last one isn't among them has left. It joins again by registering. */
-  stillSignedIn(connections: readonly string[]): void {
+  /**
+   * These are the person's sign-ins that still work: a computer whose last one isn't among them has left, and is waited
+   * for no more. It joins again by registering. `listed`: those their account page still shows, a dead one too, which
+   * keeps the name they know it by until they take it off.
+   */
+  stillSignedIn(working: readonly string[], listed: readonly string[] = working): void {
     this.store.syncStep((t) => {
-      for (const c of t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL")) {
-        if (connections.includes(t.get(SIGN_IN_KEY + c.id) ?? "")) continue;
-        t.db.run("UPDATE sync_computers SET left_at = ?, name = NULL WHERE id = ?", this.store.now(), c.id);
+      for (const c of t.db.all<{ id: string; left_at: number | null } & Row>("SELECT id, left_at FROM sync_computers")) {
+        const connection = t.get(SIGN_IN_KEY + c.id) ?? "";
+        if (c.left_at === null && !working.includes(connection)) {
+          t.db.run("UPDATE sync_computers SET left_at = ? WHERE id = ?", this.store.now(), c.id);
+          // The last one: nobody is left to read the words, so they go at the end of this turn.
+          if (!connected(t)) t.set(WORDS.LOOKED, LOOK_NOW);
+        }
+        if (listed.includes(connection) || (c.left_at !== null && connection === "")) continue;
+        t.db.run("UPDATE sync_computers SET name = NULL WHERE id = ?", c.id);
         t.set(SIGN_IN_KEY + c.id, null);
-        // The last one: nobody is left to read the words, so they go at the end of this turn.
-        if (!connected(t)) t.set(WORDS.LOOKED, LOOK_NOW);
       }
     });
   }
 
   /** The person's computers that have joined, by sign-in, and what each is called. */
   names(): ReadonlyMap<string, string | null> {
-    return this.look((t) => new Map(t.db.all<{ id: string; name: string | null } & Row>("SELECT id, name FROM sync_computers WHERE left_at IS NULL").flatMap((c) => {
+    return this.look((t) => new Map(t.db.all<{ id: string; name: string | null } & Row>("SELECT id, name FROM sync_computers").flatMap((c) => {
       const connection = t.get(SIGN_IN_KEY + c.id);
       return connection === undefined ? [] : [[connection, c.name] as const];
     })));
@@ -208,7 +216,7 @@ export class StoreLog implements AccountLog {
   /** The person calls the computer signed in by `connection` something else. False: it isn't here. */
   rename(connection: string, name: string): boolean {
     return this.store.syncStep((t) => {
-      const c = t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers WHERE left_at IS NULL").find((x) => t.get(SIGN_IN_KEY + x.id) === connection);
+      const c = t.db.all<{ id: string } & Row>("SELECT id FROM sync_computers").find((x) => t.get(SIGN_IN_KEY + x.id) === connection);
       if (c !== undefined) t.db.run("UPDATE sync_computers SET name = ? WHERE id = ?", name, c.id);
       return c !== undefined;
     });

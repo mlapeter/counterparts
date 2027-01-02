@@ -358,6 +358,19 @@ describe("the log in a person's store", () => {
       assert.deepEqual(got.entries.map((e) => (e.action as AnyAction).payload).map((p) => (p === null ? null : (p as { saw: string }).saw)), [null, "", hashText(two)]);
     }));
 
+  test("a computer whose sign-in ran out is waited for no more, and keeps its name until its person takes it off", () =>
+    onStore(async ({ log }) => {
+      log.register({ computer: "cmp_desk", name: "Desk", level: 1, connection: "con_desk" });
+      log.register({ computer: "cmp_attic", name: "Attic", level: 1, connection: "con_attic" });
+      log.stillSignedIn(["con_desk"], ["con_desk", "con_attic"]);
+      assert.ok(!log.computers().computers.some((c) => c.id === "cmp_attic"));
+      assert.equal(log.names().get("con_attic"), "Attic");
+      assert.ok(log.rename("con_attic", "Loft"));
+      log.stillSignedIn(["con_desk"]);
+      assert.equal(log.names().has("con_attic"), false);
+      assert.equal(log.names().get("con_desk"), "Desk");
+    }));
+
   test("a thousand pages emptied at once are one look through the pages, not a thousand", () =>
     onStore(async ({ log }) => {
       const bodies = Array.from({ length: 4_000 }, (_, i) => `Page ${String(i)}: ${"the slip, the winch and the boat. ".repeat(12)}`);
