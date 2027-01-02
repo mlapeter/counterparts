@@ -109,9 +109,15 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 
 **A tag taken off while sync was off** is a known limit: it comes back, since the rows say which tags there are and not which were taken off.
 
+**A tag taken off, not sent yet when its memory is deleted**, comes back with the undo of that delete, on every computer: the entry is taken back with the memory, and the rows say which tags there are and not which were taken off. A known limit too.
+
 **Handoffs of a project never opened here** wait on a computer as long as the online memory carries one (30 days), outside the limit on what may wait, and then end. They keep nothing else out.
 
 **A night's merge made while sync was off** is a known limit. The others get the merged memory and not that it was made of two: the two stay in recall there beside it, until their own nights see it. A person who asks there finds the same thing said twice, in two wordings. Nothing is lost.
+
+**A night's merge that is deleted on the computer that dreamed it, where sync goes off and on before the erase**, is a known limit: what it was made of is back in recall everywhere, and stays half as strong on a computer that joins later, and now and then on the others. No words are lost.
+
+**The same words saved on two computers, and one of the two corrected before its computer heard of the other**: a known limit for now. There the old wording stays in recall beside the correction; on the others the two were one, and it is put away. To tell this from words said again after a correction, the save has to say whether its computer had the other one already; a clock must not decide it.
 
 **Two small differences that can stay** are known limits too; neither says a word of anything, and no memory is missing. A memory replaced by one that was erased since is put away on every computer, and only some of them name what replaced it: opened by its id, it says "Replaced by" and the erased memory's id there. And an open question between two memories that took one's place, closed again before the others heard of both, is noted as withdrawn on the computer that had asked it, and not at all on the others: nobody is asked anything.
 

@@ -151,3 +151,20 @@ for (const off of [false, true])
       for (const c of [b, late]) expect([c.name, now(c)]).toEqual([c.name, now(a)]);
       expect(a.store.row(x)?.archived).toBe(how === "changed" ? 0 : 1);
     });
+
+for (const how of ["corrected", "changed"])
+  test(`${how} by one that is erased since: a computer that joins later says so in the same words, and names no id that isn't there`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const x = await save(a, ONE);
+    await rounds(a, b);
+    const y = String((await a.remember({ text: TWO, updates: x, how }))["id"]);
+    await rounds(a, b);
+    await remove(b, y);
+    await rounds(b, a);
+    await aDayAndMore(a, b);
+    const late = await add("attic");
+    await rounds(late, a, b);
+    const says = async (c: Computer): Promise<unknown> => ((await c.server.call("recall", { ids: [x] })).structuredContent["memories"] as { standing?: string }[])[0]?.standing;
+    expect(late.store.row(y)?.body ?? "").toBe("");
+    for (const c of [a, b, late]) expect([c.name, await says(c)]).toEqual([c.name, how === "corrected" ? "corrected; the correction was erased" : "earlier; its replacement was erased"]);
+  });

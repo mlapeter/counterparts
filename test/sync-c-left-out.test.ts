@@ -364,7 +364,7 @@ for (const ahead of [0, 10 * 60_000, 2 * HOUR])
     // As the online memory's search does: what still says the erased one is emptied in the log.
     const id = (await log.identity()).log;
     const page = await log.read(id, 0, 1_000);
-    expect(await log.blank(id, [], page.ok ? page.entries.filter((e) => JSON.stringify(e.action).includes("marzipan")).map((e) => e.action.id) : [])).toMatchObject({ blanked: 1 });
+    expect(await log.blank(id, [], page.ok ? page.entries.filter((e) => JSON.stringify(e.action).includes("marzipan")).map((e) => (e.action as AnyAction).id) : [])).toMatchObject({ blanked: 1 });
     await rounds(a, b);
     expect([a, b].map((c) => c.store.row(x)?.body)).toEqual(["The old loom went to the mill.", "The old loom went to the mill."]);
   });
