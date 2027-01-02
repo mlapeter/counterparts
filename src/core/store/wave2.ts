@@ -445,6 +445,11 @@ export function cueEdgesOf(store: Store, memoryId: string): CueEdgeRow[] {
   );
 }
 
+/** Every word a pair leads out of. */
+export function cueTokens(store: Store): string[] {
+  return has(store, "cue_edges") ? ops(store).all<{ token: string }>("SELECT DISTINCT token FROM cue_edges").map((r) => r.token) : [];
+}
+
 /** Write absolute pairs (inside the caller's transaction); a weight at or below 0 deletes its row. Returns the rows handled. */
 export function writeCueEdges(store: Store, rows: readonly CueEdgeWrite[], at: number): number {
   if (rows.length === 0 || !has(store, "cue_edges")) return 0;

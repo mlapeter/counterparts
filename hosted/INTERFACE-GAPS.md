@@ -25,10 +25,10 @@
    next to the KEK, behind `KeyWrapper`. Not built.
    - Until then, the beta says "your account email is purged from backups within 24 hours", on the account, done and
      202 pages and in DESIGN §5.2.
-   - Why that holds: with `secure_delete` on, snapshots taken after a delete are clean. The pre-delete snapshot and the
-     LTX files after it are pruned within max(interval, retention) plus Litestream's retention lag. The generated config
-     sets 12 h / 12 h (`backup.ts#SNAPSHOT_HOURS`), which leaves 12 h of room for that lag. The lag is unmeasured
-     without the binary; measure it on the first deploy.
+   - Why that holds: with `secure_delete` on, snapshots taken after a delete are clean. What is from before the
+     delete is pruned within 18 h (a snapshot every 6 h, kept 11: `backup.ts#SNAPSHOT_HOURS`), timed with the real
+     Litestream on file replicas. R2's own lag comes on top and is still to measure (RUNBOOK, "The timed run on a test
+     bucket").
 3. **Closed 2026-10-26: the `src/` store contract's `secure_delete` note.** Measured: node:sqlite's default is 0 on
    22.23 and 24.22, and a deleted row stayed in the file through a checkpoint and a close. `openDb` now sets FAST on
    every connection under both runtimes, so tenant memory stores match bun; the removal path's `VACUUM` then
@@ -96,6 +96,10 @@
        waits of 1 to 32 s: 3 trials, 18 exits.
      - Every trial gave back every answered memory, person and invite. The one row that differed was the
        `accounts.sqlite` heartbeat, a time the restored server writes itself.
+     - **Not the whole story (2027-01-01).** One case these trials didn't make does lose rows: the `-wal` folded and begun
+       again while Litestream is away, with the last piece it had read still in place past the new end. 0.5.17 then reads
+       on from the new beginning. Reproduced through the server, and closed by a look before every start (`wal.ts`, NOTES
+       "Backups that let go, and that never fall quietly behind").
      - Not tried: R2 itself, the full 60 s wait, a fold of `oauth.sqlite`, and a volume lost BEFORE Litestream is back
        and has uploaded. What was written while it was down is then on the volume only, and is lost with it.
 8. **Alerts** (DESIGN §7.1: lag, volume full, 5xx rate, sidecar restarts), and the Fly fallback. Railway's built-in
@@ -116,7 +120,10 @@
     `restore <id>` needs a live store, so our tooling never brings back a deleted store. Two narrow windows remain:
     - control writes Litestream hadn't synced when the volume was lost: an account deleted in the last seconds comes
       back `active`, with its email, and no memory (its key and prefix are gone, and no new key is made);
-    - the 12 h snapshot history, reachable only with a manual `-timestamp`.
+    - the snapshot history (up to 12 h back), reachable only with a manual `-timestamp`.
+    - **Later:** a store that was quiet for 11 hours loses its last full copy the moment a change brings a new one, so a
+      mistake in it can be undone for minutes to hours only (RUNBOOK, "How far back a backup reaches"). Could it keep that
+      copy a while longer when nothing was erased in it?
 
 14. **No global or cost-weighted budget** (the #653 review, L4). The limits are per account and count calls, not
     their cost: a few accounts each inside their own limits, all running heavy calls, still slow everyone (one

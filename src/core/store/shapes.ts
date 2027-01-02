@@ -64,6 +64,8 @@ export interface StoreOptions extends Stance {
    * that has cards. The hosted service sets it (it has no person cards). Absent: the store's settings decide.
    */
   personCards?: "off";
+  /** `OpenDbOptions.walPages` for the store's database (never its cache): hosted sets it, its backups being streamed from the `-wal`. Absent: SQLite's own. */
+  walPages?: number;
   /**
    * THE PROVENANCE CLOCK (LAUNCH-STATUS §I7, `NOTES.md` 2026-09-05).
    *
