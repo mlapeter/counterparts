@@ -6455,15 +6455,14 @@ export class Store {
    * nothing left to do.
    */
   clearOldReflectionWords(): number | null {
-    this.assertWritable("clearOldReflectionWords");
     try {
       const at = this.getMeta(OLD_REFLECTION_WORDS_KEY);
       if (at === "done") return null;
       let n = 0;
       if (at !== "pages") {
-        this.transaction(() => {
+        this.mutate("clearOldReflectionWords", () => {
           n = clearRedactedDetails(this.ops);
-          this.setMeta(OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "pages");
+          this.ops.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", OLD_REFLECTION_WORDS_KEY, n === 0 ? "done" : "pages");
         });
         if (n === 0) return 0;
       }
@@ -6471,7 +6470,9 @@ export class Store {
       const busy = Object.values(this.ops.get<Record<string, number>>("PRAGMA wal_checkpoint(TRUNCATE)") ?? { busy: 1 })[0];
       if (busy === 0) this.setMeta(OLD_REFLECTION_WORDS_KEY, "done");
       return n;
-    } catch {
+    } catch (err) {
+      // A file another process is using, most often. Codes only.
+      this.emit("store.reflection-words.failed", undefined, { code: errorCode(err) });
       return null;
     }
   }
