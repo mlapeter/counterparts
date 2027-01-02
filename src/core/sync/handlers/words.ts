@@ -4,7 +4,7 @@ import { mergeDayArchive } from "../defaults.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
-import { causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
+import { MADE_BY_A_SETTLE, causeBack, causesStanding, nameOf, noteCame, noteCause, noteCauseBack, noteSettleUndone, sameName, settleBack } from "../named.js";
 import { landFields } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, isRow, isWithdrawn, needing, noteWithdrawn, ownAfter, ownUnsettled } from "./order.js";
 import { TWO_SOURCE, actorOf, keepAnswer, outStands, pairFor, questionsOn, saidHere, saidOf, sameSettle, settleStands } from "./stands.js";
@@ -131,8 +131,6 @@ export const flag: Handler<"flag"> = ({ store, tables, action, payload, seq, her
   return { is: out.created ? "applied" : "already" };
 };
 
-/** What a pair's source says when a settle made the pair, and nobody had asked. */
-const MADE_BY_A_SETTLE: ReadonlySet<string> = new Set(["settle", "write", "fulfilled", "dream-merge", "reminder-moved", "fold", "interference", "retell"]);
 const sourceKey = (pair: Ref): string => `stand.source.${pair}`;
 
 /**
@@ -199,7 +197,8 @@ export const settleUndo: Handler<"settle.undo"> = ({ store, tables, action, payl
     if (gone.length > 0) return { is: "already" };
     noteWithdrawn(tables, p.pair);
     // Raised here too, unheard of there: that one is behind this in the log, and is a question still. So is an answer given since.
-    if (pair?.state !== "unsettled" || pair.source === TWO_SOURCE || ownAfter(tables, "flag", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
+    // And another question between the two, asked since.
+    if (pair?.state !== "unsettled" || (pair.id !== here(p.pair) && pair.created_at > action.at) || pair.source === TWO_SOURCE || ownAfter(tables, "flag", seq ?? 0).some((x) => needing(a, b)(x) || needing(p.a, p.b)(x))) return { is: "already" };
     // A proposal made here as well has its own way out, which puts back what it took.
     const out = withdrawSlot(store, { pair: pair.id, actor: actorOf(p.actor), why: p.why });
     return { is: out.ok || store.withdrawContradiction(pair.id) ? "applied" : "already" };

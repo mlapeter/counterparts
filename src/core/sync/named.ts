@@ -59,6 +59,9 @@ function noteSettleBack(t: SyncTables, x: Ref, y: Ref, n: Name): void {
   if (!had.some((b) => b.at === n.at && b.computer === n.computer)) t.set(pairKey(x, y), JSON.stringify([...had, { at: n.at, computer: n.computer }]));
 }
 
+/** What a pair's source says when a settle made the pair, and nobody had asked. */
+export const MADE_BY_A_SETTLE: ReadonlySet<string> = new Set(["settle", "write", "fulfilled", "dream-merge", "reminder-moved", "fold", "interference", "retell"]);
+
 // ── out of recall, and back ─────────────────────────────────────────────────
 
 /** What took its place is asked only where a computer isn't known: a chain is told by the next in it that goes (`merge/rows.ts`), and is the same one. */
@@ -67,7 +70,10 @@ const sameCause = (x: Name & { readonly by: Ref | null }, y: Name & { readonly b
 export const causesOf = (t: SyncTables, old: Ref): readonly Cause[] => list<Cause>(t, outKey(old));
 export function noteCause(t: SyncTables, old: Ref, c: Cause): void {
   const had = list<Cause>(t, outKey(old));
-  if (!had.some((x) => sameCause(x, c))) t.set(outKey(old), JSON.stringify([...had, { at: c.at, computer: c.computer, by: c.by, why: c.why }]));
+  const known = had.find((x) => sameCause(x, c));
+  // The same one, told by a computer that no longer had what took its place, and now by one that does.
+  if (known !== undefined && (known.by !== null || c.by === null)) return;
+  t.set(outKey(old), JSON.stringify([...had.filter((x) => x !== known), { at: c.at, computer: c.computer, by: c.by, why: c.why }]));
 }
 /** Taken back. `why`: only one that went for that reason, for a settle's own name on both its memories. */
 type Back = Name & { readonly by: Ref | null; readonly why?: string };

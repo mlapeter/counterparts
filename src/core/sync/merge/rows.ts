@@ -37,7 +37,7 @@ import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../a
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
-import { OUT, causeBack, causesOf, causesStanding, firstOf, isBeaten, nameInTrail } from "../named.js";
+import { MADE_BY_A_SETTLE, OUT, causeBack, causesOf, causesStanding, firstOf, isBeaten, nameInTrail } from "../named.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";
 import { mergeActionId } from "../record.js";
@@ -703,7 +703,8 @@ class Reader {
    * what it gave way to: skipped there, this would name another than the entry somebody made of it, and read as two answers. */
   private goesOn(from: Ref, by: Ref | null): Ref | null {
     for (const seen = new Set([from]); by !== null && !this.going.has(by); ) {
-      if (seen.has(by)) return null;
+      // On a delete or erased: no other took its place for that.
+      if (seen.has(by) || this.denied.has(by)) return null;
       seen.add(by);
       by = this.store.row(by)?.superseded_by ?? null;
     }
@@ -781,7 +782,8 @@ class Reader {
           payload: { pair: c.id, a: c.a, b: c.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: !both || this.tellsOfHeld(s.why) ? null : s.why, archived: s.how === CORRECTED_REASON, first: this.named(name) },
         });
       }
-      if (withdrawn && both) {
+      // A pair that a settle made was no question, and its settle's undo says all there is to say.
+      if (withdrawn && both && !MADE_BY_A_SETTLE.has(c.source)) {
         const last = trail.filter((x) => x.action === "withdraw" || x.action === "undo").at(-1);
         const why = last?.why ?? null;
         this.put(unsettledId(c.id, "asked"), last?.at ?? c.updated_at, { kind: "settle.undo", payload: { pair: c.id, a: c.a, b: c.b, actor: last?.actor ?? "session", why: this.tellsOfHeld(why) ? null : why, withdrawn: true } });

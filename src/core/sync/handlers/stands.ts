@@ -216,9 +216,8 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   const successors = [...new Set(standing.flatMap((c) => c.by ?? []))].filter((b) => store.row(b) !== undefined && !store.isErased(b) && b !== old);
   twoSuccessors(store, t, old, standing, successors);
   const last = [...standing].reverse().find((c) => c.by !== null) ?? standing.at(-1) ?? null;
-  // One that is erased by now is still what took its place, as it is where the erase came after.
-  const gone = last !== null && last.by !== null && store.isErased(last.by);
-  const by = last === null || last.by === null || !(gone || successors.includes(last.by)) ? null : last.by;
+  // One on a delete, or erased by now, is still what took its place, as it is where the delete came after.
+  const by = last === null || last.by === null || store.row(last.by) === undefined ? null : last.by;
   const corrected = t.db.get("SELECT 1 FROM contradictions WHERE state = 'settled' AND via IS NULL AND how = 'corrected' AND over = ?", old) !== undefined;
   const why = last?.why ?? (corrected ? CORRECTED_REASON : null);
   const was = row.archived === 1 ? standing.find((c) => c.by !== null && c.by === row.superseded_by) ?? null : null;
@@ -232,9 +231,9 @@ export function outStands(store: Store, t: SyncTables, old: Ref): Out {
   // Put away by this store itself, and now by somebody as well: theirs is the reason.
   if (row.archived === 1) store.restoreSuperseded(old, row.archived_reason ?? "");
   const at = last?.at ?? store.now();
-  if (by !== null && !gone) store.supersedeInto(old, by, why, { authoredAt: at });
+  if (by !== null && isHere(store, by)) store.supersedeInto(old, by, why, { authoredAt: at });
   else store.archive(old, why, { authoredAt: at });
-  if (gone) t.db.run("UPDATE memories SET superseded_by = ? WHERE id = ?", by, old);
+  if (by !== null && !isHere(store, by)) t.db.run("UPDATE memories SET superseded_by = ? WHERE id = ?", by, old);
   return done;
 }
 
