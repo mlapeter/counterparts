@@ -380,7 +380,9 @@ async function replacedBy(s: McpServer, how: "changed" | "corrected"): Promise<{
   const old = String((await say(s, { text: NOTE, title: TITLE }))["id"]);
   clock += 60_000;
   const newer = String((await say(s, { text: MOVED, updates: old, how }))["id"]);
-  clock += DAY;
+  // Later tellings are born on a later lived day, so the night's join has the old one as its original.
+  await night(s);
+  await night(s);
   return { old, newer };
 }
 const remove = async (s: McpServer, id: string): Promise<void> => {
@@ -452,6 +454,73 @@ describe("old words said again after a newer memory took their place", () => {
       expect(row(s, String(out["id"])).archived).toBe(0);
     });
   }
+
+  for (const end of ["erased", "undone"] as const) {
+    test(`both let go, then the newer one deleted: a repeat that never names it, and right once that is ${end}`, async () => {
+      const s = server();
+      const { old, newer } = await replacedBy(s, "changed");
+      await forgotten(s, old);
+      await forgotten(s, newer);
+      await remove(s, newer);
+      const out = await say(s, { text: NOTE });
+      expect(out).toMatchObject({ stored: false, reason: "duplicate-content", replaced: { id: old } });
+      expect(String((out["replaced"] as Out)["note"])).toContain("is being deleted");
+      expect(JSON.stringify(out)).not.toContain(newer);
+      expect(row(s, old).archived).toBe(1);
+      if (end === "erased") sweepHeldRemovals(s.counterpart.store, { now: s.counterpart.store.now() + REMOVAL_HOLD_MS + 1 });
+      else expect(sc(await s.call("remember", { remove: { id: newer, undo: true } }))["remove"]).toMatchObject({ ok: true });
+      const again = await say(s, { text: NOTE });
+      expect(again).toMatchObject({ stored: true, reason: "minted" });
+      expect(await line(s, String(again["id"]))).toContain("CURRENT");
+      expect(row(s, old).archived).toBe(1);
+    });
+  }
+
+  for (const source of ["fold", "dream-merge"]) {
+    test(`a dream's ${source} stands over them: it says the same, so a plain repeat`, async () => {
+      const s = server();
+      const old = String((await say(s, { text: NOTE, salience: 0.7 }))["id"]);
+      const other = String((await say(s, { text: "The boathouse spare key is the brass one on a red string.", salience: 0.7 }))["id"]);
+      clock += DAY;
+      const night = "b8b8b8b8-0000-4000-8000-0000000000ab";
+      const d = server({ session: night, env: { COUNTERPARTS_NIGHT_CHILD: "dream", COUNTERPARTS_NIGHT_RUN: "1" } });
+      const dream = String(sc(await d.call("dream", { phase: "begin", session: night }))["dream"]);
+      const text = "The spare boathouse key, brass on a red string, hangs in the mudroom.";
+      const change = source === "fold" ? { action: "gist", fold: true, sources: [old, other], title: TITLE, text } : { action: "merge", ids: [old, other], text };
+      const made = sc(await d.call("dream", { phase: "propose", session: night, dream, changes: [change] }));
+      expect(made["refused"] ?? []).toEqual([]);
+      await d.call("dream", { phase: "close", session: night, dream, title: "A quiet night", journal: "Put two things together." });
+      const over = (s.counterpart.store.contradictionsOf([old]).get(old) ?? []).filter((p) => p.over === old);
+      expect(over.map((p) => p.source)).toEqual([source]);
+      const out = await say(s, { text: NOTE });
+      expect(out).toMatchObject({ stored: false, reason: "duplicate-content" });
+      expect(out["replaced"]).toBeUndefined();
+    });
+  }
+
+  test("a retelling stands over them: a plain repeat too", async () => {
+    const s = server({ embedder: openStaticEmbedder({ env: {} }) });
+    const old = String((await say(s, { text: NOTE }))["id"]);
+    clock += 60_000;
+    const same = await say(s, { text: NOTE.replace("The spare key", "A spare key") });
+    expect(same["retold"]).toBeDefined();
+    expect(s.counterpart.store.contradictionBetween(old, String(same["id"]))).toMatchObject({ source: "retell", over: old });
+    const out = await say(s, { text: NOTE });
+    expect(out).toMatchObject({ stored: false, reason: "duplicate-content" });
+    expect(out["replaced"]).toBeUndefined();
+  }, 30_000);
+
+  test("said over a newer one that shares few words with them: taken, not held as unrelated", async () => {
+    const s = server({ embedder: openStaticEmbedder({ env: {} }) });
+    const old = String((await say(s, { text: NOTE }))["id"]);
+    clock += 60_000;
+    const newer = String((await say(s, { text: "Ask Wendell; he keeps it in his truck now." }))["id"]);
+    expect(await say(s, { settle: { holds: newer, over: old, how: "changed" } })).toMatchObject({ settle: { ok: true } });
+    await night(s);
+    // Other words at the same memory are still held.
+    expect((await say(s, { text: "The ferry timetable changes on the first Sunday of every month.", updates: newer, how: "changed" }))["settled"]).toMatchObject({ held: true });
+    expect(await say(s, { text: NOTE, updates: newer, how: "changed" })).toMatchObject({ stored: true, settled: { ok: true } });
+  }, 30_000);
 
   test("the same ends through a settle: a change turned round, and a correction undone then settled the other way", async () => {
     const s = server();

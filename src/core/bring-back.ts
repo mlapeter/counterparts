@@ -17,7 +17,7 @@
  * THE OLD ROW, not a new one: its history, links and dates are about this
  * memory, and another computer's use names it by this id.
  */
-import { FORGOTTEN_REASONS, labelHead } from "./recall/standing.js";
+import { FORGOTTEN_REASONS, SAME_SAID_SOURCES, labelHead } from "./recall/standing.js";
 import type { ReadOnlyStore, Store } from "./store/index.js";
 import { localDate } from "./time.js";
 
@@ -51,7 +51,18 @@ export function whyNotBroughtBack(store: Store, id: string): NotBroughtBack | nu
   if (row.archived === 0) return "live";
   if (!FORGOTTEN_REASONS.has(row.archived_reason ?? "")) return "not-forgotten";
   // Even when that newer one was forgotten or deleted since: this one was out of date by then.
-  return labelHead(store, id) === null ? null : "replaced";
+  return labelHead(store, id) === null && !replacedByHeld(store, id) ? null : "replaced";
+}
+
+/**
+ * Did a memory now held for deletion change or correct this one? `labelHead` names no such memory once it was let go
+ * too, and the one it replaced would read as standing until that delete is done or undone.
+ */
+export function replacedByHeld(store: Store, id: string): boolean {
+  const denied = new Set(store.deniedIds());
+  return (store.contradictionsOf([id]).get(id) ?? []).some(
+    (p) => p.state === "settled" && p.how !== "open" && p.over === id && p.holds !== null && !SAME_SAID_SOURCES.has(p.source) && denied.has(p.holds),
+  );
 }
 
 /** The calendar day a forgotten memory was last let go, off its event; null when none says. Never throws. */

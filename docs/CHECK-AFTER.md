@@ -4669,7 +4669,7 @@ note, never the counterpart's memory. Facts say `said again <day>`, and a questi
 held; `counterpart-deposit.ts#freedOfNewer`, `#replacedOf`). The newer one let go or erased: a new memory. Alive:
 a repeat that names both and the day, and says how to say it if the old words are right. Said with `updates` at
 the newer one: a new memory that holds over it; the old row stays as it was, so the trail shows all three. Held for
-deletion: a repeat that says so, without naming it. The night doesn't join such a telling to the old row
+deletion: a repeat that says so, without naming it. A dream's fold or merge, or a retelling, says the same: a plain repeat. The night doesn't join such a telling to the old row
 (`sleep/dedup.ts#saidAgainSince`).
 
 **Look at, ~2 weeks after release:** `memory.brought-back` events: how many, and was each really said
