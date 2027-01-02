@@ -60,12 +60,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { CREATED_TRIGGERS, DATABASE_FILE, SCHEMA_VERSION, Store, dropTriggersAndViews, readImmutable } from "../../core/store/index.js";
 import { defaultSnapshotsDir } from "../../core/store/paths.js";
 import { CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
 import type { ConfigChoice } from "../config-path.js";
+import { installRoute } from "../plugin.js";
 import { zoneBeside } from "../config.js";
 import { storeId } from "../store-id.js";
 import { BIN, CONFIG_FILE, installLayout } from "./install.js";
@@ -81,12 +82,16 @@ import {
   park,
   planStartFresh,
   readImportMarker,
+  realpathDeep,
 } from "./start-fresh.js";
 import type { ParkStep, StartFreshPlan } from "./start-fresh.js";
 import { isInteractive, typed } from "./ui.js";
 import { passphraseFor } from "./passphrase.js";
 import { realProcessLister } from "./wire.js";
 import { clearSync } from "../sync/round.js";
+import { leaves, leavesWords, noteWentBack } from "../sync/went-back.js";
+import { inTheirWords } from "../sync/state.js";
+import type { Leaves } from "../sync/went-back.js";
 import { EXIT, customConfigPath, hostConfigFor, newerMemoryLine, snapshotsDirBeside } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 import { DASHBOARD_DEFAULT_PORT } from "./commands-dashboard.js";
@@ -300,8 +305,22 @@ function checkDecrypted(plain: Buffer, shown: string, env: Record<string, string
   }
 }
 
+/** What the account of the memory in use hasn't heard from it. One that can't be read says nothing, and is set aside whole. */
+function leftBehind(storeDir: string): Leaves | null {
+  try {
+    const store = Store.open({ dir: storeDir, observer: true });
+    try {
+      return leaves(store);
+    } finally {
+      store.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 /** `"…"`, for a path printed to be pasted. */
-function q(path: string): string {
+export function q(path: string): string {
   return `"${path.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
@@ -543,6 +562,9 @@ export async function importCommand(
 
   // ── the yes ──────────────────────────────────────────────────────────────
   const settingAside = plan.parks.some((s) => s.label === "store");
+  // Only of a memory that is in an account, or was.
+  const left = settingAside ? leftBehind(storeDir) : null;
+  for (const line of left === null ? [] : leavesWords(left)) io.out(inTheirWords(line, installRoute(env)));
   if (parsed.flags["yes"] !== true) {
     if (!isInteractive(io, env)) {
       io.err("refused: this isn't an interactive console and nothing was confirmed. Pass --yes. Nothing has changed.");
@@ -600,7 +622,11 @@ export async function importCommand(
       memories = store.countMemories({ type: "memory", archived: false });
       // The file may come from a computer that syncs, or from the online memory: what says so is theirs, its id first of
       // all. Two computers under one id would each take the other's changes for its own. This one starts with sync off.
-      wasSynced = store.syncStep((t) => clearSync(t));
+      wasSynced = store.syncStep((t) => {
+        const was = clearSync(t);
+        noteWentBack(t, left);
+        return was;
+      });
       store.setMeta(STORE_IMPORTED_KEY, plan.date);
       // Which store this one replaced, as `start-fresh` records it, so
       // `start-fresh --undo` is the way back — only a memory that was in use;
@@ -727,10 +753,13 @@ export async function importCommand(
   if (copyBeside !== null) {
     io.out(`The copy taken before the upgrade is at ${copyBeside}, kept apart from the backups in ${String(finalSnapshots)} (they belong to the memory set aside), so rollback won't offer it.`);
   }
+  // One of the backups that went aside is where they are now.
+  const inSnaps = asideSnaps === null || final.snapshotsDir === null ? ".." : relative(realpathDeep(final.snapshotsDir), realpathDeep(source.path));
+  const fileNow = asideSnaps === null || inSnaps.startsWith("..") || isAbsolute(inSnaps) ? source.path : join(asideSnaps, inSnaps);
   io.out(
     decrypted !== null
-      ? `The encrypted file you imported is still at ${source.path}, as it was; nothing decrypted was left on disk.`
-      : `The file you imported is still at ${source.path}. It isn't encrypted: delete it once you're happy.`,
+      ? `The encrypted file you imported is still at ${fileNow}, as it was; nothing decrypted was left on disk.`
+      : `The file you imported is ${fileNow === source.path ? "still" : "now"} at ${fileNow}. It isn't encrypted: delete it once you're happy.`,
   );
   if (wasSynced) io.out("It was syncing where it came from. Here sync is off: `counterparts sync --on` turns it on for this computer.");
   io.out("");

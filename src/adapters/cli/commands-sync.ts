@@ -12,14 +12,14 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { DEFAULT_STORE_SUBDIR, defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
+import { DATABASE_FILE, DEFAULT_STORE_SUBDIR, defaultSnapshotsDir, storeExists } from "../../core/store/index.js";
 import { localDate, readableDate } from "../../core/time.js";
 import { settleDeletes } from "../../core/sync/deletes.js";
 import { copyFirst } from "../../core/sync/merge/first.js";
 import { madeHereWords } from "../../core/sync/merge/rows.js";
 import { STATE } from "../../core/sync/tables.js";
 import { SYNC_LEVEL } from "../../core/sync/types.js";
-import { defaultConfigPath } from "../config-path.js";
+import { CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
 import type { ConfigChoice } from "../config-path.js";
 import { installRoute } from "../plugin.js";
 import type { InstallRoute } from "../plugin.js";
@@ -33,6 +33,8 @@ import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigi
 import { WAY_BACK, noteWayBack, wayBacks } from "../sync/way-back.js";
 import { LEAVE, NO_SYNC_HERE, STILL_LISTED, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
 import { cantKeep } from "../sync/this-computer.js";
+import { wentBackDone, wentBackWords } from "../sync/went-back.js";
+import { q } from "./commands-import.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { sweepHeldRemovals } from "./removal.js";
 import { EXIT, hostConfigFor, openCounterpart, resolveDir, snapshotsDirBeside } from "./commands-shared.js";
@@ -90,17 +92,26 @@ export async function syncEntry(parsed: Parsed, io: Io, env: Record<string, stri
     return EXIT.refused;
   }
   const dir = host.config.dataDir ?? join(dirname(configPath), DEFAULT_STORE_SUBDIR);
-  return await syncCommand(dir, io, parsed, observer || host.config.observer === true, false, env, opts.sync, { path: configPath, snapshots: host.config.snapshots?.dir });
+  return await syncCommand(dir, io, parsed, observer || host.config.observer === true, false, env, opts.sync, { path: configPath, snapshots: host.config.snapshots?.dir, named: named !== undefined && named.source !== "default" });
 }
 
 interface Beside {
   readonly path: string;
   readonly snapshots: string | undefined;
+  /** Another than the usual one. */
+  readonly named: boolean;
+}
+
+/** To whom it speaks, and the flag that names this memory in a command, where one is needed. */
+interface Telling extends Io {
+  readonly which: string;
+  readonly route: InstallRoute;
 }
 
 export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, observer: boolean, namedDir: boolean, env: Record<string, string | undefined>, seam: SyncSeam = {}, config?: Beside): Promise<number> {
   const route = installRoute(env);
-  const io: Io = { ...terminal, out: (l) => terminal.out(inTheirWords(l, route)), err: (l) => terminal.err(inTheirWords(l, route)) };
+  const which = namedDir ? ` --dir ${q(dir)}` : config?.named === true ? ` ${CONFIG_FLAG} ${q(config.path)}` : "";
+  const io: Telling = { ...terminal, which, route, out: (l) => terminal.out(inTheirWords(l, route)), err: (l) => terminal.err(inTheirWords(l, route)) };
   if (!storeExists(dir)) {
     io.err(`No store at ${dir}. Run 'counterparts init${namedDir ? ` --dir ${dir}` : ""}' to create one.`);
     return EXIT.usage;
@@ -146,23 +157,26 @@ export async function syncCommand(dir: string, terminal: Io, parsed: Parsed, obs
     tell(store, io, sends);
     if (sends && !syncState(store).on) io.out("  `counterparts sync --on` keeps it the same on all your computers. Its text is then also kept in your online account.");
     const u = readUnanswered(store.dir);
-    if (sends && u !== null && store.now() < u.until && !isUsed(store, u)) for (const line of ask(u, tied(store))) io.out(`  ${line}`);
+    if (sends && u !== null && store.now() < u.until && !isUsed(store, u)) for (const line of ask(store, u)) io.out(`  ${line}`);
     return EXIT.ok;
   } finally {
     counterpart.close();
   }
 }
 
-/** The copy from before sync, its day, and what going back to it costs. Said when sync is turned on, and by `sync` until it goes. */
-const howBack = (w: WayBack): string =>
-  `You can go back to how this memory was before sync: a copy is in ${w.where}, until ${readableDate(w.until)}: that day it is removed, or the next time Counterparts runs after it. Going back to it loses what was saved since, and brings back what was deleted since: you would have to delete that again.`;
+/** The copy from before sync, its day, how to go back to it and what that costs. Said when sync is turned on, and by `sync` until it goes. */
+const howBack = (w: WayBack, on: boolean, { which, route }: Telling): readonly string[] => [
+  `You can go back to how this memory was before sync, until ${readableDate(w.until)}, when that copy is removed. ${on ? "Run `counterparts sync --now` first, so that everything done here has reached your account. Then close" : "Close"} every other app that uses this memory and run, in a terminal${route === "plugin" ? " (it needs `npm install -g counterparts`)" : ""}:`,
+  `  counterparts import ${q(join(w.where, DATABASE_FILE))}${which}`,
+  "On this computer that loses what was saved since, and brings back what was deleted since. Sync is off then. If you turn it on again, everything comes back as it is in your account, and what was deleted there is deleted here too.",
+];
 
-function tell(store: Store, io: Io, syncs = true): void {
+function tell(store: Store, io: Telling, syncs = true): void {
   const s = syncState(store);
   io.out(syncLine(s, store));
   for (const line of syncNotes(s, store, syncs, "npm")) io.out(`  ${line}`);
   // On its day it is as good as gone.
-  for (const w of wayBacks(store)) if (existsSync(w.where) && localDate(store.now(), store.zone()) < w.until) io.out(`  ${howBack(w)}`);
+  for (const w of wayBacks(store)) if (existsSync(w.where) && localDate(store.now(), store.zone()) < w.until) for (const line of howBack(w, s.on, io)) io.out(`  ${line}`);
 }
 
 async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundReport> {
@@ -179,7 +193,7 @@ async function round(store: Store, io: Io, fetch: FetchLike): Promise<RoundRepor
   return r;
 }
 
-async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike, open: (url: string) => void, route: InstallRoute, waitMs?: number, config?: Beside): Promise<number> {
+async function turnSyncOn(store: Store, io: Telling, parsed: Parsed, fetch: FetchLike, open: (url: string) => void, route: InstallRoute, waitMs?: number, config?: Beside): Promise<number> {
   const before = syncState(store);
   if (before.on && before.signedIn) {
     io.out("Sync is already on here. Syncing now.");
@@ -250,12 +264,14 @@ const ANSWER_WAIT_MS = 30 * 60_000;
 const newCode = (): string => String(randomInt(1_000, 10_000));
 const NOT_MINE = "Not turned on. This computer is signed out again, and nothing was sent or changed.";
 
-/** `again`: this memory was in that account before, and most of it is there. */
-const joining = (account: Account, again: boolean): string =>
-  `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. What was saved in folders you turned off or set to read only stays here. ${again ? "Nothing new has been sent yet." : "Nothing has been sent yet."}`;
-const tied = (store: Store): boolean => store.syncRead(tieOf)?.is === "tied";
-const ask = (u: Unanswered, again: boolean): readonly [string, string] => [
-  joining(u.account, again),
+/** One that was in that account before has most of it there, and so has the one an older copy took the place of. */
+function joining(store: Store, account: Account): string {
+  const back = wentBackWords(store, account.id);
+  const again = back !== null || store.syncRead(tieOf)?.is === "tied";
+  return `You signed in as ${account.email}. This computer will sync with that account's memory: what is saved here goes there, and what is saved there comes here. ${back === null ? "" : `${back} `}What was saved in folders you turned off or set to read only stays here. ${again ? "Nothing new has been sent yet." : "Nothing has been sent yet."}`;
+}
+const ask = (store: Store, u: Unanswered): readonly [string, string] => [
+  joining(store, u.account),
   `If that is your account, run \`counterparts sync --yes ${u.code}\`. If it isn't, run \`counterparts sync --no ${u.code}\`, which signs this computer out. This waits 30 minutes.`,
 ];
 
@@ -265,7 +281,7 @@ const ask = (u: Unanswered, again: boolean): readonly [string, string] => [
  * person types yes; with none, the sign-in waits with a code, and only an
  * answer with that code goes on with it.
  */
-async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; readonly account: Account | null }, fetch: FetchLike, config?: Beside): Promise<number> {
+async function whose(store: Store, io: Telling, signed: { readonly signIn: SignIn; readonly account: Account | null }, fetch: FetchLike, config?: Beside): Promise<number> {
   const { signIn: s, account } = signed;
   const no = async (why: string, code: number): Promise<number> => {
     await signOut(s, fetch);
@@ -276,7 +292,7 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
   const wrong = notFor(store.syncRead(tieOf), account);
   if (wrong !== null) return await no(wrong, EXIT.refused);
   io.out("");
-  io.out(joining(account, tied(store)));
+  io.out(joining(store, account));
   if (io.prompt !== undefined) {
     if ((await io.prompt("Is that your account? Type yes to go on: ")).trim().toLowerCase() !== "yes") return await no(NOT_MINE, EXIT.refused);
     return await goOn(store, io, s, account, fetch, config);
@@ -284,12 +300,12 @@ async function whose(store: Store, io: Io, signed: { readonly signIn: SignIn; re
   const code = newCode();
   const u = { signIn: s, account, code, until: store.now() + ANSWER_WAIT_MS };
   writeUnanswered(store.dir, u);
-  io.out(ask(u, tied(store))[1]);
+  io.out(ask(store, u)[1]);
   return EXIT.ok;
 }
 
 /** `--yes <code>` and `--no <code>`: only to the sign-in that waits, and only with the code it was shown with. */
-async function answer(store: Store, io: Io, said: readonly string[], yes: boolean, fetch: FetchLike, config?: Beside): Promise<number> {
+async function answer(store: Store, io: Telling, said: readonly string[], yes: boolean, fetch: FetchLike, config?: Beside): Promise<number> {
   const asked = readUnanswered(store.dir);
   const used = asked !== null && isUsed(store, asked);
   await endUnanswered(store, fetch, store.now());
@@ -342,7 +358,7 @@ function otherAccount(before: Account, account: Account): string {
  * (`endUnanswered`). That step asks again whether another account was there
  * before, since a yes can be a late one.
  */
-async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetch: FetchLike, config?: Beside): Promise<number> {
+async function goOn(store: Store, io: Telling, signIn: SignIn, account: Account, fetch: FetchLike, config?: Beside): Promise<number> {
   const cant = cantKeep(store.dir);
   if (cant !== null) {
     forgetUnanswered(store.dir);
@@ -387,6 +403,7 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
         t.set(ROUND.ACCOUNT, JSON.stringify(account));
         t.set(STATE.COMPUTER, computer);
         t.set(ROUND.COMPUTER_NEXT, null);
+        wentBackDone(t);
       },
       last: () => writeSignIn(store.dir, now),
     }));
