@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
+import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { openServer } from "../src/adapters/mcp/index.js";
@@ -511,6 +512,29 @@ describe("what quotes an erased memory under another name", () => {
 });
 
 describe("with sync off", () => {
+  test("an erase that keeps failing stops neither its own copy's nor the next memory's", async () => {
+    const a = await add("laptop");
+    const [one, next] = [await save(a, WORDS), await save(a, OTHER)];
+    const again = openServer({ dir: a.dir, session: "sess_again", scope: "/work/elsewhere", storeNow: () => a.now, timeZone: "UTC" });
+    a.now += 1_000;
+    const two = String(sc(await again.call("remember", { text: WORDS }))["id"]);
+    again.counterpart.close();
+    await worker(a); // The night that joins the two.
+    const [id, copy] = [one, two].sort((x, y) => a.store.row(x)!.archived - a.store.row(y)!.archived) as [Ref, Ref];
+    await remove(a, id);
+    await remove(a, next);
+    expect(a.store.holdState(copy)).not.toBeNull();
+    a.store["ops"].run(`CREATE TRIGGER stuck BEFORE INSERT ON removal_record WHEN NEW.memory_id = '${id}' AND NEW.stage = 'dark' BEGIN SELECT RAISE(ABORT, 'stuck'); END`);
+    pass(DAY + HOUR);
+    const out = sweepHeldRemovals(a.store);
+    expect(out.failed.map((f) => f.id)).toEqual([id]);
+    expect([id, copy, next].map((x) => a.store.isErased(x))).toEqual([false, true, true]);
+    a.store["ops"].run("DROP TRIGGER stuck");
+    pass(2 * HOUR);
+    expect(sweepHeldRemovals(a.store).failed).toEqual([]);
+    expect(a.store.isErased(id)).toBe(true);
+  });
+
   test("a delete, its undo and its erase leave nothing in sync's tables", async () => {
     const a = await add("laptop");
     a.store.syncStep((t) => t.turnOff());

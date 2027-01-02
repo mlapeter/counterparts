@@ -73,7 +73,7 @@ import { readSelfPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
 import { indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { isLocked, openDb } from "../../core/store/db.js";
-import { claimHold, dueHolds, nextHoldAt, removalRefusal } from "../../core/removal-hold.js";
+import { claimHold, dueHolds, heldCopies, nextHoldAt, removalRefusal } from "../../core/removal-hold.js";
 import { DELETE_KEY, HELD_ERASE_WHY, eraseDrafts, forgetWords, holdDraftsSince, namesOf, syncIsOn } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
 import { emptyQuoted } from "../../core/sync/quoted.js";
@@ -1477,8 +1477,9 @@ export function sweepHeldRemovals(
       continue;
     }
     try {
-      // Deleted on another computer, and never here: nothing to remove, and its id stays barred.
-      if (store.row(hold.id) === undefined && store.syncRead((t) => t.computer()) !== null) {
+      // Deleted on another computer, and never here: nothing to remove, and its id stays barred. Also in an online memory
+      // that no computer syncs with yet: a merge brought the delete.
+      if (store.row(hold.id) === undefined) {
         eraseAbsent(store, hold.id);
         erased.push({ id: hold.id, unchased: 0 });
         continue;
@@ -1491,6 +1492,8 @@ export function sweepHeldRemovals(
       erased.push({ id: hold.id, unchased: outcome.unchased.length });
     } catch (err) {
       failed.push({ id: hold.id, why: failureCode(err), attempt: hold.claims + 1 });
+      // One that can't be erased keeps nothing else waiting: its copies go on their own.
+      list.push(...heldCopies(store, hold.id).filter((id) => !tried.has(id)).flatMap((id) => store.holds(id)));
     }
   }
   // Words another computer's erase took out of what sync keeps here: the file is folded when no removal above did it.
