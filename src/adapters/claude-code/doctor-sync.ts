@@ -14,7 +14,7 @@ export function syncFindings(store: Store, route?: InstallRoute): Finding[] {
   const aside = Object.values(s.aside).reduce((a, b) => a + b, 0);
   const long = s.trouble !== null && store.now() - s.trouble.since > QUIET_MS;
   const amber = syncNeedsYou(s) || long || aside > 0 || s.heldForFolders > 0;
-  const fix = s.trouble === null ? (s.signedIn || s.account ? "" : stopped("signed-out").fix) : stopped(s.trouble.code).fix;
+  const fix = s.trouble === null ? (s.signedIn || s.account ? "" : stopped(s.blocked ? "blocked" : "signed-out").fix) : stopped(s.trouble.code).fix;
   return [
     finding("sync", amber ? "amber" : "green", "Sync", [syncLine(s, store), ...syncNotes(s, store, undefined, route)].join(" "), inTheirWords(fix ?? (amber ? "Run `counterparts sync --now` to try it now" : ""), route), {
       on: true,

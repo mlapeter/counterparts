@@ -4,12 +4,11 @@
  * everything to send already goes, so a cut between here and the log resumes
  * by sending what is left.
  */
-import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
-import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
-import { mergeActionId } from "../record.js";
+import { envelope, mergeActionId } from "../record.js";
 import { FOLDERS_UNREAD, STATE, readJson } from "../tables.js";
+import { noteCopy } from "../page-cut.js";
 import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
 import { stillOwed } from "./still-owed.js";
@@ -18,6 +17,8 @@ import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, ActionId, AnyAction, ComputerId, Instant, Ref } from "../types.js";
 import type { LeftBehind } from "./rows.js";
+
+export { envelope };
 
 export interface QueuedRows {
   /** Newly in the queue, or put back in it. */
@@ -223,7 +224,7 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
     if (read.done === true) break;
     yield;
   }
-  const { left } = read.value;
+  const { left, pages } = read.value;
   if (opts.only !== undefined) {
     const why = new Set(left.filter((l) => l.why !== "other-side-left").map((l) => l.id));
     const rest = [...opts.only].filter((row) => !again.has(row));
@@ -237,6 +238,7 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
       yield;
     }
   }
+  if (pages.size > 0) store.syncStep((t) => pages.forEach((copy, full) => noteCopy(t, full, copy)));
   if (owed) store.syncStep((t) => t.set(STATE.FOLDERS_OWED, JSON.stringify({ folders: store.foldersSet(), again: opts.again === true })));
   return { queued, left: [...left, ...refused] };
 }
@@ -261,21 +263,6 @@ function withoutGap(t: SyncTables, f: () => void): void {
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
 const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
-
-/** A draft of the reader's as the entry it becomes. */
-export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {
-  return {
-    id: draft.id as string,
-    computer,
-    at: draft.at ?? now,
-    format: ENTRY_FORMAT,
-    kind: draft.kind,
-    needs: draft.needs ?? needsOf(draft.kind, draft.payload as never),
-    words: draft.words ?? wordsOf(draft.kind, draft.payload as never),
-    payload: draft.payload,
-    ...(draft.night === undefined ? {} : { night: draft.night }),
-  };
-}
 
 /** One this computer sent before, to send again: its words left the queue once the old log had it. */
 function putBack(tables: SyncTables, a: AnyAction, at: Instant): boolean {

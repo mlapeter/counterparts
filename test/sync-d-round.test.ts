@@ -117,7 +117,7 @@ async function correctedAndDeleted(): Promise<{ a: Computer; b: Computer; old: R
   for (const c of [a, b, a]) await round(c);
   a.store.syncStep((t) => t.turnOff());
   const next = await save(a, "The quill kettle is in the hall.");
-  a.store.did("a correction", () => a.store.supersede(old, next, "revised"));
+  a.store.supersedeInto(old, next, "revised");
   await b.server.call("recall", { ids: [old] });
   expect((await b.server.call("remember", { remove: { id: old } })).structuredContent["remove"]).toMatchObject({ ok: true });
   await round(b);

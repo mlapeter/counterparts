@@ -52,7 +52,8 @@ export function tieOf(t: SyncTables): { readonly is: "tied"; readonly account: A
 }
 
 export function accountLog(store: Store, fetch: FetchLike, signal?: AbortSignal): HttpLog {
-  if (signInOf(store).is === "moved") throw new SyncStopped("moved");
+  const { is } = signInOf(store);
+  if (is === "moved" || is === "blocked") throw new SyncStopped(is);
   const account = store.syncRead(accountOf)?.id;
   if (account === undefined) throw new SyncStopped("no-account");
   const computer = store.syncRead((t) => t.computer()) ?? null;

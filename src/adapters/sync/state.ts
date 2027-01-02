@@ -12,9 +12,12 @@ import { installRoute } from "../plugin.js";
 import type { InstallRoute } from "../plugin.js";
 import { INSTALL_SYNCS } from "./account.js";
 import { OVERFLOW } from "../../core/sync/apply.js";
+import { pageHeld } from "../../core/sync/page-cut.js";
+import { MADE_OF_KEPT } from "../../core/sync/made-from.js";
 import { STATE } from "../../core/sync/tables.js";
 import { ROUND, troubleOf } from "./round.js";
 import { signInOf } from "./sign-in-file.js";
+import { PLACE_IN_WORDS } from "./this-computer.js";
 import type { Store } from "../../core/store/index.js";
 import type { Trouble } from "./round.js";
 
@@ -25,8 +28,10 @@ export interface SyncState {
   /** Was it ever on here? */
   readonly ever: boolean;
   readonly signedIn: boolean;
-  /** There is a sign-in, and it is the folder's this one was copied from. */
+  /** There is a sign-in, and it is another computer's, or the folder's this one was copied from. */
   readonly moved: boolean;
+  /** There is a sign-in, and this computer's half of it can't be read. */
+  readonly blocked: boolean;
   readonly server: string | null;
   readonly doneAt: number | null;
   readonly trouble: Trouble | null;
@@ -36,6 +41,10 @@ export interface SyncState {
   readonly heldForFolders: number;
   /** Memories the account has, with something new that waits since their folder was turned off. */
   readonly heldForOffFolders: number;
+  /** Sentences of the page that stand only here: they may say something of a memory that stays. */
+  readonly pageHeld: number;
+  /** What a night or a session made from a memory that stays, and so stays too. A chapter and its summary are one. */
+  readonly madeHeld: number;
   /** Reason → how many. This computer's that will not travel. */
   readonly refused: Readonly<Record<string, number>>;
   /** Other computers' that wait for something, and those set aside. */
@@ -55,6 +64,8 @@ export function syncState(store: Store): SyncState {
       ever: t.computer() !== null,
       doneAt: Number(t.get(ROUND.DONE_AT) ?? 0) || null,
       trouble: troubleOf(t),
+      pageHeld: pageHeld(store, t),
+      madeHeld: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_local l JOIN memories m ON m.id = l.memory_id WHERE l.why = ? AND m.type <> 'schema' AND m.archived = 0 AND NOT EXISTS (SELECT 1 FROM sync_local o WHERE o.memory_id = m.origin_ref AND o.why = l.why)", MADE_OF_KEPT)?.n ?? 0,
       toSend: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_queue WHERE state = 'queued'")?.n ?? 0,
       refused: count("SELECT reason, COUNT(*) AS n FROM sync_queue WHERE state = 'refused' GROUP BY reason ORDER BY n DESC"),
       waiting: count("SELECT reason, COUNT(*) AS n FROM sync_aside WHERE state = 'waiting' GROUP BY reason ORDER BY n DESC"),
@@ -62,7 +73,7 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: is === "in", moved: is === "moved", server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, pageHeld: 0, madeHeld: 0, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: is === "in", moved: is === "moved", blocked: is === "blocked", server: signIn?.origin ?? null };
 }
 
 /**
@@ -88,7 +99,8 @@ export const STOPPED: Readonly<Record<string, { readonly words: string; readonly
   offline: { words: "the account couldn't be reached", fix: null },
   "signed-out": { words: "this computer isn't signed in", fix: SIGN_IN },
   token: { words: "this computer isn't signed in any more", fix: SIGN_IN },
-  moved: { words: "this memory was copied, moved or put back from a backup, so it isn't signed in here", fix: SIGN_IN },
+  moved: { words: "this memory isn't signed in on this computer: it was copied, moved or put back from a backup, or its sign-in here was removed", fix: SIGN_IN },
+  blocked: { words: `this computer's half of the sign-in can't be read, so nothing is sent or read`, fix: `Make the folder ${PLACE_IN_WORDS} yours to read again, and sync goes on by itself` },
   "other-account": { words: "this computer is signed in to another account than the one this memory syncs with, so nothing was sent or read", fix: SIGN_IN },
   "no-account": { words: "this memory has no note of which account it syncs with, so nothing was sent or read", fix: NEW_START },
   full: { words: "your online memory is full, so new changes wait on this computer (deletes still go through)", fix: "Make room in your online memory, or write to support@counterparts.ai for more" },
@@ -128,7 +140,7 @@ export const NO_SYNC_HERE =
 /** What is not simply fine, one line each. Empty: everything is. */
 export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir">, syncs = INSTALL_SYNCS, route?: InstallRoute): string[] {
   const out: string[] = syncs ? [] : [NO_SYNC_HERE];
-  if (s.on && s.moved) out.push(`Stopped: ${stopped("moved").words}. ${SIGN_IN}.`);
+  if (s.on && (s.moved || s.blocked)) out.push(`Stopped: ${stopped(s.moved ? "moved" : "blocked").words}. ${stopped(s.moved ? "moved" : "blocked").fix ?? ""}.`);
   else if (s.on && s.trouble !== null) {
     const t = stopped(s.trouble.code);
     out.push(`Stopped since ${when(s.trouble.since, store)}: ${t.words}. ${t.fix === null ? "Nothing is lost; it goes on by itself." : `${t.fix}.`}`);
@@ -144,6 +156,8 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
     const one = s.heldForOffFolders === 1;
     out.push(`${n(s.heldForOffFolders, "memory", "memories")} that your account already has ${one ? "was" : "were"} changed here, in a folder that is off or read only now. What is new about ${one ? "it" : "them"} stays on this computer, and goes if the folder is turned on again. What was shared before stays shared.`);
   }
+  if (s.on && s.pageHeld > 0) out.push(`${n(s.pageHeld, "sentence", "sentences")} of your counterpart's page ${s.pageHeld === 1 ? "is" : "are"} only on this computer, so the page is shorter on the others: ${s.pageHeld === 1 ? "it" : "they"} may come from a memory of a folder that keeps its memories here. Nothing was taken out of the page here.`);
+  if (s.on && s.madeHeld > 0) out.push(`${n(s.madeHeld, "memory", "memories")} here ${s.madeHeld === 1 ? "was" : "were"} made from one of a folder that keeps its memories here, or has words of one (a night's merge, or a chapter that says it drew on one), so ${s.madeHeld === 1 ? "it stays" : "they stay"} on this computer too.`);
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
   // Told elsewhere, or put right by itself: an undo that came too late, what was erased meanwhile, a night another computer took over.
@@ -171,10 +185,10 @@ export function syncNeedsYou(s: SyncState): boolean {
  * would notice it by what is missing. Again only after a sign-in that worked.
  */
 export function signInLost(store: Store): { readonly line: string; told(): void } | null {
-  const lost = store.syncRead((t) => (t.on() && t.get(ROUND.LOST_TOLD) === undefined ? (signInOf(store).is === "moved" ? "moved" : troubleOf(t)?.code) : undefined));
-  if (typeof lost !== "string" || !["token", "signed-out", "moved", "other-account", "no-account"].includes(lost)) return null;
+  const lost = store.syncRead((t) => (t.on() && t.get(ROUND.LOST_TOLD) === undefined ? (((is) => (is === "moved" || is === "blocked" ? is : troubleOf(t)?.code))(signInOf(store).is)) : undefined));
+  if (typeof lost !== "string" || !["token", "signed-out", "moved", "blocked", "other-account", "no-account"].includes(lost)) return null;
   return {
-    line: inTheirWords(`Sync has stopped: ${stopped(lost === "signed-out" ? "token" : lost).words}. Nothing is lost, and new memories stay here until you sign in again. Run \`counterparts sync --on\`.`),
+    line: inTheirWords(lost === "blocked" ? `Sync has stopped: ${stopped(lost).words}. Nothing is lost. ${stopped(lost).fix ?? ""}.` : `Sync has stopped: ${stopped(lost === "signed-out" ? "token" : lost).words}. Nothing is lost, and new memories stay here until you sign in again. Run \`counterparts sync --on\`.`),
     told: () => store.syncStep((t) => t.set(ROUND.LOST_TOLD, String(store.now()))),
   };
 }

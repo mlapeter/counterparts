@@ -16,7 +16,10 @@ None. A person has one brain; this is what lets one memory be in two places.
 
 - **Off is off.** With sync off the store does what it did before this module: `withAction(write)` is `write()`. Nobody is synced who didn't turn it on.
 - **One memory, one account.** A store is tied to the account its person said yes to (`adapters/sync/account.ts#accountOf`), and stays tied when sync is turned off. The tie, the switch, the sign-in, the log and what is owed to it are written in one step (`round.ts#turnOn`), after the yes and after asking once more whether another account was there before: killed anywhere, a computer is as it was or on with all of it. Every round asks whose each token is before anything else, and sends and reads nothing if that isn't the tied account or either isn't known. A store that has synced and whose note of the account is gone or can't be read takes nobody's yes (`account.ts#tieOf`).
-- **A sign-in is one folder's, on one computer.** Turning on writes down which folder this is (`adapters/sync/here.ts`: its inode, and when it was made). In any other, a copy on another computer for one, the sign-in counts as none and the person is told that the memory was copied, moved or put back from a backup; signing in there makes it a computer of its own. A folder moved on the same disk stays signed in. Never by the path alone, which a copy on another computer can share: a disk that gives new inodes asks each time, and one that gives none goes by the path and that time both. KNOWN LIMIT, not caught: a disk copied block by block, and the image of a virtual machine or a container, where the folder is the same in all of this and stays signed in. A renewal replaces or forgets only the sign-in it asked with.
+- **A sign-in is this computer's user's, and nothing that travels with the folder is enough.** Two locks, and both must hold (`adapters/sync/this-computer.ts`, `here.ts`):
+  1. The sign-in in the store's folder is encrypted. Its key is in the user's own place on this computer, one file (mode 600) for each sign-in: `~/Library/Application Support/counterparts/` on a Mac, `$XDG_STATE_HOME` or `~/.local/state/counterparts/` on Linux, `%LOCALAPPDATA%\counterparts` on Windows. The folder alone opens no account, in any program's hands.
+  2. The folder is the one that signed in: the same inode, and the time it was made within a millisecond where both are known, otherwise the same path too. For a copy on the same computer, and for a home folder moved whole to a new one.
+  Either one failing: the sign-in counts as none, nothing is sent or read, the person is told, and signing in there makes it a computer of its own. A folder moved on the same disk stays signed in. A disk that gives new inodes each time asks each time. Where the place for the key can't be used, or the disk can't tell a folder from its copy, sync isn't turned on, with the reason; where the key can't be read later, sync pauses, says why, and goes on by itself. Never by the folder alone. Turning off, an ended sign-in and uninstalling take the key along; one left behind opens nothing. KNOWN LIMITS, not caught: a disk copied block by block, the image of a virtual machine or a container, and somebody who copies both the folder and the user's own files on purpose. A renewal replaces or forgets only the sign-in it asked with.
 - **How long a save in another window can wait for it.** Reading all rows and queueing them is one write, so that a delete can't fall between the two: at turning on, and once more after the first reading of the log. Measured 2027-01-01 on an M-series laptop: 1.6 s to turn on and 2.1 s to queue at 17,000 memories, 4.5 s and 5.9 to 6.6 s at 50,000. A save gives up after 5 s (`BUSY_TIMEOUT_MS`) and says so, so a store of some 40,000 or more can refuse one in those moments.
 - **Actions, not rows and not diffs**, with what the door carried over from an earlier memory in them (`as-written.ts`).
 - **The change and its action commit together** (`Store#withAction`), and so do what arrives and the cursor (`applyIncoming`).
@@ -100,8 +103,42 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 - **It is off, and the account never had the memory:** it stays, with what was made from it.
 - **It is off, and the account has the memory:** what it shared stays shared. What is new about it (a correction, a feeling, a tag, a name, a memory made from it) waits here, and goes if the folder is turned on again. This replaces "what may have gone is followed": turning a folder off is a person saying that its words stay here, and a correction carries new ones.
 - **Always:** a delete and its undo go. A mark without words goes too, unless an earlier change to the same memory waits: then it waits behind it, so the others never have the later one alone.
-- **Once the log was reset** the new one never had what the old one had, so a memory of a folder that is off stays.
-- The status counts both (`Store#heldForFolders`, `heldForOffFolders`).
+- **Once the log was reset** the new one never had what the old one had, so a memory of a folder that is off stays, until another computer tells the new log of it.
+- **A dream's journal** that was shown such a memory waits with it; the rest of that night goes.
+- The status counts both (`Store#heldForFolders`, `heldForOffFolders`), and what stays for what it was made from.
+
+**A night's own words** (working default, 2027-01-01). Whatever a night writes while a memory that stays here was before it, and whose source it doesn't say, stays here. What it had before it: what its dream and reflection are written down as shown, the memories of its day, and the page it read (`page-cut.ts`). Every field, and what covers it:
+
+| Written by a night | When it had a memory that stays |
+|---|---|
+| a merge, a gist, a fold, with title and tags; a belief, new or reworded | goes, unless a memory it names as its source stays (`made-from.ts`), or one it doesn't name whose words it has (below) |
+| a dream's title and journal; a reflection's entry, title, share, questions | the whole stays when anything it was shown stays (`made-from.ts`) |
+| a line set down from my page, its why, and the practice it became | stay when the line or the night had one (`made-from.ts`) |
+| my page, and the reason it was written for | the page goes without such sentences; the reason becomes "amended" (`page-cut.ts`) |
+| why one memory holds over another (`settle`, `settle.undo`) | **the act goes, its `why` is null** (`night-words.ts`, as the four below) |
+| what carried a feeling or a nudge, and a feeling's own word | the act goes; the words are left out, and the word becomes its core's |
+| why a memory is about me, us, work | the act goes, its `why` is null |
+| why an open question was closed, and what shows it | the close goes without both |
+| a tag, and two tags read as one or kept apart | a tag is all word: it stays, unless the memory it is on says it, or something that travels has it by another hand |
+| a nomination to the core, a belief it only proposed, the night's own line | told to nobody |
+| a pair that disagrees, a link, what kind a card is, a use, a replay | no words of its own |
+
+A session's `why` for an answer goes as its saves do, unless it saved in a folder that stays or used a memory that stays. A chapter that says it drew on one (`drewOn`) stays with its summary. Settings that can't be read: the entry waits whole. A reason left out isn't sent later if the folder is turned on again.
+
+**My page, and a memory that stays here** (`page-cut.ts`; working default, 2027-01-01).
+
+- The copy that is sent goes without each sentence that rests on such a memory, at any remove, in every earlier version and in the first merge. Its ids and the short version go too, and the reason becomes "amended". A line set down off the page and a practice moved to a skill stay with what they rested on.
+- The page here keeps every sentence. What was left out is written down by version, so a page that comes back gets them back in their places; lacking them never reads as somebody having taken them out.
+- A sentence rests on what was said of it. A night's with nothing said of it rests on what that night had before it. One of the person's or a session's rests on nothing and goes. So does one the others have already, and one that stood before that night.
+- A night isn't shown those sentences (`Self#nightPage`): not the page's writer, the dream, the reflection, their recall, nor the host's wake. What it writes gets them back (`revisePage`), and it is told only the room that is left. It reads no memory that stays here either, whatever that memory's folder is set to now. So its new sentences go like any others. With none held, or sync off, a night is as it was.
+- A night run inside a session has that session's wake, page and all: what it is shown is cut too, but its uncited sentences stay.
+- Not looked at: a heading's own words while anything under it goes, and what stands in a code fence.
+- The status says how many sentences are only here.
+
+**A source a night didn't name** (`unnamed-sources.ts`; working default, 2027-01-01). The night is asked to name every memory a new text draws on. Its merges, gists, folds and beliefs are also compared with the memories that stay here and that the night had before it. One it quotes (six words in a row) or has two telling words of counts as its source, so the text stays and the status counts it. A word doesn't tell when a source it names says it, or any open memory the night had.
+- **A paraphrase still gets through**: the same thing in other words, or with one telling word. So does a memory the night opened itself that wasn't in what it was shown.
+- It also holds back some that took nothing. On invented nights none of 55; over long notes of one project, where much of the wording is shared, 2 to 10 in 100.
+- **It goes when its source may**: with a folder turned on again, or settings that read again. A memory first saved while its folder kept its memories here stays for good, and so does what was made from it.
 
 ## 9. FILE OWNERSHIP
 
