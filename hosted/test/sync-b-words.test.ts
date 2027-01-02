@@ -582,6 +582,12 @@ describe("the person clears what waits", () => {
       assert.equal(await w.inLog("first lantern"), false);
       assert.equal((await waits()).includes(one.id), false);
       assert.match(await (await browser.form("/account/waiting", fields)).text(), /nothing was cleared/, "the same page twice");
+      // Nor does a log that begins again forget it.
+      const { log } = (await a.ask("reset")).body as { log: string };
+      const [receipt] = ((await a.ask("append", { log, batch: [one] })).body as { receipts: { state: string }[] }).receipts;
+      assert.equal(receipt!.state, "accepted", "so the computer stops sending it");
+      assert.equal(await w.inLog("first lantern"), false);
+      assert.equal((await waits()).includes(one.id), false);
     }));
 
   test("with no computer left it says nothing of one, and there is no page with nothing to clear", () =>

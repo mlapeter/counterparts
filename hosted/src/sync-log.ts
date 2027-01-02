@@ -350,8 +350,12 @@ export class StoreLog implements AccountLog {
       t.db.run("DELETE FROM sync_log WHERE action_id = ?", a.id);
       t.db.run("DELETE FROM sync_refs WHERE place = 'log' AND action_id = ? AND how IN ('old', 'words')", a.id);
     }
-    t.db.run("INSERT INTO sync_log (action_id, computer, kind, at, received_at, bytes, action) VALUES (?, ?, ?, ?, ?, ?, ?)", a.id, a.computer, a.kind, a.at, receivedAt, bytes, json);
+    // The person cleared it while it waited, and the log has begun again since: it takes its place, and its words stay out.
+    const cleared = a.payload !== null && t.db.get("SELECT 1 FROM sync_applied WHERE action_id = ? AND outcome = 'cleared'", a.id) !== undefined;
+    const kept = cleared ? JSON.stringify(blanked(a)) : json;
+    t.db.run("INSERT INTO sync_log (action_id, computer, kind, at, received_at, bytes, blanked_at, action) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", a.id, a.computer, a.kind, a.at, receivedAt, Buffer.byteLength(kept, "utf8"), cleared ? receivedAt : null, kept);
     const seq = headOf(t);
+    if (cleared) return { id: a.id, state: "accepted", seq, receivedAt };
     if (a.payload !== null) for (const w of a.words) this.ref(t, a.id, w, "words");
     if (del?.kind === "hold") this.ref(t, a.id, del.id, "hold");
     if (del?.kind === "erase" && !this.undone(t, del.id, del.heldAt)) this.erase(t, [del.id]);
