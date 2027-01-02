@@ -31,7 +31,7 @@ on:
   # A release branch, not every merge to master: the PR already ran it (three
   # Windows runners, about 15 runner-minutes).
   push:
-    branches: ["release/**", "sync/integration"]
+    branches: ["release/**"]
   workflow_dispatch:
 
 permissions:
