@@ -550,13 +550,18 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       with detail `readable`; logged as `export.readable` / `export.readable.failed` by `storeTag`. Scratch sits outside
       the tenant's folder, so it never counts against the store's quota, and a store over its quota can still take it.
       One is MADE at a time per process: a second meanwhile gets `429` and "Another download is being prepared; try
-      again in a minute." (the SQLite download is not held). Made, it keeps nobody waiting, however slowly it is read;
-      what waits on the disk for its reader is bounded (`src/downloads.ts`): one an account (asked for again, the
-      earlier is let go), 8 in all, and no new one while 256 MB wait. Over 65,535 files or
+      again in a minute." (the SQLite download is not held). Made, it keeps nobody waiting, however slowly it is read. Over 65,535 files or
       4 GiB the zip refuses (no ZIP64; the format's top values are its sentinels).
+    - **How much waits on the disk for its readers is bounded, for both** (`src/downloads.ts`): of each kind one an account
+      (asked for again, the earlier is let go), and no new one while other accounts' take 256 MB (readable) or 1 GB (SQLite),
+      a store's size counted from the start. Past that a `429` says many downloads are under way. Not by how many accounts:
+      ten that never read had kept everybody out. About eleven full stores (100 MB) that never read still could.
+    - **Deleting the account now, or its deadline, ends its downloads**: cut off, the files gone with the rest. A delete
+      that is only scheduled lets one under way finish. **A memory erased while its account's SQLite copy is being read**
+      stays in that copy until it is sent or let go, 30 minutes at most.
     - **Both downloads, on a hang-up**: the close is watched from before the copy is made; a person gone by then gets
       nothing sent, and the send itself is a `pipeline` with a deadline (`EXPORT_SEND_MS`, 30 minutes; and
-      `EXPORT_IDLE_MS`, 2 minutes, while the reader takes nothing), so the file
+      `EXPORT_IDLE_MS`, 5 minutes, while the reader takes nothing), so the file
       is closed and the scratch removed whatever happens. The audit row is written only when the whole file went.
 
 ### Operations (OL2b: `src/limits.ts`, `src/backup.ts#restore`, `src/main.ts`, `src/counts.ts`, `src/alerts.ts`, `Dockerfile`, `docs/hosted/RUNBOOK.md`)

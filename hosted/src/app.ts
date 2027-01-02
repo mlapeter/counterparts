@@ -42,6 +42,7 @@ import { openaiChallengeRoute } from "./openai-challenge.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, storeTag, tenantDir } from "./tenants.js";
+import { Downloads } from "./downloads.js";
 import { DEMO_SITE_ORIGIN, DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
 import { adminAllowlist, adminDemoRoute } from "./admin-demo.js";
 import type { DemoEvent, DemoOptions } from "./demo.js";
@@ -571,20 +572,24 @@ export function createApp(opts: AppOptions): App {
   // Export's plaintext copy is made on the data volume (swept at start-up after
   // a crash), never in the container's /tmp.
   const scratchRoot = join(opts.dataRoot, "scratch");
+  const downloads = new Downloads();
   const exportStore = async (personId: string): Promise<{ path: string; filename: string; cleanup: () => void }> => {
     const storeId = accounts.person(personId)?.storeId;
     if (storeId === null || storeId === undefined || tenantsRef === null) throw new Error("no store");
     mkdirSync(scratchRoot, { recursive: true, mode: 0o700 });
     const scratch = mkdtempSync(join(scratchRoot, "export-"));
-    const target = join(scratch, "out");
-    const report = await tenantsRef.withTenant(storeId, {}, (t, server) => t.serial(async () => exportCoreStore(server.counterpart.store, { target, plaintext: true })));
-    const file = report.ok ? readdirSync(target).find((n) => n.endsWith(".sqlite")) : undefined;
-    if (file === undefined) {
-      rmSync(scratch, { recursive: true, force: true });
-      throw new Error("export failed");
+    const cleanup = (): void => rmSync(scratch, { recursive: true, force: true });
+    try {
+      const target = join(scratch, "out");
+      const report = await tenantsRef.withTenant(storeId, {}, (t, server) => t.serial(async () => exportCoreStore(server.counterpart.store, { target, plaintext: true })));
+      const file = report.ok ? readdirSync(target).find((n) => n.endsWith(".sqlite")) : undefined;
+      if (file === undefined) throw new Error("export failed");
+      return { path: join(target, file), filename: `counterparts-${new Date().toISOString().slice(0, 10)}.sqlite`, cleanup };
+    } catch (err) {
+      // Also when the store is locked or gone by the time its turn comes.
+      cleanup();
+      throw err;
     }
-    const day = new Date().toISOString().slice(0, 10);
-    return { path: join(target, file), filename: `counterparts-${day}.sqlite`, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
   };
 
   // THE READABLE DOWNLOAD (OWN1): the tree `counterparts export --markdown
@@ -646,6 +651,11 @@ export function createApp(opts: AppOptions): App {
   const linkCounts = new LinkCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") });
   const pages = accountPages({
     accounts,
+    downloads,
+    storeSize: (personId: string): number => {
+      const storeId = accounts.person(personId)?.storeId;
+      return storeId === null || storeId === undefined || tenantsRef === null ? 0 : storeBytes(tenantDir(tenantsRef.root, storeId));
+    },
     mailer: opts.mailer,
     publicOrigin,
     // The forms' key from the current cookie key, so a restart keeps them (H1); none named: random per process.
@@ -956,7 +966,8 @@ export function createApp(opts: AppOptions): App {
    * DELETE EVERYTHING NOW, AND THE ERASE AT A DEADLINE (design §5.4). In order,
    * each step audited by code:
    *   1. every session and connection stops (the person is marked deleting —
-   *      durably, the store turns `deleting` — and every grant is revoked);
+   *      durably, the store turns `deleting` — and every grant is revoked),
+   *      and a download under way ends, its file gone;
    *   2. the store is retired (never re-opened in this process) and its handle
    *      drains and closes;
    *   3. backups: out of the sidecar, the key file, the local wrapped DEK, the
@@ -971,6 +982,8 @@ export function createApp(opts: AppOptions): App {
   const runDelete = async (personId: string): Promise<void> => {
     accounts.markDeleting(personId);
     revokeAll(personId);
+    // What is being downloaded is a copy of the memory: it stops, and the file goes with the rest.
+    downloads.end(personId);
     const stores = accounts.storesToDelete(personId);
     // Retired before anything is awaited, so a move-in about to swap (`move-in.ts`, its last check) sees it.
     for (const storeId of stores) tenants.retire(storeId);
