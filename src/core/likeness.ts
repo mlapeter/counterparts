@@ -74,12 +74,6 @@ function tellingIn(store: Pick<Store, "list" | "docFrequency">, all: readonly (r
   return { common, quotes: (run) => new Set(run.filter(tells)).size >= (run.length < RUN ? SHORT_TELLING : TELLING) };
 }
 
-/** Of these texts, is a run of words out of one of them a quotation, wherever it is found? No everyday phrase is. */
-export function quotationOf(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[]): (run: string) => boolean {
-  const { quotes } = tellingIn(store, texts.map(wordsOf));
-  return (run) => quotes(wordsOf(run));
-}
-
 /** Of these texts of deleted memories, does another say nearly the same? Made while they are still here. */
 export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[]): (text: string | null | undefined) => boolean {
   const all = texts.map(wordsOf).filter((w) => w.length > 0);

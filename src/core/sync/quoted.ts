@@ -34,9 +34,8 @@ import { HANDOFF_ROLE } from "../handoff/index.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REVISE_REASON, NO_MENTIONS, recordMentions } from "../self/mentions.js";
 import { claimKey, cutSentences, findPageRow, pageClaims, readSelfPage } from "../self/page.js";
 import { hashText } from "../store/prose.js";
-import { sentencesOf } from "../time.js";
 import { earlierHandoffOf } from "../store/index.js";
-import { likenessTo, quotationOf } from "../likeness.js";
+import { likenessTo } from "../likeness.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { madeFrom } from "./made-from.js";
@@ -53,8 +52,6 @@ import type { Store } from "../store/index.js";
 
 /** As long a run as the erase of a night's journal goes by (`owner-op-seam.ts#quotes`). */
 const RUN = 6;
-/** So many in a row are a quotation, however plain. */
-const LONG_RUN = 9;
 /** A whole title or text shorter than a run, when it is long enough to be this one's own. */
 const SHORT = { words: 3, chars: 15 };
 const NO_PAGE = -1;
@@ -76,7 +73,7 @@ const UNSPACED = [
 function* runsIn(text: string, lengths: { has(key: string): boolean } | null): Generator<readonly [string, string]> {
   const w = wordsIn(text);
   const own = Math.min(w.length, RUN);
-  const sizes = lengths === null ? (own < RUN && (own < SHORT.words || text.trim().length < SHORT.chars) ? [] : [own]) : [3, 4, 5, RUN, 7, 8, LONG_RUN].filter((n) => lengths.has(`w${String(n)}`));
+  const sizes = lengths === null ? (own < RUN && (own < SHORT.words || text.trim().length < SHORT.chars) ? [] : [own]) : [3, 4, 5, RUN].filter((n) => lengths.has(`w${String(n)}`));
   for (const n of sizes) for (let i = 0; i + n <= w.length; i += 1) yield [`w${String(n)}`, w.slice(i, i + n).join(" ")];
   for (const u of UNSPACED) {
     if (!u.script.test(text)) continue;
@@ -96,42 +93,27 @@ function* runsIn(text: string, lengths: { has(key: string): boolean } | null): G
 /** How I begin the words of a feeling told later (`dream/reflect.ts`): mine, with a date, and the same on every feeling told that day. */
 const TOLD_LATER = /^(?:on reflection|looking back, awake), \d{4}-\d\d-\d\d(?:: |$)/;
 
-/** What these memories said, each text by itself. `body`: what it is there to say, now or before; not a title or a feeling's words. */
-function textsOf(store: Store, ids: readonly Ref[]): { readonly text: string; readonly body: boolean }[] {
+/** What these memories said, each text by itself. */
+function textsOf(store: Store, ids: readonly Ref[]): string[] {
   return ids.flatMap((id) => {
     const doc = store.heldProse(id) ?? store.row(id);
     const row = store.row(id);
     // A handoff's title is its folder's, and every other handoff there has it.
     const titled = row?.type !== "schema" || bagOf(row.meta)["role"] !== HANDOFF_ROLE;
-    const versions = store.versions(id);
-    const bodies = [doc?.body, ...versions.map((v) => v.body)];
-    const rest = [...(titled ? [doc?.title, ...versions.map((v) => v.title)] : []), ...store.feelingsFor(id).map((f) => f.carried_by.replace(TOLD_LATER, ""))];
-    const texts = (from: readonly (string | null | undefined)[], body: boolean) => from.flatMap((text) => (typeof text === "string" && text !== "" ? [{ text, body }] : []));
-    return [...texts(bodies, true), ...texts(rest, false)];
+    return [titled ? doc?.title : null, doc?.body, ...store.versions(id).flatMap((v) => [titled ? v.title : null, v.body]), ...store.feelingsFor(id).map((f) => f.carried_by.replace(TOLD_LATER, ""))].filter((x): x is string => typeof x === "string" && x !== "");
   });
 }
 
-/**
- * Every run of words these memories said that is a quotation where it is found, by its length:
- *
- *   six in a row with words in them that tell, or a shorter text whole (`likeness.ts`); and, in the plainest words there
- *   are, a whole memory, a whole sentence of one, or nine in a row.
- *
- * Not an everyday phrase out of a longer sentence: what shares no more than that with a deleted memory has nothing of its
- * own taken out for it.
- */
+/** Every run of words these memories said, by its length: their titles, their earlier wordings, the words about their feelings. */
 function runsOf(store: Store, ids: readonly Ref[]): Map<string, Set<string>> {
   const runs = new Map<string, Set<string>>();
-  const add = (n: string, run: string): void => void runs.set(n, (runs.get(n) ?? new Set()).add(run));
-  const texts = textsOf(store, ids);
-  const tells = quotationOf(store, texts.map((t) => t.text));
-  for (const { text, body } of texts) {
-    const short = wordsIn(text).length < RUN;
-    for (const [n, run] of runsIn(text, null)) if (!n.startsWith("w") || (short && body) || tells(run)) add(n, run);
-    for (const sentence of body ? sentencesOf(text) : []) {
-      const w = wordsIn(sentence);
-      const n = Math.min(w.length, LONG_RUN);
-      for (let k = 0; n >= RUN && k + n <= w.length; k += 1) add(`w${String(n)}`, w.slice(k, k + n).join(" "));
+  for (const id of ids) {
+    for (const t of textsOf(store, [id])) {
+      for (const [n, run] of runsIn(t, null)) {
+        const into = runs.get(n) ?? new Set();
+        into.add(run);
+        runs.set(n, into);
+      }
     }
   }
   return runs;
@@ -142,7 +124,7 @@ function runsOf(store: Store, ids: readonly Ref[]): Map<string, Set<string>> {
  * its letters, a run as long as six words.
  */
 export function likeThese(store: Store, ids: readonly Ref[]): (text: string | null | undefined) => boolean {
-  const near = likenessTo(store, textsOf(store, ids).map((t) => t.text));
+  const near = likenessTo(store, textsOf(store, ids));
   const runs = new Map([...runsOf(store, ids)].filter(([n]) => !n.startsWith("w")));
   return (text) => near(text) || [...runsIn(text ?? "", runs)].some(([n, run]) => runs.get(n)?.has(run) === true);
 }
