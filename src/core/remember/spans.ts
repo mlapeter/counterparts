@@ -54,7 +54,7 @@ import { grantSpanStrike } from "./owner-strike-seam.js";
 import { grantWriteUp } from "./write-up-seam.js";
 import { carriesDreamMark } from "../dream/mark.js";
 import { hashText } from "../store/prose.js";
-import { dataDir } from "../store/paths.js";
+import { chosenDir } from "../store/paths.js";
 import { isObserver } from "../observer.js";
 import type { Stance } from "../observer.js";
 import { TUNABLES } from "./tunables.js";
@@ -368,7 +368,7 @@ export class SpanBuffer {
   private readonly ring: RememberEvent[] = [];
 
   constructor(opts: BufferOptions = {}) {
-    this.dir = opts.dir ?? dataDir();
+    this.dir = chosenDir(opts);
     this.root = join(this.dir, "spans");
     this.observer = isObserver(opts);
     this.minClaimBytes = opts.minClaimBytes ?? TUNABLES.MIN_CLAIM_BYTES;

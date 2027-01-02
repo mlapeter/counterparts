@@ -186,7 +186,8 @@ export class SideFiles {
     const database = this.o.databaseOf(storeId);
     const round = existsSync(database) ? roundOf(database) : null;
     if (round === null) return false;
-    return isLarge(database) || (this.settled(storeId, was, round) && !nothingOlder(database));
+    if (round !== was && nothingOlder(database)) return false;
+    return isLarge(database) || this.settled(storeId, was, round);
   }
 
   /** Is it clear? Every fault in here has the same rest, a process that was killed too. */
@@ -203,13 +204,14 @@ export class SideFiles {
       this.met.add(storeId);
     }
     const round = roundOf(database);
+    // BY READING FIRST, before anything is touched. A Litestream that has just started reads nothing of the file, so it could be
+    // emptied under it, and then it takes a whole new copy of the store: for every store, at every start.
+    if (round !== null && round !== was && nothingOlder(database)) return true;
     if (helper === null && this.needsHelper(storeId, was)) return false;
     // EMPTYING COMES BEFORE OVERWRITING, always. With nobody reading it is all there is to do. And it folds the file into
     // the store's own first: on one that was folded and hasn't begun again, the large write would begin the round
     // itself, and spoil a copy Litestream is making just then.
     if (round === null || (await emptyBeside(database, helper))) return true;
-    // Begun again and grown over by itself, or emptied since: no process is needed to see that.
-    if (round !== was && !isLarge(database) && roundOf(database) === round && nothingOlder(database)) return true;
     if (!this.settled(storeId, was, round)) {
       if (this.seen.get(storeId)?.round !== round) this.seen.set(storeId, { round, at: this.o.now() });
       return false;
