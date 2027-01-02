@@ -3,7 +3,7 @@
  * generated configuration, and every time divided by the same number (12 hours become `--tick` seconds).
  *
  *   node --import ./src/adapters/node-hooks.mjs hosted/scripts/backup-let-go.ts \
- *     --litestream <the 0.5.17 program> --dir <an empty folder> [--what stores|emails] [--count 12] [--over 1] [--tick 24] [--ticks 5] [--snapshot 12h/12h]
+ *     --litestream <the 0.5.17 program> --dir <an empty folder> [--what stores|emails] [--count 12] [--over 1] [--tick 24] [--ticks 5] [--snapshot 12h/12h] [--late h] [--reach]
  *
  *   stores   People sign up, each has one memory saved and deleted in chat (every other one in the same conversation), and the server's own timer erases it a day
  *            later, each at its own moment of a snapshot interval. Then nobody comes back.
@@ -11,6 +11,9 @@
  *            an interval. What is looked for is their address, in the control databases' backups.
  *
  *   --over n          the people's moments go across n intervals, not one
+ *   --late h          every third snapshot is taken h hours late (Litestream held still for it)
+ *   --reach           in the same run, how far back a restore really reaches: the control database asked for at ever
+ *                     later moments until one restores, over and over; the nearest and the farthest are printed
  *   --snapshot i/r    another snapshot interval and retention than the server's, to time a setting before it ships
  *
  * Printed, per person: how long after the erase the last backup file with the words in it went, in hours as they'd be
@@ -21,7 +24,7 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
@@ -44,6 +47,8 @@ const COUNT = Number(arg("count", "12"));
 const TICK = Number(arg("tick", "24")) * 1000;
 const OVER = Number(arg("over", "1"));
 const SNAPSHOT = arg("snapshot", "");
+const LATE = Number(arg("late", "0"));
+const REACH = process.argv.includes("--reach");
 const TICKS = Number(arg("ticks", "5"));
 if (isMainThread) {
   if (!existsSync(LITESTREAM) || arg("dir", "") === "" || !["stores", "emails"].includes(WHAT)) {
@@ -63,7 +68,7 @@ const HOUR = 3_600_000 / FASTER;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 const began = Date.now();
 /** The server's clock: live time, running `FASTER`. */
-const clock = (): number => began + (Date.now() - began) * FASTER;
+const clock = (at = Date.now()): number => began + (at - began) * FASTER;
 const replicas = join(DIR, "replicas");
 
 /**
@@ -130,8 +135,8 @@ async function main(): Promise<void> {
   });
   const events = new Map<string, number>();
   const r = await rig(join(DIR, "server"), {
-    now: clock,
-    storeClock: clock,
+    now: () => clock(),
+    storeClock: () => clock(),
     finishEveryMs: Math.round((10 * 60_000) / FASTER),
     uploadsEveryMs: Math.round((10 * 60_000) / FASTER),
     onEvent: (name) => void events.set(name, (events.get(name) ?? 0) + 1),
@@ -168,6 +173,50 @@ async function main(): Promise<void> {
   let seen: Seen = { marks: {}, erased: {} };
   const watcher = new Worker(new URL(import.meta.url), { workerData: { replicas, accounts: join(DIR, "server", "data", "control", "accounts.sqlite"), marks: people.map((p) => p.mark) } });
   watcher.on("message", (m: Seen) => (seen = m));
+  const end = (): number => first + OVER * TICK + (WHAT === "stores" ? 24 * HOUR : 0) + TICKS * TICK;
+  if (LATE > 0) {
+    void (async () => {
+      for (let t = Math.ceil(Date.now() / TICK); ; t++) {
+        await sleep(t * TICK - 50 - Date.now());
+        if (t % 3 !== 0) continue;
+        const held = child as ChildProcess | null;
+        held?.kill("SIGSTOP");
+        await sleep(LATE * HOUR);
+        held?.kill("SIGCONT");
+      }
+    })();
+  }
+  /** Each look at how far back a restore reaches, in real ms, with the moment it was asked at. */
+  const reaches: { at: number; back: number }[] = [];
+  let wrong = 0;
+  if (REACH) {
+    void (async () => {
+      const db = join(replicas, "control", "accounts.sqlite");
+      const out = join(DIR, "reach.sqlite");
+      // From the third interval on: before that there is no older snapshot to lose.
+      await sleep(began + 3 * TICK - Date.now());
+      for (;;) {
+        const at = Date.now();
+        for (let back = 2.5 * TICK; back > 0; back -= TICK / 24) {
+          for (const f of [out, `${out}-wal`, `${out}-shm`, `${out}.tmp`]) rmSync(f, { force: true });
+          const code = await new Promise<number>((done) => {
+            const c = spawn(LITESTREAM, ["restore", "-o", out, "-timestamp", new Date(at - back).toISOString(), `file://${db}`], { stdio: "ignore" });
+            c.once("exit", (x) => done(x ?? 1));
+            c.once("error", () => done(1));
+          });
+          if (code !== 0) continue;
+          // It is that moment's: nothing in it is later.
+          const got = new DatabaseSync(out, { readOnly: true });
+          const last = (got.prepare("SELECT MAX(at) AS at FROM audit").get() as { at: number | null }).at;
+          got.close();
+          if (last !== null && last > clock(at - back + 1_000)) wrong += 1;
+          reaches.push({ at, back });
+          break;
+        }
+        await sleep(20);
+      }
+    })();
+  }
   let n = 0;
   const tool = (storeId: string, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> =>
     r.app.tenants.withTenant(storeId, {}, (t, server) =>
@@ -213,7 +262,7 @@ async function main(): Promise<void> {
       p.erasedAt = Date.now();
     }
   }
-  await sleep(first + OVER * TICK + (WHAT === "stores" ? 24 * HOUR : 0) + TICKS * TICK - Date.now());
+  await sleep(end() - Date.now());
   await watcher.terminate();
   for (const p of people) {
     const m = seen.marks[p.mark];
@@ -236,4 +285,10 @@ async function main(): Promise<void> {
   }
   const gone = people.filter((p) => p.erasedAt !== null && p.files.length === 0).map((p) => Math.max(0, p.lastSeen - p.erasedAt!));
   process.stdout.write(`${WHAT}: ${String(people.length)}, gone ${String(gone.length)}, longest ${gone.length === 0 ? "-" : live(Math.max(...gone))}, still there ${String(left)}. Events: ${JSON.stringify(Object.fromEntries(events))}\n`);
+  if (REACH && reaches.length > 0) {
+    const nearest = reaches.reduce((a, b) => (b.back < a.back ? b : a));
+    const back = reaches.map((x) => x.back);
+    process.stdout.write(`reach: ${String(reaches.length)} looks; a restore reached back at least ${live(Math.min(...back))} (asked ${live(nearest.at % TICK)} into an interval), at most ${live(Math.max(...back))}; ${String(wrong)} gave a later moment than asked\n`);
+  }
+  process.exit(0);
 }
