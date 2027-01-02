@@ -4530,8 +4530,20 @@ export class Store {
 
   /** Several removal records as one write (2026-12-23): a memory and the copies held with it change together, or not at all. */
   removalStep<T>(fn: () => T): T {
-    return this.mutate("appendRemovalRecord", fn);
+    if (this.undone !== null) return this.mutate("appendRemovalRecord", fn);
+    const undone: string[] = (this.undone = []);
+    let out: T;
+    try {
+      out = this.mutate("appendRemovalRecord", fn);
+    } finally {
+      this.undone = null;
+    }
+    for (const id of undone) this.reindexUndone(id);
+    return out;
   }
+
+  /** What an undo inside a `removalStep` brought back, to be indexed once that is committed. */
+  private undone: string[] | null = null;
 
   /**
    * The store's half of the owner-removal seam: the canonical, append-only record.
@@ -4565,17 +4577,29 @@ export class Store {
     // prose — the lexical half; a vector the rebuild dropped comes back with
     // the worker's backfill. Only a row that is live and no longer denied.
     if (note.stage === "released") {
-      const row = this.row(note.memoryId);
-      if (row !== undefined && row.archived === 0 && row.superseded_by === null && !this.isDenied(note.memoryId)) {
-        try {
-          indexDoc(this.cache, note.memoryId, indexTextOf(row.title, row.body));
-        } catch {
-          // The undo stands; a later rebuild indexes it.
-          this.emit("store.removal.reindex.failed", note.memoryId, {});
-        }
-      }
+      if (this.undone === null) this.reindexUndone(note.memoryId);
+      else this.undone.push(note.memoryId);
     }
     return seq;
+  }
+
+  /**
+   * AFTER THE UNDO IS COMMITTED, never inside its write (2027-01-01). Inside it, an erase beside this one still saw the
+   * memory as deleted and took its words out again; and while this waited for the index, nobody else could save.
+   */
+  private reindexUndone(id: string): void {
+    try {
+      this.cache.transaction(() => {
+        // Read once the index is ours: it may have been waited for.
+        const row = this.row(id);
+        if (row === undefined || row.archived === 1 || row.superseded_by !== null || this.isDenied(id)) return;
+        indexDoc(this.cache, id, indexTextOf(row.title, row.body));
+      });
+    } catch (err) {
+      // The undo stands. An erase making the whole index again outlasts the wait, and has left this one out: the worker's.
+      this.deferIndex(id, errorCode(err));
+      this.emit("store.removal.reindex.failed", id, {});
+    }
   }
 
   /**
@@ -4655,12 +4679,17 @@ export class Store {
     for (const id of now.keys()) if (!mark.rows.has(id)) changed.add(id);
     for (const id of this.leftInIndex(denied, changed, mark.words)) changed.add(id);
     let reindexed = 0;
+    let removed = 0;
     this.cache.transaction(() => {
-      for (const id of denied) forgetDoc(this.cache, id);
+      // ASKED AGAIN, HERE: the comparison took long, and a memory undone meanwhile has its words back in the index. Whoever
+      // writes to it next waits until this is done, so nothing read from here on is old. The rows below are read here too.
+      const still = new Set(this.deniedIds());
+      removed = still.size;
+      for (const id of still) forgetDoc(this.cache, id);
       // Derived notes name memories by id; their writers make them again (`cacheNote`).
       this.cache.run("DELETE FROM cache_meta WHERE key LIKE 'note:%'");
       for (const id of changed) {
-        if (denied.has(id)) continue;
+        if (still.has(id)) continue;
         forgetDoc(this.cache, id);
         const row = this.row(id);
         if (row === undefined || row.archived === 1 || row.superseded_by !== null) continue;
@@ -4671,8 +4700,8 @@ export class Store {
       }
     });
     this.indexPaid(owed);
-    this.emit("cache.erased", undefined, { removed: denied.size, reindexed });
-    return { rebuilt: false, removed: denied.size, reindexed };
+    this.emit("cache.erased", undefined, { removed, reindexed });
+    return { rebuilt: false, removed, reindexed };
   }
 
   /**
@@ -4715,6 +4744,20 @@ export class Store {
       if (has.some((word) => !says.has(word))) left.add(id);
     });
     return left;
+  }
+
+  /** The words of the memories the index leaves out and nobody erased: put away, replaced, or on a hold. */
+  private saidOutOfIndex(): Set<string> {
+    const erased = new Set(this.deniedIds().filter((id) => this.holdState(id) === null));
+    const held = new Set(this.holds().map((h) => h.id));
+    const said = new Set<string>();
+    for (const { id } of this.ops.all<{ id: string }>("SELECT id FROM memories WHERE body <> ''")) {
+      if (erased.has(id)) continue;
+      const row = this.row(id);
+      if (row === undefined || (row.archived === 0 && row.superseded_by === null && !held.has(id))) continue;
+      for (const term of indexTerms(indexTextOf(row.title, row.body))) said.add(term);
+    }
+    return said;
   }
 
   private eachLiveRow(each: (id: string, terms: string[]) => void): void {
@@ -5883,7 +5926,12 @@ export class Store {
   sweepCueEdges(opts: { staleOnOrBefore: number; terms?: readonly string[] | "all" }, dead: (row: wave2.CueEdgeRow) => boolean): number {
     const asked = [...new Set(opts.terms === "all" ? wave2.cueTokens(this) : (opts.terms ?? []))].filter((t) => t.length > 0);
     const held = asked.length === 0 ? new Map<string, number>() : docFrequency(this.cache, asked);
-    const unheld = asked.filter((t) => !((held.get(t) ?? 0) > 0));
+    let unheld = asked.filter((t) => !((held.get(t) ?? 0) > 0));
+    // "all" asks about words that were never the erased one's: a put-away or held memory isn't in the index, and says its own.
+    if (opts.terms === "all" && unheld.length > 0) {
+      const said = this.saidOutOfIndex();
+      unheld = unheld.filter((t) => !said.has(t));
+    }
     return this.mutate("sweepCueEdges", () =>
       wave2.sweepCueEdges(this, { staleOnOrBefore: opts.staleOnOrBefore, denied: this.deniedIds(), unheld }, dead),
     );

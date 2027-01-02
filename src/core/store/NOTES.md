@@ -2739,7 +2739,15 @@ keeps it now:
   checkpoint, which keeps the write lock meanwhile: with others saving that went on for two minutes. What empties
   the file on a server is its own matter: `HoldSweepReport.beside` names the databases, and `finishBeside` is asked after.
 - **Its words as learned cues.** The erase asks about its own words. Whoever finishes it doesn't have them, so then every
-  cue word no memory holds goes, a faded memory's with them.
+  cue word goes that no memory says: one put away, replaced or on a hold still says its own.
+- **What a person does meanwhile stands** (third review). The comparison with the index takes seconds in a large memory,
+  and the list of deleted ids read before it was used after it: a memory undone in between lost its words in the index
+  for good. So what a write goes by is read again inside that write: the deleted ids, the exact copies (one brought back
+  or corrected since the plan was erased all the same), a person's card (written over with what it said before). And an
+  undo indexes its memory after its own write is committed, not inside it, where an erase still saw it as deleted and
+  nobody else could save until the index was free. If the index stays busy it goes on the pending list. What is left:
+  a save that lands in the comparison is indexed again, and in a process with no embedder loses its vector to the backfill.
+  `test/erase-beside-saves.test.ts`.
 - **The index is owed, in one note for all** (`meta` `cacheErasing`). Two erases at once shared it, and the first to
   finish cleared it for the other, whose words could stay for good. Now the write that blanks a row also changes the
   note, to a value nobody wrote before, and a finisher clears it only if it still says what it said before the rows were

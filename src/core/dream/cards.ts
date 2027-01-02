@@ -356,13 +356,16 @@ export function forgetErased(store: Store): void {
         ? Object.fromEntries(Object.entries(v).filter(([k, x]) => !erased(k) && !(typeof x === "string" && erased(x))).map(([k, x]) => [k, clean(x)]))
         : v;
   for (const [key, was] of [PERSON_CARD_PREFIX, CARDS_NIGHT_PREFIX, CARDS_ASK_KEY].flatMap((p) => [...store.metaWithPrefix(p)])) {
-    let now: string | null = null;
-    try {
-      now = JSON.stringify(clean(JSON.parse(was)));
-    } catch {
-      // Unreadable, so nothing can be checked in it.
-    }
-    if (now !== was) store.updateMeta(key, () => now);
+    const cleaned = (said: string): string | null => {
+      try {
+        return JSON.stringify(clean(JSON.parse(said)));
+      } catch {
+        // Unreadable, so nothing can be checked in it.
+        return null;
+      }
+    };
+    // What it says by then, not what it said when this began: a card may be written meanwhile.
+    if (cleaned(was) !== was) store.updateMeta(key, (said) => (said === undefined ? undefined : cleaned(said)));
   }
 }
 

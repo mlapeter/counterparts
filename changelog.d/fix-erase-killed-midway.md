@@ -7,3 +7,4 @@
   once nothing of it is left to do, also when two run at once, and `counterparts doctor` says when one can't be finished.
   Online, a delete no longer holds everyone up for five seconds while the backup has the file open, and it is recorded as
   complete only when the words have left the file beside the database too.
+  And what you do while a delete runs stays as you did it: a memory or a copy you bring back, a correction, a card.

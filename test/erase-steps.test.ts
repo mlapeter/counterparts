@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { overdueDeletionFindings } from "../src/adapters/claude-code/doctor.js";
 import { STEPS_AFTER_BLANKING, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { CLAIM_LEASE_MS, chasedUnsaid, holdForRemoval, nextHoldAt, overdueHolds } from "../src/core/removal-hold.js";
+import { CLAIM_LEASE_MS, chasedUnsaid, holdForRemoval, nextHoldAt, releaseHold, overdueHolds } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
 import { REMOVAL_HOLD_MS, Store, indexOwedSince, indexTerms } from "../src/core/store/index.js";
 
@@ -289,4 +289,23 @@ test("a handoff's earlier versions are complete when it is: after the index and 
   while (steps.next().done !== true);
   expect([last(s, earlier.id), last(s, earlier.of), holding("tarnbrookvz"), s.cueEdgesOf(other)]).toEqual(["complete", "complete", [], []]);
   c.close();
+});
+
+test("a clean-up that finishes an erase leaves what others say and what the person brought back since", () => {
+  const m = made();
+  const s0 = store();
+  const held = s0.put({ type: "memory", kind: "fact", body: "The lanternholdvz is in the cellar." });
+  const away = s0.put({ type: "memory", kind: "fact", body: "The drawerawayvz sticks in winter." });
+  s0.writeCueEdges(["lanternholdvz", "drawerawayvz"].map((token) => ({ token, memoryId: m.other, weight: 1, lastDay: s0.livedDay(), source: "use" })));
+  s0.close();
+  killedAt("index", OWNERS(m.id));
+  const s = store();
+  expect(last(s, m.fact)).toBe("held");
+  expect(releaseHold(s, m.fact).ok).toBe(true);
+  s.archive(away, "put away");
+  expect(holdForRemoval(s, held).ok).toBe(true);
+  sweepHeldRemovals(s, { now: Date.now() + 2 * CLAIM_LEASE_MS });
+  expect([last(s, m.id), found(), last(s, m.fact)]).toEqual(["complete", [], "released"]);
+  expect(s.cueEdgesOf(m.other).map((e) => e.token).sort()).toEqual(["drawerawayvz", "lanternholdvz", "orchard"]);
+  s.close();
 });
