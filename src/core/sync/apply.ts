@@ -31,7 +31,8 @@ import { ownCame } from "./handlers/words.js";
 import { idsIn, isActionKind, payloadFault, readEnvelope } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { mergeActionId } from "./record.js";
-import { ROW, readJson } from "./tables.js";
+import { ROW, STATE, readJson } from "./tables.js";
+import { asksOf, onAccount } from "./delete-state.js";
 import { saysAllOf } from "./merge/says-all.js";
 import { coreRowId } from "./merge/rows.js";
 import { momentOf, nameOf } from "./named.js";
@@ -367,6 +368,19 @@ class Run {
     return saysAllOf(this.store, this.tables, p.memory, p.names ?? [], p.strength, aboutOfRow(p.memory, p.marks, a.at));
   }
 
+  /**
+   * A memory sent again after an undo, and less of it than there is here. What
+   * was noted of it meanwhile may have lost its words in the log while it was
+   * deleted, so whoever undid that from afar never hears it, and nobody else
+   * knows: this computer's rows are owed once more. It ends by itself: a row
+   * goes only where there is more here, and the same one only once. (Builders D and E.)
+   */
+  private moreAfterAnUndo(a: AnyAction): void {
+    if (!a.id.startsWith("mrg_") || (a.kind !== "save" && a.kind !== "card.save") || onAccount(this.store)) return;
+    const asks = asksOf(this.store, this.tables.here((a.payload as Payloads["save"]).memory.id));
+    if (asks.undone.size > 0 && asks.standing.length === 0 && this.tables.get(STATE.ROWS_OWED) === undefined) this.tables.set(STATE.ROWS_OWED, "new");
+  }
+
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {
     const out = this.decide(a, seq, receivedAt);
     // Waits for the undo of a delete, or never lands: what it says now is that newer words stand for what was deleted.
@@ -383,7 +397,9 @@ class Run {
       this.keep(a.id, on.length === 0 ? a : { ...a, needs: [...new Set([...on, ...a.needs])] }, out, seq, receivedAt);
       return out.is;
     }
-    this.tables.markApplied(a.id, seq, this.store.now(), this.saidAll(a) ? ROW : (out.why ?? out.is));
+    const all = this.saidAll(a);
+    this.tables.markApplied(a.id, seq, this.store.now(), all ? ROW : (out.why ?? out.is));
+    if (!all) this.moreAfterAnUndo(a);
     this.alsoAsRow(a, seq);
     if (out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
     this.counts[out.is] += 1;

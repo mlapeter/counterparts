@@ -505,7 +505,10 @@ class Reader {
   private keyOf(row: MemoryRow, written: MemoryAsWritten, names: readonly Ref[]): string {
     const { salience: _s, confidence: _c, project: _p, tags, feelings, traits, subjects, ...words } = written;
     const sorted = (l: readonly unknown[]): string[] => l.map((x) => JSON.stringify(x)).sort();
-    const mark = this.markOf(JSON.stringify(words), ...[tags, feelings, traits, subjects, names].map((l) => JSON.stringify(sorted(l))));
+    // The same said again of whose it is, later: it reads the same, and may be what stands over another computer's.
+    const marks = row.about === null ? undefined : this.store.syncRead((t) => aboutTold(t, row))?.marks;
+    const marked = marks === undefined ? [] : [[...marks.heads.map((w) => w.name), ...marks.gone]];
+    const mark = this.markOf(JSON.stringify(words), ...[tags, feelings, traits, subjects, names, ...marked].map((l) => JSON.stringify(sorted(l))));
     // Deleted and taken back: another entry than the one before, or a computer that erased it has seen that and never has it again.
     const undone = Math.max(0, ...asksOf(this.store, row.id).undone);
     return `${row.id}${row.revision > 0 ? `.${String(row.revision)}-${this.changedAt(row)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}.m${mark}${undone > 0 ? `_u${String(undone)}` : ""}`;
