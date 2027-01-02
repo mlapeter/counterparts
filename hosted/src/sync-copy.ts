@@ -75,6 +75,7 @@ function sendSome(store: Store): boolean {
     // What the memory held before its log began, or before the log was emptied. Marked done only after: cut short, it runs again, and makes the same ids.
     const { left } = queueRows(store, fill === "again" ? { again: true } : {});
     store.syncStep((t) => {
+      log.freshIds(t);
       t.set(FILL_KEY, null);
       t.set(LEFT_KEY, left.length === 0 ? null : JSON.stringify(left));
     });
@@ -111,21 +112,46 @@ async function catchUp(store: Store): Promise<void> {
 /** Stores whose set-aside entries this process has tried again since they opened. */
 const retried = new WeakSet<Store>();
 
+/** After a turn's end that failed, this store gets a turn of its own this much later, whoever comes (`app.ts`). */
+export const SETTLE_RETRY_MS = 10 * 60 * 1000;
+
 /**
  * The whole turn's end. Throws what a disk or a lock throws, for the caller to
- * report. Answers when this store next needs a turn of its own, or null: for a
+ * report, once the parts that don't need each other have all had their go: what
+ * can't be applied doesn't keep old words in the log. Answers when this store next needs a turn of its own, or null: for a
  * delete a computer sent, which passed no chat here, so nobody has told the timer
  * that erases; to empty entries whose words have been in the log long enough;
  * or to clear pages that couldn't be yet.
  */
 export async function settle(store: Store): Promise<number | null> {
-  if (!new StoreLog(store).started()) return null;
+  const log = new StoreLog(store);
+  if (!log.started()) return null;
+  const failed: unknown[] = [];
+  const go = async (part: () => unknown): Promise<void> => {
+    try {
+      await part();
+    } catch (err) {
+      failed.push(err);
+    }
+  };
+  const due: (number | null)[] = [];
+  await go(() => exchange(store, log));
+  await go(() => dropCopyOfErased(store));
+  await go(() => due.push(nextHoldAt(store)));
+  await go(async () => due.push(await log.emptyOld(breathe)));
+  await go(() => due.push(reclaim(store)));
+  if (failed.length > 0) throw failed[0];
+  const at = due.filter((x) => x !== null);
+  return at.length === 0 ? null : Math.min(...at);
+}
+
+/** What was done here into the log, what the log has into here, and the deletes and the night that wait for either. */
+async function exchange(store: Store, log: StoreLog): Promise<void> {
   if (!retried.has(store)) {
     retried.add(store);
     // After a deploy: what the build before couldn't apply.
     retryAside(store);
   }
-  const log = new StoreLog(store);
   await nightsBefore(store, log);
   await drain(store);
   await catchUp(store);
@@ -138,10 +164,6 @@ export async function settle(store: Store): Promise<number | null> {
     await drain(store);
     await catchUp(store);
   }
-  dropCopyOfErased(store);
-  const words = await log.emptyOld(breathe);
-  const due = [nextHoldAt(store), words, reclaim(store)].filter((at) => at !== null);
-  return due.length === 0 ? null : Math.min(...due);
 }
 
 /** Has the store in this file a log? Asked of the file, read-only, so a store without one is not opened for it. */
