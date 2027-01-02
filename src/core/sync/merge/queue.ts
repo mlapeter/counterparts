@@ -7,13 +7,13 @@
 import { strayIn } from "../travel.js";
 import { noteLeftOut } from "../delete-state.js";
 import { isCard } from "../describe.js";
-import { envelope, mergeActionId } from "../record.js";
+import { envelope, mergeActionId, newActionId } from "../record.js";
 import { FOLDERS_UNREAD, ROW, STATE, readJson } from "../tables.js";
 import { noteCopy } from "../page-cut.js";
 import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
 import { stillOwed } from "./still-owed.js";
-import { addedAt, atOnce, readRows, readingRows, withoutMark } from "./rows.js";
+import { addedAt, atOnce, readRows, readingRows, renewed, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, ActionId, AnyAction, ComputerId, Instant, Ref } from "../types.js";
@@ -220,7 +220,7 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
     const stray = strayIn(action.payload);
     // Never sent with a folder's path or a lived day in it. Named, so it is not a silent loss.
     if (stray !== null) refused.push({ id: action.id, why: `must-not-travel:${stray}` });
-    else if (tables.enqueue(action, at) || (opts.again === true && putBack(tables, action, at))) {
+    else if (tables.enqueue(action, at) || (opts.again === true && putBack(tables, action, at)) || (emptied(tables, action.id) && tables.enqueue({ ...action, id: renewed(action.id, newActionId().slice(4, 12)) }, at))) {
       queued += 1;
       // Kept here once, for a reason that no longer holds: it goes, and what is done to it from now on goes too.
       const sent = (action.payload as { memory?: { id?: string } }).memory?.id;
@@ -274,6 +274,15 @@ function withoutGap(t: SyncTables, f: () => void): void {
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
 const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
+
+/** This row's entry was emptied by another memory's erase, and nothing since says what it said: under its own id it would never go again. */
+function emptied(tables: SyncTables, id: ActionId): boolean {
+  if (tables.db.get("SELECT 1 FROM sync_queue WHERE action_id = ? AND blanked_at IS NOT NULL", id) === undefined) return false;
+  const [from, part] = [id.replace(/_p\d+$/, ""), /_p\d+$/.exec(id)?.[0] ?? ""];
+  return !tables.db
+    .all<{ id: string }>("SELECT action_id AS id FROM sync_queue WHERE action_id >= ? AND action_id < ? AND blanked_at IS NULL", `${from}.r`, `${from}.r~`)
+    .some((r) => (/_p\d+$/.exec(r.id)?.[0] ?? "") === part);
+}
 
 /** One this computer sent before, to send again: its words left the queue once the old log had it. */
 function putBack(tables: SyncTables, a: AnyAction, at: Instant): boolean {

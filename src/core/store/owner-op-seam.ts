@@ -49,7 +49,7 @@ import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
-import { SAME_SAID, holdCardFacts } from "./joined-copies.js";
+import { correctedOrChanged, holdCardFacts } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -554,10 +554,6 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   return report;
 }
 
-/** A pair whose settle outlives the erase of `id`: `id` changed or corrected the other, and wasn't the same thing said again. */
-export function correctedOrChanged(pair: { via: string | null; how: string | null; holds: string | null; over: string | null; source: string }, id: string): boolean {
-  return pair.via === null && pair.holds === id && pair.over !== null && pair.over !== id && (pair.how === "changed" || pair.how === "corrected") && !SAME_SAID.has(pair.source);
-}
 
 /**
  * Of a settle's trail detail, only what `reconsolidation.ts#undo` reads to put the OTHER memory back: its fade, its

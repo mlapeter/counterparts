@@ -41,7 +41,7 @@ import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, cut, keysUnder } from "./delete-stat
 import { asWritten } from "./as-written.js";
 import { namesAsSource, COPIED } from "./made-from.js";
 import { nameOf } from "./named.js";
-import { bagOf, draftsOf } from "./merge/rows.js";
+import { bagOf, draftsOf, renewed } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
 import { copyOf } from "./page-cut.js";
 import { pagesApart, unprintPages } from "./page.js";
@@ -442,7 +442,7 @@ class Sieve {
   /** What to send for the ones to be emptied, under ids of their own: the merge's may be the ones just emptied. */
   drafts(): ActionDraft[] {
     const fresh = newActionId().slice(4, 12);
-    const memories = [...this.again].flatMap((id) => this.asItIs(id) ?? []).map((d): ActionDraft => ({ ...d, id: d.id === undefined ? newActionId() : d.id.replace(/^(mrg_cmp_[A-Za-z0-9-]+_[a-z]+_)/, `$1${fresh}-`) }));
+    const memories = [...this.again].flatMap((id) => this.asItIs(id) ?? []).map((d): ActionDraft => ({ ...d, id: d.id === undefined ? newActionId() : renewed(d.id, fresh) }));
     return [...memories, ...this.reasons.filter((r) => this.last.get(r.of) === r.id).map((r) => r.draft)];
   }
 }

@@ -29,7 +29,7 @@
  *   delete.after.<memory>  what waited to be sent and still said it when its erase was heard of: emptied, and sent as it stands after that erase
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
-import { correctedOrChanged } from "../store/owner-op-seam.js";
+import { correctedOrChanged } from "../store/joined-copies.js";
 import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
 import { firstOf, forgetStands, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
