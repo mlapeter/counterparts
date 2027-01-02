@@ -521,7 +521,7 @@ test("a title of six words or more counts as one of its sentences, until three o
   const belief = store.put({ type: "schema", kind: "self", body: `${title}.`, meta: { role: "belief" }, ...P });
   expect(stillSaid(store, id, []).named.map((x) => x.id).sort()).toEqual([memory, belief].sort());
   for (const x of ["Snow fell.", "The bell rang."]) store.put({ type: "memory", kind: "fact", body: `${x} ${title}.`, ...P });
-  expect(stillSaid(store, id, [])).toMatchObject({ named: [], shared: title });
+  expect(stillSaid(store, id, [])).toMatchObject({ named: [], shared: true });
 });
 
 test("a long text that many others hold: what else says it is found with few searches of the store", () => {
@@ -536,7 +536,7 @@ test("a long text that many others hold: what else says it is found with few sea
   Object.assign(db, { all: (sql: string, ...a: never[]) => ((searches += sql.includes("body LIKE ? OR title LIKE ?") ? 1 : 0), all(sql, ...a)) });
   const still = stillSaid(store, id, []);
   expect(still.named).toEqual([]);
-  expect(still.shared).toMatch(/^word\d+x word/);
+  expect(still.shared).toBe(true);
   expect(searches).toBeLessThanOrEqual(2);
 });
 
@@ -553,12 +553,12 @@ test("a phrase everybody uses names no memory about something else, in chat and 
   const plan = await cli(["remove", id]);
   expect(plan).not.toContain("STILL HERE");
   // Said, in one sentence, with no id.
-  const said = 'Several other memories use some of the same words, such as "We will see how it goes"';
-  expect(plan).toContain(`  ${said}. They aren't listed;`);
+  const said = "Several other memories use some of the same words.";
+  expect(plan.split("\n")).toContain(`  ${said}`);
   s = server();
   const gone = await remove(id);
   expect(gone["stillHere"]).toBeUndefined();
-  expect(String(gone["note"])).toEndWith(`${said}: tell the person, and offer to look them up if they want to check. No yes to anything else covers them.`);
+  expect(String(gone["note"])).toEndWith(said);
   for (const x of others) expect(JSON.stringify(gone)).not.toContain(x);
 });
 
@@ -569,29 +569,88 @@ test("a real sentence that three others repeat is said to be elsewhere, apart fr
   const id = await save(`${words}. The spare key hangs behind the blue door of the shed.`);
   const note = String((await remove(id))["note"]);
   expect(note).toContain(`(${near})`);
-  expect(note).toContain(`such as "${words}": tell the person`);
-  expect(note).toEndWith("Ask the person whether the other memory should go too. On a yes, delete it by its id.");
+  expect(note).toEndWith("Several other memories use some of the same words. Ask the person whether the other memory should go too. On a yes, delete it by its id.");
 });
 
-test("the shared words aren't quoted for one told in confidence, or one that isn't named itself", async () => {
-  const words = "Ottoline is selling the kiln in May, before the fair.";
-  for (const x of ["The shelves are new.", "Bram carries the clay.", "The yard was swept."]) await save(`${x} ${words}`);
-  const id = await save(words);
+test("four memories with one sentence, deleted one after another: those deleted already don't count, and the last two are named", async () => {
+  const words = "Ottoline fires the kiln on Fridays, whatever the weather";
+  const ids: string[] = [];
+  for (const x of ["The shelves are new.", "Bram carries the clay.", "The yard was swept.", "The gate is shut."]) ids.push(await save(`${x} ${words}.`));
+  const answers: { named: string[]; several: boolean }[] = [];
+  for (const id of ids) {
+    const r = await remove(id);
+    answers.push({ named: ((r["stillHere"] as { named: { id: string }[] } | undefined)?.named ?? []).map((n) => n.id).sort(), several: String(r["note"]).includes("Several other memories") });
+  }
+  expect(answers).toEqual([
+    { named: [], several: true },
+    { named: ids.slice(2).sort(), several: false },
+    { named: ids.slice(3), several: false },
+    { named: [], several: false },
+  ]);
+});
+
+test("an undo makes one count again; one put away or replaced doesn't count, and isn't named", async () => {
+  const words = "Ottoline fires the kiln on Fridays, whatever the weather";
+  const ids: string[] = [];
+  for (const x of ["The shelves are new.", "Bram carries the clay.", "The yard was swept.", "The gate is shut.", "The cups are blue.", "The door sticks."]) ids.push(await save(`${x} ${words}.`));
   const store = s.counterpart.store;
-  expect(stillSaid(store, id, []).shared).toBe("Ottoline is selling the kiln in May, before the fair");
-  expect(stillSaid(store, id, [], { quiet: true }).shared).toBeNull();
-  const held = await save(`${words} Please don't mention it to Bram.`);
-  expect(stillSaid(store, held, []).shared).toBeNull();
+  store.archive(ids[4]!, "test");
+  store["ops"].run("UPDATE memories SET superseded_by = ? WHERE id = ?", ids[4]!, ids[5]!);
+  // Two others stand, and one is deleted already.
+  await remove(ids[0]!);
+  const before = await remove(ids[1]!);
+  expect((before["stillHere"] as { named: { id: string }[] }).named.map((n) => n.id).sort()).toEqual(ids.slice(2, 4).sort());
+  expect(String(before["note"])).not.toContain("Several other memories");
+  for (const id of ids.slice(0, 2)) expect(releaseHold(store, id).ok).toBe(true);
+  const after = await remove(ids[2]!);
+  expect(after["stillHere"]).toBeUndefined();
+  expect(String(after["note"])).toContain("Several other memories");
 });
 
-test("in writing without spaces, the shared words as they were written", () => {
+test("nothing is said of shared words when the deleted memory, or any that shares them, isn't to be named", async () => {
+  const words = "Ottoline is selling the kiln in May, before the fair";
+  const store = (): Store => s.counterpart.store;
+  const sharing: string[] = [];
+  for (const x of ["The shelves are new.", "Bram carries the clay.", "The yard was swept."]) sharing.push(await save(`${x} ${words}.`));
+  const id = await save(`${words}.`);
+  expect(stillSaid(store(), id, []).shared).toBe(true);
+  expect(stillSaid(store(), id, [], { quiet: true }).shared).toBe(false);
+  // One of them from a folder that's off.
+  reopen({ scope: AWAY });
+  const away = await save(`The gate is shut. ${words}.`);
+  reopen();
+  expect(stillSaid(store(), id, [], { on: () => true, here: HERE }).shared).toBe(true);
+  expect(stillSaid(store(), id, [], { on: (f) => f !== AWAY, here: HERE }).shared).toBe(false);
+  expect(stillSaid(store(), away, [], { on: (f) => f !== AWAY, here: HERE }).shared).toBe(false);
+});
+
+test("a later request not to mention the deleted memory: chat and console say nothing of shared words", async () => {
+  const words = "Ottoline is selling the kiln and the workshop in May";
+  for (const x of ["The shelves are new.", "The clay is here.", "The yard was swept."]) await save(`${x} ${words}.`);
+  const id = await save(`${words}.`);
+  await save("Please don't mention the workshop to Bram, that Ottoline is selling.");
+  s.counterpart.close();
+  expect(await cli(["remove", id])).not.toContain("Several other memories");
+  s = server();
+  expect(String((await remove(id))["note"])).not.toContain("Several other memories");
+});
+
+test("three told in confidence share its words: chat and console say nothing of it", async () => {
+  const words = "Ottoline is selling the kiln in May before the fair";
+  for (const x of ["The shelves are new.", "The clay is here.", "The yard was swept."]) await save(`${x} ${words}. Please don't mention it to Bram.`);
+  const id = await save(`${words}.`);
+  s.counterpart.close();
+  expect(await cli(["remove", id])).not.toContain("Several other memories");
+  s = server();
+  expect(String((await remove(id))["note"])).not.toContain("Several other memories");
+});
+
+test("in writing without spaces, shared words are noticed too", () => {
   const store = s.counterpart.store;
   const keep = (body: string): string => store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.6, emotional: 0.3, predictive: 0.6 } });
   const words = "窯の合鍵は青い植木鉢の下に置いてある";
   for (const x of ["棚は新しい。", "庭を掃いた。", "皿を売った。"]) keep(`${x}${words}。`);
-  const shared = stillSaid(store, keep(`${words}。`), []).shared;
-  expect(shared).not.toBeNull();
-  expect(words).toContain(shared!);
+  expect(stillSaid(store, keep(`${words}。`), [])).toMatchObject({ named: [], shared: true });
 });
 
 test("a title names only the newer version that carried it along, not a memory that has the same one", async () => {
