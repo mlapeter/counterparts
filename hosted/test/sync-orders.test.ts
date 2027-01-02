@@ -15,7 +15,7 @@ import { after, before, test } from "node:test";
 
 import { CARRIERS, Orders } from "./sync-orders-kit.js";
 import type { Carrier, Finding, Template } from "./sync-orders-kit.js";
-import { STEPS, deletes, endsIdle, mayFollow, take } from "./sync-orders-steps.js";
+import { STEPS, deletes, endsIdle, mayFollow, possible, take } from "./sync-orders-steps.js";
 import type { Step } from "./sync-orders-steps.js";
 
 let start: Template;
@@ -25,9 +25,13 @@ after(() => start.remove());
 interface Ran {
   /** Null: it can't be done so. */
   readonly found: readonly Finding[] | null;
+  /** What can be done next. */
+  readonly next: readonly Step[];
 }
 async function ran(carrier: Carrier, order: readonly Step[], look: boolean, tell = false): Promise<Ran> {
+  const t0 = performance.now();
   const w = Orders.open(start, carrier);
+  spent.open += performance.now() - t0;
   const say = (s: string): void => {
     if (tell) console.log(`${s}\n${[...w.places.values()].map((p) => `    ${p.name} M ${w.stands(p)}; ${w.words(p).join(", ")}`).join("\n")}`);
   };
@@ -35,17 +39,24 @@ async function ran(carrier: Carrier, order: readonly Step[], look: boolean, tell
     await w.saveM("A");
     say("sA");
     for (const s of order) {
-      if (!(await take(w, s))) return { found: null };
+      if (!(await take(w, s))) return { found: null, next: [] };
       say(s);
     }
-    return { found: look ? await w.finish() : [] };
+    const next = STEPS.filter((s) => mayFollow(order, s, online, carrier === "update" || carrier === "feeling") && possible(w, s));
+    spent.steps += performance.now() - t0;
+    const t1 = performance.now();
+    const found = look ? await w.finish() : [];
+    spent.finish += performance.now() - t1;
+    return { found, next };
   } catch (err) {
-    return { found: [{ what: "threw", where: err instanceof Error ? `${err.message.slice(0, 300)} ${(err.stack ?? "").split("\n").filter((l) => l.includes("/src/")).slice(0, 3).join(" ").replaceAll(process.cwd(), "")}` : String(err) }] };
+    return { found: [{ what: "threw", where: err instanceof Error ? `${err.message.slice(0, 300)} ${(err.stack ?? "").split("\n").filter((l) => l.includes("/src/")).slice(0, 3).join(" ").replaceAll(process.cwd(), "")}` : String(err) }], next: [] };
   } finally {
     w.close();
   }
 }
 
+/** Where the time goes, ms. */
+const spent = { open: 0, steps: 0, finish: 0 };
 const out = (x: unknown): void => void (process.env["SYNC_ORDERS_OUT"] !== undefined && appendFileSync(process.env["SYNC_ORDERS_OUT"], `${JSON.stringify(x)}\n`));
 const online = process.env["SYNC_ORDERS_ONLINE"] === "1";
 
@@ -64,7 +75,7 @@ for (const ask of (process.env["SYNC_ORDERS"] ?? "").split(",").filter((x) => x 
   const [part, parts] = (process.env["SYNC_ORDERS_PART"] ?? "1/1").split("/").map(Number) as [number, number];
   const from = (process.env["SYNC_ORDERS_FROM"] ?? "").split(".").filter((x) => x !== "") as Step[];
   // Shortest first: the orders of each length go by those of the one before that can be done.
-  let can: Step[][] = [from];
+  let can: Step[][] = [];
   const mine = (o: readonly Step[]): boolean => o.slice(0, 2).reduce((h, s) => h * 31 + STEPS.indexOf(s) + 1, 7) % parts === part - 1;
   for (let n = from.length + 1; n <= Number(most); n += 1) {
     let next: Step[][] | null = null;
@@ -72,7 +83,8 @@ for (const ask of (process.env["SYNC_ORDERS"] ?? "").split(",").filter((x) => x 
     for (let k = 0; k < Number(process.env["SYNC_ORDERS_MINUTES"] ?? "30"); k += 1) {
       test(`${carrier}, ${String(n)} steps, ${String(k)}`, { timeout: 110_000 }, async () => {
         if (k === 0) {
-          todo = can.flatMap((o) => STEPS.filter((s) => mayFollow(o, s, online, carrier === "update" || carrier === "feeling")).map((s) => [...o, s])).filter((o) => o.length !== 2 || mine(o));
+          if (n === from.length + 1) can = (await ran(carrier, from, false)).next.map((s) => [...from, s]);
+          todo = can.filter((o) => o.length !== 2 || mine(o));
           next = [];
           counts = { carrier, steps: n, tried: todo.length, done: 0, looked: 0, red: 0 };
         }
@@ -81,11 +93,11 @@ for (const ask of (process.env["SYNC_ORDERS"] ?? "").split(",").filter((x) => x 
           const o = todo.shift()!;
           const look = deletes(o) && !endsIdle(o);
           if (n === Number(most) && !look) continue;
-          const { found } = await ran(carrier, o, look);
+          const { found, next: then } = await ran(carrier, o, look);
           if (found === null) continue;
           counts.done += 1;
           if (look) counts.looked += 1;
-          next!.push(o);
+          next!.push(...then.map((s) => [...o, s]));
           if (found.length > 0) {
             counts.red += 1;
             out({ carrier, order: o.join("."), found });
@@ -94,7 +106,7 @@ for (const ask of (process.env["SYNC_ORDERS"] ?? "").split(",").filter((x) => x 
         if (todo.length === 0 && next !== null) {
           can = next;
           next = null;
-          out(counts);
+          out({ ...counts, spent: Object.fromEntries(Object.entries(spent).map(([k, v]) => [k, Math.round(v / 1000)])) });
         }
       });
     }

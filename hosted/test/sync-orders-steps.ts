@@ -72,29 +72,44 @@ export function endsIdle(order: readonly Step[]): boolean {
 }
 export const deletes = (order: readonly Step[]): boolean => order.some((x) => kind(x) === "d");
 
-/** Do it. False: it can't be done there now. */
-export async function take(w: Orders, s: Step): Promise<boolean> {
+/** Can it be done there and then? */
+export function possible(w: Orders, s: Step): boolean {
   const p = place(s) as Name;
   switch (kind(s)) {
     case "t":
       // Once M is there, by any id, the same words again are a repeat.
-      if (w.seen(p) !== null || w.stands(w.at(p)) !== "gone" || [...w.m.values()].some((id) => w.at(p).store.isErased(id))) return false;
+      return w.stands(w.at(p)) === "gone" && ![...w.m.values()].some((id) => w.at(p).store.isErased(id));
+    case "q":
+    case "h":
+    case "d":
+      return w.seen(p) !== null;
+    case "r":
+      return w.rewordable(p);
+    case "u":
+      return w.held(p) !== null;
+    default:
+      return true;
+  }
+}
+/** Do it. False: a tool said no (one reflection a day, say). */
+export async function take(w: Orders, s: Step): Promise<boolean> {
+  const p = place(s) as Name;
+  if (!possible(w, s)) return false;
+  switch (kind(s)) {
+    case "t":
       await w.saveM(p);
       return true;
     case "q":
-      return w.seen(p) !== null && (await w.quote(p));
+      return await w.quote(p);
     case "r":
-      return w.rewordable(p) && (await w.reword(p));
+      return await w.reword(p);
     case "h":
-      if (w.seen(p) === null) return false;
       await w.feel(p);
       return true;
     case "d":
-      if (w.seen(p) === null) return false;
       await w.remove(p);
       return true;
     case "u":
-      if (w.held(p) === null) return false;
       await w.undo(p);
       return true;
     case "-":

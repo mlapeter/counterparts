@@ -35,6 +35,8 @@ type Said = Record<string, unknown>;
 /** In M and in what quotes it, and in nothing else: not in a folder's name, a session's or an id. */
 export const WORD = "zorblat";
 export const M_SAYS = "The zorblat kettle stands behind seven copper pans on the third shelf of the boathouse.";
+/** M whole: long enough to fill pages of its own in the database file, which a row that is emptied leaves behind there. */
+const M_WHOLE = `${M_SAYS} ${Array.from({ length: 110 }, (_, i) => `Hook ${String(i)} holds ladle number ${String(i * 7 + 3)}.`).join(" ")} The last ladle is the zorblat one.`;
 /** Shares a phrase of five words with M, and is to be as it was whatever happens. */
 const CONTROL = "Tomas wants the third shelf of the larder painted before the frost.";
 const CONTROL_WHY = "he said so beside the third shelf of the larder";
@@ -54,8 +56,11 @@ const MARKED = "Ines carries the spare oars down to the slipway herself.";
  * `feeling` a newer wording of M without the word, with M's feeling copied, whose words have it
  * `rich`    as `own`, with a feeling about it whose words say M and a tag that is it
  * `late`    what was felt about M itself, later, by somebody who may not have heard (by the tool)
+ * `away`    why a reflection's own memory, in clean words, was put away (NO DOOR): the words stand, the reason goes
+ *
+ * The marked memory and one of the pair were saved on both computers before they met, so that they have two ids.
  */
-export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late"] as const;
+export const CARRIERS = ["own", "rich", "night", "cited", "settle", "page", "mark", "update", "feeling", "late", "away"] as const;
 export type Carrier = (typeof CARRIERS)[number];
 
 // ── places ──────────────────────────────────────────────────────────────────
@@ -151,11 +156,14 @@ export class Orders {
     time.set(START);
     const w = new Orders(root, () => undefined, "own", null);
     for (const n of ["A", "B", "C", "D", "O"] as const) w.places.set(n, open(root, n));
-    for (const n of ["A", "B"] as const) await w.join(n);
     const a = w.at("A");
-    const control = await w.save(a, CONTROL);
-    const pair = [await w.save(a, PAIR[0]), await w.save(a, PAIR[1])] as const;
     const marked = await w.save(a, MARKED);
+    const first = await w.save(a, PAIR[0]);
+    await w.save(w.at("B"), MARKED);
+    await w.save(w.at("B"), PAIR[0]);
+    for (const n of ["A", "B"] as const) await w.join(n);
+    const control = await w.save(a, CONTROL);
+    const pair = [first, await w.save(a, PAIR[1])] as const;
     await a.server.call("recall", { ids: [control] });
     await a.server.call("remember", { remark: { id: control, about: "owner", why: CONTROL_WHY } });
     await w.page(a, "## Core\n\nI keep the boat notes.", "first told");
@@ -187,6 +195,12 @@ export class Orders {
     }
   }
 
+  /** Of the start, under the id each has there. */
+  private ids(p: Place): Template["ids"] {
+    const here = (id: string): string => p.store.syncRead((t) => t.here(id)) ?? id;
+    const { control, pair, marked } = this.t!.ids;
+    return { control: here(control), pair: [here(pair[0]), here(pair[1])], marked: here(marked) };
+  }
   at(n: Name): Place {
     const p = this.places.get(n);
     if (p === undefined) throw new Error(`${n} isn't here yet`);
@@ -265,11 +279,15 @@ export class Orders {
     const r = sc(await p.server.call("self_page", { body, reason }));
     if (r["stored"] !== true) throw new Error(`page: ${JSON.stringify(r).slice(0, 500)}`);
   }
+  /** M said again where the delete wasn't heard of, after it was made: the person's own, later words, and they stay. */
+  private later = new Set<string>();
   async saveM(n: Name): Promise<void> {
     // An open item, so that it stands in the wake the worker saves.
     const more: Said = { settles: "when it is mended", title: this.carrier === "update" ? "The zorblat kettle and its pans" : "Where a kettle stands" };
     if (this.carrier === "feeling") more["feelings"] = [{ whose: "self", core: "happy", emotion: "proud", strength: 0.7, carriedBy: "how the zorblat lid caught the light that evening" }];
-    this.m.set(n, await this.save(this.at(n), M_SAYS, more));
+    const id = await this.save(this.at(n), M_WHOLE, more);
+    this.m.set(n, id);
+    if (this.deleted.size > 0) this.later.add(id);
   }
   /** What M says there, and the id it is under; null when nobody there can read it. */
   seen(n: Name): string | null {
@@ -332,7 +350,7 @@ export class Orders {
     time.pass(1_000);
     await p.server.call("recall", { ids: [id] });
     const before = new Set(p.store.list());
-    const tells = `What stays with me this week: ${M_SAYS}`;
+    const tells = `What stays with me this week: ${M_WHOLE}`;
     switch (this.carrier) {
       case "late":
         await this.feel(n);
@@ -349,12 +367,19 @@ export class Orders {
         if (this.carrier === "rich") (p.store as unknown as { withAction(w: () => unknown): unknown }).withAction(() => p.store.addFeelings(made, [{ whose: "self", core: "happy", emotion: "glad", strength: 0.6, carriedBy: M_SAYS }]));
         break;
       }
+      case "away": {
+        const text = "What stays with me this week is how the river smelled of rain.";
+        this.q = (p.store as unknown as { withAction(w: () => string): string }).withAction(() => p.store.put({ type: "memory", kind: "fact", title: "Reflected: the river", body: text, meta: { reflection: "rfl_river", cites: [] }, source: "reflection", learnedOn: "2035-04-02" }));
+        (p.store as unknown as { withAction(w: () => unknown): unknown }).withAction(() => p.store.archive(this.q!, `because ${M_SAYS}`));
+        this.clean = { id: this.q, text };
+        break;
+      }
       case "night":
       case "cited":
         if (!(await this.reflect(p, tells, this.carrier === "cited" ? [id] : []))) return false;
         break;
       case "settle": {
-        const [holds, over] = this.t!.ids.pair;
+        const [holds, over] = this.ids(p).pair;
         await p.server.call("recall", { ids: [holds, over] });
         const r = sc(await p.server.call("remember", { settle: { holds, over, how: "corrected", why: `she told me so: ${M_SAYS}` } }));
         if (!/"(?:ok|settled)":true/.test(JSON.stringify(r))) return false;
@@ -364,7 +389,7 @@ export class Orders {
         await this.page(p, `## Core\n\nI keep the boat notes, and ${n} adds to them.`, `because ${M_SAYS}`);
         break;
       case "mark": {
-        const { marked } = this.t!.ids;
+        const { marked } = this.ids(p);
         await p.server.call("recall", { ids: [marked] });
         const r = sc(await p.server.call("remember", { remark: { id: marked, about: "us", why: `since ${M_SAYS}` } }));
         if (JSON.stringify(r).includes('"ok":false')) return false;
@@ -375,19 +400,21 @@ export class Orders {
         this.q = await this.save(p, "It was sold to a neighbour last week, lid and all.", { updates: id, how: "changed" });
         break;
     }
-    for (const x of p.store.list()) if (!before.has(x)) this.qs.push(x);
+    for (const x of p.store.list()) if (!before.has(x) && p.store.row(x)?.type === "memory") this.qs.push(x);
     this.q ??= this.qs.find((x) => p.store.row(x)?.body.includes(WORD)) ?? "";
     return true;
   }
+  /** What Q was told again as, which has nothing of M in it: it stands everywhere at the end, whatever became of M. */
+  private clean: { readonly id: string; readonly text: string } | null = null;
   /** Q told again without the word, where it was quoted or where it came to. */
   rewordable(n: Name): boolean {
     const s = this.at(n).store;
-    if (this.q === null || this.carrier === "late") return false;
-    if (this.carrier === "settle") return s.contradictionBetween(...this.t!.ids.pair)?.state === "settled";
+    if (this.q === null || this.carrier === "late" || this.carrier === "away") return false;
+    if (this.carrier === "settle") return s.contradictionBetween(...this.ids(this.at(n)).pair)?.state === "settled";
     if (this.carrier === "page" || this.carrier === "mark") return true;
     const here = s.syncRead((t) => t.here(this.q!)) ?? this.q;
     const row = s.row(here);
-    return row !== undefined && row.archived === 0 && s.holdState(here) === null && !s.isErased(here) && (this.carrier === "update" || this.carrier === "feeling" || row.body.includes(WORD));
+    return row !== undefined && row.archived === 0 && s.holdState(here) === null && !s.isErased(here);
   }
   async reword(n: Name): Promise<boolean> {
     const p = this.at(n);
@@ -398,18 +425,20 @@ export class Orders {
       case "own":
       case "rich":
         // NO DOOR: in place, so that the old words are an earlier version of it.
-        (s as unknown as { withAction(w: () => unknown): unknown }).withAction(() => s.revise(here, { body: "What stays with me this week is how quiet the boats are.", reason: "said better" }));
+        (s as unknown as { withAction(w: () => unknown): unknown }).withAction(() => s.revise(here, { body: `What stays with me this week is how quiet the boats are, ${n} thinks.`, reason: "said better" }));
+        this.clean = { id: here, text: s.row(here)!.body };
         return true;
       case "settle": {
-        const pair = s.contradictionBetween(...this.t!.ids.pair)!;
+        const pair = s.contradictionBetween(...this.ids(p).pair)!;
         const code = await cli(["settle", "--undo", pair.id, "--dir", p.dir], { io: { out: () => undefined, err: () => undefined, prompt: async () => "yes" } });
         return code === 0;
       }
       case "page":
         await this.page(p, `## Core\n\nI keep the boat notes, and ${n} tidied them.`, "said better");
+        this.clean = { id: "page", text: p.server.counterpart.self.page()!.body };
         return true;
       case "mark": {
-        const { marked } = this.t!.ids;
+        const { marked } = this.ids(p);
         await p.server.call("recall", { ids: [marked] });
         await p.server.call("remember", { remark: { id: marked, about: "owner", why: "seen again" } });
         return true;
@@ -418,6 +447,7 @@ export class Orders {
         await p.server.call("recall", { ids: [here] });
         this.q = await this.save(p, `${n} sees it otherwise now, and leaves the boats alone for a month.`, { updates: here, how: "changed" });
         this.qs.push(this.q);
+        this.clean = { id: this.q, text: s.row(this.q)!.body };
         return true;
     }
   }
@@ -472,9 +502,12 @@ export class Orders {
     }
     return out;
   }
+  private laterStands(p: Place): boolean {
+    return [...this.later].some((id) => ((here) => p.store.row(here)?.body.includes(WORD) === true && !p.store.isErased(here))(p.store.syncRead((t) => t.here(id)) ?? id));
+  }
   private control(p: Place): string {
-    const { control, pair, marked } = this.t!.ids;
-    return JSON.stringify([control, ...pair, marked].map((id) => [p.store.row(id)?.title, p.store.row(id)?.body]).concat([[p.store.row(control)?.about, ...(p.name === "D" ? [CONTROL_WHY] : p.store.syncRead((t) => t.db.all<{ r: string }>("SELECT reason AS r FROM core_events WHERE memory_id = ? ORDER BY 1", control))!.map((x) => x.r.replace(/^owner \(was \w+\): /, "")))]] as never));
+    const { control, pair, marked } = this.ids(p);
+    return JSON.stringify([control, ...pair, marked].map((id) => [p.store.row(id)?.title, p.store.row(id)?.body]).concat([[p.store.row(control)?.about, ...(p.name === "C" || p.name === "D" ? [CONTROL_WHY] : p.store.syncRead((t) => t.db.all<{ r: string }>("SELECT reason AS r FROM core_events WHERE memory_id = ? ORDER BY 1", control))!.map((x) => x.r.replace(/^owner \(was \w+\): /, "")))]] as never));
   }
 
   /** Everybody hears everybody, every clock runs out, and a new computer joins: then everything is looked at. */
@@ -516,17 +549,25 @@ export class Orders {
         for (const p of all) if (this.stands(p) === "gone") for (const where of this.words(p)) say("only on one computer, and the word is on another", `${p.name}: ${where}`);
       } else {
         if (anywhere.length < all.length || anywhere.some(([, s]) => s !== "here")) say("M stands in some places and not in others", is.map(([n, s]) => `${n} ${s}`).join(", "));
-        else if (this.deleted.size > 0 && [...this.deleted.values()].every((x) => x === "asked")) say("M was deleted, never undone, and is there", is.map(([n, s]) => `${n} ${s}`).join(", "));
+        else if (this.deleted.size > 0 && [...this.deleted.values()].every((x) => x === "asked") && !this.laterStands(all[0]!)) say("M was deleted, never undone, and is there", is.map(([n, s]) => `${n} ${s}`).join(", "));
         const body = (p: Place, id: string): string =>
           ((here) => ((r) => (r === undefined ? "never here" : `${r.title ?? ""} | ${r.body} | ${p.store.feelingsFor(here).map((f) => f.carried_by ?? "").sort().join(" + ")}`))(p.store.row(here)))(p.store.syncRead((t) => t.here(id)) ?? id);
         for (const id of new Set([...this.m.values(), ...this.qs])) {
+          // One was said again and stays, and the one that was deleted went, with what quoted it then.
+          if (this.laterStands(all[0]!) && !this.later.has(id)) continue;
           const texts = new Map(all.map((p) => [p.name, body(p, id)]));
           if (new Set(texts.values()).size > 1) say("undone, and not the same words everywhere", `${kindOf(id, this)}: ${[...texts].map(([n, t]) => `${n} "${t.slice(0, 60)}"`).join("; ")}`);
           else if (/redacted|taken out/i.test([...texts.values()][0]!)) say("undone, and its words are gone", kindOf(id, this));
         }
-        for (const p of all) for (const t of ["taken out with a deleted memory", "no longer kept"]) if (p.store.syncRead((x) => JSON.stringify(x.db.all("SELECT why AS w FROM contradiction_settles UNION ALL SELECT reason FROM core_events UNION ALL SELECT reason FROM versions UNION ALL SELECT meta FROM memories")).includes(t)) === true) say("undone, and a reason is gone", p.name);
+        if (!this.laterStands(all[0]!)) for (const p of all) for (const t of ["taken out with a deleted memory", "no longer kept"]) if (p.store.syncRead((x) => JSON.stringify(x.db.all("SELECT why AS w FROM contradiction_settles UNION ALL SELECT reason FROM core_events UNION ALL SELECT reason FROM versions UNION ALL SELECT meta FROM memories")).includes(t)) === true) say("undone, and a reason is gone", p.name);
       }
     }
+    if (!early && this.clean !== null)
+      for (const p of all) {
+        const { id, text } = this.clean;
+        const now = id === "page" ? p.server.counterpart.self.page()?.body : p.store.row(p.store.syncRead((t) => t.here(id)) ?? id)?.body;
+        if (now !== text) say("the clean new text of Q doesn't stand", `${p.name}: ${now === undefined ? "never here" : `"${now.slice(0, 70)}"`}`);
+      }
     if (!early) for (const p of all) if (this.control(p) !== this.controlWas) say("what only shared a phrase was changed", `${p.name}: ${this.control(p)} was ${this.controlWas}`);
   }
 }
