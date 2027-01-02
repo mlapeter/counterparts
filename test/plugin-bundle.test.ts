@@ -107,7 +107,9 @@ const FILE_MARGIN = 510;
 // 2027-01-01: sync took core to 497, and its server side is bundled now (test/plugin-core-js.test.ts): 154 files.
 // Its margin is 220: a new module adds a chunk at most, often none, while a change that brought back one file per
 // module would fail here.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 220, sidebar: 250 };
+// 2027-01-01, later: sync's own modules, which the store itself reads (what a memory was made from, what waits), took the
+// directory to 461; its margin moved to 470, 42 under the limit. The next to reach it should join or bundle some first.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 470, core: 220, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {

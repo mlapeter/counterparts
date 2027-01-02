@@ -298,6 +298,10 @@ function removeOne(
     );
     gone.push(targetId, ...replan.copies.map((c) => c.targetId));
     io.out("");
+    if (outcome.unfinished !== undefined) {
+      io.err(`removal not finished: ${outcome.unfinished.join(", ")} ${outcome.unfinished.length === 1 ? "is" : "are"} hidden from every reader, but the words could not be blanked and are still in the database. The background worker tries again in an hour or so, and \`counterparts doctor\` says if it can't.`);
+      return "failed";
+    }
     io.out(`Removed ${targetId}.`);
     io.out(`  chased: ${outcome.chased.join(", ") || "nothing"}`);
     io.out(`  unchased (dark via the deny-list, never silently dropped): ${outcome.unchased.join(", ") || "nothing"}`);

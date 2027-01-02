@@ -3983,6 +3983,17 @@ describe("backfill-claims — the one-shot repair for rows minted before the flo
     expect(fingerprint(dir)).toBe(before);
   });
 
+  test("with sync on, each row's repair is told of", async () => {
+    const s = store();
+    const ids = seedMixed(s);
+    s.syncStep((t) => void t.turnOn());
+    s.close();
+    expect(await run(["backfill-claims", "--apply", "--dir", dir], { io: consoleWith().io, env: { [ENV]: dir } })).toBe(EXIT.ok);
+    const told = (store({ observer: true }).syncRead((t) => t.unsent(100)) ?? []).map((q) => JSON.parse(q.action) as { kind: string; payload: { id: string } });
+    expect(told.map((a) => a.kind)).toEqual(["revise", "revise"]);
+    expect(told.map((a) => a.payload.id).sort()).toEqual([ids["unclaimedA"] as string, ids["unclaimedB"] as string].sort());
+  });
+
   test("--apply writes the floor to exactly the intended rows, flags them, and logs the run", async () => {
     const s = store();
     const ids = seedMixed(s);

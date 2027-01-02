@@ -29,7 +29,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 const settings = (mode: string): void => writeFileSync(scopes, JSON.stringify({ version: 1, scopes: { "/work/shed": { mode, since: "2026-12-01T00:00:00.000Z" } } }));
-const queue = (): AnyAction[] => (s.counterpart.store.syncRead((t) => t.unsent(1_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
+const queue = (): AnyAction[] => (s.counterpart.store.syncRead((t) => t.allUnsent(1_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
 const why = (id: string): string | null | undefined => s.counterpart.store.syncRead((t) => t.whyHere(id));
 const gap = (): string | undefined => s.counterpart.store.syncRead((t) => t.get(STATE.GAP_SINCE)) ?? undefined;
 async function save(text: string, more: Record<string, unknown> = {}): Promise<string> {
@@ -96,7 +96,7 @@ describe("a folder that keeps its memories", () => {
     const id = await save("The spare key is under the blue pot.", { title: "Key" });
     const { store } = s.counterpart;
     store.syncStep((t) => {
-      for (const q of t.unsent()) t.markSent(q.action_id, q.rev, 1, 1);
+      for (const q of t.allUnsent()) t.markSent(q.action_id, q.rev, 1, 1);
     });
     settings("observer");
     store.fenceWith(foldersFenced(scopes));
@@ -175,7 +175,7 @@ describe("a memory from before sync, in a folder that keeps its memories", () =>
     expect(here().heldBack(id)).toBe("fenced");
   });
 
-  test("settings that can't be read take back nothing that waits: it was asked about when it was queued", async () => {
+  test("settings that can't be read take back nothing that waits: it stays in the queue until they can (test/sync-a-waiting.test.ts)", async () => {
     id = await save(`The ${word} merger closes on the last day of March.`);
     writeFileSync(scopes, "{ not json");
     expect([here().heldBack(id), told()]).toEqual([null, ["save"]]);

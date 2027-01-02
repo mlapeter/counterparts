@@ -13,6 +13,7 @@ import { runNight } from "../src/adapters/claude-code/night-run.js";
 import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { SyncStopped } from "../src/adapters/sync/http-log.js";
+import { NO_FOLDER_SETTINGS } from "../src/adapters/scopes.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundReport } from "../src/adapters/sync/round.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -25,7 +26,8 @@ import { goAlone, mayDream, nightMine } from "../src/core/sync/night-door.js";
 import { pagesApart } from "../src/core/sync/page.js";
 import { CLAIM_MS } from "../src/core/sync/nights.js";
 import type { AccountLog } from "../src/core/sync/log.js";
-import type { AnyAction, Ref } from "../src/core/sync/types.js";
+import { applyIncoming } from "../src/core/sync/apply.js";
+import type { Action, AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -358,6 +360,52 @@ describe("taking a night back", () => {
   });
 });
 
+describe("a night taken back, and some of it is late", () => {
+  const kind = (k: string) => (x: AnyAction): boolean => x.kind === k;
+  const savesOf = (id: Ref) => (x: AnyAction): boolean => x.kind === "save" && (x as Action<"save">).payload?.memory.id === id;
+  const isDreamt = (x: AnyAction): boolean => x.kind === "mark.feelings" && JSON.stringify(x.payload).includes('"source":"dream"');
+  for (const [name, late] of [
+    ["in the order it was done", []],
+    ["a memory it felt something about comes after the undo", ["tide"]],
+    ["the memory first, then the undo, then the feeling and the question", ["dreamt"]],
+    ["the undo before the night itself", ["night"]],
+    ["the undo before all of it", ["night", "dreamt", "tide"]],
+  ] as const) {
+    test(name, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const ids = await lived(a);
+      const d = await given(a);
+      await merge(a, d, ids);
+      pass(MINUTE);
+      const did = await dream(a, { phase: "propose", dream: d, changes: [{ action: "feeling-now", id: ids.tide, core: "fear", emotion: "anxious", strength: 0.2, carried_by: "less now" }, { action: "contradiction", a: ids.tide, b: ids.glaze }] });
+      expect(JSON.stringify(did)).not.toContain('"ok":false');
+      // The person's own, on the same memory at the same time.
+      a.did(() => a.store.addFeelings(ids.tide, [{ whose: "owner", core: "calm", emotion: "content", strength: 0.5, carriedBy: "said so" }]));
+      await journal(a, d);
+      await rounds(a);
+      pass(MINUTE);
+      await dream(a, { phase: "undo", dream: d });
+      await rounds(a);
+
+      const all = await logged();
+      expect(all.filter(isDreamt)).toHaveLength(1);
+      const last = (x: AnyAction): number => Math.max(-1, ...late.map((l, i) => ((l === "tide" && savesOf(ids.tide)(x)) || (l === "night" && kind("night")(x)) || (l === "dreamt" && (isDreamt(x) || kind("flag")(x))) ? i : -1)));
+      const order = [...all].sort((x, y) => last(x) - last(y));
+      const r = applyIncoming(b.store, { ok: true, log: (await log.identity()).log, after: 0, through: order.length, more: false, head: order.length, entries: order.map((action, i) => ({ seq: i + 1, receivedAt: clock, action })) });
+      expect(r.ok).toBe(true);
+      for (const c of [a, b]) {
+        expect([c.name, c.store.dream(d)?.state, c.store.feelingsFor(ids.tide).map((f) => f.emotion), c.store.contradictions({ state: "unsettled" }).length, merged(c)]).toEqual([c.name, "undone", ["content"], 0, []]);
+        expect(out(c, ids.one) || out(c, ids.two)).toBe(false);
+      }
+      expect(b.store.syncRead((t) => [t.waiting().length, t.aside().length])).toEqual([0, 0]);
+      if (late.length > 0 && !(late as readonly string[]).includes("night")) {
+        const felt = all.find(isDreamt)!.id;
+        expect(b.store.syncRead((t) => t.db.get<{ outcome: string }>("SELECT outcome FROM sync_applied WHERE action_id = ?", felt)?.outcome)).toBe("taken-back");
+      }
+    });
+  }
+});
+
 test("sync turned off in the middle of a night: the dream goes on here, and is there for the others when it is on again", async () => {
   const [a, b] = [await add("laptop"), await add("desk")];
   const ids = await lived(a, b);
@@ -403,7 +451,12 @@ interface Ran {
 /** `l` null: signed out. */
 async function nightly(c: Computer, acts: Acts, l: (() => AccountLog) | null = () => through(log)): Promise<Ran> {
   const asked: SeatAct[] = [];
-  const opened = (): Counterpart => Counterpart.open({ dir: c.dir, snapshotsDir: join(root, "snaps"), now: () => c.now, budgetBytes: 9_000, timeZone: "UTC" });
+  const opened = (): Counterpart => {
+    const own = Counterpart.open({ dir: c.dir, snapshotsDir: join(root, "snaps"), now: () => c.now, budgetBytes: 9_000, timeZone: "UTC" });
+    // As the nightly run's own opener gives them (`night-run.ts`): with none, everything waits.
+    own.store.fenceWith(NO_FOLDER_SETTINGS);
+    return own;
+  };
   const seat: Seat<NightAnswer> = {
     name: "test",
     async answer(ask) {

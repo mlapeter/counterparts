@@ -157,6 +157,9 @@ import {
   deindexDoc,
   forgetAvgDocLen,
   forgetDoc,
+  forgetNeighbours,
+  markVectorsFollowWords,
+  vectorsFollowWords,
   docFrequency,
   embeddingCount,
   indexDoc,
@@ -194,8 +197,11 @@ import { Doing, bornDrafts, isCard } from "../sync/describe.js";
 import { needsOf, wordsOf } from "../sync/kinds.js";
 import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
+import { MADE_OF_KEPT, madeFromAll } from "../sync/made-from.js";
 import { recorderOver } from "../sync/record.js";
-import { FOLDERS_UNREAD, STATE, SyncTables, noteUnrecorded, syncOn } from "../sync/tables.js";
+import { SAYS_UNNAMED, saysUnnamed, waitingNow } from "../sync/waiting.js";
+import type { Staying, Waiting } from "../sync/waiting.js";
+import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
 import type { ActionDraft, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
@@ -574,6 +580,8 @@ export interface CacheVacuumReport {
 export const INDEX_PENDING_META_KEY = "cacheIndexPending";
 /** Set while an erase is between its first rewrite and the index (`Store#noteRows`): found already there, the whole index is rebuilt. */
 export const ERASING_META_KEY = "cacheErasing";
+/** In both files: the last write, with sync on, that the index was part of (`Store#together`). */
+const LAST_DOOR_KEY = "index.lastDoor";
 
 /** `Store#noteRows`. */
 export interface EraseMark {
@@ -1630,6 +1638,7 @@ export class Store {
       // is written down nowhere yet.
       const recorder = recorderOver(tables, this.nowFn, (r) => this.heldBack(r) !== null);
       for (const draft of draftsOf(mine)) {
+        if (this.saysKept(draft)) continue;
         for (const card of this.release(tables, draft)) recorder.record(card);
         recorder.record(draft);
       }
@@ -1673,7 +1682,8 @@ export class Store {
    * Left behind, they would make the same words saved again look already known.
    *
    * The index ends just before the store: cut between the two, an erased
-   * memory's words are gone, and the worst left is words no memory has.
+   * memory's words are gone, and the worst left is words no memory has. The next
+   * write with sync on puts those right (`indexCutShort`).
    */
   private together<T>(site: WriteMethod, fn: () => T): T {
     const outer = this.indexing;
@@ -1692,8 +1702,10 @@ export class Store {
     let kept = false;
     try {
       out = this.mutate(site, () => {
+        this.indexCutShort();
         const done = fn();
         try {
+          if (mine.hold !== null) this.markDoor(mine.touched);
           mine.hold?.keep();
           kept = mine.hold !== null;
         } catch (err) {
@@ -1713,6 +1725,32 @@ export class Store {
     return out;
   }
   private indexing: Indexing | null = null;
+
+  /**
+   * The last write's mark goes into both files with it. Not the same in both:
+   * the process died between the two, so what it had written to the index is
+   * brought in line with the rows. Asked under the store's write lock, when no
+   * other process can be between them. Never throws: a write isn't lost for it.
+   */
+  private indexCutShort(): void {
+    try {
+      if (!syncOn(this.ops)) return;
+      const said = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", LAST_DOOR_KEY)?.value;
+      if (said === undefined) return;
+      const { door, ids } = JSON.parse(said) as { door: string; ids: string[] };
+      if (this.syncRead((t) => t.get(LAST_DOOR_KEY)) === door) return;
+      for (const id of ids) if (this.indexHeld(id)) this.indexAsItStands(id);
+    } catch (err) {
+      this.emit("cache.index.cut-short", undefined, { code: errorCode(err) });
+    }
+  }
+
+  private markDoor(ids: ReadonlySet<string>): void {
+    if (!syncOn(this.ops)) return;
+    const door = randomBytes(8).toString("hex");
+    this.cache.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", LAST_DOOR_KEY, JSON.stringify({ door, ids: [...ids] }));
+    new SyncTables(this.ops).set(LAST_DOOR_KEY, door);
+  }
 
   /** What was undone had written to the index, as the rows stand now. Never throws: the door's own error is the one to hear. */
   private indexBack(of: Indexing): void {
@@ -1798,17 +1836,24 @@ export class Store {
    */
   fenceWith(fenced: (folder: string) => boolean | null): void {
     this.fenced = fenced;
+    this.fenceGiven = true;
   }
+  private fenceGiven = false;
   private fenced: (folder: string) => boolean | null = () => null;
 
   /** Does this folder keep its memories here? Null when that can't be told now: nothing of it may be sent. */
   folderFenced(folder: string): boolean | null {
     if (folder === "") return false;
+    const read = this.foldersRead?.get(folder);
+    if (read !== undefined) return read;
+    let now: boolean | null = null;
     try {
-      return this.fenced(folder);
+      now = this.fenced(folder);
     } catch {
-      return null;
+      /* it can't be told */
     }
+    this.foldersRead?.set(folder, now);
+    return now;
   }
 
   /**
@@ -1817,23 +1862,117 @@ export class Store {
    * whoever sends, and the recorder. With sync on, the answer is written down,
    * so one that couldn't be told is asked again; and one whose folder was set
    * to keep while its entries waited to go has them taken back. Settings that
-   * can't be read take nothing back: it was asked when it was queued.
+   * can't be read take nothing back: its entries wait (`staying`).
+   *
+   * ITS OWN FOLDER, AND WHAT IT WAS MADE FROM (`sync/made-from.ts`): a night's
+   * merge of a memory that stays has its words, whatever folder it is filed in.
    */
   heldBack(id: string): string | null {
     const kept = this.syncRead((t) => t.whyHere(id)) ?? null;
     if (kept !== null) return kept;
     const row = this.row(id);
-    const fenced = row === undefined ? false : this.folderFenced(folderOf(row));
-    if (row === undefined || fenced === false) return null;
-    if (typeof parseMeta(row.meta, id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => (fenced === null ? t.queued(id) : t.travelled(id))) === true) return null;
-    const why = fenced === null ? FOLDERS_UNREAD : "fenced";
+    if (row === undefined) return null;
+    const own = this.folderFenced(folderOf(row));
+    const made = own === true ? null : this.madeOfKept(row);
+    const why = own === true ? "fenced" : made === MADE_OF_KEPT ? made : own === null ? FOLDERS_UNREAD : made;
+    if (why === null || this.wentAlready(row, why)) return null;
     if (!this.observer && syncOn(this.ops)) {
       this.syncStep((t) => {
         t.keepHere(id, why, this.nowFn());
-        if (fenced === true) t.takeBack(id, this.nowFn());
+        if (why === FOLDERS_UNREAD) return;
+        t.takeBack(id, this.nowFn());
+        // And what said a word of it without naming it: another name on a card, a tag only it has.
+        t.takeOut(t.notGone(SAYS_UNNAMED).filter((r) => ((a) => a !== null && saysUnnamed(this, t, a) === "kept")(readJson(r.action))), this.nowFn());
       });
     }
     return why;
+  }
+
+  /**
+   * Does it stay here, or does what is new about it wait, as its folder and the
+   * memories it was made from are set now (`sync/waiting.ts`)? Asked also of one
+   * the account has, which `heldBack` lets go.
+   */
+  staying(id: string): Staying {
+    const row = this.row(id);
+    const held = this.heldBack(id);
+    if (held !== null) return held === FOLDERS_UNREAD ? "unread" : "kept";
+    if (row === undefined) return null;
+    const own = this.folderFenced(folderOf(row));
+    let off = own === true;
+    if (own === null) return "unread";
+    for (const x of madeFromAll(this, row)) {
+      const kept = this.syncRead((t) => t.whyHere(x)) ?? null;
+      const from = kept === null ? this.row(x) : undefined;
+      const fenced = kept === null ? from !== undefined && this.folderFenced(folderOf(from)) : kept === FOLDERS_UNREAD ? null : kept !== NO_ADDRESS;
+      if (fenced === null) return "unread";
+      off ||= fenced;
+    }
+    return off ? "off" : null;
+  }
+
+  /** The folders here that don't plainly send: kept (true), or not to be told (null). */
+  foldersSet(): readonly (readonly [folder: string, keeps: boolean | null])[] {
+    return this.ops
+      .all<{ folder: string | null }>("SELECT DISTINCT COALESCE(origin_scope, CASE WHEN type = 'schema' AND json_valid(meta) THEN json_extract(meta, '$.scope') END) AS folder FROM memories ORDER BY 1")
+      .flatMap(({ folder }) => (typeof folder !== "string" ? [] : [[folder, this.folderFenced(folder)] as const]))
+      .filter(([, keeps]) => keeps !== false);
+  }
+  /** Is there one, or a memory that stays here for any reason? */
+  foldersStay(): boolean {
+    return (this.syncRead((t) => t.db.get("SELECT 1 FROM sync_local LIMIT 1")) ?? undefined) !== undefined || this.foldersSet().length > 0;
+  }
+
+  /** Each folder's setting is read once while `fn` runs. */
+  foldersOnce<T>(fn: () => T): T {
+    if (this.foldersRead !== null) return fn();
+    this.foldersRead = new Map();
+    try {
+      return fn();
+    } finally {
+      this.foldersRead = null;
+    }
+  }
+  private foldersRead: Map<string, boolean | null> | null = null;
+
+  private syncTables(): SyncTables {
+    const t: SyncTables = new SyncTables(this.ops, (enough) => waitingNow(this, t, enough).entries);
+    return t;
+  }
+
+  /** It came from another computer, or the account may have it: what becomes of it has to follow. */
+  private wentAlready(row: MemoryRow, why: string): boolean {
+    return typeof parseMeta(row.meta, row.id)[FROM_COMPUTER_META] === "string" || this.syncRead((t) => (why === FOLDERS_UNREAD ? t.queued(row.id) : t.travelled(row.id))) === true;
+  }
+
+  /** Was it made from a memory that stays here, or (`FOLDERS_UNREAD`) from one of which that can't be told now? Whether or not it went itself. */
+  private madeOfKept(row: MemoryRow): typeof MADE_OF_KEPT | typeof FOLDERS_UNREAD | null {
+    let unread = false;
+    for (const x of madeFromAll(this, row)) {
+      let why = this.syncRead((t) => t.whyHere(x)) ?? null;
+      const from = why === null ? this.row(x) : undefined;
+      if (from !== undefined) {
+        const fenced = this.folderFenced(folderOf(from));
+        why = fenced === false ? null : fenced ? "fenced" : FOLDERS_UNREAD;
+        if (why !== null && this.wentAlready(from, why)) why = null;
+      }
+      if (why === FOLDERS_UNREAD) unread = true;
+      // A handoff kept for want of a git address is no secret of its folder's.
+      else if (why !== null && why !== NO_ADDRESS) return MADE_OF_KEPT;
+    }
+    return unread ? FOLDERS_UNREAD : null;
+  }
+
+  /**
+   * A change that says words of a memory made from one that stays: a belief or a
+   * merge the others have already, given a new wording from it. They keep the
+   * wording they had. A change that only names it (a use, an archive) goes.
+   */
+  private saysKept(draft: ActionDraft): boolean {
+    return (draft.words ?? wordsOf(draft.kind, draft.payload as never)).some((id) => {
+      const row = this.row(id);
+      return row !== undefined && this.madeOfKept(row) === MADE_OF_KEPT;
+    });
   }
 
   /** A card first written for a memory that stays says a name from it, so it stays too, until something that travels names it (`release`). */
@@ -1873,9 +2012,38 @@ export class Store {
     return here.flatMap((id) => bornDrafts(this, tables, id));
   }
 
-  /** How many memories wait because the folder settings couldn't be read. For status: nothing of them was sent. */
+  /**
+   * How many memories wait because the folder settings couldn't be read, or have
+   * something new that wasn't sent for it. For status. An opener with no settings
+   * of its own (doctor) hears what the last round found: asked by it, no folder
+   * could be told.
+   */
   heldForFolders(): number {
-    return this.syncRead((t) => t.heldUnread().filter((id) => ((r) => r !== undefined && !isCard(r))(this.row(id))).length) ?? 0;
+    return this.waitForFolders()[0];
+  }
+  /** And how many the account has, with something new that waits here because their folder has been turned off since. */
+  heldForOffFolders(): number {
+    return this.waitForFolders()[1];
+  }
+  private waitForFolders(): readonly [unread: number, off: number] {
+    return this.syncRead((t) => {
+      if (!this.fenceGiven) return [0, 1].map((i) => Number((t.get(STATE.FOLDERS_WAITING) ?? "").split(" ")[i]) || 0) as [number, number];
+      const unread = new Set(t.heldUnread().filter((id) => ((r) => r !== undefined && !isCard(r))(this.row(id))));
+      let off = 0;
+      for (const [id, why] of waitingNow(this, t).memories) if (why === "unread") unread.add(id);
+      else off += 1;
+      return [unread.size, off] as const;
+    }) ?? [0, 0];
+  }
+  /** Once a round, before it sends: the count for who can't ask, and a night told of without what waits for a folder that is off. */
+  private noteWaiting(): void {
+    const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));
+    const said = ((n) => (n[0] + n[1] === 0 ? null : n.join(" ")))(this.waitForFolders());
+    const off = [...(all?.entries ?? [])].filter(([, why]) => why === "off").map(([id]) => id);
+    this.syncStep((t) => {
+      if ((t.get(STATE.FOLDERS_WAITING) ?? null) !== said) t.set(STATE.FOLDERS_WAITING, said);
+      for (const id of off) t.db.run("UPDATE sync_queue SET action = json_remove(action, '$.night'), rev = rev + 1 WHERE action_id = ? AND json_extract(action, '$.night') IS NOT NULL", id);
+    });
   }
 
   /**
@@ -1885,22 +2053,41 @@ export class Store {
    * rows. Answers how many were let go.
    */
   settleHeldFolders(): number {
-    if (this.observer || !syncOn(this.ops) || (this.syncRead((t) => t.heldUnread().length) ?? 0) === 0) return 0;
+    if (this.observer || !syncOn(this.ops)) return 0;
+    const gone = (this.syncRead((t) => t.heldUnread().length) ?? 0) === 0 ? 0 : this.askHeldAgain();
+    this.readAgainIfSet();
+    this.noteWaiting();
+    return gone;
+  }
+  /** Rows that weren't read for how their folders were set (`STATE.FOLDERS_OWED`): read again once any is set otherwise. */
+  private readAgainIfSet(): void {
+    const owed = this.syncRead((t) => t.get(STATE.FOLDERS_OWED));
+    if (owed === undefined || owed === null) return;
+    const was = JSON.parse(owed) as { folders: unknown; again: boolean };
+    if (JSON.stringify(was.folders) === JSON.stringify(this.foldersSet())) return;
+    this.syncStep((t) => {
+      t.set(STATE.FOLDERS_OWED, null);
+      if (was.again) t.set(STATE.ROWS_OWED, "again");
+      else if (t.get(STATE.GAP_SINCE) === undefined) t.set(STATE.GAP_SINCE, String(this.nowFn()));
+    });
+  }
+  private askHeldAgain(): number {
     return this.syncStep((t) => {
       let gone = 0;
       const cards: string[] = [];
+      const asked: string[] = [];
       for (const id of t.heldUnread()) {
         const row = this.row(id);
         if (row !== undefined && isCard(row)) {
           cards.push(id);
           continue;
         }
-        const fenced = row === undefined ? true : this.folderFenced(folderOf(row));
-        if (fenced === null) continue;
+        // Each is asked afresh below, and may have been made from another of these.
         t.unkeep(id);
-        if (fenced) t.keepHere(id, "fenced", this.nowFn());
-        else gone += 1;
+        if (row === undefined) t.keepHere(id, "fenced", this.nowFn());
+        else asked.push(id);
       }
+      for (const id of asked) if (this.heldBack(id) === null) gone += 1;
       for (const id of cards) {
         const whys = this.ops.all<{ memory_id: string }>("SELECT memory_id FROM memory_subjects WHERE subject_id = ?", id).map((m) => t.whyHere(m.memory_id));
         if (whys.some((w) => w === null)) t.unkeep(id);
@@ -1925,7 +2112,7 @@ export class Store {
     return this.together("syncStep", () => {
       this.applying = was || opts.applying === true;
       try {
-        return fn(new SyncTables(this.ops));
+        return fn(this.syncTables());
       } finally {
         this.applying = was;
       }
@@ -1934,7 +2121,7 @@ export class Store {
 
   /** Sync's tables, to read. Null for a file from before format 16: sync is off there. */
   syncRead<T>(fn: (tables: SyncTables) => T): T | null {
-    return this.hasTable("sync_state") ? fn(new SyncTables(this.ops)) : null;
+    return this.hasTable("sync_state") ? fn(this.syncTables()) : null;
   }
 
   /** What is being written came from another computer (`syncStep`). */
@@ -2265,7 +2452,7 @@ export class Store {
     const { doc, seq, hash } = out;
     const { model: _model, reason, authoredAt: _at, unless: _unless, touch: _touch, ...changed } = patch;
     this.note({ did: "revised", id, saw: out.saw, from: out.from, patch: changed, reason: reason ?? "revise", at: out.at });
-    this.indexOne(doc);
+    this.indexOne(doc, patch.body === undefined && patch.title === undefined);
     this.emit("store.revise", id, { seq, hash });
     return seq;
   }
@@ -3821,7 +4008,7 @@ export class Store {
       if (input.restore !== null) this.updatePhysics(input.restore.id, { fade: input.restore.fade });
       return { seq };
     });
-    this.note({ did: "unsettled", pair: input.pairId, actor: input.actor, why: input.why });
+    this.note({ did: "unsettled", pair: input.pairId, actor: input.actor, why: input.why, withdrawn: true });
     this.emit("store.contradiction", input.pairId, { action: "withdraw", actor: input.actor });
     return out;
   }
@@ -3854,7 +4041,7 @@ export class Store {
       );
       return this.ops.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
     });
-    if (n > 0) this.note({ did: "unsettled", pair: id, actor: "session", why: null });
+    if (n > 0) this.note({ did: "unsettled", pair: id, actor: "session", why: null, withdrawn: true });
     if (n > 0) this.emit("store.contradiction", id, { action: "withdraw" });
     return n > 0;
   }
@@ -5352,11 +5539,24 @@ export class Store {
   reindexSince(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     this.assertWritable("reindexSince");
     const terms = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", TERMS_META_KEY)?.value;
-    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION) {
-      const report = this.rebuildCache();
-      this.updateMeta(ERASING_META_KEY, () => null);
-      return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
+    if (mark.whole || cacheAhead(this.cache) !== null || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache)) return this.reindexAll();
+    try {
+      return this.reindexChanged(mark);
+    } catch (err) {
+      // Busy is for a later try (the note stands). Anything else is an index that can't be read: made again.
+      if (isLocked(err)) throw err;
+      return this.reindexAll();
     }
+  }
+
+  /** In one transaction: one cut short leaves the index as it was, and its note. */
+  private reindexAll(): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
+    const report = this.cache.transaction(() => this.rebuildCache());
+    this.updateMeta(ERASING_META_KEY, () => null);
+    return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
+  }
+
+  private reindexChanged(mark: EraseMark): { readonly rebuilt: boolean; readonly removed: number; readonly reindexed: number } {
     const now = this.rowsAsIndexed();
     const denied = new Set(this.deniedIds());
     const changed = new Set<string>(this.pendingIndexIds());
@@ -5393,13 +5593,13 @@ export class Store {
    */
   private leftInIndex(denied: ReadonlySet<string>, changed: ReadonlySet<string>, said: readonly string[]): Set<string> {
     const left = new Set<string>();
-    const live = new Map<string, Set<string>>();
+    // Nobody's words are held but the erase's: the rows are read twice, a few hundred at a time.
+    const live = new Set<string>();
     const lens = new Map(this.cache.all<{ id: string; len: number }>("SELECT memory_id AS id, len FROM doc_lens").map((r) => [r.id, r.len]));
-    for (const row of this.ops.all<{ id: string; title: string | null; body: string }>("SELECT id, title, body FROM memories WHERE archived = 0 AND superseded_by IS NULL")) {
-      const terms = indexTerms(indexTextOf(row.title, row.body));
-      live.set(row.id, new Set(terms));
-      if ((lens.get(row.id) ?? 0) !== terms.length) left.add(row.id);
-    }
+    this.eachLiveRow((id, terms) => {
+      live.add(id);
+      if ((lens.get(id) ?? 0) !== terms.length) left.add(id);
+    });
     for (const r of this.cache.all<{ id: string }>(
       "SELECT memory_id AS id FROM doc_lens UNION SELECT memory_id FROM doc_tokens UNION SELECT memory_id FROM embeddings UNION SELECT memory_id FROM ranking",
     )) {
@@ -5409,12 +5609,33 @@ export class Store {
     for (const id of [...denied, ...changed, ...left]) {
       for (const r of this.cache.all<{ token: string }>("SELECT token FROM doc_tokens WHERE memory_id = ?", id)) words.add(r.token);
     }
+    const indexed = new Map<string, string[]>();
     for (const word of words) {
       for (const r of this.cache.all<{ id: string }>("SELECT memory_id AS id FROM doc_tokens WHERE token = ?", word)) {
-        if (live.get(r.id)?.has(word) !== true) left.add(r.id);
+        const has = indexed.get(r.id);
+        if (has === undefined) indexed.set(r.id, [word]);
+        else has.push(word);
       }
     }
+    this.eachLiveRow((id, terms) => {
+      const has = indexed.get(id);
+      if (has === undefined || left.has(id)) return;
+      const says = new Set(terms);
+      if (has.some((word) => !says.has(word))) left.add(id);
+    });
     return left;
+  }
+
+  private eachLiveRow(each: (id: string, terms: string[]) => void): void {
+    for (let after = ""; ; ) {
+      const rows = this.ops.all<{ id: string; title: string | null; body: string }>(
+        "SELECT id, title, body FROM memories WHERE id > ? AND archived = 0 AND superseded_by IS NULL ORDER BY id LIMIT 400",
+        after,
+      );
+      for (const row of rows) each(row.id, indexTerms(indexTextOf(row.title, row.body)));
+      if (rows.length < 400) return;
+      after = rows.at(-1)!.id;
+    }
   }
 
   private rowsAsIndexed(): Map<string, string> {
@@ -5488,6 +5709,7 @@ export class Store {
       }
       indexed += 1;
     }
+    if (!keepVectors) markVectorsFollowWords(this.cache);
     // Vectors whose memory is no longer canonical do NOT survive a rebuild —
     // `keepVectors` preserves the cache, it does not resurrect a removed
     // memory's trace (§16 G12) or keep an orphan the set diff would then report
@@ -7205,6 +7427,17 @@ export class Store {
   }
 
   /**
+   * The words of a memory whose erase was cut short: dark, and not yet blanked.
+   * For the console's erase that finishes it, as `heldProse`
+   * is for a held one's: what it says is how its other copies are found.
+   */
+  unfinishedProse(id: string): ProseDoc | null {
+    const row = this.row(id);
+    if (row === undefined || rowTombstoned(row) || !this.isErased(id)) return null;
+    return this.docOf(row);
+  }
+
+  /**
    * The token channel's read. `norm` is the document-length normalization
    * (`cache.ts#LengthNorm`); recall passes its own CAL values, and the two
    * callers that are not recall take the default.
@@ -7917,10 +8150,10 @@ export class Store {
    * runner step 0b) — words, vector and neighbours, as this would have. Any
    * other failure still throws, as before.
    */
-  private indexOne(doc: ProseDoc): void {
+  private indexOne(doc: ProseDoc, sameWords = false): void {
     if (this.indexLater || !this.indexHeld(doc.id)) return;
     try {
-      this.indexOneNow(doc);
+      this.indexOneNow(doc, sameWords);
     } catch (err) {
       if (!isLocked(err)) {
         if (this.indexing === null || !this.recording) throw err;
@@ -8013,11 +8246,18 @@ export class Store {
     return { indexed, deindexed, failed, left: left === null || left === undefined ? 0 : parsePending(left).length };
   }
 
-  private indexOneNow(doc: ProseDoc): void {
+  private indexOneNow(doc: ProseDoc, sameWords = false): void {
     const text = indexText(doc);
     const vec = this.embed && !noVector(doc.type, doc.meta["role"]) ? this.embed(text) : null;
     if (vec === null) {
-      indexDoc(this.cache, doc.id, text);
+      // Its old vector was made of words it may no longer say (a sentence cut from it at night, by a process with no
+      // embedder): gone, so that the backfill makes one of what it says now.
+      this.cache.transaction(() => {
+        indexDoc(this.cache, doc.id, text);
+        if (sameWords) return;
+        this.cache.run("DELETE FROM embeddings WHERE memory_id = ?", doc.id);
+        forgetNeighbours(this.cache, doc.id);
+      });
       return;
     }
     // The per-write check (re-review MAJOR A): a long-lived handle whose file

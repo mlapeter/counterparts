@@ -73,7 +73,20 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const NOW = Date.now();
+/**
+ * NOON UTC, whatever the time is: a run that began just before midnight had its
+ * hooks, which read the clock for themselves, land on the next day. Today's
+ * noon and not a fixed date, since the files written here carry the real one.
+ */
+const NOW = Math.floor(Date.now() / DAY) * DAY + 12 * HOUR;
+const SHIFT = NOW - Date.now();
+/** The same clock for a hook, loaded before it: `Date` moved by as much. */
+const CLOCK = `const Real = Date;
+globalThis.Date = class extends Real {
+  constructor(...a) { a.length === 0 ? super(Real.now() + ${String(SHIFT)}) : super(...a); }
+  static now() { return Real.now() + ${String(SHIFT)}; }
+};
+`;
 
 function brain(): { c: Counterpart; at(t: number): void; today: string } {
   let clock = NOW;
@@ -110,7 +123,9 @@ function hook(session = READER, o: { cwd?: string; source?: string } = {}): stri
   const config = join(conf, "claude-code.json");
   writeFileSync(config, JSON.stringify({ dataDir: storeDir, injectionBudgetBytes: BUDGET, timeZone: "UTC" }));
   if (!existsSync(join(conf, "scopes.json"))) scopes({ [HERE]: "on", [THERE]: "on" });
-  const r = spawnSync(process.execPath, ["run", new URL("../src/adapters/claude-code/bin/hook.ts", import.meta.url).pathname], {
+  const clock = join(root, "clock.js");
+  writeFileSync(clock, CLOCK);
+  const r = spawnSync(process.execPath, ["run", "--preload", clock, new URL("../src/adapters/claude-code/bin/hook.ts", import.meta.url).pathname], {
     encoding: "utf8",
     input: JSON.stringify({ session_id: session, hook_event_name: "SessionStart", source: o.source ?? "startup", cwd: o.cwd ?? HERE }),
     env: { ...process.env, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", COUNTERPARTS_DATA_DIR: storeDir, COUNTERPARTS_CONFIG: config, HOME: join(root, "home") },

@@ -32,6 +32,8 @@ export interface SyncState {
   readonly toSend: number;
   /** Memories that wait because the folder settings can't be read. */
   readonly heldForFolders: number;
+  /** Memories the account has, with something new that waits since their folder was turned off. */
+  readonly heldForOffFolders: number;
   /** Reason → how many. This computer's that will not travel. */
   readonly refused: Readonly<Record<string, number>>;
   /** Other computers' that wait for something, and those set aside. */
@@ -58,7 +60,7 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
 }
 
 /**
@@ -125,7 +127,11 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
   if (s.toSend > 0) out.push(`${n(s.toSend, "change", "changes")} on this computer still to send.`);
   if (s.heldForFolders > 0) {
     const file = scopesPath(join(store.dir, "..", "claude-code.json"));
-    out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: ${existsSync(file) ? `the folder settings (${file}) can't be read` : `this memory has no settings beside it (${join(dirname(file), "claude-code.json")})`}, so which folders keep theirs here can't be told. Nothing of ${s.heldForFolders === 1 ? "it" : "them"} was sent. Once ${existsSync(file) ? "that file is right" : "it has some (`counterparts install` writes them)"}, ${s.heldForFolders === 1 ? "it goes, or stays if its folder keeps its" : "they go, or stay if their folder keeps its"} memories here.`);
+    out.push(`${n(s.heldForFolders, "memory waits", "memories wait")} on this computer: ${existsSync(file) ? `the folder settings (${file}) can't be read` : `this memory has no settings beside it (${join(dirname(file), "claude-code.json")})`}, so which folders keep theirs here can't be told. Nothing new of ${s.heldForFolders === 1 ? "it" : "them"} was sent. Once ${existsSync(file) ? "that file is right" : "it has some (`counterparts install` writes them)"}, ${s.heldForFolders === 1 ? "it goes, or stays if its folder keeps its" : "they go, or stay if their folder keeps its"} memories here.`);
+  }
+  if (s.heldForOffFolders > 0) {
+    const one = s.heldForOffFolders === 1;
+    out.push(`${n(s.heldForOffFolders, "memory", "memories")} your account already has changed here in a folder that is off now. What is new about ${one ? "it" : "them"} stays on this computer, and goes if you turn the folder on again. What was shared before stays shared.`);
   }
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);

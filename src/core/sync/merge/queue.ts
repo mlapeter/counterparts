@@ -8,7 +8,8 @@ import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
 import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
-import { FOLDERS_UNREAD } from "../tables.js";
+import { FOLDERS_UNREAD, STATE } from "../tables.js";
+import { waitsItself } from "../waiting.js";
 import { addedAt, atOnce, readRows, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
@@ -66,7 +67,12 @@ export function switchOn(store: Store): readonly LeftBehind[] {
     }
     // While a folder's say can't be read, so can't that of what was made from it: asked again together.
     const unread = t.heldUnread().length > 0;
-    for (const [id, why] of made) if (!t.travelled(id)) t.keepHere(id, unread ? FOLDERS_UNREAD : why, at);
+    for (const [id, why] of made) {
+      if (t.travelled(id)) continue;
+      t.keepHere(id, unread ? FOLDERS_UNREAD : why, at);
+      // Left waiting from when sync was on before.
+      if (!unread) t.takeBack(id, at);
+    }
   });
   return left;
 }
@@ -82,10 +88,15 @@ const STEP_ROWS = 200;
  * the same order. Whoever runs it notes that it is done only after the last
  * step, and runs it inside the store's own turn (`rows.ts#readingRows`).
  */
-export function* queueingRows(store: Store, opts: { readonly again?: boolean } = {}): Generator<void, QueuedRows> {
+export function* queueingRows(store: Store, opts: { readonly again?: boolean; readonly outOfRecall?: boolean } = {}): Generator<void, QueuedRows> {
   const computer = store.syncRead((t) => (t.on() ? t.computer() : null)) ?? null;
   if (computer === null) return { queued: 0, left: [] };
-  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), keep: (id, why) => store.syncStep((t) => t.keepHere(id, why, store.now())) });
+  // What only waits has not travelled (`tables.ts#travelled`), so its entries are taken back with it.
+  const keep = (id: Ref, why: string): void => store.syncStep((t) => {
+    t.keepHere(id, why, store.now());
+    t.takeBack(id, store.now());
+  });
+  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
   yield;
   const at = store.now();
   const refused: LeftBehind[] = [];
@@ -98,9 +109,17 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean } =
     const of = (draft.payload as { memory?: { id?: string } }).memory?.id;
     return came !== undefined && (of === undefined || addedAt(store, of) <= came);
   };
+  // The account has this row, and its folder keeps its memories now, or can't be told. Anything new about it is in the queue and
+  // waits there; a second copy of the whole row would read as news. It is read again once a folder is set otherwise.
+  const waits = store.foldersStay() ? store.syncRead((t) => waitsItself(store, t)) : null;
+  let owed = false;
   const one = (tables: SyncTables, draft: ActionDraft): void => {
     if (theirsStill(draft) && !tables.seen(draft.id as string)) return;
     const action = envelope(draft, computer, at);
+    if (waits !== null && waits(action) !== null) {
+      owed = true;
+      return;
+    }
     const stray = strayIn(action.payload);
     // Never sent with a folder's path or a lived day in it. Named, so it is not a silent loss.
     if (stray !== null) refused.push({ id: action.id, why: `must-not-travel:${stray}` });
@@ -121,11 +140,12 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean } =
     });
     yield;
   }
+  if (owed) store.syncStep((t) => t.set(STATE.FOLDERS_OWED, JSON.stringify({ folders: store.foldersSet(), again: opts.again === true })));
   return { queued, left: [...left, ...refused] };
 }
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
-const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
+export const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
 
 /** A draft of the reader's as the entry it becomes. */
 export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {

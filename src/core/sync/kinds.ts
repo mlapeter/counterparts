@@ -80,7 +80,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
     needs: (p) => [p.a, p.b],
     words: (p) => [p.a, p.b],
   },
-  "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text) }, needs: (p) => [p.a, p.b], words: (p) => [p.a, p.b] },
+  "settle.undo": { fields: { pair: ref, a: memoryRef, b: memoryRef, actor: text, why: nul(text), withdrawn: opt(flag) }, needs: (p) => [p.a, p.b], words: (p) => [p.a, p.b] },
 
   hold: { fields: { id: memoryRef, heldAt: num, with: nul(memoryRef), unnamed: flag }, needs: none, words: none },
   release: { fields: { id: memoryRef, heldAt: num }, needs: none, words: none },

@@ -34,7 +34,7 @@ import type { Store } from "../../core/store/index.js";
 /** `sync_state` keys of the sender's and receiver's. */
 export const ROUND = {
   /** The store's rows are owed to the queue: `new` (sync was just turned on) or `again` (the account's log was replaced). */
-  ROWS_OWED: "round.rowsOwed",
+  ROWS_OWED: STATE.ROWS_OWED,
   LEASE: "round.lease",
   /** When a round last got to the end. */
   DONE_AT: "round.doneAt",

@@ -8,9 +8,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { MAX_LANDED, applyIncoming, retryAside } from "../src/core/sync/apply.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
-import type { Ref } from "../src/core/sync/types.js";
+import type { Action, AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer, picture, plain } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -214,6 +215,135 @@ describe("a memory replaced, and one put away", () => {
     expect(picture(b)).toEqual(picture(a));
   });
 
+  describe("taken back, and what it takes back is late", () => {
+    const pair = async (a: Computer): Promise<[Ref, Ref]> => [
+      await save(a, { text: "The garden gate by the road is painted green." }),
+      await save(a, { text: "The garden gate by the road was painted blue on Monday morning." }),
+    ];
+    const over = (c: Computer, old: Ref, by: Ref): unknown => c.did(() => c.store.supersedeInto(old, by, "supersede"));
+    const back = (c: Computer, old: Ref): unknown => c.did(() => c.store.restoreSuperseded(old, "supersede"));
+    /** The log's entries with those `late` picks moved to the end, numbered as they then come, to `b`. */
+    async function deliver(b: Computer, late: (a: AnyAction) => boolean): Promise<AnyAction[]> {
+      const page = await log.read((await log.identity()).log, 0, 100);
+      if (!page.ok) throw new Error(page.reason);
+      const all = page.entries.map((e) => e.action as AnyAction);
+      const order = [...all.filter((x) => !late(x)), ...all.filter(late)];
+      const r = applyIncoming(b.store, { ...page, entries: order.map((action, i) => ({ seq: i + 1, receivedAt: NOON, action })) });
+      expect(r.ok).toBe(true);
+      return order;
+    }
+    const savesOf = (id: Ref) => (a: AnyAction): boolean => a.kind === "save" && (a as Action<"save">).payload?.memory.id === id;
+    const at = (c: Computer, id: Ref): unknown[] => [c.store.row(id)?.archived, c.store.row(id)?.superseded_by];
+    const outcomes = (c: Computer, kind: string, all: AnyAction[]): unknown[] =>
+      all.filter((x) => x.kind === kind).map((x) => c.store.syncRead((t) => t.db.get<{ outcome: string }>("SELECT outcome FROM sync_applied WHERE action_id = ?", x.id)?.outcome));
+
+    for (const [name, more, ends] of [
+      ["replaced, undone", 0, "back"],
+      ["replaced, undone, replaced again", 1, "replaced"],
+      ["and undone again", 2, "back"],
+    ] as const) {
+      test(`the newer memory comes last: ${name}`, async () => {
+        const [a, b] = [await add("a"), await add("b")];
+        const [old, by] = await pair(a);
+        over(a, old, by);
+        back(a, old);
+        if (more > 0) over(a, old, by);
+        if (more > 1) back(a, old);
+        await a.send();
+        const all = await deliver(b, savesOf(by));
+        expect([at(a, old), at(b, old)]).toEqual(Array(2).fill(ends === "back" ? [0, null] : [1, by]));
+        expect(b.store.row(by)?.archived).toBe(0);
+        expect(b.store.syncRead((t) => t.waiting().length)).toBe(0);
+        // Why it was finished with is kept.
+        expect(outcomes(b, "supersede", all)[0]).toBe("taken-back");
+      });
+    }
+
+    test("only the replacement it names: another memory's in the same place goes on waiting, and lands", async () => {
+      const [a, b] = [await add("a"), await add("b")];
+      const [old, by] = await pair(a);
+      const third = await save(a, { text: "The garden gate by the road was taken off its hinges for good." });
+      over(a, old, by);
+      back(a, old);
+      over(a, old, third);
+      await a.send();
+      await deliver(b, (x) => savesOf(by)(x) || savesOf(third)(x));
+      expect([at(a, old), at(b, old)]).toEqual([[1, third], [1, third]]);
+    });
+
+    test("the undo comes before the replacement does; and the same undo twice", async () => {
+      const [a, b] = [await add("a"), await add("b")];
+      const [old, by] = await pair(a);
+      over(a, old, by);
+      back(a, old);
+      await a.send();
+      const all = await deliver(b, (x) => x.kind === "supersede");
+      expect([at(a, old), at(b, old)]).toEqual([[0, null], [0, null]]);
+      const undo = all.find((x) => x.kind === "supersede.undo")!;
+      const { log: id } = await log.identity();
+      // The same entry again, and another that says the same.
+      expect((await log.append(id, [undo, { ...undo, id: `act_${"e".repeat(32)}` }])).ok).toBe(true);
+      await b.receive();
+      expect(at(b, old)).toEqual([0, null]);
+      // Made again after all that, it stands on both.
+      over(a, old, by);
+      await a.send();
+      await b.receive();
+      expect([at(a, old), at(b, old)]).toEqual([[1, by], [1, by]]);
+    });
+
+    test("more waits than one call lands: an undo stays behind what it takes back", async () => {
+      const [a, b] = [await add("a"), await add("b")];
+      const id = await save(a, { text: "The garden gate by the road is painted green." });
+      const other = await save(a, { text: "The boathouse roof was mended with cedar shingles." });
+      for (let i = 0; i < MAX_LANDED + 20; i += 1) a.did(() => a.store.reinforce(other, a.store.livedDay() + 1 + i, "referenced", { session: `s${String(i)}` }), () => [{ kind: "mark.about", payload: { id: other, about: "work", by: "owner", why: String(i) } }]);
+      a.did(() => a.store.tagMemory(id, ["gate"], "writer"));
+      a.did(() => a.store.untagMemory(id, ["gate"]));
+      a.did(() => a.store.archive(id, "wrong"));
+      a.did(() => a.store.restoreSuperseded(id, "wrong"));
+      const queued = (a.store.syncRead((t) => t.unsent(10_000)) ?? []).map((q) => JSON.parse(q.action) as AnyAction);
+      const saves = queued.filter((x) => x.kind === "save");
+      const last = queued.slice(-3);
+      // Everything about the two first, then the two, then what takes it back.
+      const order = [...queued.filter((x) => !saves.includes(x) && !last.includes(x)), ...saves.reverse(), ...last];
+      const { log: l } = await log.identity();
+      b.store.syncStep((t) => t.follow(l));
+      let r = applyIncoming(b.store, { ok: true, log: l, after: 0, through: order.length, more: false, head: order.length, entries: order.map((action, i) => ({ seq: i + 1, receivedAt: NOON, action })) });
+      if (!r.ok) throw new Error(r.reason);
+      expect(r.more).toBe(true);
+      while (retryAside(b.store).length > 0);
+      expect([at(a, id), at(b, id)]).toEqual([[0, null], [0, null]]);
+      expect(b.store.tagsOf(id)).toEqual(a.store.tagsOf(id));
+      expect(b.store.syncRead((t) => t.waiting().length)).toBe(0);
+    });
+  });
+
+  test("taken back there and done again here, unheard of by each other: the last in the log stands on both", async () => {
+    const [a, b] = [await add("a"), await add("b")];
+    const old = await save(a, { text: "The garden gate by the road is painted green.", tags: ["gate"] });
+    const by = await save(a, { text: "The garden gate by the road was painted blue on Monday morning." });
+    const gone = await save(a, { text: "The boathouse roof was mended with cedar shingles." });
+    a.did(() => a.store.supersedeInto(old, by, "supersede"));
+    a.did(() => a.store.archive(gone, "wrong"));
+    await meet(a, b);
+    for (const c of [a, b]) {
+      c.did(() => c.store.restoreSuperseded(old, "supersede"));
+      c.did(() => c.store.restoreSuperseded(gone, "wrong"));
+      c.did(() => c.store.untagMemory(old, ["gate"]));
+    }
+    // And again on b only.
+    b.did(() => b.store.supersedeInto(old, by, "supersede"));
+    b.did(() => b.store.archive(gone, "wrong"));
+    b.did(() => b.store.tagMemory(old, ["gate"], "writer"));
+    b.did(() => b.store.untagMemory(old, ["gate"]));
+    await a.send();
+    await b.receive();
+    await b.send();
+    await a.receive();
+    await b.receive();
+    for (const c of [a, b]) expect([c.name, c.store.row(old)?.superseded_by, c.store.row(gone)?.archived, c.store.tagsOf(old).map((t) => t.tag)]).toEqual([c.name, by, 1, []]);
+    expect(picture(b)).toEqual(picture(a));
+  });
   test("replaced on both: both new ones are kept, flagged as a pair, and the old one points at the later", async () => {
     const [a, b] = [await add("a"), await add("b")];
     const old = await save(a, { text: "The plumber is called Ottoline." });

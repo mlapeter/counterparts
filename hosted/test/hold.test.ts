@@ -499,6 +499,51 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.deepEqual(r.app.accounts.removalsDue(), []);
   });
 
+  test("several people's due at once: each store's own are erased, with everyone else let in between, and one that fails holds up nobody", async () => {
+    const r = await rig();
+    const people = [await connect(r, "one@example.com"), await connect(r, "two@example.com"), await connect(r, "three@example.com")];
+    const log: string[] = [];
+    const made: { storeId: string; gone: string; stays: string }[] = [];
+    for (const [n, who] of people.entries()) {
+      await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+      await r.app.tenants.withTenant(who.storeId, {}, (t, server) =>
+        t.serial(async () => {
+          const store = server.counterpart.store;
+          const gone = store.put({ type: "memory", kind: "fact", body: `Invented line ${String(n)} about a harbour.` });
+          const stays = store.put({ type: "memory", kind: "fact", body: `Invented line ${String(n)} about a garden.` });
+          assert.equal(holdForRemoval(store, gone).ok, true);
+          made.push({ storeId: who.storeId, gone, stays });
+          const real = store.reindexSince.bind(store);
+          store.reindexSince = (mark) => {
+            log.push(String(n));
+            return real(mark);
+          };
+          // The second person's sweep can't read its own holds.
+          if (n === 1)
+            store.holds = () => {
+              throw new Error("unreadable");
+            };
+        }),
+      );
+    }
+    let going = true;
+    const others = (): void => {
+      if (!going) return;
+      if (log.length > 0 && log.at(-1) !== "other") log.push("other");
+      setImmediate(others);
+    };
+    others();
+    r.clock.at += REMOVAL_HOLD_MS + 60_000;
+    for (const m of made) r.app.accounts.noteRemovalDue(m.storeId, r.clock.at - 1);
+    await r.app.finishDueHolds();
+    going = false;
+    assert.deepEqual(log.slice(0, 3), ["0", "other", "2"]);
+    const blank = (storeId: string, id: string): Promise<boolean> => r.app.tenants.withTenant(storeId, {}, (t, server) => t.serial(async () => server.counterpart.store.row(id)!.body === ""));
+    for (const [n, m] of made.entries()) assert.deepEqual([n, await blank(m.storeId, m.gone), await blank(m.storeId, m.stays)], [n, n !== 1, false]);
+    // Left due, for the next tick.
+    assert.deepEqual(r.app.accounts.removalsDue(), [made[1]!.storeId]);
+  });
+
   test("G1 L6: an erase's failure is a short code, never the error's words", () => {
     const pathy = Object.assign(new Error("SQLITE_IOERR: disk I/O error at /data/tenants/0123456789abcdef0123456789abcdef/store.sqlite"), { code: "ERR_SQLITE_ERROR" });
     assert.equal(failureCode(pathy), "ERR_SQLITE_ERROR");

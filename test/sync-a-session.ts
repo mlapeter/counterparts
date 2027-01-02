@@ -68,7 +68,7 @@ export async function someDays(s: Served, clock: Ticking): Promise<Record<string
   await remember("Call the harbour office about the winter berth; they asked for a week more.", { title: "Harbour office", updates: berth, how: "changed", eventDate: "2026-12-11", remind: "plain" });
   await remember("The big bowls are fired: all nine came out whole.", { title: "The big bowls", updates: open, how: "changed", unresolved: false });
   await call("chapter", { text: "Later the draught was wrong and we took the collar apart again." });
-  await call("session_end", { handoff: "Next: test the draught; the collar is on.", entries: [{ text: "Ottoline lent us her pyrometer until the new year.", title: "Pyrometer", people: ["Ottoline"] }] });
+  await call("session_end", { handoff: "Next: test the draught; the collar is on.", memories: [{ text: "Ottoline lent us her pyrometer until the new year.", title: "Pyrometer", people: ["Ottoline"] }] });
   await call("self_page", { action: "write", body: "## Core\n\nI like slow work with good people, and boats.", reason: "boats too" });
 
   live(3);

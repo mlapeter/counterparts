@@ -149,7 +149,7 @@ test("a process killed halfway through a save leaves neither the memory nor its 
   const cp = again.counterpart;
   try {
     expect(cp.store.list({ type: "memory" }).map((id) => cp.store.readProse(id).body)).toEqual(["The boat is moored at the north pier."]);
-    expect((cp.store.syncRead((t) => t.unsent(100)) ?? []).map((q) => q.kind)).toEqual(["save"]);
+    expect((cp.store.syncRead((t) => t.allUnsent(100)) ?? []).map((q) => q.kind)).toEqual(["save"]);
     const found = (await again.call("recall", { question: "the glaze kiln flue" })).structuredContent;
     expect(JSON.stringify(found["items"] ?? [])).not.toContain("glaze");
     // Saved again, it is as new as it would have been: nothing the killed one left in the index is taken for a memory.
@@ -165,6 +165,49 @@ test("a process killed halfway through a save leaves neither the memory nor its 
     cp.close();
   }
 });
+
+for (const [what, last] of [
+  ["a save", 'await s.call("remember", { text: "The glaze kiln needs a new flue." });'],
+  ["an edit", 'store.door(() => store.revise(boat, { body: "The glaze kiln needs a new flue.", reason: "edit" }));'],
+] as const) {
+  test(`${what} killed once the index has it and before the store does: the next write puts the index right by itself`, async () => {
+    const dir = join(root, "between");
+    const child = join(root, "between.ts");
+    const here = join(import.meta.dir, "..");
+    await Bun.write(child, `
+      import { openServer } from ${JSON.stringify(join(here, "src/adapters/mcp/index.ts"))};
+      const s = openServer({ dir: ${JSON.stringify(dir)}, session: "sess_one", scope: "/work/one", timeZone: "UTC" });
+      const store = s.counterpart.store;
+      store.syncStep((t) => { t.turnOn(); });
+      await s.call("remember", { text: "The boat is moored at the north pier." });
+      const boat = store.list({ type: "memory" })[0];
+      const ops = store["ops"], real = ops.transaction.bind(ops);
+      let deep = 0;
+      ops.transaction = (fn) => real(() => {
+        deep += 1;
+        const out = fn();
+        deep -= 1;
+        if (deep === 0 && store["cache"].get("SELECT 1 AS one FROM doc_tokens WHERE token LIKE 'flue%'")) process.kill(process.pid, "SIGKILL");
+        return out;
+      });
+      ${last}
+      console.log("lived");
+    `);
+    const ran = Bun.spawnSync([process.execPath, child], { cwd: here, env: { ...process.env, HOME: root } });
+    expect([ran.stdout.toString(), ran.signalCode]).toEqual(["", "SIGKILL"]);
+    const again = openServer({ dir, session: "sess_two", scope: "/work/one", timeZone: "UTC" });
+    const { store } = again.counterpart;
+    try {
+      const flue = (): number => store["cache"].all("SELECT 1 FROM doc_tokens WHERE token LIKE 'flue%'").length;
+      const boat = store.list({ type: "memory" })[0]!;
+      expect([store.list({ type: "memory" }).length, store.row(boat)!.body, flue()]).toEqual([1, "The boat is moored at the north pier.", 1]);
+      await again.call("remember", { text: "Choir practice is every Thursday evening." });
+      expect([flue(), store.search("moored").map((h) => h.id)]).toEqual([0, [boat]]);
+    } finally {
+      again.counterpart.close();
+    }
+  });
+}
 
 test("two processes writing one session's handoff at once, sync on: both are kept, one after the other, and both are queued", async () => {
   const dir = join(root, "two");
@@ -200,7 +243,7 @@ test("two processes writing one session's handoff at once, sync on: both are kep
     // Each is a row: the one that stands, and the nine before it, all its own.
     expect(new Set(handoffs.map((id) => cp.store.readProse(id).body)).size).toBe(10);
     expect(handoffs.map((id) => cp.store.earlierHandoffs(id).length).filter((n) => n > 0)).toEqual([9]);
-    expect((cp.store.syncRead((t) => t.unsent(100)) ?? []).length).toBe(10);
+    expect((cp.store.syncRead((t) => t.allUnsent(100)) ?? []).length).toBe(10);
     expect(cp.store.syncRead((t) => t.get("gapSince"))).toBeUndefined();
   } finally {
     cp.close();

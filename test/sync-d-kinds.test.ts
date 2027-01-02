@@ -90,6 +90,26 @@ describe("settles", () => {
     expect(picture(b)).toEqual(picture(a));
   });
 
+  test("taken back on both and settled again on one, unheard of by each other: the last in the log stands on both", async () => {
+    for (const [again, ends] of [["b", "settled"], ["a", undefined]] as const) {
+      const [a, b] = [await add(`a-${again}`), await add(`b-${again}`)];
+      const x = await save(a, `The boat leaves from the east pier on weekdays (${again}).`);
+      const y = await save(a, `The boat leaves from the west pier on weekdays (${again}).`);
+      await meet(a, b);
+      const pair = settle(a, y, x, "corrected");
+      await meet(a, b);
+      for (const c of [a, b]) c.did(() => undo(c.store, { pair, actor: "session", why: "wrong pier" }), () => [{ kind: "settle.undo", payload: { pair, a: y, b: x, actor: "session", why: "wrong pier" } }]);
+      settle(again === "a" ? a : b, y, x, "corrected");
+      // a's go first in the log, then b's.
+      await a.send();
+      await b.receive();
+      await b.send();
+      await a.receive();
+      for (const c of [a, b]) expect([c.name, c.store.contradictionBetween(x, y)?.state, c.store.row(x)?.archived]).toEqual([c.name, ends, ends === undefined ? 0 : 1]);
+      expect([...unlanded(a), ...unlanded(b)]).toEqual([]);
+    }
+  });
+
   test("settled both ways apart: the first in the log stands everywhere, and it is told", async () => {
     const [x, y] = [await save(a, "The boat is moored at the north pier."), await save(a, "The boat is moored at the south pier.")];
     await meet(a, b);

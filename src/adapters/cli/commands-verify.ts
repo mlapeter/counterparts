@@ -1190,12 +1190,14 @@ export function backfillClaimsCommand(
     // arrived in between.
     for (const target of backfillTargets(store)) {
       try {
-        const physics = store.physicsOf(target.id);
-        store.updatePhysics(target.id, { salience: { ...physics.salience, claimed: floor } });
-        store.revise(
-          target.id,
-          { meta: { [CLAIMED_DEFAULT_META_KEY]: true }, reason: "salience.default" },
-        );
+        store.door(() => {
+          const physics = store.physicsOf(target.id);
+          store.updatePhysics(target.id, { salience: { ...physics.salience, claimed: floor } });
+          store.revise(
+            target.id,
+            { meta: { [CLAIMED_DEFAULT_META_KEY]: true }, reason: "salience.default" },
+          );
+        });
         store.appendEvent({
           name: "salience.defaulted",
           day: store.livedDay(),

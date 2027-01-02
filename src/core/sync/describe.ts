@@ -19,7 +19,7 @@
  */
 import { isAbsolute } from "node:path";
 
-import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten } from "./as-written.js";
+import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, withoutKeptNames } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
@@ -27,6 +27,7 @@ import type { MemoryStatus, SaidBy } from "../store/marks.js";
 import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { hashText } from "../store/prose.js";
 import { EARLIER_OF_META } from "../store/operational.js";
+import { NO_ADDRESS } from "./tables.js";
 import type { SubjectKind } from "../store/operational.js";
 import type { SyncTables } from "./tables.js";
 import type { ActionDraft, Instant, MemoryAsWritten, Payloads, ProjectAddress, Ref, WordsHash } from "./types.js";
@@ -55,7 +56,7 @@ export type Note =
   | { readonly did: "same"; readonly later: Ref; readonly earlier: Ref; readonly via: "relay" | "night" }
   | { readonly did: "flagged"; readonly pair: Ref; readonly source: string }
   | { readonly did: "settled"; readonly pair: Ref; readonly how: string; readonly holds: Ref | null; readonly over: Ref | null; readonly actor: string; readonly why: string | null; readonly archived: boolean }
-  | { readonly did: "unsettled"; readonly pair: Ref; readonly actor: string; readonly why: string | null }
+  | { readonly did: "unsettled"; readonly pair: Ref; readonly actor: string; readonly why: string | null; readonly withdrawn?: boolean }
   | { readonly did: "felt"; readonly id: Ref; readonly feelings: readonly Ref[] }
   | { readonly did: "nudged"; readonly id: Ref; readonly traits: readonly Ref[] }
   | { readonly did: "about"; readonly id: Ref; readonly why: string | null }
@@ -186,7 +187,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     }
     case "unsettled": {
       const p = store.contradiction(note.pair);
-      return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why } }];
+      return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, ...(note.withdrawn === true ? { withdrawn: true } : {}) } }];
     }
     case "felt": {
       const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map(feelingAsWritten);
@@ -217,7 +218,8 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     case "core":
       return [{ kind: "mark.core", payload: { id: note.id, action: note.action, reason: note.reason, actor: note.actor } }];
     case "folder": {
-      if (store.folderFenced(note.folder) !== false) return [];
+      // One whose setting can't be read waits in the queue (`waiting.ts`).
+      if (store.folderFenced(note.folder) === true) return [];
       // By git address or not at all: a folder's path never leaves.
       const address = tables.addressOf(note.folder);
       return address === null || address === undefined ? [] : [{ kind: "project.join", payload: { address, project: note.project, via: note.via, joined: note.joined } }];
@@ -300,7 +302,7 @@ function handoffDraft(store: Store, tables: SyncTables, id: Ref, saw: WordsHash 
   if (memory === null || typeof memory.meta[EARLIER_OF_META] === "string") return [];
   const project = projectOf(store, tables, id);
   if (project === null) {
-    tables.keepHere(id, "no-git-address", store.now());
+    tables.keepHere(id, NO_ADDRESS, store.now());
     return [];
   }
   const session = memory.meta["session"];
@@ -344,7 +346,8 @@ function revisedDraft(store: Store, note: Extract<Note, { did: "revised" }>): Ac
     return { kind: "remind.move", at, payload: { id, from: note.from, to: patch.eventDate, successor, meta: bag } };
   }
   if (row?.type === "schema" && meta !== undefined && meta["role"] === "entity" && Array.isArray(meta["aliases"])) {
-    return { kind: "card.revise", at, payload: { id, saw, ...(patch.title === undefined ? {} : { title: patch.title }), ...(patch.body === undefined ? {} : { body: patch.body }), aliases: meta["aliases"] as string[], model, reason } };
+    const card = withoutKeptNames(store, id, { body: patch.body ?? "", meta });
+    return { kind: "card.revise", at, payload: { id, saw, ...(patch.title === undefined ? {} : { title: patch.title }), ...(patch.body === undefined ? {} : { body: card.body }), aliases: card.meta["aliases"] as string[], model, reason } };
   }
   const { meta: _meta, ...rest } = patch;
   void _meta;

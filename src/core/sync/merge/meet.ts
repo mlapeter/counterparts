@@ -129,6 +129,8 @@ export function meetCard(ctx: ApplyContext<"card.save">): Outcome | null {
 function cardHere(ctx: ApplyContext<"card.save">): Ref | null {
   const { store, payload, action } = ctx;
   const m = payload.memory;
+  // Out of recall where it comes from: its words aren't the card's there, and don't become it here.
+  if (payload.archived !== undefined) return null;
   const open = (id: Ref | null): Ref | null => (id === null || store.holdState(id) !== null ? null : id);
   if (m.subjectKind === "self") return open(store.selfSubject());
   if (m.kind === "self" && m.meta["role"] === IDENTITY_CORE_ROLE) return open(findIdentityCore(store));

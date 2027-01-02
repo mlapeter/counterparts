@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { openDb } from "../src/core/store/db.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
+import { notSameKey } from "../src/core/schemas/tags.js";
 import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { draftsOf, isLaterPart, madeHereWords, readRows } from "../src/core/sync/merge/rows.js";
@@ -368,6 +369,58 @@ describe("a whole life", () => {
     }
   });
 
+  test("a name only a kept memory says is nowhere in the card that goes: not among its other names, nor in an earlier wording", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const kept = await save(a, { title: "Flue", text: "Odile, whom we call Zanzibarrow, fixed the flue.", people: ["Odile"] });
+    const other = openServer({ dir: a.dir, session: "sess_open", scope: "/work/open", storeNow: () => a.now, timeZone: "UTC" });
+    await other.call("remember", { title: "Walnuts", text: "Odile, or Ott, can't eat walnuts.", people: ["Odile"] });
+    other.counterpart.close();
+    const card = a.store.list({ type: "schema" }).find((id) => a.store.row(id)!.title === "Odile")!;
+    const aliases = ["Zanzibarrow", "Ott"];
+    for (const says of ["Asserts nothing yet.", "Mends kilns."]) a.store.revise(card, { body: `# Odile\n\n${says}\n\nAlso called: ${aliases.join(", ")}\n`, meta: { ...a.store.readProse(card).meta, aliases }, reason: "edit" } as never);
+    a.store.fenceWith((folder) => folder === "/work/a");
+    b.store.fenceWith(() => false);
+    await firstMerge(a, b);
+    const sent = JSON.stringify(await log.read((await log.identity()).log, 0, 10_000));
+    expect([sent.includes("Zanzibarrow"), sent.includes("Also called: Ott")]).toEqual([false, true]);
+    expect([b.store.row(kept), b.store.readProse(card).meta["aliases"]]).toEqual([undefined, ["Ott"]]);
+    expect(a.store.readProse(card).meta["aliases"]).toEqual(aliases);
+  });
+
+  test("what a night made from a memory kept here and only waits to go is taken back when the rows are read", async () => {
+    const a = await lived("a");
+    a.store.fenceWith((folder) => folder === "/work/a");
+    a.store.syncStep((t) => void t.turnOn());
+    const kept = await save(a, { title: "Work", text: "The merger with Quillfeather closes in March." });
+    const made = a.did(() => a.store.put({ type: "memory", kind: "fact", body: "Quillfeather is done by spring.", source: "authored", meta: { dream: "drm_eeeeeeeeeeee", mergedFrom: [kept] } } as never));
+    expect(queueRows(a.store).left.filter((l) => l.id === made).map((l) => l.why)).toEqual(["made-from-what-stays"]);
+    expect(JSON.stringify(a.store.syncRead((t) => t.unsent(10_000)))).not.toContain("Quillfeather");
+  });
+
+  test("a tag or a name that looks like a path is a word: its memory goes, by a first merge and by an ordinary save, and so does what is said of the tag", async () => {
+    const [a, b] = [await lived("a"), await lived("b")];
+    const first = await save(a, { title: "Night job", text: "The night job is started by hand on Fridays.", tags: ["/loop", "~/dotfiles"], people: ["/loopy"] });
+    a.store.recordTagMerge("/loops", "/loop", "owner");
+    a.store.setMeta(notSameKey("/loop", "~/dotfiles"), "1");
+    for (const c of [a, b]) c.store.fenceWith(() => false);
+    const [r] = await firstMerge(a, b);
+    expect(r!.left.filter((l) => l.why.startsWith("must-not-travel"))).toEqual([]);
+    const tags = (id: Ref): string[] => b.store.tagsOf(id).map((t) => t.tag).sort();
+    expect(tags(first)).toEqual(["/loop", "~/dotfiles"]);
+    expect(b.store.list({ type: "schema" }).map((id) => b.store.readProse(id).meta["name"])).toContain("/loopy");
+    expect([b.store.tagMerges().map((m) => [m.alias, m.tag]), b.store.getMeta(notSameKey("/loop", "~/dotfiles"))]).toEqual([[["/loops", "/loop"]], "1"]);
+    // With sync on, through the same tool and the same doors.
+    const second = await save(a, { title: "Day job", text: "The day job starts by itself at nine.", tags: ["/watch", "C:\\tools"] });
+    a.did(() => void [a.store.untagMemory(first, ["~/dotfiles"]), a.store.recordTagMerge("/watches", "/watch", "owner"), a.store.setMeta(notSameKey("/watch", "/loop"), "1")]);
+    await exchange(a, b);
+    expect([tags(first), tags(second)]).toEqual([["/loop"], a.store.tagsOf(second).map((t) => t.tag).sort()]);
+    expect([tags(second).length, b.store.tagMerges().length, b.store.getMeta(notSameKey("/watch", "/loop"))]).toEqual([2, 2, "1"]);
+    a.did(() => a.store.undoTagMerge("/loops"));
+    await exchange(a, b);
+    expect(b.store.tagMerges().map((m) => m.alias)).toEqual(["/watches"]);
+    for (const c of [a, b]) expect([c.name, unlanded(c), refused(c)]).toEqual([c.name, [], []]);
+  });
+
   test("saved before sync in a folder that is off or observed: never queued, at the start or after a reset", async () => {
     const [a, b] = [await lived("a"), await lived("b")];
     const SECRET = "Casimir is being let go at the end of the month.";
@@ -547,7 +600,7 @@ describe("a whole life", () => {
       into.close();
       const db = openDb(join(root, `phone-${n}`, DATABASE_FILE));
       const all: Record<string, unknown[]> = {};
-      for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) all[name] = JSON.parse(JSON.stringify(db.all(`SELECT * FROM "${name}" WHERE ${name === "sync_state" ? "key <> 'merge.secret'" : "1"} ORDER BY rowid`)).replace(/\.m[0-9a-f]{24}/g, "")) as unknown[];
+      for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")) all[name] = JSON.parse(JSON.stringify(db.all(`SELECT * FROM "${name}" WHERE ${name === "sync_state" ? "key NOT IN ('merge.secret', 'index.lastDoor')" : "1"} ORDER BY rowid`)).replace(/\.m[0-9a-f]{24}/g, "")) as unknown[];
       db.close();
       return all;
     };

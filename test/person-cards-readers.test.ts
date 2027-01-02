@@ -194,6 +194,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "core/sleep/dedup.ts": [1, "skips"],
   "core/sleep/prune.ts": [1, "no words"],
   "core/sleep/upgrade.ts": [1, "no words"],
+  "core/sync/waiting.ts": [2, "no words leave it: which entries wait, by what stays on this computer"],
   "core/sync/as-written.ts": [1, "no words: ids, and which stay on this computer"],
   "core/sync/merge/queue.ts": [2, "no words: ids, and which stay on this computer"],
   "core/sync/merge/rows.ts": [3, "skips them: what goes to another computer leaves card facts for its own nights to write (`isCardFact`); the tag lookup reads ids only"],

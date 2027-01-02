@@ -245,7 +245,15 @@ export interface Payloads {
     /** Was the one it is over taken out of recall with it? */
     readonly archived: boolean;
   };
-  "settle.undo": { readonly pair: Ref; readonly a: Ref; readonly b: Ref; readonly actor: string; readonly why: string | null };
+  "settle.undo": {
+    readonly pair: Ref;
+    readonly a: Ref;
+    readonly b: Ref;
+    readonly actor: string;
+    readonly why: string | null;
+    /** True: nobody had settled it, and what was only proposed or flagged is withdrawn. Left out: a settle is undone. */
+    readonly withdrawn?: boolean;
+  };
 
   // Deleting. Ids only: these three never carry a word of what went.
   /** Hidden everywhere at once. `heldAt` is the FIRST ask's, so a second buys no second day. `with`: the memory it went with. */

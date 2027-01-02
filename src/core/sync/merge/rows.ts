@@ -29,9 +29,10 @@ import { createHmac, randomBytes } from "node:crypto";
 import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
-import { asWritten, strengthAsWritten } from "../as-written.js";
+import { asWritten, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { asksOf, cutFrom } from "../delete-state.js";
+import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
 import type { Store } from "../../store/index.js";
@@ -86,13 +87,18 @@ export function secretOf(store: Store): string {
 }
 
 const NO_ADDRESS = "no-git-address";
-const MADE_OF_KEPT = "made-from-what-stays";
 const FROM_UNKNOWN = "made-from-not-known";
 
-/** The memories a row says it was made from: a merge's, a gist's or a fold's, a reflection's, a belief's new wording's. */
-function madeFrom(row: MemoryRow | undefined): Ref[] {
-  const bag = bagOf(row?.meta ?? "{}");
-  return ["mergedFrom", "sources", "cites", "revisedFrom", "groundedIn"].flatMap((k) => (Array.isArray(bag[k]) ? textsOf(bag[k]) : typeof bag[k] === "string" ? [bag[k] as string] : []));
+/** Was this made, at any remove, from a memory that `isKept` says stays here? It then has that memory's words, in whatever words. */
+export function madeOfKept(store: Pick<Store, "row" | "reflection">, row: MemoryRow, isKept: (id: Ref) => boolean): boolean {
+  const seen = new Set<Ref>([row.id]);
+  for (const at of seen) {
+    for (const x of madeFrom(store, at === row.id ? row : store.row(at))) {
+      if (isKept(x)) return true;
+      seen.add(x);
+    }
+  }
+  return false;
 }
 
 /**
@@ -124,6 +130,13 @@ export interface ReadOptions {
   readonly folderFenced?: (folder: string) => boolean | null;
   /** Write down that it stays, and why, for what is done to it from now on. */
   readonly keep?: (id: Ref, why: string) => void;
+  /**
+   * WHAT THE LIBRARIAN ARCHIVED GOES TOO, marked as out of recall (`archived`).
+   * Only for the online memory's rows sent again (`sync-copy.ts`): the entry
+   * that first brought it has lost its words by then, and a computer that joins
+   * later would keep what is done to it waiting for good.
+   */
+  readonly outOfRecall?: boolean;
   /** What `markOf` is keyed with, when not this store's own: an uploaded file is read with the key of the store it goes into, so that the same file again says the same. */
   readonly key?: string;
   /** Tests: a smaller entry. */
@@ -212,6 +225,7 @@ class Reader {
   /** Nights and reflections that stay for what they were made from, and why. */
   private readonly nightsHere = new Map<Ref, string>();
   private readonly keep: (id: Ref, why: string) => void;
+  private readonly outOfRecall: boolean;
   private secret: string | undefined;
   private whole = false;
   private readonly timeUp = stepClock();
@@ -224,6 +238,7 @@ class Reader {
     this.heldBack = opts.heldBack ?? ((): null => null);
     this.toComputers = opts.heldBack !== undefined;
     this.secret = opts.key;
+    this.outOfRecall = opts.outOfRecall === true;
     this.keep = opts.keep ?? ((): void => undefined);
     this.folderFenced = opts.folderFenced ?? ((): false => false);
     this.denied = new Set(store.deniedIds());
@@ -361,7 +376,8 @@ class Reader {
     // What other computers call it: once the entry that first said so has lost its words, only this one tells a later computer,
     // and what is done to it under one of those names would wait there for good.
     const names = (this.store.syncRead((t) => t.otherNames(row.id)) ?? []).filter((n) => !this.denied.has(n));
-    const now = this.keyOf(row, written, names);
+    const archived = this.byLibrarian(row) ? { reason: row.archived_reason ?? "archived", at: this.archivedAt(row) } : null;
+    const now = `${this.keyOf(row, written, names)}${archived === null ? "" : `.a${archived.at.toString(36)}`}`;
     const role = this.roleOf(row);
     if (role === HANDOFF_ROLE) return this.handoff(row, memory, now);
     const parts = this.inParts(row.id, { memory, strength });
@@ -371,9 +387,10 @@ class Reader {
     }
     parts.forEach((earlier, i) => {
       const what = `${now}${i === 0 ? "" : `_p${String(i + 1)}`}`;
-      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(names.length > 0 ? { names } : {}) };
+      const carried = { ...(earlier.length > 0 ? { earlier } : {}), strength, ...(names.length > 0 ? { names } : {}), ...(archived === null ? {} : { archived }) };
       if (role === "entity") {
-        const meta = bagOf(row.meta);
+        // As it is written out, not as it stands here: a name only a memory kept here says is off it (`withoutKeptNames`).
+        const meta = memory.meta;
         const payload = { memory, name: typeof meta["name"] === "string" ? meta["name"] : "", aliases: textsOf(meta["aliases"]), ...carried };
         this.put(`card_${what}`, bornAt(row), { kind: "card.save", payload });
       } else {
@@ -418,8 +435,16 @@ class Reader {
     // Each computer's nights write its own people's cards, from memories that do travel.
     if (isCardFact(row)) return "card-fact";
     if (earlierHandoffOf(row) !== null) return null;
-    if (row.archived === 1 && mergeDayArchive(row.archived_reason) !== "travels") return `librarian:${row.archived_reason ?? "unknown"}`;
+    if (row.archived === 1 && mergeDayArchive(row.archived_reason) !== "travels" && !(this.outOfRecall && this.byLibrarian(row))) return `librarian:${row.archived_reason ?? "unknown"}`;
     return null;
+  }
+
+  /** Archived by the librarian or a night: not by a person or a session, and not as a delete. A handoff has no such mark. */
+  private byLibrarian(row: MemoryRow): boolean {
+    return row.archived === 1 && mergeDayArchive(row.archived_reason) === "stays" && this.roleOf(row) !== HANDOFF_ROLE;
+  }
+  private archivedAt(row: MemoryRow): Instant {
+    return this.store.versions(row.id).find((v) => v.successor_id !== null)?.archived_at ?? row.updated_at ?? bornAt(row);
   }
 
   /**
@@ -428,14 +453,7 @@ class Reader {
    * memory's. Written down (`keep`), so that what is done to it later doesn't send it either.
    */
   private madeOfKept(row: MemoryRow): boolean {
-    const seen = new Set<Ref>([row.id]);
-    for (const at of seen) {
-      for (const x of madeFrom(at === row.id ? row : this.store.row(at))) {
-        if (this.isKept(x)) return true;
-        seen.add(x);
-      }
-    }
-    return false;
+    return madeOfKept(this.store, row, (x) => this.isKept(x));
   }
   private keepWhatWasMade(id: Ref): void {
     // It went before, or came from another computer: what becomes of it has to follow, so it goes on as it was.
@@ -519,13 +537,15 @@ class Reader {
    * that stand were written. Null: the memory itself is too big for one entry.
    * What a replacement kept is the `supersede`'s to make.
    */
-  private inParts(id: Ref, whole: unknown): VersionAsWritten[][] | null {
+  private inParts(id: Ref, whole: { readonly memory: MemoryAsWritten; readonly strength: unknown }): VersionAsWritten[][] | null {
     const size = (x: unknown): number => Buffer.byteLength(JSON.stringify(x), "utf8");
     const room = this.room - size(whole);
     if (room < 0) return null;
     const parts: VersionAsWritten[][] = [[]];
     let used = 0;
     const cut = this.cutOf(id);
+    // Names that go with the card as it stands have been looked at: only a version with another is looked at again.
+    const names = new Set(textsOf(whole.memory.meta["aliases"]));
     for (const v of this.store.versions(id).filter((x) => x.successor_id === null && x.body !== "").sort((x, y) => y.seq - x.seq)) {
       if (cut?.versions.has(v.seq) === true) {
         this.stays(id, QUOTED_ERASED);
@@ -535,7 +555,8 @@ class Reader {
         this.stays(id, "names-a-deleted-memory");
         continue;
       }
-      const written = versionAsWritten(v);
+      const as = versionAsWritten(v);
+      const written = textsOf(as.meta["aliases"]).every((a) => names.has(a)) ? as : withoutKeptNames(this.store, id, as);
       const n = size(written) + 1;
       if (n > room) {
         this.stays(id, "version-too-big");
@@ -593,12 +614,14 @@ class Reader {
 
   /** It gave way to another, or somebody took it out of recall. */
   private whatBecameOf(row: MemoryRow): void {
-    if (row.archived !== 1 || this.roleOf(row) === HANDOFF_ROLE) return;
+    // One the librarian archived says so itself, and only to a store that never had it.
+    if (row.archived !== 1 || this.roleOf(row) === HANDOFF_ROLE || this.byLibrarian(row)) return;
     const reason = row.archived_reason ?? "archived";
-    const at = this.store.versions(row.id).find((v) => v.successor_id !== null)?.archived_at ?? row.updated_at ?? bornAt(row);
-    // The next in the chain that goes: the ones between may be the librarian's.
+    const at = this.archivedAt(row);
+    // The next in the chain that goes, in recall or taken out of it by somebody: the ones between may be the librarian's.
     let by = row.superseded_by;
-    for (const seen = new Set([row.id]); by !== null && !this.going.has(by); ) {
+    const between = (x: Ref): boolean => !this.going.has(x) || ((r) => r !== undefined && this.byLibrarian(r))(this.store.row(x));
+    for (const seen = new Set([row.id]); by !== null && between(by); ) {
       if (seen.has(by)) by = null;
       else {
         seen.add(by);

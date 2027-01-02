@@ -1,0 +1,49 @@
+/**
+ * WHAT A MEMORY WAS MADE FROM, by what its row says of itself. What is made from
+ * a memory that stays on this computer stays too, in whatever words, and so does
+ * what was made from that in turn. ONE LIST for everyone who asks: the store
+ * (`Store#heldBack`, so the recorder and the sender) and the reader of whole
+ * stores (`merge/rows.ts`).
+ */
+import { parseMeta } from "../store/prose.js";
+import type { MemoryRow } from "../store/operational.js";
+import type { Store } from "../store/index.js";
+import type { Ref } from "./types.js";
+
+/** `sync_local.why` of one that stays for what it was made from. */
+export const MADE_OF_KEPT = "made-from-what-stays";
+
+/**
+ * A merge's, a gist's or a fold's, a reflection's, a belief's new wording's, a
+ * new belief's; and the memory an update says it is the later state of, whose
+ * title, tags and feelings it takes over.
+ */
+const FROM = ["mergedFrom", "sources", "cites", "revisedFrom", "groundedIn", "updates"] as const;
+
+export function madeFrom(store: Pick<Store, "reflection">, row: Pick<MemoryRow, "id" | "meta"> | undefined): Ref[] {
+  if (row === undefined) return [];
+  const bag = parseMeta(row.meta, row.id);
+  const said = FROM.flatMap((k) => (Array.isArray(bag[k]) ? (bag[k] as unknown[]) : [bag[k]]));
+  // A reflection's entry may say what it was shown and didn't cite.
+  const r = typeof bag["reflection"] === "string" ? store.reflection(bag["reflection"]) : undefined;
+  const shown = r === undefined ? [] : [r.shown, r.cites, r.share_cites].flatMap(list);
+  return [...new Set([...said, ...shown].filter((x): x is string => typeof x === "string" && x !== row.id))];
+}
+
+/** All it was made from, the nearest first, through what those were made from. Never itself. */
+export function* madeFromAll(store: Pick<Store, "reflection" | "row">, row: Pick<MemoryRow, "id" | "meta">): Generator<Ref> {
+  const seen = new Set<Ref>([row.id]);
+  for (const at of seen) {
+    if (at !== row.id) yield at;
+    for (const x of madeFrom(store, at === row.id ? row : store.row(at))) seen.add(x);
+  }
+}
+
+function list(json: string): unknown[] {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}

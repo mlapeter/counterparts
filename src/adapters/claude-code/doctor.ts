@@ -2236,13 +2236,18 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
   if (late.length === 0) return [];
   const one = late.length === 1;
   const tried = late.filter((h) => h.claims > 0).length;
+  // One cut short has gone dark, so the console has nothing left to remove: only the sweep finishes it.
+  const byHand = late.filter((h) => h.unfinished !== true);
+  const log = "`counterparts log` shows why an erase failed (cli.removal.sweep, holds.threw).";
   return [
     finding(
       "deletions-overdue",
       "amber",
       "Deletions",
       `${String(late.length)} ${one ? "deletion" : "deletions"} overdue: ${one ? "a memory" : "memories"} deleted in chat ${one ? "is" : "are"} still not erased${tried > 0 ? ` (${String(tried)} tried and failed; tried again later)` : ", more than 48 hours after the erase was due (no session has run it since)"}. ${one ? "It stays" : "They stay"} hidden, and can no longer be undone from chat once tried.`,
-      `Erase ${one ? "it" : "them"} now: ${late.map((h) => `counterparts remove ${h.id} --confirm`).join(" · ")}. \`counterparts log\` shows why an erase failed (cli.removal.sweep, holds.threw).`,
+      byHand.length === 0
+        ? `The background worker finishes ${one ? "it" : "them"} by itself. ${log}`
+        : `Erase ${byHand.length === 1 ? "it" : "them"} now: ${byHand.map((h) => `counterparts remove ${h.id} --confirm`).join(" · ")}. ${log}`,
       { overdue: late.length, tried },
     ),
   ];

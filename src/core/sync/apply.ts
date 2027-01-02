@@ -65,7 +65,7 @@ export interface ApplyContext<K extends ActionKind> {
 
 export type Outcome =
   /** `already`: this store held the effect under other ids, or it changes nothing. Both are finished. */
-  | { readonly is: "applied" | "already"; readonly clash?: { readonly what: string; readonly stands?: Ref | null; readonly other?: Ref | null } }
+  | { readonly is: "applied" | "already"; /** Kept with it in `sync_applied`, in place of `is`. */ readonly why?: string; readonly clash?: { readonly what: string; readonly stands?: Ref | null; readonly other?: Ref | null } }
   /** For a reason the envelope's `needs` couldn't say. Tried again each time something lands. */
   | { readonly is: "waiting"; readonly reason: string }
   /** `retry`: a newer build may manage it. */
@@ -169,6 +169,11 @@ class Run {
       this.counts.already += 1;
       return;
     }
+    const behind = this.behind(a, seq);
+    if (behind !== null) {
+      this.keep(a.id, a, behind, seq, receivedAt);
+      return;
+    }
     const was = this.one(a, seq, receivedAt);
     if (was === "applied" || was === "already") this.settle(a);
   }
@@ -182,6 +187,40 @@ class Run {
     this.tables.letGo(row.action_id);
     this.landed.push(row.action_id);
     return true;
+  }
+
+  /**
+   * IN THE LOG'S ORDER. What waited for a memory that is here now may not have
+   * landed yet: one call lands only so many. So before an entry, those ahead of
+   * it in the log that need the same memory and can land. Null when those have.
+   * Else no more of them this time, and this one waits behind them (an undo
+   * never lands before what it takes back), as they do: what waits is gone
+   * through in the log's order. One that still waits for something else holds
+   * nobody up.
+   */
+  private behind(a: AnyAction, seq: number | null): Extract<Outcome, { is: "waiting" | "aside" }> | null {
+    const { db } = this.tables;
+    if (seq === null || a.needs.length === 0 || db.get("SELECT 1 FROM sync_aside WHERE state = 'waiting' LIMIT 1") === undefined) return null;
+    // It waits itself, for one that isn't here: nothing to overtake.
+    if (!this.present(a)) return null;
+    const names = new Set<Ref>();
+    for (const id of a.needs) for (const name of [id, this.tables.here(id), ...this.tables.otherNames(this.tables.here(id))]) names.add(name);
+    const ahead = new Map<ActionId, number>();
+    for (const name of names) {
+      for (const r of db.all<{ action_id: string; seq: number }>(
+        `SELECT a.action_id, a.seq FROM sync_refs r JOIN sync_aside a ON a.action_id = r.action_id
+         WHERE r.ref = ? AND r.how = 'needs' AND r.place = 'aside' AND (a.state = 'waiting' OR a.reason = ?) AND a.seq < ? ORDER BY a.seq LIMIT ?`,
+        name, OVERFLOW, seq, MAX_LOOKS,
+      )) ahead.set(r.action_id, r.seq);
+    }
+    for (const [id] of [...ahead].sort(([, x], [, y]) => x - y)) {
+      const row = this.tables.kept(id);
+      const first = row === undefined ? null : readJson(row.action);
+      if (row === undefined || first === null || !this.ready(first)) continue;
+      if (this.spent()) return row.reason === OVERFLOW ? { is: "aside", reason: OVERFLOW, retry: true } : { is: "waiting", reason: "behind-another" };
+      if (this.again(row)) this.settle(first);
+    }
+    return null;
   }
 
   /**
@@ -245,6 +284,10 @@ class Run {
   /** Cheap, asked before a try, so that waiting costs no savepoint and counts nothing. */
   private ready(a: AnyAction): boolean {
     this.looks += 1;
+    return this.present(a);
+  }
+
+  private present(a: AnyAction): boolean {
     return Array.isArray(a.needs) && a.needs.every((r) => !["absent", "held"].includes(presence(this.store, this.tables, r)));
   }
 
@@ -259,7 +302,7 @@ class Run {
       this.keep(a.id, a, out, seq, receivedAt);
       return out.is;
     }
-    this.tables.markApplied(a.id, seq, this.store.now(), out.is);
+    this.tables.markApplied(a.id, seq, this.store.now(), out.why ?? out.is);
     if (out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
     this.counts[out.is] += 1;
     return out.is;

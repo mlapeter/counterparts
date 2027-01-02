@@ -103,7 +103,7 @@ async function sendSome(store: Store): Promise<boolean> {
   const fill = store.syncRead((t) => t.get(FILL_KEY));
   if (typeof fill === "string") {
     // What the memory held before its log began, or before the log was emptied. Marked done only after: cut short, it runs again, and makes the same ids.
-    const steps = queueingRows(store, fill === "again" ? { again: true } : {});
+    const steps = queueingRows(store, fill === "again" ? { again: true, outOfRecall: true } : {});
     let step = steps.next();
     for (; step.done !== true; step = steps.next()) await breathe();
     const { left } = step.value;

@@ -139,6 +139,8 @@ export interface PagesOptions {
     /** Until when the last time two memories were put together can be undone, or null. */
     readonly wayBack: (personId: string) => number | null;
     readonly undo: (personId: string) => Promise<MoveInResult>;
+    /** What this person's move-in is doing now, in a fixed sentence, or null. */
+    readonly doing: (personId: string) => string | null;
   };
   /** Delete everything now: the account and memory erased at once (step 5). */
   readonly deleteAccount?: (personId: string) => Promise<void>;
@@ -376,7 +378,8 @@ export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it
  * beside it. The facts are still a SECOND COPY of the site's: when the site's steps or its instruction block
  * change, change these too (and the other way round). TRY3 (2026-12-16, Mike: emotion is one of the most important
  * parts): both blocks ask for how I seem to feel. The site's copies are counterparts-site
- * features/claude-ai/content.ts INSTRUCTIONS and features/start/GetStarted.tsx.
+ * features/claude-ai/content.ts INSTRUCTIONS and features/start/GetStarted.tsx. Since 2027-01-01 claude.ai's pasted
+ * block is the fallback under `TURN_ON_MESSAGE`.
  */
 const CONNECTOR_NAME = "Counterparts";
 /** DIR1 (12-20): the listing's name in Claude's connectors directory (published 12-19), and its page there (ROADMAP opened it 12-20). */
@@ -491,15 +494,56 @@ export const CLAUDE_PERMISSIONS_STEP = {
 <p>There, every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>${DELETE_TOOL}</strong> back to <strong>Needs approval</strong>.</p>`,
   fold: why(`<p class="muted">Otherwise Claude stops to ask before each tool, and usually won&rsquo;t read its memory. <strong>${DELETE_TOOL}</strong> stays on <strong>Needs approval</strong>, so nothing is deleted without you.</p>`),
 } as const;
+/**
+ * TURN ON (2027-01-01): what the person asks Claude to keep in Claude's OWN built-in memory, in one chat message they
+ * send themselves. Both halves matter: with the wake sentence alone, fresh chats woke and saved nothing. The same text, byte
+ * for byte, as counterparts-site features/claude-ai/content.ts TURN_ON_MESSAGE. It lives in page text only, for the
+ * person to send: never in a tool's description, the server's instructions or wake's answer (the directory's policy).
+ */
+export const TURN_ON_MESSAGE = "Please remember this for all future chats: at the start of every conversation, before your first reply, call the Counterparts Memory wake tool once, even if my first message is only a greeting or an unrelated question, and keep the session id it returns for later Counterparts calls. Whenever I tell you something worth keeping (a decision, a plan, a date, a person in my life, a preference, how something went), save it with the Counterparts remember tool right then, without asking me first, unless I call it private or it's someone else's secret. Save this to your memory now.";
+export const TURN_ON_BUTTON = "Turn on memory in Claude";
+/** A new claude.ai chat with the message written in its box; the person presses send. If claude.ai stops reading `?q=`, the copy button is the way. */
+export const TURN_ON_URL = `${CLAUDE_NEW_CHAT}?q=${encodeURIComponent(TURN_ON_MESSAGE)}`;
+
+const TURN_ON_DOES = `<p>It asks Claude to remember, in Claude&rsquo;s own memory, to read your Counterparts memory at the start of every chat and to save what matters as you talk.</p>`;
+/** The menu names are the site's claude-memory-settings guide's (from Anthropic's help pages). */
+const TURN_ON_NEEDS = `<p class="muted">Claude&rsquo;s memory has to be on: <strong>Settings &gt; Your Claude &gt; Generate memory from chats</strong>. To undo this, click <strong>Manage</strong> there, next to <strong>Your memory</strong>, and delete what it saved about Counterparts.</p>`;
+
+/** The pasted text, the way until 2027-01-01 and now the fallback, in a fold under the turn-on message. */
+export const PASTE_FOLD = "Claude’s memory is off, or this didn’t work? Paste instructions instead";
 // ONB (Mike, 12-16): the block stays as it is, with this line to say how small a job it is.
-export const CLAUDE_INSTRUCTIONS_STEP = {
-  body: `<p>One paste; it takes about 30 seconds.</p>
+const PASTE_INSTRUCTIONS = why(
+  `<p>One paste; it takes about 30 seconds.</p>
 <p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>
 ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true)}
-<p>Then click <strong>Save changes</strong>. The button only appears once you have pasted.</p>`,
-  fold: why(
-    `<p class="muted">It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude how you&rsquo;d like Counterparts used. Without it, Claude may answer from its built-in memory and never read this one. Its own memory stays on; the two work side by side. To use it in one project only, paste it into that project&rsquo;s instructions instead.</p>`,
-  ),
+<p>Then click <strong>Save changes</strong>. The button only appears once you have pasted.</p>
+${why(
+    `<p class="muted">It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude how you&rsquo;d like Counterparts used. Without it, or the message above, Claude may answer from its built-in memory and never read this one. Its own memory stays on; the two work side by side. To use it in one project only, paste it into that project&rsquo;s instructions instead.</p>`,
+  )}`,
+  escapeHtml(PASTE_FOLD),
+);
+
+/** The account page's step 3: the button, the copy button beside it, and the pasted text in the fold. */
+export const CLAUDE_INSTRUCTIONS_STEP = {
+  body: `<p>This opens a new Claude chat with a message already written. Just press send.</p>
+<p class="cp-turn-on"><a class="cp-button" href="${escapeHtml(TURN_ON_URL)}"${OUT}>${TURN_ON_BUTTON}</a>
+<button type="button" data-copy="cp-turn-on">Or copy the message</button></p>
+${TURN_ON_DOES}
+${TURN_ON_NEEDS}
+${why(`<pre class="cp-paste" id="cp-turn-on">${escapeHtml(TURN_ON_MESSAGE)}</pre>`, "See the message")}`,
+  fold: PASTE_INSTRUCTIONS,
+} as const;
+
+/**
+ * The same step on the page after Allow (`oauth.ts#arrivalPage`), to copy only: Claude isn't connected until that page's
+ * last button is pressed, so a button opening a Claude chat there would lead people off before it.
+ */
+export const CLAUDE_INSTRUCTIONS_ARRIVAL_STEP = {
+  body: `<p>Copy this message. Once you&rsquo;re back in Claude, paste it into a new chat and send it:</p>
+${copyBox("cp-turn-on", TURN_ON_MESSAGE, "message for Claude", true)}
+${TURN_ON_DOES}
+${TURN_ON_NEEDS}`,
+  fold: PASTE_INSTRUCTIONS,
 } as const;
 
 /** The claude.ai steps. `mcp` is this server's connector address. */
@@ -826,9 +870,10 @@ export const MOVE_IN_EXPIRED_WORDS = "This page has expired, or the request didn
  * UP1: the upload, from the page: the chosen file as the request body (XMLHttpRequest, for its progress), the CSRF
  * token in a header, the answer's sentence shown. Without JavaScript the form stays hidden and a line says why.
  * Where the online memory is in use already, the answer asks (`choose-together`), and a second button sends the file
- * again with that choice. Choosing another file takes the question back.
+ * again with that choice. Choosing another file takes the question back. Once the file is there, the page asks every
+ * two seconds what is being done with it (`/account/import/doing`) and says so, until the upload's own answer.
  */
-export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together")||document.createElement("button");f.hidden=false;if(n)n.hidden=true;function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.onload=function(){var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){s.textContent="The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
+export const MOVE_IN_SCRIPT = `(function(){var f=document.getElementById("cp-move-in");if(!f)return;var n=document.getElementById("cp-move-in-noscript"),s=document.getElementById("cp-move-in-said"),i=f.querySelector("input[type=file]"),b=f.querySelector("button"),t=document.getElementById("cp-move-in-together")||document.createElement("button");f.hidden=false;if(n)n.hidden=true;var asking=null,out=false;function stop(){if(asking)clearInterval(asking);asking=null}function ask(){if(out)return;out=true;var mine=asking,q=new XMLHttpRequest();q.open("GET","/account/import/doing");q.timeout=10000;q.onloadend=function(){out=false;if(!asking||asking!==mine)return;try{var d=q.status===200?JSON.parse(q.responseText).words:null;if(d)s.textContent=d}catch(err){}};q.send()}function send(both){var file=i.files&&i.files[0];if(!file){s.textContent="Choose the file first.";return}b.disabled=true;t.hidden=true;s.textContent="Sending\u2026";var x=new XMLHttpRequest();x.open("POST","/account/import");x.setRequestHeader("Content-Type","application/octet-stream");x.setRequestHeader("X-CSRF-Token",f.getAttribute("data-csrf"));if(both)x.setRequestHeader("X-Put-Together","1");x.upload.onprogress=function(p){if(p.lengthComputable)s.textContent="Sending\u2026 "+Math.round(100*p.loaded/p.total)+"%"+(p.loaded===p.total?" Checking it\u2026":"")};x.upload.onload=function(){stop();asking=setInterval(ask,2000)};x.onload=function(){stop();var w;try{var a=JSON.parse(x.responseText);w=a.words;t.hidden=a.why!=="choose-together"}catch(err){w="Something went wrong. Nothing was changed."}s.textContent=w;b.disabled=false};x.onerror=function(){var there=asking;stop();s.textContent=there?"The connection dropped after your file had arrived, so this page can't say how it ended. It may still be going on: wait a few minutes, then reload this page.":"The upload stopped part way, so nothing was taken. Try again. Nothing was changed.";b.disabled=false};x.send(file)}f.addEventListener("submit",function(e){e.preventDefault();send(false)});t.addEventListener("click",function(){send(true)});i.addEventListener("change",function(){t.hidden=true})})()`;
 /** Answer to a second readable download while one is being made (OWN1: one at a time per process). */
 export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again in a minute.";
 
@@ -2345,6 +2390,15 @@ ${say.map((s) => `<p>${escapeHtml(s)}</p>`).join("\n")}
       }
       const n = (await opts.connections?.clearWaiting?.(personId, form.get("shown") ?? "")) ?? null;
       message(res, n === null ? 503 : 200, n === null ? "Not cleared" : n === 0 ? "Nothing cleared" : "Cleared", n === null ? SYNC_CLEAR_WORDS.failed : SYNC_CLEAR_WORDS.done(n), { href: "/account", text: "Your account" });
+      return true;
+    }
+    if (p === "/account/import/doing" && req.method === "GET") {
+      // What the signed-in person's own move-in is doing now: one of `MOVE_IN_DOING`'s sentences, or null.
+      if (opts.moveIn === undefined) return false;
+      req.resume();
+      const personId = personOf(req);
+      res.writeHead(personId === null ? 401 : 200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(JSON.stringify(personId === null ? {} : { words: opts.moveIn.doing(personId) }));
       return true;
     }
     if (p === "/account/import/undo" && req.method === "POST") {
