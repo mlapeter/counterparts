@@ -2521,15 +2521,14 @@ export class Self {
   /**
    * IS A PAGE HELD PAST ITS ROOM STILL WAITING TO BE KEPT (DEL1)? The newest
    * hold of the last `PAGE_HELD_KEEP_MS`, held against the version that still
-   * stands: exactly what `keepHeldPage` would keep. Or a page waits whole for an
-   * undo (`pageWholeAgain`), which a cut in between would void the same way.
-   * Never throws.
+   * stands: exactly what `keepHeldPage` would keep. Never throws.
    */
   heldPageWaiting(): boolean {
+    if (!this.tunables.PAGE_HELD_TO_ROOM) return false;
     try {
-      const at = readSelfPage(this.store)?.version ?? NO_PAGE_VERSION;
-      const newest = (why: PageRefusal): number | undefined => this.heldSince(this.store.now() - PAGE_HELD_KEEP_MS, why)[0]?.at;
-      return newest(SAYS_DELETED) === at || (this.tunables.PAGE_HELD_TO_ROOM && newest("past-room") === at);
+      const held = this.heldSince(this.store.now() - PAGE_HELD_KEEP_MS)[0];
+      if (held === undefined) return false;
+      return (readSelfPage(this.store)?.version ?? NO_PAGE_VERSION) === held.at;
     } catch {
       return false;
     }
@@ -2556,7 +2555,7 @@ export class Self {
   /**
    * THE PAGE WHOLE AGAIN AFTER AN UNDO (2027-01-02): one written while a memory was deleted was written without what said
    * it (`revisePage`), and waits whole on a `SAYS_DELETED` row. Written here with what may be said again, while the page
-   * still stands as it was written. Of two deletes with one undone, the other's sentences stay out, on a row of their own.
+   * still stands as it was written: what a night's cut took since isn't put back (`mentions.ts#undoMentionWords`). Of two deletes with one undone, the other's sentences stay out, on a row of their own.
    * Null when there is nothing to bring back; never throws.
    */
   pageWholeAgain(): PageRevision | null {

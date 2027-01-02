@@ -83,7 +83,7 @@ test("a page a night writes from a memory it read before the delete", async () =
   await erased(w, [id]);
 });
 
-test("undone, the page is whole again word for word, also after the night's cut, and the short version with it", async () => {
+test("undone, the page is whole again word for word, and the short version with it", async () => {
   const w = open();
   const id = w.put(SAID, "A sale in the square");
   standing(w);
@@ -94,10 +94,9 @@ test("undone, the page is whole again word for word, also after the night's cut,
   w.later(HOUR);
   expect(w.c.self.keepHeldPage({ settledMs: HOUR / 2 })?.leftOut).toBe(1);
   expect(w.c.self.page()?.short?.body).toBe("I keep the harbour book for the whole town.");
-  // What only rests on it is hidden, as at a delete, and the night's cut waits for the undo.
+  // What only rests on it is hidden, as at a delete.
   expect(await w.shown()).not.toContain("The tide was low.");
   const at = w.c.self.page()?.version;
-  expect(w.c.cutMentions({ by: "owner", night: true }).pageWaits).toBe(true);
   expect(w.c.self.keepHeldPage({ settledMs: 0 })).toBeNull();
   expect(w.c.self.page()?.version).toBe(at as number);
   expect(await w.remove(id, { undo: true })).toBe(true);
