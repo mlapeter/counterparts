@@ -107,7 +107,7 @@ describe("in the hours a delete can be undone", () => {
 
   test("a second finish, a share told and a rewrite of what was read keep the stored words for the undo", async () => {
     const n = await night();
-    const was = c.store["ops"].get<Record<string, unknown>>("SELECT entry, share, cites, share_cites, detail FROM reflections WHERE id = ?", n.reflection)!;
+    const was = c.store["ops"].get<Record<string, unknown>>("SELECT entry, share, share_state, cites, share_cites, detail FROM reflections WHERE id = ?", n.reflection)!;
     const body = c.store.row(n.entry)!.body;
     holdForRemoval(c.store, n.id);
     await call("reflect", { phase: "finish", reflection: n.reflection, line: "A quiet one." });
@@ -116,7 +116,7 @@ describe("in the hours a delete can be undone", () => {
     expect(await read(n)).not.toContain(MARK);
 
     releaseHold(c.store, n.id);
-    const is = c.store["ops"].get<Record<string, unknown>>("SELECT entry, share, cites, share_cites, detail FROM reflections WHERE id = ?", n.reflection)!;
+    const is = c.store["ops"].get<Record<string, unknown>>("SELECT entry, share, share_state, cites, share_cites, detail FROM reflections WHERE id = ?", n.reflection)!;
     expect({ ...is, detail: null }).toEqual({ ...was, detail: null });
     expect(JSON.parse(String(is["detail"]))).toMatchObject({ title: JSON.parse(String(was["detail"])).title, line: "A quiet one." });
     expect(c.store.row(n.entry)!.body).toBe(body);

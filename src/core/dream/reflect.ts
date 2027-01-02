@@ -1767,8 +1767,9 @@ export class Reflections {
     for (const id of citedAll.slice(returnsLeft)) returned.push({ id, counted: false, reason: "returns-limit-reached" });
 
     // ── (a) the entry ──────────────────────────────────────────────────────
+    // Empty when it went with a deleted memory: then it stays so, and none is made from what is left.
     const priorTitle = typeof prior["title"] === "string" ? prior["title"] : null;
-    const title = redactTitle((input.title ?? "").trim(), sentEntry).slice(0, T.MAX_TITLE_CHARS) || priorTitle || firstLine(entryText) || date;
+    const title = redactTitle((input.title ?? "").trim(), sentEntry).slice(0, T.MAX_TITLE_CHARS) || (priorTitle ?? (firstLine(entryText) || date));
     if ((input.title ?? "").trim().length > T.MAX_TITLE_CHARS) {
       entryNote = [entryNote, `The title was kept to its first ${String(T.MAX_TITLE_CHARS)} characters.`].filter((x) => x !== undefined).join(" ");
     }
@@ -1778,7 +1779,7 @@ export class Reflections {
       entryId = this.store.put({
         type: "memory",
         kind: "self",
-        title: `Reflected: ${title}`,
+        title: `Reflected: ${title || date}`,
         body: entryText,
         salience: { novelty: null, relevance: 0.5, emotional: 0.3, predictive: 0.5 },
         physics: { birthDay: day, lastUsedDay: day },

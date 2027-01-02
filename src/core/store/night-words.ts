@@ -281,18 +281,23 @@ export class SeenNights {
    * kept as it is stored, and an id it was not shown stays in its list. Else a second finish in those hours would
    * store the cut, and an undo could not bring it back.
    */
-  patchOf<P extends { entry?: string | null; share?: string | null; cites?: readonly string[]; shareCites?: readonly string[]; detail?: Record<string, unknown> }>(stored: ReflectionRow, patch: P): P {
+  patchOf<P extends { entry?: string | null; share?: string | null; cites?: readonly string[]; shareCites?: readonly string[]; shareState?: string; detail?: Record<string, unknown> }>(stored: ReflectionRow, patch: P): P {
     const seen = this.reflection(stored);
     if (seen === stored) return patch;
     const out = { ...patch };
     if (patch.entry === seen.entry) out.entry = stored.entry;
-    if (patch.share === seen.share) out.share = stored.share;
     const hidden = (was: string, is: string): string[] => {
       const shown = new Set(listOf(is));
       return listOf(was).filter((x): x is string => typeof x === "string" && !shown.has(x));
     };
     if (patch.cites !== undefined) out.cites = [...new Set([...patch.cites, ...hidden(stored.cites, seen.cites)])];
-    if (patch.shareCites !== undefined && patch.share === seen.share) out.shareCites = [...new Set([...patch.shareCites, ...hidden(stored.share_cites, seen.share_cites)])];
+    // A share it couldn't see is not one it took back: having none of its own to offer, it leaves that one as it was.
+    const unseenShare = seen.share !== stored.share || seen.share_state !== stored.share_state;
+    if (unseenShare && patch.share !== undefined && (patch.share === null || patch.share === seen.share)) {
+      delete out.share;
+      delete out.shareCites;
+      if (patch.shareState === "none") delete out.shareState;
+    }
     if (patch.detail !== undefined) out.detail = unseen(patch.detail, objectOf(seen.detail), objectOf(stored.detail)) as Record<string, unknown>;
     return out;
   }
