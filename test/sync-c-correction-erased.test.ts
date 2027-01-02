@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
-import { syncRound } from "../src/adapters/sync/round.js";
+import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { supersede } from "../src/core/reconsolidation.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer, picture } from "./sync-d-fixture.js";
@@ -124,7 +124,30 @@ test("a night made the newer one of two, and that one is erased: the two it was 
   for (const c of [a, b]) expect([c.name, c.store.isErased(made)]).toEqual([c.name, true]);
   const late = await add("attic");
   await rounds(late, a, b);
-  const now = (c: Computer): unknown => [x, y].map((id) => [stands(c, id), Math.round(c.store.physicsOf(id).fade * 1e6)]);
+  const now = (c: Computer): unknown => [x, y].map((id) => [stands(c, id), Math.round(c.store.physicsOf(id).fade! * 1e6)]);
   for (const c of [b, late]) expect([c.name, now(c)]).toEqual([c.name, now(a)]);
   expect(a.store.row(x)?.archived).toBe(0);
 });
+
+for (const off of [false, true])
+  for (const how of ["corrected", "changed", "updated", "pressure"])
+    test(`one that gave way (${how})${off ? " while sync was off" : ""}, and what it gave way to is erased: a computer that joins later has it as the others do`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const [x, y] = [await save(a, ONE), await save(a, TWO)];
+      await rounds(a, b);
+      if (off) a.store.syncStep((t) => t.turnOff());
+      a.did(() => {
+        if (how === "updated") a.store.supersedeInto(x, y, "updated");
+        else expect(supersede(a.store, { holds: y, over: x, how: how === "changed" ? "changed" : "corrected", source: how === "pressure" ? "pressure" : "settle", actor: "owner" }).ok).toBe(true);
+      });
+      if (off) turnOn(a.store, (await log.identity()).log);
+      await rounds(a, b);
+      await remove(b, y);
+      await rounds(b, a);
+      await aDayAndMore(a, b);
+      const late = await add("attic");
+      await rounds(late, a, b);
+      const now = (c: Computer): unknown => [stands(c, x), Math.round(c.store.physicsOf(x).fade! * 1e6), c.store.row(y)?.body ?? ""];
+      for (const c of [b, late]) expect([c.name, now(c)]).toEqual([c.name, now(a)]);
+      expect(a.store.row(x)?.archived).toBe(how === "changed" ? 0 : 1);
+    });

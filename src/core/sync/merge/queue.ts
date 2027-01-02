@@ -277,10 +277,12 @@ const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0
 
 /** This row's entry was emptied by another memory's erase, and nothing since says what it said: under its own id it would never go again. */
 function emptied(tables: SyncTables, id: ActionId): boolean {
-  if (tables.db.get("SELECT 1 FROM sync_queue WHERE action_id = ? AND blanked_at IS NOT NULL", id) === undefined) return false;
+  // What is sent loses its words here as it goes: only one that had none when it went was emptied.
+  const empty = "blanked_at IS NOT NULL AND (sent_at IS NULL OR blanked_at < sent_at)";
+  if (tables.db.get(`SELECT 1 FROM sync_queue WHERE action_id = ? AND ${empty}`, id) === undefined) return false;
   const [from, part] = [id.replace(/_p\d+$/, ""), /_p\d+$/.exec(id)?.[0] ?? ""];
   return !tables.db
-    .all<{ id: string }>("SELECT action_id AS id FROM sync_queue WHERE action_id >= ? AND action_id < ? AND blanked_at IS NULL", `${from}.r`, `${from}.r~`)
+    .all<{ id: string }>(`SELECT action_id AS id FROM sync_queue WHERE action_id >= ? AND action_id < ? AND NOT (${empty})`, `${from}.r`, `${from}.r~`)
     .some((r) => (/_p\d+$/.exec(r.id)?.[0] ?? "") === part);
 }
 
