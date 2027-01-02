@@ -170,7 +170,7 @@ A session's `why` for an answer goes as its saves do, unless it saved in a folde
 
 A reason that is a code ("user-deleted") stays, since undoing goes by it. Free text is never part of a key that outlives the memory: of a reason a key says only that there was one, and the keys with a memory's tags go in its erase. `hosted/test/sync-a-reasons.test.ts` looks for the bytes, online and on each computer, and has a line for every kind.
 
-**Starter notes** (`core/told.ts`). An update writes those nobody changed anew, as the store opens and outside any door. Each computer has its own build's, and nothing is sent (`test/sync-a-starters.test.ts`).
+**Starter notes** (`core/told.ts`, `starters.ts`). Each computer planted its own, and an update writes those nobody changed anew, as the store opens and outside any door. Of those nothing is sent. Before the first entry that names one, the log is told which starter it is, and there the two are one: a corrected one takes the place of the other's untouched one, and a let-go, a delete, a tag or a use reaches it. Corrected on both, both wordings stand. One that a store doesn't have, or has in words its person wrote over it, is left as it is there, and what names it is done with, so nothing waits for it. `test/sync-a-starters.test.ts`.
 
 ## 9. FILE OWNERSHIP
 
