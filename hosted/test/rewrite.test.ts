@@ -5,7 +5,8 @@
  * Invented words only. Hermetic.
  */
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { connect as dial } from "node:net";
 import { describe, test } from "node:test";
@@ -27,6 +28,8 @@ import { bearer, connect, filesAnew, rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const MINUTE = 60_000;
+/** Read by another process: this one is the server, and would give up its locks on the file (`src/rewrite.ts`). */
+const bytesOf = (file: string): Buffer => execFileSync("cat", [file], { maxBuffer: 1 << 28 });
 
 interface Served {
   readonly r: Rig;
@@ -75,7 +78,7 @@ async function served(extra: Partial<AppOptions>, run: (s: Served) => Promise<vo
       },
       last: (id) => inStore((s) => s.removalRecord(id).at(-1)?.stage),
       holding: (word) =>
-        (readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile() && readFileSync(join(dir, f)).includes(word)).sort(),
+        (readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile() && bytesOf(join(dir, f)).includes(word)).sort(),
     });
   } finally {
     await r.close();
@@ -364,7 +367,7 @@ describe("a store's files after an erase", () => {
       const stage = await r.app.tenants.withTenant(storeId, {}, (_t, server) => Promise.resolve(server.counterpart.store.removalRecord(id).at(-1)?.stage));
       assert.equal(stage, "complete");
       const dir = join(tenantDir(r.app.tenants.root, storeId), "store");
-      for (const f of ["counterparts.sqlite", "cache/cache.sqlite"]) assert.ok(!readFileSync(join(dir, f)).includes("ottermoss"), f);
+      for (const f of ["counterparts.sqlite", "cache/cache.sqlite"]) assert.ok(!bytesOf(join(dir, f)).includes("ottermoss"), f);
     } finally {
       await r.close();
       remove();

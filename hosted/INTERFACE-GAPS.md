@@ -324,9 +324,9 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
       65,535 memory files would need the ZIP64 end records.
     - **Synchronous render and zip.** Outside the store's queue, but on the one process: a very large store's
       download holds every tenant's requests for its duration (as the SQLite download's copy does). Bounded to one at
-      a time per process (single-flight, `429`); the fix is a worker thread, left for later.
+      a time per process (`429` to a second meanwhile); the fix is a worker thread, left for later.
     - **No rate limit** on either download beyond that (loose-first); add one if a real misuse shows.
-    - **Under bun a hang-up after the form was read is invisible**; the send deadline (30 minutes) is what ends it
+    - **Under bun a hang-up after the form was read is invisible**; the 2 minutes of nothing taken are what end it
       there. Production runs Node, which sees it at once.
 
 ## The hooks door (PLG1, 2026-12-03)

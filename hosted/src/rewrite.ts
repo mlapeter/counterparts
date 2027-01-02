@@ -9,6 +9,10 @@
  * A call gets in between the two. The record says `complete` after both (`cli/removal.ts#finishFiles`).
  *
  * What is owed is in the accounts database, so a restart forgets none, and doing one twice costs only its time.
+ *
+ * NO SERVER CODE OPENS A STORE'S DATABASE FILE OR ITS `-shm` EXCEPT THROUGH SQLITE, not even to read. Closing it gives up
+ * the locks this process holds on it; the process that writes the file anew then takes away the `-wal` the server still
+ * writes to, and saves that were answered "ok" are lost. `test/store-files-through-sqlite.test.ts` looks for it.
  */
 import { existsSync } from "node:fs";
 
