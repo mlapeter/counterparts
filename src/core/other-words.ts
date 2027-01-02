@@ -41,13 +41,12 @@ export interface StillSaid {
   readonly more: readonly string[];
   /** Still here, and not to be named, opened or described: their ids. */
   readonly unnamed: readonly string[];
-  /** A phrase of the deleted one that three or more others have: said in one sentence, and none of them listed for it. */
-  readonly shared: string | null;
+  /** Three or more others share a phrase of it, which alone doesn't get them listed: said in one sentence (`SHARED_WORDS`). */
+  readonly shared: boolean;
 }
 
-/** That sentence's start; each door ends it in its own way. */
-export const sharedWords = (phrase: string): string => `Several other memories use some of the same words, such as "${phrase.length > SHARED_CHARS ? `${phrase.slice(0, SHARED_CHARS).trimEnd()}…` : phrase}"`;
-const SHARED_CHARS = 120;
+/** That sentence. No phrase, and nothing to look up: it would say what the rest of the answer may hold back. */
+export const SHARED_WORDS = "Several other memories use some of the same words.";
 
 /** Where the words stand, for one that says it only there. */
 const BESIDE = { feels: "in the words beside a feeling", settles: "in what would settle it" } as const;
@@ -61,22 +60,27 @@ export interface StillSaidOptions {
   readonly here?: string;
 }
 
-const NOTHING: StillSaid = { said: null, named: [], more: [], unnamed: [], shared: null };
+const NOTHING: StillSaid = { said: null, named: [], more: [], unnamed: [], shared: false };
 
 /** What still says what `id` says, once it and its exact copies (`taken`) are gone. Asked while its words can be read. */
 export function stillSaid(store: Store, id: string, taken: readonly string[], opts: StillSaidOptions = {}): StillSaid {
-  let shared: string | null = null;
-  const own = store.row(id);
-  // Never of one that isn't named itself, or was told in confidence.
-  const quotable = opts.quiet !== true && own !== undefined && !soundsConfided(wordsOf(own));
-  const others = otherWordsOf(store, id, taken, (phrase) => void (shared = quotable ? phrase : null));
-  if (others.length === 0) return { ...NOTHING, shared };
+  let sharing: readonly string[] = [];
+  const others = otherWordsOf(store, id, taken, (ids) => void (sharing = ids));
+  if (others.length === 0 && sharing.length === 0) return NOTHING;
+  const closed = (row: MemoryRow): boolean => opts.on !== undefined && memoryClosedTo(store, row, opts.on, opts.here);
   let hidden: (row: MemoryRow) => boolean;
   try {
-    hidden = notToName(store, [id, ...others.map((o) => o.id)]);
+    // The deleted one twice: once as what these are asked about, once to be asked about itself.
+    hidden = notToName(store, [id, ...(sharing.length === 0 ? [] : [id, ...sharing]), ...others.map((o) => o.id)]);
   } catch {
     hidden = () => true;
   }
+  // Only when it and every one of them could be named: one told in confidence isn't hinted at either.
+  const shared = opts.quiet !== true && sharing.length > 0 && [id, ...sharing].every((x) => {
+    const row = store.row(x);
+    return row !== undefined && !closed(row) && !hidden(row);
+  });
+  if (others.length === 0) return { ...NOTHING, shared };
   const named: { id: string; title: string; how: OtherWords["how"] }[] = [];
   const more: string[] = [];
   const unnamed: string[] = [];
@@ -93,7 +97,7 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
   for (const [note, all] of [...kinds].sort((x, y) => Number(x[0] !== "") - Number(y[0] !== ""))) {
     const open = all.flatMap((o) => {
       const row = store.row(o.id);
-      if (opts.quiet === true || row === undefined || (opts.on !== undefined && memoryClosedTo(store, row, opts.on, opts.here)) || hidden(row)) return [];
+      if (opts.quiet === true || row === undefined || closed(row) || hidden(row)) return [];
       return [{ id: o.id, title: heldTitle(row), how: o.how }];
     });
     const few = open.slice(0, NAMED_AT_MOST);
@@ -137,7 +141,7 @@ function notToName(store: Store, ids: readonly string[]): (row: MemoryRow) => bo
     // Only a word that opens like one of theirs is worth its stem.
     const has = new Set<string>();
     for (const w of text.toLowerCase().split(/[^\p{L}\p{N}]+/u)) if (opens.has(w.slice(0, 2))) has.add(stemTerm(w));
-    return has.size > 0 && looked.some((ws) => [...ws].filter((w) => has.has(w)).length >= (half ? Math.max(1, ws.size * 0.5) : 1));
+    return has.size > 0 && looked.some((ws) => [...has].filter((w) => ws.has(w)).length >= (half ? Math.max(1, ws.size * 0.5) : 1));
   };
   for (const m of store.memoryTextsForCards()) {
     if (!confidenceRow(m)) continue;

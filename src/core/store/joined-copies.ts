@@ -234,7 +234,7 @@ function carryingItsTitle(store: Store, memory: { readonly id: string; readonly 
  * Left to those who look after them: a night's own entry (it is shown without those sentences already), a chapter and a
  * handoff (`self/mentions.ts`), a person card's fact.
  */
-function sayingIt(store: Store, memory: { readonly id: string; readonly title: string | null; readonly body: string }, gone: readonly string[], letGo?: (phrase: string) => void): OtherWords[] {
+function sayingIt(store: Store, memory: { readonly id: string; readonly title: string | null; readonly body: string }, gone: readonly string[], letGo?: (ids: readonly string[]) => void): OtherWords[] {
   const title = memory.title !== null && titleSays(memory.title) ? memory.title : null;
   const { ids, may } = maySay(store, title === null ? memory.body : `${title}\n${memory.body}`);
   const db = store["ops"];
@@ -269,13 +269,16 @@ function sayingIt(store: Store, memory: { readonly id: string; readonly title: s
   const say = (rows: readonly { readonly id: string; readonly text: string | null }[], how: OtherWords["how"]): OtherWords[] =>
     rows.filter((r) => typeof r.text === "string" && may(r.text) && quotes(r.text)).map((r) => ({ id: r.id, how }));
   const out = [...[...held.filter((m) => !carried.has(m.id) && quotes(`${m.title ?? ""}\n${m.body}`)).map((m) => m.id), ...carried].map((x) => ({ id: x, how: "says" as const })), ...say(beside, "feels"), ...say(settles, "settles")];
-  const phrase = quotes.letGo();
-  if (phrase !== null) letGo?.(phrase);
+  const texts = letGo === undefined ? [] : [...new Set(quotes.letGo())];
+  if (texts.length > 0) {
+    const on = texts.map(() => "?").join(", ");
+    letGo?.(db.all<{ id: string }>(`SELECT id FROM memories WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND COALESCE(title, '') || char(10) || body IN (${on}) ORDER BY id`, ...texts).map((r) => r.id).filter((x) => !gone.includes(x)));
+  }
   return out;
 }
 
-/** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. `letGo`: told a phrase of it that so many others have that they aren't among these. */
-export function otherWordsOf(store: Store, id: string, taken: readonly string[], letGo?: (phrase: string) => void): OtherWords[] {
+/** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. `letGo`: told the others that share only a phrase everybody has, and so aren't among these. */
+export function otherWordsOf(store: Store, id: string, taken: readonly string[], letGo?: (ids: readonly string[]) => void): OtherWords[] {
   const root = store.row(id);
   if (root === undefined || root.body === "") return [];
   const denied = new Set(store.deniedIds());

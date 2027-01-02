@@ -6,7 +6,7 @@ import { ID_PREFIX, REMOVAL_HOLD_MS, Store, storeExists } from "../../core/store
 import { planRemoval, ownerRemoval, removalRefusal } from "./removal.js";
 import type { RemovalPlan } from "./removal.js";
 import { copiesLeftBehind } from "../../core/store/joined-copies.js";
-import { sharedWords, stillSaid } from "../../core/other-words.js";
+import { SHARED_WORDS, stillSaid } from "../../core/other-words.js";
 import type { StillSaid } from "../../core/other-words.js";
 import type { FolderOn } from "../../core/dream/slices.js";
 // The console's shared manners (2026-09-21): is there a person here, ask them,
@@ -370,7 +370,7 @@ function printRemovalPlan(io: Io, plan: RemovalPlan, still: StillSaid | null): v
   for (const name of plan.leftAlone) io.out(`  LEFT on purpose — ${name}`);
   // WHAT STILL SAYS IT, AND STAYS (2026-12-23), as the chat's answer says it: other memories, by title and id.
   if (still !== null && still.said !== null) io.out(`  STILL HERE after it — ${still.said} Each can be removed by its own id.`);
-  if (still !== null && still.shared !== null) io.out(`  ${sharedWords(still.shared)}. They aren't listed; look it up with \`counterparts ask\` if you want to check.`);
+  if (still?.shared === true) io.out(`  ${SHARED_WORDS}`);
   // IDS ONLY (§16 G15): printing the matching text would re-leak exactly the
   // thing being removed.
   // WHERE ELSE IT IS MENTIONED (DEL1): places only, never the words. Said
