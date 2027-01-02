@@ -236,6 +236,7 @@ import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sle
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
+import { noteJournalCopy, syncJournalCopy } from "./self/journal-file.js";
 import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { cutTitles, isChapterRow, readTitleCuts, restoreTitles, titleCutRows } from "./self/deleted-titles.js";
@@ -3312,13 +3313,17 @@ export class Counterpart {
    */
   cutMentions(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }): { items: number; page: number; summaries: number; handoffs: number; chapters: number; settled: number; pageWaits: boolean } {
     try {
-      return this.store.door(() => this.cutMentionsIn(opts));
+      const cut: string[] = [];
+      const out = this.store.door(() => this.cutMentionsIn(opts, cut));
+      for (const row of cut) this.chapterFile(row);
+      return out;
     } catch {
       return { items: 0, page: 0, summaries: 0, handoffs: 0, chapters: 0, settled: 0, pageWaits: false };
     }
   }
 
-  private cutMentionsIn(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }): { items: number; page: number; summaries: number; handoffs: number; chapters: number; settled: number; pageWaits: boolean } {
+  /** `cutChapters`: gets the chapters it cut. Their files are written after the door, which may still undo the rows. */
+  private cutMentionsIn(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }, cutChapters: string[]): { items: number; page: number; summaries: number; handoffs: number; chapters: number; settled: number; pageWaits: boolean } {
     const out = { items: 0, page: 0, summaries: 0, handoffs: 0, chapters: 0, settled: 0, pageWaits: false };
     if (this.observer) return out;
     try {
@@ -3406,6 +3411,7 @@ export class Counterpart {
           // Not new writing: the journal keeps when it was last written.
           this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, touch: false, ...(r.model === null ? {} : { model: r.model }) });
           if (empty) this.store.archive(row, MENTION_CUT_REASON);
+          cutChapters.push(row);
           out.chapters += 1;
         } catch {
           /* one journal that will not read is left as it was */
@@ -3436,6 +3442,20 @@ export class Counterpart {
     } catch {
       return out;
     }
+  }
+
+  /**
+   * A chapter's own file in `journal/` says what the chapter says now (2027-01-01): until then a cut was in the store
+   * alone, and the file kept the deleted memory's words. Never throws; a file that would not be written is a durable row
+   * (doctor reads it), and the next boundary tries it again (`self/journal-file.ts#syncCutCopies`).
+   */
+  private chapterFile(row: string): void {
+    noteJournalCopy(this.store, syncJournalCopy(this.store, row), { day: this.store.livedDay(), site: "cut" });
+  }
+
+  /** Of these rows, the chapters'. */
+  private chapterFiles(rows: readonly string[] = []): void {
+    for (const row of rows) if (this.store.row(row)?.type === "episode") this.chapterFile(row);
   }
 
   /** The handoff this row is an earlier version of (`EARLIER_OF_META`), or null. */
@@ -3481,7 +3501,10 @@ export class Counterpart {
    */
   cutTitlesOf(id: string, doc: { title?: string | null; body: string } | null): { chapters: number; summaries: number } {
     try {
-      return this.store.door(() => this.cutTitlesOfIn(id, doc));
+      const out = this.store.door(() => this.cutTitlesOfIn(id, doc));
+      // After the door, which may still undo the rows.
+      if (out.chapters > 0) this.chapterFiles(readTitleCuts(this.store).get(id));
+      return out;
     } catch {
       return { chapters: 0, summaries: 0 };
     }
@@ -3504,7 +3527,10 @@ export class Counterpart {
    */
   restoreTitlesOf(id: string): number {
     try {
-      return this.store.door(() => this.restoreTitlesOfIn(id));
+      const rows = readTitleCuts(this.store).get(id);
+      const restored = this.store.door(() => this.restoreTitlesOfIn(id));
+      if (restored > 0) this.chapterFiles(rows);
+      return restored;
     } catch {
       return 0;
     }
