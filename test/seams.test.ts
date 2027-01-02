@@ -482,6 +482,7 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
       // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
       tagMemory: [seedId, ["tag"], "write"],
       untagMemory: [seedId],
+      dropTakenOver: [seedId, { title: null, tags: [], trigger: false }],
       // S2 (2026-12-20): a "same as" link, in v13's derivations table.
       linkSame: [seedId, "mem_x", "night"],
       withAction: [() => 1, () => []],
