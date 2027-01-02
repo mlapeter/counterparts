@@ -27,8 +27,8 @@ export interface Noted {
 type Saved = { readonly memory: MemoryAsWritten; readonly earlier?: readonly VersionAsWritten[] };
 const savedOf = (d: ActionDraft): Saved | null => (d.kind === "save" || d.kind === "card.save" ? (d.payload as Saved) : null);
 
-/** A night or a reflection is one thing, however far its share got. */
-export const entryOf = (d: ActionDraft): string => withoutMark((d.id as string).replace(/^mrg_cmp_[A-Za-z0-9-]+_/, "")).replace(/^(reflection_[a-z]{3}_[A-Za-z0-9-]+)_[a-z]+$/, "$1");
+/** A night or a reflection is one thing, however far its share got; and a handoff is, deleted and taken back or not. */
+export const entryOf = (d: ActionDraft): string => withoutMark((d.id as string).replace(/^mrg_cmp_[A-Za-z0-9-]+_/, "")).replace(/_u\d+(?=_|$)/, "").replace(/^(reflection_[a-z]{3}_[A-Za-z0-9-]+)_[a-z]+$/, "$1");
 
 type Print = (what: string, ...of: readonly unknown[]) => string;
 const printer = (key: string): Print => (what, ...of) => `${what}${createHmac("sha256", key).update(JSON.stringify([what, ...of])).digest("hex").slice(0, 20)}`;

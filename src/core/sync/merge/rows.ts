@@ -33,7 +33,7 @@ import { localDate, sentencesOf } from "../../time.js";
 import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
 import { asWritten, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
-import { asksOf, cutFrom } from "../delete-state.js";
+import { UNNAMED, WITH, asksOf, cutFrom, plainReason } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
@@ -350,7 +350,19 @@ class Reader {
       for (const heldAt of asksOf(this.store, id).undone) this.put(`release_${id}_${String(heldAt)}`, back, { kind: "release", payload: { id, heldAt } });
     }
     // One deleted, undone and deleted again is a new delete: its own moment is in the id, and an undo is matched by it.
-    for (const h of this.store.holds()) this.put(`hold_${h.id}_${String(h.at)}`, h.at, { kind: "hold", payload: { id: h.id, heldAt: h.at, with: null, unnamed: false } });
+    // Every delete that stands, not the last alone, and with which memory it went: one it went with comes after that one.
+    const holds: { id: Ref; at: Instant; main: Ref | null; unnamed: boolean }[] = [];
+    for (const h of this.store.holds()) {
+      const why = new Map(this.store.removalRecord(h.id).filter((r) => r.stage === "held").map((r) => [r.at, plainReason(r.reason ?? "")]));
+      const { standing } = asksOf(this.store, h.id);
+      for (const at of standing.length === 0 ? [h.at] : standing) {
+        const w = why.get(at) ?? "";
+        holds.push({ id: h.id, at, main: w.startsWith(WITH) ? w.slice(WITH.length) : null, unnamed: w === UNNAMED });
+      }
+    }
+    for (const h of [...holds.filter((x) => x.main === null), ...holds.filter((x) => x.main !== null)]) {
+      this.put(`hold_${h.id}_${String(h.at)}`, h.at, { kind: "hold", payload: { id: h.id, heldAt: h.at, with: h.main, unnamed: h.unnamed } });
+    }
   }
 
   /** Does this text say something that a memory on its 24 hours said? */
@@ -418,7 +430,9 @@ class Reader {
     const { salience: _s, confidence: _c, project: _p, tags, feelings, traits, subjects, ...words } = written;
     const sorted = (l: readonly unknown[]): string[] => l.map((x) => JSON.stringify(x)).sort();
     const mark = this.markOf(JSON.stringify(words), ...[tags, feelings, traits, subjects, names].map((l) => JSON.stringify(sorted(l))));
-    return `${row.id}${row.revision > 0 ? `.${String(row.revision)}-${this.changedAt(row)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}.m${mark}`;
+    // Deleted and taken back: another entry than the one before, or a computer that erased it has seen that and never has it again.
+    const undone = Math.max(0, ...asksOf(this.store, row.id).undone);
+    return `${row.id}${row.revision > 0 ? `.${String(row.revision)}-${this.changedAt(row)}` : ""}${row.type === "episode" ? `.${String(row.body.length)}` : ""}${names.length > 0 ? `.n${String(names.length)}` : ""}.m${mark}${undone > 0 ? `_u${String(undone)}` : ""}`;
   }
 
   /** When its words were last changed, short. */

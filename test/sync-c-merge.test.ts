@@ -14,10 +14,12 @@ import { FakeLog } from "../src/core/sync/fake-log.js";
 import { notSameKey } from "../src/core/schemas/tags.js";
 import { envelope, queueRows } from "../src/core/sync/merge/queue.js";
 import { openServer } from "../src/adapters/mcp/index.js";
+import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { draftsOf, isLaterPart, madeHereWords, readRows } from "../src/core/sync/merge/rows.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
 import { supersede, undo } from "../src/core/reconsolidation.js";
 import type { QueuedRows } from "../src/core/sync/merge/queue.js";
-import type { Ref } from "../src/core/sync/types.js";
+import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer, picture } from "./sync-d-fixture.js";
 import type { Computer } from "./sync-d-fixture.js";
 
@@ -1024,5 +1026,75 @@ describe("what a settle did to the older memory is done once where both arrive",
     await firstMerge(a, c);
     const of = (x: Computer): unknown => ((r) => [r.uses, r.reinforced_days, x.store.tagsOf(nine).length, x.store.returnsOf(nine).length])(x.store.row(nine)!);
     expect(of(c)).toEqual(of(a));
+  });
+});
+
+describe("a delete as the rows tell it", () => {
+  const SAID = "Odile is moving to the coast in the spring.";
+  const holdsOf = (c: Computer) => readRows(c.store, { computer: "cmp_invented" }).drafts.flatMap((d) => (d.kind === "hold" ? [d.payload as { id: Ref; heldAt: number; with: Ref | null }] : []));
+
+  test("taken back, it goes again under another id, once: a computer that had erased it has something to fetch", async () => {
+    const { releaseHold } = await import("../src/core/removal-hold.js");
+    const { sweepHeldRemovals } = await import("../src/adapters/cli/removal.js");
+    const [a, b] = [await lived("a"), await lived("b")];
+    const id = await save(a, { title: "Odile's move", text: SAID });
+    await firstMerge(a, b);
+    const saves = (): string[] => readRows(a.store, { computer: "cmp_invented" }).drafts.filter((d) => d.kind === "save").map((d) => d.id as string);
+    const was = saves();
+    expect(queueRows(a.store).queued).toBe(0);
+    a.now += HOUR;
+    a.did(() => holdForRemoval(a.store, id));
+    const [hold] = holdsOf(a);
+    await exchange(a, b);
+    a.now += HOUR;
+    // Taken back with sync off, so that only the rows can tell it.
+    a.store.syncStep((t) => t.turnOff());
+    expect(releaseHold(a.store, id).ok).toBe(true);
+    expect(saves()).not.toEqual(was);
+    expect(saves()[0]!.endsWith(`_u${String(hold!.heldAt)}`)).toBe(true);
+    a.store.syncStep((t) => t.turnOn());
+    expect(queueRows(a.store).queued).toBeGreaterThan(0);
+    expect(queueRows(a.store).queued).toBe(0);
+    await a.send();
+    // There its day runs out before it hears of the undo, which reached the account in time.
+    b.now = a.now + 26 * HOUR;
+    sweepHeldRemovals(b.store, { now: b.now });
+    expect(b.store.isErased(id)).toBe(true);
+    await exchange(b, a);
+    // That undo says the memory is to be fetched again (`deletes.ts`), and the log has an entry to fetch.
+    const page = await log.read((await log.identity()).log, 0, 100);
+    const has = page.ok ? page.entries.flatMap((e) => ((e.action as AnyAction | null)?.kind === "save" ? [(e.action as AnyAction).id] : [])) : [];
+    expect(has).toHaveLength(2);
+    expect(a.store.row(id)?.body).toBe(SAID);
+  });
+
+  test("two deletes of one memory that both stand are both told, and one that went with another says which", async () => {
+    const [a, b, c] = [await lived("a"), await lived("b"), await lived("c")];
+    const first = await save(a, { title: "Odile's move", text: SAID });
+    // Saved in another folder too, and joined to it by the night.
+    const there = openServer({ dir: a.dir, session: "sess_a2", scope: "/work/elsewhere", storeNow: () => a.now, timeZone: "UTC" });
+    const copy = String((await there.call("remember", { text: SAID })).structuredContent["id"]);
+    there.counterpart.close();
+    a.now += 26 * HOUR;
+    await runOnce({ config: { dataDir: a.dir, injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => a.now } as Parameters<typeof runOnce>[0]);
+    const [main, other] = [first, copy].sort((x, y) => a.store.row(x)!.archived - a.store.row(y)!.archived) as [Ref, Ref];
+    expect([main === other, a.store.row(other)!.archived]).toEqual([false, 1]);
+    const id = main;
+    b.now = a.now;
+    await firstMerge(a, b);
+    a.now += HOUR;
+    a.did(() => holdForRemoval(a.store, id));
+    b.now = a.now + HOUR;
+    b.did(() => holdForRemoval(b.store, id));
+    await exchange(a, b);
+    for (const x of [a, b]) {
+      const told = holdsOf(x);
+      expect(new Set(told.filter((h) => h.id === id).map((h) => h.heldAt)).size).toBe(2);
+      expect(told.filter((h) => h.id === other).every((h) => h.with === id)).toBe(true);
+    }
+    c.now = b.now;
+    await firstMerge(a, c);
+    await exchange(a, b, c);
+    for (const x of [a, b, c]) expect([x.name, liveSaying(x, SAID), ...[id, other].map((i) => x.store.holdState(i) !== null)]).toEqual([x.name, [], true, true]);
   });
 });
