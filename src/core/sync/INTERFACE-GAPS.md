@@ -83,3 +83,22 @@ words are a new memory.
 Saying them once more is a new memory already where they came by sync (`came-saying.ts#cameSaying`). Where they were said
 first the ledger refuses them until #1254 is joined; then `counterpart-deposit.ts#freedOfNewer` and `cameSaying` are one
 rule in two places, and its answer that names both (`replacedOf`) has to look at synced memories too.
+
+## 7. Cutting a night where sync is on
+
+Today: where sync is on or was, an erase takes the whole text of a night that says the erased memory. Where it never was, only
+the sentences that say it go (`cut-night.ts`). Wanted before people get sync. Whole, because a computer the memory never
+reached can't tell which sentences were its, and two computers would keep different texts for good.
+
+The way decided on (2027-01-02):
+
+1. The computer that has the words cuts, and sends the finished text with its `erase`, as that row's new wording. The erase
+   names the row, the part and the wording already (`rows`, `parts`, `at`, `by`, `said`).
+2. The others take that text as it is and work out nothing.
+3. If two computers cut differently, the first in the log stands and the other takes it over, unless the later one leaves less
+   standing of a memory the first didn't know. To be judged by whoever builds it.
+
+What a person sees in the 24 hours is each computer's own reading (`Store#asShown`), and may differ there. To keep: the text
+that is sent is never the shown one (`test/sync-j-stored-text.test.ts`), what hangs on a reflection's own memory goes with
+any cut of it, and a new wording that came in meanwhile is not the one that was cut (`deletes.ts#namesHere`). A card's fact
+erased by `person-cards-show clear` is told to nobody, so a night that quotes one goes whole on that computer alone.

@@ -1574,6 +1574,59 @@ describe("a computer that had sync off while the others went on", () => {
     for (const x of [a, b, c]) expect([x.name, x.store.row(id)?.body, holding(x.dir, "sextant")]).toEqual([x.name, WORDS, []]);
   });
 
+  for (const carrier of ["why two others were settled", "why my page was written", "a reflection"] as const)
+    for (const went of ["waits to go with the delete", "had gone before the memory was saved"] as const)
+      for (const end of ["the computer is lost", "the delete is undone in time"] as const)
+        test(`a memory nobody else ever got, and ${carrier} says it and ${went}; ${end}`, async () => {
+          const [a, b] = [await add("laptop"), await add("desk")];
+          const QUOTE = "Wendel keeps the brass sextant beneath the chapel organ.";
+          const [one, other] = [await save(a, "The blue boat is moored at the mill."), await save(a, "The blue boat is moored at the lock.")];
+          await rounds(a, b);
+          const call = async (tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await a.server.call(tool, args)).structuredContent ?? {};
+          const quote = async (): Promise<void> => {
+            if (carrier === "why two others were settled") await call("remember", { settle: { holds: other, over: one, how: "changed", why: `Odile said so. ${QUOTE}` } });
+            else if (carrier === "why my page was written") await call("self_page", { body: "I look after the garden notes.", reason: `Odile told me: ${QUOTE}`, ifVersion: (await call("self_page", {}))["version"] });
+            else await call("reflect", { phase: "finish", reflection: (await call("reflect", { phase: "begin" }))["reflection"], entry: `I keep thinking of it. ${QUOTE}`, cites: [one], share: null });
+          };
+          if (went.startsWith("had")) {
+            await quote();
+            await rounds(a, b);
+          }
+          const id = await save(a, QUOTE);
+          if (!went.startsWith("had")) await quote();
+          expect(holding(a.dir, "sextant")).not.toEqual([]);
+          await remove(a, id);
+          await round(a);
+          await round(b);
+          expect(b.store.row(id)).toBeUndefined();
+          const c = await add("attic");
+          if (end === "the delete is undone in time") {
+            await remove(a, id, true);
+            await rounds(a, b, c);
+            await rounds(a, b, c);
+          }
+          for (let i = 0; i < 4; i += 1) {
+            pass(13 * HOUR);
+            if (end !== "the computer is lost") await rounds(a);
+            await rounds(b, c);
+          }
+          if (end === "the computer is lost") {
+            for (const x of [b, c]) expect([x.name, holding(x.dir, "sextant")]).toEqual([x.name, []]);
+            // And it is found after all.
+            await rounds(a, b, c);
+            await rounds(a, b, c);
+            for (const x of [a, b, c]) expect([x.name, x.store.isErased(id), holding(x.dir, "sextant")]).toEqual([x.name, true, []]);
+          } else {
+            const says = (x: Computer): unknown => [
+              x.store.row(id)?.body,
+              carrier === "why two others were settled" ? x.store.contradictionSettles({}).map((s) => s.why) : carrier === "a reflection" ? x.store.reflections({ limit: 1 })[0]?.entry : x.server.counterpart.self.page()?.body,
+              x.store.syncRead((t) => t.db.all("SELECT key FROM sync_state WHERE key LIKE 'delete.rows.%'")),
+            ];
+            expect(JSON.stringify(says(a)).includes("sextant")).toBe(true);
+            for (const x of [b, c]) expect([x.name, says(x)]).toEqual([x.name, says(a)]);
+          }
+        });
+
   test("a reflection an erase emptied while it waited for its night waits for nothing any more", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);

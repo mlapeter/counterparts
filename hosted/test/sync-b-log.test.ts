@@ -5,7 +5,7 @@
  * Then what only the real one has: its file, its size, its restarts.
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
@@ -384,6 +384,28 @@ describe("the log in a person's store", () => {
       assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined, "and the store's file isn't rebuilt again for it");
       backup.exec("COMMIT");
       backup.close();
+    }));
+
+  test("a file that couldn't be written anew is still owed, and the store asks for a turn again", () =>
+    onStore(async ({ log, store, clock }) => {
+      const file = paths.operational(store.dir);
+      await add(log, save("mem_a", "heron one"));
+      await settle(store);
+      await log.blank(await idOf(log), ["mem_a"]);
+      const owed = store.syncRead((t) => t.get(RECLAIM_KEY));
+      assert.notEqual(owed, undefined);
+      chmodSync(file, 0o400);
+      try {
+        // Said as a fault, not as busy.
+        await assert.rejects(rebuild(file), /writing a store's file anew/);
+        await settle(store).catch(() => undefined);
+        assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), owed);
+      } finally {
+        chmodSync(file, 0o600);
+      }
+      clock.at += HOUR;
+      await settle(store);
+      assert.equal(store.syncRead((t) => t.get(RECLAIM_KEY)), undefined);
     }));
 
   test("a large file is rebuilt in a process of its own, so that others get in", () =>

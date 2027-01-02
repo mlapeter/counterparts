@@ -1,6 +1,6 @@
 /**
  * WHICH ROWS SAY A MEMORY'S WORDS: reading only, so it isn't in `owner-op-seam.ts`, which exports what destroys and nothing
- * else (`test/store.test.ts`). The erase there asks the same question of the same words (`sync/quoted.ts#likeThese`).
+ * else (`test/store.test.ts`). The erase there asks the same question of the same words (`sync/says-it.ts#likeThese`).
  */
 import { DELETE_KEY, onAccount, partOf } from "../sync/delete-keys.js";
 import { everyReason } from "../sync/tables.js";
@@ -10,7 +10,7 @@ import { lettersOf, wordsOf } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
 import { sentencesOf } from "../time.js";
 import type { Db } from "./db.js";
-import type { Store } from "./index.js";
+import type { MemoryRow, Store } from "./index.js";
 
 /**
  * EVERY ROW THAT ISN'T ITS OWN AND HAS THIS MEMORY'S WORDS, OR LISTS IT, by id: dreams, reflections, a reflection's own
@@ -18,12 +18,13 @@ import type { Store } from "./index.js";
  * it. Where only what a reflection's own memory said before says it, or its title, or a reason on a row, that part is
  * named and not the row (`sync/delete-keys.ts#NamedPart`). Whoever has the words says all it takes them from, so that a computer the memory never reached needs no link of its
  * own (`sync/delete-state.ts#eraseDrafts`). Asked before the words go. What stays on this computer is nobody else's, and
- * isn't named; the account keeps nothing to itself. `says`: the erase's own measure (`sync/quoted.ts#likeThese`).
+ * isn't named; the account keeps nothing to itself. `says`: the erase's own measure (`sync/says-it.ts#likeThese`).
  */
-export function rowsSaying(store: Store, id: string, says: (text: string) => boolean): string[] {
+export function rowsSaying(store: Store, id: string, says: (text: string) => boolean, opts: { /** What waits to go too: it will have gone by then. */ readonly soon?: boolean } = {}): string[] {
   if (store.row(id) === undefined) return [];
   const all = onAccount(store);
-  const told = (x: string): boolean => all || store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${x}`)) !== undefined;
+  const told = (x: string): boolean => all || store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${x}`) !== undefined || (opts.soon === true && t.queued(x))) === true;
+  const theyHave = (r: MemoryRow): boolean => store.heldBack(r.id) === null && (all || opts.soon === true || store.othersHave(r));
   const lists = (...json: readonly string[]): boolean => json.join(" ").includes(JSON.stringify(id));
   const dreams = store.dreams({ limit: EVERY }).filter((d) => lists(d.shown) || (d.journal !== REDACTED_JOURNAL && says(`${d.title ?? ""}\n${d.journal ?? ""}`)));
   const listed = new Set<string>();
@@ -33,13 +34,13 @@ export function rowsSaying(store: Store, id: string, says: (text: string) => boo
   });
   // By what it says now: it may have been rewritten since. Its title is made from its first text, and alone names nothing.
   const entries = entriesOf(store)
-    .filter((m) => store.heldBack(m.id) === null && (all || store.othersHave(store.row(m.id)!)))
+    .filter((m) => theyHave(store.row(m.id)!))
     .flatMap((m) => {
       if (m.cites.includes(id) || listed.has(m.reflection) || says(m.body)) return [m.id];
       const before = store.versions(m.id).some((v) => says(`${v.title ?? ""}\n${v.body}`));
       return [...(before ? [partOf("before", m.id)] : []), ...(says(m.title ?? "") ? [partOf("title", m.id)] : [])];
     });
-  const theirs = (x: string): boolean => ((r) => r !== undefined && store.heldBack(x) === null && (all || store.othersHave(r)))(store.row(x));
+  const theirs = (x: string): boolean => ((r) => r !== undefined && theyHave(r))(store.row(x));
   const pages = store.syncRead((t) => myPages(t.db)) ?? [];
   const reasons = (store.syncRead((t) => everyReason(t.db)) ?? [])
     .filter((r) => r.of !== id && says(r.why))

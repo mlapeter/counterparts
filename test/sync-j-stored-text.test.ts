@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { ownerRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { mayBeSaidIn } from "../src/core/store/night-quotes.js";
-import { likeThese } from "../src/core/sync/quoted.js";
+import { likeThese } from "../src/core/sync/says-it.js";
 import { STATE } from "../src/core/sync/tables.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer } from "./sync-d-fixture.js";

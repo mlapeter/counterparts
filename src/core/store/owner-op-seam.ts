@@ -229,7 +229,7 @@ const outOfDate = (db: Db, nights: NightsRead): boolean =>
  * chased the same way inside the same transaction. The caller has taken each
  * one dark; this door never chooses them.
  *
- * `says`: where sync is on or was, does a text say these (`sync/quoted.ts#likeThese`)? Asked of every night and every reason, and of
+ * `says`: where sync is on or was, does a text say these (`sync/says-it.ts#likeThese`)? Asked of every night and every reason, and of
  * what sync keeps: the rows named to the others are found by it as well (`night-quotes.ts#rowsSaying`), so none is emptied here and named to nobody.
  * `missed`: what was tried before this and can't be again, for the record: whoever finishes it repeats it.
  *
