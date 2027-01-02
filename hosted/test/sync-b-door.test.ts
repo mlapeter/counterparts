@@ -67,17 +67,21 @@ const states = (a: Answered): string[] => (a.body as { receipts: { state: string
 const refused = (a: Answered, status: number, code: string): void => assert.deepEqual([a.status, a.code], [status, code], a.text);
 
 /** One good call to every route, for `id`, on `log`. */
-const good = (id: string, log: string): Record<SyncRoute, Record<string, unknown>> => ({
-  register: { computer: id, level: 1 },
-  computers: {},
-  identity: {},
-  append: { computer: id, log, batch: [] },
-  read: { computer: id, log, after: 0 },
-  blank: { computer: id, log, memories: [] },
-  reset: { computer: id, log },
-  claimNight: { computer: id, log, date: "2026-12-01", cursor: 99, forMs: HOUR },
-  endNight: { computer: id, log, date: "2026-12-01", token: "ab", how: "done" },
-});
+const good = (id: string, log: string, account?: string): Record<SyncRoute, Record<string, unknown>> => {
+  // Left out, `call` names the account the token is for.
+  const whose = account === undefined ? {} : { account };
+  return {
+    register: { ...whose, computer: id, level: 1 },
+    computers: { ...whose },
+    identity: {},
+    append: { ...whose, computer: id, log, batch: [] },
+    read: { ...whose, computer: id, log, after: 0 },
+    blank: { ...whose, computer: id, log, memories: [] },
+    reset: { ...whose, computer: id, log },
+    claimNight: { ...whose, computer: id, log, date: "2026-12-01", cursor: 99, forMs: HOUR },
+    endNight: { ...whose, computer: id, log, date: "2026-12-01", token: "ab", how: "done" },
+  };
+};
 const EVERY = Object.keys(SYNC_PATHS) as SyncRoute[];
 
 const ANN = "ann@example.com";
@@ -97,7 +101,7 @@ describe("whose log", () => {
       // Her log's id, with his own computer: another log, and the only id he is told is his own.
       for (const route of EVERY) {
         if (route === "register" || route === "computers" || route === "identity") continue;
-        const got = await call(r.origin, ben.token, route, { ...good("cmp_ben", ann.log)[route], ...(route === "append" ? { batch: [save("mem_x", "x")] } : {}), ...(route === "endNight" ? { token } : {}) });
+        const got = await call(r.origin, ben.token, route, { ...good("cmp_ben", ann.log, ben.signedIn.accountId)[route], ...(route === "append" ? { batch: [save("mem_x", "x")] } : {}), ...(route === "endNight" ? { token } : {}) });
         assert.equal(got.status, 200);
         assert.deepEqual(got.body, { ok: false, reason: "other-log", log: ben.log }, route);
       }
@@ -105,7 +109,7 @@ describe("whose log", () => {
       for (const log of [ann.log, ben.log]) {
         for (const route of EVERY) {
           if (route === "register" || route === "computers" || route === "identity") continue;
-          refused(await call(r.origin, ben.token, route, good("cmp_ann", log)[route]), 409, "not-registered");
+          refused(await call(r.origin, ben.token, route, good("cmp_ann", log, ben.signedIn.accountId)[route]), 409, "not-registered");
         }
       }
       // Registering under her computer's id makes a computer of his own, in his own account.
@@ -140,7 +144,7 @@ describe("whose log", () => {
         const hooksKey = Object.values(key).find((v) => typeof v === "string" && v.length > 30) as string;
         assert.ok(hooksKey !== undefined);
         for (const route of EVERY) {
-          const fields = good("cmp_ann", ann.log)[route];
+          const fields = good("cmp_ann", ann.log, ann.signedIn.accountId)[route];
           for (const token of [null, "nope", ai.access, ai.refresh, ann.signedIn.refresh, hooksKey]) refused(await call(r.origin, token, route, fields), 401, "token");
           const page = await ann.signedIn.browser.go(SYNC_PATHS[route], { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, ...fields }) });
           assert.equal(page.status, 401);
@@ -155,7 +159,7 @@ describe("whose log", () => {
   test("a token taken back while its request was on the way does nothing", () =>
     world(async ({ r }) => {
       const ann = await computer(r, "cmp_ann", { email: ANN });
-      const body = JSON.stringify({ v: 1, computer: "cmp_ann", log: ann.log, batch: [save("mem_late", "too late")] });
+      const body = JSON.stringify({ v: 1, computer: "cmp_ann", account: ann.signedIn.accountId, log: ann.log, batch: [save("mem_late", "too late")] });
       const answered = new Promise<{ status: number; code: unknown }>((done, fail) => {
         const req = request(`${r.origin}${SYNC_PATHS.append}`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), ...bearer(ann.token) } }, (res) => {
           res.resume();
@@ -201,7 +205,7 @@ describe("a call that isn't right", () => {
       await ann.append(save("mem_a", "a"));
       const before = (await inStore(r, ANN, syncRows))["sync_log"];
       for (const route of EVERY) {
-        const fields = good("cmp_ann", ann.log)[route];
+        const fields = good("cmp_ann", ann.log, ann.signedIn.accountId)[route];
         const as = (over: Parameters<typeof call>[4]): Promise<Answered> => call(r.origin, ann.token, route, fields, over);
         refused(await as({ method: "GET" }), 405, "method");
         refused(await as({ method: "PUT" }), 405, "method");
@@ -214,8 +218,7 @@ describe("a call that isn't right", () => {
         refused(await as({ raw: `{"v":1,"__proto__":{"a":1},${JSON.stringify(fields).slice(1)}`.replace(",}", "}") }), 400, "bad-request");
         for (const field of Object.keys(fields)) {
           if (field === "name") continue;
-          const { [field]: _, ...rest } = fields;
-          refused(await call(r.origin, ann.token, route, rest), 400, "bad-request");
+          refused(await call(r.origin, ann.token, route, { ...fields, [field]: undefined }), 400, "bad-request");
           for (const wrong of [null, { a: 1 }, "../x", -1]) refused(await call(r.origin, ann.token, route, { ...fields, [field]: wrong }), 400, "bad-request");
         }
       }
@@ -455,6 +458,65 @@ describe("signing a computer in", () => {
       }
     }));
 
+  describe("a renewal whose answer was lost", () => {
+    interface Given { readonly status: number; readonly access: string; readonly refresh: string }
+    const renew = async (origin: string, clientId: string, refresh: string, resource = `${origin}/sync`): Promise<Given> => {
+      const res = await fetch(`${origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId, resource }) });
+      const b = (await res.json()) as { access_token?: string; refresh_token?: string };
+      return { status: res.status, access: b.access_token ?? "", refresh: b.refresh_token ?? "" };
+    };
+    const works = async (r: Rig, token: string): Promise<boolean> => (await call(r.origin, token, "register", { computer: "cmp_ann", level: 1 })).status === 200;
+
+    test("the same refresh token once more gives the computer a sign-in that goes on, for the same account", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        const one = await renew(r.origin, me.clientId, me.refresh);
+        const again = await renew(r.origin, me.clientId, me.refresh);
+        assert.deepEqual([one.status, again.status], [200, 200]);
+        assert.ok(await works(r, again.access));
+        assert.equal(await works(r, one.access), false, "what was lost is worth nothing");
+        // Renewed as always from there, and each of those may lose its answer too.
+        const next = await renew(r.origin, me.clientId, again.refresh);
+        const late = await renew(r.origin, me.clientId, again.refresh);
+        assert.deepEqual([next.status, late.status], [200, 200]);
+        assert.ok(await works(r, late.access));
+      }));
+
+    test("not a third time; not once the next one was used; not after ten minutes: then the sign-in ends, as somebody else may have it", () =>
+      world(async ({ r }) => {
+        const ends = async (how: string, ask: (me: SignedIn) => Promise<Given>, of: (me: SignedIn) => string = (me) => me.refresh): Promise<void> => {
+          const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+          const live = await ask(me);
+          assert.ok(await works(r, live.access), how);
+          assert.equal((await renew(r.origin, me.clientId, of(me))).status, 400, how);
+          assert.equal(await works(r, live.access), false, how);
+          assert.equal((await renew(r.origin, me.clientId, live.refresh)).status, 400, how);
+        };
+        await ends("a third time", async (me) => (await renew(r.origin, me.clientId, me.refresh), renew(r.origin, me.clientId, me.refresh)));
+        await ends("the next one used", async (me) => renew(r.origin, me.clientId, (await renew(r.origin, me.clientId, me.refresh)).refresh));
+        await ends("too late", async (me) => {
+          const live = await renew(r.origin, me.clientId, me.refresh);
+          r.app.oauth.store.db.run("UPDATE oidc SET consumed_at = consumed_at - 601 WHERE model = 'RefreshToken'");
+          return live;
+        });
+        // The one that was thought lost is used after all.
+        let lost = "";
+        await ends("two hold it", async (me) => ((lost = (await renew(r.origin, me.clientId, me.refresh)).refresh), renew(r.origin, me.clientId, me.refresh)), () => lost);
+      }));
+
+    test("another app can't use it so, and an AI's sign-in has no second time", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        const other = (await signInComputer(r, { email: "ben@example.com" })) as SignedIn;
+        const one = await renew(r.origin, me.clientId, me.refresh);
+        assert.equal((await renew(r.origin, other.clientId, me.refresh)).status, 400);
+        assert.ok(await works(r, one.access), "nor end it");
+        const ai = await connect(r, { email: "cat@example.com" });
+        assert.equal((await renew(r.origin, ai.clientId, ai.refresh, `${r.origin}/mcp`)).status, 200);
+        assert.equal((await renew(r.origin, ai.clientId, ai.refresh, `${r.origin}/mcp`)).status, 400);
+      }));
+  });
+
   test("a refreshed sign-in goes on working, and stays a computer's", () =>
     world(async ({ r }) => {
       const me = (await signInComputer(r, { email: ANN })) as SignedIn;
@@ -524,7 +586,7 @@ describe("the switch", () => {
       const ai = await connect(r, { email: ANN });
       await firstCall(r, ai);
       const me = (await signInComputer(r, { browser: ai.browser })) as SignedIn;
-      for (const route of EVERY) if (route !== "register") refused(await call(r.origin, me.access, route, good("cmp_ann", "log_x")[route]), 409, "not-registered");
+      for (const route of EVERY) if (route !== "register") refused(await call(r.origin, me.access, route, good("cmp_ann", "log_x", me.accountId)[route]), 409, "not-registered");
       assert.deepEqual(Object.values(await inStore(r, ANN, syncRows)).flat(), []);
     }));
 });

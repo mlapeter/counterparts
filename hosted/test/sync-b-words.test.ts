@@ -144,6 +144,34 @@ const told = async (c: Mine, text: string): Promise<string> => String((await c.m
 const reword = (c: Mine, id: string, body: string): void => c.m.did(() => void c.m.store.revise(id, { body, reason: "said better" }));
 
 describe("words leave the log", () => {
+  test("a computer that registered and never read anything is waited for a day, and has everything when it comes after all", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      // Cut off right after it registered: its sign-in stands, and it never comes back.
+      const left = await w.join("shed");
+      const kept = await told(a, "The gate by the pond sticks.");
+      await caughtUp(a);
+      await w.later(DAY + HOUR);
+      assert.ok(await w.inLog("gate by the pond"), "it may be about to read");
+      await w.online((s) => s.syncStep((t) => t.db.run("UPDATE sync_computers SET seen_at = seen_at - ? WHERE id = 'cmp_shed'", DAY)));
+      await w.later(DAY);
+      assert.equal(await w.inLog("gate by the pond"), false);
+      assert.equal(a.says(kept), "The gate by the pond sticks.");
+      for (let i = 0; i < 2; i += 1) await left.round();
+      assert.equal(left.says(kept), "The gate by the pond sticks.");
+    }));
+
+  test("the words of an erased memory don't wait for it at all", () =>
+    world(async (w) => {
+      const a = await w.join("desk");
+      await w.join("shed");
+      const gone = await told(a, "The gate by the pond sticks.");
+      await a.round();
+      assert.ok(await w.inLog("gate by the pond"));
+      await a.append(hold(gone, Date.now() - 2 * DAY), action("erase", { id: gone, heldAt: Date.now() - 2 * DAY }));
+      assert.equal(await w.inLog("gate by the pond"), false);
+    }));
+
   test("once everybody has read them, at the next daily look and not before; each entry keeps its place, and a delete stays whole", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("attic")];
@@ -167,8 +195,10 @@ describe("words leave the log", () => {
 
   test("a computer that never comes back holds them for a month, and no longer", () =>
     world(async (w) => {
-      const a = await w.join("desk");
-      await w.join("lost");
+      const [a, lost] = [await w.join("desk"), await w.join("lost")];
+      await told(a, "The ferry key is under the mat.");
+      await a.round();
+      await caughtUp(lost);
       await told(a, "The ferry bell was cast in the old foundry.");
       await a.round();
       await a.round();
@@ -191,9 +221,9 @@ describe("words leave the log", () => {
           const [row] = await w.r.app.oauth.connections.computers(w.r.app.accounts.personByIdentity("email", ANN)!);
           await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
         } else if (how === "cut off") {
-          // Its refresh token used twice, which ends the sign-in: somebody else may have it.
+          // Its refresh token used three times, which ends the sign-in: somebody else may have it.
           const refresh = (): Promise<Response> => fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
-          assert.deepEqual([(await refresh()).status, (await refresh()).status], [200, 400]);
+          assert.deepEqual([(await refresh()).status, (await refresh()).status, (await refresh()).status], [200, 200, 400]);
         } else {
           const res = await fetch(`${w.r.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: a.signedIn.refresh, token_type_hint: "refresh_token", client_id: a.signedIn.clientId }) });
           assert.equal(res.status, 200);
@@ -510,19 +540,22 @@ describe("and nobody misses anything", () => {
 
   test("an undo the account took still brings the memory back on a computer that had erased it, before the limit and after it", () =>
     world(async (w) => {
-      for (const away of [3 * DAY, 40 * DAY]) {
+      for (const away of [17 * DAY, 40 * DAY]) {
         const [a, b] = [await w.join(`desk${String(away)}`), await w.join(`cabin${String(away)}`)];
         const words = `The ferry bell was cast in spring (${String(away)}).`;
         const id = await told(a, words);
         await a.round();
         await b.round();
-        // Deleted on both; b's day ends while it is away, and a takes it back in time.
+        // b hears of the delete and is away from then on: it keeps the memory hidden, and after two weeks erases it alone. a took it back in time.
         const at = Date.now();
-        await a.append(hold(id, at), release(id, at));
+        await a.append(hold(id, at));
+        await b.round();
+        await a.append(release(id, at));
         await a.round();
-        b.m.now = at;
-        assert.equal(holdForRemoval(b.m.store, id).ok, true);
-        b.m.now = at + DAY + HOUR;
+        b.m.now = at + 2 * DAY;
+        sweepHeldRemovals(b.m.store, { now: b.m.now });
+        assert.ok(b.m.store.isHeld(id), "still there, hidden");
+        b.m.now = at + 16 * DAY;
         sweepHeldRemovals(b.m.store, { now: b.m.now });
         assert.ok(b.m.store.isErased(id), "gone there");
         await w.later(away);

@@ -23,6 +23,7 @@
  * WHILE THIS RUNS NOTHING IS RECORDED (`Store#syncStep` with `applying`), so
  * what arrives is never sent back as if this computer had done it.
  */
+import { settledOverDeleted } from "./deletes.js";
 import { HANDLERS } from "./handlers/index.js";
 import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
 import { ownCame } from "./handlers/words.js";
@@ -31,6 +32,7 @@ import { nightCame } from "./night-door.js";
 import { readJson } from "./tables.js";
 import { ENTRY_FORMAT } from "./types.js";
 import { KINDS_PAST_FULL } from "./wire.js";
+import { journalFilesFor, noteJournalCopy, syncJournalCopy } from "../self/journal-file.js";
 import { isLocked } from "../store/db.js";
 import { runningBuild } from "../store/operational.js";
 import { StoreError } from "../store/errors.js";
@@ -108,7 +110,7 @@ export interface ApplyOptions {
 /** Apply one page. */
 export function applyIncoming(store: Store, page: LogPage, opts: ApplyOptions = {}): ApplyReport | ApplyRefusal {
   if (store.observer) return { ok: false, reason: "stands-down" };
-  return store.syncStep((tables): ApplyReport | ApplyRefusal => {
+  return withChapterFiles(store, () => store.syncStep((tables): ApplyReport | ApplyRefusal => {
     if (!tables.on()) return { ok: false, reason: "off" };
     if (tables.log() !== page.log) return { ok: false, reason: "other-log" };
     if (page.after > tables.cursor()) return { ok: false, reason: "gap" };
@@ -117,7 +119,7 @@ export function applyIncoming(store: Store, page: LogPage, opts: ApplyOptions = 
     run.look();
     tables.moveCursor(page.through);
     return { ok: true, cursor: tables.cursor(), counts: run.counts, landed: run.landed, more: run.spent() };
-  }, { applying: true });
+  }, { applying: true }));
 }
 
 /**
@@ -127,13 +129,33 @@ export function applyIncoming(store: Store, page: LogPage, opts: ApplyOptions = 
  */
 export function retryAside(store: Store, opts: ApplyOptions & { readonly again?: boolean } = {}): readonly ActionId[] {
   if (store.observer) return [];
-  return store.syncStep((tables) => {
+  return withChapterFiles(store, () => store.syncStep((tables) => {
     if (!tables.on()) return [];
     const run = new Run(store, tables, opts);
     for (const row of tables.aside()) if (row.retry === 1 && row.reason !== OVERFLOW && (opts.again === true || row.build !== runningBuild())) run.again(row);
     run.look();
     return run.landed;
-  }, { applying: true });
+  }, { applying: true }));
+}
+
+/**
+ * A CHAPTER THAT WAS REWRITTEN OR CUT BY WHAT ARRIVED is written to its own file in `journal/` too, once the rows are
+ * kept: a round at a session's start has no boundary after it, and the file would go on saying a deleted memory's words.
+ * One with no file yet gets it at a boundary, as ever, and so does a file that would not be written
+ * (`self/journal-file.ts#syncCutCopies`).
+ */
+function withChapterFiles<T>(store: Store, step: () => T): T {
+  const last = store.syncRead((t) => t.db.get<{ n: number | null }>("SELECT MAX(rowid) AS n FROM versions")?.n) ?? 0;
+  const out = step();
+  try {
+    const rows = store.syncRead((t) => t.db.all<{ id: Ref }>("SELECT DISTINCT v.memory_id AS id FROM versions v JOIN memories m ON m.id = v.memory_id WHERE v.rowid > ? AND m.type = 'episode'", last)) ?? [];
+    for (const { id } of rows) {
+      if (journalFilesFor(store.dir, id).length > 0) noteJournalCopy(store, syncJournalCopy(store, id), { day: store.livedDay(), site: "cut" });
+    }
+  } catch {
+    /* the next boundary's */
+  }
+  return out;
 }
 
 // ── the work ────────────────────────────────────────────────────────────────
@@ -306,6 +328,10 @@ class Run {
 
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {
     const out = this.decide(a, seq, receivedAt);
+    // Waits for the undo of a delete, or never lands: what it says now is that newer words stand for what was deleted.
+    if (a.kind === "settle" && a.payload !== null && (out === "moot" || (typeof out === "object" && out.is === "waiting" && out.reason === "on-a-delete"))) {
+      this.store.syncStep(() => settledOverDeleted(this.store, this.tables, a as Action<"settle">));
+    }
     if (out === "blank" || out === "moot") {
       this.tables.markApplied(a.id, seq, this.store.now(), out);
       this.counts[out] += 1;

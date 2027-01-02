@@ -299,17 +299,20 @@ describe("what the delete meets on other computers", () => {
     });
   }
 
-  for (const first of ["the delete", "the correction"] as const) for (const then of ["kept", "let go"] as const) {
-    test(`corrected on a computer that hadn't heard of the delete, ${first} in the log first, and ${then}: it stays, the person is told once where they asked, and none of the deleted words stay with it`, async () => {
+  for (const by of ["said so at once", "settled after, with a reason"] as const) for (const first of ["the delete", "the correction"] as const) for (const then of ["kept", "let go"] as const) {
+    test(`corrected on a computer that hadn't heard of the delete (${by}), ${first} in the log first, and ${then}: it stays, the person is told once where they asked, and none of the deleted words stay with it`, async () => {
       const [a, b] = [await add("laptop"), await add("desk")];
       const id = await save(a, WORDS);
       await rounds(a, b);
       pass(MINUTES);
       await remove(a, id);
       await b.server.call("recall", { ids: [id] });
-      const why = "Ines moved it: it is no longer under the blue watering can.";
-      const next = String((await b.remember({ text: "The spare greenhouse key hangs at the neighbour's.", updates: id, how: "corrected", why }))["id"]);
-      expect(JSON.stringify(b.store.contradictionSettles({ limit: 10 }))).toContain(MARK);
+      const next = String((await b.remember({ text: "The spare greenhouse key hangs at the neighbour's.", ...(by === "said so at once" ? { updates: id, how: "corrected" } : {}) }))["id"]);
+      if (by !== "said so at once") {
+        await b.server.call("recall", { ids: [id, next] });
+        await b.server.call("remember", { settle: { holds: next, over: id, how: "corrected", why: "Ines moved it: it is no longer under the blue watering can." } });
+        expect(JSON.stringify(b.store.contradictionSettles({ limit: 10 }))).toContain("under the blue watering can");
+      }
       for (const c of first === "the delete" ? [a, b] : [b, a]) await c.send();
       await rounds(a, b);
       const line = `written on another computer on 2026-12-01, is still here: ${next}. Ask whether to let it go too, or keep it.`;

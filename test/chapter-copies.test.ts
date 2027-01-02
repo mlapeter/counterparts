@@ -315,6 +315,7 @@ describe("(c) the census counts replaced copies apart from real exits", () => {
     found.delete("cut: what a deleted memory said"); // self/mentions.ts#MENTION_CUT_REVISE_REASON: a version row's reason (DEL1's cut revises), never an archived_reason
     found.delete("cut: its title quoted a deleted memory"); // self/deleted-titles.ts#TITLE_CUT_REASON: the same, for DEL2's title cut
     found.delete("restored: the deleted memory it quoted came back"); // self/deleted-titles.ts#TITLE_RESTORE_REASON: the same, for its undo
+    found.delete("amended"); // sync/page-cut.ts#PLAIN_REASON: the reason a page's copy carries when its own can't go, never an archived_reason
     found.delete("superseded-by-newer"); // interference.ts#INTERFERENCE_REASON: a settle's reason (FD1 step 3, a `changed` fade, the memory stays live), never an archived_reason
     expect(found.size).toBeGreaterThan(8);
     for (const reason of found) expect(`${reason}: ${Object.hasOwn(LEAVING, reason)}`).toBe(`${reason}: true`);

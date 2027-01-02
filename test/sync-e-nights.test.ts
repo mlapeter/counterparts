@@ -453,8 +453,10 @@ describe("a claimer that stops", () => {
     await rounds(a, b, a, b);
     pass(CLAIM_MS + MINUTE);
     await rounds(a, b, a, b);
-    // The night is the desk's, and the laptop's is gone from both.
-    expect((await logged()).filter((x) => x.kind === "night")).toHaveLength(1);
+    // The night is the desk's, and the laptop's is gone from both. The laptop may tell of the desk's once more among its
+    // rows, read again after the log was (`round.ts#freshRows`): whoever has it already takes nothing from that.
+    const nights = (await logged()).filter((x) => x.kind === "night").map((x) => (x.payload as { id: string }).id);
+    expect([...new Set(nights)]).toEqual([d]);
     expect([merged(a), merged(b)]).toEqual([[], []]);
     expect([a, b].map((c) => [c.store.dream(mine)?.state ?? null, c.store.dream(d)?.state])).toEqual([["undone", "journaled"], [null, "journaled"]]);
   });
@@ -1098,9 +1100,30 @@ describe("back after nights alone", () => {
     for (const c of cs) expect(fades(c)).toEqual([c.name, 0.5, 0.5]);
     // Said the same way everywhere: what says the same thing again is no correction (`joined-copies.ts#SAME_SAID`).
     for (const c of cs) expect([c.name, c.store.contradictionBetween(its, ids.one)?.source]).toEqual([c.name, "dream-merge"]);
-    await removes(b, its);
+    await b.server.call("recall", { ids: [its] });
+    expect(sc(await b.server.call("remember", { remove: { id: its } }))["remove"]).toMatchObject({ ok: true });
+    await rounds(b, ...cs);
     await days(2, ...cs);
     for (const c of cs) expect([c.store.isErased(its), fades(c)]).toEqual([true, [c.name, 1, 1]]);
+  });
+
+  test("a night's merge of what was deleted elsewhere meanwhile isn't told as the person's own correction of it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const ids = await lived(a, b);
+    const d = await given(a);
+    await b.server.call("recall", { ids: [ids.one] });
+    expect(sc(await b.server.call("remember", { remove: { id: ids.one } }))["remove"]).toMatchObject({ ok: true });
+    await merge(a, d, ids);
+    await journal(a, d);
+    await rounds(a);
+    const [its] = merged(a) as [Ref];
+    expect((await logged()).some((x) => x.kind === "settle")).toBe(true);
+    await b.receive();
+    const told = deleteNews(b.store).lines.join("\n");
+    expect(b.store.row(its)).toBeDefined();
+    expect(told).not.toContain("correction");
+    await rounds(b, a);
+    expect(deleteNews(b.store).lines.join("\n")).not.toContain("correction");
   });
 
   test("what a night made of it while sync was off goes with the delete, and comes back with the undo", async () => {

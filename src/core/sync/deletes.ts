@@ -33,12 +33,12 @@ import { cutTitles, restoreTitles } from "../self/deleted-titles.js";
 import { dropMentions, findMentions, recordMentions } from "../self/mentions.js";
 import { isSelfPageRow, readSelfPage } from "../self/page.js";
 import { daySummaries } from "../self/writer.js";
-import { otherWordsOf } from "../store/joined-copies.js";
+import { SAME_SAID, otherWordsOf } from "../store/joined-copies.js";
 import type { Outcome } from "./apply.js";
 import type { AccountLog, LogEntry } from "./log.js";
 import type { Undone } from "./delete-state.js";
 import type { SyncTables } from "./tables.js";
-import type { ActionDraft, AnyAction, Instant, Payloads, Ref } from "./types.js";
+import type { Action, ActionDraft, AnyAction, Instant, Payloads, Ref } from "./types.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 
@@ -300,13 +300,21 @@ export function takeFound(store: Store, tables: SyncTables, p: Payloads["delete.
  * NEWER WORDS FOR WHAT WAS DELETED HERE, from a computer that hadn't heard of the delete. They are the person's own and
  * later than the ones they deleted, so they stay, on every computer; and the person hears of them once, where they asked.
  */
-export function correctsDeleted(store: Store, tables: SyncTables, action: AnyAction, id: Ref): void {
-  const old = bagOf(store.row(id)?.meta ?? "{}")["updates"];
-  if (typeof old !== "string" || store.holdState(id) !== null || store.isErased(id)) return;
+export function correctsDeleted(store: Store, tables: SyncTables, action: AnyAction, id: Ref, old: unknown = bagOf(store.row(id)?.meta ?? "{}")["updates"]): void {
+  if (store.row(id) === undefined || typeof old !== "string" || store.holdState(id) !== null || store.isErased(id)) return;
   const was = tables.here(old);
   if (store.holdState(was) === null && !store.isErased(was)) return;
   if (!store.removalRecord(was).some((r) => (r.stage === "held" && !(r.reason ?? "").endsWith(ELSEWHERE)) || (r.stage === "dark" && r.actor === "owner"))) return;
+  // The memory, and the word that it corrects the other, are two entries.
+  if (tables.db.get("SELECT 1 FROM sync_clashes WHERE stands = ? AND other = ? AND substr(what, 1, ?) = ?", was, id, NEWS.NEWER.length, NEWS.NEWER) !== undefined) return;
   tables.clash({ action: action.id, what: `${NEWS.NEWER}${action.computer}:${id}`, stands: was, other: id, at: store.now() });
+}
+
+/** The same, of two memories that were there already and were settled apart. By the person: what a night settled, or only says again (a merge, a fold), is no newer word of theirs. */
+export function settledOverDeleted(store: Store, tables: SyncTables, action: Action<"settle">): void {
+  const { pair, how, holds, over, actor } = action.payload ?? {};
+  if (holds == null || over == null || (how !== "changed" && how !== "corrected") || (actor !== "session" && actor !== "owner") || SAME_SAID.has(store.contradiction(pair ?? "")?.source ?? "")) return;
+  correctsDeleted(store, tables, action, tables.here(holds), over);
 }
 
 // ── what this computer asked for ────────────────────────────────────────────

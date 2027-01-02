@@ -562,6 +562,8 @@ export const EPISODE_ABOUT_META = "about";
  * account, never the counterpart's journal of its day.
  */
 export const CHAPTER_HOSTS_META = "hosts";
+/** The ids a session said its chapter drew on (2027-01-01). Sync reads it: a chapter that drew on a memory that stays on its computer stays too (`sync/made-from.ts`). */
+export const DREW_ON_META = "drewOn";
 
 /** The reader hosts that wrote an episode's chapters (`CHAPTER_HOSTS_META`), by chapter number. */
 export function chapterHosts(meta: Record<string, unknown>): Record<string, string> {
@@ -657,13 +659,14 @@ export function appendChapter(
   text: string,
   /** `newDayOpens` (2026-12-23): for a host with no Stop ask, an append on a later calendar day (`date`) than the last
    *  chapter's heading opens a new chapter, as an ask would. */
-  opts: { day: number; date?: string; model?: string; title?: string; happenedOn?: string; scope?: string; about?: string; host?: string; newDayOpens?: boolean },
+  opts: { day: number; date?: string; model?: string; title?: string; happenedOn?: string; scope?: string; about?: string; host?: string; newDayOpens?: boolean; drewOn?: readonly string[] },
 ): { episodeId: string; chapter: number; created: boolean; heading: boolean } {
   const opens = state.episodeId === null || state.asks > state.appendedAtAsk || (opts.newDayOpens === true && onALaterDay(store, state.episodeId, opts.date));
   const chapter = opens ? state.chapters + 1 : Math.max(1, state.chapters);
   const model = isModelId(opts.model) ? opts.model : undefined;
   const heading = chapterHeading(chapter, opts.day, opts.date, model);
   const body = `${heading}\n\n${text.trim()}\n`;
+  const drewOn = [...new Set(opts.drewOn ?? [])].filter((id) => store.row(id) !== undefined);
 
   if (state.episodeId === null) {
     // First write of the session: the episode is born with chapter 1.
@@ -678,6 +681,7 @@ export function appendChapter(
         ...(opts.host === undefined ? {} : { [CHAPTER_HOSTS_META]: { [String(chapter)]: opts.host } }),
         [CHAPTER_AT_META]: { [String(chapter)]: store.now() },
         ...(opts.about === undefined ? {} : { [EPISODE_ABOUT_META]: opts.about, [CHAPTER_ABOUT_META]: { [String(chapter)]: opts.about } }),
+        ...(drewOn.length === 0 ? {} : { [DREW_ON_META]: drewOn }),
       },
       // The experiencer writing its own journal is the "episode" channel —
       // consistent with the memory its ingestion mints (PR-2 review nit).
@@ -714,6 +718,7 @@ export function appendChapter(
   // Each chapter's reader host, carried whole too (option B): an append from one names its chapter.
   const hosts = chapterHosts(prior.meta);
   if (opts.host !== undefined) hosts[String(num)] = opts.host;
+  const before = Array.isArray(prior.meta[DREW_ON_META]) ? (prior.meta[DREW_ON_META] as string[]) : [];
   // AN APPEND, NOT A REVISION (2026-10-15): the stored body is kept whole as
   // the new one's prefix — a blank line is added to reach the next paragraph,
   // never taken away — so `appendBody` can hold the prefix as its guarantee
@@ -729,6 +734,7 @@ export function appendChapter(
       ...(opts.about === undefined ? {} : { [EPISODE_ABOUT_META]: opts.about }),
       ...(Object.keys(abouts).length === 0 ? {} : { [CHAPTER_ABOUT_META]: abouts }),
       ...(Object.keys(hosts).length === 0 ? {} : { [CHAPTER_HOSTS_META]: hosts }),
+      ...(drewOn.length === 0 ? {} : { [DREW_ON_META]: [...new Set([...before, ...drewOn])] }),
     },
     // The row's `model` is the LAST writer's (a body change with none is NULL).
     ...(model === undefined ? {} : { model }),

@@ -44,7 +44,7 @@ export function spokenOver<K extends ActionKind>({ tables, action, seq }: ApplyC
   const key = lastKey(action.kind, what);
   const at = seq ?? 0;
   if (Number(tables.get(key) ?? -1) > at) return true;
-  if (ownAfter(tables, action.kind, at).some(names)) return true;
+  if (saidSince(ownAfter(tables, action.kind, at).filter(names), action)) return true;
   tables.set(key, String(at));
   return false;
 }
@@ -67,6 +67,9 @@ export const TAKEN_BACK = "taken-back";
 
 /** A row read again as an entry (`../merge/rows.ts`): it tells what was so when `at` says, to everybody, by a computer that may not have heard what came after. */
 export const isRow = (a: AnyAction): boolean => a.id.startsWith("mrg_");
+
+/** Of this computer's own (`ownAfter`), is one a word since `other`? A row it read again tells what was so before; at one instant its own stands. */
+export const saidSince = (own: readonly AnyAction[], other: AnyAction): boolean => own.some((a) => !isRow(a) || a.at >= other.at);
 
 /** The replacements of `old` that wait for the newer memory and were taken back: finished with, and why is kept. Any other goes on waiting. */
 export function dropTakenBack(tables: SyncTables, old: Ref, now: Instant): void {

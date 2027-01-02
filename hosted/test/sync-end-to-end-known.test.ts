@@ -2,12 +2,13 @@
  * WHAT IS KNOWN NOT TO HOLD YET, each as a person meets it. A test here is
  * skipped under its finding's name; when the fix arrives, change `known` to
  * `holds`, and it runs with the others. `SYNC_E2E_KNOWN=1` runs them all, and each that still
- * fails is still open; `SYNC_E2E_KNOWN=K-1,E-5` runs those.
+ * fails is still open; `SYNC_E2E_KNOWN=K-1,E-1` runs those. Run this file by itself
+ * then: under bun, a test that fails stops the files after it.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DAY, HOUR, World, alike, correct, feel, filesSaying, forget, level, recalled, save, standing, undo } from "./sync-end-to-end-kit.js";
+import { DAY, HOUR, World, alike, correct, feel, filesSaying, forget, forgetAgain, level, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
 import type { Machine, Online, Person, Place } from "./sync-end-to-end-kit.js";
 
 interface Home {
@@ -104,7 +105,7 @@ holds("K-1", "the same, and a computer that has the same sentence of its own joi
   assert.deepEqual(new Set(ends).size, 1, ends.join());
 });
 
-known("K-2", "deleted on one computer, corrected on another that hadn't heard: the person is told once that the correction is still there", async (h) => {
+holds("K-2", "deleted on one computer, corrected on another that hadn't heard: the person is told once that the correction is still there", async (h) => {
   const old = await save(h.laptop, ATTIC);
   await level(h.laptop, h.desk);
   h.laptop.offline = h.desk.offline = true;
@@ -112,11 +113,12 @@ known("K-2", "deleted on one computer, corrected on another that hadn't heard: t
   await correct(h.laptop, old, "The heron kettle is in the hall.");
   h.laptop.offline = h.desk.offline = false;
   await level(h.laptop, h.desk);
-  const told = (await Promise.all([h.laptop, h.desk].map(async (m) => JSON.stringify(await m.tool("remember", { text: `Something else, said on the ${m.name}.` })) + (await m.cli(["sync"])).text))).join();
-  assert.match(told, /correct/i);
+  // Said with the next recall, where the delete was asked for; and the once after it, not again.
+  assert.match(await recalled(h.desk, "what is on today?"), /correction of what was deleted/i);
+  assert.doesNotMatch(await recalled(h.desk, "what is on today?"), /correction of what was deleted/i);
 });
 
-known("K-3", "deleted and taken back before the delete had left: nothing is told as a change that couldn't be sent", async ({ desk, laptop }) => {
+holds("K-3", "deleted and taken back before the delete had left: nothing is told as a change that couldn't be sent", async ({ desk, laptop }) => {
   const id = await save(desk, ATTIC);
   await level(laptop, desk);
   desk.offline = true;
@@ -216,7 +218,7 @@ known("D-F-I", "a handoff from before sync, in a folder with nothing else, goes 
   assert.match(JSON.stringify(await desk.tool("recall", { handle: "handoffs here" }, at)), /sand the gannet mast/);
 }, true);
 
-known("D-M2", "her sign-in joins while his still waits for its yes: his is refused, and nothing of hers is in his account", async ({ w, ann, laptop }) => {
+holds("D-M2", "her sign-in joins while his still waits for its yes: his is refused, and nothing of hers is in his account", async ({ w, ann, laptop }) => {
   const bob = w.person("bob@example.com");
   await save(laptop, "Kittiwake is the word on the cellar door.");
   await bob.online.wake();
@@ -232,9 +234,50 @@ known("D-M2", "her sign-in joins while his still waits for its yes: his is refus
   assert.deepEqual(filesSaying(bob.tenant, "kittiwake"), []);
 }, true);
 
+known("C3-G4", "a correction brought by the first move-in, into an empty online memory, and taken back later: the second move-in takes it back there too", async ({ w, ann, laptop, online }) => {
+  const old = await save(laptop, ATTIC);
+  const next = await correct(laptop, old, "The heron kettle is in the hall.");
+  assert.equal((await ann.moveIn(laptop)).status, 200);
+  await w.pass(DAY);
+  await is([laptop, online], old, "put away");
+  await takeBack(laptop, next, old);
+  assert.equal((await ann.moveIn(laptop, true)).status, 200);
+  await is([laptop, online], old, "live");
+}, true);
+
+holds("D-N1", "her store's folder copied to his computer: nothing he says there reaches her account, and nothing new of hers comes to him", async ({ w, ann, laptop, desk, online }) => {
+  await save(laptop, "The kittiwake key is under the third pot.");
+  await level(laptop, desk);
+  const his = await w.person("bob@example.com").computer("his");
+  his.putBack(laptop.backUp("copied"));
+  await save(his, "The redshank boat is for sale.");
+  await save(online, "The kittiwake ledger has a torn page.");
+  await his.worker();
+  await level(laptop, desk);
+  await his.worker();
+  assert.deepEqual(filesSaying(ann.tenant, "redshank"), []);
+  for (const m of [laptop, desk]) assert.deepEqual(filesSaying(m.home, "redshank"), [], m.name);
+  assert.deepEqual(filesSaying(his.dir, "torn page"), []);
+});
+
+known("D-N1", "one person's laptop cloned to a second one: both go on, and each has what the other says", async ({ w, ann, laptop, desk, online }) => {
+  await level(laptop, desk);
+  const twin = await ann.computer("twin");
+  twin.putBack(laptop.backUp("cloned"));
+  for (let d = 0; d < 2; d += 1) {
+    await save(laptop, `The heron kettle boiled ${String(d + 2)} times.`);
+    await save(twin, `The petrel hull needs ${String(d + 2)} coats.`);
+    await w.pass(DAY);
+    for (const m of [laptop, twin, desk, laptop, twin]) await m.worker();
+  }
+  for (const m of [laptop, twin]) if ((await m.cli(["sync", "--now"])).code !== 0) await m.syncOn();
+  await level(laptop, twin, desk);
+  await alike(laptop, twin, desk, online);
+});
+
 // ── E: deletes ──────────────────────────────────────────────────────────────
 
-known("E-1", "deleted, taken back, and asked for again where the taking back wasn't heard: it is erased", async ({ w, laptop, desk, everywhere }) => {
+holds("E-1", "deleted, taken back, and asked for again where the taking back wasn't heard: it is erased", async ({ w, laptop, desk, everywhere }) => {
   const id = await save(laptop, ATTIC);
   await level(laptop, desk);
   await forget(desk, id);
@@ -243,7 +286,7 @@ known("E-1", "deleted, taken back, and asked for again where the taking back was
   await undo(desk, id);
   await level(desk);
   await w.pass(HOUR);
-  assert.equal((await forget(laptop, id))["ok"], true);
+  assert.equal((await forgetAgain(laptop, id))["ok"], true);
   laptop.offline = false;
   await level(laptop, desk);
   await w.pass(30 * HOUR);
@@ -269,7 +312,7 @@ for (const unsent of [false, true])
     for (const p of [laptop, desk, online]) assert.ok(await p.look((s) => JSON.stringify(s.feelingsOn([kept]).get(kept) ?? []).includes("it was so funny")), p.name);
   });
 
-known("E-9", "deleted on two computers apart, and taken back before the second delete is heard: that one stands and it is told, and a second undo brings the memory back", async ({ w, laptop, desk, online, everywhere }) => {
+holds("E-9", "deleted on two computers apart, and taken back before the second delete is heard: that one stands and it is told, and a second undo brings the memory back", async ({ w, laptop, desk, online, everywhere }) => {
   const id = await save(laptop, ATTIC);
   await level(laptop, desk);
   desk.offline = true;
@@ -281,7 +324,7 @@ known("E-9", "deleted on two computers apart, and taken back before the second d
   await level(laptop, desk);
   // An undo ends the deletes that stood when the person asked, and nobody had heard of the desk's.
   await is(everywhere, id, "deleted");
-  const told = (await Promise.all([laptop, desk, online].map(async (p) => JSON.stringify(await p.tool("remember", { text: `Something else, said on the ${p.name}.` }))))).join();
+  const told = (await Promise.all([laptop, desk, online].map((p) => recalled(p, "what is on today?")))).join();
   assert.match(told, /also deleted on another computer/);
   await undo(online, id);
   await level(laptop, desk);
