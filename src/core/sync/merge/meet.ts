@@ -36,6 +36,7 @@ import { landFields, later, setStamps, stampsOf, stampsThere } from "../handlers
 import { mergeActionId } from "../record.js";
 import { NOT_HERE, isReworded, nameOf, ownStarter, reworded } from "../starters.js";
 import { envelope } from "./queue.js";
+import { carryNotes } from "../named.js";
 import { gaveWay } from "../said-again.js";
 import { bagOf, isLaterPart, textsOf } from "./rows.js";
 import type { ApplyContext, Outcome } from "../apply.js";
@@ -76,6 +77,7 @@ export function meet(ctx: ApplyContext<"save">): Outcome | null {
   const twin = words.saying(hashText(m.body)).find((x) => isTwin(ctx, x, m, carried));
   if (twin !== undefined) {
     tables.join(m.id, twin, "same-words", store.now());
+    carryNotes(tables, m.id, twin);
     return sameOne(ctx, twin, m, carried);
   }
   const held = heldSaying(store, m.body, action.at);

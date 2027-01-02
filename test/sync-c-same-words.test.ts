@@ -212,3 +212,36 @@ test("corrected on both, each its own: one old memory, and which is right is a q
   await rounds(late, a, b);
   for (const c of [a, b, late]) expect([c.name, standing(c, OLD), asked(c).length]).toEqual([c.name, 0, 1]);
 });
+
+test("corrected to the same words on both, and that correction taken back and then erased: a computer that was off all along ends as the others", async () => {
+  const [a, b, off] = [await add("laptop"), await add("desk"), await add("attic")];
+  const x = await save(a, OLD);
+  await rounds(a, b, off);
+  const said: Ref[] = [];
+  for (const c of [a, b]) {
+    pass(60_000);
+    const y = await save(c, NEW);
+    await c.server.call("remember", { settle: { holds: y, over: x, how: "corrected" } });
+    said.push(y);
+  }
+  await rounds(a, b);
+  for (const c of [a, b]) expect([c.name, standing(c, OLD), standing(c, NEW)]).toEqual([c.name, 0, 1]);
+  for (let i = 0; i < 3; i += 1) {
+    pass(60_000);
+    const [old, y] = b.store.syncRead((t) => [t.here(x), t.here(said[1] as Ref)]) as [Ref, Ref];
+    const pair = b.store.contradictionBetween(old, y);
+    if (pair?.state === "settled") takeBack(b, x, said[1] as Ref);
+    await rounds(b, a);
+  }
+  for (const c of [a, b]) expect([c.name, standing(c, OLD)]).toEqual([c.name, 1]);
+  await remove(b, b.store.syncRead((t) => t.here(said[1] as Ref)) as Ref);
+  await rounds(b, a);
+  for (let i = 0; i < 3; i += 1) {
+    pass(25 * HOUR);
+    await rounds(a, b);
+  }
+  await rounds(off, a, b);
+  const late = await add("porch");
+  await rounds(late, a, b, off);
+  expect(all([a, b, off, late])).toEqual(only([a, b, off, late], 1, 0));
+});

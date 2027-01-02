@@ -70,6 +70,23 @@ export const settlesBack = (t: SyncTables): { readonly x: Ref; readonly y: Ref; 
     return { x, y, names: JSON.parse(r.value) as Name[] };
   });
 
+/**
+ * ONE MEMORY UNDER TWO NAMES: what was noted under `other` before it came here (an undo is heard of before what it takes
+ * back can land) is about `here` now. Called as the two become one.
+ */
+export function carryNotes(t: SyncTables, other: Ref, here: Ref): void {
+  for (const { key, value } of t.db.all<{ key: string; value: string }>(
+    "SELECT key, value FROM sync_state WHERE ((key >= 'stand.back.' AND key < 'stand.back/') OR (key >= 'stand.in.' AND key < 'stand.in/') OR (key >= 'stand.out.' AND key < 'stand.out/')) AND (instr(key, ?) > 0 OR instr(value, ?) > 0)", other, JSON.stringify(other),
+  )) {
+    const ids = key.startsWith("stand.back.") ? (key.slice("stand.back.".length).split(".") as [Ref, Ref]).map((x) => (x === other ? here : x)) : null;
+    const to = ids !== null ? pairKey(ids[0] as Ref, ids[1] as Ref) : key.endsWith(`.${other}`) ? `${key.slice(0, -other.length)}${here}` : key;
+    const said = (JSON.parse(value) as Record<string, unknown>[]).map((x) => (x["by"] === other ? { ...x, by: here } : x));
+    t.set(key, null);
+    const had = list<Record<string, unknown>>(t, to);
+    t.set(to, JSON.stringify([...had, ...said.filter((x) => !had.some((h) => JSON.stringify(h) === JSON.stringify(x)))]));
+  }
+}
+
 /** What a pair's source says when a settle made the pair, and nobody had asked. */
 export const MADE_BY_A_SETTLE: ReadonlySet<string> = new Set(["settle", "write", "fulfilled", "dream-merge", "reminder-moved", "fold", "interference", "retell"]);
 
