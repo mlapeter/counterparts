@@ -2740,3 +2740,16 @@ process killed in between leaves:
 Neither leaves an erased word: whatever entry still has one is found by that word. Killing a save at 7 points and an
 edit at 6, on the build before this and on this one, left none in the index's files after an erase. The cure at the
 root would be to note the id as pending in the same write as the row; not done, one more write on every save.
+
+## 2027-01-01 — which memories stay, asked each time
+
+`sync_local` was the recorder's only question, and a memory from before sync isn't in it until the rows are first read.
+One touched between the switch and that reading was queued, and being queued counted as sent, so its folder's setting
+was passed over and it went whole. Now:
+
+- **The recorder asks `heldBack` of every memory an action names**, which asks the folder when nothing is written down.
+- **`travelled` is what the account may have**: taken by the log it follows now, or sent and never answered. Not what
+  only waits, not what a lost account had, and not a delete, which goes for memories that stay as well.
+- **What waited is taken back** (`SyncTables#takeBack`) when its folder is found set to keep, but for deletes; what else
+  those entries told of is read from the rows again. Settings that can't be read take nothing back.
+- **A card goes without an alias that only a memory staying here says** (`as-written.ts#withoutKeptNames`).
