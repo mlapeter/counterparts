@@ -510,19 +510,22 @@ describe("and nobody misses anything", () => {
 
   test("an undo the account took still brings the memory back on a computer that had erased it, before the limit and after it", () =>
     world(async (w) => {
-      for (const away of [3 * DAY, 40 * DAY]) {
+      for (const away of [17 * DAY, 40 * DAY]) {
         const [a, b] = [await w.join(`desk${String(away)}`), await w.join(`cabin${String(away)}`)];
         const words = `The ferry bell was cast in spring (${String(away)}).`;
         const id = await told(a, words);
         await a.round();
         await b.round();
-        // Deleted on both; b's day ends while it is away, and a takes it back in time.
+        // b hears of the delete and is away from then on: it keeps the memory hidden, and after two weeks erases it alone. a took it back in time.
         const at = Date.now();
-        await a.append(hold(id, at), release(id, at));
+        await a.append(hold(id, at));
+        await b.round();
+        await a.append(release(id, at));
         await a.round();
-        b.m.now = at;
-        assert.equal(holdForRemoval(b.m.store, id).ok, true);
-        b.m.now = at + DAY + HOUR;
+        b.m.now = at + 2 * DAY;
+        sweepHeldRemovals(b.m.store, { now: b.m.now });
+        assert.ok(b.m.store.isHeld(id), "still there, hidden");
+        b.m.now = at + 16 * DAY;
         sweepHeldRemovals(b.m.store, { now: b.m.now });
         assert.ok(b.m.store.isErased(id), "gone there");
         await w.later(away);

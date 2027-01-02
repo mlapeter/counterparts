@@ -17,7 +17,7 @@ import { Counterpart } from "../../src/core/counterpart.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { Store } from "../../src/core/store/index.js";
 import { hashText } from "../../src/core/store/prose.js";
-import { findPageRow } from "../../src/core/self/page.js";
+import { findPageRow, readSelfPage } from "../../src/core/self/page.js";
 import { pagesApart, pagesToJoin } from "../../src/core/sync/page.js";
 import type { LogEntry } from "../../src/core/sync/log.js";
 import type { ActionDraft, AnyAction, Ref } from "../../src/core/sync/types.js";
@@ -332,6 +332,60 @@ describe("what the second review found", () => {
         assert.equal(aside(s).includes(MARK), false);
         assert.ok(aside(s).includes("the gate sticks in winter"));
       }
+    }));
+
+  test("six everyday words in common take nothing from what was never about it: not a change set aside, an earlier wording, a reason, a sentence of my page or a feeling", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const PHRASE = "at the end of the day it was";
+      const felt = [{ whose: "owner", core: "calm", emotion: "relieved", strength: 0.5, carriedBy: `${PHRASE} done` }] as const;
+      const id = await save(a, `${WORDS} I think ${PHRASE} her idea.`);
+      const other = await save(a, `The gate sticks, and ${PHRASE} only the bolt.`);
+      const third = await save(a, "The cellar steps want a rail.");
+      a.did(() => a.store.addFeelings(id, [...felt]));
+      a.did(() => a.store.addFeelings(other, [...felt]));
+      await page(a, `I look after the garden notes. I was glad that ${PHRASE} only rain.`);
+      await w.rounds(a, b);
+      a.did(() => a.store.revise(other, { body: "The gate swings freely.", reason: `said better, because ${PHRASE} oil it wanted` }));
+      a.did(() => a.store.archive(third, `we built one, and ${PHRASE} solid`));
+      queueUp(a, [{ kind: "revise", payload: { id: "mem_0123456789ab", saw: "", body: `The shed roof held: ${PHRASE} dry.`, model: null, reason: "said better" } }]);
+      await w.rounds(a, b);
+      const said = async (): Promise<unknown> => [(await w.entries()).filter((e) => JSON.stringify(e.action).includes(PHRASE) && !JSON.stringify(e.action).includes(id)).length, aside(w.online).split(PHRASE).length, aside(b.store).split(PHRASE).length];
+      const before = await said();
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      await w.rounds(a, b);
+      assert.equal(a.store.isErased(id) && b.store.isErased(id) && w.online.isErased(id), true);
+      assert.equal(await w.inLog(MARK), false);
+      assert.deepEqual(await said(), before);
+      const c = await w.add("third");
+      await w.rounds(c, a);
+      for (const s of [a.store, b.store, w.online, c.store]) {
+        assert.ok(readSelfPage(s)?.body.includes(PHRASE));
+        assert.ok(s.versions(other).some((v) => v.body.includes(PHRASE)));
+        assert.deepEqual(s.feelingsFor(other).map((f) => f.carried_by), [`${PHRASE} done`]);
+      }
+    }));
+
+  test("a memory in the plainest words: a page and a note that say one of its sentences whole are searched as any other", () =>
+    world(async (w) => {
+      const [a, b] = [await w.add("laptop"), await w.add("desk")];
+      const PLAIN = "I do not want to be with him any more";
+      const id = await save(a, `${PLAIN}. He said it was all over, and that was that.`);
+      const other = await save(a, `Said to Ines last night: ${PLAIN}.`);
+      await w.rounds(a, b);
+      reword(a, other, "Ines stayed for supper last night.");
+      await w.rounds(a, b);
+      assert.equal(await w.inLog(PLAIN.toLowerCase()), true);
+      await removeIt(a, id);
+      await w.rounds(a, b);
+      w.pass(DAY + HOUR);
+      await w.turn();
+      await w.rounds(a, b);
+      assert.equal(await w.inLog(PLAIN.toLowerCase()), false);
     }));
 
   test("a quote in Japanese, in Chinese and in Thai is found, and a text that only shares a common turn of phrase is left", () =>

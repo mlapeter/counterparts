@@ -45,8 +45,15 @@ const EVERYDAY: readonly string[] = (
 const wordsOf = (text: string): string[] =>
   text.toLowerCase().replace(/[’‘]/g, "'").split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/'s$|^'+|'+$/g, "")).filter((w) => w.length > 0);
 const stemmed = (words: Iterable<string>): Set<string> => new Set([...words].flatMap((w) => [...contentWords(w)]));
-const PLAIN = new Set([...EVERYDAY, ...STOPWORDS]);
-const PLAIN_STEMS = stemmed(PLAIN);
+/** Made when first asked: while the files load, what these come from may not be there yet. */
+let plainWords: { readonly words: ReadonlySet<string>; readonly stems: ReadonlySet<string> } | undefined;
+const plain = (): { readonly words: ReadonlySet<string>; readonly stems: ReadonlySet<string> } => {
+  if (plainWords === undefined) {
+    const words = new Set([...EVERYDAY, ...STOPWORDS]);
+    plainWords = { words, stems: stemmed(words) };
+  }
+  return plainWords;
+};
 
 /** The stems among these that many of this store's memories have. None where it can't tell. */
 function everybodys(store: Pick<Store, "list" | "docFrequency">, words: ReadonlySet<string>): Set<string> {
@@ -60,19 +67,30 @@ function everybodys(store: Pick<Store, "list" | "docFrequency">, words: Readonly
   }
 }
 
+/** Which words tell, where these texts are in question: a run of six that has two of them, or a whole shorter text that has three, is a quotation. */
+function tellingIn(store: Pick<Store, "list" | "docFrequency">, all: readonly (readonly string[])[]): { readonly common: ReadonlySet<string>; readonly quotes: (run: readonly string[]) => boolean } {
+  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !plain().words.has(w))));
+  const tells = (w: string): boolean => w.length > 2 && !plain().words.has(w) && ![...contentWords(w)].some((s) => common.has(s) || plain().stems.has(s));
+  return { common, quotes: (run) => new Set(run.filter(tells)).size >= (run.length < RUN ? SHORT_TELLING : TELLING) };
+}
+
+/** Of these texts, is a run of words out of one of them a quotation, wherever it is found? No everyday phrase is. */
+export function quotationOf(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[]): (run: string) => boolean {
+  const { quotes } = tellingIn(store, texts.map(wordsOf));
+  return (run) => quotes(wordsOf(run));
+}
+
 /** Of these texts of deleted memories, does another say nearly the same? Made while they are still here. */
 export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[]): (text: string | null | undefined) => boolean {
   const all = texts.map(wordsOf).filter((w) => w.length > 0);
-  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
-  const tells = (w: string): boolean => w.length > 2 && !PLAIN.has(w) && ![...contentWords(w)].some((s) => common.has(s) || PLAIN_STEMS.has(s));
-  const telling = (run: readonly string[]): number => new Set(run.filter(tells)).size;
+  const { common, quotes } = tellingIn(store, all);
 
   const runs = new Map<number, Set<string>>();
   for (const w of all) {
     const n = Math.min(w.length, RUN);
     for (let i = 0; i + n <= w.length; i += 1) {
       const run = w.slice(i, i + n);
-      if (telling(run) >= (n < RUN ? SHORT_TELLING : TELLING)) runs.set(n, (runs.get(n) ?? new Set()).add(run.join(" ")));
+      if (quotes(run)) runs.set(n, (runs.get(n) ?? new Set()).add(run.join(" ")));
     }
   }
   const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => contentWords(s)).filter((s) => s.size >= SHARED);
@@ -81,7 +99,7 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
     const has = contentWords(sentence);
     return sentences.some((of) => {
       const shared = [...of].filter((w) => has.has(w));
-      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !PLAIN_STEMS.has(w) && !common.has(w)).length >= TELLING;
+      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !plain().stems.has(w) && !common.has(w)).length >= TELLING;
     });
   };
   return (text) => {

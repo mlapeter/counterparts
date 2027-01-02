@@ -25,6 +25,7 @@
  *                          `@` and a moment: the wording that stood when that was erased, written at that moment
  *   delete.blank.<entry>   an entry of my page that said an erased memory's words, to empty once the page is written anew
  *   delete.said.<memory>   deleted here: the ids its answer named as saying it too, so what comes later is told (ids)
+ *   delete.left.<memory>   the rows were read while it was on a delete, and left it out: read again once it is back
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
 import { MADE_OF_KEPT, madeFromAll } from "./made-from.js";
