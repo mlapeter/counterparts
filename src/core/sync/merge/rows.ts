@@ -40,7 +40,7 @@ import { aboutTold } from "../handlers/about.js";
 import { staysAsPlanted } from "../starters.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
-import { namedInHold } from "../says-it.js";
+import { namedInHold } from "../page-named.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf } from "../delete-state.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
 import { MADE_BY_A_SETTLE, OUT, allEnded, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";

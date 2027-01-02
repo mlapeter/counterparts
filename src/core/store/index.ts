@@ -1770,7 +1770,7 @@ export class Store {
         throw err;
       }
     }
-    const mine: Indexing = { hold: null, touched: new Set(), late: new Set(), undone: new Set() };
+    const mine: Indexing = { hold: null, busy: null, touched: new Set(), late: new Set(), undone: new Set() };
     this.indexing = mine;
     let out: T;
     let kept = false;
@@ -1854,10 +1854,15 @@ export class Store {
     const now = this.indexing;
     if (now === null) return true;
     try {
-      now.hold ??= this.cache.hold();
+      // One short wait for the whole door, which keeps everybody else from writing (`hardlyWaiting`).
+      if (now.busy === null) now.hold ??= this.hardlyWaiting(() => this.cache.hold());
     } catch (err) {
       if (!isLocked(err)) throw err;
-      this.deferIndex(id, errorCode(err));
+      now.busy = errorCode(err);
+    }
+    if (now.busy !== null) {
+      this.deferIndex(id, now.busy);
+      this.indexAgainSoon(id);
       return false;
     }
     now.touched.add(id);
@@ -8961,6 +8966,8 @@ export function storeExists(dir: string = dataDir()): boolean {
 /** The word index while a door is open (`Store#together`). `late`: what it would not take, and not for a lock; tried once more when the memory is saved, and a throw then is the caller's, as it is without a door. */
 interface Indexing {
   hold: Hold | null;
+  /** Another process had it, by that code: this door asks no second time. */
+  busy: string | null;
   readonly touched: Set<string>;
   readonly late: Set<string>;
   /** Brought back by an undo inside it: indexed once it is committed, and never an error of the door (`reindexUndone`). */

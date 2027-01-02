@@ -34,7 +34,7 @@ import { DELETE_KEY, asNamed, asSaid, keysUnder, onAccount } from "./delete-keys
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, madeFromAll } from "./made-from.js";
 import { firstOf, forgetStands, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
-import { namedInHold } from "./says-it.js";
+import { namedInHold } from "./page-named.js";
 import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
 import { REMOVAL_HOLD_MS, earlierHandoffOf } from "../store/index.js";

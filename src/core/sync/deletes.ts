@@ -31,6 +31,7 @@ import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
+import { pagesNamed, pagesSaying } from "./page-named.js";
 import { likeThese, namesSaid, wordingOf } from "./says-it.js";
 import { introduce } from "./starters.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
@@ -48,7 +49,7 @@ import type { Undone } from "./delete-state.js";
 import type { SyncTables } from "./tables.js";
 import type { Action, ActionDraft, AnyAction, Instant, MemoryAsWritten, Payloads, Ref } from "./types.js";
 import { SETTLES_WHEN_META_KEY } from "../types.js";
-import { alsoSaidIn, rowsSaying, rowsToAsk } from "../store/night-quotes.js";
+import { MY_PAGE, alsoSaidIn, rowsSaying, rowsToAsk } from "../store/night-quotes.js";
 import { REMOVAL_HOLD_MS } from "../store/index.js";
 import type { Store } from "../store/index.js";
 
@@ -238,6 +239,7 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   tables.set(`${DELETE_KEY.UNHEARD}${id}`, null);
   if (store.isErased(id)) {
     named();
+    pagesNamed(store, tables, id);
     // Erased here by its own clock, and another says now which rows say it.
     if (tables.get(`${DELETE_KEY.ROWS}${id}`) !== undefined) owesHanging(tables, id);
     return DONE;
@@ -256,6 +258,8 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   forgetWords(tables, [...new Set([p.id, ...namesOf(store, id)])], store.now());
   if (row === undefined) {
     barId(store, tables, id, ERASED_ELSEWHERE);
+    namedByHolds(store, tables, id);
+    pagesNamed(store, tables, id);
     return { is: "applied" };
   }
   const hold = store.holdState(id);
@@ -400,7 +404,7 @@ function owesHanging(tables: SyncTables, id: Ref): void {
  */
 export function nameWhatSays(store: Store, id: Ref, says: (text: string) => boolean): string[] {
   const had = (key: string): string[] => store.syncRead((t) => t.get(`${key}${id}`))?.split(" ") ?? [];
-  const rows = [...new Set([...(store.syncRead((t) => namesSaid(store, t, rowsSaying(store, id, says))) ?? []), ...had(DELETE_KEY.ALSO), ...had(DELETE_KEY.NAMED)])];
+  const rows = [...new Set([...(store.syncRead((t) => namesSaid(store, t, rowsSaying(store, id, says))) ?? []), ...pagesSaying(store, id), ...had(DELETE_KEY.ALSO), ...had(DELETE_KEY.NAMED)])];
   store.syncStep((t) => {
     if (rows.length > 0) t.set(`${DELETE_KEY.NAMED}${id}`, rows.join(" "));
     t.set(`${DELETE_KEY.ALSO}${id}`, null);
@@ -438,7 +442,7 @@ export function noteSaidAlso(store: Store, ids: readonly Ref[]): void {
   const saying = rowsToAsk(store, { among: rows });
   for (const id of alsoSaidIn(store, rows, new Set(ids))) {
     store.syncStep((t) => {
-      const said = namesSaid(store, t, saying(id, likeThese(store, [id])));
+      const said = [...namesSaid(store, t, saying(id, likeThese(store, [id]))), ...(rows.has(MY_PAGE) ? pagesSaying(store, id) : [])];
       const key = `${DELETE_KEY.ALSO}${id}`;
       if (said.length > 0) t.set(key, [...new Set([...(t.get(key)?.split(" ") ?? []), ...said])].join(" "));
     });

@@ -3,6 +3,7 @@
  * and cut by the erase on every computer; the others are sent it as it is then, one page and not two written apart. Also on a computer that never had the memory, and where sync was off meanwhile. Real stores and
  * rounds; invented text; hermetic.
  */
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +12,7 @@ import { join } from "node:path";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { findPageRow, readStoredPage } from "../src/core/self/page.js";
+import { PAGE_CUT_BODY } from "../src/core/store/page-words.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { pagesApart } from "../src/core/sync/page.js";
 import { computer } from "./sync-d-fixture.js";
@@ -96,7 +98,7 @@ describe("my page and a deleted memory it says, with sync", () => {
       expect([stored(a), stored(b)]).toEqual([LEFT, LEFT]);
       expect([pagesApart(a.store), pagesApart(b.store)]).toEqual([[], []]);
       expect(earlier(a)).not.toContain(MARK);
-      if (both) expect(earlier(b)).not.toContain(MARK);
+      expect(earlier(b)).not.toContain(MARK);
       expect(kept(a) + kept(b)).not.toContain(MARK);
 
       // And the next one written follows it.
@@ -177,5 +179,157 @@ describe("my page and a deleted memory it says, with sync", () => {
     await rounds(a, b);
     for (const x of [a, b]) expect([stored(x), pagesApart(x.store)]).toEqual([LEFT, []]);
     expect(kept(a) + kept(b)).not.toContain(MARK);
+  });
+
+  const FIRST = "## Core\n\nI keep the canal diary.";
+  const HERON = `${PAGE} So did the heron.`;
+  /** The memory only on the laptop, and the pages that say it on both. */
+  async function apart(...pages: string[]): Promise<[Computer, Computer, Ref]> {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, SECRET);
+    a.store.syncStep((t) => t.keepHere(id, "test", clock));
+    await on(a);
+    await on(b);
+    for (const p of pages) {
+      await write(a, p);
+      await rounds(a, b);
+    }
+    expect([stored(b), b.store.row(id)]).toEqual([pages.at(-1), undefined]);
+    return [a, b, id];
+  }
+  const said = (c: Computer): string => `${String(stored(c))} ${earlier(c)}`;
+
+  test("the other never had it, and the computer with the words doesn't come back: the page there is an earlier one, and the cut one takes its place when it comes", async () => {
+    const [a, b, id] = await apart(FIRST, PAGE, HERON);
+    await remove(a, id);
+    await rounds(a, b);
+    expect(stored(b)).toBe(HERON);
+    // The laptop is in a drawer.
+    pass(DAY + 60_000);
+    await rounds(b);
+    pass(15 * DAY);
+    await rounds(b);
+    expect(stored(b)).toBe(FIRST);
+    expect(said(b)).not.toContain(MARK);
+    expect(b.store.eventLog({ name: "self.page.went-back" }).length).toBe(1);
+
+    await rounds(a, b);
+    for (const x of [a, b]) expect([stored(x), pagesApart(x.store)]).toEqual([`${LEFT} So did the heron.`, []]);
+    expect(said(a) + said(b) + kept(a) + kept(b)).not.toContain(MARK);
+    await write(b, `${LEFT} So did the heron. And the otter.`);
+    await rounds(b, a);
+    expect([stored(a), pagesApart(a.store)]).toEqual([`${LEFT} So did the heron. And the otter.`, []]);
+  });
+
+  test("the same with no earlier page that is clean: it says that it was cut, and an undo in time leaves it whole", async () => {
+    const [a, b, id] = await apart(PAGE);
+    await remove(a, id);
+    await rounds(a, b);
+    await remove(a, id, true);
+    await rounds(a, b);
+    pass(2 * DAY);
+    await rounds(b, a, b);
+    expect([stored(a), stored(b)]).toEqual([PAGE, PAGE]);
+    await remove(a, id);
+    await rounds(a, b);
+    pass(16 * DAY);
+    await rounds(b);
+    expect(stored(b)).toBe(PAGE_CUT_BODY);
+    await rounds(a, b);
+    expect([stored(b), pagesApart(b.store)]).toEqual([LEFT, []]);
+    expect(said(b)).not.toContain(MARK);
+  });
+
+  test("written on by the other while the delete waits: what it wrote stays, in its cut form", async () => {
+    const [a, b, id] = await apart(FIRST, PAGE);
+    await remove(a, id);
+    await rounds(a, b);
+    await write(b, HERON);
+    await rounds(b, a);
+    expect(stored(a)).toBe(HERON);
+    pass(DAY + 60_000);
+    await rounds(a, b);
+    for (const x of [a, b]) expect([stored(x), pagesApart(x.store)]).toEqual([`${LEFT} So did the heron.`, []]);
+    expect(said(a) + said(b) + kept(a) + kept(b)).not.toContain(MARK);
+    const c = await add("attic");
+    await on(c);
+    await rounds(c, a, b);
+    expect(stored(c)).toBe(`${LEFT} So did the heron.`);
+    expect(said(c)).not.toContain(MARK);
+  });
+
+  for (const first of [0, 1])
+    test(`two memories in one page, neither on the other computer, the ${first === 0 ? "first" : "second"} erased a day before the other`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const OTHER = "Tobias keeps the brass sundial in the cellar at Wick.";
+      const both = `${PAGE} ${OTHER} So did the heron.`;
+      const ids = [await save(a, SECRET), await save(a, OTHER)];
+      a.store.syncStep((t) => ids.forEach((id) => t.keepHere(id, "test", clock)));
+      await on(a);
+      await on(b);
+      await write(a, FIRST);
+      await rounds(a, b);
+      await write(a, both);
+      await rounds(a, b);
+      expect(stored(b)).toBe(both);
+      await remove(a, ids[first]!);
+      await rounds(a, b);
+      pass(DAY / 2);
+      await remove(a, ids[1 - first]!);
+      await rounds(a, b);
+      pass(DAY / 2 + 60_000);
+      await rounds(a, b);
+      const one = first === 0 ? `${LEFT} ${OTHER} So did the heron.` : `${PAGE} So did the heron.`;
+      expect([stored(a), stored(b)]).toEqual([one, one]);
+      expect(said(b)).not.toContain(first === 0 ? MARK : "brass sundial");
+      pass(DAY / 2);
+      await rounds(a, b);
+      for (const x of [a, b]) {
+        expect([stored(x), pagesApart(x.store)]).toEqual([`${LEFT} So did the heron.`, []]);
+        for (const w of [MARK, "brass sundial"]) expect(said(x)).not.toContain(w);
+      }
+    });
+
+  test("both erased in one go: the page is the cut one, not an earlier one", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const OTHER = "Tobias keeps the brass sundial in the cellar at Wick.";
+    const ids = [await save(a, SECRET), await save(a, OTHER)];
+    a.store.syncStep((t) => ids.forEach((id) => t.keepHere(id, "test", clock)));
+    await on(a);
+    await on(b);
+    await write(a, FIRST);
+    await rounds(a, b);
+    await write(a, `${PAGE} ${OTHER} So did the heron.`);
+    await rounds(a, b);
+    for (const id of ids) await remove(a, id);
+    // The other hears of everything at once.
+    await rounds(a);
+    pass(DAY + 60_000);
+    await rounds(a);
+    await rounds(b);
+    for (const x of [a, b]) {
+      expect([stored(x), pagesApart(x.store)]).toEqual([`${LEFT} So did the heron.`, []]);
+      for (const w of [MARK, "brass sundial"]) expect(said(x)).not.toContain(w);
+    }
+  });
+
+  test("the word index is busy: a save with sync on waits for it once and briefly, and is found soon after", async () => {
+    const a = await add("laptop");
+    await on(a);
+    const other = new Database(join(a.dir, "cache", "cache.sqlite"));
+    other.exec("BEGIN IMMEDIATE");
+    const waits: number[] = [];
+    const hold = a.store["cache"].hold.bind(a.store["cache"]);
+    a.store["cache"].hold = () => {
+      waits.push(Number(a.store["cache"].get<{ timeout: number }>("PRAGMA busy_timeout")?.timeout));
+      return hold();
+    };
+    const ids = a.store.door(() => ["walrusine", "okapiton", "marzipane"].map((w) => a.store.put({ type: "memory", kind: "fact", body: `The ${w} is by the gate.` })));
+    expect([waits.length, (waits[0] ?? 9999) < 1000]).toEqual([1, true]);
+    expect(a.store.pendingIndexIds()).toEqual(expect.arrayContaining(ids));
+    other.exec("ROLLBACK");
+    other.close();
+    a.store["indexAgain"]();
+    expect([a.store.pendingIndexIds(), a.store.search("okapiton", 5).length]).toEqual([[], 1]);
   });
 });

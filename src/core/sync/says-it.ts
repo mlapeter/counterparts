@@ -43,7 +43,7 @@ function textsOf(store: Store, ids: readonly Ref[]): { readonly said: readonly s
  * What other live memories say that has a phrase: the list the erase asks too (`store/night-words.ts#saidByOthers`, which
  * only the erase may import). Not what a night wrote from it: a reflection's entry, or a card's fact.
  */
-function saidByOthers(store: Store, ids: readonly Ref[], like: string): readonly string[] {
+export function saidByOthers(store: Store, ids: readonly Ref[], like: string): readonly string[] {
   const rows = store.syncRead((t) => t.db.all<{ title: string | null; body: string }>(
     `SELECT title, body FROM memories
       WHERE type = 'memory' AND archived = 0 AND superseded_by IS NULL AND (body LIKE ? OR title LIKE ?) AND id NOT IN (${ids.map(() => "?").join(", ")})
@@ -91,14 +91,4 @@ export function namesSaid(store: Store, tables: SyncTables, named: readonly stri
     if (part?.what === "title") return partOf("title", id, wordingOf(store, tables, id, "title"));
     return part === null && id.startsWith("mem_") ? partOf("text", id, wordingOf(store, tables, id, "body")) : x;
   });
-}
-
-/**
- * WHAT A DELETE NAMES ALREADY, where the others never had the memory and may have a row that says it, or get one still
- * from what waits here: this computer may never come back to say its erase, and they have nothing to find it by.
- */
-export function namedInHold(store: Store, id: Ref): Pick<Payloads["hold"], "rows" | "parts"> {
-  const row = store.row(id);
-  if (row === undefined || row.body === "" || store.othersHave(row)) return {};
-  return asSaid(store.syncRead((t) => namesSaid(store, t, rowsSaying(store, id, likeThese(store, [id]), { soon: true }))) ?? []);
 }

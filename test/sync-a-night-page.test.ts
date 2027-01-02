@@ -20,7 +20,7 @@ import { syncState } from "../src/adapters/sync/state.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct } from "../src/core/counterpart.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
-import { claimKey, pageClaims, readStoredPage, storedTraceOf } from "../src/core/self/page.js";
+import { findPageRow, claimKey, pageClaims, readStoredPage, storedTraceOf } from "../src/core/self/page.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { unprintPages } from "../src/core/sync/page.js";
 import { computer } from "./sync-d-fixture.js";
@@ -223,6 +223,32 @@ for (const says of ["another sentence", "the very sentence that stays here", "bo
     expect(ids.map((id) => a.store.isErased(id))).toEqual([true]);
     expect(stored()).toEqual(all.filter((x) => x !== (says === "another sentence" ? "The shed roof is mended." : KILN)));
   });
+
+test("the page says a memory that never came here, and the erase is only heard of: it goes back, and the sentence that stays here is still in it", async () => {
+  await kept();
+  const before = body(a);
+  const LAMP = "The copper lantern under the mill stairs belongs to Orsolya.";
+  const id = String((await b.remember({ text: LAMP }))["id"]);
+  b.store.syncStep((t) => t.keepHere(id, "test", clock));
+  const clean = body(b);
+  expect(clean).not.toContain("zanzibar");
+  const at = (await b.server.call("self_page", {})).structuredContent["version"];
+  expect((await b.server.call("self_page", { body: `${clean}\n\n${LAMP}`, reason: "amended", ifVersion: at })).structuredContent["stored"]).toBe(true);
+  await rounds();
+  expect(pageClaims(body(a))).toEqual([...pageClaims(before), LAMP]);
+  await b.server.call("recall", { ids: [id] });
+  await b.server.call("remember", { remove: { id } });
+  await rounds();
+  pass(15 * 24 * HOUR);
+  for (let i = 0; i < 3; i += 1) expect((await syncRound(a.store, () => log, { between: () => void sweepHeldRemovals(a.store) })).stopped).toBeNull();
+  expect(pageClaims(body(a))).toEqual(pageClaims(before));
+  expect(before).toContain(KILN);
+  for (let i = 0; i < 3; i += 1) for (const c of [b, a]) expect((await syncRound(c.store, () => log, { between: () => void sweepHeldRemovals(c.store) })).stopped).toBeNull();
+  expect(b.store.isErased(id)).toBe(true);
+  expect(pageClaims(body(a))).toEqual(pageClaims(before));
+  expect(body(b)).toBe(clean);
+  expect(JSON.stringify(a.store.versions(findPageRow(a.store)!))).not.toContain("copper lantern");
+});
 
 test("the room it is told leaves what it isn't shown its place", async () => {
   const long = `The zanzibar kiln cools ${"slowly and ".repeat(60)}well.`;

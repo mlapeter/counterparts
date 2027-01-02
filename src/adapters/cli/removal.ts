@@ -78,6 +78,7 @@ import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import type { BesideRounds, ChasedUnsaid, FilesMark } from "../../core/removal-hold.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, filesOwed, filesWaiting, heldCopies, nextHoldAt, noteBeside, owingToSync, noteFilesDue, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, owesFiles, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
+import { emptyPagesNamed } from "../../core/sync/page-named.js";
 import { eraseAbsent, nameWhatSays, namesHere, noteSaidAlso, rowsTaken, settleDeletes } from "../../core/sync/deletes.js";
 import { noteEnded } from "../../core/sync/named.js";
 import { everyReason, hasSynced } from "../../core/sync/tables.js";
@@ -2177,8 +2178,9 @@ function* chaseAbsent(store: Store, ids: readonly string[], opts: Pick<RemovalOp
       store.syncStep((t) => namesHere(store, t, ids));
       noteSaidAlso(store, ids);
       const found = ids.map((id) => chaseRemoved(store, id, "self")).some((r) => r.removed.length + r.neutralized.length > 0);
+      const pages = store.syncStep((t) => ids.map((id) => emptyPagesNamed(store, t, id)).includes(true));
       // The saved wake may quote what was just taken out, and there is nothing to ask it with.
-      if (found) clearStaleWake(store, () => true);
+      if (found || pages) clearStaleWake(store, () => true);
       store.syncStep((t) => {
         // Words left rows now: another worker may have folded the files between the erase and this, and they stay in the
         // freed pages then. Nothing is called complete before the files have been folded after this write.

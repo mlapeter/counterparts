@@ -113,6 +113,22 @@ that is sent is never the shown one (`test/sync-j-stored-text.test.ts`), what ha
 any cut of it, and a new wording that came in meanwhile is not the one that was cut (`deletes.ts#namesHere`). A card's fact
 erased by `person-cards-show clear` is told to nobody, so a night that quotes one goes whole on that computer alone.
 
-MY PAGE is cut already: each computer that has the words cuts its own, and the page as it stands then goes to the others
-(`page-notes.ts`). What is missing: on a computer the memory never reached, the page's EARLIER versions keep the sentence, as
-nothing tells it which one it was. The same `erase` could carry those versions' new text.
+MY PAGE is cut already where the words are, and the page as it then stands goes to the others (`page-notes.ts`). On a computer
+the memory never reached, the texts of the page that say it go whole (`page-named.ts`), and if the cut page never comes, what
+was written since the newest clean text is lost there. Better, and the same function for nights: the one who has the words
+names WHERE the sentences stand (row, part, wording, places: start and length), and the other cuts those pieces. Numbers are
+no words. To settle when it is built:
+
+1. The text differs between computers, both ways: what stays in a folder is taken out of the copy that goes, and the other
+   weaves its own in. So places count in the copy as it first went. The receiving one rebuilds that copy, checks its length,
+   finds the sentences there and cuts those from its own text. Where it can't be rebuilt, the text goes whole as now.
+2. Two erases on one text: the first cut moves every later place. So each cut made is kept with the text (numbers only) and
+   the next is shifted by it, on the sending side too, also where the first was undone elsewhere; what is noted for a second
+   memory (`delete.also.`) carries its places. Where one sentence says both, what is left of it is cut.
+3. No print in the entry: with the rest of the page known, a guessed sentence could be held against it, and the log would
+   keep it after the erase. A text is named by its moment and its length, which also tells the cut copy from the first.
+4. The page as it stands is cut through `pageRecut`, so that the next page still follows it, and the cut page lands as the
+   same one when its computer comes back.
+5. Cut when the erase runs, never at the hold. Places live in the name itself, so that an undo drops them with the rest and a
+   page written later is told (`holdsNamingMore`). The same text named twice: both lists together. One that lands after the
+   erase has run is cut then.
