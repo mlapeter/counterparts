@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { syncRound } from "../../src/adapters/sync/round.js";
+import { syncRound, turnOn } from "../../src/adapters/sync/round.js";
 import { supersede, undo } from "../../src/core/reconsolidation.js";
 import { holdForRemoval, releaseHold } from "../../src/core/removal-hold.js";
 import { keepCore, retireCore } from "../../src/core/sleep/index.js";
@@ -34,10 +34,14 @@ interface Mine {
   readonly m: Machine;
   readonly store: Store;
   round(): Promise<void>;
+  /** As `counterparts sync --off` and `--on` do. */
+  off(): void;
+  on(): void;
   say(args: Record<string, unknown>): Promise<string>;
 }
 interface World {
   readonly desk: Mine;
+  readonly late: Mine;
   online<T>(fn: (s: Store) => T | Promise<T>): Promise<T>;
   /** Everybody reads and sends until all is told. */
   all(): Promise<void>;
@@ -77,6 +81,8 @@ async function again(first: (d: Mine) => void | Promise<void>, back: ((d: Mine) 
       m,
       store: m.store,
       round: async () => assert.equal((await syncRound(m.store, () => line)).stopped, null),
+      off: () => void m.store.syncStep((t) => t.turnOff()),
+      on: () => turnOn(m.store, c.log),
       say: async (args) => String((await m.remember(args))["id"]),
     };
     mine.push(one);
@@ -106,7 +112,7 @@ async function again(first: (d: Mine) => void | Promise<void>, back: ((d: Mine) 
       assert.ok(told() > 0, "what was taken back is told");
     }
     await all();
-    await check({ desk, online, all, everywhere: async (read) => [read(desk.store), await online((s) => read(s)), read(late.store)] });
+    await check({ desk, late, online, all, everywhere: async (read) => [read(desk.store), await online((s) => read(s)), read(late.store)] });
   } finally {
     for (const c of mine) c.m.server.counterpart.close();
     await r.close();
@@ -333,4 +339,63 @@ describe("a computer that comes after the words went, and all was taken back bef
       async (w) => assert.deepEqual(await w.everywhere(inRecall(a, b)), thrice([true, true])),
     );
   });
+});
+
+describe("sync off on one computer while another takes things back, then on again: its rows are read anew", () => {
+  test("a correction, a tag, the core and two tags read as one all stay taken back", async () => {
+    let [a, b, c] = ["", "", ""];
+    await again(
+      async (d) => {
+        [a, b, c] = [await d.say({ text: NINE, tags: ["harbour", "timetable"] }), await d.say({ text: TEN }), await d.say({ text: "The harbour cafe closes on Mondays." })];
+        d.store.updatePhysics(c, { promotedIdentity: true });
+        d.m.did(() => assert.equal(keepCore(d.store, { id: c, why: "my cafe", actor: "owner" }).ok, true));
+        d.m.did(() => assert.equal(supersede(d.store, { holds: b, over: a, how: "corrected", source: "settle", actor: "owner" }).ok, true));
+        d.m.did(() => d.store.recordTagMerge("harbor", "harbour", "owner"));
+      },
+      null,
+      async (w) => {
+        const state = (s: Store): unknown => [inRecall(a, b)(s), s.contradictionBetween(a, b)?.state === "settled", s.tagsOf(a).map((t) => t.tag), s.row(c)?.promoted_identity, s.tagMerges().length];
+        assert.deepEqual(await w.everywhere(state), thrice([[false, true], true, ["harbour", "timetable"], 1, 1]));
+        w.late.off();
+        const d = w.desk;
+        d.m.now = Date.now() + 120_000;
+        d.m.did(() => assert.equal(undo(d.store, { pair: d.store.contradictionBetween(a, b)!.id, actor: "owner" }).ok, true));
+        d.m.did(() => d.store.untagMemory(a, ["harbour"]));
+        d.m.did(() => assert.equal(retireCore(d.store, { id: c, reason: "no longer", actor: "owner" }).ok, true));
+        d.m.did(() => d.store.undoTagMerge("harbor"));
+        await d.round();
+        // A change of its own meanwhile, which nothing recorded.
+        w.late.m.now = d.m.now + 1_000;
+        w.late.store.tagMemory(b, ["timetable"], "session");
+        w.late.on();
+        await w.late.round();
+        await w.all();
+        assert.deepEqual(await w.everywhere(state), thrice([[true, true], false, ["timetable"], 0, 0]));
+        assert.deepEqual(await w.everywhere((s) => s.tagsOf(b).map((t) => t.tag)), thrice(["timetable"]));
+      },
+    );
+  });
+});
+
+describe("taken back and done again before the words went", () => {
+  for (const how of ["a replacement", "a correction"] as const) {
+    test(`${how}: it stands on a computer that comes late`, async () => {
+      let [a, b] = ["", ""];
+      await again(
+        async (d) => {
+          [a, b] = [await d.say({ text: NINE }), await d.say({ text: TEN })];
+          const does = (): void => void d.m.did(() => (how === "a replacement" ? void d.store.supersedeInto(a, b, "supersede") : void supersede(d.store, { holds: b, over: a, how: "corrected", source: "settle", actor: "owner" })));
+          does();
+          await d.round();
+          d.m.now += 60_000;
+          d.m.did(() => (how === "a replacement" ? d.store.restoreSuperseded(a, "supersede") : undo(d.store, { pair: d.store.contradictionBetween(a, b)!.id, actor: "owner" }).ok));
+          await d.round();
+          d.m.now += 60_000;
+          does();
+        },
+        null,
+        async (w) => assert.deepEqual(await w.everywhere(inRecall(a, b)), thrice([false, true])),
+      );
+    });
+  }
 });

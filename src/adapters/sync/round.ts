@@ -20,6 +20,7 @@ import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { isCard } from "../../core/sync/describe.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
+import { mergeActionId } from "../../core/sync/record.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
 import { queueRows, switchOn } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
@@ -35,6 +36,8 @@ import type { Store } from "../../core/store/index.js";
 export const ROUND = {
   /** The store's rows are owed to the queue: `new` (sync was just turned on) or `again` (the account's log was replaced). */
   ROWS_OWED: STATE.ROWS_OWED,
+  /** The store's rows are in the queue, and this is how far the log had been read then. Gone once they are looked at again before sending (`freshRows`). */
+  ROWS_AT: "round.rowsAt",
   LEASE: "round.lease",
   /** When a round last got to the end. */
   DONE_AT: "round.doneAt",
@@ -199,6 +202,7 @@ class Round {
       this.go();
       n = retryAside(this.store).length;
     }
+    this.freshRows();
     this.opts.between?.();
     await this.send();
     // An undo the account took: the memory is back here, and goes out again.
@@ -225,8 +229,33 @@ class Round {
     if (owed == null || (owed.why === undefined && owed.gap === undefined)) return;
     queueRows(this.store, { again: owed.why === "again" });
     this.store.syncStep((t) => {
+      if (t.get(ROUND.ROWS_AT) === undefined) t.set(ROUND.ROWS_AT, String(t.cursor()));
       if (t.get(ROUND.ROWS_OWED) === owed.why) t.set(ROUND.ROWS_OWED, null);
       if (t.get(STATE.GAP_SINCE) === owed.gap) t.set(STATE.GAP_SINCE, null);
+    });
+  }
+
+  /**
+   * THE ROWS WERE READ BEFORE THE LOG WAS, and would tell the others of what
+   * they have since taken back: a tag, a correction, a place in the core. So
+   * once the log brought anything, those that haven't left are read anew. In
+   * one step, so that they are never missing from the queue.
+   */
+  private freshRows(): void {
+    const { store } = this;
+    store.syncStep((t) => {
+      const at = t.get(ROUND.ROWS_AT);
+      if (at === undefined) return;
+      t.set(ROUND.ROWS_AT, null);
+      if (Number(at) === t.cursor()) return;
+      const gap = t.get(STATE.GAP_SINCE);
+      const stale = t.db.all<{ action_id: string; night: null }>(
+        "SELECT action_id, NULL AS night FROM sync_queue WHERE state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND substr(action_id, 1, ?) = ?",
+        mergeActionId(t.computer() as string, "").length, mergeActionId(t.computer() as string, ""),
+      );
+      t.takeOut(stale, store.now());
+      queueRows(store);
+      t.set(STATE.GAP_SINCE, gap ?? null);
     });
   }
 
