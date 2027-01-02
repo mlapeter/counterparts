@@ -248,6 +248,43 @@ describe("ACC2: Use a different email", () => {
     assert.equal((await other.go("/account")).status, 200, "and they stay signed in");
   });
 
+  test("a page opened as one person does nothing once the browser is signed in as another: the Allow page's three answers, and every account form", async () => {
+    const r = await open();
+    const { code } = r.app.accounts.createInvite({ maxUses: 5 });
+    const b = new Browser(r.origin);
+    await signInByLink(r, b, "ann@example.com", code, "/account");
+    const s = await begin(r, b, { clientId: CLAUDE_AI_ID, redirectUri: CALLBACK, state: "st-two" });
+    const allowOfAnn = await (await b.go(s.allowPath)).text();
+    assert.ok(allowOfAnn.includes("ann@example.com"));
+    const ofAnn = csrfOf(await (await b.go("/account")).text());
+    // In another tab, the same browser is now Ben's.
+    assert.equal((await b.form("/logout", { csrf: ofAnn })).status, 303);
+    await signInByLink(r, b, "ben@example.com", code, "/account");
+    const ben = personOf(r, "ben@example.com");
+    const before = JSON.stringify(r.app.accounts.person(ben));
+
+    for (const decision of ["allow", "deny", "switch"]) {
+      const res = await b.form(s.allowPath, { csrf: csrfOf(allowOfAnn), decision });
+      assert.equal(res.status, 403, decision);
+      assert.match(await res.text(), /opened for a different account than the one signed in now\. Nothing was changed/);
+    }
+    assert.equal((await r.app.oauth.connections.list(ben)).length, 0, "nothing joined Ben's memory");
+
+    const forms: [string, Record<string, string>][] = [
+      ["/account/delete", { when: "now", confirm: "ben@example.com" }], ["/account/keep", {}], ["/account/export", {}], ["/account/export-readable", {}],
+      ["/account/timezone", { tz: "Europe/Berlin" }], ["/account/disconnect", { id: "any" }], ["/account/setup-done", {}], ["/logout", {}],
+    ];
+    for (const [path, fields] of forms) assert.equal((await b.form(path, { csrf: ofAnn, ...fields })).status, 403, path);
+    assert.equal(JSON.stringify(r.app.accounts.person(ben)), before);
+
+    // Opened again, both pages are Ben's, and work.
+    const mine = await (await b.go("/account")).text();
+    assert.equal((await b.form("/account/timezone", { csrf: csrfOf(mine), tz: "Europe/Berlin" })).status, 303);
+    assert.ok((await (await b.go(s.allowPath)).text()).includes("ben@example.com"));
+    const { access } = await allowAndExchange(r, b, s);
+    assert.equal((await r.app.oauth.authenticate(access))?.personId, ben);
+  });
+
   test("an expired or finished sign-in ends on 'Start again from your AI', never a 500 or /account, before and after the switch", async () => {
     const r = await open();
     const b = new Browser(r.origin);

@@ -42,7 +42,7 @@ import type { ClientType, Reason, Step } from "./oauth-refusals.js";
 import type { LinkCounts } from "./link-counts.js";
 import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
-import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
+import { COPY_SCRIPT, FORM_REFUSED_WORDS, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
 export const SCOPE = "memory";
 export const ACCESS_TTL_S = 60 * 60;
@@ -970,7 +970,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
 <p>It&rsquo;s asking to <strong>read and add to your Counterparts memory</strong>, as you.</p>
 <p class="muted">It will send you back to ${escapeHtml(returnsTo(redirectUri))}. You can disconnect it any time from your account page.</p>
 <form method="post" action="/oauth/allow/${escapeHtml(uid)}">
-<input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser))}">
+<input type="hidden" name="csrf" value="${escapeHtml(pages.csrf.token(browser, personId))}">
 <p class="cp-account">You&rsquo;ll connect ${escapeHtml(label)} to <strong>${escapeHtml(person.email ?? "")}</strong>&rsquo;s memory.</p>
 ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
 <button type="submit" name="decision" value="deny">Deny</button>
@@ -981,9 +981,9 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     }
     // POST: the person's answer.
     const form = await readForm(req);
-    if (form === null || !sameOrigin(req, origin) || !pages.csrf.check(parseCookies(req).get(pages.cookieNames.browser), form.get("csrf"))) {
+    if (form === null || !sameOrigin(req, origin) || !pages.csrf.check(parseCookies(req).get(pages.cookieNames.browser), form.get("csrf"), personId)) {
       lines.refused("allow", clientType(client.clientId, client.redirectUris ?? []), "form-expired");
-      page(res, 403, { title: "Start again", body: `<h1>Start again</h1><p>This form expired or came from somewhere else.</p>` });
+      page(res, 403, { title: "Start again", body: `<h1>Start again</h1><p>${escapeHtml(FORM_REFUSED_WORDS)}</p><p><a href="/oauth/allow/${escapeHtml(uid)}">Open it again</a></p>` });
       return;
     }
     /*
