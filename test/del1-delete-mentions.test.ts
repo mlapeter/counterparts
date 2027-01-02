@@ -365,18 +365,21 @@ describe("fix round: precision, what is hidden where, and what an id opens", () 
     expect(s.counterpart.self.page()?.body).toContain("Mike's mother visits from Portland in March.");
   });
 
-  test("a memory in a script that writes no spaces is found by its id only: the same words on the page are not cut", async () => {
+  test("a memory in a script that writes no spaces: a sentence with some of its words is not cut, the same sentence is", async () => {
     const s = server();
     const cp = s.counterpart;
     const session = String((await s.call("wake", {})).structuredContent["session"]);
     fill(cp, FILLERS);
     const words = "我的妹妹三月搬到了波特兰去读护理学校";
+    const near = "三月我去了波特兰";
     const id = String((await s.call("remember", { session, kind: "fact", text: `${words}。` })).structuredContent["id"]);
-    expect(cp.revisePage(["## Lately", "", `${words}。`, "", "Work has been steady."].join("\n"), { reason: "page", by: "owner" }).written).toBe(true);
+    expect(cp.revisePage(["## Lately", "", `${words}。`, "", `${near}。`, "", "Work has been steady."].join("\n"), { reason: "page", by: "owner" }).written).toBe(true);
     await s.call("recall", { session, ids: [id] });
     const r = await s.call("remember", { session, remove: { id, now: true } });
-    expect((r.structuredContent["remove"] as Record<string, unknown>)["alsoMentioned"]).toBeUndefined();
-    expect(cp.self.page()?.body).toContain(words);
+    // In its own words since 2027-01-02 (`store/page-words.ts`); by a few of them, never.
+    expect((r.structuredContent["remove"] as Record<string, unknown>)["alsoMentioned"]).toMatchObject({ page: 1 });
+    expect(cp.self.page()?.body).not.toContain(words);
+    expect(cp.self.page()?.body).toContain(near);
   });
 
   test("a page with no headings whose every sentence mentions it is never cleared: it waits, out of the wake", async () => {

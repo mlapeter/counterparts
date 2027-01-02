@@ -70,7 +70,7 @@ import { journalFilesFor, syncJournalCopy } from "../../core/self/journal-file.j
 import { forgetCards, forgetErased } from "../../core/dream/index.js";
 import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
 import type { Mentions } from "../../core/self/mentions.js";
-import { readSelfPage } from "../../core/self/page.js";
+import { readStoredPage } from "../../core/self/page.js";
 import { daySummaries } from "../../core/self/writer.js";
 import { FILES_OWED_KEY, drain, indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/store/index.js";
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
@@ -875,7 +875,7 @@ export function planRemoval(
       return [];
     }
   })();
-  const mentions = opts.unread === true ? NO_MENTIONS : findMentions(store, targetId, read === null ? null : { title: read.title ?? null, body: read.body }, readSelfPage(store), days);
+  const mentions = opts.unread === true ? NO_MENTIONS : findMentions(store, targetId, read === null ? null : { title: read.title ?? null, body: read.body }, readStoredPage(store), days);
 
   return {
     targetId,

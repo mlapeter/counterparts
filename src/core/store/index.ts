@@ -149,6 +149,8 @@ import {
   serializeMeta,
 } from "./prose.js";
 import type { ProseDoc, ProseType } from "./prose.js";
+import { quotedOnPage } from "./night-words.js";
+import { PAGE_ROWS, pageTextWithout } from "./page-words.js";
 import {
   DEFAULT_LENGTH_NORM,
   NEIGHBOURS_KEPT,
@@ -4549,10 +4551,8 @@ export class Store {
       const cutoffDay = this.livedDay() - this.retentionDays;
       // The self page's row keeps every version (owner, 2026-12-15): the row
       // with `type = 'schema'`, `kind = 'self'`, `meta.role = 'page'`
-      // (`self/page.ts#SELF_PAGE_ROLE`, spelled here because store/ imports
-      // nothing from self/). One indexed lookup of at most a handful of rows.
-      const pageRows = `SELECT id FROM memories WHERE type = 'schema' AND kind = 'self'
-         AND json_valid(meta) AND json_extract(meta, '$.role') = 'page'`;
+      // (`page-words.ts#PAGE_ROWS`). One indexed lookup of at most a handful of rows.
+      const pageRows = PAGE_ROWS;
       const doomed = this.ops.get<{ n: number }>(
         `SELECT COUNT(*) AS n FROM versions WHERE version_day < ? AND memory_id NOT IN (${pageRows})`,
         cutoffDay,
@@ -5301,6 +5301,17 @@ export class Store {
     return (this.shownAs ??= shownStore(this, this.ops, (id) => this.isDenied(id), new Set(WRITE_METHODS)));
   }
   private shownAs: ReadOnlyStore | null = null;
+
+  /**
+   * My page's texts without what says this one memory, each null when nothing does (`page-words.ts`). Asked afresh, and
+   * only while its words are here: held, or not deleted at all. READ-ONLY.
+   */
+  pageTextsWithout(id: string, texts: readonly string[]): (string | null)[] {
+    const its = this.ops.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ? AND body != ''", id);
+    if (its === undefined) return texts.map(() => null);
+    const quotes = quotedOnPage(this, this.ops, its, [id]);
+    return texts.map((text) => pageTextWithout(text, quotes));
+  }
 
   read(id: string): StoredMemory {
     return memoryReads.read(this, id);

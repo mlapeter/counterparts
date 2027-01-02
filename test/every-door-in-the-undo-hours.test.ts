@@ -80,7 +80,8 @@ async function world(deleted: boolean, host?: string): Promise<World> {
   const c = Counterpart.open({ dir, now, timeZone: "UTC", identity: { name: "Mike" } });
   c.store.setMeta(WAKE_SHAPE_KEY, "on");
   for (const d of ["2026-11-29", "2026-11-30", "2026-12-01"]) c.store.advanceClock(d);
-  c.revisePage("# Who I am\n\nI keep the harbour book, and I like the early boats.", { reason: "first", by: "owner" });
+  // My page quotes it, and so does an earlier version.
+  for (const book of ["the old harbour book", "the harbour book"]) c.revisePage(`# Who I am\n\nI keep ${book}, and I like the early boats. ${SAID}`, { reason: "first", by: "owner" });
   const install = join(home, ".counterparts");
   writeFileSync(join(install, "claude-code.json"), JSON.stringify({ dataDir: dir, injectionBudgetBytes: 20_000, identity: { name: "Mike" }, timeZone: "UTC" }));
   const server = new McpServer({ counterpart: c, session: "night", scope: dir, registryDir: dir, scopesFile: join(install, "scopes.json"), env: {}, lifecycle: NO_PROGRAM, ...(host === undefined ? {} : { host }) });

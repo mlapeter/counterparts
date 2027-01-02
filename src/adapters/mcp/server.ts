@@ -2830,6 +2830,7 @@ export class McpServer {
         if (!known) {
           return { ok: false, reason: "not-shown", detail: `${id} was not shown in this conversation: recall the handle "${DELETED_HANDLE}" to see what can still be brought back.` };
         }
+        const rewritten = this.counterpart.self.rewrittenWithout(id);
         const out = releaseHold(store, id);
         this.emit("mcp.remember.remove", id, { ok: out.ok, reason: out.reason, undo: true });
         if (!out.ok) {
@@ -2845,7 +2846,7 @@ export class McpServer {
         this.dropHeldNotice(id);
         // WHAT WAS WRITTEN ABOUT IT (DEL1): the wake shows those sentences again; what was cut stays cut, and says so.
         for (const c of out.copies) this.counterpart.dropMentionsOf(c);
-        const said = undoMentionWords(this.counterpart.dropMentionsOf(id));
+        const said = undoMentionWords(this.counterpart.dropMentionsOf(id), rewritten);
         // THE TITLES THE DELETE TOOK OFF (DEL2) come back: that cut was the delete's own, not one asked for.
         const titles = [id, ...out.copies].reduce((n, x) => n + this.counterpart.restoreTitlesOf(x), 0);
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
@@ -2904,10 +2905,10 @@ export class McpServer {
       // them out from now on and the night rewrites them. "Remove it now"
       // (`now`) cuts them at once — on a second ask too, a turn later.
       const words = store.heldProse(id);
-      const mentioned = this.counterpart.recordMentionsOf(id, words);
+      const mentioned = this.counterpart.recordMentionsOf(id, words, cutNow);
       // Its joined exact copies went with it (2026-12-23): a copy can have a title of its own.
       const copies = out.copies.map((c) => ({ id: c, words: store.heldProse(c) }));
-      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words);
+      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words, cutNow);
       // A TITLE THAT QUOTES IT (DEL2, 2026-12-15): a chapter, or its summary,
       // named after the memory loses that name at once — a name is not prose
       // and does not wait for the night; an undo puts it back.

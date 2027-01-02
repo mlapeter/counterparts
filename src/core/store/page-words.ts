@@ -1,0 +1,106 @@
+/**
+ * MY PAGE WITHOUT WHAT SAYS A DELETED MEMORY (2027-01-02): the page as it stands and every earlier version of it. Treated
+ * as a night's text is (`night-words.ts`): stored whole while the delete can be undone, read cut at every door
+ * (`shown.ts`), and cut by the erase as it was shown. Only the sentences that say it go, by the word test a reason is
+ * asked (`quotedOnPage`), and no mark stays: the page is read every day, and its versions are what I was.
+ *
+ * What only mentions the memory in other words is `self/mentions.ts`'s: hidden the same hour, cut by the night.
+ */
+import { cutNight, putBack } from "../cut-night.js";
+import type { Db } from "./db.js";
+import { hashText } from "./prose.js";
+
+/** The page's row (`self/page.ts#SELF_PAGE_ROLE`, spelled here because store/ imports no page from self/). */
+export const PAGE_ROWS = `SELECT id FROM memories WHERE type = 'schema' AND kind = 'self'
+         AND json_valid(meta) AND json_extract(meta, '$.role') = 'page'`;
+/** What a page says that told only of the deleted memory. */
+export const PAGE_CUT_BODY = "(Cut: it told only of a memory since deleted.)";
+/** The page's two lanes: a heading the nights find their part by. */
+const LANE = /^\s*#{1,6}\s*(?:core|lately)\s*#*\s*$/iu;
+
+/** The words of a page, or of an earlier version. */
+export interface PageWords {
+  readonly body: string;
+  /** JSON: its short version, and what its claims rest on, each bound to the body's hash. */
+  readonly meta: string;
+}
+
+/** Is this row the page, or a version of it? */
+export const isPage = (r: { readonly type?: string; readonly kind?: string | null; readonly meta: string }): boolean => {
+  if (r.type !== "schema" || r.kind !== "self" || !r.meta.includes('"role"')) return false;
+  try {
+    return (JSON.parse(r.meta) as Record<string, unknown>)["role"] === "page";
+  } catch {
+    return false;
+  }
+};
+
+/** One text of the page without what `says` finds; null when it finds nothing. */
+export function pageTextWithout(text: string, says: (words: string) => boolean): string | null {
+  if (text.trim() === "") return null;
+  return cutNight(text, says, undefined, { mark: false, back: false, empty: true, stays: LANE })?.text ?? null;
+}
+
+/** The page, or a version, without it; null when it stays as it is. */
+export function pageWithout(p: PageWords, without: (text: string) => string | null): PageWords | null {
+  const cut = without(p.body);
+  const body = cut === null ? p.body : cut.trim() === "" ? PAGE_CUT_BODY : cut;
+  let meta: Record<string, unknown>;
+  try {
+    meta = JSON.parse(p.meta) as Record<string, unknown>;
+  } catch {
+    meta = {};
+  }
+  let changed = cut !== null;
+  const was = hashText(p.body);
+  // Both are bound to the text they were written with, and stay bound to what is left of it.
+  for (const key of ["short", "trace"]) {
+    const bound = meta[key] as Record<string, unknown> | null | undefined;
+    if (bound === null || typeof bound !== "object") continue;
+    let now = bound;
+    if (key === "short" && typeof bound["body"] === "string") {
+      const short = without(bound["body"]);
+      if (short !== null) {
+        if (short.trim() === "") {
+          meta[key] = null;
+          changed = true;
+          continue;
+        }
+        now = { ...now, body: short };
+      }
+    }
+    if (cut !== null && bound["of"] === was) now = { ...now, of: hashText(body) };
+    if (now !== bound) {
+      meta[key] = now;
+      changed = true;
+    }
+  }
+  return changed ? { body, meta: changed ? JSON.stringify(meta) : p.meta } : null;
+}
+
+/** A page's row, or a version's, and how its words are stored anew. */
+export interface StoredPage extends PageWords {
+  put(now: PageWords): void;
+}
+
+/** The page and its versions as the erase reads them, newest first. Inside the caller's transaction when it writes. */
+export function pagesStored(db: Db): StoredPage[] {
+  return db.all<{ id: string }>(PAGE_ROWS).flatMap(({ id }) => [
+    ...db.all<{ body: string; meta: string }>("SELECT body, meta FROM memories WHERE id = ? AND body != ''", id).map((r) => ({
+      ...r,
+      put: (now: PageWords) => void db.run("UPDATE memories SET body = ?, content_hash = ?, meta = ? WHERE id = ?", now.body, hashText(now.body), now.meta, id),
+    })),
+    ...db.all<{ seq: number; body: string; meta: string }>("SELECT seq, body, meta FROM versions WHERE memory_id = ? AND body != '' ORDER BY seq DESC", id).map((r) => ({
+      body: r.body,
+      meta: r.meta,
+      put: (now: PageWords) => void db.run("UPDATE versions SET body = ?, content_hash = ?, meta = ? WHERE memory_id = ? AND seq = ?", now.body, hashText(now.body), now.meta, id, r.seq),
+    })),
+  ]);
+}
+
+/**
+ * A PAGE WRITTEN ANEW FROM THE CUT ONE, with what it couldn't know was there: each passage of `stored` that is shown in
+ * part or not at all goes back where `sent` has the words around it unchanged. So an undo finds it, unless somebody
+ * rewrote that part.
+ */
+export const withHidden = (sent: string, stored: string, shown: string | null): string => (shown === null ? sent : putBack(sent, stored, shown));
