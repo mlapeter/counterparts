@@ -140,9 +140,10 @@ function hideIt(store: Store, tables: SyncTables, p: Payloads["hold"], receivedA
   const chapters = hideAround(store, id);
   if (beside) return { is: "applied" };
   lookHere(store, tables, id, p.id, chapters);
-  // Its undo was answered here as done, before this delete was heard of: it is hidden again, and the person hears so.
+  // Its undo was answered here as done, before this delete was heard of: it is hidden again, and the person hears so,
+  // however long this computer was away.
   const undid = Number(tables.get(`${DELETE_KEY.UNDID}${id}`) ?? 0);
-  if (undid > 0 && store.now() - undid < NEWS_AFTER_MS) tables.clash({ action, what: NEWS.STANDS, stands: id, at: store.now() });
+  if (undid > 0 && (p.heldAt < undid || store.now() - undid < NEWS_AFTER_MS)) tables.clash({ action, what: NEWS.STANDS, stands: id, at: store.now() });
   return { is: "applied" };
 }
 
