@@ -13,9 +13,10 @@ import { join } from "node:path";
 
 import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { handedTo } from "../src/core/sync/handed.js";
+import { NO_SESSION, handedTo } from "../src/core/sync/handed.js";
 import { noteHanded } from "../src/core/sync/note-handed.js";
 import { McpServer, openServer } from "../src/adapters/mcp/index.js";
+import { installedBuild, recordSession, stampSessionOpened } from "../src/adapters/sessions.js";
 import { syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
@@ -33,11 +34,14 @@ let b: Computer;
 let kept: McpServer;
 /** What that folder is set to: `null` can't be read. */
 let off: boolean | null;
+/** The memory server of the session that reads and dreams, where that isn't the computer's own. */
+let live: McpServer | null;
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-night-words-"));
   clock = Date.UTC(2026, 11, 1, 12);
   log = new FakeLog(() => clock);
   off = true;
+  live = null;
   [a, b] = [await computer(root, "a", log, clock), await computer(root, "b", log, clock)];
   kept = openServer({ dir: a.dir, session: "sess_kept", scope: "/work/kept", storeNow: () => a.now, timeZone: "UTC" });
   for (const s of [a.store, b.store, kept.counterpart.store]) s.fenceWith((f) => (f === "/work/kept" ? off : false));
@@ -45,6 +49,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   kept.counterpart.close();
+  live?.counterpart.close();
   for (const c of [a, b]) c.server.counterpart.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -56,7 +61,7 @@ function pass(ms: number): void {
 }
 const here = async (text: string, more: Json = {}): Promise<string> => String((await a.remember({ text, ...more }))["id"]);
 const keep = async (text: string): Promise<string> => String((await kept.call("remember", { text })).structuredContent["id"]);
-const call = async (tool: string, args: Json, s: McpServer = a.server): Promise<Json> => (await s.call(tool, args)).structuredContent;
+const call = async (tool: string, args: Json, s: McpServer = live ?? a.server): Promise<Json> => (await s.call(tool, s === live && /^(dream|reflect)$/.test(tool) ? { session: LIVE, ...args } : args)).structuredContent;
 async function rounds(): Promise<void> {
   pass(1_000);
   for (const c of [a, b, a]) expect((await syncRound(c.store, () => log)).stopped).toBeNull();
@@ -322,6 +327,44 @@ for (const reflects of [false, true]) for (const [how, way] of Object.entries(WA
     await rounds();
     expect(await said()).toEqual([]);
   });
+
+/** As Claude Code starts it: told no session, and bound to one by its first claim. `found`: its process says which. */
+function starts(found: boolean): void {
+  live?.counterpart.close();
+  recordSession(a.dir, { sessionId: LIVE, scope: "/work/a", phase: "start", at: clock });
+  stampSessionOpened(a.dir, LIVE, { build: installedBuild(), hookPpid: 4242, at: clock });
+  live = openServer({ dir: a.dir, scope: "/work/a", storeNow: () => clock, now: () => clock, timeZone: "UTC", registryDir: a.dir, scopesFile: join(root, "scopes.json"), env: { CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" } } as never);
+  live.counterpart.store.fenceWith((f) => (f === "/work/kept" ? off : false));
+  if (found) live.recordLaunch({ pid: 90_001, hostPid: 4242, heartbeatMs: 0 } as never);
+  expect(live.session).toBeNull();
+}
+const LIVE = "sess_live";
+for (const [how, found, again] of [["its process says which", true, false], ["nothing says which", false, false], ["nothing says which, and the server was started again since", false, true]] as const)
+  test(`a server that was told no session at its start, ${how}: what it read awake is before the night it dreams then`, async () => {
+    const { id, ids } = await older();
+    starts(found);
+    await opens(id);
+    expect(handedTo(a.store, found ? LIVE : NO_SESSION)).toContain(id);
+    pass(DAY);
+    recordSession(a.dir, { sessionId: LIVE, scope: "/work/a", phase: "start", at: clock });
+    if (again) starts(found);
+    for (const [i, k] of (["ferry", "tide", "oars", "lamp"] as const).entries()) ids[k] = await here(["The heron is back on the pier.", "The heron sleeps on one leg.", "The boat needs a new rope.", "The gate latch sticks."][i] as string);
+    await night(ids, undefined, false);
+    expect(live?.session).toBe(LIVE);
+    await rounds();
+    expect(await said()).toEqual([]);
+  });
+
+test("a server that was told its session takes nothing that was noted under no name", async () => {
+  const { id, ids } = await older();
+  starts(false);
+  await opens(id);
+  live?.counterpart.close();
+  live = null;
+  await night(ids, undefined, false);
+  await rounds();
+  expect(await said()).not.toEqual([]);
+});
 
 test("a chapter and a session's end written during a night: a chapter that names it stays; what a session says itself goes, as in the day", async () => {
   const { id } = await older();

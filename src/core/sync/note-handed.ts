@@ -22,84 +22,94 @@ const tells = (words: readonly string[]): boolean => words.filter((w) => w.lengt
 /**
  * WHICH OF MANY MEMORIES A TEXT HAS WORDS OF, in a process that was just begun: every hook is one, and the person waits
  * for it. So what is made ready is the text's (short), not the memories' (3,000 took half a second), and nothing of
- * either is kept on disk, where an erase would have to find it. Each memory is read once, letter by letter: one with
- * enough of the text's pairs of words in a row is then compared in earnest. To pass one over that has them would be a
- * fault; to look at one in vain costs a little.
+ * either is kept on disk, where an erase would have to find it. Each memory is read once, letter by letter, as `tokens`
+ * reads it: one with enough of the text's pairs of words in a row is then compared in earnest. To pass one over that
+ * has them would be a fault; to look at one in vain costs a little.
  */
 const BITS = 1 << 17;
 class Pairs {
   private readonly has = new Uint8Array(BITS);
+  /** Words with other letters than a to z, which may be written in several ways: what each is, asked once. */
+  private readonly other = new Map<string, readonly number[]>();
   some = false;
 
   constructor(texts: readonly (readonly string[])[]) {
     for (const words of texts) {
-      let last = 0;
-      words.forEach((w, i) => {
-        let h = 0;
-        for (let k = 0; k < w.length; k += 1) h = (Math.imul(h, 31) + w.charCodeAt(k)) | 0;
-        if (i > 0) {
-          this.has[pair(last, h)] = 1;
-          this.some = true;
-        }
-        last = h;
-      });
+      for (let i = 1; i < words.length; i += 1) this.has[pair(hash(words[i - 1]!), hash(words[i]!))] = 1;
+      if (words.length > 1) this.some = true;
     }
   }
 
-  /** May `text` have `RUN` words in a row that the text has, or be shorter and wholly in it (`whole`: only that)? */
-  mayShare(text: string, whole: boolean): boolean {
-    const s = text.toLowerCase();
-    let last: number | null = 0;
+  /** May `s` have `RUN` words in a row that the text has, or be shorter and wholly in it (`whole`: only that)? */
+  mayShare(s: string, whole: boolean): boolean {
+    const has = this.has;
+    const end = s.length;
+    let last = 0;
     let words = 0;
     let row = 0;
     let gap = false;
-    for (let i = 0; i < s.length; ) {
+    for (let i = 0; i < end; ) {
       let c = s.charCodeAt(i);
-      // A possessive's ending is no word (`tokens`).
-      if ((c === 39 || c === 0x2019) && s.charCodeAt(i + 1) === 115 && !inWord(s.charCodeAt(i + 2))) {
-        i += 2;
-        continue;
-      }
-      if (apart(c)) {
+      let low = c < 128 ? LOW[c]! : between(c) ? 0 : 1;
+      if (low === 0) {
         i += 1;
+        // A possessive's ending is no word.
+        if ((c === 39 || c === 0x2019) && i < end && (s.charCodeAt(i) | 32) === 115 && !inWord(s.charCodeAt(i + 1))) i += 1;
         continue;
       }
       const from = i;
       let h = 0;
       let plain = true;
       do {
-        if (c >= 128) plain = false;
-        h = (Math.imul(h, 31) + c) | 0;
-        c = s.charCodeAt((i += 1));
-      } while (i < s.length && !apart(c));
+        if (low === 1) plain = false;
+        h = (Math.imul(h, 31) + low) | 0;
+        i += 1;
+        if (i === end) break;
+        c = s.charCodeAt(i);
+        low = c < 128 ? LOW[c]! : between(c) ? 0 : 1;
+      } while (low !== 0);
       // An id is no word either, and what stands around it stands together: left to the real comparison.
       if (c === 95 && i - from === 3 && isId(s, i)) return true;
-      // Other letters than these may be written in several ways (`normalize`), so such a word counts as one it has.
-      const now: number | null = plain ? h : null;
-      if (words > 0) {
-        if (now === null || last === null || this.has[pair(last, now)] === 1) row += 1;
-        else {
-          gap = true;
-          row = 0;
+      const parts = plain ? null : this.ofOther(s.slice(from, i));
+      for (let k = 0; k < (parts === null ? 1 : parts.length); k += 1) {
+        if (parts !== null) h = parts[k]!;
+        if (words > 0) {
+          if (has[pair(last, h)] === 1) row += 1;
+          else {
+            gap = true;
+            row = 0;
+          }
+          if (whole ? gap : row >= RUN - 1) return !whole;
         }
-        if (whole ? gap : row >= RUN - 1) return !whole;
+        words += 1;
+        last = h;
       }
-      words += 1;
-      last = now;
     }
     return !gap && words > 1 && (whole || words < RUN);
   }
+
+  private ofOther(word: string): readonly number[] {
+    let is = this.other.get(word);
+    if (is === undefined) this.other.set(word, (is = tokens(word).map(hash)));
+    return is;
+  }
 }
-const ID_TAIL = /_[0-9a-f]{8,}/y;
+const hash = (w: string): number => {
+  let h = 0;
+  for (let k = 0; k < w.length; k += 1) h = (Math.imul(h, 31) + w.charCodeAt(k)) | 0;
+  return h;
+};
+const pair = (a: number, b: number): number => ((Math.imul(a, 33) ^ b) >>> 0) % BITS;
+/** Of ASCII: a letter or a digit, small; 0 for what stands between words. */
+const LOW = Uint8Array.from({ length: 128 }, (_, c) => (c >= 65 && c <= 90 ? c + 32 : (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ? c : 0));
+const inWord = (c: number): boolean => c === 95 || (c < 128 && LOW[c] !== 0);
+/** Of the rest: the usual dashes, quotes and spaces. Any other is left to `tokens`. */
+const between = (c: number): boolean => (c >= 0x2000 && c <= 0x205f && c !== 0x2017) || c === 0xa0 || c === 0xab || c === 0xbb || c === 0xb7 || c === 0xd7;
+const ID_TAIL = /_[0-9a-f]{8,}/iy;
 function isId(s: string, at: number): boolean {
   ID_TAIL.lastIndex = at;
   return ID_TAIL.test(s);
 }
-const pair = (a: number, b: number): number => ((Math.imul(a, 33) ^ b) >>> 0) % BITS;
-const inWord = (c: number): boolean => (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95;
-/** What stands between words: of ASCII what isn't a letter or a digit, and the usual dashes, quotes and spaces. Any other counts as a letter. */
-const apart = (c: number): boolean =>
-  c < 128 ? !((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) : (c >= 0x2000 && c <= 0x205f && c !== 0x2017) || c === 0xa0 || c === 0xab || c === 0xbb || c === 0xb7 || c === 0xd7;
 
 /** The memories that stay, by themselves or by their folder, that `texts` has words of: six in a row, or all of a title or a shorter one. */
 export function saidOf(store: Store, texts: readonly string[]): Ref[] {
