@@ -202,6 +202,7 @@ import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
 import { MADE_OF_KEPT, ONLY_HERE, madeFromAll } from "../sync/made-from.js";
 import { handedTo } from "../sync/handed.js";
+import { tidyHanded } from "../sync/note-handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
 import { settlePage } from "../sync/page-copy-again.js";
@@ -1718,7 +1719,7 @@ export class Store {
         throw err;
       }
     }
-    const mine: Indexing = { hold: null, touched: new Set(), late: new Set() };
+    const mine: Indexing = { hold: null, touched: new Set(), late: new Set(), undone: new Set() };
     this.indexing = mine;
     let out: T;
     let kept = false;
@@ -1743,14 +1744,17 @@ export class Store {
       throw err;
     }
     this.indexing = null;
+    // Every one of them, and then the first error, as `indexOne` throws it with no door open.
+    let threw: { readonly err: unknown } | null = null;
     for (const id of mine.late) {
       try {
         this.indexAsItStands(id);
       } catch (err) {
-        // The write stands; the index is the worker's to catch up.
-        this.deferIndex(id, errorCode(err));
+        threw ??= { err };
       }
     }
+    for (const id of mine.undone) this.reindexUndone(id);
+    if (threw !== null) throw threw.err;
     return out;
   }
   private indexing: Indexing | null = null;
@@ -1791,6 +1795,7 @@ export class Store {
       }
     }
     of.late.clear();
+    of.undone.clear();
   }
 
   /** The index is the open door's to write now; false: locked, and the id waits for the worker (`deferIndex`). */
@@ -2103,6 +2108,7 @@ export class Store {
   private noteWaiting(): void {
     this.syncStep((t) => {
       settlePage(this, t);
+      tidyHanded(this, t);
       cutQueued(this, t);
     });
     const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));
@@ -5590,7 +5596,7 @@ export class Store {
    */
   private reindexUndone(id: string): void {
     // In a door that isn't committed yet: once it is.
-    if (this.indexing !== null) return void this.indexing.late.add(id);
+    if (this.indexing !== null) return void this.indexing.undone.add(id);
     try {
       this.cache.transaction(() => {
         // Read once the index is ours: it may have been waited for.
@@ -8594,5 +8600,7 @@ interface Indexing {
   hold: Hold | null;
   readonly touched: Set<string>;
   readonly late: Set<string>;
+  /** Brought back by an undo inside it: indexed once it is committed, and never an error of the door (`reindexUndone`). */
+  readonly undone: Set<string>;
 }
 

@@ -38,6 +38,7 @@ async function lived(label: string, then: (s: Start) => Promise<void>): Promise<
     await laptop.worker();
     await book.forget(laptop, await book.save(laptop, "The *egret* letter was never _posted_."));
     await then({ w, ann, laptop, online: ann.online, book });
+    await w.nothingOfErased();
   } finally {
     await w.close();
   }

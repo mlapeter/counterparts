@@ -465,18 +465,24 @@ describe("signing a computer in", () => {
       const b = (await res.json()) as { access_token?: string; refresh_token?: string };
       return { status: res.status, access: b.access_token ?? "", refresh: b.refresh_token ?? "" };
     };
+    /** So long ago that nobody is taken to be renewing it just now. */
+    const later = (r: Rig, s = 31): void => void r.app.oauth.store.db.run("UPDATE oidc SET consumed_at = consumed_at - ? WHERE model = 'RefreshToken' AND consumed_at IS NOT NULL", s);
+    /** Everything of a person's sign-ins that still opens something. */
+    const live = (r: Rig): string[] => r.app.oauth.store.db.all<{ model: string }>("SELECT model FROM oidc WHERE model IN ('AccessToken', 'RefreshToken') AND consumed_at IS NULL ORDER BY model").map((x) => x.model);
     const works = async (r: Rig, token: string): Promise<boolean> => (await call(r.origin, token, "register", { computer: "cmp_ann", level: 1 })).status === 200;
 
     test("the same refresh token once more gives the computer a sign-in that goes on, for the same account", () =>
       world(async ({ r }) => {
         const me = (await signInComputer(r, { email: ANN })) as SignedIn;
         const one = await renew(r.origin, me.clientId, me.refresh);
+        later(r);
         const again = await renew(r.origin, me.clientId, me.refresh);
         assert.deepEqual([one.status, again.status], [200, 200]);
         assert.ok(await works(r, again.access));
         assert.equal(await works(r, one.access), false, "what was lost is worth nothing");
         // Renewed as always from there, and each of those may lose its answer too.
         const next = await renew(r.origin, me.clientId, again.refresh);
+        later(r);
         const late = await renew(r.origin, me.clientId, again.refresh);
         assert.deepEqual([next.status, late.status], [200, 200]);
         assert.ok(await works(r, late.access));
@@ -488,11 +494,12 @@ describe("signing a computer in", () => {
           const me = (await signInComputer(r, { email: ANN })) as SignedIn;
           const live = await ask(me);
           assert.ok(await works(r, live.access), how);
+          later(r);
           assert.equal((await renew(r.origin, me.clientId, of(me))).status, 400, how);
           assert.equal(await works(r, live.access), false, how);
           assert.equal((await renew(r.origin, me.clientId, live.refresh)).status, 400, how);
         };
-        await ends("a third time", async (me) => (await renew(r.origin, me.clientId, me.refresh), renew(r.origin, me.clientId, me.refresh)));
+        await ends("a third time", async (me) => (await renew(r.origin, me.clientId, me.refresh), later(r), renew(r.origin, me.clientId, me.refresh)));
         await ends("the next one used", async (me) => renew(r.origin, me.clientId, (await renew(r.origin, me.clientId, me.refresh)).refresh));
         await ends("too late", async (me) => {
           const live = await renew(r.origin, me.clientId, me.refresh);
@@ -501,7 +508,62 @@ describe("signing a computer in", () => {
         });
         // The one that was thought lost is used after all.
         let lost = "";
-        await ends("two hold it", async (me) => ((lost = (await renew(r.origin, me.clientId, me.refresh)).refresh), renew(r.origin, me.clientId, me.refresh)), () => lost);
+        await ends("two hold it", async (me) => ((lost = (await renew(r.origin, me.clientId, me.refresh)).refresh), later(r), renew(r.origin, me.clientId, me.refresh)), () => lost);
+      }));
+
+    const TIMES = 20;
+    test("two programs renew it at the same moment, twenty times over: one is first, the other is told to try again, and one sign-in lives", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        let refresh = me.refresh;
+        for (let i = 0; i < TIMES; i++) {
+          r.app.oauth.store.db.run("DELETE FROM oidc WHERE model = 'AccessToken'");
+          const two = await Promise.all([renew(r.origin, me.clientId, refresh), renew(r.origin, me.clientId, refresh)]);
+          assert.deepEqual(two.map((x) => x.status).sort(), [200, 503]);
+          const first = two.find((x) => x.status === 200)!;
+          assert.deepEqual(live(r), ["AccessToken", "RefreshToken"]);
+          assert.ok(await works(r, first.access));
+          refresh = first.refresh;
+        }
+      }));
+
+    test("twenty such pairs at once, and the same again when the first answer was lost", () =>
+      world(async ({ r }) => {
+        const me = (await signInComputer(r, { email: ANN })) as SignedIn;
+        const all = async (): Promise<Given> => {
+          r.app.oauth.store.db.run("DELETE FROM oidc WHERE model = 'AccessToken'");
+          const got = await Promise.all(Array.from({ length: 2 * TIMES }, () => renew(r.origin, me.clientId, me.refresh)));
+          const won = got.filter((x) => x.status === 200);
+          assert.equal(won.length, 1);
+          assert.ok(got.every((x) => x.status === 200 || x.status === 503));
+          assert.deepEqual(live(r), ["AccessToken", "RefreshToken"]);
+          assert.ok(await works(r, won[0]!.access));
+          return won[0]!;
+        };
+        const lost = await all();
+        later(r);
+        const kept = await all();
+        assert.equal(await works(r, lost.access), false);
+        assert.equal((await renew(r.origin, me.clientId, kept.refresh)).status, 200);
+      }));
+
+    test("disconnected on the account page while it is being renewed: no token of it is left, whichever came first", () =>
+      world(async ({ r }) => {
+        let browser: Browser | undefined;
+        for (let i = 0; i < TIMES; i++) {
+          const me = (await signInComputer(r, browser === undefined ? { email: ANN } : { browser })) as SignedIn;
+          browser = me.browser;
+          const person = r.app.accounts.personByIdentity("email", ANN)!;
+          const grants = r.app.oauth.store.grantsOf(person);
+          const asked = [renew(r.origin, me.clientId, me.refresh), renew(r.origin, me.clientId, me.refresh)];
+          // At another point of the renewal each time.
+          for (let k = 0; k < i; k++) await new Promise((next) => setImmediate(next));
+          for (const g of grants) await r.app.oauth.connections.disconnect(person, g.id);
+          const got = await Promise.all(asked);
+          assert.deepEqual(live(r), []);
+          for (const x of got) if (x.status === 200) assert.equal(await works(r, x.access), false);
+          assert.equal((await renew(r.origin, me.clientId, me.refresh)).status, 400);
+        }
       }));
 
     test("another app can't use it so, and an AI's sign-in has no second time", () =>

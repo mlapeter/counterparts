@@ -11,11 +11,13 @@
  * WHAT IS TAKEN BACK IS TAKEN BACK FOR GOOD, whatever order the two come in: the
  * names are kept with the store, not with the log it follows.
  *
- * Ids, moments and fixed reasons. Never a word of anybody's.
+ * Ids, moments and reasons. A reason somebody wrote goes with the erase of either of the two (`forgetStands`, `blankCauses`).
  */
 import { mergeDayArchive } from "./defaults.js";
+import { NO_LONGER_KEPT } from "./kinds.js";
 import { dropWord, lastWord, noteWord, wordsOn } from "./last-word.js";
 import { noteTags } from "./tag-words.js";
+import type { Db } from "../store/db.js";
 import type { MemoryRow, Store } from "../store/index.js";
 import type { SyncTables } from "./tables.js";
 import type { AnyAction, ComputerId, Instant, Ref } from "./types.js";
@@ -63,7 +65,7 @@ function noteSettleBack(t: SyncTables, x: Ref, y: Ref, n: Name): void {
 
 /** Every settle that was taken back, by its two memories. */
 export const settlesBack = (t: SyncTables): { readonly x: Ref; readonly y: Ref; readonly names: readonly Name[] }[] =>
-  t.db.all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE key LIKE 'stand.back.%'").map((r) => {
+  t.db.all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE key >= 'stand.back.' AND key < 'stand.back/'").map((r) => {
     const [x, y] = r.key.slice("stand.back.".length).split(".") as [Ref, Ref];
     return { x, y, names: JSON.parse(r.value) as Name[] };
   });
@@ -86,6 +88,14 @@ export function noteCause(t: SyncTables, old: Ref, c: Cause): void {
   // The same one, told by a computer that no longer had what took its place, and now by one that does.
   if (known !== undefined && (known.by !== null || c.by === null)) return;
   t.set(outKey(old), JSON.stringify([...had.filter((x) => x !== known), { at: c.at, computer: c.computer, by: c.by, why: c.why }]));
+}
+/** This one is erased: what somebody wrote about why another gave way to it goes, here as on the other's row (`tables.ts#blankReasonsOn`). */
+export function blankCauses(db: Db, by: Ref, free: (why: string) => boolean): void {
+  if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_state'") === undefined) return;
+  for (const { key, value } of db.all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE key >= 'stand.out.' AND key < 'stand.out/' AND instr(value, ?) > 0", JSON.stringify(by))) {
+    const had = JSON.parse(value) as Cause[];
+    db.run("UPDATE sync_state SET value = ? WHERE key = ?", JSON.stringify(had.map((c) => (c.by === by && free(c.why) ? { ...c, why: NO_LONGER_KEPT } : c))), key);
+  }
 }
 /** Taken back. `why`: only one that went for that reason, for a settle's own name on both its memories. */
 type Back = Name & { readonly by: Ref | null; readonly why?: string; /** Said by this entry of its own, still to send: its id. */ readonly unsent?: string };
@@ -115,7 +125,7 @@ export function noteSettleUndone(t: SyncTables, x: Ref, y: Ref, n: Name): void {
 export const TWO_SOURCE = "sync";
 export const TWO = "stand.two.";
 /** Does anything still have two successors that these are? */
-export const stillTwo = (t: SyncTables, id: Ref): boolean => t.db.get("SELECT 1 FROM sync_state WHERE key LIKE ? AND instr(value, ?) > 0", `${TWO}%`, id) !== undefined;
+export const stillTwo = (t: SyncTables, id: Ref): boolean => t.db.get("SELECT 1 FROM sync_state WHERE key >= 'stand.two.' AND key < 'stand.two/' AND instr(value, ?) > 0", id) !== undefined;
 /** A memory is erased: what put it away, and what took its place, is asked no more. */
 export function forgetStands(t: SyncTables, id: Ref): void {
   const pairs = list<Ref>(t, `${TWO}${id}`);
@@ -180,7 +190,8 @@ export function coreWord(t: SyncTables, id: Ref): (Name & { readonly id: string;
  * go at all. So it was never said: no word of it stands, and a memory brought back here is still to be told.
  */
 export function unnoteOwn(t: SyncTables, a: { readonly id: string; readonly kind: string; readonly payload: unknown }): void {
-  for (const { key } of t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE 'last.%' AND instr(value, ?) > 0", a.id)) dropWord(t, key, a.id);
+  // Only these leave such a word, and a range of keys is found by the index: a queue of thousands comes by here.
+  if (a.kind === "mark.core" || a.kind === "tag.merge") for (const { key } of t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key >= 'last.' AND key < 'last/' AND instr(value, ?) > 0", a.id)) dropWord(t, key, a.id);
   const p = a.payload as { readonly old?: Ref } | null;
   if (a.kind !== "supersede.undo" || p?.old === undefined) return;
   const old = t.here(p.old);
@@ -212,7 +223,7 @@ export function causeInRow(store: Pick<Store, "versions">, row: MemoryRow): Caus
 
 /** What gave way to this one before it came here. */
 export const waitedFor = (t: SyncTables, by: Ref): readonly Ref[] =>
-  t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE ? AND instr(value, ?) > 0", `${OUT}%`, JSON.stringify(by)).map((r) => r.key.slice(OUT.length));
+  t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key >= 'stand.out.' AND key < 'stand.out/' AND instr(value, ?) > 0", JSON.stringify(by)).map((r) => r.key.slice(OUT.length));
 
 /** What put it out of recall and stands, the latest last. */
 export function causesStanding(store: Pick<Store, "versions" | "row">, t: SyncTables, old: Ref): readonly Cause[] {

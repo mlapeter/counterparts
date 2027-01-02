@@ -8,7 +8,7 @@ const die = (): Promise<never> => {
   process.kill(process.pid, "SIGKILL");
   return new Promise(() => undefined);
 };
-const m = new Machine({ world: { root: a.root, sent: [] } } as unknown as Person, a.name);
+const m = new Machine({ world: { root: a.root, sent: [], heard: (_args: unknown, out: unknown) => out } } as unknown as Person, a.name);
 let seen = 0;
 m.wire = async (path, go) => {
   const mine = path === a.path && ++seen === a.nth;

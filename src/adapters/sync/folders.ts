@@ -14,6 +14,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 
 import { isHome } from "../../core/counterpart-projects.js";
 import { containsSecret } from "../../core/encode/secrets.js";
+import { HANDOFF_ROLE } from "../../core/handoff/index.js";
+import { NO_ADDRESS, STATE } from "../../core/sync/tables.js";
 import { joinFolder } from "../../core/sync/handlers/project-join.js";
 import type { Store } from "../../core/store/index.js";
 import type { ProjectAddress } from "../../core/sync/types.js";
@@ -116,18 +118,31 @@ function remoteUrl(dotGit: string): string | null | undefined {
 }
 
 /**
- * Look at a folder and keep its address; true when that is news. Only with sync
+ * Look at a folder somebody works in, and keep its address; true when that is news. Of two with one address, what
+ * comes from elsewhere goes to the one worked in last (`handlers/birth.ts#folderOf`), so that is kept too. Only with sync
  * on. Cheap enough for a session's start: a few small files, no program run.
  */
 export function noteFolder(store: Store, folder: string): boolean {
+  return look(store, folder, true);
+}
+
+function look(store: Store, folder: string, worked: boolean): boolean {
   if (store.observer || !isAbsolute(folder) || store.syncRead((t) => t.on()) !== true) return false;
   const address = gitAddress(folder);
   const had = store.syncRead((t) => t.addressOf(folder));
+  if (worked && had === address && address !== null) {
+    const other = store.syncRead((t) => t.db.get("SELECT 1 FROM sync_folders WHERE address = ? AND folder != ? AND at >= (SELECT at FROM sync_folders WHERE folder = ?) LIMIT 1", address, folder, folder));
+    if (other != null) store.syncStep((t) => t.setAddress(folder, address, store.now()), { applying: true });
+  }
   // A folder that isn't here just now (an unplugged disk) keeps what was known of it.
   if (had === address || (address === null && had !== undefined)) return false;
   store.syncStep((t) => {
     t.setAddress(folder, address, store.now());
-    if (address !== null) joinFolder(store, t, folder, address);
+    if (address === null) return;
+    joinFolder(store, t, folder, address);
+    // Its handoffs stayed here for want of an address: the next round reads the rows, and they go.
+    const stayed = t.db.get(`SELECT 1 FROM sync_local l JOIN memories m ON m.id = l.memory_id WHERE l.why = ? AND json_valid(m.meta) AND json_extract(m.meta, '$.scope') = ? LIMIT 1`, NO_ADDRESS, folder);
+    if (stayed !== undefined && t.get(STATE.ROWS_OWED) === undefined) t.set(STATE.ROWS_OWED, "new");
   }, { applying: true });
   return address !== null;
 }
@@ -139,7 +154,9 @@ export function noteFolders(store: Store): number {
     const from = store.row(id)?.origin_scope;
     if (typeof from === "string") folders.add(from);
   }
+  // A handoff's folder is in its own bag, and may be one where nothing else was ever saved.
+  for (const r of store.syncRead((t) => t.db.all<{ f: unknown }>("SELECT DISTINCT json_extract(meta, '$.scope') AS f FROM memories WHERE type = 'schema' AND json_valid(meta) AND json_extract(meta, '$.role') = ?", HANDOFF_ROLE)) ?? []) if (typeof r.f === "string") folders.add(r.f);
   let n = 0;
-  for (const f of folders) if (noteFolder(store, f)) n += 1;
+  for (const f of folders) if (look(store, f, false)) n += 1;
   return n;
 }

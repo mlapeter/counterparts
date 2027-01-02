@@ -771,7 +771,7 @@ class Reader {
 
   /** In recall, and the others have it out: somebody took that back while sync was off. */
   private broughtBack(row: MemoryRow): void {
-    this.wasOut ??= new Set(this.store.syncRead((t) => t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE ?", `${OUT}%`).map((r) => r.key.slice(OUT.length))) ?? []);
+    this.wasOut ??= new Set(this.store.syncRead((t) => t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key >= 'stand.out.' AND key < 'stand.out/'").map((r) => r.key.slice(OUT.length))) ?? []);
     if (!this.wasOut.has(row.id)) return;
     // Still out of recall for another reason: only what is noted as taken back.
     for (const c of this.store.syncRead((t) => causesOf(t, row.id).filter((x) => !backIsTold(t, row.id, x) && (row.archived !== 1 || causeBack(t, row.id, x)))) ?? []) {

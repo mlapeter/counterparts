@@ -9,7 +9,9 @@
  * wrote it had before it: an id that night gave for no sentence, what its dream
  * and reflection were shown, the memories of its day, and the page it read.
  * First written by the person or in a session, or come from another computer,
- * it rests on nothing here.
+ * it rests on nothing here. WHAT A NIGHT FIRST WROTE stays as well when that
+ * night had before it a memory that stays by now, whatever it names for the
+ * sentence (`bornAt`): asked when it is sent, of the folders as they are then.
  *
  * WHAT A NIGHT CAN'T HAVE HAD: since 0.3.42 a night isn't shown a folder that is
  * off or read only (`dream/slices.ts`), and with settings that can't be read it
@@ -57,9 +59,13 @@ type Sent = (full: WordsHash) => SentCopy | null;
 const NOT_SAID: Sent = () => null;
 
 export const COPY = "page.copy.";
+/** Null where nothing is written down, or nothing that can be read: then what stays is asked of the folders. */
 export function sentCopy(t: SyncTables, full: WordsHash): SentCopy | null {
-  const json = t.get(`${COPY}${full}`);
-  return json === undefined ? null : (JSON.parse(json) as SentCopy);
+  return readCopy(t.get(`${COPY}${full}`));
+}
+export function readCopy(json: string | undefined): SentCopy | null {
+  const c = json === undefined ? null : (bagOf(json) as Partial<SentCopy>);
+  return c !== null && typeof c.of === "string" && Array.isArray(c.held) && c.held.every((k) => typeof k === "string") ? (c as SentCopy) : null;
 }
 export const noteCopy = (t: SyncTables, full: WordsHash, copy: SentCopy | null): void => t.set(`${COPY}${full}`, copy === null ? null : JSON.stringify(copy));
 /** What a version's copy is called, or its own print: nothing is written down of one that went whole before this was kept. */
@@ -73,13 +79,12 @@ interface NightPage {
   readonly at: Instant;
   /** Every sentence some part of this night was not shown. */
   readonly cut: readonly string[];
-  /** Those no part of it was shown. */
-  readonly unseen: readonly string[];
+  /** Every sentence some part of it was, on this page or one it read before. */
+  readonly shown: readonly string[];
 }
 const NIGHT = "night.page";
 /** Longer than a night and its retries take. */
 const NIGHT_MS = 12 * 3_600_000;
-const NOT_CUT: Pick<NightPage, "cut" | "unseen"> = { cut: [], unseen: [] };
 
 /**
  * Each sentence some night was shown my page without: when last, and to which
@@ -141,22 +146,28 @@ export function unprintNight(t: SyncTables, stands: string): void {
 
 /**
  * The sentences of my page as it stands that a night writing it now wasn't shown,
- * or can't be told to have been. Throws when that can't be told.
+ * or can't be told to have been. Throws when that can't be told. `saw`: those the
+ * writer read on this very page; they count as shown unless some reading was without them.
  */
-export function keptFromNight(store: Store): readonly string[] {
+export function keptFromNight(store: Store, saw: ReadonlySet<string> = new Set()): readonly string[] {
   const id = findPageRow(store);
   const body = id === null ? undefined : store.row(id)?.body;
   if (body === undefined) return [];
   const before = notShown(store);
   const now = new Set(cutNow(store));
-  return [...new Set(pageClaims(body).map(claimKey))].filter((k) => now.has(k) || before[k] !== undefined);
+  return [...new Set(pageClaims(body).map(claimKey))].filter((k) => before[k] !== undefined || (now.has(k) && !saw.has(k)));
 }
 
-/** What this night was shown the page `body` without, for the write that follows. */
-export function nightCut(store: Store, body: string): Pick<NightPage, "cut" | "unseen"> {
+/** What a night that is still going on was shown last. */
+function nightPage(store: Store): NightPage | null {
   const json = store.syncRead((t) => (t.on() ? t.get(NIGHT) : undefined));
   const was = typeof json !== "string" ? null : (readJson(json) as NightPage | null);
-  return was !== null && was.of === hashText(body) && store.now() - was.at < NIGHT_MS ? was : NOT_CUT;
+  return was !== null && Array.isArray(was.shown) && store.now() - was.at < NIGHT_MS ? was : null;
+}
+/** The sentences of the page `body` that no part of this night was shown, for the write that follows. */
+export function nightUnseen(store: Store, body: string): readonly string[] {
+  const was = nightPage(store);
+  return was === null || was.of !== hashText(body) ? [] : was.cut.filter((k) => !was.shown.includes(k));
 }
 
 /** The sentences of my page that a night isn't shown: those that stay here. None with sync off. Written down, so every part of one night is shown the same. */
@@ -170,19 +181,23 @@ function cutNow(store: Store): readonly string[] {
   const t = store.syncRead((x) => (x.on() ? x : undefined)) ?? undefined;
   const id = findPageRow(store);
   const body = id === null ? undefined : store.row(id)?.body;
-  if (t === undefined || body === undefined || !store.foldersStay()) return [];
+  if (t === undefined || body === undefined) return [];
   const of = hashText(body);
+  const was = nightPage(store);
+  const same = was?.of === of ? was : null;
+  const cut = [...new Set([...(same?.cut ?? []), ...(store.foldersStay() ? heldNow(store, t, of) : [])])];
+  // Written down when nothing is cut too: a folder turned off later tonight doesn't undo that it was shown.
+  const shown = [...new Set([...(was?.shown ?? []), ...pageClaims(body).map(claimKey).filter((k) => !cut.includes(k))])];
+  const now = store.now();
+  if (!store.observer && (same === null || cut.length > same.cut.length || shown.length > same.shown.length || now - same.at >= AGAIN_MS)) store.syncStep((x) => x.set(NIGHT, JSON.stringify({ of, at: now, cut, shown } satisfies NightPage)));
+  return cut;
+}
+function heldNow(store: Store, t: SyncTables, of: WordsHash): readonly string[] {
   const pages = new PageHistory(store);
   const sent: Sent = (full) => sentCopy(t, full);
   // What went of it is settled once it went; while it waits, its folder may have been turned off since.
   const went = t.notGone(["page.write"]).length === 0 ? sent(of) : null;
-  const now = pages.copy(pages.last, sent).held.filter((k) => went === null || went.held.includes(k));
-  const was = nightCut(store, body);
-  const first = was === NOT_CUT;
-  if (first && now.length === 0) return [];
-  const next = { of, at: store.now(), cut: [...new Set([...was.cut, ...now])], unseen: first ? now : was.unseen };
-  if (first || next.cut.length > was.cut.length || next.at - (was as NightPage).at >= AGAIN_MS) store.syncStep((x) => x.set(NIGHT, JSON.stringify(next)));
-  return next.cut;
+  return pages.copy(pages.last, sent).held.filter((k) => went === null || went.held.includes(k));
 }
 
 /** How many sentences of the page as it stands the others don't have, as they stay here. */
@@ -254,7 +269,8 @@ export class PageHistory {
   /** Each sentence: the versions that say it, oldest first. */
   private readonly said = new Map<string, number[]>();
   private readonly fencedFrom: number | null;
-  private readonly nights = new Map<number, ReadonlySet<Ref>>();
+  private readonly nights = new Map<string, ReadonlySet<Ref>>();
+  private readonly nightStays = new Map<number, boolean>();
   private readonly stays = new Map<Ref, boolean>();
   private readonly quiet: boolean;
 
@@ -306,23 +322,48 @@ export class PageHistory {
     return on.size > 0 || !this.byNight(born) ? on : this.nightHad(born, sent);
   }
 
+  /**
+   * The night that first wrote this sentence, or -1. WHAT IT NAMED FOR IT ISN'T
+   * ALL IT CAN HAVE TAKEN IT FROM: it can have read one that stays by now, its
+   * folder turned off since, and said that in other words and named another. No
+   * words tell, so what such a night first wrote stays as well, all of it.
+   * Not for a memory saved in a folder that had long been off, by its setting: a
+   * night isn't shown one, and every night of a day with such a save would stay.
+   */
+  private bornAt(i: number, key: string): number {
+    const born = (this.said.get(key) ?? [i])[0] as number;
+    return born <= i && this.byNight(born) ? born : -1;
+  }
+  /** `restsOn`, and all the night that first wrote it had before it. Only for whether it stays. */
+  nearTo(i: number, key: string, sent: Sent): ReadonlySet<Ref> {
+    const born = this.bornAt(i, key);
+    return born < 0 ? this.restsOn(i, key, sent) : new Set([...this.restsOn(i, key, sent), ...this.nightHad(born, sent, true)]);
+  }
+  /** Of a night that names its sources. */
+  private hadWhatStays(i: number, sent: Sent): boolean {
+    let s = this.nightStays.get(i);
+    if (s === undefined) this.nightStays.set(i, (s = [...this.nightHad(i, sent, true)].some((x) => this.staysHere(x))));
+    return s;
+  }
+
   private byNight(i: number): boolean {
     const v = this.all[i] as Read;
     const by = v.meta[PAGE_META_BY];
     return !v.arrived && (by === "writer" || by === "reflection");
   }
 
-  /** What the night that wrote version `i` had before it, as far as it is written down. */
-  private nightHad(i: number, sent: Sent): ReadonlySet<Ref> {
-    const known = this.nights.get(i);
+  /** What the night that wrote version `i` had before it, as far as it is written down. `named`: for a sentence it named sources of. */
+  private nightHad(i: number, sent: Sent, named = false): ReadonlySet<Ref> {
+    const key = `${String(i)} ${String(named)}`;
+    const known = this.nights.get(key);
     if (known !== undefined) return known;
     const v = this.all[i] as Read;
     const cited = new Set((v.trace?.claims ?? []).flatMap((c) => c.cites));
     const day = typeof v.meta[PAGE_META_REVISED_ON] === "string" ? (v.meta[PAGE_META_REVISED_ON] as string) : localDate(v.at, this.store.zone());
     const lived = v.meta[PAGE_META_REVISED_DAY];
-    const on = this.had(day, typeof lived === "number" ? lived : null, this.before(i), i, sent, v.unseen);
+    const on = this.had(day, typeof lived === "number" ? lived : null, this.before(i), i, sent, v.unseen, named);
     for (const x of v.trace?.cites ?? []) if (!cited.has(x)) on.add(x);
-    this.nights.set(i, on);
+    this.nights.set(key, on);
     return on;
   }
 
@@ -339,7 +380,7 @@ export class PageHistory {
   }
 
   /** `b`: the page it read, or -1. `upTo`: the versions before this one may have gone. `unseen`: what it was shown that page without. */
-  private had(day: string, lived: number | null, b: number, upTo: number, sent: Sent, unseen: ReadonlySet<string> = new Set()): Set<Ref> {
+  private had(day: string, lived: number | null, b: number, upTo: number, sent: Sent, unseen: ReadonlySet<string> = new Set(), named = false): Set<Ref> {
     const { store } = this;
     const on = new Set<Ref>();
     // A night is filed under its own date or the day it closes.
@@ -352,12 +393,17 @@ export class PageHistory {
     for (const m of store.syncRead((t) => t.db.all<{ id: string; folder: string | null; created_at: number | null }>("SELECT id, origin_scope AS folder, created_at FROM memories WHERE learned_on IN (?, ?) AND type != 'schema'", ...days)) ?? []) {
       // Saved before its folder was turned off, and that on an earlier day. One saved after says the setting's date isn't the day it was turned off.
       const off = fenced && m.folder !== null ? store.folderFencedSince(m.folder) : null;
-      const shut = off !== null && m.created_at !== null && m.created_at <= off && localDate(off, store.zone()) < day;
+      const shut = off !== null && m.created_at !== null && (named || m.created_at <= off) && localDate(off, store.zone()) < day;
       if (!shut) on.add(m.id);
     }
     // What of that page the others have tells them nothing new.
     const shared = b < 0 ? null : this.shared(upTo, sent);
-    if (b >= 0) for (const key of (this.all[b] as Read).keys) if (shared?.has(key) !== true && !unseen.has(key)) for (const x of this.restsOn(b, key, sent)) on.add(x);
+    const nights = new Set<number>();
+    if (b >= 0) for (const key of (this.all[b] as Read).keys) if (shared?.has(key) !== true && !unseen.has(key)) {
+      for (const x of this.restsOn(b, key, sent)) on.add(x);
+      nights.add(this.bornAt(b, key));
+    }
+    for (const n of nights) if (n >= 0) for (const x of this.nightHad(n, sent, true)) on.add(x);
     return on;
   }
 
@@ -381,7 +427,7 @@ export class PageHistory {
   /** The sentences of version `i` that stay here, as things are set now. */
   private heldOf(i: number, sent: Sent): readonly string[] {
     if (this.quiet) return [];
-    const held = [...(this.all[i] as Read).keys].filter((k) => [...this.restsOn(i, k, sent)].some((x) => this.staysHere(x)));
+    const held = [...(this.all[i] as Read).keys].filter((k) => ((born) => born >= 0 && this.hadWhatStays(born, sent))(this.bornAt(i, k)) || [...this.restsOn(i, k, sent)].some((x) => this.staysHere(x)));
     if (held.length === 0) return held;
     const shared = this.shared(i, sent);
     return held.filter((k) => !shared.has(k));
@@ -628,7 +674,7 @@ const READ = new WeakMap<Store, { readonly of: string; readonly pages: PageHisto
 export function linesRestOn(store: Store, lines: readonly string[]): Ref[] {
   const pages = pagesOf(store);
   if (pages === null) return [];
-  return [...new Set(lines.flatMap((l) => pageClaims(l).map(claimKey)).flatMap((k) => ((i) => (i < 0 ? [] : [...pages.restsOn(i, k)]))(pages.saying(k))))];
+  return [...new Set(lines.flatMap((l) => pageClaims(l).map(claimKey)).flatMap((k) => ((i) => (i < 0 ? [] : [...pages.nearTo(i, k, sentBy(store))]))(pages.saying(k))))];
 }
 
 /** What a night at this moment had before it. Nothing, where nothing stays. */

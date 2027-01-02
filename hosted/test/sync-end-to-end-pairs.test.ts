@@ -1,0 +1,222 @@
+/**
+ * THE HARD LIFE: the same few pairs settled, replaced and taken back over and
+ * over, on two or three computers and the phone at once; sync off and on;
+ * deletes undone by somebody else; clocks wrong by minutes and by days.
+ *
+ * What should have become of a pair that two people settled both ways at wrong
+ * clocks is for the rules of sync to say, and not asked here. Asked is that
+ * EVERY PLACE SAYS THE SAME once all have heard all: each wording in recall, put
+ * away or erased, how each pair stands, and all there is to see of a memory; that
+ * nothing is left to send, and no words of an erased memory.
+ *
+ * `SYNC_E2E_PAIRS=60` runs sixty, `17-17` the seventeenth alone; `SYNC_E2E_MILD=1`
+ * with right clocks, `SYNC_E2E_TAKE_BACKS=1` with each pair taken back once at most, anywhere.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { DAY, HOUR, MINUTE, Machine, World, alike, feel, forget, level, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
+import type { Place, Said } from "./sync-end-to-end-kit.js";
+import { dice, range } from "./sync-end-to-end-dice.js";
+
+const [from, to] = range(process.env["SYNC_E2E_PAIRS"] ?? "0");
+const THINGS = ["kettle", "ladder", "violin"];
+const WHERE = ["in the attic", "behind the stove", "under the stairs", "at the boathouse", "with the neighbours", "in the blue trunk", "on the veranda"];
+
+const TAKE_BACKS = Number(process.env["SYNC_E2E_TAKE_BACKS"] ?? "1000");
+const K7 = (process.env["SYNC_E2E_KNOWN"] ?? "").includes("K-7");
+/** `SYNC_E2E_STEPS=3,17,41`: these steps of the seed alone. */
+const only = process.env["SYNC_E2E_STEPS"] === undefined ? undefined : new Set(process.env["SYNC_E2E_STEPS"].split(",").map(Number));
+
+if (to < from) test.skip("the hard life (SYNC_E2E_PAIRS)", () => undefined);
+for (let seed = from; seed <= to; seed += 1) {
+  test(`the hard life, seed ${String(seed)}`, { timeout: 120_000 }, async () => {
+    let roll = dice(seed * 7919);
+    const one = <T,>(xs: readonly T[]): T | undefined => xs[Math.floor(roll() * xs.length)];
+    const done: string[] = [];
+    const w = await World.open(`pairs${String(seed)}`);
+    try {
+      const ann = w.person("ann@example.com");
+      const machines = [await ann.computer("laptop"), await ann.computer("desk")];
+      if (roll() < 0.5) machines.push(await ann.computer("den"));
+      const places: Place[] = [...machines, ann.online];
+      if (process.env["SYNC_E2E_MILD"] === undefined)
+        for (const m of machines) {
+          const how = roll();
+          m.skew = how < 0.35 ? 0 : how < 0.8 ? Math.round((roll() - 0.5) * 50 * MINUTE) : Math.round((roll() - 0.5) * 6 * DAY);
+          if (m.skew !== 0) done.push(`${m.name}'s clock is wrong by ${String(Math.round(m.skew / MINUTE))} minutes`);
+        }
+      /** Every wording of each thing. */
+      const wordings = new Map<string, string[]>(THINGS.map((t) => [t, []]));
+      const short = new Map<string, string>();
+      let n = 0;
+      const add = (thing: string, id: string): string => {
+        if (!wordings.get(thing)!.includes(id)) wordings.get(thing)!.push(id);
+        if (!short.has(id)) short.set(id, `${thing}${String(wordings.get(thing)!.length)}`);
+        return short.get(id)!;
+      };
+      const words = (thing: string): string => `The ${thing} from Odile is ${one(WHERE)!}, as note n${String((n += 1)).padStart(3, "0")} of hers has it.`;
+      for (const [i, t] of THINGS.entries()) add(t, await save(places[i % places.length]!, words(t)));
+      for (const m of machines) await m.syncOn();
+      await level(...machines);
+      const off = new Set<Machine>();
+      const taken = new Map<string, number>();
+      const spent = (pair: string): boolean => {
+        const so = taken.get(pair) ?? 0;
+        taken.set(pair, so + 1);
+        return so >= TAKE_BACKS;
+      };
+
+      /** Those of a thing that this place has, standing so. */
+      const here = async (p: Place, thing: string, ...is: string[]): Promise<string[]> => {
+        const out: string[] = [];
+        for (const id of wordings.get(thing)!) if (is.includes((await standing(p, id)).is)) out.push(id);
+        return out;
+      };
+      for (let i = 0; i < 110; i += 1) {
+        // Each step rolls its own, so that a failure can be tried again with fewer.
+        if (only !== undefined && !only.has(i)) continue;
+        roll = dice(seed * 7919 + (i + 1) * 104_729);
+        const p = one(places)!;
+        const m = one(machines)!;
+        const thing = one(THINGS)!;
+        const what = roll();
+        if (what < 0.2) {
+          const old = one(await here(p, thing, "live"));
+          if (old === undefined) continue;
+          const how = one(["changed", "corrected", "open"])!;
+          const made = add(thing, await save(p, words(thing), { updates: old, how }));
+          done.push(`${String(i)}. ${p.name}: ${made} replaces ${short.get(old)!} (${how})`);
+        } else if (what < 0.42) {
+          const two = await here(p, thing, "live", "put away");
+          const holds = one(two);
+          const over = one(two.filter((x) => x !== holds));
+          if (holds === undefined || over === undefined) continue;
+          const how = one(["changed", "corrected", "corrected", "open"])!;
+          const why = `as step ${String(i)} has it`;
+          const typed = p instanceof Machine && roll() < 0.8;
+          let said: string;
+          // Somebody settled it before: taken back first, as the answer then says to.
+          const before = typed ? await p.look((s) => s.contradictionBetween(holds, over)) : undefined;
+          if (before?.state === "settled") {
+            if (spent(before.id)) continue;
+            await (p as Machine).cli(["settle", "--undo", before.id]);
+            done.push(`${String(i)}. ${p.name}: takes back ${short.get(before.a)!}/${short.get(before.b)!}, to settle it anew`);
+          }
+          if (typed) {
+            const out = await (p as Machine).cli(["settle", "--holds", holds, "--against", over, "--how", how, "--why", why]);
+            said = out.code === 0 ? "" : `, refused: ${out.text.slice(0, 120)}`;
+          } else {
+            await p.tool("recall", { ids: [holds, over] });
+            const out = await p.tool("remember", { settle: { holds, over, how, why } });
+            const s = (out["settle"] ?? out["settled"] ?? out) as Said;
+            said = s["ok"] === true || s["settled"] === true ? "" : ` -> ${JSON.stringify(s).slice(0, 120)}`;
+          }
+          done.push(`${String(i)}. ${p.name}${typed ? " (typed)" : ""}: ${short.get(holds)!} holds over ${short.get(over)!} (${how})${said}`);
+        } else if (what < 0.56) {
+          const ids = wordings.get(thing)!;
+          const pair = await m.look((s) => s.contradictions({ state: "settled" }).filter((c) => ids.includes(c.a) && ids.includes(c.b)).map((c) => ({ id: c.id, a: c.a, b: c.b })));
+          const c = one(pair);
+          if (c === undefined || spent(c.id)) continue;
+          const out = await m.cli(["settle", "--undo", c.id]);
+          done.push(`${String(i)}. ${m.name}: takes back ${short.get(c.a)!}/${short.get(c.b)!}${out.code === 0 ? "" : `, refused: ${out.text.slice(0, 120)}`}`);
+        } else if (what < 0.64) {
+          const id = one(await here(p, thing, "live"));
+          if (id === undefined || wordings.get(thing)!.length < 2) continue;
+          await forget(p, id);
+          done.push(`${String(i)}. ${p.name}: deletes ${short.get(id)!}`);
+        } else if (what < 0.72) {
+          const id = one(await here(p, thing, "deleted"));
+          if (id === undefined) continue;
+          // K-7 (sync-end-to-end-known.test.ts): with sync off, an undo of a delete the others know of.
+          if (p === m && off.has(m) && !K7 && /deleted|erased/.test((await standing(ann.online, id)).is)) continue;
+          const out = await undo(p, id);
+          done.push(`${String(i)}. ${p.name}: takes the delete of ${short.get(id)!} back${out?.["ok"] === true ? "" : ` -> ${String(out?.["reason"])}`}`);
+        } else if (what < 0.77) {
+          const id = one(await here(p, thing, "live"));
+          if (id === undefined) continue;
+          await feel(p, id, one(["glad", "sad", "calm"])!, `what step${String(i)} brought back`);
+          done.push(`${String(i)}. ${p.name}: feels something about ${short.get(id)!}`);
+        } else if (what < 0.83) {
+          m.offline = !m.offline;
+          done.push(`${String(i)}. ${m.name} goes ${m.offline ? "offline" : "online"}`);
+        } else if (what < 0.89) {
+          if (m.offline) continue;
+          if (off.delete(m)) await m.syncOn();
+          else {
+            await m.syncOff();
+            off.add(m);
+          }
+          done.push(`${String(i)}. ${m.name}: sync ${off.has(m) ? "off" : "on"}`);
+        } else {
+          await m.worker();
+          done.push(`${String(i)}. ${m.name}'s worker runs`);
+        }
+        const days = roll() < 0.06 ? 2 * DAY : 0;
+        if (days > 0) done.push(`${String(i)}. two days pass`);
+        await w.pass(days + Math.floor(roll() * roll() * 4 * HOUR));
+      }
+
+      done.push("everyone hears everyone");
+      for (const m of machines) {
+        m.offline = false;
+        if (off.has(m)) await m.syncOn();
+      }
+      await level(...machines);
+      // Past every delete's day, by the slowest clock too.
+      for (let d = 0; d < 5; d += 1) {
+        await w.pass(30 * HOUR);
+        for (const m of machines) await m.worker();
+      }
+      await level(...machines);
+
+      const stand = async (p: Place): Promise<Record<string, string>> => {
+        const out: Record<string, string> = {};
+        for (const [id, name] of short) {
+          const { is } = await standing(p, id);
+          out[name] = is === "never here" ? "erased" : is;
+        }
+        return out;
+      };
+      const pairs = async (p: Place): Promise<readonly string[]> =>
+        (await p.look((s) => s.contradictions({ limit: 100_000 }).map((c) => ({ two: [c.a, c.b].map((x) => s.syncRead((t) => t.here(x)) ?? x), how: c.state === "settled" ? `${c.how ?? ""} ${c.holds === null ? "" : `${short.get(c.holds) ?? "?"} holds`}` : c.state }))))
+          // One taken back is as none.
+          .filter((c) => c.how !== "withdrawn" && c.two.every((x) => short.has(x)))
+          .map((c) => `${c.two.map((x) => short.get(x)!).sort().join("/")} ${c.how}`)
+          .sort();
+      const [first, ...rest] = places as [Place, ...Place[]];
+      const wrong: string[] = [];
+      const say = async (what: string, f: () => Promise<void>): Promise<void> => {
+        try {
+          await f();
+        } catch (err) {
+          wrong.push(`${what}: ${err instanceof Error ? err.message.replace(/\n\n/g, "\n").slice(0, 900) : String(err)}`);
+        }
+      };
+      const a = await stand(first);
+      for (const p of rest) {
+        const b = await stand(p);
+        for (const k of Object.keys(a)) if (a[k] !== b[k]) wrong.push(`STANDS ${k}: ${first.name} ${a[k]!}, ${p.name} ${b[k]!}`);
+      }
+      // With one of the two erased there is no pair to show anybody.
+      const whole = (x: string): boolean => x.split(" ")[0]!.split("/").every((n) => a[n] !== "erased");
+      const pa = (await pairs(first)).filter(whole);
+      for (const p of rest) {
+        const pb = (await pairs(p)).filter(whole);
+        for (const x of pa) if (!pb.includes(x)) wrong.push(`PAIR only ${first.name}, not ${p.name}: ${x}`);
+        for (const x of pb) if (!pa.includes(x)) wrong.push(`PAIR only ${p.name}, not ${first.name}: ${x}`);
+      }
+      if (!wrong.some((x) => x.startsWith("STANDS"))) await say("ALIKE", async () => await alike(...places));
+      // Refused since its memory is erased, or was when this came: nothing to do, and nobody is told (`adapters/sync/state.ts`).
+      for (const p of places) await say("LEFT", async () => await settled(p, ["undone", "erased", "too-late"]));
+      await say("ERASED", async () => await w.nothingOfErased());
+      if (process.env["SYNC_E2E_TOLD"] !== undefined) console.log(`seed ${String(seed)}:\n  ${done.join("\n  ")}`);
+      assert.deepEqual(wrong, [], wrong.join("\n"));
+    } catch (err) {
+      if (err instanceof Error) err.message = `seed ${String(seed)}:\n  ${done.join("\n  ")}\n${err.message}`;
+      throw err;
+    } finally {
+      await w.close();
+    }
+  });
+}

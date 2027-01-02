@@ -38,8 +38,8 @@ export function folderNow(storeDir: string): Folder {
   const s = statSync(storeDir, { bigint: true });
   return {
     ino: String(s.ino),
-    // Where there is none, some answer with the time of the last change.
-    made: s.birthtimeMs > 0n && s.birthtimeMs < s.ctimeMs ? Number(s.birthtimeMs) : null,
+    // Where there is none, some answer with the time of the last change. Told apart by the nanosecond: a new folder is often changed in its first millisecond.
+    made: s.birthtimeNs > 0n && s.birthtimeNs < s.ctimeNs ? Number(s.birthtimeMs) : null,
     path: realpathSync(storeDir),
   };
 }

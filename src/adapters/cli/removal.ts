@@ -1659,7 +1659,6 @@ export function finishBeside(store: Store, opts: { onEvent?: RemovalOptions["onE
   return [...still];
 }
 
-
 function waitingBeside(store: Store): ReturnType<typeof besideWaiting> {
   try {
     return besideWaiting(store);

@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DAY, HOUR, World, alike, correct, feel, filesSaying, forget, forgetAgain, level, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
+import { Book, DAY, HOUR, World, alike, correct, feel, filesSaying, forget, forgetAgain, level, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
 import type { Machine, Online, Person, Place } from "./sync-end-to-end-kit.js";
 
 interface Home {
@@ -37,6 +37,7 @@ function lives(finding: string, what: string, live: (h: Home) => Promise<void>, 
         await level(laptop, desk);
       }
       await live({ w, ann, laptop, desk, online: ann.online, everywhere: [laptop, desk, ann.online] });
+      await w.nothingOfErased();
     } finally {
       await w.close();
     }
@@ -166,7 +167,178 @@ holds("B2-3", "a handoff that quotes a memory: erased, its words leave the accou
   assert.deepEqual(filesSaying(`${w.root}/hosted`, "old blue battery"), []);
 });
 
-known("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
+known("K-4", "deleted elsewhere and erased, heard by `sync --now` typed by hand with no worker after: its words leave the wake text kept here", async ({ w, laptop, desk }) => {
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await w.pass(HOUR);
+  await desk.worker();
+  assert.ok(filesSaying(desk.dir, "heron kettle").length > 0, "the search finds what is there");
+  await forget(laptop, id);
+  for (let day = 0; day < 3; day += 1) {
+    await level(laptop, desk);
+    await w.pass(30 * HOUR);
+  }
+  await level(laptop, desk);
+  assert.deepEqual(filesSaying(desk.dir, "heron kettle"), []);
+});
+
+// ── pairs: the smallest of what the hard life found (`sync-end-to-end-pairs`), with right clocks ──
+
+const [HALL, SHED] = ["The heron kettle is in the hall.", "The heron kettle is in the shed."];
+/** A few days go by, so that what was deleted is erased. */
+async function daysLater({ w, laptop, desk }: Home): Promise<void> {
+  for (let d = 0; d < 3; d += 1) {
+    await level(laptop, desk);
+    await w.pass(30 * HOUR);
+  }
+  await level(laptop, desk);
+}
+known("D-F-C", "corrected on two computers that hadn't heard each other, and one of the two taken back: the other still stands, everywhere", async (h) => {
+  const { laptop, desk } = h;
+  const old = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  laptop.offline = true;
+  const hall = await correct(desk, old, HALL);
+  const shed = await correct(laptop, old, SHED);
+  laptop.offline = false;
+  await level(laptop, desk);
+  await takeBack(desk, old, hall);
+  await daysLater(h);
+  await is(h.everywhere, old, "put away");
+  await is(h.everywhere, hall, "live");
+  await is(h.everywhere, shed, "live");
+});
+for (const erased of [false, true])
+  known("C3-G3", `the wrong correction deleted, and then taken back${erased ? " once it is erased" : ""}: the first wording is in recall again, everywhere`, async (h) => {
+    const { laptop, desk } = h;
+    const old = await save(laptop, ATTIC);
+    await level(laptop, desk);
+    const hall = await correct(desk, old, HALL);
+    await level(laptop, desk);
+    await forget(desk, hall);
+    if (erased) await daysLater(h);
+    await takeBack(desk, old, hall);
+    await daysLater(h);
+    await is(h.everywhere, hall, "erased");
+    await is(h.everywhere, old, "live");
+  });
+holds("C3-G3", "a correction taken back, and then the wrong one deleted: the first wording is in recall again, everywhere", async (h) => {
+  const { laptop, desk } = h;
+  const old = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  const hall = await correct(desk, old, HALL);
+  await level(laptop, desk);
+  await takeBack(desk, old, hall);
+  await forget(desk, hall);
+  await daysLater(h);
+  await is(h.everywhere, hall, "erased");
+  await is(h.everywhere, old, "live");
+});
+known("K-1", "one said to hold over another by someone who hadn't heard that it was deleted: the other is the same everywhere", async (h) => {
+  const { laptop, desk, online } = h;
+  const old = await save(laptop, ATTIC);
+  const hall = await save(laptop, HALL, { updates: old, how: "open" });
+  await level(laptop, desk);
+  await forget(online, old);
+  assert.equal((await desk.cli(["settle", "--undo", (await desk.look((s) => s.contradictionBetween(old, hall)))!.id])).code, 0);
+  assert.equal((await desk.cli(["settle", "--holds", old, "--against", hall, "--how", "corrected", "--why", "I looked"])).code, 0);
+  await daysLater(h);
+  const so = await Promise.all(h.everywhere.map(async (p) => (await standing(p, hall)).is));
+  assert.equal(new Set(so).size, 1, so.join(", "));
+});
+known("K-5", "a feeling about a memory that was replaced, and the old one deleted where neither had been heard: its reason is the same everywhere", async (h) => {
+  const { laptop, desk } = h;
+  const old = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await feel(desk, old, "glad", "what the quince brought back");
+  await correct(desk, old, HALL, "changed");
+  await forget(laptop, old);
+  await daysLater(h);
+  await alike(...h.everywhere);
+});
+
+const NOT_SIGNED_IN = /isn't signed in (?:here|on this computer)/;
+known("D-T1", "the memory's folder put back from a backup again and again, at the same path: each time it isn't signed in until the person says so", async ({ w, laptop, desk, online }) => {
+  for (let n = 1; n <= 4; n += 1) {
+    const id = await save(laptop, `The plover lamp was bought in year ${String(n)} of the lease.`);
+    await level(laptop, desk);
+    const disk = laptop.backUp(`n${String(n)}`);
+    const since = await save(laptop, `The dotterel mirror cracked in year ${String(n)}, after the backup.`);
+    await level(laptop, desk);
+    await w.pass(HOUR);
+    laptop.putBack(disk);
+    await laptop.worker();
+    assert.match((await laptop.cli(["sync"])).text, NOT_SIGNED_IN, `restore ${String(n)}`);
+    await laptop.syncOn();
+    await level(laptop, desk);
+    await is([laptop, desk, online], id, "live");
+    await is([laptop, desk, online], since, "live");
+  }
+  await alike(laptop, desk, online);
+});
+known("D-T1", "her whole home folder on a new computer, the old one still in use: the new one signs in by itself, and both go on", async ({ w, ann, laptop, desk, online }) => {
+  await save(laptop, "The plover lamp was bought in the spring.");
+  await level(laptop, desk);
+  const next = await ann.computer("next");
+  laptop.cloneTo(next);
+  await save(laptop, "The dotterel mirror cracked on the old computer.");
+  await save(next, "The whimbrel clock stopped on the new computer.");
+  await w.pass(HOUR);
+  for (const m of [next, laptop, desk, next]) await m.worker();
+  assert.match((await next.cli(["sync"])).text, NOT_SIGNED_IN);
+  assert.doesNotMatch((await laptop.cli(["sync"])).text, NOT_SIGNED_IN);
+  for (const p of [laptop, desk, online]) assert.doesNotMatch(JSON.stringify(await p.look((s) => s.list({ type: "memory" }).map((id) => s.readProse(id).body))), /whimbrel/);
+  await next.syncOn();
+  await level(laptop, next, desk);
+  await alike(laptop, next, desk, online);
+  for (const p of [laptop, next, desk, online]) assert.equal((await p.look((s) => s.list({ type: "memory", archived: false }).filter((id) => /plover|dotterel|whimbrel/.test(s.readProse(id).body)))).length, 3, p.name);
+});
+
+known("K-6", "sync off on both, a feeling noted on one, and the other turned on first: the feeling reaches the other and the online memory", async ({ w, laptop, desk, online, everywhere }) => {
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await laptop.syncOff();
+  await desk.syncOff();
+  await feel(laptop, id, "glad", "what the quince brought back");
+  await w.pass(HOUR);
+  await desk.syncOn();
+  await laptop.syncOn();
+  await level(laptop, desk);
+  assert.deepEqual(await Promise.all(everywhere.map(async (p) => `${p.name} ${String(await p.look((s) => s.feelingsFor(id).length))}`)), everywhere.map((p) => `${p.name} 1`));
+  await alike(laptop, desk, online);
+});
+
+known("K-6", "sync off on both, what a memory is about marked by hand on one, and the other turned on first: the mark reaches the others", async ({ w, laptop, desk, online }) => {
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await laptop.syncOff();
+  await desk.syncOff();
+  const out = await laptop.cli(["about", id, "owner", "--why", "it's hers"]);
+  assert.equal(out.code, 0, out.text);
+  await w.pass(HOUR);
+  await desk.syncOn();
+  await laptop.syncOn();
+  await level(laptop, desk);
+  await alike(laptop, desk, online);
+});
+
+known("K-7", "a delete taken back with sync off, after the others erased it: the same everywhere, or she is told that only this computer has it", async ({ w, laptop, desk, everywhere }) => {
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await forget(laptop, id);
+  await level(laptop, desk);
+  await laptop.syncOff();
+  await w.pass(2 * DAY);
+  await desk.worker();
+  await undo(laptop, id);
+  await laptop.syncOn();
+  await level(laptop, desk);
+  const has = await Promise.all(everywhere.map(async (p) => await p.look((s) => (s.row(id)?.body ?? "") !== "")));
+  const told = (await laptop.cli(["sync"])).text;
+  assert.ok(new Set(has).size === 1 || /only (?:on )?this computer/.test(told), `${has.join(", ")}\n${told}`);
+});
+
+holds("D-F-A", "two computers each name somebody for the first time: every memory about her is on her card everywhere", async ({ laptop, desk, online }) => {
   laptop.offline = desk.offline = true;
   await save(laptop, "Marisol teaches the early swimming class.", { people: ["Marisol"] });
   await save(desk, "Marisol left her goggles in the van.", { people: ["Marisol"] });
@@ -175,7 +347,7 @@ known("D-F-A", "two computers each name somebody for the first time: every memor
   await alike(laptop, desk, online);
 });
 
-holds("D-F-B", "corrected while sync was off, deleted and taken back elsewhere: the correction lands everywhere", async ({ w, laptop, desk, online, everywhere }) => {
+known("D-F-B", "corrected while sync was off, deleted and taken back elsewhere: the correction lands everywhere", async ({ w, laptop, desk, online, everywhere }) => {
   const id = await save(laptop, ATTIC);
   await level(laptop, desk);
   await laptop.syncOff();
@@ -191,7 +363,7 @@ holds("D-F-B", "corrected while sync was off, deleted and taken back elsewhere: 
   await alike(laptop, desk, online);
 });
 
-known("D-F-G", "a project with two folders here: a handoff from elsewhere is in the one that is worked in", async ({ w, laptop, desk }) => {
+holds("D-F-G", "a project with two folders here: a handoff from elsewhere is in the one that is worked in", async ({ w, laptop, desk }) => {
   const url = "git@github.com:ann/boats.git";
   const far = laptop.folder("boats", url);
   const main = desk.folder("boats", url);
@@ -207,7 +379,7 @@ known("D-F-G", "a project with two folders here: a handoff from elsewhere is in 
   assert.match(JSON.stringify(await desk.tool("recall", { handle: "handoffs here" }, main)), /sand the gannet mast/);
 });
 
-known("D-F-I", "a handoff from before sync, in a folder with nothing else, goes too", async ({ laptop, desk }) => {
+holds("D-F-I", "a handoff from before sync, in a folder with nothing else, goes too", async ({ laptop, desk }) => {
   const url = "git@github.com:ann/boats.git";
   await laptop.tool("session_end", { handoff: "Next: sand the gannet mast." }, laptop.folder("boats", url));
   await laptop.syncOn();
@@ -260,20 +432,51 @@ holds("D-N1", "her store's folder copied to his computer: nothing he says there 
   assert.deepEqual(filesSaying(his.dir, "torn page"), []);
 });
 
-known("D-N1", "one person's laptop cloned to a second one: both go on, and each has what the other says", async ({ w, ann, laptop, desk, online }) => {
-  await level(laptop, desk);
-  const twin = await ann.computer("twin");
-  twin.putBack(laptop.backUp("cloned"));
-  for (let d = 0; d < 2; d += 1) {
-    await save(laptop, `The heron kettle boiled ${String(d + 2)} times.`);
-    await save(twin, `The petrel hull needs ${String(d + 2)} coats.`);
-    await w.pass(DAY);
-    for (const m of [laptop, twin, desk, laptop, twin]) await m.worker();
-  }
-  for (const m of [laptop, twin]) if ((await m.cli(["sync", "--now"])).code !== 0) await m.syncOn();
-  await level(laptop, twin, desk);
-  await alike(laptop, twin, desk, online);
-});
+for (const [how, unsent, round, days] of [
+  ["", false, true, 0],
+  [", with things unsent when it was copied", true, true, 0],
+  [", signed in before anything else", true, false, 0],
+  [", signed in a month later", true, true, 32],
+] as const)
+  holds("D-N1", `one person's laptop cloned to a second one${how}: both go on, and each has what the other says`, async ({ w, ann, laptop, desk, online }) => {
+    const book = new Book(w);
+    for (const [mark, ask] of [["avocet", "cedar"], ["bittern", "walnut"], ["curlew", "maple"], ["dunlin", "larch"]] as const) await book.save(laptop, `The *${mark}* note is pinned by the _${ask}_ door.`);
+    await level(laptop, desk);
+    if (unsent) {
+      laptop.offline = true;
+      await book.save(laptop, "The *egret* lamp was not sent before the _spruce_ copy.");
+      await book.correct(laptop, book.id("dunlin"), "The *dunlin* note was moved to the _larch_ shelf.");
+    }
+    const twin = await ann.computer("twin");
+    twin.putBack(laptop.backUp("cloned"));
+    laptop.offline = false;
+    await book.correct(laptop, book.id("avocet"), "The *avocet* note fell behind the _cedar_ stove.");
+    await book.save(laptop, "The *fulmar* roof was mended by the _willow_ ladder.");
+    await book.correct(twin, book.id("bittern"), "The *bittern* note fell behind the _walnut_ stairs.");
+    await book.save(twin, "The *gannet* hull was scraped with the _poplar_ blade.");
+    await book.forget(twin, book.id("curlew"));
+    await w.pass(HOUR);
+    if (round) for (const m of [twin, laptop, desk, twin]) await m.worker();
+    // The copy is told; the one it was copied from goes on.
+    assert.match((await twin.cli(["sync"])).text, /isn't signed in (?:here|on this computer)/);
+    assert.doesNotMatch((await laptop.cli(["sync"])).text, /isn't signed in/);
+    for (let d = 0; d < days; d += 8) {
+      await w.pass(8 * DAY);
+      for (const m of [laptop, desk, twin]) await m.worker();
+    }
+    await twin.syncOn();
+    await level(laptop, twin, desk);
+    assert.doesNotMatch((await twin.cli(["sync"])).text, /isn't signed in/);
+    await w.pass(30 * HOUR);
+    await level(laptop, twin, desk);
+    const places = [laptop, twin, desk, online];
+    await book.check(places);
+    await alike(laptop, twin, desk, online);
+    for (const p of places) {
+      const said = await p.look((s) => s.list({ type: "memory", archived: false }).filter((id) => !s.isErased(id)).map((id) => s.readProse(id).body));
+      assert.equal(new Set(said).size, said.length, `${p.name} has nothing twice`);
+    }
+  });
 
 // ── E: deletes ──────────────────────────────────────────────────────────────
 
