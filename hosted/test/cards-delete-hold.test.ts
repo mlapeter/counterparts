@@ -14,7 +14,8 @@
  * Hermetic: a temp data root, removed after. No network, no bucket, no live store. Every name and word is made up.
  */
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inflateRawSync } from "node:zlib";
@@ -24,7 +25,7 @@ import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
 import { localDate } from "../../src/core/time.js";
 import { FACT_ORSOLYA, localWithCards, placeUnder } from "./cards-local.js";
 import { tempRoot, tool } from "./helpers.js";
-import { bearer, connect, csrfOf, rig } from "./oauth-rig.js";
+import { bearer, connect, csrfOf, filesAnew, rig } from "./oauth-rig.js";
 
 type Json = Record<string, unknown>;
 const TICK_MS = 20;
@@ -74,13 +75,17 @@ test("a memory deleted in chat takes the leftover card fact written from it: hel
     const inside = <T>(fn: (s: McpServer) => T | Promise<T>): Promise<T> =>
       (r.app as unknown as { tenants: { withTenant: (id: string, o: object, f: (t: unknown, s: McpServer) => Promise<T>) => Promise<T> } }).tenants.withTenant(storeId, {}, async (_t, s) => fn(s));
     const denied = (id: string): Promise<boolean> => inside((s) => s.counterpart.store.deniedIds().includes(id));
-    /** Every byte the store keeps on disk, as text: the database and whatever sits beside it. */
+    /**
+     * Every byte the store keeps on disk, as text: the database and whatever sits beside it. Read by ANOTHER process
+     * (`cat`): a process that opens and closes a database's file itself gives up every lock it holds on it (POSIX), and
+     * the process that writes the files anew would then take away a log the server still uses.
+     */
     const onDisk = (): string => {
       const out: string[] = [];
       const walk = (dir: string): void => {
         for (const e of readdirSync(dir, { withFileTypes: true })) {
           if (e.isDirectory()) walk(join(dir, e.name));
-          else out.push(readFileSync(join(dir, e.name)).toString("latin1"));
+          else out.push(execFileSync("cat", [join(dir, e.name)], { maxBuffer: 1 << 28 }).toString("latin1"));
         }
       };
       walk(tenantsDir);
@@ -163,9 +168,13 @@ test("a memory deleted in chat takes the leftover card fact written from it: hel
     assert.equal((await call("delete_memory", { session, id: src }))["reason"], "held");
     clock.at += REMOVAL_HOLD_MS + 60_000;
     const complete = (id: string): Promise<boolean> => inside((s) => s.counterpart.store.removalRecord(id).some((x) => x.stage === "complete"));
-    await until(() => complete(src), "the timer's erase");
-    await until(() => complete(fact), "the fact's erase");
-    assert.equal(await inside((s) => s.counterpart.store.row(fact)?.body), "");
+    for (const id of [src, fact]) await until(() => inside((s) => s.counterpart.store.row(id)?.body === ""), "the timer's erase");
+    assert.deepEqual(await reads(), nowhere);
+    // The files are written anew after it, the index once the person has been quiet for a minute of this clock, which
+    // stands still unless it is moved. Only then does the record say `complete`, for the memory and for its fact.
+    await until(() => r.app.accounts.rewrite(storeId) !== null || complete(src), "what is left for later");
+    await filesAnew(r.app, storeId, clock);
+    assert.deepEqual([await complete(src), await complete(fact)], [true, true]);
     assert.deepEqual(await reads(), nowhere);
     const disk = onDisk();
     for (const words of ["Quillfeather", "baker by trade"]) assert.ok(!disk.includes(words), `"${words}" is still in the store's files`);

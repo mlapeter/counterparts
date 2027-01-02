@@ -226,7 +226,9 @@ describe("a store's files after an erase", () => {
       await until(gate.waiting);
       const first = own();
       const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "wake", arguments: {} } });
-      const sockets = Array.from({ length: 3 }, () => {
+      // bun 1.3 tells its server nothing of a hang-up after the body was read (INTERFACE-GAPS §50): there, those three
+      // keep their places until their turn. The hosted server runs on Node, which says so at once.
+      const sockets = Array.from({ length: process.versions.bun === undefined ? 3 : 0 }, () => {
         const s = dial(Number(new URL(r.origin).port), "127.0.0.1");
         s.on("error", () => undefined);
         s.write(`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nAuthorization: Bearer ${auth.access}\r\nContent-Length: ${String(body.length)}\r\n\r\n${body}`);
