@@ -22,8 +22,9 @@ import type { StoreOptions } from "../src/core/store/index.js";
 const log = process.env["SYNC_FORCED_LOG"];
 const real = Store.open.bind(Store);
 
-Store.open = (opts?: StoreOptions): Store => {
-  const store = real(opts as StoreOptions);
+// As it was called: no folder named and `undefined` in its place are not the same to the store.
+Store.open = (...opts: [StoreOptions?]): Store => {
+  const store = real(...(opts as [StoreOptions]));
   if (store.observer) return store;
   try {
     // As a folder that sends; an opener with settings of its own says so after this.
