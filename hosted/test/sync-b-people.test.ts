@@ -35,19 +35,23 @@ const card = async (p: Place, name: string): Promise<{ id: string; body: string;
     return { id, body: s.readProse(id).body, about: s.list({ type: "memory", archived: false }).filter((m) => s.subjectsOf(m).some((x) => (typeof x === "string" ? x : (x as { subject_id: string }).subject_id) === id)).map((m) => s.readProse(m).body).sort() };
   });
 
-// Three computers name her apart, each on another of its days. Whoever comes back first, she has one card with everything on it, born when she was first named.
-for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]])
-  story(`named first on three computers apart, each on another day of its own; they come back in the order ${order.join(", ")}`, ["laptop", "desk", "attic"], async (w, ann, ms) => {
+// Three computers name her apart, each on one of its own days: on two of them it may be the same one. Whoever comes back first, she has one card with everything on it, born when she was first named.
+for (const [order, days] of [[[0, 1, 2], [0, 2, 4]], [[2, 1, 0], [0, 2, 4]], [[1, 2, 0], [0, 2, 4]], [[0, 2, 1], [0, 2, 4]], [[1, 2, 0], [0, 2, 0]], [[2, 1, 0], [0, 2, 0]]] as const)
+  story(`named first on three computers apart, with ${days.join(", ")} days lived before; they come back in the order ${order.join(", ")}`, ["laptop", "desk", "attic"], async (w, ann, ms) => {
     for (const m of ms) m.offline = true;
     for (const [n, m] of ms.entries()) {
-      // Another of its days each time: the attic computer's fourth, say.
-      for (let d = 0; d < n * 2; d += 1) {
+      for (let d = 0; d < days[n]!; d += 1) {
         await save(m, `The ${m.name} gate was painted, coat ${String(d)}.`);
+        // A day counts as lived there once the worker has run.
+        await m.worker();
         await w.pass(DAY);
+        await m.worker();
       }
       await save(m, `Marisol was at the ${m.name} gate.`, { people: ["Marisol"] });
       time.pass(60_000);
     }
+    const born = await Promise.all(ms.map(async (m) => /lived day \d+/.exec((await card(m, "Marisol")).body)?.[0]));
+    assert.ok(new Set(born).size > 1, born.join());
     for (const n of order) {
       ms[n]!.offline = false;
       await level(...ms.filter((m) => !m.offline));
@@ -56,7 +60,7 @@ for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]])
     await alike(...ms, ann.online);
     for (const p of [...ms, ann.online]) assert.equal((await card(p, "Marisol")).about.length, 3, p.name);
     const first = await card(ms[0]!, "Marisol");
-    assert.match(first.body, /Born by mention/);
+    assert.ok(first.body.includes(`${born[0]!}.`), `${born.join()}: ${first.body}`);
   });
 
 // What somebody wrote on her card stands, though the other computer only heard her name later.

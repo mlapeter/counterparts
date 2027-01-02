@@ -241,7 +241,8 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier }: Carried, nam
   const [stub, theirStub] = [isPlaceholder(row.body, row.title), isPlaceholder(m.body, m.title)];
   // Words somebody wrote stand over those a card is born with; of two births, the first.
   const wins = stub !== theirStub ? stub : stub ? action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.body < row.body) : later(theirs, mine);
-  const take = (!bodies && m.title === row.title) || heldWording(store, id, m) ? false : bodies ? wins : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
+  // Two births can read the same, so that one is a version here says nothing.
+  const take = (!bodies && m.title === row.title) || (!(stub && theirStub) && heldWording(store, id, m)) ? false : bodies ? wins : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
   const patch: Record<string, unknown> = {};
   for (const f of FIELDS) {
     if (f === "learnedOn" || f === "body" || f === "title") continue;
