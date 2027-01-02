@@ -69,10 +69,10 @@ export const supersede: Handler<"supersede"> = ({ store, tables, action, payload
 export const supersedeUndo: Handler<"supersede.undo"> = ({ store, tables, action, payload, here }) => {
   const old = here(payload.old);
   const row = store.row(old);
+  if (row === undefined || row.archived_reason === null) return { is: "already" };
+  // Nothing took its place here, or it arrived out of recall, which doesn't say what did: taken back when it went for that reason.
   // Replaced by another since: that one is not what was taken back.
-  if (row === undefined || row.archived_reason === null || row.superseded_by !== (payload.by === null ? null : here(payload.by))) return { is: "already" };
-  // Nothing took its place: only what took it out of recall there is taken back here.
-  if (payload.by === null && row.archived_reason !== payload.reason) return { is: "already" };
+  if (row.superseded_by === null ? row.archived_reason !== payload.reason : payload.by === null || row.superseded_by !== here(payload.by)) return { is: "already" };
   const stamps = stampsOf(store, tables, old);
   if (!store.restoreSuperseded(old, row.archived_reason, { authoredAt: action.at })) return { is: "already" };
   setStamps(store, tables, old, { ...stamps, [REPLACED]: [action.at, action.computer] });
