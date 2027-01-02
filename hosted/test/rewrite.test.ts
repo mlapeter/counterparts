@@ -10,8 +10,10 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { holdForRemoval } from "../../src/core/removal-hold.js";
+import { openDb } from "../../src/core/store/db.js";
 import { FILES_OWED_KEY, REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
+import { paths } from "../../src/core/store/paths.js";
 import type { AppOptions } from "../src/app.js";
 import { startHelper } from "../src/clear-file.js";
 import type { Helper } from "../src/clear-file.js";
@@ -30,6 +32,8 @@ interface Served {
   readonly storeId: string;
   /** A call of the person's own, and one of somebody else's. */
   readonly own: () => Promise<unknown>;
+  /** Any tool, as the person's AI calls it. */
+  readonly call: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   readonly other: () => Promise<unknown>;
   readonly inStore: <T>(fn: (s: Store) => T) => Promise<T>;
   /** A long memory with this word at its beginning, in its middle and at its end, and a day later it is erased. */
@@ -44,7 +48,8 @@ async function served(extra: Partial<AppOptions>, run: (s: Served) => Promise<vo
   const r = await rig(root, { now: () => clock.at, ...extra });
   try {
     const who = await connect(r, { email: "ann@example.com" });
-    const own = (): Promise<unknown> => tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    const call = (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => tool(`${r.origin}/mcp`, name, args, bearer(who.access));
+    const own = (): Promise<unknown> => call("wake", {});
     await own();
     const storeId = r.app.accounts.liveStoreIds()[0]!;
     const else_ = await connect(r, { email: "bert@example.com" });
@@ -53,7 +58,7 @@ async function served(extra: Partial<AppOptions>, run: (s: Served) => Promise<vo
     const inStore = <T>(fn: (s: Store) => T): Promise<T> => r.app.tenants.withTenant(storeId, {}, (t, server) => t.serial(async () => fn(server.counterpart.store)));
     const dir = join(tenantDir(r.app.tenants.root, storeId), "store");
     await run({
-      r, clock, storeId, own, other, inStore,
+      r, clock, storeId, own, call, other, inStore,
       erased: async (word) => {
         const id = await inStore((s) => {
           const fill = Array.from({ length: 2_500 }, (_, i) => `plank${String(i)}`).join(" ");
@@ -124,6 +129,40 @@ describe("a store's files after an erase", () => {
         assert.equal(answered, false, file);
         gate.go();
         await call;
+        await pass;
+      }
+      assert.equal(r.app.accounts.rewrite(storeId), null);
+    });
+  });
+
+  test("what the person's AI sends meanwhile is late and never an error: a save, a search and a delete, with the file locked", { timeout: 60_000 }, () => {
+    const gate = gated();
+    return served({ startRewriting: gate.start }, async ({ r, clock, storeId, call, inStore, erased }) => {
+      await erased("ottermoss");
+      const session = (await call("wake", {}))["session"];
+      for (const file of ["store", "index"] as const) {
+        const old = (await call("remember", { session, text: `The ferry to Larkholm leaves on platform ${file}.` }))["id"] as string;
+        await call("recall", { session, ids: [old] });
+        clock.at += QUIET_MS + 1;
+        const pass = r.app.rewriteFiles();
+        await until(gate.waiting);
+        // As the other process has it.
+        const dir = join(tenantDir(r.app.tenants.root, storeId), "store");
+        const theirs = openDb(file === "store" ? paths.operational(dir) : paths.cache(dir));
+        theirs.exec("BEGIN IMMEDIATE");
+        const text = `Tamsin paints the ${file} boat on Thursdays.`;
+        let came = 0;
+        const calls = [call("remember", { session, text }), call("recall", { session, question: `Who paints the ${file} boat?` }), call("delete_memory", { session, id: old })];
+        for (const c of calls) void c.then(() => (came += 1), () => (came += 1));
+        await new Promise((done) => setTimeout(done, 700));
+        assert.equal(came, 0, `${file}: they wait`);
+        theirs.exec("COMMIT");
+        theirs.close();
+        gate.go();
+        const [saved, found, deleted] = await Promise.all(calls);
+        assert.equal(await inStore((s) => s.row(saved!["id"] as string)?.body), text);
+        assert.match(JSON.stringify(found), new RegExp(`Tamsin paints the ${file} boat`), "and it finds what was just saved");
+        assert.equal(deleted!["ok"], true, JSON.stringify(deleted));
         await pass;
       }
       assert.equal(r.app.accounts.rewrite(storeId), null);
