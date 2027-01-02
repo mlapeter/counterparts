@@ -64,3 +64,5 @@
 {"on": "0a042e4f8", "how": "STEPS=qA,dA,uA,A,B,-A,day ENDS=A", "carrier": "mark", "steps": 6, "looked": 109, "red": 0, "redOrders": {}}
 {"on": "0a042e4f8", "how": "FROM=A.B.nB.qB.B.A.dB.B.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "settle", "steps": 11, "looked": 0, "red": 0, "redOrders": {}}
 {"on": "0a042e4f8", "how": "FROM=A.B.nB.qB.B.A.dB.B.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "settle", "steps": 12, "looked": 0, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "FROM=A.B.nB.qB.B.A.dB.B.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "night", "steps": 11, "looked": 0, "red": 0, "redOrders": {}}
+{"on": "0a042e4f8", "how": "FROM=A.B.nB.qB.B.A.dB.B.uA.A STEPS=dA,dB,xB,xA,vA,eB,B,A,day,C,-B", "carrier": "night", "steps": 12, "looked": 0, "red": 0, "redOrders": {}}
