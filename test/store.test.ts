@@ -1919,6 +1919,7 @@ describe("observer mode is enforced at the store seam", () => {
     pruneSupersededVersions: [],
     appendRemovalRecord: [{ memoryId: "mem_000000000000", stage: "requested", actor: "owner" }],
     rebuildCache: [],
+    reindexSince: [{ whole: false, rows: new Map(), words: [] }],
     pruneDeadIndex: [],
     restemIndex: [],
     coverPostingsIndex: [],

@@ -1465,6 +1465,13 @@ export function deindexDoc(db: Db, id: string): void {
   });
 }
 
+/** Everything box 3 has of one memory: its words, its vector, its rank, and its place among others' neighbours. An erase's. */
+export function forgetDoc(db: Db, id: string): void {
+  deindexDoc(db, id);
+  db.run("DELETE FROM embeddings WHERE memory_id = ?", id);
+  db.run("DELETE FROM ranking WHERE memory_id = ?", id);
+}
+
 /** How many documents box 3's word index holds (`doc_lens`, one row per indexed memory). */
 export function indexedDocCount(db: Db): number {
   return db.get<{ n: number }>("SELECT COUNT(*) AS n FROM doc_lens")?.n ?? 0;
