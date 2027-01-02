@@ -86,5 +86,6 @@ export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant)
     needs: draft.needs ?? needsOf(draft.kind, draft.payload as never),
     words: draft.words ?? wordsOf(draft.kind, draft.payload as never),
     payload: draft.payload,
+    ...(draft.night === undefined ? {} : { night: draft.night }),
   };
 }

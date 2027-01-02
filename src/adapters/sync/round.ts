@@ -20,12 +20,16 @@ import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { isCard } from "../../core/sync/describe.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
+import { mergeActionId } from "../../core/sync/record.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
 import { queueRows, switchOn } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
+import { ACCOUNT } from "./account.js";
+import { noteFolders } from "./folders.js";
 import { SyncStopped } from "./http-log.js";
 import type { StopCode } from "./http-log.js";
+import type { LeftBehind } from "../../core/sync/merge/rows.js";
 import type { AccountLog, Receipt } from "../../core/sync/log.js";
 import type { QueueRow, SyncTables } from "../../core/sync/tables.js";
 import type { AnyAction, LogId, Ref } from "../../core/sync/types.js";
@@ -35,6 +39,12 @@ import type { Store } from "../../core/store/index.js";
 export const ROUND = {
   /** The store's rows are owed to the queue: `new` (sync was just turned on) or `again` (the account's log was replaced). */
   ROWS_OWED: STATE.ROWS_OWED,
+  /** The store's rows are in the queue, and this is how far the log had been read then. Gone once they are looked at again before sending (`freshRows`). */
+  ROWS_AT: "round.rowsAt",
+  /** Sync was turned on, and which project each folder is hasn't been looked at yet. */
+  FOLDERS_OWED: "round.foldersOwed",
+  /** `{computer, here}`: the id this computer registered with, and its folder, while sync isn't on yet: the next try goes by the same one. */
+  COMPUTER_NEXT: "round.computerNext",
   LEASE: "round.lease",
   /** When a round last got to the end. */
   DONE_AT: "round.doneAt",
@@ -42,14 +52,16 @@ export const ROUND = {
   TROUBLE: "round.trouble",
   /** The person was told that the sign-in was lost; until one works again. */
   LOST_TOLD: "round.lostTold",
-  /** Whose account this computer syncs with, `{ id, email }`: kept when it is turned off. */
-  ACCOUNT: "round.account",
+  /** Whose account this computer syncs with (`account.ts#accountOf`). */
+  ACCOUNT,
 } as const;
 
 /** Longer than one request can take, so a live round always renews in time. */
 export const LEASE_MS = 3 * 60_000;
 /** New logs followed in one round. */
 const MAX_RESTARTS = 3;
+/** Old rows let go in one write. */
+const STALE_ROWS = 500;
 /** Room in a request for what is around the entries. */
 const ENVELOPE_ROOM = 64 * 1024;
 
@@ -118,15 +130,27 @@ export function troubleOf(t: SyncTables): Trouble | null {
   }
 }
 
-/** Turn it on here, following this log. What the store already holds is queued by the first round. */
-export function turnOn(store: Store, log: LogId): void {
-  switchOn(store);
-  store.syncStep((t) => {
+/**
+ * TURN IT ON HERE, following this log: the switch, the log, what is owed to it,
+ * and whatever the caller ties to it (`first`, `last`) in ONE step, so that
+ * there is no moment, and no kill, that leaves sync on with a part missing. A
+ * throw from either leaves everything as it was. What the store already holds is
+ * queued by the first round. Answers what stays here (`switchOn`, whose look at
+ * the rows is inside the step too: how long, `core/sync/CONTRACT.md`, when a person
+ * turns it on).
+ */
+export function turnOn(store: Store, log: LogId, tie: { readonly first?: (t: SyncTables) => void; readonly last?: () => void } = {}): readonly LeftBehind[] {
+  return store.syncStep((t) => {
+    tie.first?.(t);
+    const stays = switchOn(store);
     if (t.log() !== log) startOver(t, log);
     // Off and on again: what was done meanwhile was not recorded, so the rows are read again.
     if (t.get(ROUND.ROWS_OWED) === undefined) t.set(ROUND.ROWS_OWED, "new");
+    t.set(ROUND.FOLDERS_OWED, "1");
     t.set(ROUND.TROUBLE, null);
     t.set(ROUND.LOST_TOLD, null);
+    tie.last?.();
+    return stays;
   });
 }
 
@@ -192,6 +216,11 @@ class Round {
     // A night this computer lost while it slept is taken back before the other's is read.
     this.go();
     await nightsBefore(this.store, this.log);
+    // Before the rows are read, which say where each was written.
+    if (this.store.syncRead((t) => t.get(ROUND.FOLDERS_OWED)) !== undefined) {
+      noteFolders(this.store);
+      this.store.syncStep((t) => t.set(ROUND.FOLDERS_OWED, null));
+    }
     this.rows();
     await this.receive();
     // After an update, what an older build couldn't read; and what waits for a folder or an undo, which no entry brings.
@@ -199,6 +228,7 @@ class Round {
       this.go();
       n = retryAside(this.store).length;
     }
+    this.freshRows();
     this.opts.between?.();
     await this.send();
     // An undo the account took: the memory is back here, and goes out again.
@@ -225,8 +255,43 @@ class Round {
     if (owed == null || (owed.why === undefined && owed.gap === undefined)) return;
     queueRows(this.store, { again: owed.why === "again" });
     this.store.syncStep((t) => {
+      if (t.get(ROUND.ROWS_AT) === undefined) t.set(ROUND.ROWS_AT, String(t.cursor()));
       if (t.get(ROUND.ROWS_OWED) === owed.why) t.set(ROUND.ROWS_OWED, null);
       if (t.get(STATE.GAP_SINCE) === owed.gap) t.set(STATE.GAP_SINCE, null);
+    });
+  }
+
+  /**
+   * THE ROWS WERE READ BEFORE THE LOG WAS, and would tell the others of what
+   * they have since taken back: a tag, a correction, a place in the core. So
+   * once the log brought anything, those that haven't left are read anew.
+   *
+   * A save in another window waits for a write here, and gives up after five
+   * seconds (`BUSY_TIMEOUT_MS`), so the old ones go a few at a time. The rows are
+   * read and queued in one step, as when sync is turned on: a delete between
+   * the two would find its words queued after it. Cut short, the next round
+   * reads them (`GAP_SINCE`, set with the first that goes).
+   */
+  private freshRows(): void {
+    const { store } = this;
+    const was = store.syncRead((t) => ({ at: t.get(ROUND.ROWS_AT), cursor: t.cursor(), mine: mergeActionId(t.computer() ?? "", "") }));
+    if (was === null || was.at === undefined) return;
+    const now = store.now();
+    for (let n = Number(was.at) === was.cursor ? 0 : STALE_ROWS; n === STALE_ROWS; ) {
+      this.go();
+      n = store.syncStep((t) => {
+        const stale = t.db.all<{ action_id: string; night: null }>(
+          "SELECT action_id, NULL AS night FROM sync_queue WHERE state = 'queued' AND tried_at IS NULL AND kind NOT IN ('hold', 'release', 'erase') AND substr(action_id, 1, ?) = ? LIMIT ?",
+          was.mine.length, was.mine, STALE_ROWS,
+        );
+        return t.takeOut(stale, now);
+      });
+    }
+    store.syncStep((t) => {
+      // Asked again inside: a cut before this left the note, and so does another window that took something out.
+      if (t.get(STATE.GAP_SINCE) !== undefined) queueRows(store);
+      t.set(STATE.GAP_SINCE, null);
+      t.set(ROUND.ROWS_AT, null);
     });
   }
 
@@ -302,7 +367,7 @@ class Round {
 
   /** The next entries to send, within what one request may hold. Null: one was too big and is put aside, ask again. */
   private next(onlyDeletes: boolean): { row: QueueRow; action: AnyAction }[] | null {
-    const unsent = (): QueueRow[] => this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(MAX_BATCH))) ?? [];
+    const unsent = (): QueueRow[] => this.store.syncRead((t) => (onlyDeletes ? t.unsent(1_000_000).filter((r) => KINDS_PAST_FULL.has(r.kind)) : t.unsent(this.opts.batch ?? MAX_BATCH))) ?? [];
     let rows = unsent();
     const ids = (): string => rows.map((r) => r.action_id).join();
     for (let was = ""; was !== ids() && this.takenBack(rows); ) {

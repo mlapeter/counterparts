@@ -205,6 +205,7 @@ import { HOST_META_KEY } from "../reader-note.js";
 import {
   backfillJournalCopies,
   noteJournalCopy,
+  syncCutCopies,
   syncJournalCopy,
 } from "./journal-file.js";
 import type { JournalCopyOutcome } from "./journal-file.js";
@@ -217,7 +218,8 @@ import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
 import { openedAskedOff, recordSetDowns, setDownHolds, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
-import { pendingKeys } from "./mentions.js";
+import { MENTION_CUT_REVISE_REASON, pendingKeys } from "./mentions.js";
+import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "./deleted-titles.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
 import { UNSEEN_META, cutForNight, nightCut, weave, withoutHeld, wovenTrace } from "../sync/page-cut.js";
@@ -3657,6 +3659,14 @@ export class Self {
    * never reaches it (the publish arm above returns first).
    */
   private backfillJournal(day: number): void {
+    try {
+      // First, and not on the pass's budget: what a delete cut from a chapter and its file still says.
+      const cut = syncCutCopies(this.store, [MENTION_CUT_REVISE_REASON, TITLE_CUT_REASON, TITLE_RESTORE_REASON]);
+      for (const result of cut) noteJournalCopy(this.store, result, { day, site: "cut" });
+      if (cut.length > 0) this.emit("self.journal.cut", undefined, { files: cut.length, failed: cut.filter((r) => r.outcome === "failed").length });
+    } catch {
+      /* the next boundary's */
+    }
     try {
       const report = backfillJournalCopies(this.store);
       for (const result of report.results) {

@@ -8,14 +8,16 @@
  * it has its answer.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../core/sync/wire.js";
 import { REQUEST_MS, signInFrom } from "./http-log.js";
 import type { FetchLike } from "./http-log.js";
-import { forgetUnanswered, readUnanswered } from "./sign-in-file.js";
+import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, unansweredPath } from "./sign-in-file.js";
 import type { Account, SignIn } from "./sign-in-file.js";
+import type { Store } from "../../core/store/index.js";
 
 export const SIGN_IN_WAIT_MS = 10 * 60_000;
 const LOOPBACK = "127.0.0.1";
@@ -83,10 +85,22 @@ function accountIn(said: unknown): Account | null {
 }
 
 /** A sign-in nobody said yes to in time is over, there and here. */
-export async function endUnanswered(storeDir: string, fetch: FetchLike, now: number, how: { readonly all?: boolean } = {}): Promise<void> {
+export async function endUnanswered(store: Store, fetch: FetchLike, now: number, how: { readonly all?: boolean } = {}): Promise<void> {
+  const storeDir = store.dir;
   const u = readUnanswered(storeDir);
+  // Another folder's, that came with a copy, or not to be read: nothing to end, and nothing to keep.
+  if (u === null && existsSync(unansweredPath(storeDir))) forgetUnanswered(storeDir);
   if (u === null || (how.all !== true && now < u.until)) return;
   forgetUnanswered(storeDir);
+  // Sync was turned on with it, and stopped before this note went. Each sign-in is a client of its own.
+  const used = store.syncStep((t) => {
+    if (readSignIn(storeDir)?.client !== u.signIn.client) return false;
+    if (t.on()) return true;
+    // Or stopped between writing it and the step that held: nothing uses it.
+    forgetSignIn(storeDir);
+    return false;
+  });
+  if (used) return;
   await signOut(u.signIn, fetch);
 }
 

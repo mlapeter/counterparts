@@ -15,6 +15,9 @@ None. A person has one brain; this is what lets one memory be in two places.
 ## 3. Keeps
 
 - **Off is off.** With sync off the store does what it did before this module: `withAction(write)` is `write()`. Nobody is synced who didn't turn it on.
+- **One memory, one account.** A store is tied to the account its person said yes to (`adapters/sync/account.ts#accountOf`), and stays tied when sync is turned off. The tie, the switch, the sign-in, the log and what is owed to it are written in one step (`round.ts#turnOn`), after the yes and after asking once more whether another account was there before: killed anywhere, a computer is as it was or on with all of it. Every round asks whose each token is before anything else, and sends and reads nothing if that isn't the tied account or either isn't known. A store that has synced and whose note of the account is gone or can't be read takes nobody's yes (`account.ts#tieOf`).
+- **A sign-in is one folder's, on one computer.** Turning on writes down which folder this is (`adapters/sync/here.ts`: its inode, and when it was made). In any other, a copy on another computer for one, the sign-in counts as none and the person is told that the memory was copied or moved; signing in there makes it a computer of its own. A folder moved on the same disk stays signed in. A disk that gives new inodes asks twice, and then goes by the path. Not caught: a whole disk copied block by block. A renewal replaces or forgets only the sign-in it asked with.
+- **How long a save in another window can wait for it.** Reading all rows and queueing them is one write, so that a delete can't fall between the two: at turning on, and once more after the first reading of the log. Measured 2027-01-01 on an M-series laptop: 1.6 s to turn on and 2.1 s to queue at 17,000 memories, 4.5 s and 5.9 to 6.6 s at 50,000. A save gives up after 5 s (`BUSY_TIMEOUT_MS`) and says so, so a store of some 40,000 or more can refuse one in those moments.
 - **Actions, not rows and not diffs**, with what the door carried over from an earlier memory in them (`as-written.ts`).
 - **The change and its action commit together** (`Store#withAction`), and so do what arrives and the cursor (`applyIncoming`).
 - **An id minted once** and reused on every retry. The first merge's rows have ids fixed by what made them; a night's results keep theirs in the queue, under one claim (§11).
@@ -82,6 +85,14 @@ None of these tables goes along in a move-in. `SHIPPED_STORE_FORMAT` stays 15 un
 ## 8. Defaults picked where there was no rule
 
 In `defaults.ts`, each open to change. A handoff with no git address, and a memory saved in a fenced folder, stay on their computer. A fact true of one computer travels, with that computer's id on it. A night is undone on the computer that ran it. Three kinds of named setting travel: the first meeting being done, its answers, and "these two tags are not the same". On merge day an archive by a person or a session travels (so does a summary that told only of a deleted memory), a delete goes as a delete, and the librarian's stay.
+
+**Going back after a merge** (`unmerge`, `merge/since.ts`) asks no clock. Right after a merge the ids of what the store holds, and keyed prints of each thing on a memory, are written beside the copy from before; what it holds later and the note doesn't was said here since, and is carried into the copy. Before a second merge, what was said online since the first goes into the kept copy and the note is made again, so an undo only ever tells what was said since the last one. A delete that stands now stands after, whoever made it. Only a copy with no note (made when a computer first synced) goes by the moments on the entries.
+
+**A settle and what it did travel once** (`merge/rows.ts`). A memory a settle weakened goes as strong as it was without that settle, and one it took out of recall goes in recall: the settle does both where it arrives, and so its undo can put both back. Where the other memory of the pair stays on its computer no settle is sent, and the memory goes as it stands. A settle taken back is sent too (`settle.undo`); put together from a file, it takes back only the settle that computer brought, if that still stands.
+
+**What comes for a memory on a delete** (`merge/meet.ts`) waits as needing it: an undo lets it land in the log's order, an erase empties it.
+
+**A card's text that says a name only a memory kept here says**, in a sentence, stays here whole; its plain name goes (`as-written.ts#cardToSend`). A card named after the home folder stays.
 
 **A folder's own memories** (`waiting.ts`; working default, 2027-01-01). Whether a folder keeps its memories here is asked when a change is recorded and again when it would go.
 

@@ -20,6 +20,7 @@
  * on the class, as `counterpart-deposit.ts`. Refusals come back as reasons,
  * never thrown; under observer every write refuses at the store's seam.
  */
+import { homedir } from "node:os";
 import { basename } from "node:path";
 
 import { redactSecrets } from "./encode/secrets.js";
@@ -93,6 +94,11 @@ function cardName(store: Store, id: string): string {
   return id;
 }
 
+/** What the home folder's project is called. */
+export const HOME_PROJECT = "Home";
+/** Is this the person's home folder? */
+export const isHome = (folder: string): boolean => projectFolder(folder) === projectFolder(process.env["HOME"] || homedir());
+
 /** Why `folder` cannot be a project's folder, or null when it can. */
 function badFolder(store: Store, folder: string, typed: string): { reason: JoinRefusal; detail: string } | null {
   if (!isDirectoryScope(folder)) return { reason: "folder-not-a-directory", detail: `"${typed}" is not a folder (an absolute path).` };
@@ -129,7 +135,8 @@ export function joinProject(
     if (row !== null) {
       projectId = row.project_id;
     } else {
-      const card = projectCard(store, basename(anchor) || anchor);
+      // The home folder's own name is most often the person's account on that computer: the card, which travels, doesn't say it.
+      const card = projectCard(store, isHome(anchor) ? HOME_PROJECT : basename(anchor) || anchor);
       projectId = card.id;
       born = card.born;
       store.setFolderProject(anchor, projectId, "default");

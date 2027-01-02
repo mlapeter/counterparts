@@ -5,7 +5,7 @@
  * Invented text; every store in a temp folder.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
@@ -32,7 +32,7 @@ let root: string;
 let r: Rig;
 before(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-command-"));
-  r = await rig(join(root, "hosted"), { sync: true });
+  r = await rig(join(root, "hosted"), { sync: true, syncLimits: { perMinute: 100_000, perHour: 100_000 } });
   browser = new Browser(r.origin);
   // The install's own file, beside every store here: the folder settings are looked for next to it.
   writeFileSync(join(root, "claude-code.json"), "{}");
@@ -61,11 +61,11 @@ async function press(url: string, decision: "allow" | "deny" = "allow", who = br
 }
 
 const dirOf = (name: string): string => join(root, name);
-async function cli(name: string, args: string[], over: { press?: "allow" | "deny" | "never"; fetch?: FetchLike; answer?: string; mine?: string; as?: Browser } = {}): Promise<{ code: number; text: string }> {
+async function cli(name: string, args: string[], over: { press?: "allow" | "deny" | "never"; fetch?: FetchLike; answer?: string; mine?: string; as?: Browser; said?: (line: string) => void } = {}): Promise<{ code: number; text: string }> {
   const out: string[] = [];
   let pressed: Promise<void> = Promise.resolve();
   const code = await run([...args, "--dir", dirOf(name)], {
-    io: { out: (l) => out.push(l), err: (l) => out.push(l), ...(over.answer === undefined ? {} : { prompt: async (q: string) => (q.startsWith("Is that your account?") ? (over.mine ?? "yes") : (over.answer as string)) }) },
+    io: { out: (l) => (over.said?.(l), out.push(l)), err: (l) => out.push(l), ...(over.answer === undefined ? {} : { prompt: async (q: string) => (q.startsWith("Is that your account?") ? (over.mine ?? "yes") : (over.answer as string)) }) },
     env: {},
     home: join(root, "home"),
     sync: { ...(over.fetch === undefined ? {} : { fetch: over.fetch }), ...(over.press === "never" ? { waitMs: 50 } : {}), open: (url) => void (pressed = over.press === "never" ? Promise.resolve() : press(url, over.press, over.as)) },
@@ -249,22 +249,24 @@ s.counterpart.close();`,
   let gaps = 0;
   const wire: FetchLike = async (url, init) => {
     if (url.endsWith("/sync/append")) sent.push(String(init?.body));
+    return fetch(url, init);
+  };
+  const said = (line: string): void => {
     // On already, and nothing read yet.
-    if (url.endsWith("/sync/register")) {
-      const p = spawn(process.execPath, [...(process.versions["bun"] === undefined ? ["--import", NODE_HOOKS] : []), window, dirOf("gap"), scopes, id, tag, madeOf], { env: { PATH: process.env["PATH"], HOME: join(root, "home") }, stdio: ["ignore", "ignore", "inherit"] });
-      assert.equal(await new Promise((done) => p.once("exit", done)), 0);
+    if (line.startsWith("Bringing this memory")) {
+      const p = spawnSync(process.execPath, [...(process.versions["bun"] === undefined ? ["--import", NODE_HOOKS] : []), window, dirOf("gap"), scopes, id, tag, madeOf], { env: { PATH: process.env["PATH"], HOME: join(root, "home") }, stdio: ["ignore", "ignore", "inherit"] });
+      assert.equal(p.status, 0);
       gaps += 1;
     }
-    return fetch(url, init);
   };
   try {
     for (const n of [1, 2]) {
       tag = `zanzitag${String(n)}`;
       id = await secret(`The zanzibar merger number ${String(n)} closes on the last day of March at noon.`, tag);
       // The first time; and on again, after it was off.
-      const said = await on("gap", { fetch: wire });
-      assert.equal(said.code, 0, said.text);
-      assert.match(said.text, /stays? on this computer, because a night made (?:it|them) from a memory you keep here\./);
+      const on1 = await on("gap", { fetch: wire, said });
+      assert.equal(on1.code, 0, on1.text);
+      assert.match(on1.text, /stays? on this computer, because a night made (?:it|them) from a memory you keep here\./);
       await cli("gap", ["sync", "--now"], { fetch: wire });
       assert.equal(gaps, n);
       assert.ok(sent.join("").includes("harbour lights"));
@@ -393,7 +395,7 @@ test("another account than before is refused, when sync was on and when it was o
     const w = watched();
     const said = await on("couch", { as: partner, fetch: w.fetch });
     assert.notEqual(said.code, 0);
-    assert.match(said.text, words(`This computer synced with another account before (${EMAIL}). Going on would put that memory into ${OTHER}'s.`));
+    assert.match(said.text, words(`This computer synced with another account before (${EMAIL.replace(/^(.)[^@]*/, "$1…")}). Going on would put that memory into ${OTHER}'s.`));
     assert.deepEqual(traces("couch"), was);
     assert.deepEqual(w.asked, IN_AND_OUT);
     const again = await on("couch");
