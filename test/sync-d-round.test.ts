@@ -515,7 +515,7 @@ describe("a folder by its git address", () => {
     for (const url of ["git@github.com:Someone/Kiln.git", "https://github.com/someone/kiln", "https://me:s3cret@github.com/someone/kiln.git", "ssh://git@github.com:22/someone/kiln.git/"]) expect(normalAddress(url)).toBe("github.com/someone/kiln");
     for (const url of ["/srv/git/kiln.git", "file:///srv/git/kiln.git", "../kiln", "C:\\work\\kiln"]) expect(normalAddress(url)).toBeNull();
     // No piece of a password, and no name a path on somebody's server says.
-    for (const url of ["https://me:pa/ss@word@host.example/o/r", "https://me:12/ss@host.example/o/r", "https://me:12/x?y@host.example/o/r", "https://me:p@ss/word@host.example/o/r", "me:pa/ss@word@host.example:o/r"]) expect(normalAddress(url)).toBeNull();
+    for (const url of ["https://me:pa/ss@word@host.example/o/r", "https://me:12/ss@host.example/o/r", "https://me:12/x?y@host.example/o/r", "https://me:p@ss/word@host.example/o/r", "me:pa/ss@word@host.example:o/r", "https://host.example/me;token=s3cret/kiln.git", "https://host.example/me/kiln.git;token=s3cret"]) expect(normalAddress(url)).toBeNull();
     for (const url of ["me@host.example:/home/me/kiln.git", "me@host.example:~/kiln.git", "ssh://host.example/~me/kiln", "ssh://me@host.example/Users/me/kiln", "host.example:/export/home/me/kiln"]) expect(normalAddress(url)).toBeNull();
     expect(normalAddress("git@github.com:home/assistant.git")).toBe("github.com/home/assistant");
     expect(normalAddress("git@host.example:team/kiln.git")).toBe("host.example/team/kiln");

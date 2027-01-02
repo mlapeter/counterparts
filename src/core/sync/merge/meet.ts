@@ -23,6 +23,7 @@
  */
 import { IDENTITY_CORE_ROLE, findIdentityCore } from "../../self/identity.js";
 import { isCardFact } from "../../store/card-fact.js";
+import { runningBuild } from "../../store/operational.js";
 import { hashText } from "../../store/prose.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { PROJECT_META, addMarks, bear, metaHere } from "../handlers/birth.js";
@@ -34,7 +35,7 @@ import type { ApplyContext, Outcome } from "../apply.js";
 import type { FieldPatch, Stamp } from "../handlers/land.js";
 import type { MemoryRow } from "../../store/operational.js";
 import type { Store } from "../../store/index.js";
-import type { Instant, MemoryAsWritten, Ref, StrengthCarried, VersionAsWritten } from "../types.js";
+import type { ActionId, Instant, MemoryAsWritten, Ref, StrengthCarried, VersionAsWritten } from "../types.js";
 
 /** A belief's successor says its challenger's words by design (`sleep/dedup.ts#revisionSuccessorOf`). */
 const ACCOMMODATION_SOURCE = "accommodation";
@@ -47,6 +48,12 @@ interface Carried {
 
 const carriedBy = (p: Ctx["payload"]): Carried => ({ earlier: (p.earlier ?? []).filter((v) => v.body.trim() !== ""), strength: p.strength });
 
+/** What an entry brought for a memory on a delete, kept under an id of its own. */
+export const heldPart = (id: ActionId): ActionId => `held_${id}`;
+const ON_A_DELETE = "on-a-delete";
+/** On its 24 hours here: what comes of it waits. An undo lets it land, in the log's order; an erase takes it along. */
+const onHold = (ctx: Ctx, id: Ref): Outcome | null => (ctx.store.holdState(id) === null ? null : { is: "waiting", reason: ON_A_DELETE, on: [id] });
+
 // ── a memory ────────────────────────────────────────────────────────────────
 
 export function meet(ctx: ApplyContext<"save">): Outcome | null {
@@ -54,7 +61,7 @@ export function meet(ctx: ApplyContext<"save">): Outcome | null {
   const m = payload.memory;
   const carried = carriedBy(payload);
   const id = ctx.here(m.id);
-  if (store.row(id) !== undefined) return sameOne(ctx, id, m, carried);
+  if (store.row(id) !== undefined) return onHold(ctx, id) ?? sameOne(ctx, id, m, carried);
   if (m.type !== "memory" || isCardFactBag(m) || m.meta["updates"] !== undefined || m.source === ACCOMMODATION_SOURCE) return null;
 
   const words = wordIndex(store);
@@ -73,6 +80,11 @@ export function meet(ctx: ApplyContext<"save">): Outcome | null {
       const draft = { kind: "hold", payload: { id: m.id, heldAt: held.at, with: held.id, unnamed: held.unnamed } } as const;
       tables.enqueue(envelope({ ...draft, id: mergeActionId(own, `twin_${m.id}_${String(held.at)}`) }, own, store.now()), store.now());
     }
+    // What it says beside those words (a tag, a feeling, an earlier wording) waits for an undo, as a row of its own: this one is done.
+    tables.keep({
+      id: heldPart(action.id), action: { ...action, needs: [held.id, ...action.needs] }, state: "waiting", reason: ON_A_DELETE, retry: false,
+      seq: ctx.seq, receivedAt: ctx.receivedAt, at: store.now(), build: runningBuild(),
+    });
     return { is: "already" };
   }
   // Corrected since from words that a delete here covers: the correction is its own memory, and comes without them.
@@ -119,7 +131,7 @@ export function meetCard(ctx: ApplyContext<"card.save">): Outcome | null {
   const m = payload.memory;
   const carried = carriedBy(payload);
   const id = ctx.here(m.id);
-  if (store.row(id) !== undefined) return sameOne(ctx, id, m, carried);
+  if (store.row(id) !== undefined) return onHold(ctx, id) ?? sameOne(ctx, id, m, carried);
   const twin = cardHere(ctx);
   if (twin === null) return null;
   tables.join(m.id, twin, "one-card", store.now());
