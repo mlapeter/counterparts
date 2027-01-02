@@ -345,3 +345,22 @@ stands by construction now: a fully gated chunk returns no effects, and there is
 list to leak through. The surprise-in-time idea (a memory checking what a schema predicted)
 can revive it from git history (`git log -S predictionChecks`) once something produces the
 checks.
+
+## 2027-01-01 — the floor in scripts without spaces
+
+`remember` refused "母は京都に住んでいる。" ("my mother lives in Kyoto") as too few words: words were counted by spaces,
+and the 20 characters are an English sentence's. Korean has spaces and was refused on the characters. **Both numbers
+stay** (they keep out stubs and fragments); what changed is the measure, `words.ts#floorMeasure`. Words inside a run of
+Japanese, Chinese, Thai, Lao, Khmer or Burmese come from `Intl.Segmenter`. A Han character counts 3, a Hangul syllable
+2, a kana 1.5, and a space is counted between words where none is written. The weights are a working default, set so
+that one sentence measures about the same in each language.
+
+- A text with none of these scripts measures exactly as before: 200,000 made-up ones and 63 chosen by hand (accents
+  typed apart, emoji, keycaps, Cyrillic, Arabic, Hindi), old against new, none differed.
+- Word breaks are the runtime's own dictionary: Bun 1.3 (ICU 74) and Node 22 and 24 (ICU 78) agreed on all 46 samples. A test
+  asserts kept or refused on sentences clear of the line, not the counts.
+- At the line, as in English: "Sam住在北京" misses the 20 characters, as "Mom lives in Ohio" does.
+- `reconsolidation.ts#detectSlot` passes over a text mostly in these scripts (`words.ts#meaningBlind`): the meaning
+  table reads "mother" and "father" as the same there, and marked the older sentence as maybe out of date.
+- **Not done:** word search indexes a-z and 0-9 only (`store/cache.ts#tokenize`), so such a memory is found by meaning
+  or not at all. A Hindi word is still cut at its vowel signs here, which only makes the floor easier to pass.

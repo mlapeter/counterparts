@@ -17,7 +17,8 @@ export const TUNABLES = {
   /** CAL [v1: 20 chars, set at about HALF the shortest real memory in v1's own
    *  fixtures]. Window: below ~12 the literal `"placeholder"` trace that minted
    *  this mechanism survives; above ~40 real one-line memories ("Mike uses bun,
-   *  not npm") start dying. */
+   *  not npm") start dying. Both minimums count English; `words.ts#floorMeasure`
+   *  measures a text in Japanese, Chinese, Thai or Korean on the same scale. */
   FLOOR_MIN_CHARS: 20,
   /** CAL [v1: 3 words, same fixture calibration]. Window: 2 admits "no thoughts";
    *  4 kills real short facts. */
