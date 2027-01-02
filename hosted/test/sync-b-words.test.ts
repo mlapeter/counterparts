@@ -753,7 +753,7 @@ describe("the person clears what waits", () => {
 });
 
 describe("switched off after use", () => {
-  test("with backups reading along, the timer's own turns clear the write-ahead file of an account nobody uses", async () => {
+  test("with backups reading along, what is cleared on the page leaves the file beside the store too, with nobody using the account", async () => {
     const { root, remove } = tempRoot("sync-b-timer");
     let ahead = 0;
     const clock = (): number => Date.now() + ahead;
@@ -786,11 +786,12 @@ describe("switched off after use", () => {
           readOn();
           folded = wal();
         }
-        ahead += HOUR / 6;
-        await r.app.finishDueHolds();
+        ahead += HOUR / 120;
+        await r.app.clearSideFiles();
       }
       assert.ok(!Buffer.concat([readFileSync(file), wal()]).includes("first lantern"));
-      assert.ok(ticks <= 3, `${String(ticks)} turns`);
+      assert.ok(ticks <= 4, `${String(ticks)} looks`);
+      assert.equal(r.app.accounts.sideFile(r.app.accounts.liveStoreIds()[0]!), null);
       reader.exec("COMMIT");
       reader.close();
     } finally {
@@ -811,11 +812,11 @@ describe("switched off after use", () => {
       const reader = openDb(file);
       reader.exec("BEGIN");
       reader.get("SELECT COUNT(*) FROM sqlite_master");
-      let [at, minutes] = [Date.now(), 0];
-      const aMinute = (): Promise<void> => {
-        at += HOUR / 60;
-        minutes += 1;
-        if (minutes === 2) {
+      let [at, looks] = [Date.now(), 0];
+      const aLook = (): Promise<void> => {
+        at += HOUR / 120;
+        looks += 1;
+        if (looks === 2) {
           reader.exec("COMMIT");
           reader.get("PRAGMA wal_checkpoint(PASSIVE)");
           reader.exec("CREATE TABLE not_ours (x)");
@@ -824,8 +825,8 @@ describe("switched off after use", () => {
         }
         return Promise.resolve();
       };
-      const out = await syncEmptyCommand(join(root, "data"), { now: () => at, aMinute });
-      assert.deepEqual([out.text, out.ok, minutes], ["emptied the words of 1 sync log; the memories are as they were", true, 3]);
+      const out = await syncEmptyCommand(join(root, "data"), { now: () => at, aLook });
+      assert.deepEqual([out.text, out.ok, looks], ["emptied the words of 1 sync log; the memories are as they were", true, 3]);
       reader.exec("COMMIT");
       reader.close();
     } finally {

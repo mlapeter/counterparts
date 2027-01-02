@@ -42,6 +42,8 @@ export interface SideFilesOptions {
   readonly onError: (storeId: string, err: unknown) => void;
   /** The words of every erase before this are gone from the store's files. */
   readonly onClear?: (storeId: string) => void | Promise<void>;
+  /** Once for each store this process looks at, in its queue and before the look says anything. A throw: not now, asked again at the next look. */
+  readonly onFirstLook?: (storeId: string, database: string) => void;
   readonly bounds?: Bounds;
   /** For tests: a start that is slow. */
   readonly startHelper?: () => Promise<Helper>;
@@ -57,6 +59,8 @@ export class SideFiles {
   /** What the last look found, by store. In memory: after a restart it takes one look more. */
   private readonly seen = new Map<string, Seen>();
   private readonly looks = new Map<string, number>();
+  /** Whose first look was had (`onFirstLook`). */
+  private readonly met = new Set<string>();
   /** Tries in a row that couldn't be done. */
   private readonly faults = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -190,6 +194,14 @@ export class SideFiles {
     const database = this.o.databaseOf(storeId);
     // Gone, or waiting for a restore: no file of it is here.
     if (!existsSync(database)) return true;
+    if (!this.met.has(storeId)) {
+      try {
+        this.o.onFirstLook?.(storeId, database);
+      } catch {
+        return false;
+      }
+      this.met.add(storeId);
+    }
     const round = roundOf(database);
     if (helper === null && this.needsHelper(storeId, was)) return false;
     // EMPTYING COMES BEFORE OVERWRITING, always. With nobody reading it is all there is to do. And it folds the file into

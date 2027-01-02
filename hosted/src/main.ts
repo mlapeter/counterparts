@@ -537,7 +537,11 @@ export async function syncEmptyCommand(dataRoot: string, time: { readonly now: (
           if (got === "in use") inUse.push(storeTag(storeId));
           if (got === "unread") unread.push(storeTag(storeId));
           // Also what the last run of this, or an erase, left.
-          if (accounts.sideFile(storeId) !== null) beside.add(storeId);
+          if (accounts.sideFile(storeId) !== null) {
+            beside.add(storeId);
+            // Now, whenever the server would have come back to it.
+            accounts.sideFileLater(storeId, time.now());
+          }
           emptied += 1;
         } finally {
           store.close();
@@ -547,7 +551,7 @@ export async function syncEmptyCommand(dataRoot: string, time: { readonly now: (
       }
     }
     for (let n = 0; n < LOOKS && beside.size > 0; n += 1) {
-      await time.aLook();
+      if (n > 0) await time.aLook();
       await sideFiles.run();
       for (const id of beside) if (accounts.sideFile(id) === null) beside.delete(id);
     }
