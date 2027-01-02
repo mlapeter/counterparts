@@ -43,7 +43,7 @@
 import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
-import { madeFrom } from "../sync/made-from.js";
+import { namesAsSource } from "../sync/made-from.js";
 import { blankWords } from "../sync/tables.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
@@ -615,10 +615,7 @@ function blankCopiedFeelingWords(db: Db, id: string): number {
  * (`mcp/server.ts#carryFeelings`, `dream/`; `core/sync/made-from.ts`). All of them travel between a person's computers.
  */
 function cameFrom(db: Db, memory: string, ancestor: string): boolean {
-  const reads = {
-    row: (x: string) => db.get<MemoryRow>("SELECT * FROM memories WHERE id = ?", x),
-    reflection: (): undefined => undefined,
-  };
+  const row = (x: string) => db.get<MemoryRow>("SELECT * FROM memories WHERE id = ?", x);
   const pairs = (db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'contradictions'")?.n ?? 0) > 0;
   const seen = new Set([memory]);
   for (const at of seen) {
@@ -627,7 +624,7 @@ function cameFrom(db: Db, memory: string, ancestor: string): boolean {
       ...db.all<{ id: string }>("SELECT id FROM memories WHERE superseded_by = ?", at),
       ...(pairs ? db.all<{ id: string }>("SELECT over AS id FROM contradictions WHERE (a = ? OR b = ?) AND holds = ? AND state = 'settled' AND over IS NOT NULL", at, at, at) : []),
     ];
-    for (const x of [...madeFrom(reads, reads.row(at)), ...before.map((b) => b.id)]) seen.add(x);
+    for (const x of [...namesAsSource(row(at)), ...before.map((b) => b.id)]) seen.add(x);
   }
   return false;
 }

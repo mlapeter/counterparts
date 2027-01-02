@@ -45,7 +45,7 @@ export function spokenOver<K extends ActionKind>({ tables, action, seq }: ApplyC
   const key = lastKey(action.kind, what);
   const at = seq ?? 0;
   if (Number(tables.get(key) ?? -1) > at) return true;
-  if (ownAfter(tables, action.kind, at).some(names)) return true;
+  if (saidSince(ownAfter(tables, action.kind, at).filter(names), action)) return true;
   tables.set(key, String(at));
   return false;
 }
@@ -94,8 +94,8 @@ function noteLast(tables: SyncTables, key: string, a: AnyAction, seq: number | n
 /** After: later in the log, or later on the one computer that did both, whose undo may overtake it (a night's entries wait for the whole night). */
 const isAfter = (u: Undone | null, a: AnyAction, seq: number | null): boolean => u !== null && ((seq !== null && seq < u.seq) || ((a.computer === u.computer || isRow(a)) && a.at < u.at));
 
-/** Of this computer's own (`ownAfter`), is one a word since `undo`? A row it read again tells what was so before. */
-export const saidSince = (own: readonly AnyAction[], undo: AnyAction): boolean => own.some((a) => !isRow(a) || a.at > undo.at);
+/** Of this computer's own (`ownAfter`), is one a word since `other`? A row it read again tells what was so before; at one instant its own stands. */
+export const saidSince = (own: readonly AnyAction[], other: AnyAction): boolean => own.some((a) => !isRow(a) || a.at >= other.at);
 
 /**
  * AN UNDO IS REMEMBERED, whether or not there was anything to undo: what it
