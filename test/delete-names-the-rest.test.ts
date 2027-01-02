@@ -439,3 +439,33 @@ test("in writing without spaces too", () => {
   keep("青い皿を市場で売った。");
   expect(stillSaid(store, id, []).named.map((n) => n.id)).toEqual([titled]);
 });
+
+test("the title an update carried along, through the real doors: named in chat and at the console, and a yes deletes it", async () => {
+  const call = async (name: "remember" | "dream" | "reflect", args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const r = await s.call(name, args);
+    expect([name, r.isError === true ? r.structuredContent : false]).toEqual([name, false]);
+    return r.structuredContent;
+  };
+  const other = await save("The ferry leaves at seven.");
+  const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+  await call("dream", { phase: "journal", dream, title: "A yard", text: "Lamps over a yard." });
+  const reflection = String((await call("reflect", { phase: "begin", dream }))["reflection"]);
+  await call("reflect", { phase: "finish", reflection, title: "Ottoline fires the kiln on Fridays", entry: "I like the mornings.", cites: [other] });
+  const entry = s.counterpart.store.reflection(reflection)!.entry_id!;
+  const updated = await call("remember", { text: "I like the mornings, and the evenings too by now.", kind: "self", updates: entry, how: "changed" });
+  const carried = String(updated["id"]);
+  expect(s.counterpart.store.row(carried)?.title).toBe("Reflected: Ottoline fires the kiln on Fridays");
+
+  const id = await save("Ottoline fires the kiln on Fridays, and nobody else may.");
+  s.counterpart.close();
+  const plan = await cli(["remove", id]);
+  expect(plan).toContain(`"Reflected: Ottoline fires the kiln on Fridays" (${carried})`);
+  s = server();
+  await s.call("recall", { ids: [id] });
+  const gone = (await call("remember", { remove: { id } }))["remove"] as Record<string, unknown>;
+  const said = JSON.stringify(gone);
+  expect(said).toContain(`(${carried})`);
+  expect(said).not.toContain(other);
+  expect(((await call("remember", { remove: { id: carried } }))["remove"] as Record<string, unknown>)["ok"]).toBe(true);
+  expect(s.counterpart.store.isHeld(carried)).toBe(true);
+});
