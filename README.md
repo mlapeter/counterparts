@@ -227,9 +227,7 @@ shows is yours. None of your memory is sent before that. Once it is on:
   words, without naming where it came from, Counterparts can't always tell, and that summary
   can be synced.
 - **If you delete a memory,** the delete goes to your other computers too. One that is
-  switched off, or where you turned sync off, keeps its copy until it syncs again. What you
-  delete on a computer that can't reach your account is hidden there at once, and erased once
-  that computer has been online after the 24 hours, or after 14 days if it can't get online.
+  switched off, or where you turned sync off, keeps its copy until it syncs again.
 - **Turning it off:** `counterparts sync --off` stops it and signs this computer out. The
   memory on this computer stays whole, and what your online account already has stays there.
 
