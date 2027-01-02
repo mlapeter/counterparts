@@ -76,7 +76,7 @@ export function tagsBundle(store: Store, fenced?: ReadonlySet<string>): TagsBund
   const cards = store.asShown().unkindedCards(SCHEMAS.TAGS_KINDS_PER_NIGHT, undefined, closed);
   // A tag only closed rows carry is that folder's word: in neither list.
   const shut = closed !== undefined && closed.size > 0;
-  const openWords = shut ? new Set(tallyTags(store).flatMap((t) => (t.memories.some((id) => !closed.has(id)) ? t.words : []))) : null;
+  const openWords = shut ? new Set(tallyTags(store.asShown()).flatMap((t) => (t.memories.some((id) => !closed.has(id)) ? t.words : []))) : null;
   return {
     on: true,
     memories: untagged.memories.map((m) => {

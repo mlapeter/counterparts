@@ -134,6 +134,39 @@ test("an entry that goes whole takes every tag, and the words of every feeling, 
   expect(c.store.feelingsFor(entry).map((f) => f.carried_by)).toEqual(["", ""]);
 });
 
+test("an erase cut off between the entry and its tags leaves both as they were, and the next clean-up does both", async () => {
+  const { id, entry } = await night(false);
+  await remove(id);
+  const body = c.store.row(entry)!.body;
+  const rows = stored();
+  const db = c.store["ops"];
+  const run = db.run.bind(db);
+  let cut = 0;
+  Object.assign(db, { run: (sql: string, ...a: never[]) => {
+    if (sql.startsWith("DELETE FROM memory_tags WHERE memory_id = ? AND tag")) {
+      // The entry and its feeling are written by now.
+      expect([c.store.row(entry)!.body.includes("quagga"), c.store.feelingsFor(entry)[0]!.carried_by]).toEqual([false, ""]);
+      cut += 1;
+      throw new Error("the computer stopped");
+    }
+    return run(sql, ...a);
+  } });
+  now += DAY + 60_000;
+  try {
+    sweepHeldRemovals(c.store, { now });
+  } catch {
+    /* as a stop would be */
+  }
+  expect(cut).toBeGreaterThan(0);
+  expect([c.store.row(entry)!.body, stored()]).toEqual([body, rows]);
+  expect(read(entry).all).not.toMatch(/quagga|zebulon/i);
+  Object.assign(db, { run });
+  now += 2 * 3_600_000;
+  sweepHeldRemovals(c.store, { now });
+  expect(c.store.row(entry)!.body).toContain(CUT_MARK);
+  expect(stored()).not.toMatch(/quagga|zebulon/i);
+});
+
 test("the terminal's plan doesn't name such an entry for its feeling; an update made in those hours copies no such words", async () => {
   const { id, entry } = await night(false);
   expect(stillSaid(c.store, id, []).named.map((x) => x.id)).not.toContain(entry);
