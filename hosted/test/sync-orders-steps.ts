@@ -9,7 +9,7 @@
  *   A B       that computer's turn: a round with the account if sync is on, erases that are due, its worker
  *   -A -B     sync is turned off there      +A +B  and on again, which is a turn too
  *   day       25 hours go by, the server's own timer with them
- *   nA nB     a second memory, N, saved there: Q quotes both, also where N is saved only after Q was told
+ *   nA nB     a second memory, N, saved there: Q quotes both, also where N is saved only after Q was told, or is on a delete by then
  *   xA xB xO  N is deleted there      vA vB vO  and that is taken back
  *   eA eB     N is erased there at once, by the command, on a delete already or not
  *   C         a third computer joins, and has a turn                   c  another turn of it
@@ -92,7 +92,7 @@ export function possible(w: Orders, s: Step): boolean {
       // Once M is there, by any id, the same words again are a repeat.
       return w.stands(w.at(p)) === "gone" && ![...w.m.values()].some((id) => w.at(p).store.isErased(id));
     case "q":
-      return w.seen(p) !== null && (w.n.size === 0 || w.seen(p, "N") !== null);
+      return w.seen(p) !== null && (w.n.size === 0 || w.seen(p, "N") !== null || w.held(p, "N") !== null);
     case "h":
     case "d":
       return w.seen(p) !== null;
