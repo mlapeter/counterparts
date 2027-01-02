@@ -53,6 +53,7 @@ import { join, relative } from "node:path";
 // re-derived: `spans/<keyFor(scope)>/` is `remember/`'s layout, and a second
 // copy of that arithmetic living in the destruction path is how a report starts
 // naming a file that does not exist.
+import { clearCarries } from "../../core/recall/session.js";
 import { SpanBuffer, keyFor } from "../../core/remember/index.js";
 // The buffer's own destruction seam — the second VALUE import this file makes
 // from core, and pinned by the same caller-universality test as the first. The
@@ -1362,6 +1363,15 @@ const AFTER: readonly Step[] = [
       if (a.left.some((l) => l.step === "index") || a.terms.length === 0) return;
       const n = yield* a.store.sweepCueEdgesSteps({ staleOnOrBefore: -1, terms: a.terms }, () => false);
       if (n > 0) a.chased.push(`operational.cue_edges(${n} more: words no memory holds now)`);
+    },
+  },
+  {
+    // THE WORDS SOMEBODY SEARCHED WITH stay with their conversation for up to 14 days (`recall/session.ts#clearCarries`).
+    name: "search words",
+    failed: "operational.gate_session (words typed in a conversation)",
+    run: (a) => {
+      const n = clearCarries(a.store);
+      if (n > 0) a.chased.push(`operational.gate_session(the words typed in ${String(n)} turns)`);
     },
   },
   {
