@@ -885,7 +885,8 @@ its file, and never make one for a store that is waiting.
 
 Since 2027-01-01 a snapshot is taken every 6 hours and kept 11 (`backup.ts#SNAPSHOT_HOURS` says why). So a mistake in a
 database that is still there (rows lost, a file made empty) can be undone by hand only when it is noticed **within 5
-hours; after 12 it can't be**, from these backups. A lost volume is another matter: that restores the latest state,
+hours; after 12 it can't be**, from these backups. (Less than 5 if Litestream was down at a snapshot's hour: by as long
+as that snapshot came late.) A lost volume is another matter: that restores the latest state,
 whenever. What else exists:
 
 - the copy a store's format change makes before it runs, on the volume, kept 14 days (only after such a release);

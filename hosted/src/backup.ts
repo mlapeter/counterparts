@@ -79,7 +79,8 @@ export const CONTROL_REKEY_PENDING =
  * NOT 12, WHICH LOOKS ROUNDER: the keeping time has to sit under two whole intervals. A snapshot is a little over or a little
  * under 12 hours old at that moment, whichever ran later that time, and at 12 the same file goes then or a whole interval
  * later, by chance. (At 12 and 12 that made the 24 hours up to 36: one was timed at 26.) And over one interval, so that the
- * snapshot before the newest is still there: a restore always reaches back at least 5 hours, and up to 12.
+ * snapshot before the newest is still there: a restore reaches back 5 to 12 hours, less only by as much as a snapshot came
+ * late (Litestream down at its hour).
  */
 export const SNAPSHOT_HOURS = 6;
 export const SNAPSHOT_KEPT_HOURS = 11;

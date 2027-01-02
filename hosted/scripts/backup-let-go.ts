@@ -70,6 +70,8 @@ const began = Date.now();
 /** The server's clock: live time, running `FASTER`. */
 const clock = (at = Date.now()): number => began + (at - began) * FASTER;
 const replicas = join(DIR, "replicas");
+/** Real ms as live hours. */
+const live = (ms: number): string => `${(ms / HOUR).toFixed(1)} h`;
 
 /**
  * WATCHED FROM A THREAD OF ITS OWN: an erase can hold the server's one loop for seconds. Every backup file that holds a
@@ -190,7 +192,7 @@ async function main(): Promise<void> {
     })();
   }
   /** Each look at how far back a restore reaches, in real ms, with the moment it was asked at. */
-  const reaches: { at: number; back: number }[] = [];
+  const reaches: { at: number; back: number; held: string }[] = [];
   let wrong = 0;
   if (REACH) {
     void (async () => {
@@ -200,20 +202,28 @@ async function main(): Promise<void> {
       await sleep(began + 3 * TICK - Date.now());
       for (;;) {
         const at = Date.now();
+        const held = readdirSync(join(db, "ltx", "9"))
+          .filter((f) => f.endsWith(".ltx"))
+          .map((f) => live(at - (statSync(join(db, "ltx", "9", f), { throwIfNoEntry: false })?.mtimeMs ?? at)))
+          .join(", ");
         for (let back = 2.5 * TICK; back > 0; back -= TICK / 24) {
           for (const f of [out, `${out}-wal`, `${out}-shm`, `${out}.tmp`]) rmSync(f, { force: true });
-          const code = await new Promise<number>((done) => {
-            const c = spawn(LITESTREAM, ["restore", "-o", out, "-timestamp", new Date(at - back).toISOString(), `file://${db}`], { stdio: "ignore" });
-            c.once("exit", (x) => done(x ?? 1));
-            c.once("error", () => done(1));
-          });
+          // Litestream tidies its small files many times a second at this speed: a restore can lose one it had just listed.
+          let code = 1;
+          for (let go = 0; code !== 0 && go < 4; go++) {
+            code = await new Promise<number>((done) => {
+              const c = spawn(LITESTREAM, ["restore", "-o", out, "-timestamp", new Date(at - back).toISOString(), `file://${db}`], { stdio: "ignore" });
+              c.once("exit", (x) => done(x ?? 1));
+              c.once("error", () => done(1));
+            });
+          }
           if (code !== 0) continue;
           // It is that moment's: nothing in it is later.
           const got = new DatabaseSync(out, { readOnly: true });
           const last = (got.prepare("SELECT MAX(at) AS at FROM audit").get() as { at: number | null }).at;
           got.close();
           if (last !== null && last > clock(at - back + 1_000)) wrong += 1;
-          reaches.push({ at, back });
+          reaches.push({ at, back, held });
           break;
         }
         await sleep(20);
@@ -274,7 +284,6 @@ async function main(): Promise<void> {
   }
   await r.close();
 
-  const live = (ms: number): string => `${(ms / HOUR).toFixed(1)} h`;
   let left = 0;
   for (const p of people) {
     const phase = p.erasedAt === null ? "?" : live(p.erasedAt % TICK);
@@ -286,12 +295,12 @@ async function main(): Promise<void> {
       process.stdout.write(`${where}  erased ${phase} into an interval; STILL THERE ${live(Date.now() - p.erasedAt)} later, in ${p.files.map((f) => f.split("/").slice(-2).join("/")).join(" ")}\n`);
     }
   }
-  const gone = people.filter((p) => p.erasedAt !== null && p.files.length === 0).map((p) => Math.max(0, p.lastSeen - p.erasedAt!));
+  const gone = people.filter((p) => p.erasedAt !== null && p.lastSeen > 0 && p.files.length === 0).map((p) => Math.max(0, p.lastSeen - p.erasedAt!));
   process.stdout.write(`${WHAT}: ${String(people.length)}, gone ${String(gone.length)}, longest ${gone.length === 0 ? "-" : live(Math.max(...gone))}, still there ${String(left)}. Events: ${JSON.stringify(Object.fromEntries(events))}\n`);
   if (REACH && reaches.length > 0) {
     const nearest = reaches.reduce((a, b) => (b.back < a.back ? b : a));
     const back = reaches.map((x) => x.back);
-    process.stdout.write(`reach: ${String(reaches.length)} looks; a restore reached back at least ${live(Math.min(...back))} (asked ${live(nearest.at % TICK)} into an interval), at most ${live(Math.max(...back))}; ${String(wrong)} gave a later moment than asked\n`);
+    process.stdout.write(`reach: ${String(reaches.length)} looks; a restore reached back at least ${live(Math.min(...back))} (asked ${live(nearest.at % TICK)} into an interval, with snapshots aged ${nearest.held}), at most ${live(Math.max(...back))}; ${String(wrong)} gave a later moment than asked\n`);
   }
   process.exit(0);
 }
