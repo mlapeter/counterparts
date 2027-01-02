@@ -17,6 +17,8 @@ import type { Action, ActionId, Instant, MemoryAsWritten, Ref } from "../types.j
  */
 export const CARRIED = "for-other-computers";
 export const CARRIED_DAYS = 30;
+/** On a computer: it waits for its project to be opened here, as long as the online memory would carry it. */
+export const NO_FOLDER = "no-folder-for-project";
 
 /** What is carried is the handoff as it stands, without what it was written over. */
 export function asCarried(a: Action<"handoff.write">): Action<"handoff.write"> {
@@ -37,11 +39,11 @@ export function dropWrites(store: Store, tables: SyncTables, handoff: Ref, but?:
   return its.length;
 }
 
-/** Let go of what has been carried long enough, whether or not anything else happens. When the next is due, or null. */
+/** Let go of what has been carried, or has waited for a project that was never opened here, long enough, whether or not anything else happens. When the next is due, or null. */
 export function endCarried(store: Store): { readonly ended: number; readonly next: Instant | null } {
   const stay = CARRIED_DAYS * 86_400_000;
   return store.syncStep((tables) => {
-    const old = tables.db.all<{ action_id: string; seq: number | null }>("SELECT action_id, seq FROM sync_aside WHERE state = 'carried' AND since <= ?", store.now() - stay);
+    const old = tables.db.all<{ action_id: string; seq: number | null }>("SELECT action_id, seq FROM sync_aside WHERE (state = 'carried' OR (state = 'waiting' AND reason = ?)) AND since <= ?", NO_FOLDER, store.now() - stay);
     for (const r of old) {
       tables.letGo(r.action_id);
       tables.markApplied(r.action_id, r.seq, store.now(), "finished");
@@ -65,7 +67,7 @@ export const handoffWrite: Handler<"handoff.write"> = (ctx) => {
   const over = tables.db.get<{ at: number }>("SELECT at FROM sync_applied WHERE action_id = ?", retiredKey(id))?.at;
   if (over !== undefined && action.at <= over) return { is: "already" };
   const folder = folderOf(tables, p.project);
-  if (folder === null) return { is: "waiting", reason: tables.get(STATE.LOG_IDENTITY) === undefined ? "no-folder-for-project" : CARRIED };
+  if (folder === null) return { is: "waiting", reason: tables.get(STATE.LOG_IDENTITY) === undefined ? NO_FOLDER : CARRIED };
   if (store.holdState(id) !== null) return { is: "waiting", reason: "on-a-delete" };
   // The day it was written, in this store's own count: how long it shows is counted from it.
   const day = store.livedDayOn(localDate(action.at, store.zone()));

@@ -21,6 +21,7 @@ import { isCard } from "../../core/sync/describe.js";
 import { noteLeft } from "../../core/sync/delete-state.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
+import { endCarried } from "../../core/sync/handlers/handoffs.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
 import { PAUSE_MS, lookBefore, queueRowsInTurns, rowOf, switchOn, waitingRows } from "../../core/sync/merge/queue.js";
 import { wordless } from "../../core/sync/merge/still-owed.js";
@@ -247,6 +248,7 @@ class Round {
       this.go();
       n = retryAside(this.store).length;
     }
+    endCarried(this.store);
     await this.freshRows();
     this.opts.between?.();
     await this.send();

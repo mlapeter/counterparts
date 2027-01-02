@@ -19,12 +19,13 @@ import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { ROUND, clearSync, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import type { RoundOptions, RoundReport } from "../src/adapters/sync/round.js";
 import { syncLine, syncNotes, syncState } from "../src/adapters/sync/state.js";
+import { MAX_WAITING } from "../src/core/sync/apply.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import type { AccountLog } from "../src/core/sync/log.js";
 import { envelope } from "../src/core/sync/merge/queue.js";
 import { newActionId } from "../src/core/sync/record.js";
-import type { ActionDraft, AnyAction, MemoryAsWritten, Ref } from "../src/core/sync/types.js";
+import type { Action, ActionDraft, AnyAction, MemoryAsWritten, Ref } from "../src/core/sync/types.js";
 import { STATE, SYNC_TABLES } from "../src/core/sync/tables.js";
 import { MAX_ENTRY_BYTES } from "../src/core/sync/wire.js";
 import { computer, picture } from "./sync-d-fixture.js";
@@ -707,6 +708,40 @@ describe("a folder by its git address", () => {
     expect(b.server.counterpart.handoffs.readAll(here).map((x) => x.body)).toEqual(["The flue is half done."]);
   });
 });
+
+test("handoffs of a project never opened here keep nothing else out, and end after 30 days", async () => {
+  const [a, b] = [await add("a"), await add("b")];
+  const at = (name: string): string => {
+    mkdirSync(join(root, name, ".git"), { recursive: true });
+    writeFileSync(join(root, name, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/someone/kiln\n');
+    return join(root, name);
+  };
+  noteFolder(a.store, at("there"));
+  a.did(() => a.server.counterpart.handoffs.write({ scope: join(root, "there"), body: "The flue is half done.", session: "s1" }));
+  await round(a);
+  await round(b);
+  // One real entry, as often as the limit on what may wait.
+  const one = JSON.parse(b.store.syncRead((t) => t.waiting())![0]!.action) as Action<"handoff.write">;
+  const many = Array.from({ length: MAX_WAITING }, (_, i) => ({ ...one, id: `act_many${String(i)}`, words: [`mem_many${String(i)}`], payload: { ...one.payload!, memory: { ...one.payload!.memory, id: `mem_many${String(i)}` } } }) as AnyAction);
+  const to = (await log.identity()).log;
+  for (let i = 0; i < many.length; i += 200) await log.append(to, many.slice(i, i + 200));
+  // A change to a memory that comes only after it.
+  const late = { ...one, id: "act_late", kind: "mark.tags", needs: ["mem_late"], words: ["mem_late"], payload: { id: "mem_late", added: [{ tag: "kiln", via: "said" }], removed: [] } } as unknown as AnyAction;
+  await log.append(to, [late]);
+  await round(b);
+  const waits = (): readonly (string | null)[] => b.store.syncRead((t) => [...t.waiting(), ...t.aside()])!.map((r) => r.reason);
+  expect(waits().filter((r) => r === "no-folder-for-project")).toHaveLength(MAX_WAITING + 1);
+  expect(waits().filter((r) => r !== "no-folder-for-project")).toEqual(["not-here-yet"]);
+  const notes = syncNotes({ ...syncState(b.store), signedIn: true }, b.store).join(" ");
+  expect(notes).toContain("handoffs wait for a project you haven't opened on this computer.");
+
+  b.now += 31 * 86_400_000;
+  await round(b);
+  expect(waits()).toEqual(["not-here-yet"]);
+  noteFolder(b.store, at("here"));
+  await round(b);
+  expect(b.server.counterpart.handoffs.readAll(join(root, "here"))).toEqual([]);
+}, 60_000);
 
 describe("rows read anew before they are sent", () => {
   /** Two that share, then `a` off, something new there meanwhile, and a change on `b` so that the log brings something. */
