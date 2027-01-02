@@ -6,7 +6,7 @@
  * once-only mark.
  */
 
-import type { SidebarAvatar, SidebarSaved, SidebarScope, SidebarView } from '../types'
+import type { SidebarAvatar, SidebarSaved, SidebarScope, SidebarView } from '../types/shapes'
 import { shortDay, shortDir } from './feed'
 
 /** Nothing is remembered and nothing comes to mind: paused for now, or set off. */

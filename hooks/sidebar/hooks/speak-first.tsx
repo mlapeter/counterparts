@@ -35,7 +35,7 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { SidebarMeet } from '../types'
+import type { SidebarMeet } from '../types/shapes'
 import { canMeet, parseOnboardingMarker } from './feed'
 import { MEET_FLAG, MEET_PROMPT, SCOPE_RECHECK_MS, UNKNOWN_SCOPE, quiet } from './state'
 import { firedIn } from './words'
