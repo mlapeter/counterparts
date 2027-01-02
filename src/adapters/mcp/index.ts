@@ -129,6 +129,8 @@ export interface OpenServerOptions extends Omit<McpServerOptions, "counterpart">
   sameLinks?: "on" | "off";
   /** Person cards off on this host, whatever the store says (`StoreOptions.personCards`). Absent: the store decides. */
   personCards?: "off";
+  /** `OpenDbOptions.walPages` for the store's database: a host whose backups are streamed from its `-wal`. Absent: SQLite's own. */
+  walPages?: number;
   /** "Coming up" names what is ahead (`CounterpartOptions.comingUpAhead`, 2026-12-22, an experiment). Absent: off. */
   comingUpAhead?: boolean;
   /** The host's look-back and story reserve (`CounterpartOptions.lookBack`, A, 2026-12-04). Absent: off. */
@@ -169,6 +171,7 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
     ...(opts.sameLinks === undefined ? {} : { sameLinks: opts.sameLinks }),
     ...(opts.personCards === "off" ? { personCards: "off" as const } : {}),
+    ...(opts.walPages === undefined ? {} : { walPages: opts.walPages }),
     ...(opts.comingUpAhead === true ? { comingUpAhead: true } : {}),
     ...(opts.lookBack === true ? { lookBack: true } : {}),
     ...(opts.toldSurface === undefined ? {} : { toldSurface: opts.toldSurface }),

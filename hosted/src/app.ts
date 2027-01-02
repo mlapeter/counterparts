@@ -19,7 +19,7 @@ import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js
 // THE ERASE AFTER A CHAT'S HOLD (HD1, 2026-11-04): the console's own removal,
 // run by this file's timer — never by anything a model talks to. This is the
 // one file under hosted/src that may import it (`test/cli.test.ts` pins it).
-import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import { finishBeside, sweepSteps } from "../../src/adapters/cli/removal.js";
 import { overdueHolds } from "../../src/core/removal-hold.js";
 
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
@@ -52,10 +52,12 @@ import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
 import { Store } from "../../src/core/store/index.js";
 import { vacuumInto } from "../../src/core/store/pre-migration.js";
 import { zipDirectory } from "./zip.js";
-import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
+import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LET_GO_EVERY_MS, LET_GO_STEPS, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
 import { LinkCounts } from "./link-counts.js";
 import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
+import type { startHelper } from "./clear-file.js";
+import { SideFiles } from "./side-file.js";
 import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
 import type { AlertEvent, AlertsConfig } from "./alerts.js";
@@ -67,7 +69,7 @@ import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
 import { openReadOnly } from "./signups.js";
-import { isLocked } from "../../src/core/store/db.js";
+import { isLocked, openDb } from "../../src/core/store/db.js";
 import { onboarding } from "./onboarding.js";
 import { MOVE_IN_WORDS, MoveIn } from "./move-in.js";
 import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
@@ -85,6 +87,10 @@ export interface AppBackupOptions {
   readonly bucket: string;
   readonly endpoint: string;
   readonly sidecar?: Sidecar | null;
+  /** How long until a database left out of a start of the sidecar is tried again (`backup.ts#LEFT_OUT_RETRY_MS`; tests shorten it). */
+  readonly leftOutRetryMs?: number;
+  /** How often one still left out is said again (`backup.ts#LEFT_OUT_SAY_MS`; tests shorten it). */
+  readonly leftOutSayMs?: number;
   /**
    * A product's own per-tenant SQLite databases to back up beside each store,
    * relative to the tenant's dir (the living journal: `["app/app.sqlite"]`).
@@ -126,6 +132,8 @@ export interface AppOptions {
   readonly trustProxy?: number;
   readonly embedder?: SharedEmbedder;
   readonly spawner?: Spawner;
+  /** For tests: how the process that clears a file beside a store is started (`clear-file.ts`). */
+  readonly startClearing?: typeof startHelper;
   /** The OAuth library's cookie keys, newest first; the first also seeds the forms' CSRF key (`keys.ts#csrfKey`). */
   readonly cookieKeys?: readonly string[];
   readonly cimdFetch?: CimdFetch;
@@ -159,7 +167,7 @@ export interface AppOptions {
    * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
    * sign-in was recognised, its name and whose results it gets.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "backup.waits" | "backup.back" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /**
    * Our own and test addresses (globs, `funnel.ts#patternsFrom`), left out of the daily totals of sign-in links
    * (`link-counts.ts`). Absent: the built-in ones.
@@ -375,6 +383,10 @@ export interface App {
   finishPendingDeletes(): Promise<number>;
   /** Erase every chat's delete whose 24-hour hold has passed (HD1): the timer while serving, and tests. Returns how many were erased. */
   finishDueHolds(): Promise<number>;
+  /** The looks now due at files beside stores that may still hold erased words (`side-file.ts`): its own timer while serving, and tests. Returns how many are clear now. */
+  clearSideFiles(): Promise<number>;
+  /** The tiny writes now due that make the backups let go of what was erased (`backup.ts#LET_GO_STEPS`): the timer while serving, and tests. Returns how many stores got one. */
+  letGo(): Promise<number>;
   /** AR1: account events, and deleted accounts' tombstones, past `RETENTION_MS` erased (the timer once a day, and tests). */
   pruneRetention(): Promise<RetentionReport>;
   /** End every reviewer account whose codes have all expired, its connections too (DIR1 review): start-up, the timer while serving, and tests. Returns whom. */
@@ -404,6 +416,21 @@ export interface RetentionReport {
 
 /** How often the timer runs the retention pass (AR1): once a day is plenty for a 365-day limit. */
 export const RETENTION_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/** Is an erase or a hold unfinished in this store? A plain read of its record: no store is opened, and no day is lived. */
+function eraseOpen(database: string): boolean {
+  const db = openDb(database, { busyTimeoutMs: 100 });
+  try {
+    if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'removal_record'") === undefined) return false;
+    return (
+      db.get(
+        "SELECT 1 FROM removal_record r WHERE r.stage NOT IN ('complete', 'released', 'restored') AND r.seq = (SELECT MAX(x.seq) FROM removal_record x WHERE x.memory_id = r.memory_id) LIMIT 1",
+      ) !== undefined
+    );
+  } finally {
+    db.close();
+  }
+}
 
 export function createApp(opts: AppOptions): App {
   if (!isAbsolute(opts.dataRoot)) throw new Error("the hosted data root must be an absolute path");
@@ -482,6 +509,16 @@ export function createApp(opts: AppOptions): App {
               /* a log, not a gate */
             }
           },
+          // A database left out of a start of Litestream until nothing holds it (`Backups.lookBeforeStart`): logged by tag.
+          onLeftOut: (storeId, what) => {
+            try {
+              opts.onEvent?.(`backup.${what}`, storeId === CONTROL_KEY_ID ? "control" : storeTag(storeId));
+            } catch {
+              /* a log, not a gate */
+            }
+          },
+          ...(opts.backup.leftOutRetryMs === undefined ? {} : { leftOutRetryMs: opts.backup.leftOutRetryMs }),
+          ...(opts.backup.leftOutSayMs === undefined ? {} : { leftOutSayMs: opts.backup.leftOutSayMs }),
           // A server database whose folder resolves outside the data root (a symlink): audited with its path, logged.
           onServerDatabase: (rel, what) => {
             accounts.audit(null, null, `backup.server.${what}`, rel);
@@ -715,6 +752,11 @@ export function createApp(opts: AppOptions): App {
   let hooksForget: (storeId: string) => void = () => undefined;
   // RES1a: how a resident's store opens (`residents.ts#residentStoreHooks`), the same for `main.ts import`.
   const resident = residentStoreHooks(accounts);
+  // A store in use may have something erased, by a call or by its worker: its backup is owed the writes that let go of it
+  // (`backup.ts#LET_GO_STEPS`). Told at its open, its close, and each tick in between. A store never backed up is owed none.
+  const oweLetGo = (storeId: string): void => {
+    if (backups !== null && keys?.wrapped(storeId) != null) accounts.oweLetGo(storeId, LET_GO_STEPS, LET_GO_EVERY_MS);
+  };
   const tenants = new Tenants({
     root: join(opts.dataRoot, "tenants"),
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
@@ -756,6 +798,7 @@ export function createApp(opts: AppOptions): App {
     // PLG1: a store's handle closed; the hooks door drops what it held for it (built below, so told late).
     onEvent: (name, storeId) => {
       if (name === "tenant.close") hooksForget(storeId);
+      oweLetGo(storeId);
     },
     // A store whose account is set to be deleted is kept and never opened (R6).
     locked: (storeId) => accounts.storeLocked(storeId),
@@ -764,6 +807,7 @@ export function createApp(opts: AppOptions): App {
       accounts.noteRemovalDue(storeId, at);
       accounts.audit(accounts.personOfStore(storeId), storeId, "removal.held", null);
     },
+    onEraseWaiting: (storeId, at) => accounts.noteRemovalDue(storeId, at),
     // A reviewer's account (DIR1, `main.ts reviewer`): its store fills with the sample at its first
     // open, through the tools, before any call; cleared once it ran, so it never runs twice.
     seed: (storeId) => (accounts.seedOf(storeId) === "sample" ? (server) => seedSample(server) : null),
@@ -1004,7 +1048,35 @@ export function createApp(opts: AppOptions): App {
    * says each still-overdue one once more. Never logged itself.
    */
   const overdueSaid = new Set<string>();
-  const finishDueHolds = async (): Promise<number> => {
+  // What an erase leaves in the file beside the store while backups read it (`side-file.ts`).
+  const sideFiles = new SideFiles({
+    accounts,
+    databaseOf: (id) => join(tenantDir(tenants.root, id), "store", DATABASE_FILE),
+    aside: (id, fn) => tenants.aside(id, fn),
+    now: opts.now ?? Date.now,
+    onError: (id, err) => onError("tenant", storeTag(id), err),
+    // An erase whose time was lost (an older build swept in between) in a store nobody opens: the sweep is given one.
+    onFirstLook: (id, database) => {
+      if (accounts.removalDueAt(id) === null && eraseOpen(database)) accounts.noteRemovalDue(id, (opts.now ?? Date.now)());
+    },
+    // An erase that waited only for that is complete now (`cli/removal.ts#finishBeside`). Its store is opened only when the timer
+    // has one due there, which a waiting erase always leaves: a start looks at every store.
+    onClear: async (id) => {
+      if (accounts.removalDueAt(id) === null) return;
+      await tenants.withTenant(id, {}, (t, server) =>
+        // What is due stays: the sweep works out its next time itself.
+        t.serial(async () => void finishBeside(server.counterpart.store, { overwritten: [paths.operational(server.counterpart.store.dir)] })),
+      );
+    },
+    ...(opts.startClearing === undefined ? {} : { startHelper: opts.startClearing }),
+  });
+  /** One pass at a time: it lets other calls in between its steps, so the timer can come round before it is done. */
+  let duePass: Promise<number> | null = null;
+  const finishDueHolds = (): Promise<number> =>
+    (duePass ??= eraseDueHolds().finally(() => {
+      duePass = null;
+    }));
+  const eraseDueHolds = async (): Promise<number> => {
     let erased = 0;
     for (const storeId of accounts.removalsDue()) {
       const personId = accounts.personOfStore(storeId);
@@ -1014,7 +1086,24 @@ export function createApp(opts: AppOptions): App {
         const report = await tenants.withTenant(storeId, {}, (t, server) =>
           t.serial(async () => {
             const now = (opts.now ?? Date.now)();
-            const swept = sweepHeldRemovals(server.counterpart.store, { now });
+            // A step at a time: between two, everyone else's calls get in. This store's own wait, as they did.
+            // It never waits for a file the backup has open: everyone would (`wait`). What an erase then still waits for is
+            // its store's write-ahead file, `swept.beside` below.
+            const steps = sweepSteps(server.counterpart.store, { now, wait: false });
+            const others = (): Promise<unknown> => new Promise((r) => setImmediate(r));
+            // Before the first too: another person's sweep may have just ended.
+            await others();
+            let step = steps.next();
+            while (step.done !== true) {
+              await others();
+              step = steps.next();
+            }
+            const swept = step.value;
+            // `swept.beside`: the databases whose `-wal` still has an erased memory's words, by path. The store's own is
+            // cleared by `sideFiles` (`onClear` then says `complete`). Owed once: an erase swept again while it waits doesn't
+            // begin that wait anew.
+            if (swept.beside.includes(paths.operational(server.counterpart.store.dir)) && (swept.erased.length > 0 || accounts.sideFile(storeId) === null)) sideFiles.owe(storeId);
+            // Until then the sweep looks again by itself (`nextAt`), and an erase it keeps waiting for is told after a day.
             // A HOLD WHOSE ERASE KEEPS FAILING IS SEEN (ROADMAP 11:55): once
             // it is 48 h past its erase time, or claimed by an erase that
             // didn't finish (`overdueHolds`, R1-a), one codes-only log line
@@ -1053,6 +1142,63 @@ export function createApp(opts: AppOptions): App {
     }
     return erased;
   };
+  /**
+   * THE BACKUPS LET GO OF WHAT WAS ERASED (`backup.ts#LET_GO_STEPS`): each store with a write due gets it. Made first,
+   * counted after: a crash between makes one twice, never loses one. One that can't be made now (locked, not streamed)
+   * stays due. Returns how many stores got theirs.
+   */
+  let lettingGo = false;
+  let controlLetGoAt: number | null = null;
+  const letGo = async (): Promise<number> => {
+    if (backups === null || lettingGo) return 0;
+    lettingGo = true;
+    let made = 0;
+    try {
+      for (const id of tenants.openIds()) oweLetGo(id);
+      const now = (opts.now ?? Date.now)();
+      if (controlLetGoAt === null || now - controlLetGoAt >= LET_GO_EVERY_MS) {
+        try {
+          backups.letGoControl();
+          controlLetGoAt = now;
+        } catch {
+          /* the next tick */
+        }
+      }
+      for (const id of accounts.letGoDue()) {
+        // The list may be long after a deploy: the server answers between two.
+        await new Promise<void>((r) => setImmediate(r));
+        if (closing) break;
+        try {
+          if (!backups.letGo(id)) continue;
+          accounts.letGoMade(id, LET_GO_EVERY_MS);
+          made += 1;
+        } catch {
+          /* the next tick */
+        }
+      }
+    } finally {
+      lettingGo = false;
+    }
+    return made;
+  };
+  /**
+   * At a start, before Litestream's (which moves the files' times): a store owed nothing that we know of may still have had
+   * something erased, by a build from before this (or one rolled back to), or by a command run while the server was
+   * stopped. Its first write is due now when it has no row; otherwise when its database isn't as the last clean stop left
+   * it. After a stop that wasn't clean: when it changed after its last write here (Litestream's own checkpoint follows that
+   * by a minute or so, hence the quarter hour).
+   */
+  const oweLetGoSince = (): void => {
+    if (backups === null) return;
+    for (const id of accounts.liveStoreIds()) {
+      const changed = backups.changedAt(id);
+      if (changed === null || !accounts.wasOpened(id)) continue;
+      const had = accounts.letGoOwed(id);
+      if (had === null) accounts.oweLetGo(id, LET_GO_STEPS, 0);
+      else if (changed !== had.leftAt && changed > had.nextAt - LET_GO_EVERY_MS + 15 * 60_000) oweLetGo(id);
+    }
+  };
+  let closing = false;
   let retryTimer: ReturnType<typeof setInterval> | null = null;
   let uploadsTimer: ReturnType<typeof setInterval> | null = null;
   let started = false;
@@ -1179,7 +1325,8 @@ export function createApp(opts: AppOptions): App {
     }
     return checks;
   };
-  const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks });
+  // `waits` is said and stays ready: one store's database is held, which no restart helps, should a platform restart on `/readyz`.
+  const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off" || v === "waits"), checks });
   /**
    * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
    * healthcheck"), so it is red only when this process doesn't answer or its control databases' handles don't work.
@@ -1249,8 +1396,9 @@ export function createApp(opts: AppOptions): App {
     if (!fileReads("control", "control", "accounts.sqlite", "people") || !fileReads("control", "control", "oauth.sqlite", "oidc")) checks["control"] = "down";
     if (keys !== null && !fileReads("keys", "keys", "keys.sqlite", "store_keys")) checks["keys"] = "down";
     const sidecar = opts.backup?.sidecar ?? null;
+    // "waits": some database is left out of the backups until nothing holds it (`Backups.lookBeforeStart`).
     // "stale": the sidecar runs, and no upload has been seen landing in R2 for `uploadsStaleMs` (`UploadWatch`; cached, no R2 call here).
-    checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : "ok";
+    checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : backups?.waits() === true ? "waits" : "ok";
     return report(checks);
   };
 
@@ -1484,6 +1632,7 @@ export function createApp(opts: AppOptions): App {
             }
           }
         }
+        oweLetGoSince();
         await backups.release();
       }
       // The sidecar runs from here: the upload watch's grace starts now. Its first look (the baseline) isn't
@@ -1522,10 +1671,12 @@ export function createApp(opts: AppOptions): App {
       endExpiredReviewers();
       // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).
       await residentChat?.reload();
+      sideFiles.start(backups === null ? [] : accounts.liveStoreIds());
       if (retryTimer === null) {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
           void finishDueHolds();
+          void letGo().catch(() => undefined);
           // A new store whose backup set-up failed isn't backed up until this finishes it (`Backups.finishSetups`).
           void backups?.finishSetups().then(({ finished, failed }) => {
             for (const [ids, name] of [[finished, "backup.ensure.finished"], [failed, "backup.ensure.failed"]] as const)
@@ -1586,6 +1737,8 @@ export function createApp(opts: AppOptions): App {
     keepAccount,
     finishPendingDeletes,
     finishDueHolds,
+    clearSideFiles: () => sideFiles.run(),
+    letGo,
     pruneRetention,
     endExpiredReviewers,
     checkAlerts: () => alerts?.check() ?? Promise.resolve(),
@@ -1595,16 +1748,25 @@ export function createApp(opts: AppOptions): App {
     residentChat,
     async close(): Promise<void> {
       started = false;
+      closing = true;
       uploads?.stop();
       if (retryTimer !== null) clearInterval(retryTimer);
       retryTimer = null;
       await pruning?.catch(() => undefined);
+      await sideFiles.stop();
       if (uploadsTimer !== null) clearInterval(uploadsTimer);
       uploadsTimer = null;
       await tenants.closeAll();
       // A retry still waiting on the bucket must not start the sidecar again (`Backups.reload`).
       backups?.hold();
       await opts.backup?.sidecar?.stop();
+      if (backups !== null) {
+        try {
+          accounts.letGoLeft(accounts.liveStoreIds().flatMap((id) => ((changed) => (changed === null ? [] : [{ id, changed }]))(backups.changedAt(id))));
+        } catch {
+          /* the next start goes by the times alone */
+        }
+      }
       demo?.close();
       o.close();
       keys?.close();

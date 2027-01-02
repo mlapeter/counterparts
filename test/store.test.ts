@@ -1919,6 +1919,8 @@ describe("observer mode is enforced at the store seam", () => {
     pruneSupersededVersions: [],
     appendRemovalRecord: [{ memoryId: "mem_000000000000", stage: "requested", actor: "owner" }],
     rebuildCache: [],
+    noteRows: [],
+    reindexSince: [{ whole: false, rows: new Map(), words: [] }],
     pruneDeadIndex: [],
     restemIndex: [],
     coverPostingsIndex: [],
@@ -2180,6 +2182,7 @@ describe("WAL, the busy timeout, and I39", () => {
       "busy_timeout",
       "foreign_keys",
       "secure_delete",
+      "wal_autocheckpoint",
       "synchronous",
     ]);
     // …with the journal-mode decision between the second and the fourth.

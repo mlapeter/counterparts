@@ -30,8 +30,8 @@
  * own `forget_conversation` when someone asks it, marks it in the ledger (no words): hidden at once from its search (the
  * fence refuses that conversation's folder) and from the page; undone with `unforget-conversation` inside a day; then
  * its rows are DELETED on the app's timer (`Residents#eraseForgotten`, with `secure_delete`), and the search index is
- * dropped and rebuilt. The deleted rows leave the R2 replica as any deleted row does: Litestream keeps snapshots 12 h,
- * taken every 12 h (`backup.ts#SNAPSHOT_HOURS`, the config at `backup.ts` ~L1257), the same bound behind the account
+ * dropped and rebuilt. The deleted rows leave the R2 replica as any deleted row does: Litestream takes a
+ * snapshot every 6 h and keeps it 11 (`backup.ts#SNAPSHOT_HOURS`): out within 18 h, inside the bound behind the account
  * page's "purged from backups within 24 hours" (`pages.ts` AFTER_ERASE_WORDS). So: gone from the diary at once, erased a
  * day later, gone from the backups within a day after that (`RESIDENT_BACKUP_PURGE_WORDS`). No faster purge exists for
  * part of a store (an account delete removes its whole replica prefix). The host's own disk snapshots rotate on its
@@ -57,6 +57,7 @@ import { transcriptIndexPath } from "../../src/core/transcripts/index.js";
 import type { TranscriptSession, TranscriptSource, TranscriptTurn } from "../../src/core/transcripts/index.js";
 import { tenantDir } from "./tenants.js";
 import { CHAT_HOST } from "./turn.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 /** How long a forgotten conversation is held (hidden, undoable) before its words are erased: a day, as a chat's delete. */
 export const RESIDENT_FORGET_HOLD_MS = 24 * 60 * 60 * 1000;
@@ -64,7 +65,7 @@ export const RESIDENT_FORGET_HOLD_MS = 24 * 60 * 60 * 1000;
 /** How long an erase may spend building the diary's search index again (on the app's timer, not a search's 150 ms). */
 export const RESIDENT_INDEX_BUILD_MS = 5_000;
 
-/** How long a forgotten conversation takes to leave the backups after it is erased (`backup.ts#SNAPSHOT_HOURS` 12 h + 12 h: the account page's bound). */
+/** How long a forgotten conversation takes to leave the backups after it is erased (`backup.ts#SNAPSHOT_HOURS`: 18 h; the account page's bound is 24). */
 export const RESIDENT_BACKUP_PURGE_WORDS = "gone from the backups within a day after that";
 
 /** The resident's own forget tool's name. */
@@ -183,7 +184,7 @@ export class ResidentDiary {
   private with<T>(fn: (db: Db) => T): T {
     // Never the one to make a store's database (a store that was never opened starts as a new store does).
     if (!existsSync(this.dbPath)) throw new Error("residents: no store database to keep a diary in");
-    const db = openDb(this.dbPath, { busyTimeoutMs: 5_000 });
+    const db = openDb(this.dbPath, { busyTimeoutMs: 5_000, walPages: STREAMED_WAL_PAGES });
     try {
       // An erased line's bytes are zeroed in the file, not left in a free page for the next snapshot to copy.
       db.exec("PRAGMA secure_delete = ON");
