@@ -85,7 +85,7 @@ function secretOf(store: Store): string {
   return made;
 }
 
-const NO_ADDRESS = "no-git-address";
+export const NO_ADDRESS = "no-git-address";
 const NO_LIMIT = 1_000_000_000;
 
 export interface ReadOptions {

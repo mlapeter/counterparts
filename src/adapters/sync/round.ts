@@ -20,7 +20,7 @@ import { applyIncoming, retryAside } from "../../core/sync/apply.js";
 import { finishDeletes, settleDeletes } from "../../core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../core/sync/nights.js";
 import { noteSent } from "../../core/sync/handlers/order.js";
-import { queueRows } from "../../core/sync/merge/queue.js";
+import { queueRows, switchOn } from "../../core/sync/merge/queue.js";
 import { STATE, SYNC_TABLES, readJson } from "../../core/sync/tables.js";
 import { KINDS_PAST_FULL, MAX_BATCH, MAX_BATCH_REFS, MAX_ENTRY_BYTES, MAX_REQUEST_BYTES } from "../../core/sync/wire.js";
 import { SyncStopped } from "./http-log.js";
@@ -119,8 +119,8 @@ export function troubleOf(t: SyncTables): Trouble | null {
 
 /** Turn it on here, following this log. What the store already holds is queued by the first round. */
 export function turnOn(store: Store, log: LogId): void {
+  switchOn(store);
   store.syncStep((t) => {
-    t.turnOn();
     if (t.log() !== log) startOver(t, log);
     // Off and on again: what was done meanwhile was not recorded, so the rows are read again.
     if (t.get(ROUND.ROWS_OWED) === undefined) t.set(ROUND.ROWS_OWED, "new");

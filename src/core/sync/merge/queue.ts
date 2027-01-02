@@ -7,10 +7,12 @@
 import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
 import { ENTRY_FORMAT } from "../types.js";
-import { atOnce, readingRows, stepClock } from "./rows.js";
+import { isCard } from "../describe.js";
+import { FOLDERS_UNREAD } from "../tables.js";
+import { NO_ADDRESS, atOnce, readRows, readingRows, stepClock } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionDraft, AnyAction, ComputerId, Instant } from "../types.js";
+import type { ActionDraft, AnyAction, ComputerId, Instant, Ref } from "../types.js";
 import type { LeftBehind } from "./rows.js";
 
 export interface QueuedRows {
@@ -27,6 +29,42 @@ export interface QueuedRows {
 export function queueRows(store: Store, opts: { readonly again?: boolean } = {}): QueuedRows {
   if (store.syncRead((t) => t.on()) !== true) return { queued: 0, left: [] };
   return store.syncStep(() => atOnce(queueingRows(store, opts)));
+}
+
+/** Why a row isn't sent though nothing about it is anybody's to keep: what is done to it later may make it go. */
+const NOT_FOR_ITS_FOLDER = /^(?:librarian:|must-not-travel:|(?:starter|card-fact|topic|too-big)$)/;
+
+/**
+ * SYNC IS TURNED ON, AND WHAT STAYS HERE IS WRITTEN DOWN IN THE SAME STEP
+ * (review, 2027-01-01). The rows are read and sent later, and until then
+ * another window may credit, mark or edit a memory from a folder that keeps
+ * its own: with nothing written down, that sent it whole. What was made from
+ * such memories takes the reader's whole look, done just before, so that no
+ * other window waits for it; what a folder keeps is asked again inside.
+ */
+export function switchOn(store: Store): void {
+  if (store.syncRead((t) => t.on()) === true) return;
+  const { left } = readRows(store, { computer: "cmp_notyet", heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
+  store.syncStep((t) => {
+    t.turnOn();
+    const cards: Ref[] = [];
+    for (const id of store.list()) {
+      const row = store.row(id);
+      if (row !== undefined && isCard(row)) cards.push(id);
+      else store.heldBack(id);
+    }
+    const at = store.now();
+    const made = new Map(left.filter((l) => l.why !== NO_ADDRESS && !NOT_FOR_ITS_FOLDER.test(l.why) && store.row(l.id) !== undefined).map((l) => [l.id, l.why]));
+    for (const id of cards) {
+      const whys = store.memoriesNaming(id, { archived: true }).map((m) => t.whyHere(m));
+      const all = whys.length > 0 && whys.every((w) => w !== null);
+      if (!all && !made.has(id)) continue;
+      // One that waits only for the folder settings is let go with them (`settleHeldFolders`).
+      t.keepHere(id, whys.includes(FOLDERS_UNREAD) ? FOLDERS_UNREAD : (made.get(id) ?? "named-by-what-stays"), at);
+      made.delete(id);
+    }
+    for (const [id, why] of made) if (!t.travelled(id)) t.keepHere(id, why, at);
+  });
 }
 
 /** Entries to one transaction. */

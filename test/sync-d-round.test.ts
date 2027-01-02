@@ -77,12 +77,15 @@ test("with folder settings that can't be read nothing of a folder is sent, it sa
   await round(a);
   await round(b);
   expect(b.store.row(id)).toBeUndefined();
+  // None there, and some that won't read.
+  expect(notes(a)).toContain("1 memory waits on this computer: this memory has no settings beside it");
+  writeFileSync(join(root, "scopes.json"), "{");
   expect(notes(a)).toContain("1 memory waits on this computer: the folder settings");
   a.store.fenceWith(() => false);
   await round(a);
   await round(b);
   expect(b.store.row(id)).toBeDefined();
-  expect(notes(a)).not.toContain("folder settings");
+  expect(notes(a)).not.toContain("waits on this computer");
 });
 
 test("a delete beats a correction made apart, whichever reaches the account first, and both end erased", async () => {
@@ -455,6 +458,11 @@ describe("a folder by its git address", () => {
   test("every way of writing one remote is one address, and a secret in it is dropped", () => {
     for (const url of ["git@github.com:Someone/Kiln.git", "https://github.com/someone/kiln", "https://me:s3cret@github.com/someone/kiln.git", "ssh://git@github.com:22/someone/kiln.git/"]) expect(normalAddress(url)).toBe("github.com/someone/kiln");
     for (const url of ["/srv/git/kiln.git", "file:///srv/git/kiln.git", "../kiln", "C:\\work\\kiln"]) expect(normalAddress(url)).toBeNull();
+    // No piece of a password, and no name a path on somebody's server says.
+    for (const url of ["https://me:pa/ss@word@host.example/o/r", "https://me:12/ss@host.example/o/r", "https://me:12/x?y@host.example/o/r", "https://me:p@ss/word@host.example/o/r", "me:pa/ss@word@host.example:o/r"]) expect(normalAddress(url)).toBeNull();
+    for (const url of ["me@host.example:/home/me/kiln.git", "me@host.example:~/kiln.git", "ssh://host.example/~me/kiln", "ssh://me@host.example/Users/me/kiln", "host.example:/export/home/me/kiln"]) expect(normalAddress(url)).toBeNull();
+    expect(normalAddress("git@github.com:home/assistant.git")).toBe("github.com/home/assistant");
+    expect(normalAddress("git@host.example:team/kiln.git")).toBe("host.example/team/kiln");
   });
 
   test("a repository, a folder inside one, a worktree of one, and one with no remote", () => {

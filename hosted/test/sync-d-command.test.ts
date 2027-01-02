@@ -201,6 +201,72 @@ test("the worker as its own process, the way a hook starts it", async () => {
   assert.equal(holds("mini", id), true);
 });
 
+test("a memory of a folder that is off stays, whatever another window does to it between the switch and the first reading", async () => {
+  await cli("gap", ["init"]);
+  const scopes = join(root, "scopes.json");
+  const folderOff = (): void => writeFileSync(scopes, JSON.stringify({ version: 1, scopes: { "/work/secret": { mode: "off", since: "2026-12-01T00:00:00.000Z" } } }));
+  const secret = async (text: string, tag: string): Promise<string> => {
+    rmSync(scopes, { force: true });
+    const server = openServer({ dir: dirOf("gap"), session: "sess_secret", scope: "/work/secret", timeZone: "UTC", scopesFile: scopes });
+    try {
+      return String((await server.call("remember", { text, title: "Zanzibar", tags: [tag], people: ["Zanziquill"] })).structuredContent["id"]);
+    } finally {
+      server.counterpart.close();
+      folderOff();
+    }
+  };
+  /** Another window, a process of its own, in a folder that syncs: everything it can do to that memory. */
+  const window = join(root, "window.mjs");
+  writeFileSync(
+    window,
+    `const { openServer } = await import(${JSON.stringify(join(import.meta.dirname, "../../src/adapters/mcp/index.ts"))});
+const [dir, scopesFile, id, tag] = process.argv.slice(2);
+const s = openServer({ dir, session: "sess_window", scope: "/work/open", timeZone: "UTC", scopesFile });
+const { store } = s.counterpart;
+if (store.syncRead((t) => t.on()) !== true) process.exit(3);
+await s.call("recall", { ids: [id] });
+store.reinforce(id, store.livedDay(), "referenced", { session: "sess_window" });
+s.counterpart.markAbout({ id, mark: "work", by: "owner", why: "zanziwhy" });
+s.counterpart.addFeelings(id, [{ whose: "self", core: "calm", emotion: "calm", strength: 0.5, carriedBy: "zanzicalm" }]);
+store.withAction(() => store.recordTagMerge(tag, "harbour", "owner"));
+store.door(() => store.revise(id, { body: "The zanzibar merger closes on the first day of April.", reason: "edit" }));
+await s.call("remember", { remove: { id } });
+await s.call("remember", { remove: { id, undo: true } });
+await s.call("remember", { text: "The harbour lights are on a timer now." });
+s.counterpart.close();`,
+  );
+  const sent: string[] = [];
+  let id = "";
+  let tag = "";
+  let gaps = 0;
+  const wire: FetchLike = async (url, init) => {
+    if (url.endsWith("/sync/append")) sent.push(String(init?.body));
+    // On already, and nothing read yet.
+    if (url.endsWith("/sync/register")) {
+      const p = spawn(process.execPath, [...(process.versions["bun"] === undefined ? ["--import", NODE_HOOKS] : []), window, dirOf("gap"), scopes, id, tag], { env: { PATH: process.env["PATH"], HOME: join(root, "home") }, stdio: ["ignore", "ignore", "inherit"] });
+      assert.equal(await new Promise((done) => p.once("exit", done)), 0);
+      gaps += 1;
+    }
+    return fetch(url, init);
+  };
+  try {
+    for (const n of [1, 2]) {
+      tag = `zanzitag${String(n)}`;
+      id = await secret(`The zanzibar merger number ${String(n)} closes on the last day of March at noon.`, tag);
+      // The first time; and on again, after it was off.
+      const said = await on("gap", { fetch: wire });
+      assert.equal(said.code, 0, said.text);
+      await cli("gap", ["sync", "--now"], { fetch: wire });
+      assert.equal(gaps, n);
+      assert.ok(sent.join("").includes("harbour lights"));
+      assert.ok(!/zanz/i.test(sent.join("")), /.{80}zanz.{80}/i.exec(sent.join(""))?.[0] ?? "");
+      await cli("gap", ["sync", "--off"]);
+    }
+  } finally {
+    rmSync(scopes, { force: true });
+  }
+});
+
 test("a browser that never comes back ends with a plain message, and nothing is on", async () => {
   await cli("waits", ["init"]);
   const said = await on("waits", { press: "never" });
