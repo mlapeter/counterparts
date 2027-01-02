@@ -44,7 +44,9 @@ import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, likeOf, plainReason, endsOf 
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, hangsOnOnlyHere, madeFrom, onlyHereFor } from "../made-from.js";
 import { MADE_BY_A_SETTLE, OUT, backIsTold, causeBack, causesOf, causesStanding, firstOf, isBeaten, momentOf, nameInTrail, settlesBack } from "../named.js";
 import { undoneApart } from "../tag-words.js";
-import { DELETE_KEY, asSaid } from "../delete-keys.js";
+import { DELETE_KEY, asSaid, keysUnder, rowNamed } from "../delete-keys.js";
+import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
+import { REDACTED_JOURNAL } from "../../store/night-quotes.js";
 import { STATE } from "../tables.js";
 import { PageHistory, sentCopy } from "../page-cut.js";
 import type { SentCopy } from "../page-cut.js";
@@ -481,6 +483,10 @@ class Reader {
     const why = this.reasonToStay(row);
     if (why !== null) {
       this.stays(row.id, why);
+      return false;
+    }
+    if (row.body === REDACTED_REFLECTION && this.emptiedForNothing().has(row.id) && this.store.othersHave(row)) {
+      this.stays(row.id, "emptied-by-an-undone-delete");
       return false;
     }
     const written = asWritten(this.store, row.id);
@@ -999,7 +1005,7 @@ class Reader {
         this.stays(d.id, "night-undone");
         continue;
       }
-      if (d.journal === null) continue;
+      if (d.journal === null || this.nightToldWhole(d.id, d.journal)) continue;
       const shown = idsIn(d.shown);
       const touched = this.held.length === 0 ? [] : store.dreamChanges(d.id).flatMap((c) => [c.ref, c.ref2]);
       if (this.namesHeld([...shown, ...touched]) || this.tellsOfHeld(d.title, d.journal)) {
@@ -1024,7 +1030,7 @@ class Reader {
     }
     for (const r of store.reflections({ limit: NO_LIMIT }).reverse()) {
       if (this.timeUp()) yield* this.stop();
-      if (r.entry === null && r.share === null) continue;
+      if ((r.entry === null && r.share === null) || this.nightToldWhole(r.id, r.entry ?? r.share)) continue;
       const [shown, cites, shareCites] = [idsIn(r.shown), idsIn(r.cites), idsIn(r.share_cites)];
       if (this.namesHeld([...shown, ...cites, ...shareCites, r.entry_id]) || this.tellsOfHeld(r.entry, r.share)) {
         this.stays(r.id, "names-a-deleted-memory");
@@ -1051,6 +1057,30 @@ class Reader {
       });
     }
   }
+  /**
+   * WHAT AN ERASE HERE EMPTIED AND SHOULDN'T HAVE: with sync off it went by its own clock, and the delete had been taken
+   * back in time elsewhere. The memory comes back; what quoted it stays empty here (CONTRACT 13, known difference 2). The
+   * others have it whole, and who joins next would take the empty one for what an erase left, and the words no more.
+   */
+  private emptiedForNothing(): ReadonlySet<Ref> {
+    return (this.forNothing ??= new Set(
+      (this.store.syncRead((t) => keysUnder(t, DELETE_KEY.NAMED)) ?? [])
+        .filter(({ ref }) => {
+          const ends = this.store.isErased(ref) ? endsOf(this.store, ref) : [];
+          const back = new Set(JSON.parse(this.store.syncRead((t) => t.get(`${DELETE_KEY.BACK}${ref}`)) ?? "[]") as Instant[]);
+          return ends !== null && ends.every((at) => back.has(at));
+        })
+        .flatMap(({ value }) => value.split(" ").map(rowNamed)),
+    ));
+  }
+  private forNothing: ReadonlySet<Ref> | null = null;
+  private nightToldWhole(id: Ref, now: string | null): boolean {
+    if (now !== REDACTED_REFLECTION && now !== REDACTED_JOURNAL) return false;
+    if (!this.emptiedForNothing().has(id) || this.store.syncRead((t) => t.get(`${DELETE_KEY.NIGHT_TOLD}${id}`)) === undefined) return false;
+    this.stays(id, "emptied-by-an-undone-delete");
+    return true;
+  }
+
   private namesHeld(of: readonly (Ref | null)[]): boolean {
     return this.held.length > 0 && of.some((x) => x !== null && this.held.some((h) => h.id === x));
   }
