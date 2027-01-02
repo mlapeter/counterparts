@@ -20,6 +20,7 @@ import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
 import { DELETE_KEY, ROUND_DONE, owesFiles } from "../src/core/sync/delete-state.js";
+import { computerOf, mergeStores } from "../src/core/sync/merge/stores.js";
 import type { LogEntry } from "../src/core/sync/log.js";
 import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import { computer } from "./sync-d-fixture.js";
@@ -1045,6 +1046,22 @@ describe("a computer that had sync off while the others went on", () => {
       }
     });
   }
+
+  test("its whole store taken into the one where it was undone (a move between stores): the undo stands", async () => {
+    const { a, b, id } = await known();
+    await remove(a, id);
+    await rounds(a, b);
+    off(b);
+    pass(HOUR);
+    await remove(a, id, true);
+    await rounds(a);
+    pass(DAY);
+    await worker(b);
+    expect(b.store.isErased(id)).toBe(true);
+    expect(mergeStores(b.store, a.store, { computer: computerOf(b.store), backup: () => true }).ok).toBe(true);
+    await worker(a);
+    expect([a.store.isErased(id), a.store.holdState(id), a.store.row(id)?.body]).toEqual([false, null, WORDS]);
+  });
 
   test("never undone, or asked to go for good at the console: what it erased meanwhile is erased everywhere", async () => {
     const { a, b, id, later } = await known();
