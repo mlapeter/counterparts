@@ -814,6 +814,8 @@ headless child's own `--mcp-config` env and checks the bodies reach `structuredC
   nearest live memories (`neighbours`: id, title, excerpt) and one `neighboursHint` line
   (once per `session_end` call). In the PAYLOAD, so in `structuredContent`, which is what
   Claude Code hands the model (f387f55). Nothing when nothing clears the bar.
+  Since 2027-01-02 each says first what it, or a newer version of it, asks of who may be told (`condition`,
+  `said-line.ts#conditionOf`, recall's lists' words for it): the excerpt could stop before that. A mark, nothing is hidden.
 - **Settling a pair that exists: `note` with `settle`** (`pair` or `holds` + `over`,
   `how`, `why`), with or without `text`, rather than a new tool — every tool costs
   context, and `note` is already the deliberate door. `text` is no longer `required` in

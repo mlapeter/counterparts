@@ -840,3 +840,6 @@ function unsaySession(text: string, session: string): string {
     .split(`session: ${session}, `)
     .join("");
 }
+
+/** What `condition` on a listed item means, said once in a handle's note, when one has it. */
+export const conditionNote = (items: readonly { readonly condition?: unknown }[]): string => (items.some((i) => i.condition !== undefined) ? " condition: what the memory says of who may be told." : "");

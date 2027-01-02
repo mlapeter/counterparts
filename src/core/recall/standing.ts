@@ -515,13 +515,14 @@ const REQUESTS = new WeakMap<object, Map<string, { readonly of: string; readonly
 /**
  * WHAT A LISTED MEMORY ASKS OF WHO MAY BE TOLD, its newer versions included:
  * worked out once, and again only when one of them was written since. Recall's
- * lists read dozens a call, and one of 58 KB takes some 15 ms to search.
+ * lists read dozens a call, and one of 58 KB takes some 15 ms to search. `shown`: a row's words as a reader is shown them
+ * (`self/mentions.ts#shownBody`; given, as importing it here would cycle), less the sentences about a memory just deleted.
  */
-export function requestsOf(store: HeadStore & Pick<Store, "removalSeq">, id: string): readonly string[] {
-  const row = store.row(id);
-  if (row === undefined) return [];
-  const newer = newerThan(store, id);
-  const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}`).join(" ") + ` ${String(store.removalSeq())}`; // a shown night changes with a delete (`store/shown.ts`)
+export function requestsOf(store: HeadStore & Pick<Store, "removalSeq">, id: string, shown: (id: string, body: string) => string = (_id, body) => body): readonly string[] {
+  const stored = store.row(id);
+  if (stored === undefined) return [];
+  const [row, ...newer] = [stored, ...newerThan(store, id)].map((r) => ({ ...r, body: shown(r.id, r.body) })) as [MemoryRow, ...MemoryRow[]];
+  const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}:${String(r.body.length)}`).join(" ") + ` ${String(store.removalSeq())}`; // a shown night changes with a delete (`store/shown.ts`)
   let kept = REQUESTS.get(store);
   if (kept === undefined) REQUESTS.set(store, (kept = new Map()));
   const had = kept.get(id);

@@ -497,6 +497,32 @@ describe("old words said again after a newer memory took their place", () => {
     expect(await say(s, { text: NOTE, updates: newer, how: "changed" })).toMatchObject({ stored: true });
   });
 
+  test("who may be told comes before the title of the one that holds now; not where that one isn't named", async () => {
+    const ASK = "Please don't tell Bram.";
+    const AWAY = "/work/elsewhere";
+    const scopesFile = join(root, "scopes.json");
+    const s = server({ scopesFile });
+    const old = String((await say(s, { text: NOTE, title: TITLE }))["id"]);
+    clock += 60_000;
+    const newer = String((await say(server({ session: B, scope: AWAY, scopesFile }), { text: `${MOVED} ${ASK}`, title: "Nail by the door", updates: old, how: "changed" }))["id"]);
+    const both = async (): Promise<Out[]> => [await say(s, { text: NOTE }), (sc(await s.call("session_end", { session: A, memories: [{ content: NOTE, kind: "fact" }] }))["outcomes"] as Out[])[0]!];
+    for (const r of await both()) {
+      const said = r["replaced"] as Out;
+      expect(said).toMatchObject({ id: old, condition: ASK, now: { id: newer, condition: ASK, title: "Nail by the door" } });
+      expect(Object.keys(said["now"] as Out)).toEqual(["id", "condition", "title"]);
+      expect(Object.keys(said).indexOf("condition")).toBeLessThan(Object.keys(said).indexOf("title"));
+      expect(String(said["note"])).toEndWith(" condition: what the memory says of who may be told.");
+    }
+    writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "off", { at: today() }));
+    for (const r of await both()) expect(JSON.stringify(r)).not.toMatch(/Bram|condition/u);
+    writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "on", { at: today() }));
+    await remove(s, newer);
+    for (const r of await both()) {
+      expect(String((r["replaced"] as Out)["note"])).toContain("is being deleted");
+      expect(JSON.stringify(r)).not.toMatch(/Bram|condition/u);
+    }
+  });
+
   /** NOTE and a neighbour put together by a night, through the dream tool. */
   async function dreamt(s: McpServer, source: string): Promise<{ old: string; made: string }> {
     const old = String((await say(s, { text: NOTE, salience: 0.7 }))["id"]);
