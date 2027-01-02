@@ -119,6 +119,16 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 
 A session's `why` for an answer goes as its saves do, unless it saved in a folder that stays or used a memory that stays. A chapter that says it drew on one (`drewOn`) stays with its summary. Settings that can't be read: the entry waits whole. A reason left out isn't sent later if the folder is turned on again.
 
+**My page, and a memory that stays here** (`page-cut.ts`; working default, 2027-01-01).
+
+- The copy that is sent goes without each sentence that rests on such a memory, at any remove, in every earlier version and in the first merge. Its ids and the short version go too, and the reason becomes "amended". A line set down off the page and a practice moved to a skill stay with what they rested on.
+- The page here keeps every sentence. What was left out is written down by version, so a page that comes back gets them back in their places; lacking them never reads as somebody having taken them out.
+- A sentence rests on what was said of it. A night's with nothing said of it rests on what that night had before it. One of the person's or a session's rests on nothing and goes. So does one the others have already, and one that stood before that night.
+- A night isn't shown those sentences (`Self#nightPage`): not the page's writer, the dream, the reflection, their recall, nor the host's wake. What it writes gets them back (`revisePage`), and it is told only the room that is left. It reads no memory that stays here either, whatever that memory's folder is set to now. So its new sentences go like any others. With none held, or sync off, a night is as it was.
+- A night run inside a session has that session's wake, page and all: what it is shown is cut too, but its uncited sentences stay.
+- Not looked at: a heading's own words while anything under it goes, and what stands in a code fence.
+- The status says how many sentences are only here.
+
 **A source a night didn't name** (`unnamed-sources.ts`; working default, 2027-01-01). The night is asked to name every memory a new text draws on. Its merges, gists, folds and beliefs are also compared with the memories that stay here and that the night had before it. One it quotes (six words in a row) or has two telling words of counts as its source, so the text stays and the status counts it. A word doesn't tell when a source it names says it, or any open memory the night had.
 - **A paraphrase still gets through**: the same thing in other words, or with one telling word. So does a memory the night opened itself that wasn't in what it was shown.
 - It also holds back some that took nothing. On invented nights none of 55; over long notes of one project, where much of the wording is shared, 2 to 10 in 100.

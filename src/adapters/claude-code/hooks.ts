@@ -39,6 +39,7 @@
  *   (The parallel run's primacy stand-down — `parallel.enabled` and
  *   `primacy.ts` — was removed 2026-10-12; the parallel run ended 2026-09-21.)
  */
+import { cutForNight } from "../../core/sync/page-cut.js";
 import {
   CHECKOUT_EVENT,
   ENVELOPE_GAVE_WAY_EVENT,
@@ -752,7 +753,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
       // The markers ride in the composed wake's head tag (2026-10-20, ONE
       // TAG; `Lifecycle#composeWake`).
       const markers = (): readonly string[] => [this.onboardingMarker(input), this.storeMarker()];
-      const woke: WokeHere = resumed ? this.resumeWake(input) : this.composeWake(input, budget, markers);
+      const woke: WokeHere = resumed ? this.resumeWake(input) : this.nightWithout(input) ? { text: "", ok: true, reason: "night-page", bytes: 0, sentinel: null, preface: null } : this.composeWake(input, budget, markers);
       // The wake has just said what the other directories did today, so the
       // prompt's "Since you started" line counts from here (2026-10-11).
       if (!resumed) this.noteSinceWoke(input);
@@ -1026,6 +1027,15 @@ export class ClaudeCodeAdapter extends Lifecycle {
    * a resume is a moment the model asks "what did I miss"). No bundle, no
    * sentinel, no expectation written.
    */
+  /**
+   * A NIGHT'S CHILD THAT ISN'T SHOWN ALL OF MY PAGE (sync, 2027-01-01,
+   * `sync/page-cut.ts`) gets no wake and no recall on its prompt either: both
+   * may say what stays on this computer, and its tools hand it all it needs.
+   */
+  private nightWithout(input: HookInput): boolean {
+    return input.nightRun === true && cutForNight(this.counterpart.store).length > 0;
+  }
+
   private resumeWake(input: HookInput): WokeHere {
     const room = TUNABLES.HOST_OUTPUT_CHARS - Buffer.byteLength(`${RESUME_WAKE_LINE}\n`, "utf8");
     const since = this.sinceLine(input, room, { resumed: true });
@@ -1172,8 +1182,8 @@ export class ClaudeCodeAdapter extends Lifecycle {
       const context = `${plain.context}${dream.text}`;
       if (dream.told !== null) Object.assign(told, { dream: dream.told });
       if (dream.note !== null) Object.assign(told, { dreamNote: dream.note });
-      if (text.trim().length === 0) {
-        return { ...out, ok: true, reason: "empty-prompt", injection: `${this.nowLine()}${context.length === 0 ? "" : `\n${context.trimEnd()}`}`, ...told };
+      if (text.trim().length === 0 || this.nightWithout(input)) {
+        return { ...out, ok: true, reason: text.trim().length === 0 ? "empty-prompt" : "night-page", injection: `${this.nowLine()}${context.length === 0 ? "" : `\n${context.trimEnd()}`}`, ...told };
       }
       // THE NIGHTLY RUN'S OWN PROMPT GETS NO AMBIENT RECALL (2026-10-19, part
       // F of the feedback-loop build): an experiment, to see night sessions

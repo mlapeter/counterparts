@@ -773,9 +773,10 @@ export class Counterpart {
           ? { ok: false, reason: "only-a-credential" }
           : { ok: true, text: redacted };
       },
-      page: () => this.self.page()?.body ?? null,
+      page: () => this.self.nightPage()?.body ?? null,
       // Through the one read of the bundle (WS1): never the words of a memory held or removed since it was composed.
-      wake: () => this.self.publishedText() ?? null,
+      // Nor the page's sentences a night isn't shown: the wake carries the page whole.
+      wake: () => (this.self.nightCuts() ? null : (this.self.publishedText() ?? null)),
       today: () => this.store.today(),
       holds: (at) => meetingDay(this.store, at),
       retarget: (oldId, newId, day) => {
@@ -805,13 +806,13 @@ export class Counterpart {
           ? { ok: false, reason: "only-a-credential" }
           : { ok: true, text: redacted };
       },
-      page: () => this.self.page()?.body ?? null,
+      page: () => this.self.nightPage()?.body ?? null,
       pageInfo: () => {
-        const p = this.self.page();
+        const p = this.self.nightPage();
         return p === null ? null : { version: p.version, by: p.by, revisedOn: p.revisedOn, bytes: p.bytes };
       },
       pageWrites: opts.pageWriterMode !== "off",
-      pageRoom: this.self.tunables.PAGE_ROOM_BYTES,
+      pageRoom: () => this.self.nightRoom(this.self.tunables.PAGE_ROOM_BYTES),
       // The host's morning-share setting (2026-11-13, an experiment): absent, on and uncapped.
       ...(opts.shares === undefined && opts.sharesPerWeek === undefined
         ? {}
@@ -6480,6 +6481,9 @@ export class Counterpart {
   fenceNight(on: FolderOn | undefined): ReadonlySet<string> {
     try {
       this.nightClosed = on === undefined ? NOTHING_CLOSED : closedToNight(this.store, on);
+      // A night that reads my page without what stays here (`Self#nightPage`) reads no memory that stays either, whatever its folder.
+      const stays = this.self.nightCuts() ? this.store.keptHere() : [];
+      if (stays.length > 0) this.nightClosed = new Set([...this.nightClosed, ...stays]);
     } catch {
       this.nightClosed = NOTHING_CLOSED;
     }
@@ -6695,9 +6699,11 @@ export class Counterpart {
     // The set-downs named back (PG1), read once for every fitting try; none
     // that names a memory the night may not read.
     const closed = this.nightClosed;
-    const setDownsBack = this.self.setDownsBack(this.self.page()?.body ?? null).filter((t) => !closed.has(t.id) && (t.by_memory === undefined || !closed.has(t.by_memory)));
+    const setDownsBack = this.self.setDownsBack(this.self.nightPage()?.body ?? null).filter((t) => !closed.has(t.id) && (t.by_memory === undefined || !closed.has(t.by_memory)));
     // WHAT A DELETE ASKED TO BE WRITTEN WITHOUT (DEL1): the page's own sentences, by their keys.
-    const forget = this.mentionedOnPage();
+    // One it isn't shown is cut at the run's end (`cutMentions`).
+    const shown = new Set(pageClaims(this.self.nightPage()?.body ?? "").map(claimKey));
+    const forget = this.mentionedOnPage().filter((s) => shown.has(claimKey(s)));
     const apart = pagesToJoin(this.store, "writer", !SELF_TUNABLES.PAGE_SPLIT);
     return fitNightWriter(
       (budgetBytes) => this.pageWriterInput({ about: input.about, budgetBytes, max: NIGHT_WRITER_MEMORY_MAX, setDownsBack }),
@@ -6710,7 +6716,7 @@ export class Counterpart {
           pageInline: true,
           forget,
           ...(apart.length === 0 ? {} : { apart }),
-          room: reserve === null ? this.self.tunables.PAGE_ROOM_BYTES : reserve.room,
+          room: this.self.nightRoom(reserve === null ? this.self.tunables.PAGE_ROOM_BYTES : reserve.room),
           ...(reserve === null || reserve.held === 0 ? {} : { reserve: { held: reserve.held, full: reserve.full, first: reserve.first } }),
         });
       },
