@@ -1,8 +1,6 @@
 // The sidebar mod's state contract: every value it keeps in `$.state`, under
-// the plugin's name. Self-contained (no imports), as a contract must be. The
-// hooks import the same shapes from `shapes.d.ts`: Anthropic's directory check
-// (2027-01-01) refuses a `declare` in a file the mod's own code reads. A test
-// (test/sidebar-types.test.ts) keeps the two the same.
+// the plugin's name. Self-contained (no imports), as a contract must be; the
+// hooks module imports these types from here.
 //
 // v0.2 (2026-10-10): the pane is what memory is doing, in 35 columns: five
 // sections (Memories, Subconscious, Saved this session, Mechanisms today, Last

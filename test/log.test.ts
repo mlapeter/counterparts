@@ -266,20 +266,6 @@ describe("the content rule (store §5 G10)", () => {
     expect(text).not.toContain("7f3a9c");
   });
 
-  test("a bundled tree's `.js` frame is a place too, from this package's src/ only, never a path outside it", () => {
-    const src = resolve(import.meta.dir, "../src");
-    const at = (...frames: string[]): string | null => {
-      const e = new Error(MARKER);
-      e.stack = [`Error: ${MARKER}`, ...frames.map((f) => `    at ${f}`)].join("\n");
-      return errorFields(e).where;
-    };
-    const outside = ["f (/Users/someone/project/app.js:3:1)", "file:///Users/someone/.claude/hook.js:9:2", "g (/Users/someone/project/app.ts:4:1)"];
-    expect(at(...outside, `open (${src}/chunks/chunk-1a2b3c4d.js:123:7)`)).toBe("chunks/chunk-1a2b3c4d.js:123");
-    expect(at(`file://${src}/chunks/adapters/mcp/bin/serve.js:12:3`)).toBe("chunks/adapters/mcp/bin/serve.js:12");
-    expect(at(`h (${src}/core/time.ts:5:1)`)).toBe("core/time.ts:5");
-    expect(at(...outside)).toBeNull();
-  });
-
   test("a hook that fails on an error carrying the marker logs the failure and not the words", () => {
     const log = openLog({ dataDir: dir, proc: "hook:stop", session: "s1" });
     const a = openAdapter(

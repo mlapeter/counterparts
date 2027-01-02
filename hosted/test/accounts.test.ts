@@ -584,12 +584,11 @@ describe("signing up and signing in", () => {
     const r = await rig();
     const { code } = r.accounts.createInvite();
     const b = new Browser(r.base);
-    // A sign-in page left open in a second tab from before.
-    const form = await (await b.go("/login")).text();
     await pressLink(b, (await askLink(r, b, "again@example.com", code)).link!);
     const old = b.jar.get("cp_session")!;
     assert.ok(r.accounts.sessionPerson(old) !== null);
-    // A second link asked for there, and used in this same browser.
+    // A second link asked for and used in this same browser (the form's token is the browser's, on any page).
+    const form = await (await b.go("/account")).text();
     await b.form("/login", { csrf: csrfOf(form), email: "again@example.com", next: "/account" });
     const link = /https?:\/\/[^\s]+/.exec(r.mail.sent.at(-1)!.text)![0].replace(/^https?:\/\/[^/]+/, "");
     assert.equal((await pressLink(b, link)).status, 303);

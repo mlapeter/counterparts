@@ -58,12 +58,7 @@ export function normDetail(v: unknown): FoxDetail {
  */
 export const TIER_ENV = ['TERM_PROGRAM', 'TERM', 'KITTY_WINDOW_ID', 'WEZTERM_EXECUTABLE'] as const
 
-export type TierEnv = {
-  TERM_PROGRAM?: string
-  TERM?: string
-  KITTY_WINDOW_ID?: string
-  WEZTERM_EXECUTABLE?: string
-}
+export type TierEnv = Partial<Record<(typeof TIER_ENV)[number], string>>
 
 const present = (v: string | undefined): boolean => v !== undefined && v !== ''
 

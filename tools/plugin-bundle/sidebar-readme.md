@@ -6,8 +6,6 @@ A pane beside the chat that shows what your counterpart's memory is doing: what 
 mind at each prompt, what was saved this session, which of memory's mechanisms fired today,
 and the last dream, with a small fox that looks up when something happens.
 
-![A Claude Code session in a terminal, with the Counterparts sidebar](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/session-terminal.png)
-
 It is a Claude Code mod for [Counterparts](https://github.com/mlapeter/counterparts), the
 memory itself, which it needs: installing this plugin installs `counterparts` too (its
 plugin.json lists it under `dependencies`). The sidebar shows memory; the `counterparts`

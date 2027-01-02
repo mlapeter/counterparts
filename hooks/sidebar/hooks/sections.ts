@@ -28,7 +28,7 @@ import type {
   SidebarOpen,
   SidebarSaved,
   SidebarToday,
-} from '../types/shapes'
+} from '../types'
 import { dateOf, hm, humanDates } from './feed'
 import type { Glance } from './feed'
 import { MECHS, STAGES, hex, stageOf } from './mechanisms'

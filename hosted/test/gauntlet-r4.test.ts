@@ -149,8 +149,7 @@ interface NightRig {
 
 /** The hosted server over a real socket, its tenants in reach (first-chat-night's rig), a stub spawner. */
 async function nightRig(): Promise<NightRig> {
-  // Noon UTC, whatever the time is: a minute added just before midnight is the next day, and another night.
-  const clock = { at: Math.floor(Date.now() / 86_400_000) * 86_400_000 + 12 * 3600_000 };
+  const clock = { at: Date.now() };
   const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), storeClock: () => clock.at });
   closers.push(() => tenants.closeAll());
   const caller: Caller = { personId: "person-a", storeId: storeId(), timeZone: "UTC" };

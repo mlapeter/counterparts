@@ -197,9 +197,7 @@ const SRC_ROOT = resolve(packagePath("src"));
 /**
  * An error as the log may write it: its class, its code, and the top source
  * location in this package (`adapters/claude-code/hooks.ts:123`). NEVER its
- * message — a message can quote whatever the failing call was handed. In the
- * plugin's bundles the place is in a chunk (`chunks/chunk-1a2b3c4d.js:123`;
- * tools/plugin-bundle/bundle-js.ts), where each module is headed by its path.
+ * message — a message can quote whatever the failing call was handed.
  */
 export function errorFields(err: unknown): { error: string; code: string; where: string | null } {
   const name = err !== null && typeof err === "object" ? (err as { name?: unknown }).name : undefined;
@@ -215,7 +213,7 @@ function topFrame(err: unknown): string | null {
   const stack = err !== null && typeof err === "object" ? (err as { stack?: unknown }).stack : undefined;
   if (typeof stack !== "string") return null;
   for (const line of stack.split("\n").slice(1)) {
-    const m = /\(?((?:file:\/\/)?\/[^()\s]+?\.[jt]s):(\d+)(?::\d+)?\)?\s*$/.exec(line.trim());
+    const m = /\(?((?:file:\/\/)?\/[^()\s]+?\.ts):(\d+)(?::\d+)?\)?\s*$/.exec(line.trim());
     if (m === null) continue;
     const file = (m[1] ?? "").replace(/^file:\/\//, "");
     const rel = relative(SRC_ROOT, file);

@@ -6307,17 +6307,6 @@ export class Store {
   }
 
   /**
-   * The words of a memory whose erase was cut short: dark, and not yet blanked.
-   * For the console's erase that finishes it, as `heldProse`
-   * is for a held one's: what it says is how its other copies are found.
-   */
-  unfinishedProse(id: string): ProseDoc | null {
-    const row = this.row(id);
-    if (row === undefined || rowTombstoned(row) || !this.removalRecord(id).some((r) => r.stage === "dark")) return null;
-    return this.docOf(row);
-  }
-
-  /**
    * The token channel's read. `norm` is the document-length normalization
    * (`cache.ts#LengthNorm`); recall passes its own CAL values, and the two
    * callers that are not recall take the default.

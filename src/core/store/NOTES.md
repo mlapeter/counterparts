@@ -2710,22 +2710,3 @@ cache to answer questions about ~1,200 rows).
 - **Not done here:** the covering partial index (`memories_schema_rows`, the open to ~32 ms cold) waits on a
   removal-chase test that proves its copy of `body` is scrubbed; moving `refileStrayV10Cores`' `feelings` scan off the
   open (~4 ms cold).
-
-## 2027-01-01 — an erase cut short after `dark`
-
-`dark` and the blanking of the row are two writes. A process killed between them left a memory no reader could reach,
-whose hold was over, with its words still in the row: no list had it. `removal-hold.ts#unfinishedErases` finds it by the
-row (dark, and not blanked; that also catches a chase that failed), and a sweep does it first, for the reason and the
-actor on its record. It waits an hour from the record's last line, since the same rows are how an erase running now
-looks, and longer after each try. A copy the person took back while it was all on hold stays back.
-
-**`chased` and `complete` are said only once the words are gone.** A chase that failed used to write both, each time.
-Now it is a failure (`words-left`), and `overdueHolds` lists it, so hosted raises `removal.overdue` and doctor says so.
-
-**What this finishes is the erase of the row.** Killed after the row is blanked, with nothing else due, the words are
-still in the index file and in freed pages, and a rebuild cut short leaves other memories out of the word search, until
-another erase. That was so before, and is not touched here.
-
-A local store is swept by every background worker. A hosted one is opened only when it has something due: the sweep now
-counts these in that time, but one killed before this build, whose due time a later sweep had cleared, waits for that
-person's next delete.
