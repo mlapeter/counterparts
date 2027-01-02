@@ -80,9 +80,8 @@ everywhere, there too, with nothing in their place. Passing over erased ones in 
 differ in some orders. It has to end as the door does on one computer (#1254): once the newer memory is gone, the old
 words are a new memory.
 
-Saying them once more is a new memory already where they came by sync (`came-saying.ts#cameSaying`). Where they were said
-first the ledger refuses them until #1254 is joined; then `counterpart-deposit.ts#freedOfNewer` and `cameSaying` are one
-rule in two places, and its answer that names both (`replacedOf`) has to look at synced memories too.
+Saying them once more is a new memory already, on every computer: the door has one rule for words first said there and
+for those that came by sync (`counterpart-deposit.ts#saidBefore`).
 
 ## 7. Every save reads all that came by sync
 

@@ -91,7 +91,7 @@ export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
   // `saw` is the fingerprint of the old one's words: gone with them.
   supersede: { fields: { old: memoryRef, by: memoryRef, saw: text, reason: text, first: opt(first) }, needs: (p) => [p.old, p.by], words: (p) => [p.old], reasonOn: (p) => [p.by], wrote: "reason" },
   // With a code for its reason it has nobody's words, and goes though the memory is on a delete.
-  "supersede.undo": { fields: { old: memoryRef, by: nul(memoryRef), reason: text, of: opt(name) }, needs: (p) => [p.old], words: (p) => (REASON_CODE.test(p.reason) ? [] : [p.old]), reasonOn: (p) => [p.by], wrote: "reason" },
+  "supersede.undo": { fields: { old: memoryRef, by: nul(memoryRef), reason: text, of: opt(name), salience: opt(salience) }, needs: (p) => [p.old], words: (p) => (REASON_CODE.test(p.reason) ? [] : [p.old]), reasonOn: (p) => [p.by], wrote: "reason" },
   archive: { fields: { id: memoryRef, reason: text, first: opt(first) }, needs: (p) => [p.id], words: (p) => (REASON_CODE.test(p.reason) ? [] : [p.id]), wrote: "reason" },
 
   flag: { fields: { pair: ref, a: memoryRef, b: memoryRef, source: text }, needs: (p) => [p.a, p.b], words: none, wrote: "none" },

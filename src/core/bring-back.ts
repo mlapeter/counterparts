@@ -21,6 +21,7 @@ import { FORGOTTEN_REASONS, HEAD_MAX_STEPS, SAME_SAID_SOURCES, labelHead, newest
 import type { LabelHead } from "./recall/standing.js";
 import type { ReadOnlyStore, Store } from "./store/index.js";
 import { localDate } from "./time.js";
+import type { Salience } from "./types.js";
 
 /** One row per return, kept at any age: ids, a day and who, never text. */
 export const BROUGHT_BACK_EVENT = "memory.brought-back";
@@ -87,6 +88,18 @@ export function inItsPlace(store: Store, id: string, seen: Set<string> = new Set
   const { same: _same, ...holds } = after;
   void _same;
   return holds;
+}
+
+/** The higher of the two, dimension by dimension: words said again are never weaker than the same words said for the first time. */
+export function higherSalience(had: Salience, said: Partial<Salience> | undefined): Salience {
+  const more = (a: number | null | undefined, b: number | null | undefined): number | null => (a == null ? (b ?? null) : b == null ? a : Math.max(a, b));
+  return {
+    novelty: more(had.novelty, said?.novelty),
+    relevance: more(had.relevance, said?.relevance) ?? 0,
+    emotional: more(had.emotional, said?.emotional) ?? 0,
+    predictive: more(had.predictive, said?.predictive) ?? 0,
+    claimed: more(had.claimed, said?.claimed),
+  };
 }
 
 /** The calendar day a forgotten memory was last let go, off its event; null when none says. Never throws. */
