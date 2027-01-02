@@ -4051,3 +4051,17 @@ and a file that would not be written. The sign is the earlier version the cut ke
 - **A page sent back exactly as shown is the stored one**, also where two paragraphs look alike without the sentence.
 - **In a store under 100 memories** DEL1 doesn't look by words, and its answer sounded as if exact quotations had been
   found. Chapters, summaries and handoffs that say the memory word for word are named there, and stay as written.
+
+## 2027-01-02 — the published bundle stays in while a folder is off
+
+The published bundle is made for no reader and has every folder's "Still open". It goes out as it is when the session's
+ceiling isn't the one it was made under, or the host gives none (#380 chose that for speed: the room it records is for
+that ceiling). Found with a folder switched off: its items, and a request written there, stood in another folder's wake.
+Who gets there: a store without the wake's shape shared by two hosts with different ceilings, or one whose ceiling just
+changed, until the next turn-end; Codex and Claude Desktop with no ceiling set (Claude Code fills in 9,000); hosted
+always, though a hosted store has one place today and so no other folder to switch off. Both shapes, where no ceiling is
+given; with one, a shaped store composes for its reader.
+- **Now** (`WakeHere.foldersOff`, asked only on that road): assembled for the reader in the room the bundle was made in,
+  the road a stale bundle takes. No record of that room (an older build's bundle): in the bundle's own size, without its
+  "Who I am" rotation and hints. Even that failing: the page in its frame (`leastWake`).
+- With no other folder off it goes out as before, so only these people pay for an assembly.

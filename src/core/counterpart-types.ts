@@ -518,6 +518,11 @@ export interface WakeHere {
    */
   readonly exportsFrom?: (scope: string) => boolean;
   /**
+   * Is some folder other than this one switched off, or the setting unreadable (2027-01-02)? Asked only where the
+   * published bundle would go out as it is: made for no reader, it has every folder's lines. Absent: no.
+   */
+  readonly foldersOff?: () => boolean;
+  /**
    * THE HOST'S SESSIONS, for the "Today, elsewhere" line (2026-10-10): every
    * session its registry holds — which directory, when it started, its last
    * boundary, whether it ended or is still live. Host state, no content; the

@@ -499,6 +499,8 @@ export interface AssembleRequest
   /** The hash of the bundle published now (`hashText`): a record written
    *  beside another bundle is not this one's. */
   readonly publishedHash: string;
+  /** Assemble even with no record for that bundle (an older build's): its rotation and hints are left out, all else is read now. */
+  readonly withoutRecord?: boolean;
   readonly horizon?: readonly HorizonItem[];
   readonly horizonMore?: readonly string[];
   /** `horizonMore` with their dates (`BoundaryRequest.horizonMoreItems`). */
@@ -1280,18 +1282,20 @@ export class Self {
       this.emit("self.wake.stale", undefined, { served: "assembled", bytes: byteLength(fresh) });
       return fresh;
     }
-    let minimal: string;
-    let line = false;
+    const { text, line } = this.leastWake(raw);
+    this.emit("self.wake.stale", undefined, { served: line ? "line" : "minimal", bytes: byteLength(text) });
+    return text;
+  }
+
+  /** What stands in for a bundle `raw` that may not be shown and can't be assembled again: `minimalWake`, or one plain line. Never throws. */
+  leastWake(raw: string, why: string = STALE_WAKE_LINE): { readonly text: string; readonly line: boolean } {
     try {
-      minimal = this.minimalWake(raw);
+      return { text: this.minimalWake(raw), line: false };
     } catch {
       // Not even the frame composed: one plain line that says why, never the
       // stale words and never the bootstrap line over a full store.
-      minimal = bareWake(this.safeDay(), STALE_WAKE_LINE);
-      line = true;
+      return { text: bareWake(this.safeDay(), why), line: true };
     }
-    this.emit("self.wake.stale", undefined, { served: line ? "line" : "minimal", bytes: byteLength(minimal) });
-    return minimal;
   }
 
   /** The lived day, or 0 when the store will not say (the last stand-in's sentinel only). */
@@ -1728,8 +1732,12 @@ export class Self {
    * the caller then delivers the published bundle as it is.
    */
   assemble(req: AssembleRequest): BriefingResult | null {
-    const shown = wakeShown(this.store);
-    if (shown === null || shown.hash !== req.publishedHash || shown.ceiling === null || shown.ceiling !== req.ceilingBytes) return null;
+    const record = wakeShown(this.store);
+    const speaks = record !== null && record.hash === req.publishedHash && record.ceiling !== null && record.ceiling === req.ceilingBytes;
+    if (!speaks && req.withoutRecord !== true) return null;
+    const shown: WakeShown = speaks
+      ? record
+      : { v: 1, hash: req.publishedHash, ceiling: req.ceilingBytes, budget: req.ceilingBytes, lend: 0, handoffLend: 0, handoffKeep: 0, identity: [], craft: [], hints: [], more: { identity: [], craft: [], hints: [] } };
     const day = req.day;
     const settled = settledOver(this.store);
     const docs = new Map<string, ProseDoc>();

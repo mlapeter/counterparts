@@ -991,12 +991,13 @@ export class Lifecycle implements HostLifecycle {
    * which directory, when, live or ended; the core keeps what the scope
    * setting lets it name.
    */
-  protected elsewhereHere(input: SessionInput): Pick<WakeHere, "scope" | "session" | "exportsFrom" | "sessions"> {
+  protected elsewhereHere(input: SessionInput): Pick<WakeHere, "scope" | "session" | "exportsFrom" | "foldersOff" | "sessions"> {
     const dir = this.counterpart.store.dir;
     return {
       scope: input.scope,
       session: input.sessionId.length === 0 ? null : input.sessionId,
       exportsFrom: this.chapterExports(),
+      foldersOff: () => this.otherFolderOff(input.scope),
       sessions: () => {
         const now = this.nowFn();
         // The nightly run's write-up runner (`writeup-<run>`) is recorded in
@@ -1245,6 +1246,23 @@ export class Lifecycle implements HostLifecycle {
         return false;
       }
     };
+  }
+
+  /**
+   * IS A FOLDER OTHER THAN THIS ONE SWITCHED OFF (`WakeHere.foldersOff`): off, paused or observer, or a setting that
+   * will not read. A chat host's own place is not another; a folder's own entry can hold folders under it. Never throws.
+   */
+  protected otherFolderOff(scope: string | undefined): boolean {
+    const config = this.configPath;
+    if (config === undefined || config.length === 0) return false;
+    try {
+      const read = readScopes(scopesPath(config));
+      if (read.error !== null) return true;
+      const here = (scope ?? "").trim();
+      return Object.entries(read.registry?.scopes ?? {}).some(([key, entry]) => stanceOfMode(entry.mode) !== "on" && (key !== here || isDirectoryScope(key)));
+    } catch {
+      return true;
+    }
   }
 
   /**
