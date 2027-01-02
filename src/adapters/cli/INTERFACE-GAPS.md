@@ -451,3 +451,15 @@ the install → connect → wake → recall → night path:
   so have `~/work` and `~/Work` on a Mac under Node. They can still be two projects: a memory and a handoff are filed
   under the path the session gave. Owed: one name for both, and for what was already filed under two.
 - **`~` shortening** in display text only knows `/`; Windows shows full paths.
+
+## Sync: what it still owes (2027-01-02)
+
+- **A computer that gets a new number reads the whole log again** (a copied memory folder; `--leave-account`, then the
+  same account). It sends nothing a second time and adds nothing to the log. Measured on a busy Mac with no network:
+  33 s for 17,000 memories, 301 s for 50,000, in the background. So it grows faster than the store, and why isn't found
+  yet; reading the log into an empty computer doesn't (25 s and 87 s). Rare, and left.
+- **After a late undo, whoever has more of a memory reads all its rows again** (`core/sync/apply.ts#moreAfterAnUndo`),
+  not that memory's alone. The online memory has no rounds, so a tag only it has isn't sent again. Found and checked by
+  a random world (147); it has no test of its own in the repository yet.
+- **No test holds the queries that kept large stores slow** (`SyncTables#toldOf`, `merge/queue.ts#waitingRows`,
+  `named.ts#unnoteOwn`): each says in a comment why it is written as it is.
