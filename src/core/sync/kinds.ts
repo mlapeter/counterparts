@@ -60,7 +60,7 @@ interface KindSpec<P> {
 const none = (): readonly Ref[] => [];
 
 export const KINDS: { readonly [K in ActionKind]: KindSpec<Payloads[K]> } = {
-  save: { fields: { memory, names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
+  save: { fields: { memory, aboutAt: opt(num), names: opt(list(memoryRef)), earlier: opt(list(version)), strength: opt(strength), archived: opt(archived) }, needs: none, words: (p) => [p.memory.id, ...(p.names ?? [])] },
   "journal.append": { fields: { id: memoryRef, added: text, before: text, meta: bag, model: nul(text) }, needs: (p) => [p.id], words: (p) => [p.id] },
   same: { fields: { later: memoryRef, earlier: memoryRef, via: one("relay", "night") }, needs: (p) => [p.later, p.earlier], words: none },
 

@@ -4,19 +4,25 @@ import { createHash } from "node:crypto";
 import { SETTLE_ACTORS, supersede as supersedeHere, undo, withdrawSlot } from "../../reconsolidation.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
+import { noteAboutGiven } from "./about.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { REPLACED, landFields, later, setStamps, stampsOf } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, givenBack, isWithdrawn, needing, noteUndone, noteUnsettled, noteWithdrawn, ownAfter, ownUnsettled, saidSince, takenBack, unsettledSince } from "./order.js";
 import type { SettleActor } from "../../reconsolidation.js";
 import type { SettleHow } from "../../types.js";
-import type { Handler } from "../apply.js";
+import type { Handler, Outcome } from "../apply.js";
 import type { Ref } from "../types.js";
 import type { Stamp } from "./land.js";
 
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
 export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
-  return byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
+  const born = (): Outcome => {
+    const out = bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived });
+    if (out.is === "applied" && ctx.payload.aboutAt !== undefined) noteAboutGiven(ctx.tables, ctx.here(ctx.payload.memory.id), ctx.payload.aboutAt);
+    return out;
+  };
+  return byAnyName(ctx, () => meet(ctx) ?? born());
 };
 
 /** A correction in place, made on another computer (`revise`). The later change of each field stands (`land.ts`). Builder D. */

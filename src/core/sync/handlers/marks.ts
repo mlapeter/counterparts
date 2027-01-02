@@ -2,6 +2,7 @@
 import { band } from "../../physics/index.js";
 import { normalizeTag } from "../../store/wave2.js";
 import { settingTravels } from "../defaults.js";
+import { noteAboutGiven } from "./about.js";
 import { addFeelings, addTags, addTraits } from "./birth.js";
 import { stillFelt } from "./night-undone.js";
 import { TAKEN_BACK, needing, ownTagsAfter, saying, spokenOver } from "./order.js";
@@ -15,6 +16,7 @@ export const markAbout: Handler<"mark.about"> = (ctx) => {
   const row = store.row(id);
   if (row?.about === p.about && row.about_by === p.by) return { is: "already" };
   store.setAbout(id, p.about, { by: p.by, why: p.why });
+  noteAboutGiven(ctx.tables, id, ctx.action.at);
   return { is: "applied" };
 };
 

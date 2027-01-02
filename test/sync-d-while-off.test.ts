@@ -134,6 +134,40 @@ test("the same twice over: the desk says something else of the same memory, and 
   expect((await log.identity()).head).toBe(head);
 });
 
+describe("whose a memory is, said differently on both while sync was off", () => {
+  type Say = readonly ["laptop" | "desk", "me" | "work" | "us", "owner" | "writer" | "reflection"];
+  const cases: readonly (readonly [string, readonly Say[], string])[] = [
+    ["the person's word stands over a later one of a session", [["laptop", "me", "owner"], ["desk", "work", "writer"]], "me"],
+    ["a session's over a later one of a night", [["desk", "us", "writer"], ["laptop", "me", "reflection"]], "us"],
+    ["of two of the person's, the later", [["laptop", "me", "owner"], ["desk", "work", "owner"]], "work"],
+    ["of two sessions', the later", [["desk", "work", "writer"], ["laptop", "us", "writer"]], "us"],
+  ];
+  for (const [what, says, stands] of cases)
+    for (const first of ["desk", "laptop"] as const)
+      test(`${what}; the ${first} is on first`, async () => {
+        const [laptop, desk, third] = all as [Computer, Computer, Computer];
+        for (const c of [laptop, desk]) c.store.syncStep((t) => t.turnOff());
+        for (const [who, mark, by] of says) {
+          const c = who === "laptop" ? laptop : desk;
+          c.now = now += HOUR;
+          c.store.setAbout(ids[0]!, mark, { by });
+        }
+        for (const c of first === "desk" ? [desk, laptop] : [laptop, desk]) {
+          turnOn(c.store, (await log.identity()).log);
+          await rounds([c], 1);
+        }
+        await rounds(all, 3);
+        // One that comes later finds the same in the log.
+        const late = await computer(root, "late", log, now);
+        all.push(late);
+        await rounds(all, 1);
+        for (const c of all) expect([c.name, c.store.row(ids[0]!)?.about]).toEqual([c.name, stands]);
+        const { head } = await log.identity();
+        await rounds(all, 2);
+        expect((await log.identity()).head).toBe(head);
+      });
+});
+
 test("all of it at once, killed at each write of the laptop's first round in turn", async () => {
   const acts = Object.keys(DONE).filter((a) => a !== "taken out of recall" && a !== "a corrected wording");
   let cuts = 0;
