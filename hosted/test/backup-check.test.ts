@@ -68,7 +68,7 @@ const args = process.argv.slice(2), out = args[args.indexOf("-o") + 1], db = arg
 const all = JSON.parse(readFileSync(plan, "utf8")), mine = all[db], now = mine.length > 1 ? mine.shift() : mine[0]; writeFileSync(plan, JSON.stringify(all));
 console.error("time=now db=" + db); console.log(db);
 if (now.do === "fail") process.exit(1);
-if (now.do === "hang") { writeFileSync(out + ".tmp", "half a copy"); setInterval(() => {}, 1000); }
+if (now.do === "hang") { writeFileSync(out + ".tmp", "half a copy"); setTimeout(() => {}, 20_000); } // killed with its parent, or over by itself
 else { if (!existsSync(db + "-wal")) copyFileSync(db, out); else { const live = new DatabaseSync(db, { readOnly: true }); live.prepare("VACUUM INTO ?").run(out); live.close(); } if (now.then) { const c = new DatabaseSync(out); c.exec(now.then); c.close(); } }
 `,
   );
