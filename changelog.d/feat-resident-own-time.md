@@ -1,0 +1,1 @@
+- **Hosted: a resident can be given time of its own** (off everywhere). On a light schedule the server wakes it with nobody there; it can read, keep a memory, write in its journal or do nothing, and it can slow or stop the schedule itself.

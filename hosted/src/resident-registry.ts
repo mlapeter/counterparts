@@ -15,6 +15,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { Db } from "../../src/core/store/db.js";
+import { OwnTime } from "./resident-own-time.js";
 
 /**
  * The table, made if missing. RES1a's columns arrived with its first CREATE; RES1b's are also added to a table made
@@ -312,6 +313,8 @@ function rowOf(r: Raw): ResidentRow {
 
 export class ResidentRegistry {
   private readonly db: Db;
+  /** RES2: each resident's own time: its switches and the record of its wakes (`resident-own-time.ts`). */
+  readonly ownTime: OwnTime;
 
   constructor(db: Db) {
     this.db = db;
@@ -320,16 +323,17 @@ export class ResidentRegistry {
     for (const [col, type] of [...RESIDENT_REGISTRY_RES1B_COLUMNS, ...RESIDENT_REGISTRY_RES1E_COLUMNS]) if (!have.has(col)) this.db.exec(`ALTER TABLE residents ADD COLUMN ${col} ${type}`);
     this.db.exec(RESIDENT_CHAT_LINKS_SCHEMA);
     this.db.exec(RESIDENT_CONVERSATIONS_SCHEMA);
+    this.ownTime = new OwnTime(db);
   }
 
   // ── RES1e: the kept conversations' ledger (no words) ─────────────────────
 
-  /** Lines were kept for a conversation: its row made at the first, its count and speakers kept up. */
-  noteConversationKept(c: { id: string; name: string; opener: string; at: number; lines: number; speakers: readonly string[]; session?: string }): void {
+  /** Lines were kept for a conversation: its row made at the first, its count and speakers kept up. `closed` (RES2): over as it is made, in the one write. */
+  noteConversationKept(c: { id: string; name: string; opener: string; at: number; lines: number; speakers: readonly string[]; session?: string; closed?: boolean }): void {
     const had = this.conversation(c.id);
     if (had === null) {
       this.db.run(
-        "INSERT INTO resident_conversations (id, name, opener, opened_at, last_at, lines, speakers, session) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO resident_conversations (id, name, opener, opened_at, last_at, lines, speakers, session, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         c.id,
         c.name,
         c.opener,
@@ -338,6 +342,7 @@ export class ResidentRegistry {
         c.lines,
         JSON.stringify([...new Set(c.speakers)]),
         c.session ?? null,
+        c.closed === true ? c.at : null,
       );
       return;
     }
