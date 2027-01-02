@@ -206,6 +206,7 @@ import { tidyHanded } from "../sync/note-handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
 import { settlePage } from "../sync/page-copy-again.js";
+import { introduce } from "../sync/starters.js";
 import { SAYS_UNNAMED, saysUnnamed, waitingNow } from "../sync/waiting.js";
 import type { Staying, Waiting } from "../sync/waiting.js";
 import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
@@ -1662,6 +1663,7 @@ export class Store {
       const recorder = recorderOver(tables, this.nowFn, (r) => this.heldBack(r) !== null);
       for (const draft of draftsOf(mine)) {
         if (this.saysKept(draft)) continue;
+        for (const s of introduce(this, tables, draft)) if (recorder.record(s.draft) !== null) s.sent();
         for (const card of this.release(tables, draft)) recorder.record(card);
         recorder.record(draft);
       }

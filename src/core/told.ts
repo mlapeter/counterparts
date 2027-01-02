@@ -313,7 +313,7 @@ export const GUIDANCE_TITLES: ReadonlySet<string> = new Set([
 ]);
 
 /** The kind every starter memory is filed as: plain knowledge, never `self` (the self is lived). */
-const TOLD_KIND: Kind = "fact";
+export const TOLD_KIND: Kind = "fact";
 
 /**
  * PLANT THE SET in a store its caller has just created. Writes the memories in
@@ -540,6 +540,8 @@ export interface ToldRevision {
  * hosted export opened by a local install, or a local store opened by hosted.
  */
 export const TOLD_SURFACE_REASON = "told-surface";
+/** Was this version filed by a revision of the set, a later build's too, or a change of surface: not by anybody's hand? */
+export const isSetRevision = (reason: string): boolean => reason === TOLD_SURFACE_REASON || /^told-v\d+$/.test(reason);
 
 /**
  * BRING A STORE'S UNCHANGED STARTERS TO THE WORDS THEY SHOULD SAY NOW, once.

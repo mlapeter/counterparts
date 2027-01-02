@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { SETTLE_ACTORS, supersede as supersedeHere, undo, withdrawSlot } from "../../reconsolidation.js";
 import { hashText } from "../../store/prose.js";
 import { meet } from "../merge/meet.js";
+import { meetStarter } from "../starters.js";
 import { asItStands, bear, byAnyName, metaHere, some } from "./birth.js";
 import { REPLACED, landFields, later, setStamps, stampsOf } from "./land.js";
 import { TAKEN_BACK, dropTakenBack, givenBack, isWithdrawn, needing, noteUndone, noteUnsettled, noteWithdrawn, ownAfter, ownUnsettled, saidSince, takenBack, unsettledSince } from "./order.js";
@@ -17,7 +18,7 @@ import type { Stamp } from "./land.js";
 /** A memory saved on another computer (`save`): one that is here already (`merge/meet.ts`), or a new one (`birth.ts`). Builder D. */
 export const save: Handler<"save"> = (sent) => {
   const ctx = asItStands(sent);
-  const out = byAnyName(ctx, () => meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
+  const out = byAnyName(ctx, () => meetStarter(ctx) ?? meet(ctx) ?? bear(ctx, ctx.payload.memory, { earlier: ctx.payload.earlier, strength: ctx.payload.strength, archived: ctx.payload.archived }));
   if (out.is === "applied") correctsDeleted(ctx.store, ctx.tables, ctx.action, ctx.here(ctx.payload.memory.id));
   return out;
 };

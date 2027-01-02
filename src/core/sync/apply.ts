@@ -29,6 +29,7 @@ import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
 import { isActionKind, payloadFault, readEnvelope, reasonCutFor } from "./kinds.js";
 import { nightCame } from "./night-door.js";
 import { readJson } from "./tables.js";
+import { isNotHere } from "./starters.js";
 import { ENTRY_FORMAT } from "./types.js";
 import { KINDS_PAST_FULL } from "./wire.js";
 import { journalFilesFor, noteJournalCopy, syncJournalCopy } from "../self/journal-file.js";
@@ -344,6 +345,8 @@ class Run {
     if (a.payload === null) return "blank";
     const fault = payloadFault(a.kind, a.payload);
     if (fault !== null) return { is: "aside", reason: `payload:${fault}`, retry: true };
+    // A starter note this store doesn't have, or has in its person's own words: nothing to wait for.
+    if (a.needs.some((r) => isNotHere(this.tables, r))) return { is: "already", why: "starter-not-here" };
     const found = a.needs.map((r) => presence(this.store, this.tables, r));
     // What it is about was erased here: delete beats edit, in either order.
     if (found[0] === "gone") return "moot";

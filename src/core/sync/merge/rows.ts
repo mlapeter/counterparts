@@ -33,7 +33,7 @@ import { basename } from "node:path";
 import { isHome } from "../../counterpart-projects.js";
 import { hashText } from "../../store/prose.js";
 import { localDate, sentencesOf } from "../../time.js";
-import { TOLD_REVISE_REASONS, TOLD_SOURCE } from "../../told.js";
+import { staysAsPlanted } from "../starters.js";
 import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../as-written.js";
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { TAKEN_OUT, UNNAMED, WITH, asksOf, cutFrom, endsOf, likeOf, plainReason } from "../delete-state.js";
@@ -468,7 +468,7 @@ class Reader {
       if (this.toComputers && this.onlyKeptName(row.id, here !== null)) return "named-by-what-stays";
     } else if (here !== null && !(here === NO_ADDRESS && role === HANDOFF_ROLE)) return here;
     // A starter as it was planted. One whose words somebody changed is theirs, and goes.
-    if (row.source === TOLD_SOURCE && !this.store.versions(row.id).some((v) => !TOLD_REVISE_REASONS.includes(v.reason))) return "starter";
+    if (staysAsPlanted(this.store, row)) return "starter";
     // Each computer's nights write its own people's cards, from memories that do travel.
     if (isCardFact(row)) return "card-fact";
     if (earlierHandoffOf(row) !== null) return null;
