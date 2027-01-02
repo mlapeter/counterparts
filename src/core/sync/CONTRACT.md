@@ -97,8 +97,32 @@ In `defaults.ts`, each open to change. A handoff with no git address, and a memo
 - **It is off, and the account never had the memory:** it stays, with what was made from it.
 - **It is off, and the account has the memory:** what it shared stays shared. What is new about it (a correction, a feeling, a tag, a name, a memory made from it) waits here, and goes if the folder is turned on again. This replaces "what may have gone is followed": turning a folder off is a person saying that its words stay here, and a correction carries new ones.
 - **Always:** a delete and its undo go. A mark without words goes too, unless an earlier change to the same memory waits: then it waits behind it, so the others never have the later one alone.
-- **Once the log was reset** the new one never had what the old one had, so a memory of a folder that is off stays.
-- The status counts both (`Store#heldForFolders`, `heldForOffFolders`).
+- **Once the log was reset** the new one never had what the old one had, so a memory of a folder that is off stays, until another computer tells the new log of it.
+- **A dream's journal** that was shown such a memory waits with it; the rest of that night goes.
+- The status counts both (`Store#heldForFolders`, `heldForOffFolders`), and what stays for what it was made from.
+
+**A night's own words** (working default, 2027-01-01). Whatever a night writes while a memory that stays here was before it, and whose source it doesn't say, stays here. What it had before it: what its dream and reflection are written down as shown, the memories of its day, and the page it read (`page-cut.ts`). Every field, and what covers it:
+
+| Written by a night | When it had a memory that stays |
+|---|---|
+| a merge, a gist, a fold, with title and tags; a belief, new or reworded | goes, unless a memory it names as its source stays (`made-from.ts`), or one it doesn't name whose words it has (below) |
+| a dream's title and journal; a reflection's entry, title, share, questions | the whole stays when anything it was shown stays (`made-from.ts`) |
+| a line set down from my page, its why, and the practice it became | stay when the line or the night had one (`made-from.ts`) |
+| my page, and the reason it was written for | the page goes without such sentences; the reason becomes "amended" (`page-cut.ts`) |
+| why one memory holds over another (`settle`, `settle.undo`) | **the act goes, its `why` is null** (`night-words.ts`, as the four below) |
+| what carried a feeling or a nudge, and a feeling's own word | the act goes; the words are left out, and the word becomes its core's |
+| why a memory is about me, us, work | the act goes, its `why` is null |
+| why an open question was closed, and what shows it | the close goes without both |
+| a tag, and two tags read as one or kept apart | a tag is all word: it stays, unless the memory it is on says it, or something that travels has it by another hand |
+| a nomination to the core, a belief it only proposed, the night's own line | told to nobody |
+| a pair that disagrees, a link, what kind a card is, a use, a replay | no words of its own |
+
+A session's `why` for an answer goes as its saves do, unless it saved in a folder that stays or used a memory that stays. A chapter that says it drew on one (`drewOn`) stays with its summary. Settings that can't be read: the entry waits whole. A reason left out isn't sent later if the folder is turned on again.
+
+**A source a night didn't name** (`unnamed-sources.ts`; working default, 2027-01-01). The night is asked to name every memory a new text draws on. Its merges, gists, folds and beliefs are also compared with the memories that stay here and that the night had before it. One it quotes (six words in a row) or has two telling words of counts as its source, so the text stays and the status counts it. A word doesn't tell when a source it names says it, or any open memory the night had.
+- **A paraphrase still gets through**: the same thing in other words, or with one telling word. So does a memory the night opened itself that wasn't in what it was shown.
+- It also holds back some that took nothing. On invented nights none of 55; over long notes of one project, where much of the wording is shared, 2 to 10 in 100.
+- **It goes when its source may**: with a folder turned on again, or settings that read again. A memory first saved while its folder kept its memories here stays for good, and so does what was made from it.
 
 ## 9. FILE OWNERSHIP
 

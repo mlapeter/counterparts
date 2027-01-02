@@ -39,6 +39,7 @@ import { DELETE_KEY, cut, keysUnder } from "./delete-state.js";
 import { asWritten } from "./as-written.js";
 import { bagOf, draftsOf } from "./merge/rows.js";
 import { noteErasedFrom } from "./night-door.js";
+import { copyOf } from "./page-cut.js";
 import { pagesApart, unprintPages } from "./page.js";
 import { newActionId } from "./record.js";
 import { STATE, blanked, readJson } from "./tables.js";
@@ -193,6 +194,8 @@ class Sieve {
   private readonly reasons: { readonly of: string; readonly id: ActionId; readonly draft: ActionDraft }[] = [];
   private readonly last = new Map<string, ActionId>();
   private readonly pageBody: string | null;
+  /** The print of the copy of it that went. */
+  private readonly pageCopy: string | null;
   /** Prints of the pages that say it, for taking them out of what is left. Never kept. */
   readonly pagePrints = new Set<string>();
 
@@ -203,7 +206,8 @@ class Sieve {
     this.runs = runsOf(store, ids);
     this.pageBody = readSelfPage(store)?.body ?? null;
     const row = findPageRow(store);
-    for (const v of row === null ? [] : store.versions(row)) if (this.said(v.body).size > 0) this.pagePrints.add(hashText(v.body));
+    for (const v of row === null ? [] : store.versions(row)) if (this.said(v.body).size > 0) this.pagePrints.add(store.syncRead((t) => copyOf(t, hashText(v.body))) ?? hashText(v.body));
+    this.pageCopy = this.pageBody === null ? null : (store.syncRead((t) => copyOf(t, hashText(this.pageBody as string))) ?? null);
   }
 
   /** How often an entry still to be sent was tried; null for one that was sent. */
@@ -260,7 +264,7 @@ class Sieve {
     if (a.kind === "page.write") {
       // The last one stands, and so does the one that is my page here.
       // One still to be sent goes empty: the cut that follows writes the page again. Tried before, it may be there all the same.
-      const tries = this.pageBody !== null && p["body"] === this.pageBody ? this.triesOf(a.id) : undefined;
+      const tries = this.pageCopy !== null && typeof p["body"] === "string" && hashText(p["body"]) === this.pageCopy ? this.triesOf(a.id) : undefined;
       if (tries === null) this.standing.push(a.id);
       else this.pages.push(a.id);
       if (typeof p["body"] === "string") this.pagePrints.add(hashText(p["body"]));

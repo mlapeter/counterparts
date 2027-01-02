@@ -4,18 +4,20 @@
  * everything to send already goes, so a cut between here and the log resumes
  * by sending what is left.
  */
-import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
-import { ENTRY_FORMAT } from "../types.js";
 import { isCard } from "../describe.js";
 import { FOLDERS_UNREAD, STATE } from "../tables.js";
+import { noteCopy } from "../page-cut.js";
+import { envelope } from "../record.js";
 import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
 import { addedAt, atOnce, readRows, readingRows, stepClock, withoutMark } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
-import type { ActionDraft, AnyAction, ComputerId, Instant, Ref } from "../types.js";
+import type { ActionDraft, AnyAction, Instant, Ref } from "../types.js";
 import type { LeftBehind } from "./rows.js";
+
+export { envelope };
 
 export interface QueuedRows {
   /** Newly in the queue, or put back in it. */
@@ -98,7 +100,7 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     t.keepHere(id, why, store.now());
     t.takeBack(id, store.now());
   });
-  const { drafts: rows, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
+  const { drafts: rows, left, pages } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f), ...(opts.outOfRecall === true ? { outOfRecall: true } : {}), keep });
   const drafts = withoutUnfinishedNight(store, rows, opts);
   yield;
   const at = store.now();
@@ -143,27 +145,13 @@ export function* queueingRows(store: Store, opts: { readonly again?: boolean; re
     });
     yield;
   }
+  if (pages.size > 0) store.syncStep((t) => pages.forEach((copy, full) => noteCopy(t, full, copy)));
   if (owed) store.syncStep((t) => t.set(STATE.FOLDERS_OWED, JSON.stringify({ folders: store.foldersSet(), again: opts.again === true })));
   return { queued, left: [...left, ...refused] };
 }
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
 const whatOf = (id: string): string => withoutMark(id.replace(/^mrg_cmp_[A-Za-z0-9-]+_/, ""));
-
-/** A draft of the reader's as the entry it becomes. */
-export function envelope(draft: ActionDraft, computer: ComputerId, now: Instant): AnyAction {
-  return {
-    id: draft.id as string,
-    computer,
-    at: draft.at ?? now,
-    format: ENTRY_FORMAT,
-    kind: draft.kind,
-    needs: draft.needs ?? needsOf(draft.kind, draft.payload as never),
-    words: draft.words ?? wordsOf(draft.kind, draft.payload as never),
-    payload: draft.payload,
-    ...(draft.night === undefined ? {} : { night: draft.night }),
-  };
-}
 
 /** One this computer sent before, to send again: its words left the queue once the old log had it. */
 function putBack(tables: SyncTables, a: AnyAction, at: Instant): boolean {

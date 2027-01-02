@@ -37,6 +37,8 @@ import { asWritten, saidOfCard, strengthAsWritten, withoutKeptNames } from "../a
 import { FROM_COMPUTER_META, SETTINGS_THAT_TRAVEL, mergeDayArchive } from "../defaults.js";
 import { UNNAMED, WITH, asksOf, cutFrom, plainReason } from "../delete-state.js";
 import { MADE_OF_KEPT, madeFrom } from "../made-from.js";
+import { PageHistory, sentCopy } from "../page-cut.js";
+import type { SentCopy } from "../page-cut.js";
 import { mergeActionId } from "../record.js";
 import { travelMeta } from "../travel.js";
 import type { Store } from "../../store/index.js";
@@ -58,6 +60,8 @@ export interface RowsRead {
   /** In the order to send them: nothing comes before what it needs. Each has its own `id` and `at`. */
   readonly drafts: readonly ActionDraft[];
   readonly left: readonly LeftBehind[];
+  /** What goes of each version of my page, by its print, for the store to keep once they are queued (`page-cut.ts`). */
+  readonly pages: ReadonlyMap<string, SentCopy>;
 }
 
 /** One entry may be 1 MiB of JSON on the account, envelope and all. Room is left for the envelope. */
@@ -98,7 +102,7 @@ const NO_ADDRESS = "no-git-address";
 const FROM_UNKNOWN = "made-from-not-known";
 
 /** Was this made, at any remove, from a memory that `isKept` says stays here? It then has that memory's words, in whatever words. */
-export function madeOfKept(store: Pick<Store, "row" | "reflection">, row: MemoryRow, isKept: (id: Ref) => boolean): boolean {
+export function madeOfKept(store: Store, row: MemoryRow, isKept: (id: Ref) => boolean): boolean {
   const seen = new Set<Ref>([row.id]);
   for (const at of seen) {
     for (const x of madeFrom(store, at === row.id ? row : store.row(at))) {
@@ -231,6 +235,7 @@ class Reader {
   /** What its folder keeps here. */
   private readonly kept = new Set<Ref>();
   /** Nights and reflections that stay for what they were made from, and why. */
+  private readonly pages = new Map<string, SentCopy>();
   private readonly nightsHere = new Map<Ref, string>();
   private readonly keep: (id: Ref, why: string) => void;
   private readonly outOfRecall: boolean;
@@ -294,7 +299,7 @@ class Reader {
     this.nights();
     yield;
     yield* this.settings();
-    return { drafts: this.drafts, left: this.left };
+    return { drafts: this.drafts, left: this.left, pages: this.pages };
   }
 
   private *each<T>(all: Iterable<T>, f: (x: T) => void): Generator<void> {
@@ -768,22 +773,29 @@ class Reader {
     const row = this.store.row(id) as MemoryRow;
     const keys = pendingKeys(this.store).page;
     const cut = this.cutOf(id);
-    const said: { v: Pick<VersionRow, "title" | "body" | "meta" | "model">; at: Instant; cut?: boolean }[] = [
-      ...this.store.versions(id).sort((x, y) => x.seq - y.seq).map((v) => ({ v, at: v.created_at ?? v.archived_at, cut: cut?.versions.has(v.seq) === true })),
-      { v: row, at: row.updated_at ?? bornAt(row) },
-    ];
+    const history = new PageHistory(this.store);
+    // What went before went as it is written down; the rest as things are set now.
+    const sent = (full: string): SentCopy | null => this.pages.get(full) ?? this.store.syncRead((t) => sentCopy(t, full)) ?? null;
     let saw: string | null = null;
     const times = new Map<Instant, number>();
-    for (const { v, at, cut: gone } of said) {
+    for (const [i, v] of history.versions.entries()) {
+      const { at } = v;
       if (v.body === "") continue;
-      if (gone === true) {
+      if (v.seq !== null && cut?.versions.has(v.seq) === true) {
         // The next was written over words nobody has any more: "" says so. Null would say it was written apart.
         saw = "";
         this.stays(id, QUOTED_ERASED);
         continue;
       }
-      const body = keys.size === 0 ? v.body : cutSentences(v.body, (s) => keys.has(claimKey(s))).body;
-      const meta = bagOf(v.meta);
+      const copy = this.toComputers ? history.copy(i, sent, { held: sent(v.hash)?.held }) : { body: v.body, meta: v.meta, goes: true, held: [], told: true };
+      const body = keys.size === 0 ? copy.body : cutSentences(copy.body, (s) => keys.has(claimKey(s))).body;
+      const meta = copy.meta as Record<string, unknown>;
+      if (!copy.goes) {
+        // The others have all there is of it, or nothing of it may go.
+        this.pages.set(v.hash, { of: saw ?? "", held: copy.held });
+        if (copy.body.trim() === "") this.stays(id, "quotes-what-stays");
+        continue;
+      }
       if (body.trim() === "" || this.tellsOfHeld(body)) {
         this.stays(id, "names-a-deleted-memory");
         continue;
@@ -798,10 +810,11 @@ class Reader {
         kind: "page.write",
         payload: {
           title: v.title, body, saw, by: typeof meta["by"] === "string" ? meta["by"] : "session", reason: typeof meta["reason"] === "string" ? meta["reason"] : "",
-          cleared: clearedMarker(meta) !== null, meta: travelMeta(body === v.body ? meta : rest), model: v.model,
+          cleared: clearedMarker(meta) !== null, meta: travelMeta(body === copy.body ? meta : rest), model: v.model,
         },
       });
       saw = hash;
+      this.pages.set(v.hash, { of: hash, held: copy.held });
     }
   }
 

@@ -12,6 +12,8 @@ import { installRoute } from "../plugin.js";
 import type { InstallRoute } from "../plugin.js";
 import { INSTALL_SYNCS } from "./account.js";
 import { OVERFLOW } from "../../core/sync/apply.js";
+import { pageHeld } from "../../core/sync/page-cut.js";
+import { MADE_OF_KEPT } from "../../core/sync/made-from.js";
 import { STATE } from "../../core/sync/tables.js";
 import { ROUND, troubleOf } from "./round.js";
 import { readSignIn } from "./sign-in-file.js";
@@ -34,6 +36,10 @@ export interface SyncState {
   readonly heldForFolders: number;
   /** Memories the account has, with something new that waits since their folder was turned off. */
   readonly heldForOffFolders: number;
+  /** Sentences of the page that stand only here: they may say something of a memory that stays. */
+  readonly pageHeld: number;
+  /** What a night or a session made from a memory that stays, and so stays too. A chapter and its summary are one. */
+  readonly madeHeld: number;
   /** Reason → how many. This computer's that will not travel. */
   readonly refused: Readonly<Record<string, number>>;
   /** Other computers' that wait for something, and those set aside. */
@@ -53,6 +59,8 @@ export function syncState(store: Store): SyncState {
       ever: t.computer() !== null,
       doneAt: Number(t.get(ROUND.DONE_AT) ?? 0) || null,
       trouble: troubleOf(t),
+      pageHeld: pageHeld(store, t),
+      madeHeld: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_local l JOIN memories m ON m.id = l.memory_id WHERE l.why = ? AND m.type <> 'schema' AND m.archived = 0 AND NOT EXISTS (SELECT 1 FROM sync_local o WHERE o.memory_id = m.origin_ref AND o.why = l.why)", MADE_OF_KEPT)?.n ?? 0,
       toSend: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_queue WHERE state = 'queued'")?.n ?? 0,
       refused: count("SELECT reason, COUNT(*) AS n FROM sync_queue WHERE state = 'refused' GROUP BY reason ORDER BY n DESC"),
       waiting: count("SELECT reason, COUNT(*) AS n FROM sync_aside WHERE state = 'waiting' GROUP BY reason ORDER BY n DESC"),
@@ -60,7 +68,7 @@ export function syncState(store: Store): SyncState {
       clashes: t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_clashes WHERE settled_at IS NULL AND what NOT LIKE 'delete.%' AND what NOT LIKE 'undo.%'")?.n ?? 0,
     };
   });
-  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
+  return { ...(read ?? { on: false, account: false, ever: false, doneAt: null, trouble: null, pageHeld: 0, madeHeld: 0, toSend: 0, refused: {}, waiting: {}, aside: {}, clashes: 0 }), heldForFolders: store.heldForFolders(), heldForOffFolders: store.heldForOffFolders(), signedIn: signIn !== null, server: signIn?.origin ?? null };
 }
 
 /**
@@ -135,6 +143,8 @@ export function syncNotes(s: SyncState, store: Pick<Store, "zone" | "now" | "dir
     const one = s.heldForOffFolders === 1;
     out.push(`${n(s.heldForOffFolders, "memory", "memories")} that your account already has ${one ? "was" : "were"} changed here, in a folder that is off or read only now. What is new about ${one ? "it" : "them"} stays on this computer, and goes if the folder is turned on again. What was shared before stays shared.`);
   }
+  if (s.on && s.pageHeld > 0) out.push(`${n(s.pageHeld, "sentence", "sentences")} of your counterpart's page ${s.pageHeld === 1 ? "is" : "are"} only on this computer, so the page is shorter on the others: ${s.pageHeld === 1 ? "it" : "they"} may come from a memory of a folder that keeps its memories here. Nothing was taken out of the page here.`);
+  if (s.on && s.madeHeld > 0) out.push(`${n(s.madeHeld, "memory", "memories")} here ${s.madeHeld === 1 ? "was" : "were"} made from one of a folder that keeps its memories here, or has words of one (a night's merge, or a chapter that says it drew on one), so ${s.madeHeld === 1 ? "it stays" : "they stay"} on this computer too.`);
   const big = s.refused["too-big"] ?? 0;
   if (big > 0) out.push(`${n(big, "change is", "changes are")} too big to send (over 1 MB), and only on this computer.`);
   // Told elsewhere, or put right by itself: an undo that came too late, what was erased meanwhile, a night another computer took over.
