@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 import { moveUpExport } from "../../src/adapters/cli/move-up.js";
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
@@ -354,6 +355,41 @@ describe("a memory that has been lived in is never merged into by accident", () 
     online.r.app.accounts.residents.list = () => [{ ...real()[0], personId: online.personId } as ReturnType<typeof real>[number]];
     assert.equal(online.door().mayMerge(online.personId), false);
     for (const pre of [true, false]) await refusedAsBefore(online, () => both(online.door(), online, file, true, pre));
+  });
+});
+
+describe("a file in the format everyone has today (15), to a service on 16", () => {
+  /** What a build on format 15 exports: the same tables without sync's, and its number. */
+  async function today(laptop: Laptop, stamp = "15"): Promise<Buffer> {
+    const file = join(tmp.root, `of-${stamp}.sqlite`);
+    const bytes = await laptop.exported();
+    writeFileSync(file, bytes[0] === 0x1f ? gunzipSync(bytes) : bytes);
+    const db = openDb(file);
+    db.exec("PRAGMA journal_mode = DELETE");
+    for (const { name } of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'sync_%'")) db.exec(`DROP TABLE ${name}`);
+    db.run("UPDATE meta SET value = ? WHERE key = 'schemaVersion'", stamp);
+    db.close();
+    return readFileSync(file);
+  }
+
+  for (const sync of [false, true])
+    test(`into an empty online memory, sync ${sync ? "on" : "off"}: as it always was`, async () => {
+      const laptop = new Laptop();
+      const kiln = await laptop.remember({ title: "The kiln flue", text: "The glaze kiln needs a new flue; the landlord said yes in writing." });
+      const online = await Online.open(sync);
+      const res = await online.byPage(await today(laptop));
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+    });
+
+  test("put together with one that was lived in; and one older than that is still refused", async () => {
+    const { laptop, online, kiln, choir } = await twoLives();
+    const old = await online.bring(await today(laptop, "14"));
+    assert.deepEqual([old.status, old.body["words"] ?? old.body["error"]], [422, MOVE_IN_WORDS.older], JSON.stringify(old.body));
+    const res = await online.bring(await today(laptop));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.ok((await online.recall("glaze kiln flue landlord")).includes(kiln));
+    assert.ok((await online.recall("choir practice library")).includes(choir));
   });
 });
 
