@@ -81,7 +81,7 @@ for (const [path, when, whole] of [["/sync/register", "before", false], ["/sync/
     assert.ok(peek("anns-other", (s) => s.row(id)?.meta)?.includes(`github.com/someone/${name}`), "with its project");
     await cli(name, ["sync", "--off"]);
     const bobs = await on(name, { as: BOB });
-    assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
+    assert.match(bobs.text, /Sign in with the account this memory was first used with \(a…@example\.com\)/);
     await otherOf(BOB, "bobs-other");
     assert.equal(holds("bobs-other", id), false);
   });
@@ -115,7 +115,7 @@ test("a yes typed in one terminal after another one joined somebody else's accou
     return "yes";
   } });
   assert.notEqual(bobs.code, 0);
-  assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
+  assert.match(bobs.text, /Sign in with the account this memory was first used with \(a…@example\.com\)/);
   await annStays("late", id);
 });
 
@@ -132,7 +132,7 @@ test("the same when it was joined after the yes, just before the step that would
     return res;
   } });
   assert.equal(once, true);
-  assert.match(bobs.text, /synced with another account before \(a…@example\.com\)/);
+  assert.match(bobs.text, /Sign in with the account this memory was first used with \(a…@example\.com\)/);
   await annStays("later", id);
 });
 
@@ -144,7 +144,7 @@ test("the same for a yes by its code, for a sign-in that waited while another wa
   writeUnanswered(dirOf("coded"), u);
   const asked: string[] = [];
   const said = await cli("coded", ["sync", "--yes", "4821"], { fetch: async (url) => (asked.push(new URL(url).pathname), new Response("{}")) });
-  assert.match(said.text, /synced with another account before \(a…@example\.com\)/);
+  assert.match(said.text, /Sign in with the account this memory was first used with \(a…@example\.com\)/);
   assert.deepEqual(asked, ["/oauth/revoke"]);
   assert.equal(readUnanswered(dirOf("coded")), null);
   await annStays("coded", id);

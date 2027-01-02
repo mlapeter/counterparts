@@ -81,14 +81,14 @@ export function inTheirWords(text: string, route: InstallRoute = installRoute(pr
 const SIGN_IN = "Run `counterparts sync --on` to sign in again";
 
 /** A memory that says no longer whose account it was in. `import` leaves every sign of sync behind. */
-export const NEW_START = "To sync it again, copy it into a fresh memory: run `counterparts backup`, then `counterparts import` with the .sqlite file that made";
+export const NEW_START = "To sync it again, copy it into a fresh memory: run `counterparts backup --out <folder>`, close every other app that uses this memory, then run `counterparts import <file>` with the .sqlite file the backup made";
 
 /** What stopped it, and what a person can do: null when there is nothing to do but wait. */
 export const STOPPED: Readonly<Record<string, { readonly words: string; readonly fix: string | null }>> = {
   offline: { words: "the account couldn't be reached", fix: null },
   "signed-out": { words: "this computer isn't signed in", fix: SIGN_IN },
   token: { words: "this computer isn't signed in any more", fix: SIGN_IN },
-  moved: { words: "this memory was copied or moved, so it isn't signed in here", fix: SIGN_IN },
+  moved: { words: "this memory was copied, moved or put back from a backup, so it isn't signed in here", fix: SIGN_IN },
   "other-account": { words: "this computer is signed in to another account than the one this memory syncs with, so nothing was sent or read", fix: SIGN_IN },
   "no-account": { words: "this memory has no note of which account it syncs with, so nothing was sent or read", fix: NEW_START },
   full: { words: "your online memory is full, so new changes wait on this computer (deletes still go through)", fix: "Make room in your online memory, or write to support@counterparts.ai for more" },

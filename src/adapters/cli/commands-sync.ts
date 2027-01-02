@@ -309,10 +309,14 @@ function notFor(tie: ReturnType<typeof tieOf> | null, account: Account): string 
   if (tie?.is === "unknown") return NOT_TOLD;
   return tie?.is === "tied" && tie.account.id !== account.id ? otherAccount(tie.account, account) : null;
 }
-/** Enough for somebody with two addresses to know which; the other one may be another person's. */
+/** A reminder for whose it is. The other one may be another person's, so never the whole of it, and it is not what anybody chooses by. */
 const masked = (email: string): string => email.replace(/^(.)[^@]*/su, "$1…");
-const otherAccount = (before: Account, account: Account): string =>
-  `Not turned on. This computer synced with another account before (${masked(before.email)}). Going on would put that memory into ${account.email}'s. Sign in as ${masked(before.email)} instead: sign out of ${account.email} in your browser first, then run \`counterparts sync --on\`. Nothing was sent or changed.`;
+function otherAccount(before: Account, account: Account): string {
+  // Signing in with that address again only leads back here.
+  if (before.email.toLowerCase() === account.email.toLowerCase())
+    return `Not turned on. This memory synced before with an older account that had the same address, ${account.email}. That one isn't the account you signed in to, as when an account is deleted and made again. Nothing was sent or changed. If both are yours, this memory can start again in the new one. ${NEW_START}.`;
+  return `Not turned on. This memory was first used with another account, and going on would put it into ${account.email}'s. Sign in with the account this memory was first used with (${masked(before.email)}): sign out of ${account.email} in your browser first, then run \`counterparts sync --on\`. Nothing was sent or changed.`;
+}
 
 /**
  * The person said it is theirs. Until the one step that ties this store to that

@@ -395,7 +395,7 @@ test("another account than before is refused, when sync was on and when it was o
     const w = watched();
     const said = await on("couch", { as: partner, fetch: w.fetch });
     assert.notEqual(said.code, 0);
-    assert.match(said.text, words(`This computer synced with another account before (${EMAIL.replace(/^(.)[^@]*/, "$1…")}). Going on would put that memory into ${OTHER}'s.`));
+    assert.match(said.text, words(`This memory was first used with another account, and going on would put it into ${OTHER}'s. Sign in with the account this memory was first used with (${EMAIL.replace(/^(.)[^@]*/, "$1…")}): sign out of ${OTHER} in your browser first`));
     assert.deepEqual(traces("couch"), was);
     assert.deepEqual(w.asked, IN_AND_OUT);
     const again = await on("couch");
