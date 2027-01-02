@@ -187,6 +187,8 @@ function partOf(left: string, whole: string): boolean {
  */
 export function putBack(sent: string, stored: string, shown: string): string {
   if (stored === shown) return sent;
+  // Sent as it was shown, it is the stored one, also where two passages look alike now.
+  if (sent.trim() === shown.trim()) return stored;
   const [now, whole, left] = [passages(sent), passages(stored), passages(shown)];
   let changed = false;
   let j = 0;

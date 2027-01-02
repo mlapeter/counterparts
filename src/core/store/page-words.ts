@@ -81,6 +81,8 @@ export function pageWithout(p: PageWords, without: (text: string) => string | nu
 
 /** The line of the log that keeps day's end's account of the day (`self/writer.ts#SELF_PAGE_WRITER_EVENT`), which the wake prints. */
 const DAY_EVENT = "self.page.writer.ran";
+/** The line that keeps a page sent back as too long (`self/index.ts#SELF_PAGE_REFUSED_EVENT`). */
+const HELD_EVENT = "self.page.refused";
 
 /** A day's account on that line, asked and cut as a page is; null for any other line. `as`: the line with another account. */
 export function dayOn(r: { readonly name: string; readonly payload: string | null }): (PageWords & { as(now: PageWords): string }) | null {
@@ -109,7 +111,19 @@ export function pagesStored(db: Db): StoredPage[] {
   const pages = db.all<{ id: string }>(PAGE_ROWS).flatMap(({ id }) => [
     ...db.all<{ body: string; meta: string }>("SELECT body, meta FROM memories WHERE id = ? AND body != ''", id).map((r) => ({
       ...r,
-      put: (now: PageWords) => void db.run("UPDATE memories SET body = ?, content_hash = ?, meta = ? WHERE id = ?", now.body, hashText(now.body), now.meta, id),
+      // ITS VERSION MOVES, so that whoever read it before can't write the words back (`ifVersion`): a session, or a night
+      // that read it an hour ago. A page held as too long waits for the same version (`self/index.ts#keepHeldPage`), and
+      // has been asked about by this erase itself (`reasons.ts`), so it goes along.
+      put: (now: PageWords) => {
+        db.run("UPDATE memories SET body = ?, content_hash = ?, meta = ?, revision = revision + 1 WHERE id = ?", now.body, hashText(now.body), now.meta, id);
+        db.run(
+          `UPDATE events SET payload = json_set(payload, '$.at', json_extract(payload, '$.at') + 1)
+            WHERE name = ? AND json_valid(payload) AND json_extract(payload, '$.held') IS NOT NULL
+              AND json_extract(payload, '$.at') = (SELECT revision - 1 FROM memories WHERE id = ?)`,
+          HELD_EVENT,
+          id,
+        );
+      },
     })),
     ...db.all<{ seq: number; body: string; meta: string }>("SELECT seq, body, meta FROM versions WHERE memory_id = ? AND body != '' ORDER BY seq DESC", id).map((r) => ({
       body: r.body,
@@ -122,7 +136,7 @@ export function pagesStored(db: Db): StoredPage[] {
 
 /**
  * A PAGE WRITTEN ANEW FROM THE CUT ONE, with what it couldn't know was there: each passage of `stored` that is shown in
- * part or not at all goes back where `sent` has the words around it unchanged. So an undo finds it, unless somebody
+ * part or not at all goes back where `sent` has the words around it unchanged; the page sent as it was shown is the stored one. So an undo finds it, unless somebody
  * rewrote that part.
  */
 export const withHidden = (sent: string, stored: string, shown: string | null): string => (shown === null ? sent : putBack(sent, stored, shown));

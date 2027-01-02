@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
+import { run } from "../src/adapters/cli/index.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { readSelfPage, readStoredPage } from "../src/core/self/page.js";
@@ -232,5 +233,116 @@ test("others who said an everyday phrase were put away since: what a night then 
   expect(w.c.store.list({ type: "memory" }).map((x) => w.c.store.row(x)?.body).filter((b) => b?.includes("Set down") === true && b.includes(WORD))).toEqual([]);
   // The rest of what it wrote without is.
   expect(kept(w)).toContain("the tide was low. set down".replace(" set", "\\n\\nset"));
+  w.c.close();
+});
+
+/** `counterparts remove <id> --confirm`, in a terminal: erased at once. `now`: what mentions it is cut at once too. */
+const inTerminal = async (w: World, id: string, now: boolean): Promise<void> => {
+  const out: string[] = [];
+  const say = (x: string): void => void out.push(x);
+  const code = await run(["remove", "--dir", w.dir, "--confirm", ...(now ? ["--now"] : []), "--", id], { io: { out: say, err: say, prompt: async () => id }, env: { COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } } as never);
+  expect([code, out.join("\n")]).toEqual([0, expect.any(String)]);
+};
+
+test("erased in the terminal while a session has the page it read: what it writes then is refused, and without a version it is hidden and cut", async () => {
+  for (const [many, now] of [[0, true], [130, true], [0, false], [130, false]] as const) {
+    const w = open();
+    for (let i = 0; i < many; i += 1) w.put(`Boat number ${String(i)} came in with ${["salt", "rope", "tar"][i % 3] as string}.`);
+    const id = w.put(SAID);
+    w.c.revisePage(PAGE, { reason: "first", by: "owner" });
+    const read = await w.call("self_page", {});
+    expect(read["body"]).toBe(PAGE);
+    await inTerminal(w, id, now);
+    const again = { body: `${PAGE}\n- The boats are in.`, reason: "more" };
+    expect(await w.call("self_page", { ...again, ifVersion: read["version"] })).toMatchObject({ reason: "version-moved" });
+    expect(files(w.dir)).toEqual([]);
+    if (now) {
+      w.c.close();
+      continue;
+    }
+    // The second net, until the night has cut it: a write that names no version.
+    expect(await w.call("self_page", again)).toMatchObject({ stored: true });
+    w.c.rebrief({ budgetBytes: 12_000, at: "2026-12-01" });
+    const wake = w.c.wake(12_000, { date: "2026-12-01" }, { scope: w.dir }).text;
+    expect([wake.includes("The boats are in."), wake.includes(WORD)]).toEqual([true, false]);
+    w.c.cutMentions({ by: "session", night: true });
+    expect(w.stored()).toBe(`${WITHOUT}\n- The boats are in.`);
+    w.c.close();
+  }
+});
+
+test("a page held as too long is kept after another memory's erase moved the page's version", async () => {
+  const w = open();
+  const id = w.put(SAID);
+  w.c.revisePage(PAGE, { reason: "first", by: "owner" });
+  await w.remove(id);
+  const long = `${WITHOUT}\n\n${LONG}`;
+  expect(w.night(long).reason).toBe("past-room");
+  w.later(25 * HOUR);
+  expect(sweepHeldRemovals(w.c.store, { now: w.now() })?.erased).toHaveLength(1);
+  expect(w.c.self.keepHeldPage()?.written).toBe(true);
+  expect(w.stored()).toBe(long);
+  w.c.close();
+  expect(files(w.dir)).toEqual([]);
+});
+
+test("an erase by another process waits for a page being written, and takes the words from it", async () => {
+  const w = open();
+  const id = w.put(SAID);
+  w.c.revisePage(PAGE, { reason: "first", by: "owner" });
+  await w.remove(id);
+  w.later(25 * HOUR);
+  const other = Counterpart.open({ dir: w.dir, now: w.now, timeZone: "UTC", identity: { name: "Mike" } });
+  other.store["ops"].exec("PRAGMA busy_timeout = 1");
+  const revise = w.c.store.revise.bind(w.c.store);
+  let inBetween: unknown = "not tried";
+  w.c.store.revise = (...args) => {
+    // Between what the write read and what it stores.
+    if (inBetween === "not tried") {
+      try {
+        inBetween = sweepHeldRemovals(other.store, { now: w.now() })?.erased.length ?? 0;
+      } catch {
+        inBetween = "waits";
+      }
+    }
+    return revise(...args);
+  };
+  expect(w.night(`${w.body() as string}\n- The boats are in.`).written).toBe(true);
+  expect(inBetween === "waits" || inBetween === 0).toBe(true);
+  expect(sweepHeldRemovals(other.store, { now: w.now() + 2 * HOUR })?.erased.map((e) => e.id)).toEqual([id]);
+  expect(w.stored()).toBe(`${WITHOUT}\n- The boats are in.`);
+  other.close();
+  w.c.close();
+  expect(files(w.dir)).toEqual([]);
+});
+
+test("sent back word for word as it was shown, where two paragraphs are left alike: an undo finds it whole", async () => {
+  const w = open();
+  const id = w.put(SAID);
+  const page = `# Who I am\n\nI keep the book. ${SAID}\n\n## Lately\n\n${SAID} I keep the book.\n\nThe mill.`;
+  w.c.revisePage(page, { reason: "first", by: "owner" });
+  await w.remove(id);
+  expect(w.night(w.body() as string).written).toBe(true);
+  expect(w.stored()).toBe(page);
+  await w.remove(id, { undo: true });
+  expect(w.body()).toBe(page);
+  w.c.close();
+});
+
+test("a young store: a chapter and a handoff that quote it word for word are named, and stay", async () => {
+  const w = open();
+  const id = w.put(SAID);
+  const chapter = await w.call("chapter", { title: "A day at the yard", text: `We walked out early. ${SAID} Then we had tea.`, summary: `We spoke of the yard. ${SAID}` });
+  expect(chapter["stored"] ?? chapter["episode"] ?? chapter["id"]).toBeTruthy();
+  expect(w.c.writeHandoff(`Call the smith first. ${SAID}`, { scope: "/proj/yard", session: "s5" }).written).toBe(true);
+  const said = await w.remove(id);
+  expect(said).toContain("It's also quoted in");
+  expect(said).toContain("one handoff");
+  expect(said).toContain("one journal chapter");
+  expect(said).toContain("That stays as written: delete it too");
+  // Its title is in the answer's first words, and its words nowhere after them.
+  expect(said.slice(said.indexOf("It's also quoted in")).toLowerCase()).not.toContain(WORD);
+  w.c.cutMentions({ by: "session", night: true });
+  expect(w.c.store.list({ type: "episode" }).map((x) => w.c.store.row(x)?.body).join("")).toContain(SAID);
   w.c.close();
 });

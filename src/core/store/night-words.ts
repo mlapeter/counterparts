@@ -153,6 +153,31 @@ export interface EntryWords {
   readonly body: string;
 }
 
+/** The same, and whether words that hang on it go too (a feeling's, a trait's, a tag): all of them with a whole entry; with one cut, those that say it, or name what only the lost sentences named. */
+export interface EntryLeft extends EntryWords {
+  readonly goes: (words: string) => boolean;
+}
+
+/** What hangs on a reflection's entry as the erase leaves it: a dream can record a feeling on it, and the nightly tagging gives it tags. */
+export function besideWithout<T extends { readonly carried_by: string; readonly core?: string; readonly other_word?: string | null }>(f: T, left: EntryLeft): T {
+  const own = f.other_word ?? null;
+  // The feeling stays, its words go; a word off the wheel becomes its core, as in `owner-op-seam.ts#blankCopiedFeelingWords`.
+  if (!(f.carried_by !== "" && left.goes(f.carried_by)) && !(own !== null && own !== f.core && left.goes(own))) return f;
+  return { ...f, carried_by: "", ...(own === null ? {} : { other_word: f.core }) };
+}
+
+/** Those words, of one entry: what the erase will ask about. */
+const besideEntry = (db: Db, entryId: string): string[] => {
+  const all = (sql: string): string[] => {
+    try {
+      return db.all<{ words: string | null }>(sql, entryId).flatMap((r) => (r.words === null || r.words === "" ? [] : [r.words]));
+    } catch {
+      return []; // a store from before that table
+    }
+  };
+  return [...all("SELECT carried_by AS words FROM feelings WHERE memory_id = ?"), ...all("SELECT other_word AS words FROM feelings WHERE memory_id = ?"), ...all("SELECT carried_by AS words FROM traits WHERE memory_id = ?"), ...all("SELECT tag AS words FROM memory_tags WHERE memory_id = ?")];
+};
+
 /** The title a redacted reflection entry's memory carries. */
 const REDACTED_ENTRY_TITLE = "Reflected: [redacted]";
 
@@ -162,7 +187,7 @@ const REDACTED_ENTRY_TITLE = "Reflected: [redacted]";
  * it, and its share, title and lines where they say the same. Either way a share not yet told is not told, and the id
  * leaves its lists.
  */
-export function reflectionWithout(r: ReflectionWords, id: string, quotes: Quotes): { readonly row: ReflectionWords; readonly entryMemory: (title: string | null, body: string) => EntryWords } | null {
+export function reflectionWithout(r: ReflectionWords, id: string, quotes: Quotes): { readonly row: ReflectionWords; readonly entryMemory: (title: string | null, body: string) => EntryLeft } | null {
   const shown = without(r.shown, id);
   const cites = without(r.cites, id);
   const shareCites = without(r.share_cites, id);
@@ -182,10 +207,10 @@ export function reflectionWithout(r: ReflectionWords, id: string, quotes: Quotes
     share_state: (cut === null || shareGoes) && (r.share_state === "offered" || r.share_state === "carried") ? "none" : r.share_state,
     detail: (cut === null ? own : saidInDetail(r.detail, undefined, cut.goes))?.without ?? r.detail,
   };
-  const entryMemory = (title: string | null, body: string): EntryWords => {
-    const left = cut === null ? null : quotes(body) ? cutWords(body, null, quotes) : { text: body };
-    if (cut === null || left === null) return { title: REDACTED_ENTRY_TITLE, body: REDACTED_REFLECTION };
-    return { title: title !== null && cut.goes(title.replace(/^Reflected: /u, "")) ? REDACTED_ENTRY_TITLE : title, body: left.text };
+  const entryMemory = (title: string | null, body: string): EntryLeft => {
+    const left = cut === null ? null : quotes(body) ? cutWords(body, null, quotes) : { text: body, goes: () => false };
+    if (cut === null || left === null) return { title: REDACTED_ENTRY_TITLE, body: REDACTED_REFLECTION, goes: () => true };
+    return { title: title !== null && cut.goes(title.replace(/^Reflected: /u, "")) ? REDACTED_ENTRY_TITLE : title, body: left.text, goes: (words) => cut.goes(words) || left.goes(words) };
   };
   return { row, entryMemory };
 }
@@ -245,6 +270,7 @@ export function* askedOfNights(
   const reflections = reflectionNights(db).map((r) => ({
     row: r,
     memory: r.entry_id === null ? undefined : db.get<EntryWords>("SELECT title, body FROM memories WHERE id = ? AND body != ''", r.entry_id),
+    beside: r.entry_id === null ? [] : besideEntry(db, r.entry_id),
   }));
   const changes = db.all<ProposedNight>("SELECT dream_id, seq, detail FROM dream_changes WHERE action = 'belief-candidate'");
   yield;
@@ -266,7 +292,10 @@ export function* askedOfNights(
     for (const r of reflections) {
       const now = yield* settled(asked, asking, (q) => {
         const left = reflectionWithout(r.row, m.id, q);
-        return left === null ? null : { row: left.row, memory: r.memory === undefined || r.row.entry_id === m.id ? r.memory : left.entryMemory(r.memory.title, r.memory.body) };
+        if (left === null) return null;
+        const memory = r.memory === undefined || r.row.entry_id === m.id ? undefined : left.entryMemory(r.memory.title, r.memory.body);
+        for (const words of memory === undefined ? [] : r.beside) memory?.goes(words);
+        return { row: left.row, memory: memory ?? r.memory };
       });
       if (now === null) continue;
       r.row = { ...r.row, ...now.row };
@@ -426,12 +455,12 @@ export class SeenNights {
     return detail === c.detail ? c : { ...c, detail };
   }
 
-  private reflectionNow(r: ReflectionRow): { readonly row: ReflectionWords; readonly entryMemory: ((title: string | null, body: string) => EntryWords) | null } | null {
+  private reflectionNow(r: ReflectionRow): { readonly row: ReflectionWords; readonly entryMemory: ((title: string | null, body: string) => EntryLeft) | null } | null {
     const gone = this.without();
     if (gone.length === 0 || r.state !== "reflected") return null;
     return this.once(`reflection ${r.id}`, [r.shown, r.cites, r.share_cites, r.entry, r.share, r.share_state, r.detail].join("\n"), () => {
       let row: ReflectionWords = r;
-      const steps: ((title: string | null, body: string) => EntryWords)[] = [];
+      const steps: ((title: string | null, body: string) => EntryLeft)[] = [];
       for (const g of gone) {
         const next = reflectionWithout(row, g.id, g.quotes);
         if (next !== null) {
@@ -442,7 +471,10 @@ export class SeenNights {
         if (detail !== null) row = { ...row, detail };
       }
       if (row === r) return null;
-      return { row, entryMemory: steps.length === 0 ? null : (title: string | null, body: string) => steps.reduce<EntryWords>((w, step) => step(w.title, w.body), { title, body }) };
+      return { row, entryMemory: steps.length === 0 ? null : (title: string | null, body: string) => steps.reduce<EntryLeft>((w, step) => {
+        const next = step(w.title, w.body);
+        return { ...next, goes: (words) => w.goes(words) || next.goes(words) };
+      }, { title, body, goes: () => false }) };
     });
   }
 
@@ -463,13 +495,55 @@ export class SeenNights {
     if (m.source !== "reflection" || m.body === "" || this.without().length === 0) return m;
     const r = this.db.get<ReflectionRow>("SELECT * FROM reflections WHERE entry_id = ?", m.id);
     const now = r === undefined ? null : this.reflectionNow(r);
-    return now === null || now.entryMemory === null ? m : { ...m, ...now.entryMemory(m.title, m.body) };
+    if (now === null || now.entryMemory === null) return m;
+    const { title, body } = now.entryMemory(m.title, m.body);
+    return { ...m, title, body };
+  }
+
+  /** What is left of a reflection entry, for what hangs on it; null when it isn't one, or stays as it is. */
+  private entryLeft(id: string): EntryLeft | null {
+    const m = this.db.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ? AND source = 'reflection' AND body != ''", id);
+    const r = m === undefined ? undefined : this.db.get<ReflectionRow>("SELECT * FROM reflections WHERE entry_id = ?", id);
+    if (m === undefined || r === undefined) return null;
+    return this.once(`entry ${id}`, JSON.stringify([m, r]), () => {
+      const left = this.reflectionNow(r)?.entryMemory?.(m.title, m.body) ?? null;
+      const said = new Map<string, boolean>();
+      return left === null ? null : { ...left, goes: (words) => said.get(words) ?? (said.set(words, left.goes(words)).get(words) as boolean) };
+    });
+  }
+
+  /** Feelings or trait nudges, those on such an entry without the words that go with it. */
+  beside<T extends { readonly memory_id: string; readonly carried_by: string; readonly core?: string; readonly other_word?: string | null }>(rows: T[]): T[] {
+    if (rows.length === 0 || this.without().length === 0) return rows;
+    const entries = new Map<string, EntryLeft | null>();
+    return rows.map((f) => {
+      if (!entries.has(f.memory_id)) entries.set(f.memory_id, this.entryLeft(f.memory_id));
+      const left = entries.get(f.memory_id) ?? null;
+      return left === null ? f : besideWithout(f, left);
+    });
+  }
+
+  /** The tags that go with such entries, by memory: all of them, one memory's, one tag's, or those of entries with any of some tags. Empty for most stores. */
+  tagsGone(of: { readonly id?: string; readonly tag?: string; readonly on?: readonly string[] } = {}): ReadonlyMap<string, ReadonlySet<string>> {
+    const gone = new Map<string, Set<string>>();
+    if (this.without().length === 0) return gone;
+    const rows = this.db.all<{ id: string; tag: string }>(
+      `SELECT t.memory_id AS id, t.tag AS tag FROM memory_tags t JOIN reflections r ON r.entry_id = t.memory_id
+        WHERE 1 = 1${of.id === undefined ? "" : " AND t.memory_id = ?"}${of.tag === undefined ? "" : " AND t.tag = ?"}${of.on === undefined ? "" : ` AND t.memory_id IN (SELECT memory_id FROM memory_tags WHERE tag IN (${of.on.map(() => "?").join(", ")}))`}`,
+      ...[of.id, of.tag, ...(of.on ?? [])].filter((x) => x !== undefined),
+    );
+    const entries = new Map<string, EntryLeft | null>();
+    for (const { id, tag } of rows) {
+      if (!entries.has(id)) entries.set(id, this.entryLeft(id));
+      if (entries.get(id)?.goes(tag) === true) gone.set(id, (gone.get(id) ?? new Set<string>()).add(tag));
+    }
+    return gone;
   }
 
   /** The same for a read of many memories at once: each with its title, its whole words, or both. */
   memories<T extends { readonly id: string; readonly title: string | null; readonly body?: string }>(rows: T[]): T[] {
     if (rows.length === 0 || this.without().length === 0) return rows;
-    const entries = new Map<string, (title: string | null, body: string) => EntryWords>();
+    const entries = new Map<string, (title: string | null, body: string) => EntryLeft>();
     for (const r of this.db.all<ReflectionRow>("SELECT * FROM reflections WHERE entry_id IS NOT NULL")) {
       const now = this.reflectionNow(r);
       if (now !== null && now.entryMemory !== null && r.entry_id !== null) entries.set(r.entry_id, now.entryMemory);

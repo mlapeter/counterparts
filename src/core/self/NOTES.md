@@ -4035,3 +4035,13 @@ and a file that would not be written. The sign is the earlier version the cut ke
 - **Cost** at 32,000 memories, a page of 50 sentences and 120 versions that quote it: the wake's page 18 ms the first time
   after a delete, the delete's own look 0.06 s, all versions 0.2 s the first time, then 10 ms; before the erase's write
   0.3 s in pieces of 30 ms at most, in the write 0.05 s.
+- **An erase moves the page's version** when it cuts it, so a session or a night that read the page before can't write the
+  words back with the version it read. The numbers then have a gap, as no version is kept of what was erased. A page held
+  as too long goes along to the new number, or it would never be kept. A plain delete in the terminal also records the
+  quoted sentences, as a second net for a write that names no version, until the next night has cut them; `--now` settles
+  that record at once, as it always did.
+- **Read and written in one transaction** (`Store#inOneWrite`; the page written, cut, restored or kept): an erase another
+  process finished between the two had its words put back for good.
+- **A page sent back exactly as shown is the stored one**, also where two paragraphs look alike without the sentence.
+- **In a store under 100 memories** DEL1 doesn't look by words, and its answer sounded as if exact quotations had been
+  found. Chapters, summaries and handoffs that say the memory word for word are named there, and stay as written.

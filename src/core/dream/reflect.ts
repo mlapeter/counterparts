@@ -1779,7 +1779,7 @@ export class Reflections {
       entryId = this.store.put({
         type: "memory",
         kind: "self",
-        title: `Reflected: ${title}`,
+        title: reflectedTitle(title),
         body: entryText,
         salience: { novelty: null, relevance: 0.5, emotional: 0.3, predictive: 0.5 },
         physics: { birthDay: day, lastUsedDay: day },
@@ -4161,7 +4161,7 @@ export class Reflections {
 
   /** One memory as the reflection is shown it, at the fidelity its fit gave it. */
   private item(row: MemoryRow, placed: Pick<Placed, "fidelity" | "text" | "chars">): ReflectItem {
-    const feelings = this.store
+    const feelings = this.shown
       .feelingsFor(row.id)
       .sort((a, b) => b.strength - a.strength)
       .slice(0, REFLECT_TUNABLES.FEELINGS_SHOWN)
@@ -5303,9 +5303,13 @@ interface LaterPart {
   readonly s: string[];
 }
 
-function firstLine(text: string): string {
+/** A text's first line with words in it, as an automatic title. */
+export function firstLine(text: string): string {
   return (text.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? "").slice(0, 120);
 }
+
+/** The title a reflection's memory gets; with none given, `title` is its text's first line. */
+export const reflectedTitle = (title: string): string => `Reflected: ${title}`;
 
 /** A journal chapter's memory copy (`meta.episodeId`): never work, never offered to be marked. */
 function isJournalCopy(row: MemoryRow): boolean {

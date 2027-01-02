@@ -783,6 +783,7 @@ export const WRITE_METHODS = [
   // S2 (2026-12-20): a "same as" link, in v13's pre-provisioned `derivations` table (no DDL).
   "linkSame",
   "clearOldReflectionWords",
+  "inOneWrite",
 ] as const;
 
 export type WriteMethod = (typeof WRITE_METHODS)[number];
@@ -1582,6 +1583,14 @@ export class Store {
     // stance, so an instrument's refusal stays the observer's, and BEFORE any
     // transaction, so a write it refuses has staged nothing.
     this.writeGuard?.(site);
+  }
+
+  /**
+   * READ AND WRITE WITH NOBODY IN BETWEEN: `fn` inside one write transaction, which another process's erase waits for.
+   * For a write that puts back what it has just read (my page, 2027-01-02). Short, and nothing in it waits.
+   */
+  inOneWrite<T>(fn: () => T): T {
+    return this.mutate("inOneWrite", fn);
   }
 
   /** The one slot `guardWrites` fills. */
@@ -5311,6 +5320,13 @@ export class Store {
     if (its === undefined) return texts.map(() => null);
     const quotes = quotedOnPage(this, this.ops, its, [...new Set([id, ...this.deniedIds()])]);
     return texts.map((text) => pageTextWithout(text, quotes));
+  }
+
+  /** Of each text: does it say this one memory, deleted or not? For texts too long to cut only to know. READ-ONLY. */
+  textsSaying(id: string, texts: readonly string[]): boolean[] {
+    const its = this.ops.get<{ title: string | null; body: string }>("SELECT title, body FROM memories WHERE id = ? AND body != ''", id);
+    if (its === undefined) return texts.map(() => false);
+    return texts.map(quotedOnPage(this, this.ops, its, [...new Set([id, ...this.deniedIds()])]));
   }
 
   /** Of each text: does it say a deleted memory whose words are still here? Asked afresh, for what decides a write. READ-ONLY. */

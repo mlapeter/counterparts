@@ -2237,6 +2237,10 @@ export class Self {
    * such sentence is on the page.
    */
   cutPage(keys: ReadonlySet<string>, opts: { by: "session" | "owner"; reason: string; deniedIds: readonly string[]; session?: string | null }): PageRevision | null {
+    return this.asOneWrite(() => this.cutPageNow(keys, opts));
+  }
+
+  private cutPageNow(keys: ReadonlySet<string>, opts: { by: "session" | "owner"; reason: string; deniedIds: readonly string[]; session?: string | null }): PageRevision | null {
     const page = readStoredPage(this.store);
     if (page === null || keys.size === 0) return null;
     const drop = (s: string): boolean => keys.has(claimKey(s));
@@ -2375,6 +2379,10 @@ export class Self {
    * obvious redirect wrote the header into the page).
    */
   restorePage(seq: number, opts: { reason?: string; day?: number } = {}): PageRevision {
+    return this.asOneWrite(() => this.restorePageNow(seq, opts));
+  }
+
+  private restorePageNow(seq: number, opts: { reason?: string; day?: number }): PageRevision {
     const id = this.pageRowId();
     const none = {
       id: null,
@@ -2554,6 +2562,14 @@ export class Self {
   keepHeldPage(opts: { sinceAt?: number; settledMs?: number } = {}): PageRevision | null {
     if (this.observer || !this.tunables.PAGE_HELD_TO_ROOM) return null;
     try {
+      return this.asOneWrite(() => this.keepHeldPageNow(opts));
+    } catch {
+      return null;
+    }
+  }
+
+  private keepHeldPageNow(opts: { sinceAt?: number; settledMs?: number }): PageRevision | null {
+    try {
       // THE RUN'S OWN START when the run's end calls (`sinceAt`), else the last
       // two days (`PAGE_HELD_KEEP_MS`) — never the calendar date, which a run
       // crossing midnight changed under it (review of #541).
@@ -2661,6 +2677,21 @@ export class Self {
    * console writes `owner`, and `writer` is S2's.
    */
   revisePage(body: string, opts: PageWriteOptions): PageRevision {
+    return this.asOneWrite(() => this.revisePageNow(body, opts));
+  }
+
+  /**
+   * The page read and written with no erase in between (2027-01-02): what it finds hidden it puts back, and an erase that
+   * another process finished meanwhile would have its words back for good. What takes longest, the first look after a
+   * delete, is done before, so that nobody waits for it.
+   */
+  private asOneWrite<T>(fn: () => T): T {
+    if (this.observer) return fn();
+    readSelfPage(this.store);
+    return this.store.inOneWrite(fn);
+  }
+
+  private revisePageNow(body: string, opts: PageWriteOptions): PageRevision {
     // The reason is kept with every version and on the log: scanned too (2026-12-22).
     opts = { ...opts, reason: redactSecrets(opts.reason) };
     const day = opts.day ?? this.store.livedDay();

@@ -49,8 +49,8 @@ import { reasonsOnRows, takeReasonsOut } from "./reasons.js";
 import type { Reason } from "./reasons.js";
 import type { Likeness } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
-import { askedOfNights, dreamNights, dreamWithout, dreamsChanging, quotedByReason, quotedOnPage, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
-import type { EntryWords, NightsAsked, Quotes } from "./night-words.js";
+import { askedOfNights, besideWithout, dreamNights, dreamWithout, dreamsChanging, quotedByReason, quotedOnPage, quotesOf, reflectionNights, reflectionWithout } from "./night-words.js";
+import type { EntryLeft, NightsAsked, Quotes } from "./night-words.js";
 import { ERASED_TO_KEY, REDACTED_REFLECTION, clearCandidates, erasedSoFar } from "./reflection-words.js";
 import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
@@ -765,7 +765,7 @@ function redactReflections(db: Db, id: string, quotes: Quotes): number {
 }
 
 /** One reflection entry's memory: its words as `without` leaves them, the removed id out of its citations, its versions' words blank. */
-function redactEntryMemory(db: Db, entryId: string, removedId: string, without: (title: string | null, body: string) => EntryWords): void {
+function redactEntryMemory(db: Db, entryId: string, removedId: string, without: (title: string | null, body: string) => EntryLeft): void {
   const row = db.get<{ meta: string; title: string | null; body: string }>("SELECT meta, title, body FROM memories WHERE id = ?", entryId);
   if (row === undefined || row.body === "") return;
   const now = without(row.title, row.body);
@@ -783,6 +783,20 @@ function redactEntryMemory(db: Db, entryId: string, removedId: string, without: 
     hashText(REDACTED_REFLECTION),
     entryId,
   );
+  // What hangs on it was said of it, in its words as often as not: a feeling a dream recorded, the nightly tags.
+  for (const table of ["feelings", "traits", "memory_tags"] as const) {
+    if (db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) === undefined) continue;
+    if (table === "memory_tags") {
+      for (const t of db.all<{ tag: string }>("SELECT tag FROM memory_tags WHERE memory_id = ?", entryId)) if (now.goes(t.tag)) db.run("DELETE FROM memory_tags WHERE memory_id = ? AND tag = ?", entryId, t.tag);
+      continue;
+    }
+    for (const f of db.all<{ id: string; carried_by: string; core?: string; other_word?: string | null }>(`SELECT * FROM ${table} WHERE memory_id = ?`, entryId)) {
+      const left = besideWithout(f, now);
+      if (left === f) continue;
+      if (table === "feelings") db.run("UPDATE feelings SET carried_by = ?, other_word = ? WHERE id = ?", left.carried_by, left.other_word ?? null, f.id);
+      else db.run("UPDATE traits SET carried_by = ? WHERE id = ?", left.carried_by, f.id);
+    }
+  }
   // v12: its subject links said which cards the words named: those it no longer names go with them.
   try {
     const says = `${now.title ?? ""}\n${now.body}`.toLowerCase();

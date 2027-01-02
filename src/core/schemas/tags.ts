@@ -13,7 +13,7 @@
  * topic a turn names brings its beliefs to the slot (`topicsNamedIn`).
  */
 import { birthKindSubjectKind, deterministicSubjectKind, normalizeTag, stemTerm } from "../store/index.js";
-import type { Store, SubjectKind } from "../store/index.js";
+import type { ReadOnlyStore, Store, SubjectKind } from "../store/index.js";
 import { TUNABLES } from "./tunables.js";
 
 /** Who set a card's subject kind, and when: `schemas.subjectKind.<id>` → `{by, at, run?}` (the night's ask writes it; `dream/tags.ts`). */
@@ -123,7 +123,7 @@ export function isStopTag(tag: string): boolean {
 }
 
 /** Every recorded merge, alias → tag. */
-export function mergeMap(store: Store): Map<string, string> {
+export function mergeMap(store: ReadOnlyStore): Map<string, string> {
   return new Map(store.tagMerges().map((m) => [m.alias, m.tag]));
 }
 
@@ -154,7 +154,7 @@ export interface TagTally {
 }
 
 /** Every tag on a live memory, resolved through the merges, with what the topic bar reads; heaviest first. */
-export function tallyTags(store: Store): TagTally[] {
+export function tallyTags(store: ReadOnlyStore): TagTally[] {
   const merges = mergeMap(store);
   const by = new Map<string, { words: Set<string>; memories: Map<string, { day: number; session: string | null; used: boolean; felt: boolean }> }>();
   for (const u of store.tagUses()) {
@@ -233,7 +233,7 @@ export function lookAlikePairs(store: Store, limit: number, closed?: ReadonlySet
   if (limit <= 0) return [];
   const notSame = store.metaWithPrefix(NOT_SAME_PREFIX);
   // `closed` (`dream/slices.ts`): only what the night may read counts toward a tag.
-  const tallies = tallyTags(store)
+  const tallies = tallyTags(store.asShown())
     .map((t) => (closed === undefined || closed.size === 0 ? t : { ...t, memories: t.memories.filter((id) => !closed.has(id)) }))
     .filter((t) => t.memories.length > 0);
   const counts = new Map(tallies.map((t) => [t.tag, t.memories.length]));
