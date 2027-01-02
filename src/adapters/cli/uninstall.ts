@@ -124,6 +124,7 @@ import type { Holder } from "./rollback.js";
 import { confirm, typed, ui } from "./ui.js";
 import type { Ui } from "./ui.js";
 import type { Outcome, ProcessLister, Spawner, WireInput, WireResult } from "./wire.js";
+import { forgetSignIn, forgetUnanswered, signInPath, unansweredPath } from "../sync/sign-in-file.js";
 import { BACKUP_INFIX, look, readMcp, tilde, unwire, userSettingsPath } from "./wire.js";
 import { isTold } from "../../core/told.js";
 
@@ -1559,6 +1560,10 @@ export async function uninstall(input: UninstallInput): Promise<Outcome> {
       ? `${memories(kept.memories)}${starterPart(kept.told, kept.memories, " (")} ${kept.memories === 1 ? "is" : "are"} still at ${where}.`
       : `everything is still at ${tilde(configDir, home)} (${humanBytes(kept.bytes)}).`,
   );
+  // The plugin's route may leave a live npm install, which goes on with it.
+  if (!viaPlugin && signedOutHere(input.config.dataDir ?? join(configDir, "store"))) {
+    u.ok("this computer is signed out of sync. What your online account has stays there.");
+  }
   if (offers(input)) return offerDelete(input, u, removed, viaPlugin ? wireInput : null);
   keptHints(input, u);
   return "ok";
@@ -1826,6 +1831,23 @@ function mcpPreflight(input: UninstallInput, home: string): string | null {
 }
 
 /** ONE atomic rename per thing, never a copy, and the store is never opened. */
+/**
+ * The sign-in for sync goes with the program, and with it this computer's half,
+ * which is outside everything else here (`sync/this-computer.ts`). True: there was one.
+ */
+function signedOutHere(storeDir: string | null): boolean {
+  if (storeDir === null) return false;
+  try {
+    const was = [signInPath(storeDir), unansweredPath(storeDir)].some((f) => existsSync(f));
+    forgetUnanswered(storeDir);
+    forgetSignIn(storeDir);
+    return was;
+  } catch {
+    // What is left opens nothing without the other half.
+    return false;
+  }
+}
+
 function parkPlan(input: UninstallInput, u: Ui, plan: UninstallPlan): Outcome {
   const { io, home } = input;
   const date = dateOf(input.now);
@@ -1846,6 +1868,7 @@ function parkPlan(input: UninstallInput, u: Ui, plan: UninstallPlan): Outcome {
     return "refused";
   }
 
+  if (plan.storeActed) signedOutHere(plan.storeDir);
   const done: { from: string; to: string }[] = [];
   for (const from of all) {
     const to = `${from}${suffix}`;
@@ -1892,6 +1915,7 @@ function parkPlan(input: UninstallInput, u: Ui, plan: UninstallPlan): Outcome {
 function deletePlan(input: UninstallInput, u: Ui, plan: UninstallPlan): Outcome {
   const { io, home } = input;
   const gone: string[] = [];
+  if (plan.storeActed) signedOutHere(plan.storeDir);
   for (const path of plan.targets) {
     try {
       rmSync(path, { recursive: true, force: true });

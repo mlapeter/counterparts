@@ -9,6 +9,7 @@ import { run } from "../../src/adapters/cli/index.js";
 import { openServer } from "../../src/adapters/mcp/index.js";
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { ROUND } from "../../src/adapters/sync/round.js";
+import { useHome } from "./own-home.js";
 import { Store } from "../../src/core/store/index.js";
 import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -16,10 +17,12 @@ import type { Rig } from "./oauth-rig.js";
 export const ANN = "ann@example.com";
 export const BOB = "bob@example.com";
 export let root: string;
+let back: () => void;
 export let r: Rig;
 /** For a test file's own `before` and `after`: an account server, and a folder for the computers. */
 export async function start(name: string): Promise<void> {
   root = mkdtempSync(join(tmpdir(), `counterparts-${name}-`));
+  back = useHome(join(root, "home"));
   r = await rig(join(root, "hosted"), { sync: true, syncLimits: { perMinute: 100_000, perHour: 100_000 } });
   writeFileSync(join(root, "claude-code.json"), "{}");
   browsers.clear();
@@ -27,6 +30,7 @@ export async function start(name: string): Promise<void> {
 }
 export async function stop(): Promise<void> {
   await r.close();
+  back();
   rmSync(root, { recursive: true, force: true });
 }
 

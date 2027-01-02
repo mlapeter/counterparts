@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { SYNC_RESOURCE_PATH, SYNC_SCOPE } from "../../core/sync/wire.js";
 import { REQUEST_MS, signInFrom } from "./http-log.js";
 import type { FetchLike } from "./http-log.js";
-import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, unansweredPath } from "./sign-in-file.js";
+import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, unansweredBlocked, unansweredPath } from "./sign-in-file.js";
 import type { Account, SignIn } from "./sign-in-file.js";
 import type { Store } from "../../core/store/index.js";
 
@@ -89,7 +89,7 @@ export async function endUnanswered(store: Store, fetch: FetchLike, now: number,
   const storeDir = store.dir;
   const u = readUnanswered(storeDir);
   // Another folder's, that came with a copy, or not to be read: nothing to end, and nothing to keep.
-  if (u === null && existsSync(unansweredPath(storeDir))) forgetUnanswered(storeDir);
+  if (u === null && existsSync(unansweredPath(storeDir)) && !unansweredBlocked(storeDir)) forgetUnanswered(storeDir);
   if (u === null || (how.all !== true && now < u.until)) return;
   forgetUnanswered(storeDir);
   // Sync was turned on with it, and stopped before this note went. Each sign-in is a client of its own.

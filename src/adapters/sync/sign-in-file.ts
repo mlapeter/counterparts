@@ -1,17 +1,18 @@
 /**
  * THIS COMPUTER'S SIGN-IN to the account it syncs with: a file of its own in
  * the store's folder, mode 600 in a folder that is 700, written whole or not at
- * all. Never in the database, so no backup, export or move-in carries it, and
+ * all, and locked with a key that isn't in that folder (`this-computer.ts`). Never in the database, so no backup, export or move-in carries it, and
  * never in a configuration, a log or a terminal. Inside `sessions/`, as what is
  * this computer's own state is: a name of its own in the store's folder would
  * make every older build refuse the store (`core/store/paths.ts#LAYOUT`).
  */
-import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { mkdirPrivate } from "../../core/store/private.js";
-import { hereNow, isHere, readHere, signedInHere } from "./here.js";
-import type { Here } from "./here.js";
+import { notedFolder } from "./here.js";
+import { dropKey, lock, putWhole, readLocked, unlock } from "./this-computer.js";
+import type { Locked, Opened } from "./this-computer.js";
 import type { Store } from "../../core/store/index.js";
 
 export interface SignIn {
@@ -28,30 +29,46 @@ export function signInPath(storeDir: string): string {
   return join(storeDir, "sessions", "sync", "sign-in.json");
 }
 
-/** The file alone, whoever signed in with it (`signInOf`). Null when there is none, or it can't be read: then a person signs in again. */
-export function readSignIn(storeDir: string): SignIn | null {
+/** A file of ours in the store's folder, locked (`this-computer.ts`). `none`: there is none, or it says nothing that reads. */
+function open(storeDir: string, file: string): Opened | { readonly is: "none"; readonly said: null } {
+  const l = lockedIn(file);
+  return l === null ? { is: "none", said: null } : unlock(storeDir, l);
+}
+function lockedIn(file: string): Locked | null {
   try {
-    const file = signInPath(storeDir);
-    if (statSync(file).size > 64 * 1024) return null;
-    const r = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-    const { origin, client, access, refresh, until } = r;
-    if (typeof origin !== "string" || serverOrigin(origin) !== origin) return null;
-    if (![client, access, refresh].every((x) => typeof x === "string" && x !== "") || typeof until !== "number") return null;
-    return { origin, client: client as string, access: access as string, refresh: refresh as string, until };
+    return statSync(file).size > 64 * 1024 ? null : readLocked(JSON.parse(readFileSync(file, "utf8")));
   } catch {
     return null;
   }
 }
-
-export const writeSignIn = (storeDir: string, s: SignIn): void => writeWhole(signInPath(storeDir), s);
-
-/** This computer's sign-in for this store: `moved` when the file is there and belongs to the folder this one was copied from (`here.ts`). */
-export type SignedIn = { readonly is: "in"; readonly signIn: SignIn } | { readonly is: "none" | "moved"; readonly signIn: null };
-export function signInOf(store: Pick<Store, "dir" | "syncRead">): SignedIn {
-  const signIn = readSignIn(store.dir);
-  if (signIn === null) return { is: "none", signIn };
-  return signedInHere(store) ? { is: "in", signIn } : { is: "moved", signIn: null };
+function forget(storeDir: string, file: string): void {
+  const l = lockedIn(file);
+  rmSync(file, { force: true });
+  if (l !== null) dropKey(storeDir, l);
 }
+
+/**
+ * This computer's sign-in for this store. `moved`: one is there, and its key
+ * isn't here or is another folder's. `blocked`: whether it is can't be told,
+ * since the place for keys can't be read.
+ */
+export type SignedIn = { readonly is: "in"; readonly signIn: SignIn } | { readonly is: "none" | "moved" | "blocked"; readonly signIn: null };
+export function signInOf(store: Pick<Store, "dir" | "syncRead">): SignedIn {
+  const o = signedIn(store.dir);
+  return o.is === "in" && !notedFolder(store) ? { is: "moved", signIn: null } : o;
+}
+function signedIn(storeDir: string): SignedIn {
+  const o = open(storeDir, signInPath(storeDir));
+  if (o.is !== "in") return { is: o.is, signIn: null };
+  const { origin, client, access, refresh, until } = (o.said ?? {}) as Record<string, unknown>;
+  if (typeof origin !== "string" || serverOrigin(origin) !== origin) return { is: "none", signIn: null };
+  if (![client, access, refresh].every((x) => typeof x === "string" && x !== "") || typeof until !== "number") return { is: "none", signIn: null };
+  return { is: "in", signIn: { origin, client: client as string, access: access as string, refresh: refresh as string, until } };
+}
+/** The file's, whichever database lies beside it. Null when there is none to use. */
+export const readSignIn = (storeDir: string): SignIn | null => signedIn(storeDir).signIn;
+
+export const writeSignIn = (storeDir: string, s: SignIn): void => writeWhole(storeDir, signInPath(storeDir), s);
 
 /**
  * Where whoever talks to the account finds its sign-in, and keeps the next one.
@@ -75,21 +92,10 @@ export const keptIn = (store: Store): Kept => {
   return { read, write: (next, had) => ifStill(had, () => writeSignIn(store.dir, next)), forget: (had) => ifStill(had, () => forgetSignIn(store.dir)) };
 };
 
-function writeWhole(file: string, s: SignIn | (Unanswered & { readonly here: Here })): void {
+function writeWhole(storeDir: string, file: string, s: SignIn | Unanswered): void {
+  const locked = lock(storeDir, lockedIn(file), s);
   mkdirPrivate(dirname(file));
-  const tmp = `${file}.${String(process.pid)}.tmp`;
-  try {
-    writeFileSync(tmp, `${JSON.stringify(s)}\n`, { encoding: "utf8", mode: 0o600 });
-    try {
-      chmodSync(tmp, 0o600);
-    } catch {
-      // a filesystem without modes: the write stands
-    }
-    renameSync(tmp, file);
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    throw err;
-  }
+  putWhole(file, `${JSON.stringify(locked)}\n`);
 }
 
 /** Whose account a sign-in is for. `id` stays the same when the address changes. */
@@ -115,24 +121,28 @@ export const unansweredPath = (storeDir: string): string => join(dirname(signInP
 
 export function readUnanswered(storeDir: string): Unanswered | null {
   try {
-    const r = JSON.parse(readFileSync(unansweredPath(storeDir), "utf8")) as Unanswered;
-    const ok = typeof r.code === "string" && typeof r.until === "number" && typeof r.account.id === "string" && typeof r.account.email === "string" && typeof r.signIn.refresh === "string";
     // One that came with a copied folder is another computer's, and that one's to end.
-    if (!ok || !isHere(storeDir, readHere((r as { here?: unknown }).here))) return null;
+    const o = open(storeDir, unansweredPath(storeDir));
+    if (o.is !== "in") return null;
+    const r = o.said as Unanswered;
+    const ok = typeof r.code === "string" && typeof r.until === "number" && typeof r.account.id === "string" && typeof r.account.email === "string" && typeof r.signIn.refresh === "string";
+    if (!ok) return null;
     return serverOrigin(r.signIn.origin) === r.signIn.origin ? { signIn: r.signIn, account: r.account, code: r.code, until: r.until } : null;
   } catch {
     return null;
   }
 }
 
-export const writeUnanswered = (storeDir: string, u: Unanswered): void => writeWhole(unansweredPath(storeDir), { ...u, here: hereNow(storeDir) });
+export const writeUnanswered = (storeDir: string, u: Unanswered): void => writeWhole(storeDir, unansweredPath(storeDir), u);
+/** There is one, and it can't be told whether it is this folder's. */
+export const unansweredBlocked = (storeDir: string): boolean => open(storeDir, unansweredPath(storeDir)).is === "blocked";
 
 export function forgetUnanswered(storeDir: string): void {
-  rmSync(unansweredPath(storeDir), { force: true });
+  forget(storeDir, unansweredPath(storeDir));
 }
 
 export function forgetSignIn(storeDir: string): void {
-  rmSync(signInPath(storeDir), { force: true });
+  forget(storeDir, signInPath(storeDir));
 }
 
 /** A server's origin as it is kept: https, or plain http on this computer alone. Null: not one a token may go to. */

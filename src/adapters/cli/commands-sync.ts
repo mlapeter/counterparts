@@ -32,6 +32,7 @@ import { endUnanswered, signIn, signOut } from "../sync/sign-in.js";
 import { forgetSignIn, forgetUnanswered, readSignIn, readUnanswered, serverOrigin, signInOf, writeSignIn, writeUnanswered } from "../sync/sign-in-file.js";
 import { noteWayBack, wayBack } from "../sync/way-back.js";
 import { NEW_START, NO_SYNC_HERE, inTheirWords, stopped, syncLine, syncNotes, syncState } from "../sync/state.js";
+import { cantKeep } from "../sync/this-computer.js";
 import { openInBrowser } from "./commands-dashboard.js";
 import { sweepHeldRemovals } from "./removal.js";
 import { EXIT, hostConfigFor, openCounterpart, resolveDir, snapshotsDirBeside } from "./commands-shared.js";
@@ -193,6 +194,11 @@ async function turnSyncOn(store: Store, io: Io, parsed: Parsed, fetch: FetchLike
     io.err(NOT_TOLD);
     return EXIT.refused;
   }
+  const cant = cantKeep(store.dir);
+  if (cant !== null) {
+    io.err(cant);
+    return EXIT.refused;
+  }
   const origin = serverOrigin(typeof parsed.flags["server"] === "string" ? parsed.flags["server"] : (before.server ?? SYNC_SERVER));
   const port = parsed.flags["port"] === undefined ? undefined : Number(parsed.flags["port"]);
   if (origin === null || (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65_536))) {
@@ -326,6 +332,13 @@ function otherAccount(before: Account, account: Account): string {
  * before, since a yes can be a late one.
  */
 async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetch: FetchLike, config?: Beside): Promise<number> {
+  const cant = cantKeep(store.dir);
+  if (cant !== null) {
+    forgetUnanswered(store.dir);
+    await signOut(signIn, fetch);
+    io.err(cant);
+    return EXIT.refused;
+  }
   let now = signIn;
   const keep = (): void => writeUnanswered(store.dir, { signIn: now, account, code: newCode(), until: store.now() + ANSWER_WAIT_MS });
   keep();
@@ -369,6 +382,8 @@ async function goOn(store: Store, io: Io, signIn: SignIn, account: Account, fetc
     // Written, and then the step itself didn't hold.
     if (readSignIn(store.dir)?.client === now.client) forgetSignIn(store.dir);
     if (err instanceof NotTheirs) return await no(err.message, EXIT.refused);
+    const cant = err instanceof SyncStopped ? null : cantKeep(store.dir);
+    if (cant !== null) return await no(cant, EXIT.refused);
     const why = stopped(err instanceof SyncStopped ? err.code : "unreadable");
     return await no(`Not turned on: ${why.words}.${why.fix === null ? " Try again in a few minutes." : ` ${why.fix}.`}`, EXIT.failed);
   }
