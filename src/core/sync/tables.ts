@@ -622,6 +622,10 @@ export class SyncTables {
     return this.db.get<{ why: string }>("SELECT why FROM sync_local WHERE memory_id = ?", memory)?.why ?? null;
   }
 
+  keptFor(why: string): Ref[] {
+    return this.db.all<{ id: Ref }>("SELECT memory_id AS id FROM sync_local WHERE why = ?", why).map((r) => r.id);
+  }
+
   staysHere(memory: Ref): boolean {
     return this.db.get("SELECT 1 FROM sync_local WHERE memory_id = ?", memory) !== undefined;
   }
