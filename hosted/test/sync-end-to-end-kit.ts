@@ -14,6 +14,7 @@
  * Invented words only. Hermetic: each world is one temp folder, removed.
  */
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import fs, { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -54,8 +55,11 @@ export type Said = Record<string, unknown>;
 
 const RealDate = Date;
 const clock = { base: START, at: 0 };
+/** How wrong the clock is of the computer that is at work: the server, which answers it in this process, has the right time. */
+const wrongBy = new AsyncLocalStorage<number>();
+const skew = (): number => wrongBy.getStore() ?? 0;
 /** Goes on by itself a little, so that no two moments are one. */
-const now = (): number => clock.base + Math.floor(performance.now() - clock.at);
+const now = (): number => clock.base + Math.floor(performance.now() - clock.at) + skew();
 const MadeUpDate: DateConstructor = new Proxy(RealDate, {
   construct: (d, args, to): object => Reflect.construct(d, args.length === 0 ? [now()] : args, to === MadeUpDate ? d : to) as object,
   apply: () => new RealDate(now()).toString(),
@@ -63,7 +67,7 @@ const MadeUpDate: DateConstructor = new Proxy(RealDate, {
 });
 /** Each step of the made-up clock: when it was taken, and what it said. Empty: real time. */
 let steps: { readonly real: number; readonly said: number }[] = [];
-const step = (): void => void steps.push({ real: RealDate.now(), said: now() });
+const step = (): void => void steps.push({ real: RealDate.now(), said: now() - skew() });
 export const time = {
   now,
   set(at: number): void {
@@ -94,7 +98,7 @@ const stat = ((...args: Parameters<typeof realStat>) => {
   if (s !== undefined && typeof s.mtimeMs === "number") {
     const wrote = s.mtimeMs;
     const then = steps.filter((x) => x.real <= wrote + 5).at(-1);
-    if (then !== undefined) s.mtimeMs = Math.min(now(), then.said + Math.max(0, wrote - then.real));
+    if (then !== undefined) s.mtimeMs = Math.min(now(), then.said + Math.max(0, wrote - then.real) + skew());
   }
   return s;
 }) as typeof realStat;
@@ -446,7 +450,28 @@ export class Machine implements Place {
   offline = false;
   /** Stands between this computer and the server: may answer for it, throw, or let it through. */
   wire: ((path: string, go: () => Promise<Response>, body: string) => Promise<Response>) | null = null;
+  /** Its clock is wrong by this, ms. */
+  skew = 0;
   private nights = 0;
+
+  /** What runs on this computer has its clock, and the folders of whoever uses it. */
+  private async here<T>(fn: () => Promise<T>): Promise<T> {
+    const env = { ...this.env };
+    const was = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, env);
+    try {
+      return await wrongBy.run(this.skew, fn);
+    } finally {
+      for (const [k, v] of Object.entries(was)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  }
+  /** The user's own places on this computer: macOS's by HOME, Linux's and Windows's by name. */
+  private get env(): Record<string, string> {
+    return { HOME: this.home, XDG_STATE_HOME: join(this.home, ".local", "state"), LOCALAPPDATA: join(this.home, "AppData", "Local") };
+  }
 
   constructor(of: Person, name: string) {
     this.of = of;
@@ -493,16 +518,16 @@ export class Machine implements Place {
   async cli(args: string[], answers: { press?: "allow" | "deny"; mine?: string | (() => Promise<string>); typed?: string; as?: Person } = {}): Promise<{ code: number; text: string }> {
     const out: string[] = [];
     let pressed: Promise<void> = Promise.resolve();
-    const code = await run([...args, ...(args[0] === "sync" || args[0] === "scope" ? [] : ["--dir", this.dir])], {
+    const code = await this.here(() => run([...args, ...(args[0] === "sync" || args[0] === "scope" ? [] : ["--dir", this.dir])], {
       io: {
         out: (l) => out.push(l),
         err: (l) => out.push(l),
         prompt: async (q: string) => (q.startsWith("Is that your account?") ? (typeof answers.mine === "function" ? await answers.mine() : (answers.mine ?? "yes")) : (answers.typed ?? new URL(this.of.world.r.origin).host)),
       },
-      env: { COUNTERPARTS_CONFIG: this.config },
+      env: { ...this.env, COUNTERPARTS_CONFIG: this.config },
       home: this.home,
-      sync: { fetch: this.fetch, open: (url) => void (pressed = (answers.as ?? this.of).press(url, answers.press)) },
-    });
+      sync: { fetch: this.fetch, open: (url) => void (pressed = wrongBy.run(0, () => (answers.as ?? this.of).press(url, answers.press))) },
+    }));
     await pressed;
     return { code, text: out.join("\n") };
   }
@@ -525,12 +550,14 @@ export class Machine implements Place {
 
   /** A session in a folder, for one call or several. */
   async session<T>(fn: (call: Call) => Promise<T>, at = this.work, id = `sess_${this.name}_${String(time.now())}`): Promise<T> {
-    const server = openServer({ dir: this.dir, session: id, scope: at, timeZone: ZONE, scopesFile: join(this.home, ".counterparts", "scopes.json") });
-    try {
-      return await fn(async (name, args) => this.of.world.heard(args, (await server.call(name, args)).structuredContent ?? {}));
-    } finally {
-      server.counterpart.close();
-    }
+    return await this.here(async () => {
+      const server = openServer({ dir: this.dir, session: id, scope: at, timeZone: ZONE, scopesFile: join(this.home, ".counterparts", "scopes.json") });
+      try {
+        return await fn(async (name, args) => this.of.world.heard(args, (await server.call(name, args)).structuredContent ?? {}));
+      } finally {
+        server.counterpart.close();
+      }
+    });
   }
   tool(name: string, args: Said, at = this.work): Promise<Said> {
     return this.session((call) => call(name, args), at);
@@ -540,7 +567,7 @@ export class Machine implements Place {
 
   /** The background worker, as it runs after a turn. */
   async worker(at = this.work): Promise<void> {
-    const out = await runOnce({ config: this.settings, embedder: null, build: null, configPath: this.config, scope: at, session: `sess_${this.name}_worker`, sync: { fetch: this.fetch } });
+    const out = await this.here(() => runOnce({ config: this.settings, embedder: null, build: null, configPath: this.config, scope: at, session: `sess_${this.name}_worker`, sync: { fetch: this.fetch } }));
     assert.equal(out.ran, true, String(out.code));
   }
 
@@ -587,7 +614,7 @@ export class Machine implements Place {
         return { refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1 };
       },
     };
-    const run = await runNight({
+    const run = await this.here(() => runNight({
       open,
       config: this.settings,
       run: `nrn_${this.name}_${String(++this.nights)}`,
@@ -598,17 +625,25 @@ export class Machine implements Place {
       seat,
       round: nightRound(this.fetch),
       wait: over.wait ?? (async (ms) => time.pass(ms)),
-    });
+    }));
     if (wrong.length > 0) throw wrong[0];
     return { run, asked };
   }
 
   // ── a whole disk, copied and put back ─────────────────────────────────────
 
+  /** The memory's folder alone. */
   backUp(label: string): string {
     const to = join(this.of.world.root, "disks", `${this.name}-${label}`);
     cpSync(join(this.home, ".counterparts"), to, { recursive: true });
     return to;
+  }
+  /** This computer's home folder whole, as a clone of its disk or a move to a new one has it: what was in `to`'s is gone. */
+  cloneTo(to: Machine): void {
+    mkdirSync(join(this.of.world.root, "disks"), { recursive: true });
+    renameSync(to.home, join(this.of.world.root, "disks", `${to.name}-before-${String(time.now())}`));
+    cpSync(this.home, to.home, { recursive: true });
+    writeFileSync(to.config, JSON.stringify(to.settings));
   }
   putBack(from: string): void {
     renameSync(join(this.home, ".counterparts"), join(this.of.world.root, "disks", `${this.name}-lost-${String(time.now())}`));
