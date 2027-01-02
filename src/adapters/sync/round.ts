@@ -343,17 +343,19 @@ class Round {
     let onlyDeletes = false;
     for (;;) {
       this.go();
-      const batch = this.next(onlyDeletes);
+      // Chosen and marked in one write: no delete, no folder turned off and no `--off` falls between the look and the mark.
+      const { batch, log } = this.store.syncStep((t) => {
+        if (!t.on()) throw new Stop("off");
+        const batch = this.next(onlyDeletes);
+        // Before it goes: from here on another computer may know of it, whatever becomes of the answer.
+        for (const { row } of batch ?? []) t.db.run("UPDATE sync_queue SET tried_at = ?, tries = tries + 1 WHERE action_id = ?", this.store.now(), row.action_id);
+        return { batch, log: t.log() as LogId };
+      });
       if (batch === null) continue;
       if (batch.length === 0) {
         if (onlyDeletes) throw new SyncStopped("full");
         return;
       }
-      const log = this.store.syncStep((t) => {
-        // Before it goes: from here on another computer may know of it, whatever becomes of the answer.
-        for (const { row } of batch) t.db.run("UPDATE sync_queue SET tried_at = ?, tries = tries + 1 WHERE action_id = ?", this.store.now(), row.action_id);
-        return t.log() as LogId;
-      });
       let said;
       try {
         said = await this.log.append(log, batch.map((b) => b.action));
@@ -405,13 +407,17 @@ class Round {
   /**
    * A FOLDER TURNED OFF SINCE THESE WERE QUEUED keeps its own: what was never
    * tried leaves the queue (`Store#heldBack`), and a card only such memories
-   * name goes with them, for the name it says. True when any did.
+   * name goes with them, for the name it says. ONE DELETED SINCE, and on its 24
+   * hours: none of its words go, and an undo sends it whole (`wordsAgain`).
+   * True when any did.
    */
   private takenBack(rows: readonly QueueRow[]): boolean {
     const { store } = this;
     const names = new Set(rows.filter((r) => r.tried_at === null && !KINDS_PAST_FULL.has(r.kind)).flatMap((r) => ((a) => (a === null ? [] : [...a.needs, ...a.words]))(readJson(r.action))));
     let any = false;
     const cards: Ref[] = [];
+    // One that is being erased has been cut from what waits already (`core/sync/deletes.ts`).
+    for (const { id } of store.pendingHolds()) if (names.has(id) && store.syncStep((t) => t.takeBack(id, store.now()) > 0)) any = true;
     for (const id of names) {
       const row = store.row(id);
       if (row !== undefined && isCard(row)) cards.push(id);
