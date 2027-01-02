@@ -12,8 +12,7 @@
  *
  * What has run, on which commit and how far, one line for each: `sync-orders-ran.jsonl` (`how`: the settings above; each
  * line has its own length only, the shorter ones ran before it). To go on: the next carrier or length that isn't there.
- * `tB.dB.-B.day` is a known limit (`src/core/sync/CONTRACT.md` 13): the same sentence on two computers, and one erased its
- * own before it synced.
+ * `tB.dB.-B.day`, red in the first lines there, is a known limit and is allowed since (`Orders.erasedApart`).
  */
 import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
