@@ -75,7 +75,7 @@ import { indexOwedSince, indexTerms, paths, rowTombstoned } from "../../core/sto
 import { foldWal, isLocked, openDb } from "../../core/store/db.js";
 import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
-import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
+import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, owesFiles, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, rowsTaken, settleDeletes } from "../../core/sync/deletes.js";
 import { everyReason, hasSynced } from "../../core/sync/tables.js";
 import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter, type Saying } from "../../core/sync/quoted.js";
@@ -2009,8 +2009,13 @@ function chaseAbsent(store: Store, ids: readonly string[], opts: Pick<RemovalOpt
     () => {
       const held = store.removalSeq();
       const was = rowsSay(store);
-      for (const id of ids) chaseRemoved(store, id, "self");
+      const found = ids.map((id) => chaseRemoved(store, id, "self")).some((r) => r.removed.length + r.neutralized.length > 0);
+      // The saved wake may quote what was just taken out, and there is nothing to ask it with.
+      if (found) clearStaleWake(store, () => true);
       store.syncStep((t) => {
+        // Words left rows now: another worker may have folded the files between the erase and this, and they stay in the
+        // freed pages then. Nothing is called complete before the files have been folded after this write.
+        owesFiles(t);
         for (const id of ids) t.set(`${DELETE_KEY.HANGS}${id}`, null);
         rowsTaken(store, t, ids);
       });

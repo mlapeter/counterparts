@@ -1464,6 +1464,78 @@ describe("a computer that had sync off while the others went on", () => {
       expect([a, b].map((c) => [c.name, c.store.isErased(id), c.store.row(entry)?.body])).toEqual([a, b].map((c) => [c.name, true, REDACTED_REFLECTION]));
     });
 
+  test("a reflection put away for a reason that says it loses the reason alone, on every computer", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the weir", body: "The weir was loud all week, and I liked it.", meta: { reflection: "rfl_weir", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+    a.did(() => a.store.archive(entry, `Because ${WORDS}`));
+    await rounds(a, b);
+    const c = await add("attic");
+    await remove(a, id);
+    await rounds(a, b, c);
+    pass(DAY + HOUR);
+    await rounds(a, b, c);
+    for (const x of [a, b, c]) expect([x.name, x.store.row(entry)?.title, x.store.row(entry)?.body, x.store.row(entry)?.archived_reason, holding(x.dir, MARK)]).toEqual([x.name, "Reflected: the weir", "The weir was loud all week, and I liked it.", TAKEN_OUT, []]);
+  });
+
+  test("the rows an erase names are found under a computer's own ids for them, and a reflection reworded since loses what it said before, and not what it says", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const same = "The boathouse gets its new door in spring.";
+    const [theirs, mine] = [await save(a, same), await save(b, same)];
+    await rounds(a, b);
+    expect([mine === theirs, b.store.syncRead((t) => t.here(theirs))]).toEqual([false, mine]);
+    // The desk never gets the memory: it reads on once the delete is there.
+    const id = await save(a, WORDS);
+    const calm = "It was a mild week, and I walked a lot.";
+    const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the week", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_week", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+    a.did(() => a.store.revise(entry, { title: "Reflected: a mild week", body: calm, reason: "said better" }));
+    a.did(() => a.store.archive(theirs, `Because ${WORDS}`));
+    await remove(a, id);
+    await rounds(a, b);
+    pass(DAY + HOUR);
+    await rounds(a, b);
+    await rounds(a, b);
+    for (const c of [a, b]) {
+      const its = c === a ? theirs : mine;
+      expect([c.name, c.store.row(its)?.archived_reason, c.store.row(entry)?.title, c.store.row(entry)?.body]).toEqual([c.name, TAKEN_OUT, "Reflected: a mild week", calm]);
+      expect([c.name, holding(c.dir, MARK), c.store.removalRecord(id).at(-1)?.stage]).toEqual([c.name, [], "complete"]);
+    }
+  });
+
+  for (const linked of [true, false])
+    test(`what hangs on an emptied reflection goes with its text: the words of a feeling and its tags (${linked ? "it cites the memory" : "nothing ties them"})`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const id = await save(a, WORDS);
+      const entry = a.did(
+        () => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: linked ? [id] : [] }, source: "reflection", learnedOn: "2026-12-01", tags: [`${MARK} key`] }),
+        (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }],
+      );
+      a.did(() => a.store.addFeelings(entry, [{ whose: "self", core: "happy", emotion: "proud", strength: 0.5, carriedBy: `because ${WORDS}` }]));
+      await rounds(a, b);
+      expect(holding(b.dir, MARK)).not.toEqual([]);
+      await remove(a, id);
+      await rounds(a, b);
+      pass(DAY + HOUR);
+      await rounds(a, b);
+      for (const c of [a, b]) expect([c.name, c.store.row(entry)?.body, c.store.feelingsFor(entry).map((f) => [f.emotion, f.carried_by]), holding(c.dir, MARK)]).toEqual([c.name, REDACTED_REFLECTION, [["proud", ""]], []]);
+    });
+
+  test("the saved wake lets go of what was taken out too, on a computer that never had the memory and can't ask it", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    off(a);
+    const id = await save(a, WORDS);
+    const entry = a.store.withAction(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }));
+    await remove(a, id);
+    await on(a);
+    await rounds(a, b);
+    expect([b.store.row(id), b.store.getMeta("self.briefing")?.includes(MARK)]).toEqual([undefined, true]);
+    pass(DAY + HOUR);
+    await rounds(a);
+    await b.receive();
+    await worker(b);
+    expect([b.store.row(entry)?.body, b.store.removalRecord(id).at(-1)?.stage, holding(b.dir, MARK)]).toEqual([REDACTED_REFLECTION, "complete", []]);
+  });
+
   test("nor do they come back under the name another computer gave the same reflection, and nobody is asked which of the two is right", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);

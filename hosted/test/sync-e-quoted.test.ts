@@ -26,6 +26,7 @@ import type { ActionDraft, AnyAction, Ref } from "../../src/core/sync/types.js";
 import { computer } from "../../test/sync-d-fixture.js";
 import type { Computer } from "../../test/sync-d-fixture.js";
 import { drain, sendAgain, settle } from "../src/sync-copy.js";
+import { asWritten } from "../../src/core/sync/as-written.js";
 import { StoreLog } from "../src/sync-log.js";
 import { tempRoot } from "./helpers.js";
 import { HOUR } from "./sync-b-kit.js";
@@ -769,6 +770,31 @@ describe("a night that was shown the memory, and says its words", () => {
       const erases = (await w.entries()).filter((e) => (e.action as AnyAction).kind === "erase");
       assert.ok(erases.length > 0);
       assert.equal(JSON.stringify(erases).includes(reflection) || JSON.stringify(erases).includes(String(a.store.reflection(reflection)?.entry_id)), false);
+    }));
+
+  test("a memory that never came online, and a reflection quoting it that did: nothing is complete online while the words are in the file's freed pages", () =>
+    world(async (w) => {
+      const a = await w.add("laptop");
+      const id = await save(a, WORDS);
+      const entry = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `It stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+      // Deleted before any of it was sent: of the memory itself the others hear the delete alone.
+      await removeIt(a, id);
+      await asTheDoor(w, a);
+      assert.deepEqual([w.online.row(id), w.online.row(entry)?.body.toLowerCase().includes(MARK)], [undefined, true]);
+      w.pass(DAY + HOUR);
+      // The account takes what is sent as it comes, and folds its file then; the sweep that empties the reflection is the
+      // store's own turn, later.
+      await syncRound(a.store, () => door(w, a), { between: () => void sweepHeldRemovals(a.store, { now: a.now }) });
+      await settle(w.online);
+      w.pass(HOUR);
+      await settle(w.online);
+      for (let i = 0; i < 4; i += 1) {
+        await asTheDoor(w, a);
+        if (w.online.removalRecord(id).at(-1)?.stage === "complete") assert.deepEqual(holding(w.online.dir, MARK), []);
+        w.pass(11 * HOUR);
+      }
+      assert.match(w.online.row(entry)?.body ?? "", /redacted/);
+      assert.deepEqual([w.online.removalRecord(id).at(-1)?.stage, a.store.removalRecord(id).at(-1)?.stage, holding(a.dir, MARK), await w.inLog(MARK)], ["complete", "complete", [], false]);
     }));
 
   test("erased in the middle of the night: what waited to go out doesn't say it", () =>

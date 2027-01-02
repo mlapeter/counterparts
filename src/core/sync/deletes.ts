@@ -23,6 +23,7 @@
  */
 import { isStandNews, standLine } from "./stand-news.js";
 import { applyIncoming } from "./apply.js";
+import { asNamed, rowNamed } from "./delete-keys.js";
 import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, calledElsewhere, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
@@ -225,7 +226,8 @@ export function takeErase(store: Store, tables: SyncTables, p: Payloads["erase"]
   // For everybody, also who has its words to look by (2027-01-02): a reflection may be tied to it by a link alone, which
   // came here with the memory's id taken out already. Or the memory never came, or was erased here before this.
   const named = (): void => {
-    if ((p.rows ?? []).length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...(p.rows ?? [])])].join(" "));
+    const all = asNamed(p);
+    if (all.length > 0) tables.set(`${DELETE_KEY.ROWS}${id}`, [...new Set([...(tables.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []), ...all])].join(" "));
   };
   tables.set(`${DELETE_KEY.UNHEARD}${id}`, null);
   if (store.isErased(id)) {
@@ -392,14 +394,15 @@ function owesHanging(tables: SyncTables, id: Ref): void {
  */
 export function rowsTaken(store: Store, tables: SyncTables, ids: readonly Ref[]): void {
   for (const id of ids) {
-    const left = (tables.get(`${DELETE_KEY.ROWS}${id}`) ?? "").split(" ").filter((r) => r.startsWith("mem_") && store.row(tables.here(r)) === undefined);
+    const left = (tables.get(`${DELETE_KEY.ROWS}${id}`) ?? "").split(" ").filter((r) => rowNamed(r).startsWith("mem_") && store.row(tables.here(rowNamed(r))) === undefined);
     tables.set(`${DELETE_KEY.ROWS}${id}`, left.length === 0 ? null : left.join(" "));
   }
 }
 
 /** A memory has come that an erase named before it did: what it says of the erased one goes at the next sweep. */
 export function namedBefore(store: Store, tables: SyncTables, id: Ref): void {
-  for (const { ref, value } of keysUnder(tables, DELETE_KEY.ROWS)) if (value.split(" ").includes(id) && store.isErased(ref)) owesHanging(tables, ref);
+  const here = tables.here(id);
+  for (const { ref, value } of keysUnder(tables, DELETE_KEY.ROWS)) if (value.split(" ").some((r) => tables.here(rowNamed(r)) === here) && store.isErased(ref)) owesHanging(tables, ref);
 }
 
 /** The sweep's half for a delete whose memory never got here: nothing to remove, and the same said of it. */

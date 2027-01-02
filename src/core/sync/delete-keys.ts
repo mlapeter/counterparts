@@ -19,3 +19,24 @@ export function keysUnder(t: SyncTables, prefix: string): { ref: Ref; value: str
     .all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE substr(key, 1, ?) = ? ORDER BY key", prefix.length, prefix)
     .map((r) => ({ ref: r.key.slice(prefix.length), value: r.value }));
 }
+
+/**
+ * WHAT AN ERASE NAMES (`erase`'s `rows` and `parts`), as it is kept here: a row by its id when it says the erased memory
+ * as it stands, or `part:id` when only that part of it does: what it said before, its title, or a reason on it. The rest
+ * of such a row is somebody's own words and stays.
+ */
+export type NamedPart = "before" | "title" | "why";
+const PART = /^(before|title|why):/;
+export const partOf = (what: NamedPart, id: Ref): string => `${what}:${id}`;
+/** Without which part. */
+export const rowNamed = (named: string): Ref => named.replace(PART, "");
+type Said = { readonly rows?: readonly Ref[]; readonly parts?: readonly { readonly id: Ref; readonly what: NamedPart }[] };
+export function asSaid(named: readonly string[]): Said {
+  const parts = named.flatMap((x) => ((m) => (m === null ? [] : [{ id: rowNamed(x), what: m[1] as NamedPart }]))(PART.exec(x)));
+  const rows = named.filter((x) => !PART.test(x));
+  return { ...(rows.length === 0 ? {} : { rows }), ...(parts.length === 0 ? {} : { parts }) };
+}
+export const asNamed = (p: Said): string[] => [...(p.rows ?? []), ...(p.parts ?? []).map((x) => partOf(x.what, x.id))];
+/** Those named for this memory, by the ids they have here: another computer knows a memory by its own. */
+export const namedFor = (t: SyncTables, id: Ref): ReadonlySet<string> =>
+  new Set((t.get(`${DELETE_KEY.ROWS}${id}`)?.split(" ") ?? []).map((x) => `${PART.exec(x)?.[0] ?? ""}${t.here(rowNamed(x))}`));
