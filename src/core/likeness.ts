@@ -91,6 +91,11 @@ export interface Likeness {
 const LONG = 9;
 /** This many other memories with the phrase, and it is everybody's. */
 const OTHERS = 3;
+/**
+ * So many searches of the store at most where any phrase may be everybody's: a text can be put together from pieces that
+ * three others each have. A phrase after that, not seen in three, is the memory's own: rather too much found than too little.
+ */
+const SEARCHES = 20;
 /** A title shorter than this names anything (the rule since 2026-09-26). */
 const TITLE_CHARS = 8;
 /**
@@ -130,11 +135,29 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
     yield;
     return is;
   };
+  // The others' texts a search has found so far. Those that share one phrase mostly share the next, which then needs no
+  // search: one reading of the store for a long text pasted into many, not one for each of its runs (2027-01-02).
+  let searched = 0;
+  const read = new Map<string, { readonly words: string; letters?: string }>();
   const ask = (phrase: readonly string[], unspaced: boolean): boolean => {
+    const as = unspaced ? phrase.join("") : ` ${phrase.join(" ")} `;
+    const several = (): boolean => {
+      let n = 0;
+      for (const [t, of] of read) if ((unspaced ? (of.letters ??= lettersOf(t).join("")) : of.words).includes(as) && (n += 1) >= OTHERS) return true;
+      return false;
+    };
     try {
-      const maybe = opts.elsewhere?.(`%${phrase.join(unspaced ? "" : "%").replace(/'/g, "_")}%`) ?? [];
-      const has = (t: string): boolean => (unspaced ? lettersOf(t).join("").includes(phrase.join("")) : ` ${wordsOf(t).join(" ")} `.includes(` ${phrase.join(" ")} `));
-      return maybe.filter(has).length >= OTHERS;
+      if (several()) return true;
+      // Fewer than three here says nothing yet: a search gives some, not all.
+      if (opts.anyLength === true && (searched += 1) > SEARCHES) return false;
+      // Two memories with the same text are two that have it.
+      const found = new Map<string, number>();
+      for (const t of opts.elsewhere?.(`%${phrase.join(unspaced ? "" : "%").replace(/'/g, "_")}%`) ?? []) {
+        const n = (found.get(t) ?? 0) + 1;
+        found.set(t, n);
+        read.set(n === 1 ? t : `${t}\n${" ".repeat(n)}`, { words: ` ${wordsOf(t).join(" ")} ` });
+      }
+      return several();
     } catch {
       return false;
     }
@@ -187,33 +210,29 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
   };
 
   // NEARLY: a sentence with half the words of meaning in one of the memory's.
-  let sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => ({ of: contentWords(s), words: wordsOf(s) })).filter((s) => s.of.size >= SHARED);
-  let sifted = opts.anyLength !== true;
-  const near = (has: ReadonlySet<string>): string[][] =>
-    sentences.flatMap(({ of }) => {
+  const sentences = texts.flatMap((t) => sentencesOf(t)).map((s) => ({ of: contentWords(s), words: wordsOf(s) })).filter((s) => s.of.size >= SHARED);
+  const near = (has: ReadonlySet<string>): { readonly telling: string[]; readonly words: readonly string[] }[] =>
+    sentences.flatMap(({ of, words }) => {
       const shared = [...of].filter((w) => has.has(w));
       if (shared.length < SHARED || shared.length * 2 < of.size) return [];
       const telling = shared.filter((w) => !PLAIN_STEMS.has(w));
-      return telling.length >= TELLING ? [telling] : [];
+      return telling.length >= TELLING ? [{ telling, words }] : [];
     });
   const steps = function* (text: string): Generator<void, boolean> {
     if (text === "") return false;
     if (yield* quoted(text)) return true;
-    let telling = sentences.length === 0 ? [] : sentencesAgain(text).flatMap(near);
-    if (telling.length === 0) return false;
-    if (!sifted) {
-      const own: typeof sentences = [];
-      for (const s of sentences) if (!(yield* others(s.words, false))) own.push(s);
-      [sentences, sifted] = [own, true];
-      telling = sentencesAgain(text).flatMap(near);
-      if (telling.length === 0) return false;
-    }
+    const like = sentences.length === 0 ? [] : sentencesAgain(text).flatMap(near);
+    if (like.length === 0) return false;
     if (counted === null) {
       yield;
       common();
       yield;
     }
-    return telling.some((ws) => ws.filter((w) => !common().has(w)).length >= TELLING);
+    for (const { telling, words } of like) {
+      if (telling.filter((w) => !common().has(w)).length < TELLING) continue;
+      if (opts.anyLength !== true || !(yield* others(words, false))) return true;
+    }
+    return false;
   };
   const now = (text: string | null | undefined): boolean => {
     for (const asking = steps(text ?? ""); ; ) {
