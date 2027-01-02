@@ -138,6 +138,8 @@ export function meetStarter(ctx: ApplyContext<"save">): Outcome | null {
 /** Is the memory `x` here, by its words then or now, the one arriving? */
 function isTwin(ctx: ApplyContext<"save">, x: Ref, m: MemoryAsWritten, { earlier }: Carried): boolean {
   const { store, action } = ctx;
+  // What an erase leaves of a reflection is one line, the same for all of them (`sleep/dedup.ts` too).
+  if (m.body === REDACTED_REFLECTION) return false;
   const row = store.row(x);
   if (row === undefined || row.type !== "memory" || row.body === "" || store.holdState(x) !== null || isCardFact(row)) return false;
   // Folded away by a night, or gone to a newer one: what stands in its place is the memory now.
@@ -322,8 +324,10 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Car
   const now = wordsHere(row);
   const stamps = stampsOf(store, tables, id);
   const mine: Stamp = stamps["body"] ?? [row.created_at ?? 0, tables.computer() ?? ""];
-  const theirs: Stamp = (changed === undefined ? undefined : stampsThere(changed, action.computer, ctx.receivedAt)["body"]) ?? [earlier.at(-1)?.archivedAt ?? action.at, action.computer];
-  const bodies = now.body !== m.body;
+  // Words for a row an erase emptied: only those somebody wrote since (`handlers/land.ts`), not the same ones told again.
+  const again = row.body === REDACTED_REFLECTION ? 0 : action.at;
+  const theirs: Stamp = (changed === undefined ? undefined : stampsThere(changed, action.computer, ctx.receivedAt)["body"]) ?? [earlier.at(-1)?.archivedAt ?? again, action.computer];
+  const bodies = now.body !== m.body && m.body !== REDACTED_REFLECTION;
   // The later correction's words; with the same words, the title of the one written first.
   const [stub, theirStub] = [isPlaceholder(row.body, row.title), isPlaceholder(m.body, m.title)];
   // Words somebody wrote stand over those a card is born with; of two births, the first.

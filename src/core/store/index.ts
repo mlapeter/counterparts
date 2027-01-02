@@ -209,7 +209,7 @@ import { settlePage } from "../sync/page-copy-again.js";
 import { introduce } from "../sync/starters.js";
 import { SAYS_UNNAMED, saysUnnamed, waitingNow } from "../sync/waiting.js";
 import type { Staying, Waiting } from "../sync/waiting.js";
-import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
+import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, hasSynced, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
 import type { UseMark } from "../sync/tables.js";
 import type { ActionDraft, AnyAction, StrengthCarried, VersionAsWritten } from "../sync/types.js";
 import { summarizeDay } from "../event-rollup.js";
@@ -2203,6 +2203,11 @@ export class Store {
   /** Sync's tables, to read. Null for a file from before format 16: sync is off there. */
   syncRead<T>(fn: (tables: SyncTables) => T): T | null {
     return this.hasTable("sync_state") ? fn(this.syncTables()) : null;
+  }
+
+  /** Sync is on here, or was: what other computers wrote is here (`core/sync/tables.ts#hasSynced`). */
+  hasSynced(): boolean {
+    return hasSynced(this.ops);
   }
 
   /** What is being written came from another computer (`syncStep`). */

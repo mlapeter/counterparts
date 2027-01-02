@@ -21,6 +21,7 @@ import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE } from "../src/core/sync/made-from.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
+import { contentHashCandidates } from "../src/core/sleep/dedup.js";
 import { REDACTED_REFLECTION } from "../src/core/store/reflection-words.js";
 import { asWritten } from "../src/core/sync/as-written.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, owesFiles } from "../src/core/sync/delete-state.js";
@@ -1402,23 +1403,27 @@ describe("a computer that had sync off while the others went on", () => {
   test("the line an erase leaves of a reflection is no earlier wording of it: one sent again by a computer that still has the words doesn't bring them back", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);
-    const said = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `What stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [id] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+    const reflect = (n: string): string => a.did(() => a.store.put({ type: "memory", kind: "fact", title: `Reflected: the key ${n}`, body: `What stays with me, ${n}: ${WORDS}`, meta: { reflection: `rfl_${n}`, cites: [id] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+    const [said, other] = [reflect("one"), reflect("two")];
     await rounds(a, b);
     await remove(b, id);
     await rounds(b);
     pass(DAY + HOUR);
     await rounds(b);
-    expect([b.store.row(said)?.body, holding(b.dir, MARK)]).toEqual([REDACTED_REFLECTION, []]);
+    expect([b.store.row(said)?.body, b.store.row(other)?.body, holding(b.dir, MARK)]).toEqual([REDACTED_REFLECTION, REDACTED_REFLECTION, []]);
+    // The same line in both says nothing of the two: a night lets neither go. One out of recall for another reason is no other case.
+    expect(contentHashCandidates({ store: b.store, liveIds: [said, other], day: b.store.livedDay() } as unknown as Parameters<typeof contentHashCandidates>[0])).toEqual([]);
+    b.store.archive(other, "merged");
     // The laptop hears of it: cut short before its own erase, it has the words still, and not as something they gave way to.
     await a.receive();
     expect([a.store.row(said)?.body.includes(MARK), a.store.versions(said).map((v) => v.body)]).toEqual([true, []]);
     // On its way from an older build: the words, with that line as what they were written over.
     const its = asWritten(a.store, said)!;
     const line = { title: "Reflected: [redacted]", body: REDACTED_REFLECTION, meta: {}, learnedOn: its.learnedOn, happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null, model: null, writtenAt: NOON, archivedAt: a.now, reason: "sync" };
-    a.did(() => null, () => [{ kind: "save", payload: { memory: its, earlier: [line] } }]);
+    a.did(() => null, () => [its, asWritten(a.store, other)!].map((memory) => ({ kind: "save" as const, payload: { memory, earlier: [line] } })));
     await a.send();
     await b.receive();
-    expect([b.store.row(said)?.body, b.store.versions(said).some((v) => v.body.includes(MARK))]).toEqual([REDACTED_REFLECTION, false]);
+    for (const x of [said, other]) expect([b.store.row(x)?.body, b.store.versions(x).some((v) => v.body.includes(MARK))]).toEqual([REDACTED_REFLECTION, false]);
     await rounds(a, b);
     for (const x of [a, b]) expect([x.name, x.store.row(said)?.body, holding(x.dir, MARK)]).toEqual([x.name, REDACTED_REFLECTION, []]);
   });

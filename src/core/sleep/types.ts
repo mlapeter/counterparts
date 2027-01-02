@@ -77,6 +77,8 @@ export interface SleepStore {
   deniedIds(): string[];
   /** Every id a person's card lists as a fact (`Store#onCardIds`). Optional: a store with no cards has none. */
   onCardIds?(): ReadonlySet<string>;
+  /** Sync is on, or was (`Store#hasSynced`). Optional: a store without it is alone. */
+  hasSynced?(): boolean;
 
   /**
    * The turn-down (2026-10-10, review 13 C2), OPTIONAL so this port stays

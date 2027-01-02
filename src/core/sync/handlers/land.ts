@@ -207,6 +207,10 @@ export function landFields<K extends ActionKind>(
   const incoming: Record<string, unknown> = {};
   for (const f of Object.keys(COLUMNS) as Column[]) if (patch[f] !== undefined) incoming[f] = patch[f];
   for (const [k, v] of Object.entries(patch.meta ?? {})) incoming[`meta.${k}`] = v;
+  // WHAT AN ERASE EMPTIED STAYS EMPTY (2027-01-02), whatever became of the row since. Its line is nobody's wording, so it
+  // replaces nobody's; and the row has the stamp of the words that were taken out, so that those, told again by a
+  // computer that was away, are no later than they were, and only what somebody wrote after them lands below.
+  if (incoming["body"] === REDACTED_REFLECTION) for (const f of ["title", "body"]) delete incoming[f];
 
   // An entry that doesn't say what it was written over, by someone who had read the words that stand here: over those.
   const read = how.after === undefined && how.saw !== "" && how.saw === row.content_hash;
@@ -220,8 +224,8 @@ export function landFields<K extends ActionKind>(
   const seen = how.saw === "" || how.saw === row.content_hash;
   const contested = !seen && "body" in incoming && !same(now["body"], incoming["body"]);
 
-  // The line an erase leaves of a reflection is nobody's wording, and what it stands for isn't kept beside it.
-  if (row.body === REDACTED_REFLECTION || loses["body"] === REDACTED_REFLECTION) for (const f of ["title", "body"]) delete loses[f];
+  // Nor are they kept beside it as an earlier wording.
+  if (row.body === REDACTED_REFLECTION) for (const f of ["title", "body"]) delete loses[f];
   const keep = Object.keys(loses).some((f) => WORTH_KEEPING.has(f));
   const archivedAs = row.archived === 1 ? row.archived_reason : null;
   const changed = Object.keys(wins).length > 0;
