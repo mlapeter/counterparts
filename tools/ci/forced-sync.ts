@@ -20,6 +20,8 @@ import { split, testFiles } from "./suite-parts.js";
 const SYNC_OFF = "it says a fresh store has nothing to mend, and a store that syncs with no account signed in has";
 const ONE_THREAD = "its two processes are one thread, so the second can't wait for the first to finish its write; two real ones are in test/sync-a-days.test.ts";
 
+// Tried 2027-01-01 and left: giving the night as the test's store closes, so that the child finds it. The child has its
+// own environment and so its own time zone, and for hours of each day another date than the test.
 const NO_ACCOUNT = "it starts the real nightly run, or the memory server, as its own process, which has no account to give it the night; with one, test/sync-e-nights.test.ts";
 const FINISH = "the finish is one write with sync on, so one cut short takes its births back, and the retry may make them";
 
