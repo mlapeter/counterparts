@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { overdueDeletionFindings } from "../src/adapters/claude-code/doctor.js";
+import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { finishBeside, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
 import { CLAIM_LEASE_MS, besideWaiting, chasedUnsaid, holdForRemoval, nextHoldAt, overdueHolds } from "../src/core/removal-hold.js";
 import { openDb } from "../src/core/store/db.js";
@@ -168,6 +169,44 @@ describe("with the store's file read by somebody all the time", () => {
     expect([finishBeside(s), stages().at(-1), holding()]).toEqual([[], "complete", []]);
   }, 30_000);
 });
+
+test("the background worker, a process of its own, doesn't keep others from saving while it meets the reader", async () => {
+  // Online the server saves to the same store on its one thread, and waits for whoever holds the write lock.
+  const script = join(root, "saver.ts");
+  writeFileSync(script, `
+    import { openDb } from ${JSON.stringify(join(import.meta.dir, "../src/core/store/db.ts"))};
+    import { existsSync } from "node:fs";
+    const r = openDb(${JSON.stringify(main())});
+    r.exec("BEGIN");
+    r.get("SELECT COUNT(*) AS n FROM sqlite_master");
+    const w = openDb(${JSON.stringify(main())}, { busyTimeoutMs: 0 });
+    let longest = 0;
+    let last = performance.now();
+    console.log("ready");
+    // Ten seconds at most, or a worker that waits for it would wait for good.
+    while (!existsSync(${JSON.stringify(join(root, "stop"))}) && performance.now() < 10_000) {
+      try {
+        w.exec("BEGIN IMMEDIATE");
+        w.exec("ROLLBACK");
+        last = performance.now();
+      } catch {
+        longest = Math.max(longest, performance.now() - last);
+      }
+      await Bun.sleep(10);
+    }
+    // Kept to the end: one nobody names any more is closed for us.
+    r.close();
+    console.log(Math.round(longest));`);
+  const saver = Bun.spawn([process.execPath, script], { stdout: "pipe", stderr: "inherit" });
+  const out = saver.stdout.getReader();
+  await out.read();
+  await runOnce({ config: { dataDir: join(root, "store"), injectionBudgetBytes: 9000, snapshots: { daily: false } }, embedder: null, build: null, now: () => clock } as Parameters<typeof runOnce>[0]);
+  writeFileSync(join(root, "stop"), "");
+  const longest = Number(new TextDecoder().decode((await out.read()).value));
+  await saver.exited;
+  expect(stages().slice(-3)).toEqual(["dark", "chased", "chased"]);
+  expect(longest).toBeLessThan(2_500);
+}, 60_000);
 
 test("which frames are an older round's", () => {
   const file = join(root, "made.sqlite");

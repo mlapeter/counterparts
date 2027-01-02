@@ -85,6 +85,12 @@ export function nextHoldAt(store: Store): number | null {
   return at.length === 0 ? null : Math.min(...at);
 }
 
+/** When anything of an erase in this store is next to be looked at, the write-ahead file too; for whoever has lost that time. */
+export function eraseWaitsAt(store: Store): number | null {
+  const at = [nextHoldAt(store), ...besideWaiting(store).map((w) => w.at + CLAIM_LEASE_MS)].filter((x) => x !== null);
+  return at.length === 0 ? null : Math.min(...at);
+}
+
 /**
  * IS THIS ID REMOVABLE AT ALL — step 1 of a removal on its own, and nothing
  * after it. Pure: it writes nothing and takes no lock.

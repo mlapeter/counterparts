@@ -1486,8 +1486,9 @@ export function chaseWriteAheadLog(dir: string, chased: string[], unchased: stri
  *
  * **When somebody reads the file** the VACUUM is done and the log can't be emptied (2027-01-01). Then the round it is
  * in is returned: what is left is to see that round go (`finishBeside`), and nothing here is done again. Next to a
- * backup that is every time. `wait` false hardly waits for a lock and never for a reader (`foldWal`): this waited five
- * seconds, and on a server everybody did.
+ * backup that is every time. `wait` false hardly waits for a writer and never for a reader. This used to wait inside
+ * the checkpoint, five seconds and, with others saving, far longer: on a server everybody did, and the worker, a process
+ * of its own, kept the server from saving.
  */
 function reclaim(dir: string, file: FileName, chased: string[], unchased: string[], wait: boolean): string | null {
   const path = FILES[file](dir);
@@ -1499,11 +1500,14 @@ function reclaim(dir: string, file: FileName, chased: string[], unchased: string
   try {
     db = openDb(path, wait ? {} : { busyTimeoutMs: HARDLY_MS });
     db.exec("VACUUM");
-    // The first column is 1 when SQLite could not finish — a reader was holding
-    // an older snapshot.
-    const first = wait ? Object.values(db.get<Record<string, number>>("PRAGMA wal_checkpoint(TRUNCATE)") ?? { busy: 1 })[0] : 1;
-    const fold = first === 0 ? null : foldWal(db);
-    if (fold === null || (!fold.busy && fold.error === undefined)) {
+    // Busy when somebody was reading an older snapshot. Asked again a few times where waiting is allowed, and never
+    // INSIDE the fold: SQLite keeps the write lock while it waits there, and nobody could save.
+    let fold = foldWal(db);
+    for (let again = wait ? FOLD_AGAIN : 0; fold.busy && again > 0; again -= 1) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, FOLD_APART_MS);
+      fold = foldWal(db);
+    }
+    if (!fold.busy && fold.error === undefined) {
       chased.push(surface);
       return null;
     }
@@ -1528,6 +1532,9 @@ function reclaim(dir: string, file: FileName, chased: string[], unchased: string
 
 /** How long a server's erase waits for another's write to end. */
 const HARDLY_MS = 100;
+/** How often, and how far apart, the fold is tried again on a person's own computer or by a worker: a second in all. */
+const FOLD_AGAIN = 5;
+const FOLD_APART_MS = 200;
 
 /** The same, once only the log is left and its words go by themselves. */
 const BESIDE_STILL = "the memory's rows are gone, but its words may remain in the -wal file until whatever has the store open lets it go";

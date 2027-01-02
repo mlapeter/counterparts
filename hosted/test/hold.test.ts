@@ -501,7 +501,7 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
   });
 
   test("with the backup's read open on the store's file: nobody waits for it, nobody is told, and the record ends once the file is let go", async () => {
-    const r = await rig();
+    let r = await rig();
     const who = await connect(r, "beside@example.com");
     await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
     const inStore = <T>(fn: (s: Store) => T): Promise<T> => r.app.tenants.withTenant(who.storeId, {}, (_t, server) => Promise.resolve(fn(server.counterpart.store)));
@@ -533,6 +533,15 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
       await r.app.finishDueHolds();
       assert.deepEqual((await stages()).slice(-3), ["dark", "chased", "chased"]);
       assert.deepEqual(r.events.filter((e) => e.name === "removal.overdue"), []);
+      // The time lost (an older build ran in between): the next open sets it again.
+      r.app.accounts.setRemovalDue(who.storeId, null);
+      for (const c of closers.splice(0).reverse()) await c();
+      const at = r.clock.at;
+      r = await rig();
+      r.clock.at = at;
+      assert.equal(r.app.accounts.removalDueAt(who.storeId), null);
+      await stages();
+      assert.notEqual(r.app.accounts.removalDueAt(who.storeId), null);
     } finally {
       clearInterval(beat);
       backup.close();
