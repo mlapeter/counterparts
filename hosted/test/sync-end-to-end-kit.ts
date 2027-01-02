@@ -152,6 +152,8 @@ export class World {
   readonly told: { readonly words: string; readonly id: string | null }[] = [];
   /** Each memory somebody asked to delete, with all it said until then. */
   readonly removed = new Map<string, string>();
+  /** By name, each memory that was at some time on one computer only (K-7, K-9): a wording of it goes to the others without the link to it, so that link is not compared. Any other is. */
+  readonly alone = new Set<string>();
   private readonly remove: () => void;
   private readonly net: typeof globalThis.fetch;
   private readonly env: Record<string, string | undefined>;
@@ -820,12 +822,24 @@ async function prints(p: Place): Promise<Map<string, { readonly session: string;
   });
 }
 
+/** What is on this computer and, by decision, on no other, by name. */
+export async function onlyHere(p: Place): Promise<string[]> {
+  return await p.look((s) => s.list().filter((id) => s.syncRead((t) => t.whyHere(t.here(id))) === "erased-elsewhere-and-back-here").map((id) => s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))].sort()[0]) ?? id));
+}
+
 /** What is in recall, the same in every one of these places: words, tags, feelings, dates, people, marks. Leaves out what CONTRACT section 4 leaves to each store: what its own librarian archived and the tags its own nights took from people's cards, my page and `Me`, and the starters; what stays on a computer (`STAYS`); and handoffs, which the online memory has no folder for. */
 export async function alike(...places: Place[]): Promise<void> {
+  const alone = places[0]!.world.alone;
+  for (const p of places) for (const id of await onlyHere(p)) alone.add(id);
+  const linked = (m: Said): Said => {
+    const meta = m["meta"] as Said | undefined;
+    if (![meta?.["updates"], meta?.["revisedFrom"]].some((x) => typeof x === "string" && alone.has(x))) return m;
+    return { ...m, meta: Object.fromEntries(Object.entries(meta!).filter(([k]) => !["updates", "updatesMethod", "revisedFrom"].includes(k))) };
+  };
   const seen = [];
   for (const p of places) {
     const all = Object.entries(await pictured(p)) as [string, Said][];
-    seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told" && !JSON.stringify(m).toLowerCase().includes(STAYS) && !/"role":"(?:handoff|page)"/.test(JSON.stringify(m["meta"]))).map(([id, m]): [string, Said] => [id, { ...m, tags: (m["tags"] as string[]).filter((t) => !t.endsWith(":card")) }]).sort(([a], [b]) => (a < b ? -1 : 1))) });
+    seen.push({ name: p.name, has: Object.fromEntries(all.filter(([, m]) => m["out"] === false && m["subjectKind"] !== "self" && m["source"] !== "told" && !JSON.stringify(m).toLowerCase().includes(STAYS) && !/"role":"(?:handoff|page)"/.test(JSON.stringify(m["meta"]))).map(([id, m]): [string, Said] => [id, { ...linked(m), tags: (m["tags"] as string[]).filter((t) => !t.endsWith(":card")) }]).sort(([a], [b]) => (a < b ? -1 : 1))) });
   }
   const printed = await Promise.all(places.map(async (p) => ({ name: p.name, has: await prints(p) })));
   for (const { name, has } of printed)

@@ -16,7 +16,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DAY, HOUR, MINUTE, Machine, World, alike, feel, forget, level, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
+import { DAY, HOUR, MINUTE, Machine, World, alike, feel, forget, level, onlyHere, save, settled, standing, undo } from "./sync-end-to-end-kit.js";
 import type { Place, Said } from "./sync-end-to-end-kit.js";
 import { dice, range } from "./sync-end-to-end-dice.js";
 
@@ -180,6 +180,7 @@ for (let seed = from; seed <= to; seed += 1) {
       // Taken back with sync off once the others had erased it: it is on that computer alone, as she was told there
       // (K-7). Here she deletes it, and then all is the same again.
       let alone = 0;
+      for (const m of machines) for (const id of await onlyHere(m)) w.alone.add(id);
       for (const m of machines)
         for (const [id, name] of short) {
           if ((await m.look((s) => s.syncRead((t) => t.whyHere(t.here(id))))) !== "erased-elsewhere-and-back-here") continue;

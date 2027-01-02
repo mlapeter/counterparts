@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Book, DAY, HOUR, World, alike, correct, dreamOf, feel, filesSaying, forget, forgetAgain, level, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
+import { Book, DAY, HOUR, World, alike, correct, dreamOf, drawOn, feel, filesSaying, forget, forgetAgain, level, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
 import type { Machine, Online, Person, Place } from "./sync-end-to-end-kit.js";
 
 interface Home {
@@ -361,6 +361,45 @@ async function onlyOnTheLaptop({ w, laptop, desk }: Home): Promise<string> {
   await level(laptop, desk);
   return id;
 }
+/** Two months in which she asks for other things: the laptop, used every day, has let these go, and the desk, used on Saturdays, has not. */
+async function letGoOnTheLaptop({ w, laptop, desk, online }: Home, ...ids: string[]): Promise<void> {
+  for (let d = 1; d <= 62; d += 1) {
+    await w.pass(DAY);
+    await laptop.worker();
+    if (d % 7 === 0) await desk.worker();
+  }
+  await level(laptop, desk);
+  assert.deepEqual(await Promise.all(ids.map(async (id) => (await standing(laptop, id)).is)), ids.map(() => "put away"));
+  for (const p of [desk, online]) assert.deepEqual(await Promise.all(ids.map(async (id) => (await standing(p, id)).is)), ids.map(() => "live"), p.name);
+}
+known("K-11", "what the laptop let go of comes back there when it is used on the phone, or felt about on the desk; what nobody used stays let go", async (h) => {
+  const { w, laptop, desk, online } = h;
+  const [used, felt, left] = [await save(laptop, ATTIC), await save(laptop, "The teapot from Odile pours to the left."), await save(laptop, "The barometer on the landing reads high.")];
+  await level(laptop, desk);
+  await letGoOnTheLaptop(h, used, felt, left);
+  await drawOn(online, used, "Where is the heron kettle?");
+  await feel(desk, felt, "glad", "how it pours");
+  await w.pass(HOUR);
+  await level(laptop, desk);
+  await daysLater(h);
+  await is([laptop], used, "live");
+  await is([laptop], felt, "live");
+  assert.match(await recalled(laptop, "the attic kettle"), /heron/);
+  assert.match(await recalled(laptop, "the teapot from Odile"), /pours to the left/);
+  await is([laptop], left, "put away");
+});
+known("K-11", "what the laptop let go of comes back when she says the same words again there, as the one memory it is", async (h) => {
+  const { w, laptop, desk } = h;
+  const id = await save(laptop, ATTIC);
+  await level(laptop, desk);
+  await letGoOnTheLaptop(h, id);
+  await laptop.tool("remember", { text: ATTIC });
+  await w.pass(HOUR);
+  await laptop.worker();
+  assert.match(await recalled(laptop, "the attic kettle"), /heron/);
+  await daysLater(h);
+  for (const p of h.everywhere) assert.equal(await p.look((s) => s.list({ type: "memory", archived: false }).filter((x) => s.row(x)?.body === ATTIC).length), 1, p.name);
+});
 known("K-10", "`sync --on` killed right after it turned sync on: `sync` says it is on, and doesn't still ask whose account it is", async ({ ann }) => {
   // It dies within moments of the step, so now and then just before it: then sync is off, and the question is right.
   for (let i = 0; i < 5; i += 1) {
