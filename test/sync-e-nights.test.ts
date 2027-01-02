@@ -22,6 +22,7 @@ import { NIGHT_RUN_KEY } from "../src/core/dream/index.js";
 import type { NightRun } from "../src/core/dream/index.js";
 import { openCloseSweep } from "../src/core/open-close.js";
 import { setCardsWriting } from "../src/core/person-card.js";
+import { runDedup } from "../src/core/sleep/dedup.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { goAlone, mayDream, nightMine } from "../src/core/sync/night-door.js";
 import { deleteNews, likeWords } from "../src/core/sync/deletes.js";
@@ -308,6 +309,10 @@ describe("a claimer that stops", () => {
     await journal(b, d);
     await rounds(b);
     expect([out(b, ids.one), out(b, ids.two)]).toEqual([true, true]);
+    // The same sentence twice, then: the one that had come, and its own night's. Its tidying joins them, as any two alike.
+    expect(merged(b)).toHaveLength(2);
+    b.did(() => runDedup({ store: b.store, day: b.store.livedDay(), budget: 100, apply: true, event: () => {}, step: () => {} } as unknown as Parameters<typeof runDedup>[0]));
+    expect(merged(b)).toHaveLength(1);
   });
 
   for (const [how, again] of [
