@@ -44,14 +44,14 @@ export const SENT_COLUMNS: readonly string[] = [
 export function asWritten(store: Store, id: Ref): MemoryAsWritten | null {
   const row = store.row(id);
   if (row === undefined || row.body === "" || store.holdState(id) !== null) return null;
-  const doc = store.readProse(id);
+  const doc = withoutKeptNames(store, id, store.readProse(id));
   const spanHash = (doc.meta["origin"] as { spanHash?: unknown } | undefined)?.spanHash;
   return {
     id: row.id,
     type: row.type,
     kind: row.kind,
     title: row.title,
-    body: row.body,
+    body: doc.body,
     learnedOn: row.learned_on,
     happenedOn: row.happened_on,
     eventDate: row.event_date,
@@ -74,6 +74,29 @@ export function asWritten(store: Store, id: Ref): MemoryAsWritten | null {
     traits: store.traitsFor(id).map(traitAsWritten),
     subjects: store.subjectLinksOf(id).filter((l) => l.via === "named").map((l) => l.subjectId),
   };
+}
+
+/**
+ * A CARD'S OTHER NAMES, without one that only a memory staying on this computer
+ * says (a folder that keeps them): the card travels for what travels, and says
+ * nothing else. The card here keeps them all.
+ */
+function withoutKeptNames<T extends { readonly body: string; readonly meta: Readonly<Record<string, unknown>> }>(store: Store, id: Ref, doc: T): T {
+  const all = doc.meta["role"] === "entity" && Array.isArray(doc.meta["aliases"]) ? (doc.meta["aliases"] as unknown[]) : [];
+  if (all.length === 0) return doc;
+  const kept: string[] = [];
+  const going: string[] = [];
+  for (const by of store.memoriesNaming(id, { archived: true })) {
+    const m = store.row(by);
+    if (m === undefined) continue;
+    (store.syncRead((t) => t.staysHere(by)) === true ? kept : going).push(`${m.title ?? ""}\n${m.body}`.toLowerCase());
+  }
+  const says = (texts: readonly string[], name: string): boolean => texts.some((t) => t.includes(name));
+  const aliases = all.filter((a) => typeof a !== "string" || !says(kept, a.toLowerCase()) || says(going, a.toLowerCase()));
+  if (aliases.length === all.length) return doc;
+  // The line a card is born with (`schemas/`, `stubBody`).
+  const body = doc.body.replace(`\n\nAlso called: ${all.join(", ")}`, () => (aliases.length === 0 ? "" : `\n\nAlso called: ${aliases.join(", ")}`));
+  return { ...doc, body, meta: { ...doc.meta, aliases } };
 }
 
 export function feelingAsWritten(f: FeelingRow): FeelingAsWritten {

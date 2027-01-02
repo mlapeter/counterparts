@@ -5,6 +5,7 @@
  * test that passes now or is gone.
  *
  *   bun tools/ci/forced-sync.ts <part> <of> <dir>    run one part, its output and junit file into <dir>
+ *   bun tools/ci/forced-sync.ts short <dir>          only the files in `SHORT`
  *
  * `test/sync-*.test.ts` stay out: they turn sync on themselves, each as it needs it.
  */
@@ -40,6 +41,30 @@ export const EXPECTED: readonly (readonly [file: string, test: string, why: stri
   ["test/which-app-wrote.test.ts", "a night and a page written from an app name it, over real stdio; nothing else a call does leaves a row", NO_ACCOUNT],
 ];
 
+/** The files that caught a real fault in the first whole runs (2027-01-01), and the erase's own: run at each push to sync/integration. */
+export const SHORT: readonly string[] = [
+  "card-births",
+  "doctor",
+  "dreaming-headless",
+  "erase-index",
+  "handoff",
+  "handoff-written-again",
+  "hold-local",
+  "mint-after-claim",
+  "named-people",
+  "night-child-error-text",
+  "night-holes",
+  "person-cards-weight",
+  "reconsolidation-review",
+  "reflect-beliefs",
+  "retell",
+  "same-links",
+  "schemas",
+  "slot-detector",
+  "store-cold-open",
+  "unsettled-competes",
+].map((name) => `test/${name}.test.ts`);
+
 const plain = (s: string): string =>
   s.replaceAll("&amp;", "&").replaceAll("&apos;", "'").replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">");
 
@@ -72,12 +97,13 @@ export function wrongIn(ran: readonly Ran[], files: readonly string[], expected:
 }
 
 if (import.meta.main) {
-  const [part, of] = process.argv.slice(2, 4).map(Number);
-  const dir = process.argv[4];
-  if (!part || !of || part > of || dir === undefined) throw new Error("wants <part> <of> <dir>");
+  const short = process.argv[2] === "short";
+  const [part, of] = short ? [1, 1] : process.argv.slice(2, 4).map(Number);
+  const dir = process.argv[short ? 3 : 4];
+  if (!part || !of || part > of || dir === undefined) throw new Error("wants <part> <of> <dir>, or short <dir>");
   mkdirSync(dir, { recursive: true });
   const slow = JSON.parse(readFileSync(new URL("./slow-tests.json", import.meta.url), "utf8")) as Record<string, number>;
-  const files = split(testFiles().filter((f) => !/^test\/sync-[^/]*$/.test(f)), of, slow)[part - 1]!;
+  const files = short ? SHORT : split(testFiles().filter((f) => !/^test\/sync-[^/]*$/.test(f)), of, slow)[part - 1]!;
   const junit = join(dir, "junit.xml");
   const said = openSync(join(dir, "forced.txt"), "w");
   const run = spawnSync(

@@ -2710,3 +2710,46 @@ cache to answer questions about ~1,200 rows).
 - **Not done here:** the covering partial index (`memories_schema_rows`, the open to ~32 ms cold) waits on a
   removal-chase test that proves its copy of `body` is scrubbed; moving `refileStrayV10Cores`' `feelings` scan off the
   open (~4 ms cold).
+
+## 2027-01-01 — an erase takes out of the index what it touched, and the files are folded once a sweep
+
+Each erase rebuilt all of box 3, and a sweep of several did it for each. What the rebuild was there for, and who
+keeps it now:
+
+- **No row of the index holds an erased word.** `Store#reindexSince`: every denied id leaves every table, and every
+  row the erase changed (a reflection blanked, an old memory back) is indexed again as it stands. It compares the
+  rows before and after, so nobody has to list them.
+- **The bytes.** They were never the rebuild's: a VACUUM and a TRUNCATE checkpoint on both files, as before. A sweep
+  does it once, at its end, and each erase's `complete` waits for it. Killed before that, the next sweep does it
+  (`meta` `removalReclaimOwed`); killed before the index, the next erase or sweep rebuilds the lot (`cacheErasing`).
+- **What was left over in the index.** An entry with no live row goes, and so does a pending one. See below for the
+  rest. `test/erase-index.test.ts` reads the raw files for all of it.
+
+**With no embedder, the other memories keep their vectors**: a rebuild dropped every one of them.
+
+**Two leftovers of a killed process, known and left as they are.** Box 2 commits, then box 3 is written, so a
+process killed in between leaves:
+
+- *a saved memory the word search doesn't find*. Recall by meaning waits for the vector backfill, as for any row
+  without one. Cleared by the next erase (its entry's word count, none, isn't the row's), by its next edit, or by
+  `counterparts verify --rebuild`;
+- *an edited memory still found by its old words*, and not by its new ones. Cleared the same three ways, with one
+  exception: an erase sees it by its word count, or by a word it shares with what is erased. An edit that kept the
+  count, and shares no such word, now waits for its next edit or a `verify --rebuild`; the full rebuild cleared it.
+
+Neither leaves an erased word: whatever entry still has one is found by that word. Killing a save at 7 points and an
+edit at 6, on the build before this and on this one, left none in the index's files after an erase. The cure at the
+root would be to note the id as pending in the same write as the row; not done, one more write on every save.
+
+## 2027-01-01 — which memories stay, asked each time
+
+`sync_local` was the recorder's only question, and a memory from before sync isn't in it until the rows are first read.
+One touched between the switch and that reading was queued, and being queued counted as sent, so its folder's setting
+was passed over and it went whole. Now:
+
+- **The recorder asks `heldBack` of every memory an action names**, which asks the folder when nothing is written down.
+- **`travelled` is what the account may have**: taken by the log it follows now, or sent and never answered. Not what
+  only waits, not what a lost account had, and not a delete, which goes for memories that stay as well.
+- **What waited is taken back** (`SyncTables#takeBack`) when its folder is found set to keep, but for deletes; what else
+  those entries told of is read from the rows again. Settings that can't be read take nothing back.
+- **A card goes without an alias that only a memory staying here says** (`as-written.ts#withoutKeptNames`).

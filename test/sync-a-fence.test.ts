@@ -105,6 +105,98 @@ describe("a folder that keeps its memories", () => {
   });
 });
 
+describe("a memory from before sync, in a folder that keeps its memories", () => {
+  const word = "zanzibarrow";
+  let id: string;
+  const here = () => s.counterpart.store;
+  const told = (): string[] => queue().filter((a) => JSON.stringify(a).includes(word) || JSON.stringify(a).includes(id)).map((a) => a.kind);
+  /** Saved with sync off, the folder set to keep, and the switch turned on by another process: nothing was written down. */
+  async function before(mode: string): Promise<void> {
+    here().syncStep((t) => t.turnOff());
+    const there = openServer({ dir: join(root, "store"), session: "sess_two", scope: "/work/kept", scopesFile: scopes, timeZone: "UTC" });
+    id = String((await there.call("remember", { text: `The ${word} merger closes on the last day of March.`, title: "Merger", tags: [`${word}tag`] })).structuredContent["id"]);
+    there.counterpart.close();
+    writeFileSync(scopes, JSON.stringify({ version: 1, scopes: { "/work/kept": { mode, since: "2026-12-01T00:00:00.000Z" } } }));
+    const other = Store.open({ dir: join(root, "store"), timeZone: "UTC" });
+    other.syncStep((t) => void t.turnOn());
+    other.close();
+    expect([why(id), queue()]).toEqual([null, []]);
+  }
+  const acts: Record<string, () => unknown> = {
+    "a use": () => here().reinforce(id, here().livedDay() + 1, "referenced", { session: "x" }),
+    "an edit": () => here().door(() => here().revise(id, { body: `The ${word} merger closes in April.`, reason: "edit" })),
+    "a feeling": () => s.counterpart.addFeelings(id, [{ whose: "self", core: "calm", emotion: "calm", strength: 0.5, carriedBy: word }]),
+    "an about mark and its why": () => s.counterpart.markAbout({ id, mark: "work", by: "owner", why: `${word} said so` }),
+    "a delete and its undo": async () => {
+      await s.call("recall", { ids: [id] });
+      expect((await s.call("remember", { remove: { id } })).isError).not.toBe(true);
+      expect(here().holdState(id)).not.toBeNull();
+      await s.call("remember", { remove: { id, undo: true } });
+      expect(here().holdState(id)).toBeNull();
+    },
+    "another memory in its place": async () => void (await save("The merger no longer closes on the last day of March: it closes in April.", { updates: id, how: "changed" })),
+  };
+  for (const mode of ["observer", "off"]) {
+    for (const [name, act] of Object.entries(acts)) {
+      test(`${name}, before the rows are read: nothing of it waits to go (${mode})`, async () => {
+        await before(mode);
+        await act();
+        // A delete and its undo go: an id and a moment, no word. That they went doesn't make it one the account has.
+        expect(told()).toEqual(name.startsWith("a delete") ? ["release"] : []);
+        expect(JSON.stringify(queue())).not.toContain(word);
+        here().syncStep((t) => t.db.run("UPDATE sync_queue SET state = 'sent', seq = n, tried_at = 5 WHERE state = 'queued'"));
+        expect([here().heldBack(id), why(id)]).toEqual(["fenced", "fenced"]);
+      });
+    }
+  }
+
+  test("one whose entries only wait is taken back when its folder is set to keep; the rest of them are read again, and a delete is left", async () => {
+    id = await save(`The ${word} merger closes on the last day of March.`);
+    const other = await save("The ferry leaves at seven on weekdays.");
+    here().syncStep((t) => t.db.run("INSERT INTO sync_queue (action_id, kind, at, queued_at, action) SELECT 'act_x', 'erase', at, queued_at, json_object('kind', 'erase', 'id', ?) FROM sync_queue LIMIT 1", id));
+    expect(told()).toEqual(["save", "erase"]);
+    expect(here().heldBack(id)).toBeNull();
+    settings("off");
+    expect(here().heldBack(id)).toBe("fenced");
+    expect([told(), gap() !== undefined, queue().some((a) => JSON.stringify(a).includes(other))]).toEqual([["erase"], true, true]);
+  });
+
+  test("one the account may have follows: sent, or sent and never answered; one that only an account since lost had doesn't", async () => {
+    id = await save(`The ${word} merger closes on the last day of March.`);
+    const set = (sql: string): void => here().syncStep((t) => t.db.run(`UPDATE sync_queue SET ${sql}`));
+    settings("off");
+    set("tried_at = 5");
+    expect(here().heldBack(id)).toBeNull();
+    set("state = 'sent', seq = 4");
+    expect(here().heldBack(id)).toBeNull();
+    here().reinforce(id, here().livedDay() + 1, "referenced", { session: "x" });
+    expect(told().length).toBeGreaterThan(0);
+    set("state = 'sent', seq = NULL");
+    expect(here().heldBack(id)).toBe("fenced");
+  });
+
+  test("settings that can't be read take back nothing that waits: it was asked about when it was queued", async () => {
+    id = await save(`The ${word} merger closes on the last day of March.`);
+    writeFileSync(scopes, "{ not json");
+    expect([here().heldBack(id), told()]).toEqual([null, ["save"]]);
+  });
+
+  test("a card that goes for a later memory leaves out another name only the kept one says", async () => {
+    here().fenceWith((f) => f === "/work/shed");
+    id = await save(`Ottoline, whom we call ${word}, fixed the flue.`, { people: ["Ottoline"] });
+    const c = card("Ottoline");
+    const meta = here().readProse(c).meta;
+    here().syncStep(() => here().revise(c, { body: `# Ottoline\n\nBorn by mention on lived day 1. Asserts nothing yet.\n\nAlso called: ${word}, Ott\n`, meta: { ...meta, aliases: [word, "Ott"] } }), { applying: true });
+    here().fenceWith(() => false);
+    await save("Ottoline has a boat at the north pier.", { people: ["Ottoline"] });
+    const sent = queue().find((a) => a.kind === "card.save")!;
+    expect(JSON.stringify(queue())).not.toContain(word);
+    expect(sent.payload).toMatchObject({ aliases: ["Ott"] });
+    expect(JSON.stringify(sent.payload)).toContain("Also called: Ott");
+    expect(here().row(c)!.body).toContain(word);
+  });
+});
+
 test("a card the night makes from a name said only in a folder that keeps its memories stays; one a travelling memory says too goes", async () => {
   settings("observer");
   const { store, schemas } = s.counterpart;

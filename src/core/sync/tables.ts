@@ -319,6 +319,12 @@ function withoutPayload(json: string): string {
 }
 
 /** The tables, for code that is inside a write (`Store#syncStep`) or only reading (`Store#syncRead`). */
+/** Of a `sync_queue` row: it has never left, and may still be taken back. */
+const NOT_GONE = "tried_at IS NULL AND json_extract(CASE WHEN json_valid(action) THEN action ELSE '{}' END, '$.night') IS NULL";
+
+/** Of a `sync_queue` row: not a delete. Those are an id and a moment, told of memories that stay as well, so one that went says nothing of whether its memory did. */
+const SAYS_WORDS = "kind NOT IN ('hold', 'release', 'erase')";
+
 export class SyncTables {
   /** For a builder's own SQL on `sync_*` tables, in that builder's own file (`nights.ts`, the account's log). Nothing else is touched through it. */
   readonly db: Db;
@@ -512,9 +518,42 @@ export class SyncTables {
     return this.db.all<{ memory_id: string }>("SELECT memory_id FROM sync_local WHERE why = ? ORDER BY at, memory_id", FOLDERS_UNREAD).map((r) => r.memory_id);
   }
 
-  /** Did this computer queue or send something that names it, or was it written on another? Then it is there already, and what happens to it has to follow: a delete most of all. */
+  /**
+   * MAY THE ACCOUNT HAVE IT? Then what happens to it has to follow, a delete
+   * most of all. The log took something that names it, or was sent it and never
+   * answered (`tried_at` is set before the request leaves). One only waiting to
+   * go has not travelled, nor has one an account since lost had (its `seq` is
+   * cleared). A delete that went says nothing (`SAYS_WORDS`). A night's entries go whole or not at all, so they count.
+   */
   travelled(memory: Ref): boolean {
-    return this.db.get("SELECT 1 FROM sync_queue WHERE state != 'refused' AND instr(action, ?) > 0 LIMIT 1", JSON.stringify(memory)) !== undefined;
+    return this.db.get(
+      `SELECT 1 FROM sync_queue WHERE ((state = 'sent' AND seq IS NOT NULL) OR (state IN ('queued', 'night') AND NOT (${NOT_GONE}))) AND ${SAYS_WORDS} AND instr(action, ?) > 0 LIMIT 1`,
+      JSON.stringify(memory),
+    ) !== undefined;
+  }
+
+  /** Does anything wait to go, or has gone, that names it? It was asked about then. */
+  queued(memory: Ref): boolean {
+    return this.db.get(`SELECT 1 FROM sync_queue WHERE state != 'refused' AND ${SAYS_WORDS} AND instr(action, ?) > 0 LIMIT 1`, JSON.stringify(memory)) !== undefined;
+  }
+
+  /**
+   * It stays after all: what waited to go and names it is taken back, but for
+   * deletes, which carry no word. What else those entries told of is read from
+   * the rows again. Answers how many.
+   */
+  takeBack(memory: Ref, at: Instant): number {
+    const rows = this.db.all<{ action_id: string }>(
+      `SELECT action_id FROM sync_queue WHERE state = 'queued' AND ${NOT_GONE} AND ${SAYS_WORDS} AND instr(action, ?) > 0`,
+      JSON.stringify(memory),
+    );
+    for (const { action_id: id } of rows) {
+      this.db.run("DELETE FROM sync_refs WHERE place = 'queue' AND action_id = ?", id);
+      this.db.run("DELETE FROM sync_queue WHERE action_id = ?", id);
+      this.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'own'", id);
+    }
+    if (rows.length > 0 && this.get(STATE.GAP_SINCE) === undefined) this.set(STATE.GAP_SINCE, String(at));
+    return rows.length;
   }
 
   /** It may travel after all. */
