@@ -37,8 +37,9 @@
  *   - `core`: the `full` flavor less the sidebar — memory alone (hooks, MCP
  *     server, commands), still named `counterparts`, so every install of it
  *     keeps its name. Its launcher is the full flavor's; the server-side
- *     sources behind it are BUNDLED from 2027-01-01 (`bundleCoreJs`; sync had
- *     taken it to 497 files), each module still reading as its `.ts` source. hooks.json is generated without `modules`, plugin.json
+ *     sources behind it are BUNDLED from 2027-01-01 (`bundleCoreJs`: fewer and
+ *     smaller files, for a directory check that timed out), each module still
+ *     reading as its `.ts` source. hooks.json is generated without `modules`, plugin.json
  *     without `types`, and nothing under `hooks/sidebar/` ships.
  *   - `sidebar`: the mod as a plugin of its own, `counterparts-sidebar`
  *     (`SIDEBAR_PLUGIN`), rooted at `hooks/sidebar/` (its `art/fox` and
@@ -1189,6 +1190,8 @@ function finishPlan(repo: string, plan: Plan, problems: string[]): Plan {
     if (bytes >= MAX_FILE_BYTES) problems.push(`${f} is ${bytes} bytes, over the 5 MiB limit`);
     else if (flavor === "directory" && bytes > MAX_INSPECTED_BYTES) {
       problems.push(`${f} is ${bytes} bytes, over 256 KiB (the directory holds it for a reviewer)`);
+    } else if (flavor === "core" && bytes > MAX_INSPECTED_BYTES && /\.(js|mjs|ts)$/.test(f) && !f.includes("/vendor/")) {
+      problems.push(`${f} is ${bytes} bytes, over 256 KiB, and only a vendored library may be`);
     }
   }
   const count = new Set(all).size;
