@@ -9,8 +9,13 @@
  * the repository's top folder on another computer.
  */
 import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { isHome } from "../../core/counterpart-projects.js";
+import { containsSecret } from "../../core/encode/secrets.js";
+import { HANDOFF_ROLE } from "../../core/handoff/index.js";
+import { NO_ADDRESS, STATE } from "../../core/sync/tables.js";
 import { joinFolder } from "../../core/sync/handlers/project-join.js";
 import type { Store } from "../../core/store/index.js";
 import type { ProjectAddress } from "../../core/sync/types.js";
@@ -21,8 +26,10 @@ export function gitAddress(folder: string): ProjectAddress | null {
   for (let at = resolve(folder); ; at = dirname(at)) {
     const url = remoteUrl(join(at, ".git"));
     if (url !== undefined) {
-      const repo = url === null ? null : normalAddress(url);
+      const repo = url === null ? null : normalAddress(spelledOut(url));
       const inside = relative(at, resolve(folder)).split(sep).join("/");
+      // A home folder kept in git: what lies in it are a person's folders by name, and no part of that repository.
+      if (inside !== "" && isHome(at)) return null;
       return repo === null || inside === "" ? repo : `${repo}#${inside}`;
     }
     if (dirname(at) === at) return null;
@@ -41,8 +48,43 @@ export function normalAddress(url: string): ProjectAddress | null {
   const forge = /^(?:github|gitlab|bitbucket)\./.test(host);
   const path = (m[2] as string).replace(/[?#].*$/, "").replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
   if (path === "" || host === "localhost" || path.startsWith(".") || /\s/.test(path) || (!forge && /(?:^|\/)(?:home|users|documents and settings|~[^/]*)(?:\/|$)/i.test(path))) return null;
+  // A token may be a step of the path itself.
+  if (containsSecret(path) || /(?:^|\/)(?:\w*token|auth|secret)\/|(?:^|\/)(?=\w*\d)(?=\w*[a-z])\w{32,}(?:\/|$)/i.test(path)) return null;
   // These hosts take any case for an owner and a name.
   return `${host}/${forge ? path.toLowerCase() : path}`;
+}
+
+/**
+ * Without the short names this computer alone knows: git's `insteadOf` and a
+ * `Host` of ssh's (`git@github-work:me/app`). Another computer has its own for
+ * the same repository. Only those two words are read from the two files.
+ */
+function spelledOut(url: string): string {
+  const home = process.env["HOME"] || homedir();
+  let best = "", to = "", section: string | null = null;
+  for (const line of linesOf(join(home, ".gitconfig"))) {
+    const at = /^\s*\[\s*([^\s"\]]+)\s*(?:"([^"]*)")?\s*\]/.exec(line);
+    if (at !== null) section = at[1]?.toLowerCase() === "url" ? (at[2] ?? null) : null;
+    const short = /^\s*insteadOf\s*=\s*"?(.+?)"?\s*$/i.exec(line)?.[1];
+    if (section !== null && short !== undefined && url.startsWith(short) && short.length > best.length) [best, to] = [short, section];
+  }
+  const full = `${to}${url.slice(best.length)}`;
+  const m = /^((?:ssh:\/\/)?(?:[^@/\s]+@)?)([^/:@\s]{2,})([:/].*)$/.exec(full);
+  if (m === null || (/^[a-z+]+:\/\//i.test(full) && !full.startsWith("ssh://"))) return full;
+  let named: readonly string[] = [];
+  for (const line of linesOf(join(home, ".ssh", "config"))) {
+    const [, key = "", value = ""] = /^\s*(\w+)(?:\s+|\s*=\s*)"?(.+?)"?\s*$/.exec(line) ?? [];
+    if (/^(?:host|match)$/i.test(key)) named = key.toLowerCase() === "host" ? value.split(/\s+/) : [];
+    if (/^hostname$/i.test(key) && named.includes(m[2] as string) && !value.includes("%")) return `${m[1] as string}${value}${m[3] as string}`;
+  }
+  return full;
+}
+function linesOf(file: string): string[] {
+  try {
+    return readFileSync(file, "utf8").split("\n");
+  } catch {
+    return [];
+  }
 }
 
 /** Undefined: no `.git` here. Null: one, with no remote. */
@@ -76,18 +118,31 @@ function remoteUrl(dotGit: string): string | null | undefined {
 }
 
 /**
- * Look at a folder and keep its address; true when that is news. Only with sync
+ * Look at a folder somebody works in, and keep its address; true when that is news. Of two with one address, what
+ * comes from elsewhere goes to the one worked in last (`handlers/birth.ts#folderOf`), so that is kept too. Only with sync
  * on. Cheap enough for a session's start: a few small files, no program run.
  */
 export function noteFolder(store: Store, folder: string): boolean {
+  return look(store, folder, true);
+}
+
+function look(store: Store, folder: string, worked: boolean): boolean {
   if (store.observer || !isAbsolute(folder) || store.syncRead((t) => t.on()) !== true) return false;
   const address = gitAddress(folder);
   const had = store.syncRead((t) => t.addressOf(folder));
+  if (worked && had === address && address !== null) {
+    const other = store.syncRead((t) => t.db.get("SELECT 1 FROM sync_folders WHERE address = ? AND folder != ? AND at >= (SELECT at FROM sync_folders WHERE folder = ?) LIMIT 1", address, folder, folder));
+    if (other != null) store.syncStep((t) => t.setAddress(folder, address, store.now()), { applying: true });
+  }
   // A folder that isn't here just now (an unplugged disk) keeps what was known of it.
   if (had === address || (address === null && had !== undefined)) return false;
   store.syncStep((t) => {
     t.setAddress(folder, address, store.now());
-    if (address !== null) joinFolder(store, t, folder, address);
+    if (address === null) return;
+    joinFolder(store, t, folder, address);
+    // Its handoffs stayed here for want of an address: the next round reads the rows, and they go.
+    const stayed = t.db.get(`SELECT 1 FROM sync_local l JOIN memories m ON m.id = l.memory_id WHERE l.why = ? AND json_valid(m.meta) AND json_extract(m.meta, '$.scope') = ? LIMIT 1`, NO_ADDRESS, folder);
+    if (stayed !== undefined && t.get(STATE.ROWS_OWED) === undefined) t.set(STATE.ROWS_OWED, "new");
   }, { applying: true });
   return address !== null;
 }
@@ -99,7 +154,9 @@ export function noteFolders(store: Store): number {
     const from = store.row(id)?.origin_scope;
     if (typeof from === "string") folders.add(from);
   }
+  // A handoff's folder is in its own bag, and may be one where nothing else was ever saved.
+  for (const r of store.syncRead((t) => t.db.all<{ f: unknown }>("SELECT DISTINCT json_extract(meta, '$.scope') AS f FROM memories WHERE type = 'schema' AND json_valid(meta) AND json_extract(meta, '$.role') = ?", HANDOFF_ROLE)) ?? []) if (typeof r.f === "string") folders.add(r.f);
   let n = 0;
-  for (const f of folders) if (noteFolder(store, f)) n += 1;
+  for (const f of folders) if (look(store, f, false)) n += 1;
   return n;
 }

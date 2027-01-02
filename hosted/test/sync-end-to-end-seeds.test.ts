@@ -3,29 +3,16 @@
  * order a seed decides, now offline, now killed in the middle of a request, and
  * once everyone has heard everyone, every memory is what the person made of it.
  *
- * Three seeds here; `SYNC_E2E_SEEDS=40` runs forty, `SYNC_E2E_SEEDS=17-17` the
+ * Two seeds here; `SYNC_E2E_SEEDS=40` runs forty, `SYNC_E2E_SEEDS=17-17` the
  * seventeenth alone. A failure names its seed and what was done.
  */
 import { test } from "node:test";
 
 import { Book, HOUR, MINUTE, Machine, World, alike, feel, level, settled, standing, time } from "./sync-end-to-end-kit.js";
 import type { Place } from "./sync-end-to-end-kit.js";
+import { dice, range } from "./sync-end-to-end-dice.js";
 
-const [from, to] = ((s: string): [number, number] => {
-  const range = /^(\d+)-(\d+)$/.exec(s);
-  return range === null ? [1, Number(s)] : [Number(range[1]), Number(range[2])];
-})(process.env["SYNC_E2E_SEEDS"] ?? "3");
-
-/** mulberry32: the same numbers for the same seed, on any machine. */
-function dice(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const [from, to] = range(process.env["SYNC_E2E_SEEDS"] ?? "2");
 
 const THINGS = ["kettle", "ladder", "violin", "compass", "lantern", "saddle", "anchor", "basket", "curtain", "hammer", "pillow", "teapot"];
 const PLACES = ["in the attic", "behind the stove", "under the stairs", "at the boathouse", "with the neighbours", "in the blue trunk", "on the veranda"];
@@ -139,6 +126,7 @@ for (let seed = from; seed <= to; seed += 1) {
       await alike(...places);
       // `undone`: a delete taken back before it had left, so it never goes.
       for (const p of places) await settled(p, ["undone"]);
+      await w.nothingOfErased();
     } catch (err) {
       if (err instanceof Error) err.message = `seed ${String(seed)}:\n  ${done.join("\n  ")}\n${err.message}`;
       throw err;

@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
+import { STREAMED_WAL_PAGES } from "./wal.js";
 
 /** `limit`: there was more than is done at once. `failed`: SQLite's code, such as a full disk. Both leave the store as it was. */
 export type Overwritten = { readonly is: "clear" | "busy" | "limit" } | { readonly is: "failed"; readonly code: string };
@@ -75,7 +76,8 @@ export async function rebuild(database: string): Promise<Rebuilt> {
 function rebuildHere(database: string): Rebuilt {
   let db: ReturnType<typeof openDb> | null = null;
   try {
-    db = openDb(database, { busyTimeoutMs: 100 });
+    // As the server's other connections (`wal.ts`): the backup folds the file, not this.
+    db = openDb(database, { busyTimeoutMs: 100, walPages: STREAMED_WAL_PAGES });
     db.exec("VACUUM");
     return emptied(db) ? "clear" : "beside";
   } catch (err) {

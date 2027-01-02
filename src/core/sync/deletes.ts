@@ -21,12 +21,14 @@
  * Nothing here erases: what may is pinned by `test/cli.test.ts`, so an erase
  * that arrives only hides, marks, and empties what sync itself keeps.
  */
+import { isStandNews, standLine } from "./stand-news.js";
 import { applyIncoming } from "./apply.js";
 import { ALONE_MS, DELETE_KEY, ELSEWHERE, ELSEWHERE_FOR_GOOD, ERASED_ELSEWHERE, HELD_ERASE_WHY, HOLD_WHY, LIKE, LIKE_MAYBE, UNNAMED, WITH, addAsk, askedAs, asksOf, calledElsewhere, dropAsks, eraseDrafts, forgetWords, heardAt, holdDraftsSince, keysUnder, leftOut, likeOf, momentFor, namesOf, owesFiles, neverSay, onAccount, sentState, stayHidden, toldHere, noteUndoTaken, undoTaken } from "./delete-state.js";
 import { ONLY_HERE } from "./made-from.js";
 import { cutUnsent, emptyPages, emptyQuoted, landWaiting, sendAfter, writtenUnsent } from "./quoted.js";
 import { bagOf } from "./merge/rows.js";
 import { recorderOver } from "./record.js";
+import { introduce } from "./starters.js";
 import { forgetOwedItems } from "../counterpart-wake-shape.js";
 import { heldCopies, placeHold, readUndo, releaseTogether, saidElsewhere, undoneBy, wordsAgain } from "../removal-hold.js";
 import { markWakeBehind } from "../self/behind.js";
@@ -82,7 +84,10 @@ const LATER = { is: "waiting", reason: "on-a-delete" } as const;
 /** Record what came of another computer's action and is this one's to tell: while one is applied, a door records nothing. */
 function tell(store: Store, tables: SyncTables, drafts: readonly ActionDraft[]): void {
   const recorder = recorderOver(tables, () => store.now());
-  for (const d of drafts) recorder.record(d);
+  for (const d of drafts) {
+    for (const first of introduce(store, tables, d)) if (recorder.record(first.draft) !== null) first.sent();
+    recorder.record(d);
+  }
 }
 
 // ── what arrives ────────────────────────────────────────────────────────────
@@ -532,13 +537,18 @@ export function likeWords(store: Store, id: Ref, deleted: Ref): string {
 
 /** WHAT A DELETE OR AN UNDO CAME TO since it was answered, for the person who asked. Ids and counts: no title and no word of what was deleted. */
 export function deleteNews(store: Store): DeleteNews {
-  const rows = (store.syncRead((t) => t.clashes()) ?? []).filter((c) => c.told_at === null && (c.what.startsWith("undo.") || c.what.startsWith(NEWS.FOUND) || c.what.startsWith(NEWS.LIKE) || c.what.startsWith(NEWS.NEWER)));
+  const rows = (store.syncRead((t) => t.clashes()) ?? []).filter((c) => c.told_at === null && (c.what.startsWith("undo.") || c.what.startsWith(NEWS.FOUND) || c.what.startsWith(NEWS.LIKE) || c.what.startsWith(NEWS.NEWER) || isStandNews(c.what)));
   const denied = new Set(rows.length === 0 ? [] : store.deniedIds());
   const lines: string[] = [];
   const ids: Ref[] = [];
   const found = new Map<Ref, Ref[]>();
   for (const r of rows) {
     const id = r.stands ?? "";
+    if (isStandNews(r.what)) {
+      const line = store.syncRead((t) => standLine(store, t, r)) ?? null;
+      if (line !== null && !lines.includes(line)) lines.push(line);
+      continue;
+    }
     if (r.what.startsWith(`${NEWS.FOUND}only-there:`)) {
       lines.push(`Another computer still says what the deleted ${id} did: ${r.other ?? ""}. It was brought back there while sync was off, and is only there, so it can only be deleted there.`);
       continue;

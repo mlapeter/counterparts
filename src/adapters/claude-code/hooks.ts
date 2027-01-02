@@ -1839,7 +1839,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
   hook(name: HookName, input: HookInput): HookResult {
     const out = this.hookIn(name, input);
     // What it was handed of what stays on this computer (`sync/handed.ts`).
-    noteHanded(this.counterpart.store, input.sessionId ?? null, out.injection, input.nightRun === true);
+    noteHanded(this.counterpart.store, { session: input.sessionId ?? null }, out.injection, input.nightRun === true);
     return out;
   }
 

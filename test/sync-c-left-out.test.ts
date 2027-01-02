@@ -14,10 +14,11 @@ import { join } from "node:path";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { ROUND, syncRound, turnOn } from "../src/adapters/sync/round.js";
 import { supersede } from "../src/core/reconsolidation.js";
-import { STATE } from "../src/core/sync/tables.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { computer, picture } from "./sync-d-fixture.js";
-import type { Ref } from "../src/core/sync/types.js";
+import { wordless } from "../src/core/sync/merge/still-owed.js";
+import type { AnyAction, Ref } from "../src/core/sync/types.js";
 import type { Computer } from "./sync-d-fixture.js";
 
 const HOUR = 3_600_000;
@@ -97,21 +98,26 @@ const KINDS: Record<string, { readonly does: (s: Computer["store"], x: Ref, y: R
   },
 };
 
-/** The process dies with the old rows out of the queue and the new ones not read yet; the next round goes on. */
+/** Killed after its first write, started again and killed after its second, and so on until a round gets to its end. */
 async function killedBetween(c: Computer): Promise<void> {
   const real = c.store.syncStep.bind(c.store);
-  let out = false;
-  (c.store as { syncStep: unknown }).syncStep = (f: never, o: never) => {
-    if (out) throw new Error("killed");
-    const r = real(f, o);
-    if (c.store.syncRead((t) => t.get(STATE.GAP_SINCE)) !== undefined) out = true;
-    return r;
-  };
-  await syncRound(c.store, () => log, {}).catch(() => undefined);
-  (c.store as { syncStep: unknown }).syncStep = real;
-  expect(out).toBe(true);
-  // Its lease runs out by the real clock.
-  c.store.syncStep((t) => t.set(ROUND.LEASE, null));
+  for (let last = 1, dead = true; dead; last += 1) {
+    let n = 0;
+    dead = false;
+    (c.store as { syncStep: unknown }).syncStep = (f: never, o: never) => {
+      if (n >= last) {
+        dead = true;
+        throw new Error("killed");
+      }
+      n += 1;
+      return real(f, o);
+    };
+    await syncRound(c.store, () => log, {}).catch(() => undefined);
+    (c.store as { syncStep: unknown }).syncStep = real;
+    // Its lease runs out by the real clock.
+    c.store.syncStep((t) => t.set(ROUND.LEASE, null));
+    expect(last).toBeLessThan(200);
+  }
 }
 
 describe("done while sync was off here, to a memory deleted meanwhile on another computer", () => {
@@ -133,7 +139,7 @@ describe("done while sync was off here, to a memory deleted meanwhile on another
     }
     for (const undoes of ["here", "there"])
       for (const killed of [false, true])
-        test(`${kind}: undone ${undoes}${killed ? ", the process killed between taking the rows out and reading them again" : ""}, it is everywhere`, async () => {
+        test(`${kind}: undone ${undoes}${killed ? ", the process killed after each step of the round" : ""}, it is everywhere`, async () => {
           const { a, b, x, y } = await start(killed);
           pass(HOUR);
           const c = undoes === "here" ? a : b;
@@ -162,3 +168,148 @@ describe("done while sync was off here, to a memory deleted meanwhile on another
     });
   }
 });
+
+test("an answer read off the rows waits here unsent, the correction is erased and the corrected one deleted meanwhile: the rounds go on, and it is corrected still at the undo", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  const [x, y] = [await save(a, WORDS), await save(a, "The greenhouse key hangs by the kitchen door now.")];
+  await rounds(a, b);
+  a.store.syncStep((t) => t.turnOff());
+  KINDS["a settle"]!.does(a.store, x, y);
+  turnOn(a.store, (await log.identity()).log);
+  const offline = new Proxy(log, { get: (l, m) => (m === "append" ? () => Promise.reject(new Error("offline")) : typeof l[m as keyof FakeLog] === "function" ? (l[m as keyof FakeLog] as () => unknown).bind(l) : l[m as keyof FakeLog]) });
+  const cut = async (): Promise<unknown> => (await syncRound(a.store, () => offline, { between: () => void sweepHeldRemovals(a.store) })).stopped;
+  expect(await cut()).toBe("here");
+  await remove(a, y);
+  for (let i = 0; i < 3; i += 1) {
+    pass(8 * 24 * HOUR);
+    sweepHeldRemovals(a.store);
+  }
+  expect(a.store.isErased(y)).toBe(true);
+  await remove(a, x);
+  await save(b, "The desk lamp needs a new bulb.");
+  const waits = (a.store.syncRead((t) => t.unsent()) ?? []).filter((q) => q.kind === "settle").map((q) => (JSON.parse(q.action) as { payload: unknown }).payload);
+  expect(waits).toContain(null);
+  await rounds(b, a, b);
+  await remove(a, x, true);
+  await rounds(a, b);
+  const late = await add("attic");
+  await rounds(late);
+  for (const c of [a, b, late]) expect([c.name, c.store.contradictionBetween(x, y)?.state, c.store.isHeld(x), c.store.row(x)?.archived]).toEqual([c.name, "settled", false, 1]);
+});
+
+test("an answer that an erase has emptied, between two that are deleted again: it is ids only, and doesn't stop the round", () => {
+  const emptied = { id: "mrg_cmp_x_settle_y", kind: "settle", at: 1, computer: "cmp_x", needs: ["mem_aaaaaaaaaaaa", "mem_bbbbbbbbbbbb"], words: ["mem_aaaaaaaaaaaa"], payload: null } as unknown as AnyAction;
+  expect(wordless(emptied, "mem_bbbbbbbbbbbb" as Ref)).toBe(true);
+});
+
+for (const where of ["here", "on another computer"])
+  test(`a correction written offline of a memory deleted ${where}, not yet sent, goes to every computer, before its erase and after`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const x = await save(a, WORDS);
+    await rounds(a, b);
+    pass(60_000);
+    const text = "The blue one stands in the shed since spring.";
+    const y = String((await b.remember({ text, updates: x }))["id"]);
+    await remove(where === "here" ? b : a, x);
+    await rounds(a, b);
+    const said = (): unknown => [a, b].map((c) => [c.store.row(y)?.body, c.store.row(y)?.archived]);
+    expect(said()).toEqual([[text, 0], [text, 0]]);
+    expect([a, b].map((c) => c.store.isHeld(x))).toEqual([true, true]);
+    for (let i = 0; i < 3; i += 1) {
+      pass(20 * HOUR);
+      await rounds(a, b);
+    }
+    expect([a, b].map((c) => c.store.isErased(x))).toEqual([true, true]);
+    const late = await add("attic");
+    await rounds(late, a, b);
+    expect([...(said() as unknown[]), [late.store.row(y)?.body, late.store.row(y)?.archived]]).toEqual([[text, 0], [text, 0], [text, 0]]);
+  });
+
+for (const where of ["here", "on another computer"])
+  for (const offline of [false, true])
+    test(`two deleted ${where}, and a third written like both${offline ? " offline, before this computer heard of the deletes or sent them" : ""}: the third goes to every computer`, async () => {
+      const [a, b] = [await add("laptop"), await add("desk")];
+      const two = [await save(a, "The borrowed lantern from the attic was sold in the spring."), await save(a, "The borrowed anvil from the attic was sold in the autumn.")];
+      await rounds(a, b);
+      pass(60_000);
+      const text = "The borrowed lantern from the attic was sold in the spring, and the borrowed anvil from the attic was sold in the autumn.";
+      const c = where === "here" ? b : a;
+      let y = "";
+      if (offline) y = await save(b, text);
+      for (const x of two) await remove(c, x);
+      if (!offline) {
+        await rounds(a, b);
+        pass(60_000);
+        y = await save(b, text);
+      }
+      await rounds(b, a, b);
+      const said = (s: Computer): unknown => [s.name, s.store.row(y)?.body, s.store.row(y)?.archived, two.map((x) => s.store.isHeld(x))];
+      expect([a, b].map(said)).toEqual([["laptop", text, 0, [true, true]], ["desk", text, 0, [true, true]]]);
+      for (let i = 0; i < 3; i += 1) {
+        pass(20 * HOUR);
+        await rounds(a, b);
+      }
+      const late = await add("attic");
+      await rounds(late, a, b);
+      expect([a, b, late].map((s) => [s.name, s.store.row(y)?.body, s.store.row(y)?.archived, two.map((x) => s.store.row(x)?.body ?? "")])).toEqual(["laptop", "desk", "attic"].map((n) => [n, text, 0, ["", ""]]));
+    });
+
+test("why one gave way to another, in somebody's words, goes with the other's erase from every table, and the first stays put away", async () => {
+  const [a, b] = [await add("laptop"), await add("desk")];
+  const [x, y] = [await save(a, WORDS), await save(a, "The greenhouse key hangs by the kitchen door now.")];
+  const why = "Odile hung it there after the flood";
+  await rounds(a, b);
+  pass(60_000);
+  a.did(() => a.store.supersedeInto(x, y, why));
+  await rounds(a, b);
+  const all = (c: Computer): string => JSON.stringify(c.store.syncRead((t) => ["sync_state", "sync_queue", "sync_aside", "versions", "memories"].map((n) => t.db.all(`SELECT * FROM ${n}`))));
+  for (const c of [a, b]) expect([c.name, c.store.row(x)?.archived, all(c).includes("after the flood")]).toEqual([c.name, 1, true]);
+  await remove(b, y);
+  for (let i = 0; i < 3; i += 1) {
+    await rounds(b, a);
+    pass(20 * HOUR);
+  }
+  await rounds(b, a, b);
+  const late = await add("attic");
+  await rounds(late, a, b);
+  for (const c of [a, b, late]) expect([c.name, c.store.row(y)?.body ?? "", c.store.row(x)?.archived, all(c).includes("after the flood")]).toEqual([c.name, "", 1, false]);
+  expect(JSON.stringify(await log.read((await log.identity()).log, 0, 1_000))).not.toContain("after the flood");
+  expect(picture(b)).toEqual(picture(a));
+});
+
+for (const long of [false, true])
+  test(`a memory that says what a deleted one said, read off the rows and not sent yet when the erase empties it${long ? ", in several parts" : ""}: it goes all the same, though the rows are read anew first`, async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const said = "The borrowed lantern from the attic was sold in the spring.";
+    const x = await save(a, said);
+    await rounds(a, b);
+    a.store.syncStep((t) => t.turnOff());
+    const text = `${said} Tomas wrote the price on the back of the receipt.`;
+    const m = await save(a, text);
+    if (long) for (let i = 0; i < 24; i += 1) a.store.revise(m, { body: `${i === 23 ? text : "Tomas wrote the price down."} Count ${String(i)}: ${"the shelf holds jars of nails and screws; ".repeat(2_000)}`, reason: "corrected" });
+    turnOn(a.store, (await log.identity()).log);
+    const offline = new Proxy(log, { get: (l, k) => (k === "append" ? () => Promise.reject(new Error("offline")) : typeof l[k as keyof FakeLog] === "function" ? (l[k as keyof FakeLog] as () => unknown).bind(l) : l[k as keyof FakeLog]) });
+    const waits = (): { id: string; said: boolean }[] =>
+      (a.store.syncRead((t) => t.db.all<{ id: string; action: string }>("SELECT action_id AS id, action FROM sync_queue WHERE state = 'queued' AND kind = 'save'")) ?? []).filter((q) => q.id.includes(m)).map((q) => ({ id: q.id, said: (JSON.parse(q.action) as { payload: unknown }).payload !== null }));
+    expect((await syncRound(a.store, () => offline, {})).stopped).toBe("here");
+    expect(waits().length > 1).toBe(long);
+    a.did(() => holdForRemoval(a.store, x));
+    for (let i = 0; i < 2; i += 1) {
+      pass(20 * HOUR);
+      sweepHeldRemovals(a.store);
+    }
+    expect([a.store.isErased(x), a.store.isErased(m)]).toEqual([true, false]);
+    // Emptied, and waiting again under a name of its own.
+    expect(waits().some((w) => !w.said)).toBe(true);
+    expect(waits().some((w) => w.said)).toBe(true);
+    // Something came meanwhile, so the rows that wait are read anew.
+    await save(b, "The desk lamp needs a new bulb.");
+    a.store.syncStep((t) => t.set(ROUND.ROWS_AT, "0"));
+    await rounds(b, a, b);
+    const late = await add("attic");
+    await rounds(late);
+    const own = a.store.row(m)!.body;
+    expect(own).toContain("Tomas wrote the price");
+    // Every part of its history came. Its first wording said the deleted one's sentence, and isn't sent.
+    for (const c of [b, late]) expect([c.name, c.store.row(m)?.body === own, c.store.row(m)?.archived, c.store.versions(m).length]).toEqual([c.name, true, 0, long ? 23 : 0]);
+  });

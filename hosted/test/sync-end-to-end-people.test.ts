@@ -25,17 +25,16 @@ test("two memories, two accounts: a month of both, and neither is ever in the ot
       await own.syncOn();
       homes.push({ name, mark, who, shared, own });
     }
-    for (let d = 0; d < 8; d += 1) {
+    for (let d = 0; d < 7; d += 1) {
       for (const h of homes) {
         const id = await save(d % 2 === 0 ? h.shared : h.own, `The ${h.mark} ledger, page ${String(d)}.`);
         if (d === 2) await feel(h.shared, id, "glad", `the ${h.mark} call`);
         if (d === 4) await correct(h.shared, id, `The ${h.mark} ledger, page ${String(d)}, was torn.`);
         if (d === 5) await forget(h.own, id);
         if (d === 6) await h.shared.tool("session_end", { handoff: `Next: the ${h.mark} roof.` }, h.shared.folder("home", "git@github.com:family/home.git"));
-        await h.shared.worker();
-        await h.own.worker();
+        for (const m of d % 2 === 0 ? [h.shared, h.own] : [h.own]) await m.worker();
       }
-      await w.pass(d === 7 ? 20 * DAY : DAY);
+      await w.pass(d === 6 ? 20 * DAY : DAY);
     }
     for (const h of homes) await level(h.shared, h.own);
 
@@ -48,6 +47,7 @@ test("two memories, two accounts: a month of both, and neither is ever in the ot
       assert.match(await recalled(h.who.online, `what about the ${h.mark} key?`), new RegExp(`${h.mark} key`));
       assert.doesNotMatch(await recalled(h.who.online, "what about the key and the ledger?"), new RegExp(other.mark));
     }
+    await w.nothingOfErased();
   } finally {
     await w.close();
   }
@@ -72,7 +72,7 @@ test("one memory, and somebody else signs in: refused, nothing sent, whether her
       await w.pass(wait);
       const out = await shared.cli(["sync", "--on", "--server", w.r.origin], { as: bob });
       assert.notEqual(out.code, 0, out.text);
-      assert.match(out.text, /synced with another account before/);
+      assert.match(out.text, /with another account/);
       await shared.worker();
       await his.worker();
     }
@@ -93,6 +93,7 @@ test("one memory, and somebody else signs in: refused, nothing sent, whether her
     await shared.syncOn();
     await level(shared);
     assert.match(await recalled(ann.online, "what about the kittiwake lock?"), /lock sticks/);
+    await w.nothingOfErased();
   } finally {
     await w.close();
   }

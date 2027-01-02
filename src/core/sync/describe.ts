@@ -21,18 +21,24 @@ import { isAbsolute } from "node:path";
 
 import { asWritten, feelingAsWritten, strengthAsWritten, traitAsWritten, cardToSend } from "./as-written.js";
 import { mergeDayArchive } from "./defaults.js";
+import { aboutTold } from "./handlers/about.js";
+import { writtenAfter } from "./handlers/land.js";
+import { causesStanding, nameInTrail } from "./named.js";
 import { travelMeta } from "./travel.js";
 import type { Store } from "../store/index.js";
 import type { MemoryStatus, SaidBy } from "../store/marks.js";
 import { NOT_SAME_PREFIX } from "../schemas/tags.js";
 import { hashText } from "../store/prose.js";
+import { normalizeTag } from "../store/wave2.js";
 import { SAME_SAID } from "../store/joined-copies.js";
 import { EARLIER_OF_META } from "../store/operational.js";
+import { PRESSURE_SOURCE } from "./named.js";
 import { clearedMarker } from "../self/page.js";
 import { PLAIN_REASON, PageHistory, noteCopy, sentCopy } from "./page-cut.js";
 import type { SentCopy } from "./page-cut.js";
 import { NO_ADDRESS } from "./tables.js";
 import type { SubjectKind } from "../store/operational.js";
+import type { Name } from "./named.js";
 import type { SyncTables } from "./tables.js";
 import type { ActionDraft, Instant, MemoryAsWritten, Payloads, ProjectAddress, Ref, WordsHash } from "./types.js";
 
@@ -155,6 +161,26 @@ const MOVED_TO = "reminderMovedTo";
 const SPENT_BY = "reminderSpentBy";
 const DATES_WAS = "reminderWas";
 
+/** The settle that was just taken back here, by its name. */
+function lastUndone(store: Store, pair: Ref): Name | null {
+  const trail = store.contradictionSettles({ pairId: pair });
+  const undo = trail.filter((s) => s.action === "undo").sort((x, y) => y.seq - x.seq)[0];
+  const undoes = undo === undefined ? null : (JSON.parse(undo.detail) as { undoes?: number }).undoes;
+  const was = trail.find((s) => s.seq === undoes);
+  return was === undefined ? null : nameInTrail(was);
+}
+
+/** Which replacement or archive was just taken back here: the one it was out of recall for. */
+function restoredFrom(store: Store, tables: SyncTables, old: Ref, by: Ref | null, why: string): { of?: Name } {
+  // Each store's own, never told of: known by its reason.
+  if (by === null && mergeDayArchive(why) !== "travels") return {};
+  const c =
+    [...causesStanding(store, tables, old)].reverse().find((x) => x.by === by && (by !== null || x.why === why)) ??
+    // Before this store synced. Its row says so no longer; the version it kept then does.
+    [...store.versions(old)].sort((x, y) => y.seq - x.seq).flatMap((v) => (by !== null && v.successor_id === by ? [{ at: v.archived_at, computer: null }] : []))[0];
+  return c === undefined ? {} : { of: { at: c.at, computer: c.computer } };
+}
+
 function draftsOf(store: Store, tables: SyncTables, note: Note): readonly ActionDraft[] {
   switch (note.did) {
     case "born":
@@ -163,14 +189,14 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       const role = roleOf(store, note.id);
       if (role === PAGE_ROLE) return pageDraft(store, tables, note.at, note);
       if (role === HANDOFF_ROLE) return handoffDraft(store, tables, note.id, note.saw, note.at);
-      return [revisedDraft(store, note)];
+      return [withAfter(revisedDraft(store, note), writtenAfter(store, tables, note.id))];
     }
     case "appended":
       return [{ kind: "journal.append", at: note.at, payload: { id: note.id, added: note.added, before: note.before, meta: travelMeta(note.meta), model: store.row(note.id)?.model ?? null } }];
     case "superseded":
       return [{ kind: "supersede", at: note.at, payload: { old: note.old, by: note.by, saw: note.saw, reason: note.reason } }];
     case "restored":
-      return [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason } }];
+      return [{ kind: "supersede.undo", at: note.at, payload: { old: note.old, by: note.by, reason: note.reason, ...restoredFrom(store, tables, note.old, note.by, note.reason) } }];
     case "archived":
       // The librarian's reasons stay here whoever's door they came through: every computer comes to them by itself.
       if (mergeDayArchive(note.reason) !== "travels") return [];
@@ -189,13 +215,18 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       const p = store.contradiction(note.pair);
       if (p === undefined) return [];
       // That one says the same as the other, and corrected nothing, is known by the pair's source: an erase of it undoes
-      // the settle then, and recall calls it otherwise. The settle has no room for it, so the pair goes first, as the rows send it.
-      const same: ActionDraft[] = SAME_SAID.has(p.source) ? [{ kind: "flag", at: p.created_at, payload: { pair: note.pair, a: p.a, b: p.b, source: p.source } }] : [];
+      // the settle then, and recall calls it otherwise. So is a core memory that gave way to what had built up against it: an undo
+      // puts away what was written for that. The settle has no room for it, so the pair goes first, as the rows send it.
+      const same: ActionDraft[] = SAME_SAID.has(p.source) || p.source === PRESSURE_SOURCE ? [{ kind: "flag", at: p.created_at, payload: { pair: note.pair, a: p.a, b: p.b, source: p.source } }] : [];
       return [...same, { kind: "settle", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, how: note.how, holds: note.holds, over: note.over, actor: note.actor, why: note.why, archived: note.archived } }];
     }
     case "unsettled": {
       const p = store.contradiction(note.pair);
-      return p === undefined ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, ...(note.withdrawn === true ? { withdrawn: true } : {}) } }];
+      if (p === undefined) return [];
+      if (note.withdrawn === true) return [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: note.why, withdrawn: true } }];
+      const of = lastUndone(store, note.pair);
+      // Ids only, without the reason somebody gave: an erase of one of the two would empty it, and the other would stay as the settle had left it.
+      return of === null ? [] : [{ kind: "settle.undo", at: p.updated_at, payload: { pair: note.pair, a: p.a, b: p.b, actor: note.actor, why: null, of } }];
     }
     case "felt": {
       const feelings = store.feelingsFor(note.id).filter((f) => note.feelings.includes(f.id)).map((f) => feelingAsWritten(store, f));
@@ -208,7 +239,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
     case "about": {
       const row = store.row(note.id);
       if (row === undefined || row.about === null || row.about_by === null) return [];
-      return [{ kind: "mark.about", payload: { id: note.id, about: row.about, by: row.about_by, why: note.why } as Payloads["mark.about"] }];
+      return [{ kind: "mark.about", payload: { id: note.id, about: row.about, by: row.about_by, why: note.why, ...aboutTold(tables, row) } as Payloads["mark.about"] }];
     }
     case "tagged": {
       const on = store.tagsOf(note.id);
@@ -216,7 +247,7 @@ function draftsOf(store: Store, tables: SyncTables, note: Note): readonly Action
       return [{ kind: "mark.tags", payload: { id: note.id, added, removed: note.off ? note.tags : [] } }];
     }
     case "tag-merged":
-      return keptTags(store, [note.alias, note.tag]) ? [] : [{ kind: "tag.merge", payload: { alias: note.alias, tag: note.tag, via: note.via, undone: note.undone } }];
+      return keptTags(store, [note.alias, note.tag]) ? [] : [{ kind: "tag.merge", payload: { alias: normalizeTag(note.alias), tag: normalizeTag(note.tag), via: note.via, undone: note.undone } }];
     case "kind-set": {
       const row = store.row(note.id);
       return row === undefined ? [] : [{ kind: "card.revise", payload: { id: note.id, saw: row.content_hash, subjectKind: note.kind, model: null, reason: "subject-kind" } }];
@@ -343,6 +374,8 @@ function cardOf(m: MemoryAsWritten): { name: string; aliases: readonly string[] 
   const aliases = m.meta["aliases"];
   return { name: typeof name === "string" && name !== "" ? name : (m.title ?? ""), aliases: Array.isArray(aliases) ? aliases.filter((a): a is string => typeof a === "string") : [] };
 }
+
+const withAfter = (d: ActionDraft, after: { after?: Instant }): ActionDraft => (d.kind === "revise" || d.kind === "card.revise" ? ({ ...d, payload: { ...d.payload, ...after } } as ActionDraft) : d);
 
 function revisedDraft(store: Store, note: Extract<Note, { did: "revised" }>): ActionDraft {
   const { id, patch, at, saw, reason } = note;

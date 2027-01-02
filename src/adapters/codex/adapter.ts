@@ -192,7 +192,7 @@ export class CodexAdapter extends Lifecycle {
   hook(name: CodexHookName, input: CodexHookInput): CodexHookResult {
     const out = this.hookIn(name, input);
     // What it was handed of what stays on this computer (`sync/handed.ts`).
-    noteHanded(this.counterpart.store, input.sessionId ?? null, out.injection, false);
+    noteHanded(this.counterpart.store, { session: input.sessionId ?? null }, out.injection, false);
     return out;
   }
 

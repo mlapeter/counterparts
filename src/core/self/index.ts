@@ -222,7 +222,7 @@ import { MENTION_CUT_REVISE_REASON, pendingKeys } from "./mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "./deleted-titles.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
-import { UNSEEN_META, cutForNight, keptFromNight, nightCut, weave, withoutHeld, wovenTrace } from "../sync/page-cut.js";
+import { UNSEEN_META, cutForNight, keptFromNight, nightUnseen, weave, withoutHeld, wovenTrace } from "../sync/page-cut.js";
 import { pairOrder, standingOf, unsettledAmong, withNewer } from "../recall/standing.js";
 
 export * from "./behind.js";
@@ -1015,6 +1015,8 @@ export interface PageWriteOptions {
   readonly ifVersion?: number;
   /** Keys of the sentences this write is made to take out ("remove it now"). */
   readonly takesOut?: ReadonlySet<string>;
+  /** A part of the night is under way in the session that writes. */
+  readonly inNight?: boolean;
   readonly day?: number;
   /**
    * The model writing the page, from host state (schema v7's `memories.model`;
@@ -2239,12 +2241,13 @@ export class Self {
   /** That run's id. */
   nightRun: string | null = null;
 
-  /** The sentences the page was last read without here, by a session with a part of the night under way: what it writes didn't take them out. */
-  private readWithout: readonly string[] = [];
+  /** The page as it was last read in this process: its print, and the sentences it was read without, which what is written next didn't take out. */
+  private lastRead: { readonly of: string; readonly without: readonly string[] } | null = null;
   /** The page as `self_page` shows it: to a night without what stays on this computer, else as the wake does. */
   pageToRead(night: boolean): SelfPage | null {
-    this.readWithout = night ? cutForNight(this.store, this.nightRun) : [];
-    return this.readWithout.length > 0 ? this.nightPage() : this.wakePage();
+    const without = night ? cutForNight(this.store, this.nightRun) : [];
+    this.lastRead = { of: hashText(this.page()?.body ?? ""), without };
+    return without.length > 0 ? this.nightPage() : this.wakePage();
   }
 
   /**
@@ -2750,9 +2753,11 @@ export class Self {
     // WHAT THE WRITER WASN'T SHOWN of the page as it stands now goes back in its place, below: only the person,
     // or a writer who saw it, takes a sentence out. A night is its two doors, and any part of its run.
     const night = PAGE_HELD_DOORS.includes(opts.by) || (this.nightAlone && opts.by === "session");
-    const stood = !this.observer && (night || (opts.by === "session" && this.readWithout.length > 0)) ? readSelfPage(this.store) : null;
+    // A session's own night whose page wasn't read in this process (its server started again since) goes by what is written down.
+    const unread = opts.by === "session" && opts.inNight === true && this.lastRead === null;
+    const stood = !this.observer && (night || unread || (opts.by === "session" && (this.lastRead?.without.length ?? 0) > 0)) ? readSelfPage(this.store) : null;
     // Read before `keptFromNight`, which reads the page as a night does.
-    const unseen = stood === null || !night ? [] : nightCut(this.store, stood.body).unseen;
+    const unseen = stood === null || !night ? [] : nightUnseen(this.store, stood.body);
     let back: readonly string[] = [];
     let untold = false;
     if (stood !== null) {
@@ -2760,7 +2765,10 @@ export class Self {
         const on = new Set(pageClaims(stood.body).map(claimKey));
         // A line it sets down word for word, it saw.
         const named = new Set((opts.setDown ?? []).flatMap((n) => pageClaims(n.line)).map(claimKey));
-        back = (night ? keptFromNight(this.store) : this.readWithout).filter((k) => on.has(k) && opts.takesOut?.has(k) !== true && !named.has(k));
+        // The very page it read: what it was shown there it may take out, whatever its folder is set to by now.
+        const read = this.lastRead;
+        const saw = new Set(read === null || read.of !== hashText(stood.body) ? [] : [...on].filter((k) => !read.without.includes(k)));
+        back = (night || read === null ? keptFromNight(this.store, saw) : read.without).filter((k) => on.has(k) && opts.takesOut?.has(k) !== true && !named.has(k));
       } catch {
         untold = true;
       }

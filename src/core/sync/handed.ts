@@ -15,24 +15,28 @@
  * read, where the account had it already.
  */
 import { addDays } from "../time.js";
+import { UNBOUND_SESSION } from "../types.js";
 import { readJson } from "./tables.js";
 import type { Store } from "../store/index.js";
 import type { CalendarDate, Ref } from "./types.js";
 
 export const BY_SESSION = "handed.by.";
 export const BY_NIGHT = "handed.night.";
+/** The session of what was handed before it could be told which one asked. */
+export const NO_SESSION = UNBOUND_SESSION;
 
-export const handedAt = (store: Store, key: string): readonly Ref[] => {
-  const json = store.syncRead((t) => t.get(key)) ?? undefined;
-  const v = json === undefined ? null : (readJson(json) as unknown);
-  return Array.isArray(v) ? v.filter((x): x is Ref => typeof x === "string") : [];
-};
+/** ONE ROW AN ID, its key the two together: two processes that note at once lose nothing of each other's. `since`: last handed then or later. */
+export const handedAt = (store: Store, key: string, since = 0): readonly Ref[] =>
+  (store.syncRead((t) => t.db.all<{ key: string; value: string }>("SELECT key, value FROM sync_state WHERE key > ? AND key < ?", `${key} `, `${key}!`)) ?? []).filter((r) => Number(r.value) >= since).map((r) => r.key.slice(key.length + 1));
 /** For `note-handed.ts`. */
 export const addHanded = (store: Store, key: string, ids: readonly Ref[]): void => {
-  const was = handedAt(store, key);
-  const all = [...new Set([...was, ...ids])];
-  if (all.length > was.length) store.syncStep((t) => t.set(key, JSON.stringify(all)));
+  const now = store.now();
+  const was = new Set(handedAt(store, key, now - AGAIN_MS));
+  const fresh = ids.filter((id) => !was.has(id));
+  if (fresh.length > 0) store.syncStep((t) => fresh.forEach((id) => t.set(`${key} ${id}`, String(now))));
 };
+/** So that not every answer writes. */
+const AGAIN_MS = 3_600_000;
 
 /** The days a dream or a reflection of this date can have read on: its own, the day it closes, and past midnight. */
 export const nightDays = (date: CalendarDate | null): readonly CalendarDate[] => (date === null ? [] : [date, addDays(date, 1)]);

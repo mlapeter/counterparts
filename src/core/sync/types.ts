@@ -13,6 +13,7 @@
  * instants travel, and a project travels as its git address. `travel.ts` is
  * the one filter, and `record.ts` refuses a draft that still holds either.
  */
+import type { First, Name } from "./named.js";
 import type { UseTier } from "../physics/index.js";
 import type { AboutMark, AboutSetter, MemoryStatus, SaidBy } from "../store/marks.js";
 import type { BirthRoute, SubjectKind } from "../store/operational.js";
@@ -159,6 +160,18 @@ export interface StrengthCarried {
   readonly returned?: readonly { readonly on: CalendarDate; readonly source: string; readonly weight: number; readonly session: string | null }[];
 }
 
+/** For a memory sent again whole: when it was born, and when and where each field that changed last did, as the sender counts it (`handlers/land.ts`). */
+export interface ChangedThere {
+  readonly born: Instant;
+  readonly fields: readonly { readonly field: string; readonly at: Instant; readonly computer: ComputerId | null; readonly said?: Instant }[];
+}
+
+/** Whose a memory is, as far as the sender knows: the markings nothing has replaced, and the names of the replaced ones (`handlers/about.ts`). */
+export interface AboutSaid {
+  readonly heads: readonly { readonly name: string; readonly at: Instant; readonly about: AboutMark; readonly by: AboutSetter }[];
+  readonly gone: readonly string[];
+}
+
 /** A memory, a card or a chapter as its door wrote it, whole. */
 export interface MemoryAsWritten {
   readonly id: Ref;
@@ -203,7 +216,7 @@ export interface ArchivedThere {
 export interface Payloads {
   // Saving
   /** `archived`: it is out of recall where it is sent from, and comes that way to a store that never had it. `names`: the other ids it goes by, when two computers each had it and became one. What was done to it under any of them is done to it. */
-  save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere };
+  save: { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere; readonly marks?: AboutSaid };
   /** What was added at the end of a session's journal. `before` is the hash of the body it was added to. */
   "journal.append": { readonly id: Ref; readonly added: string; readonly before: WordsHash; readonly meta: Readonly<Record<string, unknown>>; readonly model: string | null };
   /** Two tellings of one thing. Joined whichever way round they arrive. */
@@ -214,6 +227,8 @@ export interface Payloads {
   revise: {
     readonly id: Ref;
     readonly saw: WordsHash;
+    /** When what it was written over had been made, as its author had it (`handlers/land.ts`). */
+    readonly after?: Instant;
     readonly title?: string | null;
     readonly body?: string;
     readonly meta?: Readonly<Record<string, unknown>>;
@@ -227,11 +242,11 @@ export interface Payloads {
     readonly reason: string;
   };
   /** An old memory gives way to a newer one. The newer one is its own `save`. */
-  supersede: { readonly old: Ref; readonly by: Ref; readonly saw: WordsHash; readonly reason: string };
+  supersede: { readonly old: Ref; readonly by: Ref; readonly saw: WordsHash; readonly reason: string; readonly first?: First };
   /** `by` null: it was out of recall with nothing in its place, for `reason`. */
-  "supersede.undo": { readonly old: Ref; readonly by: Ref | null; readonly reason: string };
+  "supersede.undo": { readonly old: Ref; readonly by: Ref | null; readonly reason: string; /** Which one is taken back (`named.ts`). Without it nothing is. */ readonly of?: Name };
   /** A person's or a session's own archive. The librarian's never travels (`defaults.ts`). */
-  archive: { readonly id: Ref; readonly reason: string };
+  archive: { readonly id: Ref; readonly reason: string; readonly first?: First };
 
   // Two memories that disagree
   flag: { readonly pair: Ref; readonly a: Ref; readonly b: Ref; readonly source: string };
@@ -246,6 +261,8 @@ export interface Payloads {
     readonly why: string | null;
     /** Was the one it is over taken out of recall with it? */
     readonly archived: boolean;
+    /** The name it was first given, when this is its row read again. */
+    readonly first?: First;
   };
   "settle.undo": {
     readonly pair: Ref;
@@ -255,6 +272,8 @@ export interface Payloads {
     readonly why: string | null;
     /** True: nobody had settled it, and what was only proposed or flagged is withdrawn. Left out: a settle is undone. */
     readonly withdrawn?: boolean;
+    /** Which settle is taken back (`named.ts`). Without it, unless `withdrawn`, nothing is. */
+    readonly of?: Name;
   };
 
   // Deleting. Ids only: these three never carry a word of what went.
@@ -292,13 +311,13 @@ export interface Payloads {
   };
 
   // People's cards
-  "card.save": { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere };
-  "card.revise": { readonly id: Ref; readonly saw: WordsHash; readonly title?: string | null; readonly body?: string; readonly aliases?: readonly string[]; readonly subjectKind?: SubjectKind | null; readonly model: string | null; readonly reason: string };
+  "card.save": { readonly memory: MemoryAsWritten; readonly names?: readonly Ref[]; readonly name: string; readonly aliases: readonly string[]; readonly earlier?: readonly VersionAsWritten[]; readonly strength?: StrengthCarried; readonly archived?: ArchivedThere; readonly changed?: ChangedThere };
+  "card.revise": { readonly id: Ref; readonly saw: WordsHash; readonly after?: Instant; readonly title?: string | null; readonly body?: string; readonly aliases?: readonly string[]; readonly subjectKind?: SubjectKind | null; readonly model: string | null; readonly reason: string };
   /** What a belief rests on. `filed` false takes one off. */
   support: { readonly belief: Ref; readonly memory: Ref; readonly stance: "support" | "contrary"; readonly route: string; readonly filed: boolean };
 
   // Marks on a memory. Adds are joined; a decision of the owner's is the last one in the log.
-  "mark.about": { readonly id: Ref; readonly about: AboutMark; readonly by: AboutSetter; readonly why: string | null };
+  "mark.about": { readonly id: Ref; readonly about: AboutMark; readonly by: AboutSetter; readonly why: string | null; readonly marks?: AboutSaid };
   "mark.tags": { readonly id: Ref; readonly added: readonly TagAsWritten[]; readonly removed: readonly string[] };
   "mark.feelings": { readonly id: Ref; readonly feelings: readonly FeelingAsWritten[] };
   "mark.traits": { readonly id: Ref; readonly traits: readonly TraitAsWritten[] };

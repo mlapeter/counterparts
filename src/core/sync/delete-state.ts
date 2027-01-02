@@ -29,8 +29,10 @@
  *   delete.after.<memory>  what waited to be sent and still said it when its erase was heard of: emptied, and sent as it stands after that erase
  *   delete.reclaim         words were taken out of this file by no removal of its own: the sweep folds it
  */
+import { correctedOrChanged } from "../store/joined-copies.js";
 import { DELETE_KEY, keysUnder, onAccount } from "./delete-keys.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, madeFromAll } from "./made-from.js";
+import { firstOf, forgetStands, nameInTrail } from "./named.js";
 import { newActionId } from "./record.js";
 import { tagsOf } from "./handlers/order.js";
 import { STATE, blankWords, readJson } from "./tables.js";
@@ -41,7 +43,7 @@ import type { ActionDraft, ActionId, AnyAction, Instant, Ref } from "./types.js"
 
 export { DELETE_KEY, keysUnder, onAccount };
 
-/** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for. */
+/** `delete.reclaim` says this and the rounds, once the files were rewritten and only a `-wal` is waited for (`finishBeside`). */
 export const SYNC_BESIDE = "beside ";
 
 /** The fixed reasons a removal record gives (§16 G9: none of the memory's words, and no model-written why). */
@@ -168,9 +170,10 @@ export function letTravel(store: Store, ids: readonly Ref[]): void {
  * THE ROWS ARE READ, AND LEAVE OUT WHAT IS ON A DELETE: what was done to it while nothing was recorded (sync was off) is
  * in no entry, here or anywhere. Noted, so that an undo, whoever asks for it, has the rows read again (`leftOut`).
  */
+export const noteLeft = (t: SyncTables, id: Ref): void => t.set(`${DELETE_KEY.LEFT}${id}`, "1");
 export function noteLeftOut(store: Store): void {
   const held = store.holds().filter((h) => likeOf(store, h.id) === null);
-  if (held.length > 0) store.syncStep((t) => held.forEach((h) => t.set(`${DELETE_KEY.LEFT}${h.id}`, "1")));
+  if (held.length > 0) store.syncStep((t) => held.forEach((h) => noteLeft(t, h.id)));
 }
 
 /** These are back: if the rows were read without them, they are owed again. On the account itself, which has no rounds, the caller sends them. */
@@ -459,7 +462,23 @@ export function holdDraftsSince(store: Store, from: number, but: Ref | null = nu
 export function eraseDrafts(store: Store, id: Ref, over: "its-deletes" | "always", of: Ref = id, rows: readonly Ref[] = []): ActionDraft[] {
   const { standing } = asksOf(store, of);
   const asks: readonly (Instant | null)[] = over === "always" || standing.length === 0 ? [null] : standing;
-  return namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt, ...(rows.length === 0 ? {} : { rows }) } })));
+  const left = store.syncRead((t) => settlesLeft(store, t, id)) ?? [];
+  return [...namesOf(store, id).flatMap((name) => asks.map((heldAt): ActionDraft => ({ kind: "erase", payload: { id: name, heldAt, ...(rows.length === 0 ? {} : { rows }) } }))), ...left];
+}
+
+/**
+ * WHAT AN ERASED MEMORY HAD CHANGED OR CORRECTED STAYS SO, on every computer
+ * (2026-12-23 for one; 2027-01-01 for all). Its settle went empty with its
+ * words, and a computer that was away never heard it: said again without the
+ * reason, under its own name, it does there what it did here. Ids only. Asked once the memory is erased.
+ */
+export function settlesLeft(store: Store, tables: SyncTables, id: Ref): ActionDraft[] {
+  return (store.contradictionsOf([id]).get(id) ?? []).flatMap((p): ActionDraft[] => {
+    const other = p.a === id ? p.b : p.a;
+    const s = store.contradictionSettles({ pairId: p.id }).find((x) => x.action === "settle" && x.undone === 0);
+    if (s === undefined || s.how === null || p.state !== "settled" || p.via !== null || !correctedOrChanged(p, id) || store.isErased(other)) return [];
+    return [{ kind: "settle", at: s.at, needs: [other], words: [], payload: { pair: p.id, a: p.a, b: p.b, how: s.how, holds: s.holds, over: s.over, actor: s.actor, why: null, archived: s.how === "corrected", first: firstOf(tables, nameInTrail(s)) } }];
+  });
 }
 
 /** Whose deletes count for it: its own, or its handoff's for an earlier version of one. */
@@ -496,6 +515,9 @@ export const owesFiles = (t: SyncTables): void => t.set(DELETE_KEY.RECLAIM, newA
 export function forgetWords(t: SyncTables, ids: readonly Ref[], at: Instant): void {
   for (const r of ids) {
     blankWords(t.db, r, at);
+    // What it had changed or corrected while sync was off is in no entry, and stays so (`merge/rows.ts`, `settlesLeft`).
+    if (t.get(`${DELETE_KEY.LEFT}${r}`) !== undefined && t.get(STATE.ROWS_OWED) === undefined && t.get(STATE.LOG_IDENTITY) === undefined && t.db.get("SELECT 1 FROM contradictions WHERE (a = ? OR b = ?) AND state = 'settled' AND via IS NULL", r, r) !== undefined) t.set(STATE.ROWS_OWED, "new");
+    forgetStands(t, r);
     for (const k of [DELETE_KEY.SINCE, DELETE_KEY.UNDID, DELETE_KEY.LEFT]) t.set(`${k}${r}`, null);
     // Who was last with one of its tags: the tag is in the key.
     for (const k of keysUnder(t, tagsOf(r))) t.set(`${tagsOf(r)}${k.ref}`, null);

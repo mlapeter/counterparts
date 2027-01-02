@@ -20,6 +20,7 @@ import { computerName } from "../../src/adapters/sync/account.js";
 import type { FetchLike } from "../../src/adapters/sync/http-log.js";
 import { NODE_HOOKS } from "../../src/adapters/runtime.js";
 import { forgetSignIn, readSignIn, readUnanswered, signInPath, writeSignIn, writeUnanswered } from "../../src/adapters/sync/sign-in-file.js";
+import { useHome } from "./own-home.js";
 import { Store } from "../../src/core/store/index.js";
 import { Browser, csrfOf, followAllow, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -29,9 +30,11 @@ const words = (w: string): RegExp => new RegExp(w.replaceAll(/[.*+?^${}()|[\]\\]
 const EMAIL = "someone@example.com";
 const OTHER = "partner@example.com";
 let root: string;
+let back: () => void;
 let r: Rig;
 before(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-command-"));
+  back = useHome(join(root, "home"));
   r = await rig(join(root, "hosted"), { sync: true, syncLimits: { perMinute: 100_000, perHour: 100_000 } });
   browser = new Browser(r.origin);
   // The install's own file, beside every store here: the folder settings are looked for next to it.
@@ -39,6 +42,7 @@ before(async () => {
 });
 after(async () => {
   await r.close();
+  back();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -172,7 +176,9 @@ test("no in the browser, and a server with no sync, change nothing", async () =>
 
 test("off: signed out, the memory whole, and what was done meanwhile goes when it is on again", async () => {
   const before = readSignIn(dirOf("mini"))!;
-  assert.match((await cli("mini", ["sync", "--off"])).text, words("Sync is off, and this computer is signed out. The memory here is whole."));
+  const off = (await cli("mini", ["sync", "--off"])).text;
+  assert.match(off, words("Sync is off, and this computer is signed out. The memory here is whole."));
+  assert.ok(!off.includes("still lists"), off);
   assert.equal(readSignIn(dirOf("mini")), null);
   const again = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: before.refresh, client_id: before.client, resource: `${r.origin}/sync` }) });
   assert.equal(again.status, 400);
@@ -395,7 +401,7 @@ test("another account than before is refused, when sync was on and when it was o
     const w = watched();
     const said = await on("couch", { as: partner, fetch: w.fetch });
     assert.notEqual(said.code, 0);
-    assert.match(said.text, words(`This computer synced with another account before (${EMAIL.replace(/^(.)[^@]*/, "$1…")}). Going on would put that memory into ${OTHER}'s.`));
+    assert.match(said.text, words(`This memory was first used with another account, and going on would put it into ${OTHER}'s. Sign in with the account this memory was first used with (${EMAIL.replace(/^(.)[^@]*/, "$1…")}): sign out of ${OTHER} in your browser first`));
     assert.deepEqual(traces("couch"), was);
     assert.deepEqual(w.asked, IN_AND_OUT);
     const again = await on("couch");
@@ -524,6 +530,7 @@ test("off with no network, and an undo that waited for the account: the memory i
   const off = await cli("mini", ["sync", "--off"], { fetch: () => Promise.reject(new Error("no network")) });
   assert.equal(off.code, 0);
   assert.match(off.text, words("is back here"));
+  assert.match(off.text, words("your account page still lists this computer"));
   const store = Store.open({ dir: dirOf("mini"), observer: true });
   assert.equal(store.holdState(id), null);
   store.close();

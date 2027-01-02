@@ -202,9 +202,11 @@ import type { Note } from "../sync/describe.js";
 import { FROM_COMPUTER_META, settingTravels } from "../sync/defaults.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE, hangsOnOnlyHere, madeFromAll, onlyHereFor } from "../sync/made-from.js";
 import { handedTo } from "../sync/handed.js";
+import { tidyHanded } from "../sync/note-handed.js";
 import { NightWords, cutForQueue, cutQueued } from "../sync/night-words.js";
 import { recorderOver } from "../sync/record.js";
 import { settlePage } from "../sync/page-copy-again.js";
+import { introduce } from "../sync/starters.js";
 import { SAYS_UNNAMED, saysUnnamed, waitingNow } from "../sync/waiting.js";
 import type { Staying, Waiting } from "../sync/waiting.js";
 import { FOLDERS_UNREAD, NO_ADDRESS, STATE, SyncTables, noteUnrecorded, readJson, syncOn } from "../sync/tables.js";
@@ -214,6 +216,7 @@ import { summarizeDay } from "../event-rollup.js";
 import type { RollupRow, RolledDay } from "../event-rollup.js";
 import type { CacheVacuumState, EmbedderIdentity, EmbedderVerdict, Hit, LengthNorm, VectorRefusal } from "./cache.js";
 import {
+  ABOUT_SETTERS,
   occurredOnOf,
   saidByOf,
   statusOf,
@@ -1661,6 +1664,7 @@ export class Store {
       const recorder = recorderOver(tables, this.nowFn, (r) => this.heldBack(r) !== null);
       for (const draft of draftsOf(mine)) {
         if (this.saysKept(draft)) continue;
+        for (const s of introduce(this, tables, draft)) if (recorder.record(s.draft) !== null) s.sent();
         for (const card of this.release(tables, draft)) recorder.record(card);
         recorder.record(draft);
       }
@@ -1718,7 +1722,7 @@ export class Store {
         throw err;
       }
     }
-    const mine: Indexing = { hold: null, touched: new Set(), late: new Set() };
+    const mine: Indexing = { hold: null, touched: new Set(), late: new Set(), undone: new Set() };
     this.indexing = mine;
     let out: T;
     let kept = false;
@@ -1743,14 +1747,17 @@ export class Store {
       throw err;
     }
     this.indexing = null;
+    // Every one of them, and then the first error, as `indexOne` throws it with no door open.
+    let threw: { readonly err: unknown } | null = null;
     for (const id of mine.late) {
       try {
         this.indexAsItStands(id);
       } catch (err) {
-        // The write stands; the index is the worker's to catch up.
-        this.deferIndex(id, errorCode(err));
+        threw ??= { err };
       }
     }
+    for (const id of mine.undone) this.reindexUndone(id);
+    if (threw !== null) throw threw.err;
     return out;
   }
   private indexing: Indexing | null = null;
@@ -1791,6 +1798,7 @@ export class Store {
       }
     }
     of.late.clear();
+    of.undone.clear();
   }
 
   /** The index is the open door's to write now; false: locked, and the id waits for the worker (`deferIndex`). */
@@ -2106,6 +2114,7 @@ export class Store {
   private noteWaiting(): void {
     this.syncStep((t) => {
       settlePage(this, t);
+      tidyHanded(this, t);
       cutQueued(this, t);
     });
     const all: Waiting | null = this.syncRead((t) => waitingNow(this, t));
@@ -3438,7 +3447,7 @@ export class Store {
         oldId,
       );
       // v9: the about-me mark travels too (the first original that has one).
-      carryAboutMark(this.ops, oldId, successorId);
+      this.carryMark(oldId, successorId);
       carryWriteFacts(this.ops, oldId, successorId);
       if (opts.carryReturns === true) this.copyReturnsRaw(oldId, successorId);
       return { saw: row.content_hash, at };
@@ -3446,6 +3455,25 @@ export class Store {
     this.note({ did: "superseded", old: oldId, by: successorId, reason, ...told });
     this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: successorId, reason });
+  }
+
+  /**
+   * The old memory's mark for one that was there already: a marking like any
+   * other, by whoever made the old one, so that it is told (`core/sync/`). Made
+   * only where the replacement is: on another computer the old memory's mark
+   * may be another by then, and each would keep its own. A store that never
+   * synced copies it, as it always did.
+   */
+  private carryMark(fromId: string, toId: string): void {
+    if (this.applying) return;
+    const from = this.requireRow(fromId);
+    const to = this.requireRow(toId);
+    const mark = aboutMarkOf(from.about);
+    const by = from.about_by as AboutSetter | null;
+    if (mark === null || to.about !== null) return;
+    const synced = (this.syncRead((t) => t.computer()) ?? null) !== null;
+    if (!synced || to.type !== "memory" || rowTombstoned(to) || by === null || !(ABOUT_SETTERS as readonly string[]).includes(by) || (by !== "owner" && isReaderHostRow(to))) carryAboutMark(this.ops, fromId, toId);
+    else this.setAbout(toId, mark, { by });
   }
 
   /**
@@ -3461,7 +3489,7 @@ export class Store {
     this.mutate("carryInto", () => {
       this.requireRow(fromId);
       this.requireRow(toId);
-      carryAboutMark(this.ops, fromId, toId);
+      this.carryMark(fromId, toId);
       carryWriteFacts(this.ops, fromId, toId);
       this.craftBornInto(fromId, toId);
       if (opts.returns !== false) this.copyReturnsRaw(fromId, toId);
@@ -5593,7 +5621,7 @@ export class Store {
    */
   private reindexUndone(id: string): void {
     // In a door that isn't committed yet: once it is.
-    if (this.indexing !== null) return void this.indexing.late.add(id);
+    if (this.indexing !== null) return void this.indexing.undone.add(id);
     try {
       this.cache.transaction(() => {
         // Read once the index is ours: it may have been waited for.
@@ -8597,5 +8625,7 @@ interface Indexing {
   hold: Hold | null;
   readonly touched: Set<string>;
   readonly late: Set<string>;
+  /** Brought back by an undo inside it: indexed once it is committed, and never an error of the door (`reindexUndone`). */
+  readonly undone: Set<string>;
 }
 

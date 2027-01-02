@@ -223,8 +223,13 @@ describe("words leave the log", () => {
           await a.signedIn.browser.form("/account/disconnect", { csrf: csrfOf(html), id: row!.id });
         } else if (how === "cut off") {
           // Its refresh token used three times, which ends the sign-in: somebody else may have it.
-          const refresh = (): Promise<Response> => fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
-          assert.deepEqual([(await refresh()).status, (await refresh()).status, (await refresh()).status], [200, 200, 400]);
+          const refresh = async (): Promise<number> => {
+            const res = await fetch(`${w.r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: a.signedIn.refresh, client_id: a.signedIn.clientId, resource: `${w.r.origin}/sync` }) });
+            // Half a minute passes: sooner is two at once, and the second is only told to try again.
+            w.r.app.oauth.store.db.run("UPDATE oidc SET consumed_at = consumed_at - 31 WHERE model = 'RefreshToken' AND consumed_at IS NOT NULL");
+            return res.status;
+          };
+          assert.deepEqual([await refresh(), await refresh(), await refresh()], [200, 200, 400]);
         } else {
           const res = await fetch(`${w.r.origin}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: a.signedIn.refresh, token_type_hint: "refresh_token", client_id: a.signedIn.clientId }) });
           assert.equal(res.status, 200);
@@ -350,6 +355,9 @@ describe("and nobody misses anything", () => {
   test("a computer back after the limit gets what it missed, and what it did meanwhile survives and reaches the others", () =>
     world(async (w) => {
       const [a, b] = [await w.join("desk"), await w.join("cabin")];
+      // Behind the account's time, so that the later of two words can be an hour later and still not ahead of it: one that is counts as no later than it came.
+      a.m.now -= 2 * HOUR;
+      b.m.now -= 2 * HOUR;
       const [bell, boat, gone, due] = [await told(a, "The ferry bell was cast in spring."), await told(a, "The boat by the slip is painted green."), await told(a, "The mooring code is on the blue card."), String((await a.m.remember({ text: "Oil the winch on the slip before the season opens.", remind: "2031-05-05" }))["id"])];
       await a.round();
       await b.round();
@@ -655,7 +663,7 @@ describe("who spoke last", () => {
         s.syncStep((t) => t.db.run("CREATE TRIGGER broken BEFORE UPDATE ON sync_queue WHEN NEW.state = 'sent' BEGIN SELECT RAISE(ABORT, 'no'); END"));
         say(s, "said online", "ships");
       });
-      const traces = (s: Store): unknown => s.syncRead((t) => [t.db.all("SELECT key FROM sync_state WHERE key LIKE 'last.%'").length, t.unsent().length]);
+      const traces = (s: Store): unknown => s.syncRead((t) => [t.db.all("SELECT key FROM sync_state WHERE key LIKE 'last.%' AND value NOT LIKE '%\"seq\":null%'").length, t.unsent().length]);
       await w.later(0);
       assert.deepEqual([await w.online(traces), (await w.entries()).length], [[0, 2], before]);
       await w.online((s) => s.syncStep((t) => t.db.run("DROP TRIGGER broken")));

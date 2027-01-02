@@ -88,6 +88,10 @@ import type { UninstallInput } from "../src/adapters/cli/uninstall.js";
 import { PARKED_INFIX } from "../src/adapters/cli/start-fresh.js";
 import { PROMPT_CANCEL } from "../src/adapters/cli/ui.js";
 import { Store } from "../src/core/store/index.js";
+import { noteHere } from "../src/adapters/sync/here.js";
+import type { FetchLike } from "../src/adapters/sync/http-log.js";
+import { readSignIn, signInPath, writeSignIn } from "../src/adapters/sync/sign-in-file.js";
+import { placeOf } from "../src/adapters/sync/this-computer.js";
 import { toldSet } from "../src/core/told.js";
 import type { ProcessLister, SpawnResult, Spawner } from "../src/adapters/cli/wire.js";
 import { DATABASE_FILE, dateOf } from "../src/core/store/index.js";
@@ -2663,4 +2667,66 @@ test("a snapshots.dir the owner pointed inside the config's own directory is nev
   expect(del.entries.map((e) => e.path)).not.toContain(join(project, "docs"));
   expect(del.targets.some((t) => t === join(project, "docs") || t === project)).toBe(false);
   expect(notTouched(del, config, home, {}).map((n) => n.path)).toContain(join(project, "docs"));
+});
+
+// ── sync's sign-in, and its key outside everything else here ────────────────
+
+describe("the sign-in for sync", () => {
+  const keys = (): string[] => (existsSync(placeOf()) ? readdirSync(placeOf()).filter((f) => f.startsWith("sign-in-")) : []);
+  async function signedIn(): Promise<void> {
+    await install();
+    const store = Store.open({ dir: storePath() });
+    store.syncStep((t) => (t.turnOn(), noteHere(t, storePath())));
+    store.close();
+    writeSignIn(storePath(), { origin: "https://app.counterparts.ai", client: "c", access: "a", refresh: "r", until: 1 });
+  }
+  let asked: string[] = [];
+  const server = (status: number | null): FetchLike => (url, init) => {
+    asked.push(`${String(url)} ${String(init?.body)}`);
+    return status === null ? Promise.reject(new Error("offline")) : Promise.resolve(new Response("", { status }));
+  };
+  const REVOKED = ["https://app.counterparts.ai/oauth/revoke token=r&token_type_hint=refresh_token&client_id=c"];
+  const LISTED = "your account page still lists this computer";
+  beforeEach(() => {
+    asked = [];
+  });
+
+  for (const [what, over] of [["kept", {}], ["parked", { park: true }], ["deleted", { deleteMemories: true }]] as const)
+    for (const status of [200, null])
+      test(`the memory ${what}: signed out here and on the server, or says that it is still listed there (${String(status)})`, async () => {
+        const was = keys().length;
+        await signedIn();
+        expect(keys()).toHaveLength(was + 1);
+        const c = consoleWith(what === "deleted" ? [DELETE_PHRASE] : null);
+        expect(await uninstall(input({ io: c.io, ...over, nothingIsOpen: true, fetch: server(status) }))).toBe("ok");
+        expect(keys()).toHaveLength(was);
+        expect(asked).toEqual(REVOKED);
+        if (what === "kept") expect(existsSync(signInPath(storePath()))).toBe(false);
+        expect(text(c.out)).toContain("this computer is signed out of sync");
+        expect(text(c.out).includes(LISTED)).toBe(status === null);
+      });
+
+  test("with no sign-in, nobody is asked and nothing is said of sync", async () => {
+    await install();
+    const c = consoleWith();
+    expect(await uninstall(input({ io: c.io, fetch: server(200) }))).toBe("ok");
+    expect(asked).toEqual([]);
+    expect(text(c.out)).not.toContain("signed");
+  });
+
+  for (const npm of [true, false])
+    test(`the plugin, memory kept, ${npm ? "beside an npm install: the sign-in stays, and it says so" : "with nothing else here: signed out"}`, async () => {
+      await signedIn();
+      if (npm) {
+        mkdirSync(join(home, "npm"), { recursive: true });
+        writeFileSync(join(home, "npm", "counterparts-mcp"), "#!/bin/sh\n");
+      }
+      writeFileSync(join(home, ".claude.json"), JSON.stringify(npm ? { mcpServers: { [MCP_SERVER_NAME]: { command: join(home, "npm", "counterparts-mcp"), args: [] } } } : {}));
+      const c = consoleWith(null);
+      const env = { ...ENV, CLAUDE_PLUGIN_ROOT: join(dirname(import.meta.dir)) };
+      expect(await uninstallJson(input({ io: c.io, env, keepMemories: true, fetch: server(200) }))).toBe("ok");
+      expect(asked).toEqual(npm ? [] : REVOKED);
+      expect(readSignIn(storePath()) !== null).toBe(npm);
+      expect(text(c.out)).toContain(npm ? "stays signed in to sync, because an npm install" : "is signed out of sync");
+    });
 });

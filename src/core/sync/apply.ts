@@ -26,10 +26,20 @@
 import { noteNightTold, othersHaveIt } from "./delete-state.js";
 import { settledOverDeleted } from "./deletes.js";
 import { HANDLERS } from "./handlers/index.js";
-import { CARRIED, asCarried, dropWrites } from "./handlers/handoffs.js";
-import { isActionKind, payloadFault, readEnvelope } from "./kinds.js";
+import { aboutOfRow } from "./handlers/about.js";
+import { folderOf } from "./handlers/birth.js";
+import { CARRIED, NO_FOLDER, asCarried, dropWrites } from "./handlers/handoffs.js";
+import { ownCame } from "./handlers/words.js";
+import { idsIn, isActionKind, payloadFault, readEnvelope, reasonCutFor } from "./kinds.js";
 import { nightCame } from "./night-door.js";
-import { readJson } from "./tables.js";
+import { mergeActionId } from "./record.js";
+import { withDaysKept } from "./merge/rows.js";
+import { ROW, STATE, readJson } from "./tables.js";
+import { asksOf, onAccount } from "./delete-state.js";
+import { saysAllOf } from "./merge/says-all.js";
+import { coreRowId } from "./merge/rows.js";
+import { momentOf, nameOf } from "./named.js";
+import { isNotHere } from "./starters.js";
 import { ENTRY_FORMAT } from "./types.js";
 import { KINDS_PAST_FULL } from "./wire.js";
 import { journalFilesFor, noteJournalCopy, syncJournalCopy } from "../self/journal-file.js";
@@ -190,6 +200,7 @@ class Run {
     if (a.payload !== null) this.tables.db.run("DELETE FROM sync_applied WHERE action_id = ? AND outcome = 'blank'", a.id);
     if (this.tables.seen(a.id)) {
       this.counts.already += 1;
+      this.own(a, receivedAt);
       return;
     }
     const behind = this.behind(a, seq);
@@ -199,6 +210,17 @@ class Run {
     }
     const was = this.one(a, seq, receivedAt);
     if (was === "applied" || was === "already") this.settle(a);
+  }
+
+  /** This computer's own, with the account's time on it (`handlers/words.ts#ownCame`). One that can't be done leaves things as they are. */
+  private own(a: AnyAction, receivedAt: Instant): void {
+    if (a.computer !== this.tables.computer()) return;
+    try {
+      const out = this.store.syncStep(() => ownCame(this.store, this.tables, a, receivedAt), { applying: true });
+      if (out !== null && "clash" in out && out.clash !== undefined) this.tables.clash({ action: a.id, at: this.store.now(), ...out.clash });
+    } catch (err) {
+      if (notTheEntrys(err)) throw err;
+    }
   }
 
   /** One kept row, tried again. True when it is done with. */
@@ -272,6 +294,8 @@ class Run {
     for (const row of this.tables.waiting()) {
       if (this.spent()) return;
       const a = readJson(row.action);
+      // No look spent on one whose project still has no folder here.
+      if (row.reason === NO_FOLDER && (a === null || folderOf(this.tables, String((a.payload as { project?: unknown } | null)?.project)) === null)) continue;
       // Landed meanwhile, after one before it.
       if (a !== null && this.tables.kept(row.action_id) !== undefined && this.ready(a) && this.again(row)) this.settle(a);
     }
@@ -281,8 +305,9 @@ class Run {
     return this.landed.length >= MAX_LANDED || this.looks >= MAX_LOOKS;
   }
 
+  /** Handoffs of projects that aren't here have no part in the limit: they end by themselves (`handlers/handoffs.ts#endCarried`), and would keep everything else out. */
   private count(): number {
-    return this.tables.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_aside WHERE state = 'waiting'")?.n ?? 0;
+    return this.tables.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_aside WHERE state = 'waiting' AND reason <> ?", NO_FOLDER)?.n ?? 0;
   }
 
   private waitingFor(landed: readonly AnyAction[]): ActionId[] {
@@ -314,6 +339,56 @@ class Run {
     return Array.isArray(a.needs) && a.needs.every((r) => !["absent", "held"].includes(presence(this.store, this.tables, r)));
   }
 
+  /**
+   * A night or a reflection that came is the other computer's to tell. Noted
+   * as the row it is, so that rows read again leave it out (`merge/queue.ts`,
+   * `theirs`). Under nobody's computer id: whoever dreamed it may still send
+   * that row itself. A memory isn't noted so: it may have changed here while
+   * sync was off, and only its row would say so.
+   */
+  private alsoAsRow(a: AnyAction, seq: number | null): void {
+    if (a.computer === this.tables.computer()) return;
+    const p = a.payload as Payloads["reflection"];
+    if (a.kind === "mark.core") {
+      // Written here under this store's own number and the moment it was given (`handlers/marks.ts#markCore`). One that a later
+      // word of this computer's beat wrote nothing: that word is no row of theirs, and still goes.
+      const core = p as unknown as Payloads["mark.core"];
+      const id = this.tables.here(core.id);
+      const e = this.tables.db.get<{ seq: number; at: Instant }>("SELECT seq, at FROM core_events WHERE memory_id = ? AND action = ? AND at = ? ORDER BY seq DESC LIMIT 1", id, core.action, momentOf(this.tables, nameOf(a)));
+      if (e !== undefined) this.tables.markApplied(mergeActionId("cmp_arrived", coreRowId(id, e)), seq, this.store.now(), ROW);
+      return;
+    }
+    const row = a.kind === "night" ? `night_${p.id}` : a.kind === "reflection" ? `reflection_${p.id}_${p.shareState}` : null;
+    if (row !== null) this.tables.markApplied(mergeActionId("cmp_arrived", row), seq, this.store.now(), ROW);
+  }
+
+  /**
+   * A row of another computer's that said everything there is about its memory
+   * here: only then is this computer's own row of it no news (`merge/queue.ts`,
+   * `theirs`). Asked as it lands, since later nothing tells what it said: a
+   * feeling noted here before was taken for theirs, by its time, and never
+   * went (2027-01-01).
+   */
+  private dated: Store | null = null;
+  private saidAll(a: AnyAction): boolean {
+    if (!a.id.startsWith("mrg_") || (a.kind !== "save" && a.kind !== "card.save" && a.kind !== "handoff.write")) return false;
+    const p = a.payload as Payloads["save"];
+    return saysAllOf((this.dated ??= withDaysKept(this.store)), this.tables, p.memory, p.names ?? [], p.strength, aboutOfRow(p.memory, p.marks, a.at));
+  }
+
+  /**
+   * A memory sent again after an undo, and less of it than there is here. What
+   * was noted of it meanwhile may have lost its words in the log while it was
+   * deleted, so whoever undid that from afar never hears it, and nobody else
+   * knows: this computer's rows are owed once more. It ends by itself: a row
+   * goes only where there is more here, and the same one only once. (Builders D and E.)
+   */
+  private moreAfterAnUndo(a: AnyAction): void {
+    if (!a.id.startsWith("mrg_") || (a.kind !== "save" && a.kind !== "card.save") || onAccount(this.store)) return;
+    const asks = asksOf(this.store, this.tables.here((a.payload as Payloads["save"]).memory.id));
+    if (asks.undone.size > 0 && asks.standing.length === 0 && this.tables.get(STATE.ROWS_OWED) === undefined) this.tables.set(STATE.ROWS_OWED, "new");
+  }
+
   private one(a: AnyAction, seq: number | null, receivedAt: Instant | null): Became {
     const out = this.decide(a, seq, receivedAt);
     // Waits for the undo of a delete, or never lands: what it says now is that newer words stand for what was deleted.
@@ -330,7 +405,10 @@ class Run {
       this.keep(a.id, on.length === 0 ? a : { ...a, needs: [...new Set([...on, ...a.needs])] }, out, seq, receivedAt);
       return out.is;
     }
-    this.tables.markApplied(a.id, seq, this.store.now(), out.why ?? out.is);
+    const all = this.saidAll(a);
+    this.tables.markApplied(a.id, seq, this.store.now(), all ? ROW : (out.why ?? out.is));
+    if (!all) this.moreAfterAnUndo(a);
+    this.alsoAsRow(a, seq);
     // The account took words about it after its erase, so it has the memory.
     if (a.payload !== null) for (const r of a.words) othersHaveIt(this.tables, this.tables.here(r), this.store.now(), seq, r);
     noteNightTold(this.tables, a);
@@ -339,19 +417,24 @@ class Run {
     return out.is;
   }
 
-  private decide(a: AnyAction, seq: number | null, receivedAt: Instant | null): Outcome | "blank" | "moot" {
+  private decide(whole: AnyAction, seq: number | null, receivedAt: Instant | null): Outcome | "blank" | "moot" {
     // First, whatever else is wrong with it: an entry kept aside would bring an erased memory's words back.
-    if (a.payload !== null && a.words.some((r) => presence(this.store, this.tables, r) === "gone")) return "moot";
+    if (whole.payload !== null && whole.words.some((r) => presence(this.store, this.tables, r) === "gone")) return "moot";
+    const a = reasonCutFor(whole, (r) => presence(this.store, this.tables, r) === "gone");
     if (a.format > ENTRY_FORMAT) return { is: "aside", reason: "newer-format", retry: true };
     if (!isActionKind(a.kind)) return { is: "aside", reason: "unknown-kind", retry: true };
     if (a.payload === null) return "blank";
     const fault = payloadFault(a.kind, a.payload);
     if (fault !== null) return { is: "aside", reason: `payload:${fault}`, retry: true };
+    // A starter note this store doesn't have, or has in its person's own words: nothing to wait for.
+    if (a.needs.some((r) => isNotHere(this.tables, r))) return { is: "already", why: "starter-not-here" };
     const found = a.needs.map((r) => presence(this.store, this.tables, r));
+    // Between two memories, and only ids: the one that is left still gave way, or didn't.
+    const between = (a.kind === "settle" || a.kind === "settle.undo") && a.words.length === 0 && found.includes("here");
     // What it is about was erased here: delete beats edit, in either order.
-    if (found[0] === "gone") return "moot";
+    if (found[0] === "gone" && !between) return "moot";
     if (found.includes("absent")) return { is: "waiting", reason: "not-here-yet" };
-    if (found.includes("held")) return { is: "waiting", reason: "on-a-delete" };
+    if (found.includes("held") && !between) return { is: "waiting", reason: "on-a-delete" };
     return this.handle(a as Action, seq, receivedAt, a.needs.filter((_, i) => found[i] === "gone"));
   }
 
@@ -382,23 +465,11 @@ class Run {
       return;
     }
     // Never a delete: one of those that can't be done yet is looked at each time.
-    const over = out.is === "waiting" && !KINDS_PAST_FULL.has(String((action as AnyAction).kind)) && this.tables.kept(id)?.state !== "waiting" && this.count() >= MAX_WAITING;
+    const over = out.is === "waiting" && out.reason !== NO_FOLDER && !KINDS_PAST_FULL.has(String((action as AnyAction).kind)) && this.tables.kept(id)?.state !== "waiting" && this.count() >= MAX_WAITING;
     const as = over ? { is: "aside" as const, reason: OVERFLOW, retry: true } : out;
     this.tables.keep({ id, action, state: as.is, reason: as.reason, retry: as.is === "aside" && as.retry, seq, receivedAt, at: this.store.now(), build: runningBuild() });
     this.counts[out.is] += 1;
   }
-}
-
-/** Every id an entry names, in its payload too: a night, a reflection or a disputed pair is in neither list. */
-function idsIn(a: AnyAction): Set<Ref> {
-  const ids = new Set<Ref>([...a.needs, ...a.words]);
-  const walk = (v: unknown): void => {
-    if (typeof v === "string") {
-      if (v.length <= 128 && /^[a-z]{2,4}_\S+$/.test(v)) ids.add(v);
-    } else if (typeof v === "object" && v !== null) for (const x of Object.values(v)) walk(x);
-  };
-  walk(a.payload);
-  return ids;
 }
 
 class SaidNo extends Error {}
