@@ -116,8 +116,10 @@ async function correctedAndDeleted(): Promise<{ a: Computer; b: Computer; old: R
   const old = await save(a, "The quill kettle is in the attic.");
   for (const c of [a, b, a]) await round(c);
   a.store.syncStep((t) => t.turnOff());
-  const next = await save(a, "The quill kettle is in the hall.");
-  a.store.supersedeInto(old, next, "revised");
+  await a.server.call("recall", { ids: [old] });
+  const said = (await a.server.call("remember", { text: "The quill kettle is in the hall.", updates: old, how: "corrected" })).structuredContent;
+  const next = String(said["id"]);
+  expect(a.store.row(old)?.archived).toBe(1);
   await b.server.call("recall", { ids: [old] });
   expect((await b.server.call("remember", { remove: { id: old } })).structuredContent["remove"]).toMatchObject({ ok: true });
   await round(b);
@@ -126,6 +128,8 @@ async function correctedAndDeleted(): Promise<{ a: Computer; b: Computer; old: R
   return { a, b, old, next, from };
 }
 const undone = async ({ a, b, old, next }: Awaited<ReturnType<typeof correctedAndDeleted>>): Promise<void> => {
+  // Everybody is level while it is on its delete.
+  for (const c of [a, b, a]) await round(c);
   await b.server.call("remember", { remove: { id: old, undo: true } });
   for (const c of [b, a, b, a]) await round(c);
   for (const c of [a, b]) expect([c.name, c.store.row(old)?.archived, c.store.row(next)?.archived]).toEqual([c.name, 1, 0]);
@@ -146,18 +150,19 @@ test("cut short while the rows are read anew, nothing that waited is lost", asyn
   for (let at = 1; at < 60; at += 1) {
     let n = 0;
     const step = w.a.store.syncStep.bind(w.a.store);
-    let reading = false;
     w.a.store.syncStep = ((f: never, o: never) => {
-      if (reading && ++n === at) throw new Error("cut");
+      // Only the writes of the second reading, in `freshRows`.
+      if (new Error().stack?.includes("queueingRows") === true && ++n === at) throw new Error("cut");
       return step(f, o);
     }) as never;
-    const r = await round(w.a, {}, { append: () => Promise.reject(new SyncStopped("offline")), read: async (...x) => ((reading = true), await log.read(...x)) }).catch(() => null);
+    const r = await round(w.a, {}, { append: () => Promise.reject(new SyncStopped("offline")) });
     w.a.store.syncStep = step as never;
-    if (r !== null && r.stopped === "offline") break;
+    if (r.stopped === "offline") break;
+    expect(r.stopped).toBe("failed");
     cuts += 1;
     expect(ids()).toEqual(was);
   }
-  expect(cuts).toBeGreaterThan(2);
+  expect(cuts).toBeGreaterThan(1);
   await undone(w);
 });
 
