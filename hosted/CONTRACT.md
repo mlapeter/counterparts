@@ -1629,8 +1629,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       a minute, then after 5, 15 and 60, then every six hours. Words still
       there a day after the erase are said there too, once a day.
     - **What it costs others.** While it writes over, the store's own calls wait behind it, and a save from another process
-      waits: two seconds as a rule and four at the very most, inside the five it waits. On a machine so busy that the process
-      for it is slow to start, the store's own calls wait for that too, up to ten seconds. The erase's own rebuild holds saves
+      waits: two seconds as a rule and four at the very most, inside the five it waits. The process
+      that does it is started before that, with nobody waiting for it, however long it takes. The erase's own rebuild holds saves
       longer than that, and has no such limit: on a slow disk it can pass the five seconds, and that save fails.
     - **Owed after a restart too** (`side_files` in the accounts database: a round and times, no words). With backups on, each
       store nothing was noted for is looked at once after a start, which also clears what older builds left.

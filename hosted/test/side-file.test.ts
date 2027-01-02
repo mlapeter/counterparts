@@ -101,7 +101,7 @@ async function bench(run: (b: Bench) => Promise<void>, much = 400): Promise<void
         aside: (_id, fn) => fn(),
         now: () => clock.at,
         onError: (_id, err) => faults.push((err as Error).message),
-        onClear: (id) => cleared.push(id),
+        onClear: (id) => void cleared.push(id),
         ...(bounds === undefined ? {} : { bounds }),
       });
     await run({ file, db, backup, accounts, id: made, clock, faults, cleared, side });

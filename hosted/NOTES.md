@@ -1780,14 +1780,19 @@ next round began only 124 s after the erase. Each backup restored the same as th
 
 **Six of fourteen runs before those never cleared it**, in the quarter hour they were watched. The laptop was very busy (load
 about 60), the process was killed 4 s after it was asked for, before it had begun, and the next try was six hours off. So
-the 4 s now count from when the process says it has begun (it gets 10 s for its start), and a try that failed is made again
-after 1, 5, 15 and 60 minutes, and only then every six hours. Held back 6 s at its start it clears the file; held back 12 s it
-is killed at 10 s. The ten runs above have both changes, on a quieter laptop; the busy one was not made again.
+now the process is started first, with nobody waiting for it (it gets 30 s), the store's queue is entered only when it says it
+has begun, and the 4 s count from there; and a try that failed is made again after 1, 5, 15 and 60 minutes, and only then
+every six hours. The ten runs above were on a quieter laptop, and before the start was moved out of the queue; the busy one
+was not made again.
 
 How long a save can be held up, on a laptop with Node 24.22.1, another process saving every 3 ms: the slowest save took 22 ms
 with 5 MB to write over, 122 ms with 63 MB, 364 ms with 211 MB. The rebuild an erase does (`VACUUM`) held one 359 ms at 48 MB,
-where the overwriting held it 121 ms. It stops itself after 2 s, and its process is killed 4 s after it began; a save from
+where the overwriting held it 121 ms. It stops itself after 2 s, and its process is killed 4 s after it was told to begin (one stopped dead: 4.0 s), which is the longest a person's own call can wait; a save from
 another process waits 5 s, then fails. **Owed: one measurement of both on the server's own disk.**
+
+After a start every store is noted at once. 500 of them, each with its file held open by a reader: half with words behind their
+round took 85 s in all, one after the other, and the server's own thread was never held longer than 96 ms; with nothing behind
+any, 29 s and 11 ms. A store with nothing of an older round is seen to be clear by reading, without a process.
 
 - **The limit, 1 GB**, is above what Litestream lets a `-wal` grow to (about 500 MB), so in practice the 2 s are the limit. What
   was written over by then stays so, but the next try begins at the same place: on a disk too slow for it the words stay
