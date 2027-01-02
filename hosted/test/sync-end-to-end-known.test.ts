@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Book, DAY, HOUR, World, alike, correct, dreamOf, drawOn, feel, filesSaying, forget, forgetAgain, level, nightQuoting, recalled, save, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
+import { Book, DAY, HOUR, World, alike, correct, dreamOf, drawOn, feel, filesSaying, forget, forgetAgain, level, nightQuoting, recalled, save, settled, standing, takeBack, undo } from "./sync-end-to-end-kit.js";
 import type { Machine, Online, Person, Place } from "./sync-end-to-end-kit.js";
 
 interface Home {
@@ -650,6 +650,54 @@ known("K-14", "two cards of one name, put together by the laptop's night and tak
   await level(laptop, desk);
   assert.deepEqual(await Promise.all(everywhere.map(live)), everywhere.map(() => twins));
 }, true);
+for (const cite of [true, false])
+  (cite ? known : holds)("K-15", `erased on the laptop by its own clock while sync is off there, taken back in time on the phone: the reflection that told it${cite ? " and named it" : ""} is whole again on the laptop, as it is elsewhere`, async (h) => {
+    const { w, laptop, desk, online, everywhere } = h;
+    const ids = [await save(laptop, BARREL), await save(desk, PRESS)];
+    await level(laptop, desk);
+    assert.ok(await nightQuoting(desk, ids, { cite }));
+    await daysLater(h);
+    await forget(desk, ids[0]!);
+    await level(desk, laptop);
+    await laptop.syncOff();
+    await w.pass(20 * HOUR);
+    await undo(online, ids[0]!);
+    await level(desk);
+    for (let d = 0; d < 2; d += 1) {
+      await w.pass(26 * HOUR);
+      await laptop.worker();
+    }
+    await is([laptop], ids[0]!, "erased");
+    await laptop.syncOn();
+    await daysLater(h);
+    await daysLater(h);
+    await is(everywhere, ids[0]!, "live");
+    await alike(...everywhere);
+  });
+// The desk had the night and went offline before it was sent. Back, it has things to read first, so the account doesn't
+// give it the night again yet: its dream stays held, but its reflection, which names that dream, goes. Then the laptop,
+// which dreamed the same night meanwhile, is given it, and the desk takes its own dream back: no one will ever have it.
+for (const erased of [false, true])
+  known("K-16", `the desk dreams, is offline before its night is told, and the laptop dreams that night instead: what the desk reflected waits nowhere for a dream that was taken back${erased ? ", also once what it told is erased" : ""}`, async (h) => {
+    const { w, laptop, desk, online, everywhere } = h;
+    const ids = [await save(laptop, BARREL), await save(desk, PRESS)];
+    await level(laptop, desk);
+    assert.ok(await nightQuoting(desk, [ids[0]!], { cite: true }));
+    desk.offline = true;
+    await w.pass(2 * HOUR);
+    assert.ok(await nightQuoting(laptop, [ids[1]!], { cite: true }));
+    await save(online, ATTIC);
+    await w.pass(2 * HOUR);
+    desk.offline = false;
+    await desk.cli(["sync", "--now"]);
+    await laptop.cli(["sync", "--now"]);
+    await allDays(w, [laptop, desk]);
+    if (erased) await forget(online, ids[0]!);
+    await allDays(w, [laptop, desk]);
+    for (const p of everywhere) await settled(p, ["undone", "erased", "too-late"]);
+    await alike(...everywhere);
+    if (erased) await w.nothingOfErased();
+  });
 known("K-12", "the laptop is closed as its sign-in is renewed, and opened the next morning: it is still signed in", async ({ w, laptop, desk }) => {
   await w.pass(2 * HOUR);
   const id = await save(laptop, ATTIC);
