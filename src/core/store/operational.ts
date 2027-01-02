@@ -561,7 +561,8 @@ export const DDL: readonly string[] = [
    )`,
   `CREATE INDEX IF NOT EXISTS dreams_day ON dreams (day)`,
   // v8: every change a dream made, in order, with what undoing it needs — ids
-  // and numbers only in `detail`, never words. `undone` marks a reversed row.
+  // and numbers only in `detail`, never words, but for a `belief-candidate`
+  // (its statement and a name; `reflection-words.ts#clearCandidates`). `undone` marks a reversed row.
   `CREATE TABLE IF NOT EXISTS dream_changes (
      dream_id TEXT NOT NULL REFERENCES dreams(id),
      seq      INTEGER NOT NULL,
