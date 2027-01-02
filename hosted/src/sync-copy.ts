@@ -27,7 +27,7 @@ import { markWakeBehind } from "../../src/core/self/behind.js";
 import { applyIncoming, retryAside } from "../../src/core/sync/apply.js";
 import { finishDeletes, settleDeletes } from "../../src/core/sync/deletes.js";
 import { nightsAfter, nightsBefore } from "../../src/core/sync/nights.js";
-import { queueRows } from "../../src/core/sync/merge/queue.js";
+import { queueingRows } from "../../src/core/sync/merge/queue.js";
 import { MAX_BATCH } from "../../src/core/sync/wire.js";
 import { foldWal, isLocked, openDb } from "../../src/core/store/db.js";
 import { paths } from "../../src/core/store/paths.js";
@@ -49,7 +49,7 @@ const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 /** Everything this store has done into its log. Inside the store's turn. */
 export async function drain(store: Store): Promise<void> {
-  while (sendSome(store)) await breathe();
+  while (await sendSome(store)) await breathe();
 }
 
 /**
@@ -67,13 +67,16 @@ export async function sendAgain(store: Store): Promise<void> {
 }
 
 /** One page of the queue into the log. True: there is more. */
-function sendSome(store: Store): boolean {
+async function sendSome(store: Store): Promise<boolean> {
   const log = new StoreLog(store);
   if (!log.started()) return false;
   const fill = store.syncRead((t) => t.get(FILL_KEY));
   if (typeof fill === "string") {
     // What the memory held before its log began, or before the log was emptied. Marked done only after: cut short, it runs again, and makes the same ids.
-    const { left } = queueRows(store, fill === "again" ? { again: true } : {});
+    const steps = queueingRows(store, fill === "again" ? { again: true } : {});
+    let step = steps.next();
+    for (; step.done !== true; step = steps.next()) await breathe();
+    const { left } = step.value;
     store.syncStep((t) => {
       log.freshIds(t);
       t.set(FILL_KEY, null);

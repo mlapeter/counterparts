@@ -102,7 +102,35 @@ export interface ReadOptions {
 }
 
 export function readRows(store: Store, opts: ReadOptions): RowsRead {
+  return atOnce(readingRows(store, opts));
+}
+
+/**
+ * The same, stopping whenever it has run for `STEP_MS`, for a server whose
+ * other people wait meanwhile. The store must not change between two steps:
+ * only inside its own turn.
+ */
+export function readingRows(store: Store, opts: ReadOptions): Generator<void, RowsRead> {
   return new Reader(store, opts).read();
+}
+
+/** How long one step of a long read or write may hold everyone else up. */
+const STEP_MS = 25;
+/** True when it is time to stop for the others; the clock then starts again. */
+export function stepClock(): () => boolean {
+  let from = performance.now();
+  return () => {
+    if (performance.now() - from < STEP_MS) return false;
+    from = performance.now();
+    return true;
+  };
+}
+/** Every step, one after the other. */
+export function atOnce<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const s = steps.next();
+    if (s.done === true) return s.value;
+  }
 }
 
 /**
@@ -142,6 +170,7 @@ class Reader {
   private readonly kept = new Set<Ref>();
   private secret: string | undefined;
   private whole = false;
+  private readonly timeUp = stepClock();
   private keptSentences: readonly string[] | undefined;
 
   constructor(store: Store, opts: ReadOptions) {
@@ -158,35 +187,45 @@ class Reader {
     });
   }
 
-  read(): RowsRead {
+  *read(): Generator<void, RowsRead> {
     this.whole = true;
     this.deletes();
-    const rows = this.store
-      .list()
-      .flatMap((id) => {
-        const row = this.readable(id);
-        return row === null ? [] : [row];
-      })
-      .sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
+    const rows: MemoryRow[] = [];
+    yield* this.each(this.store.list(), (id) => {
+      const row = this.readable(id);
+      if (row !== null) rows.push(row);
+    });
+    rows.sort((x, y) => bornAt(x) - bornAt(y) || (x.id < y.id ? -1 : 1));
     const page = findPageRow(this.store);
-    for (const row of rows) {
-      if (row.id === page || this.roleOf(row) === "entity") continue;
+    yield* this.each(rows, (row) => {
+      if (row.id === page || this.roleOf(row) === "entity") return;
       const why = this.mayGo(row);
-      if (why === null) continue;
+      if (why === null) return;
       this.kept.add(row.id);
       this.stays(row.id, why);
-    }
+    });
     const sent: MemoryRow[] = [];
     for (const cards of [true, false]) {
-      for (const row of rows) if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
+      yield* this.each(rows, (row) => {
+        if (row.id !== page && (this.roleOf(row) === "entity") === cards && this.one(row)) sent.push(row);
+      });
     }
-    for (const row of sent) this.whatBecameOf(row);
-    for (const row of sent) this.marks(row);
-    this.pairs();
+    yield* this.each(sent, (row) => this.whatBecameOf(row));
+    yield* this.each(sent, (row) => this.marks(row));
+    yield* this.pairs();
     if (page !== null) this.page(page);
+    yield;
     this.nights();
-    this.settings();
+    yield;
+    yield* this.settings();
     return { drafts: this.drafts, left: this.left };
+  }
+
+  private *each<T>(all: Iterable<T>, f: (x: T) => void): Generator<void> {
+    for (const x of all) {
+      f(x);
+      if (this.timeUp()) yield;
+    }
   }
 
   readOne(id: Ref): readonly ActionDraft[] {
@@ -450,7 +489,7 @@ class Reader {
 
   // ── two memories and what is between them ─────────────────────────────────
 
-  private pairs(): void {
+  private *pairs(): Generator<void> {
     const { store } = this;
     for (const [id, links] of store.sameLinksOf([...this.going])) {
       for (const l of links) {
@@ -460,7 +499,9 @@ class Reader {
       }
     }
     const settles = store.contradictionSettles({ limit: NO_LIMIT });
+    yield;
     for (const c of store.contradictions({ limit: NO_LIMIT }).reverse()) {
+      if (this.timeUp()) yield;
       if (c.state === "withdrawn") continue;
       if (!this.going.has(c.a) || !this.going.has(c.b)) {
         this.stays(c.id, "other-side-left");
@@ -585,7 +626,7 @@ class Reader {
 
   // ── the rest ──────────────────────────────────────────────────────────────
 
-  private settings(): void {
+  private *settings(): Generator<void> {
     const { store } = this;
     for (const key of SETTINGS_THAT_TRAVEL) {
       const one = store.getMeta(key);
@@ -606,6 +647,7 @@ class Reader {
     }
     type Use = { memory_id: string; date: string; tier: Payloads["use"]["tier"]; session: string | null; cued: number; at: number };
     for (const u of store.syncRead((t) => t.db.all<Use>("SELECT * FROM sync_uses ORDER BY date, memory_id")) ?? []) {
+      if (this.timeUp()) yield;
       if (this.going.has(u.memory_id)) this.put(`use_${u.memory_id}_${u.date}_${u.tier}`, u.at, { kind: "use", payload: { id: u.memory_id, on: u.date, tier: u.tier, session: u.session, cued: u.cued === 1 } });
     }
   }

@@ -7,7 +7,7 @@
 import { needsOf, wordsOf } from "../kinds.js";
 import { strayIn } from "../travel.js";
 import { ENTRY_FORMAT } from "../types.js";
-import { readRows } from "./rows.js";
+import { atOnce, readingRows, stepClock } from "./rows.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, AnyAction, ComputerId, Instant } from "../types.js";
@@ -25,30 +25,56 @@ export interface QueuedRows {
  * new. All of it or none (one transaction), and safe to call twice.
  */
 export function queueRows(store: Store, opts: { readonly again?: boolean } = {}): QueuedRows {
+  if (store.syncRead((t) => t.on()) !== true) return { queued: 0, left: [] };
+  return store.syncStep(() => atOnce(queueingRows(store, opts)));
+}
+
+/** Entries to one transaction. */
+const STEP_ROWS = 200;
+
+/**
+ * THE SAME IN STEPS, for the online memory: everybody's calls share one thread
+ * there, and 17,000 memories held it for ten seconds. Each step that writes is
+ * a transaction of its own. CUT SHORT, RUN IT AGAIN: the ids are the same, what
+ * is in the queue already stays where it is, and the rest goes in behind it, in
+ * the same order. Whoever runs it notes that it is done only after the last
+ * step, and runs it inside the store's own turn (`rows.ts#readingRows`).
+ */
+export function* queueingRows(store: Store, opts: { readonly again?: boolean } = {}): Generator<void, QueuedRows> {
   const computer = store.syncRead((t) => (t.on() ? t.computer() : null)) ?? null;
   if (computer === null) return { queued: 0, left: [] };
-  return store.syncStep((tables) => {
-    const { drafts, left } = readRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
-    const at = store.now();
-    const refused: LeftBehind[] = [];
-    let queued = 0;
-    // A row another computer's reader sent here, and that hasn't changed since, is in the log already.
-    const theirs = opts.again === true ? new Set<string>() : new Set(tables.db.all<{ id: string }>("SELECT action_id AS id FROM sync_applied WHERE seq IS NOT NULL AND action_id LIKE 'mrg%'").map((r) => whatOf(r.id)));
-    for (const draft of drafts) {
-      if (theirs.has(whatOf(draft.id as string)) && !tables.seen(draft.id as string)) continue;
-      const action = envelope(draft, computer, at);
-      const stray = strayIn(action.payload);
-      // Never sent with a folder's path or a lived day in it. Named, so it is not a silent loss.
-      if (stray !== null) refused.push({ id: action.id, why: `must-not-travel:${stray}` });
-      else if (tables.enqueue(action, at) || (opts.again === true && putBack(tables, action, at))) {
-        queued += 1;
-        // Kept here once, for a reason that no longer holds: it goes, and what is done to it from now on goes too.
-        const sent = (action.payload as { memory?: { id?: string } }).memory?.id;
-        if (sent !== undefined) tables.unkeep(sent);
-      }
+  const { drafts, left } = yield* readingRows(store, { computer, heldBack: (id) => store.heldBack(id), folderFenced: (f) => store.folderFenced(f) });
+  yield;
+  const at = store.now();
+  const refused: LeftBehind[] = [];
+  let queued = 0;
+  // A row another computer's reader sent here, and that hasn't changed since, is in the log already.
+  const theirs = new Set<string>();
+  if (opts.again !== true) for (const r of store.syncRead((t) => t.db.all<{ id: string }>("SELECT action_id AS id FROM sync_applied WHERE seq IS NOT NULL AND action_id LIKE 'mrg%'")) ?? []) theirs.add(whatOf(r.id));
+  const one = (tables: SyncTables, draft: ActionDraft): void => {
+    if (theirs.has(whatOf(draft.id as string)) && !tables.seen(draft.id as string)) return;
+    const action = envelope(draft, computer, at);
+    const stray = strayIn(action.payload);
+    // Never sent with a folder's path or a lived day in it. Named, so it is not a silent loss.
+    if (stray !== null) refused.push({ id: action.id, why: `must-not-travel:${stray}` });
+    else if (tables.enqueue(action, at) || (opts.again === true && putBack(tables, action, at))) {
+      queued += 1;
+      // Kept here once, for a reason that no longer holds: it goes, and what is done to it from now on goes too.
+      const sent = (action.payload as { memory?: { id?: string } }).memory?.id;
+      if (sent !== undefined) tables.unkeep(sent);
     }
-    return { queued, left: [...left, ...refused] };
-  });
+  };
+  for (let i = 0; i < drafts.length; ) {
+    i = store.syncStep((tables) => {
+      const timeUp = stepClock();
+      let n = i;
+      do one(tables, drafts[n++] as ActionDraft);
+      while (n < drafts.length && n - i < STEP_ROWS && !timeUp());
+      return n;
+    });
+    yield;
+  }
+  return { queued, left: [...left, ...refused] };
 }
 
 /** A merge action's id without whose it is: one row at one revision, whichever computer read it. */
