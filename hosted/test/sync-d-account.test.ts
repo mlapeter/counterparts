@@ -18,6 +18,7 @@ import { syncRound, turnOn } from "../../src/adapters/sync/round.js";
 import type { RoundReport } from "../../src/adapters/sync/round.js";
 import { writeSignIn } from "../../src/adapters/sync/sign-in-file.js";
 import { signInLost, syncNotes, syncState } from "../../src/adapters/sync/state.js";
+import { useHome } from "./own-home.js";
 import { Store } from "../../src/core/store/index.js";
 import { SYNC_ACCOUNT_HEADER } from "../../src/core/sync/wire.js";
 import { call, save, signInComputer } from "./sync-b-kit.js";
@@ -26,11 +27,13 @@ import { rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 let root: string;
+let back: () => void;
 let r: Rig;
 let ann: SignedIn;
 let bob: SignedIn;
 before(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-sync-d-account-"));
+  back = useHome(join(root, "home"));
   r = await rig(join(root, "hosted"), { sync: true });
   // The install's own file, beside every store here: the folder settings are looked for next to it.
   writeFileSync(join(root, "claude-code.json"), "{}");
@@ -39,6 +42,7 @@ before(async () => {
 });
 after(async () => {
   await r.close();
+  back();
   rmSync(root, { recursive: true, force: true });
 });
 async function who(email: string): Promise<SignedIn> {
