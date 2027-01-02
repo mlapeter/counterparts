@@ -10,9 +10,10 @@ import { heardHere } from "../named.js";
 import { isCard } from "../describe.js";
 import { envelope, mergeActionId, newActionId } from "../record.js";
 import { FOLDERS_UNREAD, ROW, STATE, readJson } from "../tables.js";
-import { noteCopy } from "../page-cut.js";
+import { noteCopy, sentCopy } from "../page-notes.js";
 import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
+import { hashText } from "../../store/prose.js";
 import { stillOwed } from "./still-owed.js";
 import { addedAt, atOnce, readRows, readingRows, renewed, withoutMark } from "./rows.js";
 import { Schemas, TWINS_MERGED_KEY, repairBirthKindSubjects } from "../../schemas/index.js";
@@ -267,7 +268,15 @@ export function* queueingRows(store: Store, opts: QueueOptions = {}): Generator<
       yield;
     }
   }
-  if (pages.size > 0) store.syncStep((t) => pages.forEach((copy, full) => noteCopy(t, full, copy)));
+  if (pages.size > 0) {
+    store.syncStep((t) => {
+      // One the log has by its moment isn't sent twice, and an erase may have cut it since: that the others haven't heard.
+      const going = new Set(t.notGone(["page.write"]).flatMap((w) => ((b) => (typeof b === "string" ? [hashText(b)] : []))((readJson(w.action)?.payload as { body?: unknown } | null | undefined)?.body)));
+      pages.forEach((copy, full) => {
+        if (sentCopy(t, full)?.cut !== true || going.has(copy.of)) noteCopy(t, full, copy);
+      });
+    });
+  }
   if (owed) store.syncStep((t) => t.set(STATE.FOLDERS_OWED, JSON.stringify({ folders: store.foldersSet(), again: opts.again === true })));
   return { queued, left: [...left, ...refused] };
 }

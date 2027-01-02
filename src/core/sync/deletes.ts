@@ -39,7 +39,7 @@ import { markWakeBehind } from "../self/behind.js";
 import { clearStaleWake } from "../self/index.js";
 import { cutTitles, restoreTitles } from "../self/deleted-titles.js";
 import { dropMentions, findMentions, recordMentions } from "../self/mentions.js";
-import { isSelfPageRow, readSelfPage } from "../self/page.js";
+import { isSelfPageRow, readStoredPage } from "../self/page.js";
 import { daySummaries } from "../self/writer.js";
 import { SAME_SAID, otherWordsOf } from "../store/joined-copies.js";
 import type { Outcome } from "./apply.js";
@@ -63,7 +63,7 @@ function hideAround(store: Store, id: Ref): Ref[] {
   const doc = store.heldProse(id);
   let chapters: Ref[] = [];
   try {
-    const found = findMentions(store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, readSelfPage(store), daySummaries(store, { unhidden: true }));
+    const found = findMentions(store, id, doc === null ? null : { title: doc.title ?? null, body: doc.body }, readStoredPage(store), daySummaries(store, { unhidden: true }));
     recordMentions(store, id, found, store.now());
     chapters = found.chapters.map((c) => c.id);
   } catch {

@@ -311,7 +311,7 @@ export function asksStillOpen(question: string): boolean {
   return STILL_OPEN_QUESTIONS.has(folded);
 }
 import { limitsSharing } from "../../core/excerpt.js";
-import { CONDITION_LINE, conditionOf, listedAs } from "../../core/said-line.js";
+import { AWAY_LINE, CONDITION_LINE, conditionOf, listedAs } from "../../core/said-line.js";
 import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY, wakeShown } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
@@ -2868,6 +2868,7 @@ export class McpServer {
         if (!known) {
           return { ok: false, reason: "not-shown", detail: `${id} was not shown in this conversation: recall the handle "${DELETED_HANDLE}" to see what can still be brought back.` };
         }
+        const rewritten = this.counterpart.self.rewrittenWithout(id);
         const out = releaseHold(store, id);
         this.emit("mcp.remember.remove", id, { ok: out.ok, reason: out.reason, undo: true });
         if (!out.ok && out.reason === "waits-for-account") {
@@ -2889,7 +2890,7 @@ export class McpServer {
         this.dropHeldNotice(id);
         // WHAT WAS WRITTEN ABOUT IT (DEL1): the wake shows those sentences again; what was cut stays cut, and says so.
         for (const c of out.copies) this.counterpart.dropMentionsOf(c);
-        const said = undoMentionWords(this.counterpart.dropMentionsOf(id));
+        const said = undoMentionWords(this.counterpart.dropMentionsOf(id), rewritten);
         // THE TITLES THE DELETE TOOK OFF (DEL2) come back: that cut was the delete's own, not one asked for.
         const titles = [id, ...out.copies].reduce((n, x) => n + this.counterpart.restoreTitlesOf(x), 0);
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
@@ -2950,10 +2951,10 @@ export class McpServer {
       // them out from now on and the night rewrites them. "Remove it now"
       // (`now`) cuts them at once — on a second ask too, a turn later.
       const words = store.heldProse(id);
-      const mentioned = this.counterpart.recordMentionsOf(id, words);
+      const mentioned = this.counterpart.recordMentionsOf(id, words, cutNow);
       // Its joined exact copies went with it (2026-12-23): a copy can have a title of its own.
       const copies = out.copies.map((c) => ({ id: c, words: store.heldProse(c) }));
-      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words);
+      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words, cutNow);
       // A TITLE THAT QUOTES IT (DEL2, 2026-12-15): a chapter, or its summary,
       // named after the memory loses that name at once — a name is not prose
       // and does not wait for the night; an undo puts it back.
@@ -4321,11 +4322,11 @@ export class McpServer {
     return listedAs(this.asksOf(id), title);
   }
 
-  /** What it and its newer versions ask of who may be told, without what a reader isn't shown of them. */
+  /** What it and its newer versions ask of who may be told, without what a reader isn't shown of them (`recall/standing.ts#versionsOver`). */
   private asksOf(id: string): readonly string[] {
     const store = this.counterpart.store.asShown();
     const pending = pendingKeys(store);
-    return requestsOf(store, id, (x, body) => shownBody(store, x, body, pending));
+    return requestsOf(store, id, (x, body) => shownBody(store, x, body, pending), (x) => this.folderShut(x));
   }
 
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED, modeDefaulted = false): ToolResult {
@@ -4998,7 +4999,8 @@ export class McpServer {
       ...(result.reason === "no-argument"
         ? { refused: `Send a question (${RECALL_MODE_WORDS}), or ids, or a handle.` }
         : {}),
-      memories: bounded.memories.map((m) => ({ ...m })),
+      // Opened whole, its own request is in its words; that a newer one in a folder that's off asks for care is nowhere else.
+      memories: bounded.memories.map(({ id, ...m }) => ({ id, ...(this.asksOf(id).includes(AWAY_LINE) ? { condition: AWAY_LINE } : {}), ...m })),
       /** The label the ruling of 2026-09-04 put on every delivered chapter,
        *  glossed once here so `journal: true` on a row is not a bare boolean the
        *  reader has to guess the meaning of (`deliberate.ts#JOURNAL_GLOSS`).

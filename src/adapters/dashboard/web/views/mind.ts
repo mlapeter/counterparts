@@ -732,7 +732,7 @@ function dateOfMs(at: number, zone: string): string | null {
  *
  * `pageVersions()` already says who wrote each archived body and why; the
  * calendar date comes from the same durable `self.page.revised` rows, matched
- * the same way (the write that produced version `seq` recorded `version: seq - 1`).
+ * the same way (the write that produced a version recorded `PageVersion.wroteAs`).
  * A cleared page has no standing row and keeps its history, so the timeline
  * still draws.
  */
@@ -770,8 +770,8 @@ function pageHistory(src: DashboardSource, page: ReturnType<DashboardSource["sel
     n: i + 1,
     seq: v.seq,
     current: false,
-    day: onDay.get(v.seq - 1) ?? (i > 0 ? (versions[i - 1] as PageVersion).day : null),
-    date: at.has(v.seq - 1) ? dateOfMs(at.get(v.seq - 1) as number, zone) : null,
+    day: onDay.get(v.wroteAs) ?? (i > 0 ? (versions[i - 1] as PageVersion).day : null),
+    date: at.has(v.wroteAs) ? dateOfMs(at.get(v.wroteAs) as number, zone) : null,
     by: v.by,
     reason: v.reason,
     body: v.body,

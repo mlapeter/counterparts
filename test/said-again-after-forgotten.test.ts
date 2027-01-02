@@ -27,6 +27,7 @@ import { supersede } from "../src/core/reconsolidation.js";
 import { strength } from "../src/core/physics/index.js";
 import { REMOVAL_HOLD_MS } from "../src/core/store/index.js";
 import { rowToPhysics } from "../src/core/store/operational.js";
+import { AWAY_LINE } from "../src/core/said-line.js";
 
 const DAY = 86_400_000;
 const SCOPE = "/work/said-again";
@@ -514,12 +515,35 @@ describe("old words said again after a newer memory took their place", () => {
       expect(String(said["note"])).toEndWith(" condition: what the memory says of who may be told.");
     }
     writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "off", { at: today() }));
-    for (const r of await both()) expect(JSON.stringify(r)).not.toMatch(/Bram|condition/u);
+    for (const r of await both()) {
+      expect(JSON.stringify(r)).not.toMatch(/Bram|Nail by the door/u);
+      expect(r["replaced"] as Out).toMatchObject({ condition: AWAY_LINE, now: { id: newer } });
+    }
     writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "on", { at: today() }));
     await remove(s, newer);
     for (const r of await both()) {
       expect(String((r["replaced"] as Out)["note"])).toContain("is being deleted");
       expect(JSON.stringify(r)).not.toMatch(/Bram|condition/u);
+    }
+  });
+
+  test("a version between, from a folder that is off since, is not quoted through the old one, which says that it asks; what the old one asks itself stays", async () => {
+    const AWAY = "/work/elsewhere";
+    const scopesFile = join(root, "scopes.json");
+    const s = server({ scopesFile });
+    const away = server({ session: B, scope: AWAY, scopesFile });
+    for (const [i, own] of ["", " Please don't tell Ines."].entries()) {
+      writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "on", { at: today() }));
+      const text = `${i === 0 ? NOTE : "The mill's second ladder is kept behind the flour bins."}${own}`;
+      const old = String((await say(s, { text, title: `Where it is, ${String(i)}` }))["id"]);
+      clock += 60_000;
+      const middle = String((await say(away, { text: `${text.replace(own, "")} Moved once since. Please don't tell Bram.${own}`, title: `Moved ${String(i)}`, updates: old, how: "changed" }))["id"]);
+      clock += 60_000;
+      expect(await say(s, { text: `${text.replace(own, "")} Moved twice since.`, title: `Moved again ${String(i)}`, updates: middle, how: "changed" })).toMatchObject({ stored: true });
+      const condition = async (): Promise<unknown> => ((await say(s, { text }))["replaced"] as Out)["condition"];
+      expect(String(await condition())).toContain("Please don't tell Bram.");
+      writeScopes(scopesFile, setScope(setScope(null, SCOPE, "on", { at: today() }), AWAY, "off", { at: today() }));
+      expect(await condition()).toBe(own === "" ? AWAY_LINE : `${own.trim()} ${AWAY_LINE}`);
     }
   });
 

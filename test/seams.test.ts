@@ -88,6 +88,7 @@ import {
 } from "../src/core/sleep/index.js";
 import type { PhaseCtx, SleepStore } from "../src/core/sleep/index.js";
 import { findable } from "./store-fixture.js";
+import { writeMethodArgs } from "./write-method-args.js";
 
 const ENV = "COUNTERPARTS_DATA_DIR";
 
@@ -397,115 +398,7 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
     open.length = 0;
 
     const s = store({ observer: true });
-    const args: Record<string, unknown[]> = {
-      put: [{ type: "memory", kind: "fact", body: "x" }],
-      putMany: [[{ type: "memory", kind: "fact", body: "x" }]],
-      revise: [seedId, { body: "y" }],
-      appendBody: [seedId, { body: "y and more" }],
-      supersede: [seedId, { type: "memory", kind: "fact", body: "y" }],
-      archive: [seedId, "reason"],
-      updatePhysics: [seedId, { uses: 1 }],
-      reinforce: [seedId, 1],
-      setBand: [seedId, "semantic", 1],
-      carryInto: [seedId, seedId],
-      carryCraftBorn: [seedId, seedId],
-      link: [{ src: seedId, dst: seedId, weight: 1, day: 0 }],
-      linkMany: [[{ src: seedId, dst: seedId, weight: 1, day: 0 }]],
-      setProspective: [
-        { memoryId: seedId, windowKey: "w", eventDate: "2026-09", precision: "month", state: "armed" },
-      ],
-      addFeelings: [seedId, [{ whose: "owner", core: "happy", emotion: "hopeful", strength: 0.5 }]],
-      addTraits: [seedId, [{ axis: "agreeable-candid", toward: "candid", strength: 0.5 }]],
-      advanceClock: ["2026-08-26"],
-      setMeta: ["k", "v"],
-      setMetaMany: [[["k", "v"]]],
-      updateMeta: ["k", () => "v"],
-      setGateRecords: [[{ sessionId: "s1", kind: "surfaced", ref: seedId, turn: 1, lastDay: 0 }]],
-      pruneGateSessions: [],
-      rewriteGateValues: ["scalar", "state", "x", () => null],
-      appendEvent: [{ name: "probe", day: 0 }],
-      pruneEvents: [],
-      setRanking: [[{ id: seedId, strength: 0.5, band: "episodic", day: 0 }]],
-      pruneSupersededVersions: [],
-      appendRemovalRecord: [{ memoryId: seedId, stage: "requested", actor: "owner" }],
-      liftDenial: [seedId, 0],
-      rebuildCache: [],
-      noteRows: [],
-      reindexSince: [{ whole: false, rows: new Map(), words: [] }],
-      pruneDeadIndex: [],
-      restemIndex: [],
-      coverPostingsIndex: [],
-      buildReadIndexes: [],
-      clearOldReflectionWords: [],
-      vacuumCache: ["2026-08-26"],
-      reindexPending: [],
-      embedOne: ["mem_0"],
-      replayReturn: [seedId, 1, "drm_x"],
-      recordHintDisplay: [1, [{ id: seedId, load: 1 }]],
-      supersedeInto: [seedId, seedId, "dream-merge"],
-      restoreSuperseded: [seedId, "dream-merge"],
-      restoreEdge: [seedId, seedId, null],
-      sweepEdges: [{ floor: 0.02, staleOnOrBefore: 0 }, () => true],
-      sweepArchivedEdges: [["episode-regrown"]],
-      retractFeelings: [["fel_x"]],
-      retractDreamReturns: ["drm_x"],
-      retractDreamNominations: ["drm_x"],
-      appendCoreEvent: [{ memoryId: seedId, action: "nominated", day: 0 }],
-      openDream: [{ id: "drm_x", day: 0 }],
-      updateDream: ["drm_x", { state: "undone" }],
-      recordDreamChange: ["drm_x", { action: "link" }],
-      markDreamChangeUndone: ["drm_x", 1],
-      setDreamAsk: [{ date: "2026-09-26", state: "offered", day: 0 }],
-      reclaimDreamAsk: [{ date: "2026-09-26", prevAt: 0, state: "launched", day: 0 }],
-      reflectReturn: [seedId, 1],
-      setAbout: [seedId, "me", { by: "writer" }],
-      openReflection: [{ id: "rfl_x", day: 0, questions: [], shown: [] }],
-      updateReflection: ["rfl_x", { state: "reflected" }],
-      // v10 (2026-09-29, contradictions).
-      flagContradiction: [{ id: "ctr_x", x: seedId, y: seedId, source: "dream", day: 0 }],
-      markContradictionRaised: ["ctr_x", 1],
-      withdrawContradiction: ["ctr_x"],
-      settleContradiction: [{ pairId: "ctr_x", how: "open", holds: null, over: null, actor: "owner", actorId: null, why: null, day: 0 }],
-      undoContradictionSettle: [{ pairId: "ctr_x", settleSeq: 1, actor: "owner", actorId: null, why: null, day: 0 }],
-      proposeContradiction: [{ id: "ctr_y", holds: "mem_a", over: "mem_b", source: "slot", day: 0, actor: "detector", actorId: null, fade: null }],
-      withdrawProposal: [{ pairId: "ctr_x", proposeSeq: 1, actor: "owner", actorId: null, why: null, day: 0, restore: null }],
-      reinstateProposal: [{ pairId: "ctr_x", proposeSeq: 1, withdrawSeq: 2, fade: null }],
-      // v12 (2026-10-03): a card's birth and the backfill link what names it.
-      linkSubjects: [[{ memoryId: "mem_x", subjectId: "sch_x" }], "birth"],
-      // v13 (2026-10-10, the turn-down): derived bookkeeping and box 3.
-      dropRanking: [[seedId]],
-      setNextChangeDays: [[{ id: seedId, day: 1 }]],
-      clearNextChangeDays: [],
-      setCacheNote: ["habituation", "{}"],
-      putUnless: [{ type: "memory", kind: "fact", body: "x" }, () => false],
-      reviseKeeping: [seedId, {}, { type: "memory", kind: "fact", body: "x" }, "r"],
-      // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
-      tagMemory: [seedId, ["tag"], "write"],
-      untagMemory: [seedId],
-      dropTakenOver: [seedId, { title: null, tags: [], trigger: false }],
-      // S2 (2026-12-20): a "same as" link, in v13's derivations table.
-      linkSame: [seedId, "mem_x", "night"],
-      withAction: [() => 1, () => []],
-      syncStep: [() => 1],
-      creditMark: [{ memoryId: seedId, date: "2026-08-25", tier: "engaged", at: 0 }],
-      adoptHistory: [seedId, {}],
-      keepVersion: [seedId, { reason: "corrected", title: null, body: "x", meta: {}, learnedOn: "2026-08-25", happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null, model: null, writtenAt: null, archivedAt: 1 }],
-      recordTagMerge: ["tags", "tag", "night"],
-      undoTagMerge: ["tags"],
-      setSubjectKind: [seedId, "topic"],
-      ensureSelfSubject: [],
-      setBeliefFields: [seedId, { confidence: 0.5 }],
-      fileSupport: [{ beliefId: "sch_x", memoryId: seedId, stance: "support", route: "session", day: 0, weight: 1 }],
-      unfileSupport: ["sch_x", seedId],
-      setFolderProject: ["/work", "sch_x", "owner"],
-      clearFolderProject: ["/work"],
-      recordRecallTurn: [{ sessionId: "s1", turn: 1, day: 0, candidates: 0, shown: [] }],
-      pruneRecallTurns: [],
-      // v15 (2026-10-24, R3 cue learning).
-      writeCueEdges: [[{ token: "ping", memoryId: seedId, weight: 0.5, lastDay: 0, source: "use" }]],
-      sweepCueEdges: [{ staleOnOrBefore: 0 }, () => false],
-      dropGateRecords: ["cues", () => true],
-    };
+    const args = writeMethodArgs(seedId);
     for (const method of WRITE_METHODS) {
       const fn = (s as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>)[
         method
