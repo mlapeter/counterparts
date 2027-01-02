@@ -1,14 +1,16 @@
 /**
- * WHAT KIND OF THING A CARD IS ABOUT, when a store joins. The repair every store
- * runs once (`schemas/tags.ts#repairBirthKindSubjects`) is for its own old cards:
- * it must be over before others' come, and must still mend what an old store
- * brings. Through the real doors, with the background run after them. Builder B.
+ * WHAT WAS SAID OF A CARD, when a store joins: what kind of thing it is about,
+ * and that two of one name are two. The repairs every store runs once
+ * (`schemas/tags.ts#repairBirthKindSubjects`, `Schemas#mergeTwinCards`) are for
+ * its own old cards: they must be over before others' come, and must still mend
+ * what an old store brings. Through the real doors, with the background run after them. Builder B.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { KINDS_REPAIR_KEY } from "../../src/core/schemas/index.js";
 import { Store } from "../../src/core/store/index.js";
+import { unarchiveTwin } from "../../src/core/store/owner-op-seam.js";
 import { HOUR, World, level, save } from "./sync-end-to-end-kit.js";
 import type { Machine, Person, Place } from "./sync-end-to-end-kit.js";
 
@@ -80,4 +82,48 @@ test("an old store that is moved in is mended too, though the online memory's ow
     await w.pass(26 * HOUR);
     await ann.online.tool("recall", { question: "whose is the blue jug?" });
     for (const [name, kind] of [["Odile", "person"], ["Tobias", "person"], ["Madder", null]] as const) assert.deepEqual(await kinds([ann.online], name), [[kind]], name);
+  }));
+
+/** Two cards of one name that differ in nothing, as two workers at once once made them. */
+function twins(m: Machine, name: string): string[] {
+  const s = Store.open({ dir: m.dir, now: () => START });
+  try {
+    return [1, 2].map(() => s.put({ type: "schema", kind: "entity", title: name, body: `# ${name}\n\nAsserts nothing yet.\n`, meta: { role: "entity", name, aliases: [] } }));
+  } finally {
+    s.close();
+  }
+}
+const livingOf = (places: readonly Place[], ids: readonly string[]): Promise<unknown[]> => Promise.all(places.map((p) => p.look((s) => ids.map((id) => s.row(id)?.archived === 0))));
+
+test("two cards of one name that somebody put back as two stay two, here and wherever they come", { timeout: 60_000 }, () =>
+  live("twins-undone", async (h) => {
+    const { w, ann, laptop, desk, everywhere } = h;
+    const two = twins(laptop, "Madder");
+    await laptop.worker();
+    await w.pass(HOUR);
+    assert.deepEqual(await livingOf([laptop], two).then((x) => (x[0] as boolean[]).filter(Boolean).length), 1, "the laptop's night merged them");
+    const s = Store.open({ dir: laptop.dir, now: () => START + HOUR });
+    try {
+      assert.equal(unarchiveTwin(s, two.find((id) => s.row(id)?.archived === 1)!).noop, false);
+    } finally {
+      s.close();
+    }
+    await laptop.syncOn();
+    await desk.syncOn();
+    await ann.online.tool("recall", { question: "who is Madder?" });
+    await nights(h);
+    assert.deepEqual(await livingOf(everywhere, two), [[true, true], [true, true], [true, true]]);
+  }));
+
+test("an old store that turns sync on before its first night still has its twin cards merged, and the others have the one", { timeout: 60_000 }, () =>
+  live("twins-old", async (h) => {
+    const { laptop, desk, everywhere } = h;
+    const two = twins(laptop, "Madder");
+    await desk.syncOn();
+    await laptop.syncOn();
+    await level(laptop, desk);
+    await nights(h);
+    const there = await livingOf(everywhere, two);
+    assert.equal((there[0] as boolean[]).filter(Boolean).length, 1);
+    assert.deepEqual(there, [there[0], there[0], there[0]]);
   }));

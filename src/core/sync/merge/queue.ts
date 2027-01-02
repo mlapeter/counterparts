@@ -14,7 +14,7 @@ import { waitsItself } from "../waiting.js";
 import { noteDreaming, withoutUnfinishedNight } from "../night-unfinished.js";
 import { stillOwed } from "./still-owed.js";
 import { addedAt, atOnce, readRows, readingRows, renewed, withoutMark } from "./rows.js";
-import { repairBirthKindSubjects } from "../../schemas/tags.js";
+import { Schemas, TWINS_MERGED_KEY, repairBirthKindSubjects } from "../../schemas/index.js";
 import type { Store } from "../../store/index.js";
 import type { SyncTables } from "../tables.js";
 import type { ActionDraft, ActionId, AnyAction, ComputerId, Instant, Ref } from "../types.js";
@@ -90,13 +90,16 @@ const FOR_ITS_SOURCE: ReadonlySet<string> = new Set(["made-from-what-stays", "ma
 
 /**
  * A STORE THAT JOINS MENDS ITS OWN CARDS FIRST, before anything comes or goes.
- * The once-per-store repair of the subject kinds an old rule gave runs on the
- * first night otherwise, and there it took the kind off every person's card
- * that had just come: who set it is noted only where it was set. Done now, an
- * old store's wrong kinds are still taken back, and the night finds it done.
+ * Two repairs run once per store, on the first night otherwise, and there they
+ * took others' cards for its own: two of one name that somebody had said are
+ * two became one again, and the kind went off every person's card, since who
+ * said so is noted only where it was said. Done now, an old store's own are
+ * still mended, and the night finds both done.
  */
 export function mendBeforeJoining(store: Store): void {
-  if (!store.observer) repairBirthKindSubjects(store, true);
+  if (store.observer) return;
+  if (store.getMeta(TWINS_MERGED_KEY) === undefined) Schemas.open({ store }).mergeTwinCards(store.livedDay());
+  repairBirthKindSubjects(store, true);
 }
 
 /**
