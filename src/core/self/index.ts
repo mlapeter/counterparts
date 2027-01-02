@@ -47,6 +47,7 @@ import type { CreditOutcome, UseTier } from "../physics/index.js";
 import type { AboutMark, ProseDoc, Store } from "../store/index.js";
 import { CHAPTER_SUMMARY_META, CLAIMED_DEFAULT_SPELLED, aboutMarkOf, hashText } from "../store/index.js";
 import type { ChapterSummaryKind } from "../store/index.js";
+import { REDACTED_REFLECTION } from "../store/reflection-words.js";
 import { chaptersOf } from "../handoff/last-here.js";
 import { owedOf } from "../prospective/index.js";
 import {
@@ -333,10 +334,18 @@ export function bundleAsRead(store: Pick<Store, "getMeta" | "removalSeq" | "deni
  * so they would stay in the file until somebody saves here. One plain line takes their place. What the bundle showed
  * (ids, and its room) is kept, so the next session start assembles from it as ever, without what is denied, and the
  * next turn-end publishes. True when there was something to let go.
+ *
+ * `says`: an erase's own measure, in its blanking write. What the wake quotes may be somebody else's line that this erase
+ * just took out (a reflection's), which is no denial; and one showing a reflection's memory that went empty goes too,
+ * where the words never were to ask with.
  */
-export function clearStaleWake(store: Store): boolean {
+export function clearStaleWake(store: Store, says?: (text: string) => boolean): boolean {
   const { stale, bundle } = bundleAsRead(store);
-  if (!stale || bundle === undefined || store.getMeta(BRIEFING_REMOVALS_KEY) === clearedStamp(bundle)) return false;
+  const emptied = (): boolean => {
+    const s = wakeShown(store);
+    return s !== null && [...s.identity, ...s.craft, ...s.hints, ...(s.fill ?? [])].some((id) => store.row(id)?.body === REDACTED_REFLECTION);
+  };
+  if (bundle === undefined || (!stale && (says === undefined || !(says(bundle) || emptied()))) || store.getMeta(BRIEFING_REMOVALS_KEY) === clearedStamp(bundle)) return false;
   const line = bareWake(store.livedDay(), STALE_WAKE_LINE);
   const shown = wakeShown(store);
   store.setMetaMany([

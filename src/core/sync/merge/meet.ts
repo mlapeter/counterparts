@@ -26,6 +26,7 @@ import { TOLD_SOURCE } from "../../told.js";
 import { isCardFact } from "../../store/card-fact.js";
 import { runningBuild } from "../../store/operational.js";
 import { hashText } from "../../store/prose.js";
+import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
 import { FROM_COMPUTER_META } from "../defaults.js";
 import { PROJECT_META, addMarks, bear, metaHere } from "../handlers/birth.js";
 import { aboutOfRow, landAbout } from "../handlers/about.js";
@@ -50,7 +51,8 @@ interface Carried {
   readonly changed: ChangedThere | undefined;
 }
 
-const carriedBy = (p: Ctx["payload"]): Carried => ({ earlier: (p.earlier ?? []).filter((v) => v.body.trim() !== ""), strength: p.strength, changed: p.changed });
+// The line an erase leaves of a reflection is no wording: words that came after it there are the ones that were taken out here.
+const carriedBy = (p: Ctx["payload"]): Carried => ({ earlier: (p.earlier ?? []).filter((v) => v.body.trim() !== "" && v.body !== REDACTED_REFLECTION), strength: p.strength, changed: p.changed });
 
 /** What an entry brought for a memory on a delete, kept under an id of its own. */
 export const heldPart = (id: ActionId): ActionId => `held_${id}`;
@@ -213,7 +215,8 @@ function sameOne(ctx: Ctx, id: Ref, m: MemoryAsWritten, carried: Carried, names:
   if (!isLaterPart(action.id)) clash = id === m.id ? landed(ctx, id, firstBirth(ctx, id, m), carried) : joined(ctx, id, m, carried, names);
 
   const stamps = stampsOf(store, tables, id);
-  store.adoptHistory(id, { earlier: carried.earlier, ...(carried.strength === undefined ? {} : { strength: carried.strength }), bornAt: action.at, learnedOn: m.learnedOn });
+  const earlier = store.row(id)?.body === REDACTED_REFLECTION ? [] : carried.earlier;
+  store.adoptHistory(id, { earlier, ...(carried.strength === undefined ? {} : { strength: carried.strength }), bornAt: action.at, learnedOn: m.learnedOn });
   // Versions that came from there are not changes made here.
   setStamps(store, tables, id, stamps);
   addMarks(store, tables, id, m);

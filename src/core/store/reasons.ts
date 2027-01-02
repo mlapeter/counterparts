@@ -28,6 +28,8 @@ const IN_META = [["reason"], ["cleared", "reason"], ["threadClosedBy", "why"]] a
 const MAY_SAY = /"(?:reason|threadClosedBy)"/;
 /** The one line of the log that repeats somebody's reason: my page rewritten or cleared (`core/self/index.ts`). */
 const PAGE_EVENT = "self.page.revised";
+/** And the one that keeps a page sent back as too long, with its reason, for the night it was sent (`self/index.ts#keepHeldPage`). */
+const HELD_EVENT = "self.page.refused";
 /** Meta: what the night thought looks done, with why (`core/open-close.ts`). */
 const MAY_BE_DONE = "open.mayBeDone";
 
@@ -61,6 +63,16 @@ function metaWithout(json: string, goes: (why: string) => boolean): string {
   return now === null || now === bag ? json : JSON.stringify(now);
 }
 
+/** What a page held there says, its reason among it; null when none is. It goes as one: the page that stands is another. */
+function heldWords(payload: string | null): string | null {
+  const held = payload?.includes('"held"') === true ? bagOf(parsed(payload)?.["held"]) : null;
+  const words: string[] = [];
+  const read = (v: unknown): void => (typeof v === "string" ? void words.push(v) : v !== null && typeof v === "object" ? Object.values(v).forEach(read) : undefined);
+  if (held !== null) for (const key of ["body", "reason", "short", "setDown"]) read(held[key]);
+  return words.length === 0 ? null : words.join("\n");
+}
+const withoutHeld = (payload: string): string => JSON.stringify({ ...parsed(payload), held: null });
+
 /** What the night thought looks done, the same way. */
 function mayBeDoneWithout(json: string, goes: (why: string) => boolean, of?: string): string {
   const bag = parsed(json);
@@ -74,7 +86,7 @@ function mayBeDoneWithout(json: string, goes: (why: string) => boolean, of?: str
 
 /** One reason as it stands on a row. */
 export interface Reason {
-  /** Whose row it is: a memory's id, or a pair's. */
+  /** Whose row it is: a memory's id, or a pair's; empty for a page that was held, which is nobody's. */
   readonly of: string;
   readonly why: string;
   /** Inside the caller's transaction. */
@@ -114,6 +126,10 @@ export function reasonsOnRows(db: Db): Reason[] {
     const why = parsed(r.payload)?.["reason"];
     if (written(why)) out.push({ of: r.of, why, takeOut: () => void db.run("UPDATE events SET payload = ? WHERE seq = ?", metaWithout(r.payload, (x) => x === why), r.k) });
   }
+  for (const r of db.all<{ k: number; payload: string }>(`SELECT seq AS k, payload FROM events WHERE name = ? AND instr(payload, '"held"') > 0`, HELD_EVENT)) {
+    const why = heldWords(r.payload);
+    if (why !== null) out.push({ of: "", why, takeOut: () => void db.run("UPDATE events SET payload = ? WHERE seq = ?", withoutHeld(r.payload), r.k) });
+  }
   const done = (): string => db.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", MAY_BE_DONE)?.value ?? "{}";
   for (const x of ((): unknown[] => ((v) => (Array.isArray(v) ? v : []))(parsed(done())?.["items"]))()) {
     const [of, why] = [bagOf(x)?.["id"], bagOf(x)?.["why"]];
@@ -145,7 +161,12 @@ export class SeenReasons {
   coreEvent = <T extends Pick<CoreEventRow, "reason"> & { readonly action?: string }>(r: T): T => this.changed(r, "reason", this.said(r.reason, r.reason === null ? "" : frontOf(r.action ?? "", r.reason)) as T["reason"]);
   memory = <T extends Pick<MemoryRow, "archived_reason" | "meta">>(r: T): T => this.changed(this.changed(r, "archived_reason", this.said(r.archived_reason) as T["archived_reason"]), "meta", metaWithout(r.meta, this.goes) as T["meta"]);
   version = (r: VersionRow): VersionRow => this.changed(this.changed(r, "reason", this.said(r.reason) ?? r.reason), "meta", metaWithout(r.meta, this.goes));
-  event = (r: EventRow): EventRow => (r.name !== PAGE_EVENT || r.payload === null ? r : this.changed(r, "payload", metaWithout(r.payload, this.goes)));
+  event = (r: EventRow): EventRow => {
+    if (r.payload === null || (r.name !== PAGE_EVENT && r.name !== HELD_EVENT)) return r;
+    if (r.name === PAGE_EVENT) return this.changed(r, "payload", metaWithout(r.payload, this.goes));
+    const held = heldWords(r.payload);
+    return held !== null && this.goes(held) ? { ...r, payload: withoutHeld(r.payload) } : r;
+  };
   reason = (r: string | null): string | null => this.said(r);
   bag = (meta: Bag): Bag => bagWithout(meta, this.goes);
   /** A value of the store's `meta` table. */

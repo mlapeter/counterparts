@@ -77,8 +77,8 @@ import { pastRound, walRound } from "../../core/store/write-ahead.js";
 import { BESIDE_OVERDUE_MS, CLAIM_LEASE_MS, absentUnsaid, askedNow, besideWaiting, chasedUnsaid, claimHold, claimUnfinished, dueHolds, heldCopies, nextHoldAt, noteBeside, removalRefusal, saidElsewhere, unfinishedErases } from "../../core/removal-hold.js";
 import { ASKED_NOW, DELETE_KEY, ELSEWHERE_FOR_GOOD, HELD_ERASE_WHY, SYNC_BESIDE, eraseDrafts, forgetWords, holdDraftsSince, keysUnder, namesOf, onAccount, syncIsOn, tellingHolds } from "../../core/sync/delete-state.js";
 import { eraseAbsent, settleDeletes } from "../../core/sync/deletes.js";
-import { hasSynced } from "../../core/sync/tables.js";
-import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter } from "../../core/sync/quoted.js";
+import { everyReason, hasSynced } from "../../core/sync/tables.js";
+import { changedSince, emptyQuoted, landWaiting, likeThese, rowsSay, sendAfter, type Saying } from "../../core/sync/quoted.js";
 import { lookForUntold } from "../../core/sync/untold.js";
 import type {
   EraseMark,
@@ -1060,7 +1060,10 @@ export function ownerRemoval(
   //    What sync keeps that only quotes it is found here too, by words that are
   //    gone after this (`core/sync/quoted.ts`).
   const over = opts.claimed === true && request.reason !== ASKED_NOW ? "its-deletes" : "always";
-  let says: ReturnType<typeof likeThese> | null = null;
+  let says: Saying | null = null;
+  // Every reason here is asked about, and that is most of what the write would take: so before it, and again in it for what came since.
+  const asked = hasSynced(store["ops"]) ? likeThese(store, [plan, ...plan.copies].map((t) => t.targetId)) : null;
+  if (asked !== null) for (const r of everyReason(store["ops"])) asked(r.why);
   const said: { stage: string; target: string }[] = (told = []);
   store.withAction(
     // A write of its own inside: with sync off `withAction` makes none.
@@ -1070,7 +1073,7 @@ export function ownerRemoval(
       // In this same write, and before they go dark: stopped before it, an undo still finds the memory as it was hidden.
       const all = targets.map((t) => t.targetId);
       if (syncIsOn(store)) landWaiting(store, all);
-      if (hasSynced(store["ops"])) says = likeThese(store, all);
+      if (hasSynced(store["ops"])) says = likeThese(store, all, asked);
       // One being finished went dark when it was cut short, and was told of then (or, with sync turned on since, by the first merge).
       if (opts.finish !== true) append("dark");
       for (const c of targets.slice(1)) for (const stage of ["requested", "dark"] as const) append(stage, undefined, c.targetId);
@@ -1177,6 +1180,7 @@ export function ownerRemoval(
           const held = store.removalSeq();
           const was = syncIsOn(store) ? rowsSay(store) : null;
           chaseRemoved(store, e.id, request.actor, [], undefined, its);
+          if (its !== null) clearStaleWake(store, its);
           return { held, did: outOfSync(store, [e.id], its, "cleaned", was) };
         },
         (x) => [...eraseDrafts(store, e.id, over, e.of), ...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],
@@ -1200,6 +1204,7 @@ export function ownerRemoval(
         const held = store.removalSeq();
         const was = syncIsOn(store) ? rowsSay(store) : null;
         const report = chaseRemoved(store, request.targetId, request.actor, copyIds, missedWords(missed), says);
+        if (says !== null) clearStaleWake(store, says);
         return { held, report, did: outOfSync(store, targets.map((t) => t.targetId), says, "cleaned", was) };
       },
       (x) => [...holdDraftsSince(store, x.held), ...(x.did?.again ?? [])],

@@ -100,19 +100,28 @@ function saidByOthers(store: Store, ids: readonly Ref[], like: string): readonly
 /**
  * Does a text say what these did, or nearly? By the one measure an erase goes by everywhere (`likeness.ts`), asked while
  * they are still here: word for word, unless three other memories say it too, or a sentence that is nearly theirs.
+ * `before`: the same, asked before a write that holds everybody up, so that in it nothing is compared twice. Its answers
+ * count for these same words only.
  */
-export function likeThese(store: Store, ids: readonly Ref[]): (text: string | null | undefined) => boolean {
+export function likeThese(store: Store, ids: readonly Ref[], before?: Saying | null): Saying {
   const { said, called } = textsOf(store, ids);
+  const of = JSON.stringify([said, called]);
+  if (before?.of === of) return before;
   const elsewhere = (like: string): readonly string[] => saidByOthers(store, ids, like);
   const says = [likenessTo(store, said, { title: called[0] ?? null, elsewhere }), ...called.slice(1).map((title) => likenessTo(store, [], { title, elsewhere }))];
   // The same words are met many times over: in an entry, in the next one, in an earlier wording.
   const known = new Map<string, boolean>();
-  return (text) => {
+  return Object.assign((text: string | null | undefined): boolean => {
     if (text === null || text === undefined || text === "") return false;
     const had = known.get(text) ?? says.some((f) => f(text));
     known.set(text, had);
     return had;
-  };
+  }, { of });
+}
+/** The answer, and whose words it goes by. */
+export interface Saying {
+  (text: string | null | undefined): boolean;
+  readonly of: string;
 }
 
 /** Entries the account hasn't said it has: as far as is known here, nobody has heard of what they say. */

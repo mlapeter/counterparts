@@ -21,15 +21,31 @@ function wordsOf(text: string): string[] {
     .filter((w) => w.length > 0);
 }
 
-/** Does `journal` carry a run of `window` consecutive words of `body`? */
+/**
+ * Does `journal` carry a run of `window` consecutive words of `body`? An erase asks it of every night in the write that
+ * holds everybody up, and nearly every answer is no: so the journal is only taken apart if every word of some run is in
+ * it at all. That changes no answer, since a word of it is a piece of its text.
+ */
 export function quotes(body: string, journal: string, window = 6): boolean {
   const b = wordsOf(body);
-  const j = wordsOf(journal);
-  if (b.length < window || j.length < window) return false;
-  const seen = new Set<string>();
-  for (let i = 0; i + window <= j.length; i += 1) seen.add(j.slice(i, i + window).join(" "));
-  for (let i = 0; i + window <= b.length; i += 1) if (seen.has(b.slice(i, i + window).join(" "))) return true;
-  return false;
+  const text = journal.toLowerCase();
+  const has = new Map<string, boolean>();
+  const inIt = (w: string): boolean => {
+    const known = has.get(w) ?? text.includes(w);
+    has.set(w, known);
+    return known;
+  };
+  const maybe: string[] = [];
+  for (let i = 0; i + window <= b.length; ) {
+    let last = i + window - 1;
+    while (last >= i && inIt(b[last] ?? "")) last -= 1;
+    if (last < i) maybe.push(b.slice(i, i + window).join(" "));
+    // No run with that word in it can be there.
+    i = last < i ? i + 1 : last + 1;
+  }
+  if (maybe.length === 0) return false;
+  const j = ` ${wordsOf(journal).join(" ")} `;
+  return maybe.some((run) => j.includes(` ${run} `));
 }
 
 /**

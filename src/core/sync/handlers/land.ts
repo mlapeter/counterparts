@@ -18,6 +18,7 @@
  * doesn't win for ever. Both are in the entry and the log, and the same for every reader.
  */
 import { parseMeta } from "../../store/prose.js";
+import { REDACTED_REFLECTION } from "../../store/reflection-words.js";
 import type { MemoryStatus, SaidBy } from "../../store/marks.js";
 import type { Store } from "../../store/index.js";
 import type { ApplyContext } from "../apply.js";
@@ -219,6 +220,8 @@ export function landFields<K extends ActionKind>(
   const seen = how.saw === "" || how.saw === row.content_hash;
   const contested = !seen && "body" in incoming && !same(now["body"], incoming["body"]);
 
+  // The line an erase leaves of a reflection is nobody's wording, and what it stands for isn't kept beside it.
+  if (row.body === REDACTED_REFLECTION || loses["body"] === REDACTED_REFLECTION) for (const f of ["title", "body"]) delete loses[f];
   const keep = Object.keys(loses).some((f) => WORTH_KEEPING.has(f));
   const archivedAs = row.archived === 1 ? row.archived_reason : null;
   const changed = Object.keys(wins).length > 0;

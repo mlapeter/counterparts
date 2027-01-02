@@ -21,6 +21,8 @@ import { syncNotes, syncState } from "../src/adapters/sync/state.js";
 import { MADE_OF_KEPT, MADE_OF_ONLY_HERE, ONLY_HERE } from "../src/core/sync/made-from.js";
 import { FakeLog } from "../src/core/sync/fake-log.js";
 import { claimHold, holdForRemoval, releaseHold, wordsAgain } from "../src/core/removal-hold.js";
+import { REDACTED_REFLECTION } from "../src/core/store/reflection-words.js";
+import { asWritten } from "../src/core/sync/as-written.js";
 import { DELETE_KEY, ROUND_DONE, TAKEN_OUT, owesFiles } from "../src/core/sync/delete-state.js";
 import { computerOf, mergeStores } from "../src/core/sync/merge/stores.js";
 import type { LogEntry } from "../src/core/sync/log.js";
@@ -1397,6 +1399,30 @@ describe("a computer that had sync off while the others went on", () => {
     expect(a.store.syncRead((t) => t.db.all("SELECT reason FROM core_events WHERE memory_id = ?", three))).toEqual([{ reason: `me (was unmarked): ${TAKEN_OUT}` }]);
   });
 
+  test("the line an erase leaves of a reflection is no earlier wording of it: one sent again by a computer that still has the words doesn't bring them back", async () => {
+    const [a, b] = [await add("laptop"), await add("desk")];
+    const id = await save(a, WORDS);
+    const said = a.did(() => a.store.put({ type: "memory", kind: "fact", title: "Reflected: the key", body: `What stays with me: ${WORDS}`, meta: { reflection: "rfl_key", cites: [id] }, source: "reflection", learnedOn: "2026-12-01" }), (x) => [{ kind: "save", payload: { memory: asWritten(a.store, x)! } }]);
+    await rounds(a, b);
+    await remove(b, id);
+    await rounds(b);
+    pass(DAY + HOUR);
+    await rounds(b);
+    expect([b.store.row(said)?.body, holding(b.dir, MARK)]).toEqual([REDACTED_REFLECTION, []]);
+    // The laptop hears of it: cut short before its own erase, it has the words still, and not as something they gave way to.
+    await a.receive();
+    expect([a.store.row(said)?.body.includes(MARK), a.store.versions(said).map((v) => v.body)]).toEqual([true, []]);
+    // On its way from an older build: the words, with that line as what they were written over.
+    const its = asWritten(a.store, said)!;
+    const line = { title: "Reflected: [redacted]", body: REDACTED_REFLECTION, meta: {}, learnedOn: its.learnedOn, happenedOn: null, eventDate: null, occurredOn: null, saidBy: null, status: null, model: null, writtenAt: NOON, archivedAt: a.now, reason: "sync" };
+    a.did(() => null, () => [{ kind: "save", payload: { memory: its, earlier: [line] } }]);
+    await a.send();
+    await b.receive();
+    expect([b.store.row(said)?.body, b.store.versions(said).some((v) => v.body.includes(MARK))]).toEqual([REDACTED_REFLECTION, false]);
+    await rounds(a, b);
+    for (const x of [a, b]) expect([x.name, x.store.row(said)?.body, holding(x.dir, MARK)]).toEqual([x.name, REDACTED_REFLECTION, []]);
+  });
+
   test("cut short while it looks for what still says it, an erase has done nothing and doesn't say it is complete; the next turn does all of it", async () => {
     const [a, b] = [await add("laptop"), await add("desk")];
     const id = await save(a, WORDS);
@@ -1414,7 +1440,8 @@ describe("a computer that had sync off while the others went on", () => {
     expect(reasonOf(a, pair)).toEqual([["settle", expect.stringContaining(MARK)]]);
     expect(await found(a, id)).toBe(false);
     ops.run("DROP TRIGGER stopped_here");
-    pass(HOUR);
+    // The steps of an erase are noted by the wall clock, and one cut short is taken up an hour later.
+    sweepHeldRemovals(a.store, { now: Date.now() + 2 * HOUR });
     await rounds(a, b);
     expect([stages().at(-1), reasonOf(a, pair), holding(a.dir, MARK), holding(b.dir, MARK)]).toEqual(["complete", [["settle", TAKEN_OUT]], [], []]);
   });

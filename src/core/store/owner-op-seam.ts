@@ -520,7 +520,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
 
     // The actor the rest of the record names (`self` for the sweep after a chat's hold, HD1).
     const note: RemovalNote = { memoryId: id, stage: "chased", actor, ...(missed === undefined ? {} : { reason: missed }) };
-    store.appendRemovalRecord(note);
+    // Done already, and here again for what came of it since (`sync/deletes.ts#owesHanging`): the record says it as it was.
+    store.appendRemovalRecord(note, { unless: () => noop && store.removalRecord(id).at(-1)?.stage === "complete" });
 
     return {
       id,
