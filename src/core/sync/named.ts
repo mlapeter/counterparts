@@ -88,11 +88,20 @@ export function noteCause(t: SyncTables, old: Ref, c: Cause): void {
   t.set(outKey(old), JSON.stringify([...had.filter((x) => x !== known), { at: c.at, computer: c.computer, by: c.by, why: c.why }]));
 }
 /** Taken back. `why`: only one that went for that reason, for a settle's own name on both its memories. */
-type Back = Name & { readonly by: Ref | null; readonly why?: string };
+type Back = Name & { readonly by: Ref | null; readonly why?: string; /** Said by this entry of its own, still to send: its id. */ readonly unsent?: string };
 export const causeBack = (t: SyncTables, old: Ref, c: Back): boolean => list<Back>(t, backKey(old)).some((b) => sameCause(b, c) && (b.why === undefined || b.why === c.why));
 export function noteCauseBack(t: SyncTables, old: Ref, c: Back): void {
   const had = list<Back>(t, backKey(old));
-  if (!had.some((x) => x.at === c.at && x.computer === c.computer && x.by === c.by && x.why === c.why)) t.set(backKey(old), JSON.stringify([...had, { at: c.at, computer: c.computer, by: c.by, ...(c.why === undefined ? {} : { why: c.why }) }]));
+  const known = had.find((x) => x.at === c.at && x.computer === c.computer && x.by === c.by && x.why === c.why);
+  if (known !== undefined && (known.unsent === undefined || c.unsent !== undefined)) return;
+  t.set(backKey(old), JSON.stringify([...had.filter((x) => x !== known), { at: c.at, computer: c.computer, by: c.by, ...(c.why === undefined ? {} : { why: c.why }), ...(c.unsent === undefined ? {} : { unsent: c.unsent }) }]));
+}
+/** Known to the others as taken back, or on its way as it was done: not only read from the rows, which are being read again. */
+export const backIsTold = (t: SyncTables, old: Ref, c: Back): boolean => list<Back>(t, backKey(old)).some((b) => sameCause(b, c) && (b.why === undefined || b.why === c.why) && b.unsent?.startsWith("mrg_") !== true);
+/** The log took it. */
+export function noteBackSent(t: SyncTables, a: AnyAction): void {
+  const p = a.payload as { readonly old?: Ref; readonly by?: Ref | null; readonly of?: Name } | null;
+  if (a.kind === "supersede.undo" && p?.old !== undefined && p.of !== undefined) noteCauseBack(t, t.here(p.old), { at: p.of.at, computer: p.of.computer, by: p.by == null ? null : t.here(p.by) });
 }
 /** A settle is taken back. Where its other memory stayed on its computer, it came as an archive under the same name (`merge/rows.ts`). */
 export function noteSettleUndone(t: SyncTables, x: Ref, y: Ref, n: Name): void {
@@ -140,7 +149,7 @@ export function noteOwn(t: SyncTables, a: AnyAction): void {
   noteCame(t, nameOf(a), (p["first"] as First | undefined)?.came);
   if (a.kind === "supersede") noteCause(t, id("old"), { ...nameOf(a), by, why: p["reason"] as string });
   if (a.kind === "archive") noteCause(t, id("id"), { ...nameOf(a), by: null, why: p["reason"] as string });
-  if (a.kind === "supersede.undo" && of !== undefined) noteCauseBack(t, id("old"), { ...of, by });
+  if (a.kind === "supersede.undo" && of !== undefined) noteCauseBack(t, id("old"), { ...of, by, unsent: a.id });
   if (a.kind === "settle.undo" && of !== undefined) noteSettleUndone(t, id("a"), id("b"), of);
   noteTags(t, a, null);
   noteCoreWord(t, a, null);
@@ -170,10 +179,10 @@ export function coreWord(t: SyncTables, id: Ref): (Name & { readonly id: string;
  */
 export function unnoteOwn(t: SyncTables, a: { readonly id: string; readonly kind: string; readonly payload: unknown }): void {
   for (const { key } of t.db.all<{ key: string }>("SELECT key FROM sync_state WHERE key LIKE 'last.%' AND instr(value, ?) > 0", a.id)) dropWord(t, key, a.id);
-  const p = a.payload as { readonly old?: Ref; readonly of?: Name } | null;
-  if (a.kind !== "supersede.undo" || p?.old === undefined || p.of === undefined) return;
-  const [old, of] = [t.here(p.old), p.of];
-  const left = list<Back>(t, backKey(old)).filter((b) => b.at !== of.at || b.computer !== of.computer);
+  const p = a.payload as { readonly old?: Ref } | null;
+  if (a.kind !== "supersede.undo" || p?.old === undefined) return;
+  const old = t.here(p.old);
+  const left = list<Back>(t, backKey(old)).filter((b) => b.unsent !== a.id);
   t.set(backKey(old), left.length === 0 ? null : JSON.stringify(left));
 }
 
