@@ -171,7 +171,7 @@ function sameOne(ctx: Ctx, id: Ref, m: MemoryAsWritten, carried: Carried, names:
   const before = imprint(store, id);
   let clash: { what: string; stands: Ref; other?: Ref } | null = null;
   // A later part of one long history (`rows.ts`): the first brought the words that stand.
-  if (!isLaterPart(action.id)) clash = id === m.id ? landed(ctx, id, m, carried) : joined(ctx, id, m, carried, names);
+  if (!isLaterPart(action.id)) clash = id === m.id ? landed(ctx, id, firstBirth(ctx, id, m), carried) : joined(ctx, id, m, carried, names);
 
   const stamps = stampsOf(store, tables, id);
   store.adoptHistory(id, { earlier: carried.earlier, ...(carried.strength === undefined ? {} : { strength: carried.strength }), bornAt: action.at, learnedOn: m.learnedOn });
@@ -183,6 +183,18 @@ function sameOne(ctx: Ctx, id: Ref, m: MemoryAsWritten, carried: Carried, names:
   const is = imprint(store, id) === before ? "already" : "applied";
   return clash === null ? { is } : { is, clash };
 }
+
+/** Of two births of one card the first stands, under its own id too: another store may have taken an earlier one for it. What was born later there isn't a change somebody made. */
+function firstBirth({ store, tables, action }: Ctx, id: Ref, m: MemoryAsWritten): MemoryAsWritten {
+  const row = store.row(id) as MemoryRow;
+  if (row.type !== "schema" || row.body === m.body || !isPlaceholder(row.body, row.title) || !isPlaceholder(m.body, m.title)) return m;
+  if (!isEarlierBirth(action.at, m, row)) return { ...m, body: row.body };
+  const stamps = stampsOf(store, tables, id);
+  store.revise(id, { body: m.body, reason: "sync-joined", authoredAt: Math.max(action.at, row.created_at ?? 0) });
+  setStamps(store, tables, id, { ...stamps, body: [action.at, action.computer] });
+  return m;
+}
+const isEarlierBirth = (at: Instant, m: MemoryAsWritten, row: MemoryRow): boolean => at < (row.created_at ?? 0) || (at === row.created_at && m.body < row.body);
 
 /** One memory both stores had: what changed there since lands here, each field's later change standing. */
 function landed(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Carried): { what: string; stands: Ref } | null {
@@ -273,7 +285,7 @@ function joined(ctx: Ctx, id: Ref, m: MemoryAsWritten, { earlier, changed }: Car
   // The later correction's words; with the same words, the title of the one written first.
   const [stub, theirStub] = [isPlaceholder(row.body, row.title), isPlaceholder(m.body, m.title)];
   // Words somebody wrote stand over those a card is born with; of two births, the first.
-  const wins = stub !== theirStub ? stub : stub ? action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.body < row.body) : later(theirs, mine);
+  const wins = stub !== theirStub ? stub : stub ? isEarlierBirth(action.at, m, row) : later(theirs, mine);
   // Two births can read the same, so that one is a version here says nothing.
   const take = (!bodies && m.title === row.title) || (!(stub && theirStub) && heldWording(store, id, m)) ? false : bodies ? wins : row.title === null || (m.title !== null && (action.at < (row.created_at ?? 0) || (action.at === row.created_at && m.id < id)));
   const patch: Record<string, unknown> = {};
