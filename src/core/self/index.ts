@@ -1022,8 +1022,6 @@ export interface PageWriteOptions {
    * only; no door passes it.
    */
   readonly keepPastRoom?: boolean;
-  /** An undo writing a page back whole (`Self#pageWholeAgain`): every section is its own, whichever door wrote it. Core only. */
-  readonly wholeAgain?: boolean;
   /**
    * WHAT THE PAGE RESTS ON, per claim (2026-10-20, `page.ts#PAGE_META_TRACE`):
    * the whole page's ids and passages with theirs, matched against the text
@@ -2571,7 +2569,6 @@ export class Self {
         session: held.session,
         ifVersion: held.at,
         keepPastRoom: true,
-        wholeAgain: true,
         ...(held.short === undefined ? {} : { short: held.short }),
         ...(held.model === undefined ? {} : { model: held.model }),
         ...(held.trace === undefined ? {} : { trace: inputOf(held.trace) }),
@@ -2722,7 +2719,7 @@ export class Self {
     // reflection "## Core" alone. Restored, never refused; the answer names
     // what was kept (`PageRevision.laneKept`).
     let laneKept: readonly string[] | null = null;
-    if (SELF_TUNABLES.PAGE_SPLIT && !this.observer && (opts.by === "writer" || opts.by === "reflection") && opts.wholeAgain !== true && draft.length > 0) {
+    if (SELF_TUNABLES.PAGE_SPLIT && !this.observer && (opts.by === "writer" || opts.by === "reflection") && draft.length > 0) {
       const lane = splicePageLane(draft, readSelfPage(this.store)?.body ?? null, opts.by);
       if (lane.empty) {
         this.emit("self.page.refused", undefined, { reason: "lane-empty", by: opts.by });
@@ -2926,13 +2923,15 @@ export class Self {
     // WHAT SAYS A DELETED MEMORY STAYS OFF THE PAGE (2027-01-02). A night read it, or its page was held as too long, and
     // then it was deleted: written as sent, its words would stand on the page, and in its earlier versions for good, after
     // the erase, since nothing recorded that this page says it. The page as sent is kept on a row the erase takes with the
-    // memory, for an undo (`pageWholeAgain`). The owner's own hand writes what it likes.
+    // memory, for an undo (`pageWholeAgain`). A sentence that stood on the page already is left to what the delete found
+    // on it (`mentions.ts`): it is in the earlier versions in any case. The owner's own hand writes what it likes.
     const says = (words: string): boolean => this.store.saysDeleted(words);
     let keepWhole: ((at: number) => void) | null = null;
     let leftOut = 0;
     if (opts.by !== "owner") {
-      const now = withoutSaying(text, says);
-      const nowShort = opts.short === undefined ? { body: "", cut: [] } : withoutSaying(opts.short, says);
+      const stood = before === null ? "" : `${before.body}\n\n${before.short?.body ?? ""}`;
+      const now = withoutSaying(text, says, stood);
+      const nowShort = opts.short === undefined ? { body: "", cut: [] } : withoutSaying(opts.short, says, stood);
       const cut = [...now.cut, ...nowShort.cut];
       if (cut.length > 0) {
         // The short version through its gates before the log has it, as a held page's.

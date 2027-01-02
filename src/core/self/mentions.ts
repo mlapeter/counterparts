@@ -138,27 +138,31 @@ export function mentionCount(m: Mentions): number {
 
 /**
  * A TEXT WITHOUT WHAT SAYS A DELETED MEMORY, and the sentences that went (2027-01-02, `Self#revisePage`). `says` is the
- * erase's own test (`Store#saysDeleted`), asked of each heading and sentence, then of two and three neighbours that say it
- * only together. Empty when what is left would still say it: in a code block, or over more sentences than that.
+ * erase's own test (`Store#saysDeleted`), asked of each heading and sentence that isn't in `stood` word for word, then of
+ * two and three such neighbours that say it only together. Empty when what is left would still say it: in a code block,
+ * or over more sentences than that.
  */
-export function withoutSaying(text: string, says: (words: string) => boolean): { body: string; cut: string[] } {
+export function withoutSaying(text: string, says: (words: string) => boolean, stood = ""): { body: string; cut: string[] } {
   const cut: string[] = [];
   const gone = (words: readonly string[]): true => (cut.push(...words), true);
+  const old = new Set([...pageClaims(stood), ...stood.split("\n")]);
+  const news = (body: string): string => cutSentences(body.split("\n").filter((l) => !HEADING_LINE.test(l) || !old.has(l)).join("\n"), (s) => old.has(s)).body;
   let body = text
     .split("\n")
-    .filter((line) => !(/^#{1,6}\s/.test(line) && says(line) && gone([line])))
+    .filter((line) => !(HEADING_LINE.test(line) && !old.has(line) && says(line) && gone([line])))
     .join("\n");
   for (const n of [1, 2, 3]) {
     const claims = pageClaims(body);
     const go = new Set<string>();
     for (let i = 0; i + n <= claims.length; i += 1) {
       const near = claims.slice(i, i + n);
-      if (!near.some((s) => go.has(s)) && says(near.join(" ")) && gone(near)) for (const s of near) go.add(s);
+      if (!near.some((s) => old.has(s) || go.has(s)) && says(near.join(" ")) && gone(near)) for (const s of near) go.add(s);
     }
     if (go.size > 0) body = cutSentences(body, (s) => go.has(s)).body;
   }
-  return says(body) ? { body: "", cut: [body] } : { body, cut };
+  return says(news(body)) ? { body: "", cut: [body] } : { body, cut };
 }
+const HEADING_LINE = /^#{1,6}\s/;
 
 // ── the matcher ─────────────────────────────────────────────────────────────
 

@@ -119,17 +119,20 @@ test("of two deletes one is undone: its sentence comes back and the other's stay
   await erased(w, [id]);
 });
 
-test("the sections of another door come back too, and a line the night drops makes no memory of the words", async () => {
+test("what stood on the page before the delete is the delete's own to find; a night that drops it makes no memory of the words", async () => {
   const w = open();
   const id = w.put(SAID);
-  const page = (core: string, lately: string): string => `## Core\n\nI keep the harbour book.${core}\n\n## Lately\n\nThe mill opens on Sunday.${lately}`;
-  w.c.revisePage(page(` ${SAID}`, ""), { reason: "first", by: "owner" });
+  const page = (lately: string): string => `## Core\n\nI keep the harbour book.\n\n## Lately\n\nThe mill opens on Sunday.${lately}`;
+  w.c.revisePage(page(` ${SAID}`), { reason: "first", by: "owner" });
   expect(await w.remove(id)).toBe(true);
-  expect(w.night(page("", " The fair is in May.")).leftOut).toBe(1);
-  expect(w.body()).toBe(page("", " The fair is in May."));
-  expect(w.c.store.list({ type: "memory" })).toEqual([id]);
+  const fresh = `I wrote it down: ${SAID}`;
+  expect(w.night(page(` ${SAID} The fair is in May. ${fresh}`)).leftOut).toBe(1);
+  expect(w.body()).toBe(page(` ${SAID} The fair is in May.`));
   expect(await w.remove(id, { undo: true })).toBe(true);
-  expect(w.body()).toBe(page(` ${SAID}`, " The fair is in May."));
+  expect(w.body()).toBe(page(` ${SAID} The fair is in May. ${fresh}`));
+  expect(await w.remove(id)).toBe(true);
+  expect(w.night("## Lately\n\nThe mill opens on Sunday.").written).toBe(true);
+  expect(w.c.store.list({ type: "memory" }).map((x) => w.c.store.row(x)?.body).filter((b) => b?.includes(WORD))).toEqual([SAID]);
   w.c.close();
 });
 

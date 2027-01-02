@@ -4003,3 +4003,25 @@ Each boundary also compares the file of every chapter a delete ever cut, or gave
 (`journal-file.ts#syncCutCopies`). That covers a cut by an older build, a process killed between the row and the file,
 and a file that would not be written. The sign is the earlier version the cut keeps, with its reason. Versions go after
 90 lived days, so a file whose cut is older than that is not found this way.
+
+## My page written while a delete can be undone (2027-01-02)
+
+- **The fault.** A night reads a memory, the memory is deleted, and then the page is written, or kept after it was held
+  as too long. DEL1 had looked at the page as it stood at the delete, so nothing recorded that this one says it: the
+  words stood on the page after the erase, and in its earlier versions for good.
+- **Off the page, not hidden on it.** `revisePage` leaves out each sentence that says the memory by the erase's own test
+  (`Store#saysDeleted`), so no version ever holds it. The page as sent waits on a `self.page.refused` row
+  (`says-a-deleted-memory`), which the erase empties like any held page (`store/reasons.ts`); an undo writes it back
+  (`pageWholeAgain`, from the undo itself, and at a worker's boundary if that was cut short).
+- **What is about it in other words** (it names its id, rests on it, or shares three rare words) is recorded as at a
+  delete: hidden at once, cut by the night.
+- **A sentence that stood on the page before** is left to what DEL1 found at the delete and told the person. So a page
+  that quoted the memory in everyday words, or in a store of under 100 memories, still does.
+- **The hold is asked of the log as stored** (`heldTonight`): a door held once tonight isn't held again because the
+  page it sent says a deleted memory.
+- **Rather too much than too little:** six words in a row are a quotation unless three other memories have them.
+- **What an undo doesn't bring back:** anything, once the page was written again or a night cut it (`undoMentionWords`
+  says that one); and the note of a line the night set down, when the line says the memory (it is in the page's earlier
+  version).
+- **Cost** at 32,000 memories and a page of 50 sentences: 10 to 20 ms with nothing deleted, 0.4 s the first time after
+  three deletes, then about 0.1 s.

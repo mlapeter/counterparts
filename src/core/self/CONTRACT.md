@@ -633,7 +633,10 @@ proposals and their archive; render and delivery telemetry.
     run crossing midnight is one night. The held short version is stored only as its gates
     keep it (review of #541). So a night
     never ends with no page change because of the hold. A session's page and the owner's
-    are not held. It replaces the rotating identity list by
+    are not held. **A sentence that says a memory deleted less than 24 hours ago stays off the
+    page** (2027-01-02, `says-a-deleted-memory`), from every door but the owner's, a held page
+    kept later too; the page as sent waits on a refusal row, which the erase empties and an
+    undo writes back while the page still stands as written (`Self#pageWholeAgain`). It replaces the rotating identity list by
     emptying the lane before the share, the trim order or the counts see it, so
     `counts.identity` and `elements=` state what the bundle actually carries and no
     `TrimEvent` is written for elements nothing dropped. It is furniture, like the day-0
