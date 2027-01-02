@@ -577,6 +577,8 @@ export interface CacheVacuumReport {
 export const INDEX_PENDING_META_KEY = "cacheIndexPending";
 /** Set while an erase is between its first rewrite and the index (`Store#noteRows`): found already there, the whole index is rebuilt. */
 export const ERASING_META_KEY = "cacheErasing";
+/** In both files: the last write, with sync on, that the index was part of (`Store#together`). */
+const LAST_DOOR_KEY = "index.lastDoor";
 
 /** `Store#noteRows`. */
 export interface EraseMark {
@@ -1673,7 +1675,8 @@ export class Store {
    * Left behind, they would make the same words saved again look already known.
    *
    * The index ends just before the store: cut between the two, an erased
-   * memory's words are gone, and the worst left is words no memory has.
+   * memory's words are gone, and the worst left is words no memory has. The next
+   * write with sync on puts those right (`indexCutShort`).
    */
   private together<T>(site: WriteMethod, fn: () => T): T {
     const outer = this.indexing;
@@ -1692,8 +1695,10 @@ export class Store {
     let kept = false;
     try {
       out = this.mutate(site, () => {
+        this.indexCutShort();
         const done = fn();
         try {
+          if (mine.hold !== null) this.markDoor(mine.touched);
           mine.hold?.keep();
           kept = mine.hold !== null;
         } catch (err) {
@@ -1713,6 +1718,32 @@ export class Store {
     return out;
   }
   private indexing: Indexing | null = null;
+
+  /**
+   * The last write's mark goes into both files with it. Not the same in both:
+   * the process died between the two, so what it had written to the index is
+   * brought in line with the rows. Asked under the store's write lock, when no
+   * other process can be between them. Never throws: a write isn't lost for it.
+   */
+  private indexCutShort(): void {
+    try {
+      if (!syncOn(this.ops)) return;
+      const said = this.cache.get<{ value: string }>("SELECT value FROM cache_meta WHERE key = ?", LAST_DOOR_KEY)?.value;
+      if (said === undefined) return;
+      const { door, ids } = JSON.parse(said) as { door: string; ids: string[] };
+      if (this.syncRead((t) => t.get(LAST_DOOR_KEY)) === door) return;
+      for (const id of ids) if (this.indexHeld(id)) this.indexAsItStands(id);
+    } catch (err) {
+      this.emit("cache.index.cut-short", undefined, { code: errorCode(err) });
+    }
+  }
+
+  private markDoor(ids: ReadonlySet<string>): void {
+    if (!syncOn(this.ops)) return;
+    const door = randomBytes(8).toString("hex");
+    this.cache.run("INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)", LAST_DOOR_KEY, JSON.stringify({ door, ids: [...ids] }));
+    new SyncTables(this.ops).set(LAST_DOOR_KEY, door);
+  }
 
   /** What was undone had written to the index, as the rows stand now. Never throws: the door's own error is the one to hear. */
   private indexBack(of: Indexing): void {
