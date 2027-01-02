@@ -85,10 +85,23 @@ function writeWhole(file: string, s: SignIn | (Unanswered & { readonly here: Her
     } catch {
       // a filesystem without modes: the write stands
     }
-    renameSync(tmp, file);
+    putOver(tmp, file);
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;
+  }
+}
+
+/** On Windows a file can't be replaced while somebody reads it, a scanner for one. A renewed sign-in that isn't kept is a lost one, so it waits. */
+function putOver(tmp: string, file: string): void {
+  for (let wait = 10; ; wait *= 2) {
+    try {
+      return renameSync(tmp, file);
+    } catch (err) {
+      const held = process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(String((err as { code?: unknown }).code));
+      if (!held || wait > 1_500) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+    }
   }
 }
 

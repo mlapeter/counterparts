@@ -25,6 +25,7 @@ import { computer as laptopStore } from "../../test/sync-d-fixture.js";
 import type { Computer as Machine } from "../../test/sync-d-fixture.js";
 import { syncEmptyCommand } from "../src/main.js";
 import { SYNC_CLEAR_WORDS, SYNC_WAITING_WORDS } from "../src/pages.js";
+import { openDb } from "../../src/core/store/db.js";
 import { tenantDir } from "../src/tenants.js";
 import { escapeHtml } from "../src/web.js";
 import { formFields, tempRoot, tool } from "./helpers.js";
@@ -752,6 +753,88 @@ describe("the person clears what waits", () => {
 });
 
 describe("switched off after use", () => {
+  test("with backups reading along, what is cleared on the page leaves the file beside the store too, with nobody using the account", async () => {
+    const { root, remove } = tempRoot("sync-b-timer");
+    let ahead = 0;
+    const clock = (): number => Date.now() + ahead;
+    const r = await rig(root, { sync: true, now: clock, storeClock: clock });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      // Kept beside the log until its person clears it: its words are in no memory.
+      await c.append({ ...save("mem_odd", `The first lantern. ${"Blue and lit. ".repeat(3_000)}`), kind: "some.later.kind" } as unknown as AnyAction);
+      const file = join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", DATABASE_FILE);
+      const wal = (): Buffer => readFileSync(`${file}-wal`);
+      const reader = openDb(file);
+      reader.exec("CREATE TABLE not_ours (x)");
+      const readOn = (): void => {
+        reader.exec("BEGIN");
+        reader.get("SELECT COUNT(*) FROM sqlite_master");
+      };
+      readOn();
+      const browser = c.signedIn.browser;
+      assert.match(await (await browser.form("/account/waiting", formFields(await (await browser.go("/account/waiting")).text(), "/account/waiting")!)).text(), /One change was cleared/);
+      assert.ok(wal().includes("first lantern"));
+      let folded: Buffer = Buffer.alloc(0);
+      let ticks = 0;
+      for (; ticks < 8 && wal().includes("first lantern"); ticks += 1) {
+        // Litestream folds a minute after something was written, and then writes a row of its own. A turn that
+        // committed every time would keep the file beginning again for good.
+        if (!wal().equals(folded)) {
+          reader.exec("COMMIT");
+          reader.get("PRAGMA wal_checkpoint(PASSIVE)");
+          reader.exec("INSERT INTO not_ours VALUES (1)");
+          readOn();
+          folded = wal();
+        }
+        ahead += HOUR / 120;
+        await r.app.clearSideFiles();
+      }
+      assert.ok(!Buffer.concat([readFileSync(file), wal()]).includes("first lantern"));
+      assert.ok(ticks <= 4, `${String(ticks)} looks`);
+      assert.equal(r.app.accounts.sideFile(r.app.accounts.liveStoreIds()[0]!), null);
+      reader.exec("COMMIT");
+      reader.close();
+    } finally {
+      await r.close();
+      remove();
+    }
+  });
+
+  test("the operator's command waits for the write-ahead file too, when backups read along", async () => {
+    const { root, remove } = tempRoot("sync-b-beside");
+    const r = await rig(root, { sync: true });
+    try {
+      const c = await computer(r, "cmp_desk", { email: ANN });
+      await c.append(save("mem_bell", `The ferry bell. ${"Cast in spring. ".repeat(3_000)}`));
+      await c.ask("read", { after: 0 });
+      const file = join(tenantDir(r.app.tenants.root, r.app.accounts.liveStoreIds()[0]!), "store", DATABASE_FILE);
+      await r.close();
+      const reader = openDb(file);
+      reader.exec("BEGIN");
+      reader.get("SELECT COUNT(*) FROM sqlite_master");
+      let [at, looks] = [Date.now(), 0];
+      const aLook = (): Promise<void> => {
+        at += HOUR / 120;
+        looks += 1;
+        if (looks === 2) {
+          reader.exec("COMMIT");
+          reader.get("PRAGMA wal_checkpoint(PASSIVE)");
+          reader.exec("CREATE TABLE not_ours (x)");
+          reader.exec("BEGIN");
+          reader.get("SELECT COUNT(*) FROM not_ours");
+        }
+        return Promise.resolve();
+      };
+      const out = await syncEmptyCommand(join(root, "data"), { now: () => at, aLook });
+      assert.deepEqual([out.text, out.ok, looks], ["emptied the words of 1 sync log; the memories are as they were", true, 3]);
+      reader.exec("COMMIT");
+      reader.close();
+    } finally {
+      await r.close().catch(() => undefined);
+      remove();
+    }
+  });
+
   test("the operator's one command, in its own process beside the running server, empties every log; an erase still does while it's off; and on again, nothing is lost", async () => {
     const { root, remove } = tempRoot("sync-b-off");
     const data = join(root, "data");

@@ -249,7 +249,7 @@ up, go into the sessions you run, and into the background `claude -p` dreaming r
 
 **Sync, off until you turn it on.** Counterparts can keep one memory the same on all your
 computers, through your account at Counterparts Online. It is off when you install it, and
-nothing is sent for it before you turn it on with `/counterparts:sync on` (with the npm
+none of your memory is sent for it before you turn it on with `/counterparts:sync on` (with the npm
 install, `counterparts sync --on`), sign in through your browser, and say that the account it
 shows is yours. Once it is on:
 
@@ -263,7 +263,9 @@ shows is yours. Once it is on:
   run `/counterparts:sync now`.
 - **What is not sent:** the conversation text it keeps (below), the paths of your folders,
   and memories from a folder you set to off or to just read. A memory can itself quote a few
-  words of a conversation or mention a path.
+  words of a conversation or mention a path. If a night's summary puts something from a folder
+  you keep on this computer into different words, without naming where it came from,
+  Counterparts can't always tell, and that summary can be synced.
 - **Turning it off:** `/counterparts:sync off` stops it and signs this computer out. The
   memory here stays whole, and what your online account already has stays there.
 

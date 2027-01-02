@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import { foldersFenced } from "../src/adapters/scopes.js";
 import { openServer } from "../src/adapters/mcp/index.js";
@@ -70,7 +70,8 @@ describe("settings that will not read", () => {
   });
 });
 
-test("an entry that will not read could be this folder's, or a folder's above it: held; another folder's is not", () => {
+// Not on Windows, where `/work/shed` isn't inside `/work` (`\\` parts them); a real folder in one that is off is in `sync-j-computer.test.ts`.
+test.skipIf(process.platform === "win32")("an entry that will not read could be this folder's, or a folder's above it: held; another folder's is not", () => {
   const entry = { mode: "offf", since: "2026-12-01T00:00:00.000Z" };
   const ask = (key: string): boolean | null => {
     writeFileSync(scopes, JSON.stringify({ version: 1, scopes: { [key]: entry } }));
@@ -281,7 +282,7 @@ test("every opener of a store gives it the folder settings, or is named here wit
   const servers: string[] = [];
   for (const file of [...files(join(here, "src")), ...files(join(here, "hosted", "src"))]) {
     const text = code(readFileSync(file, "utf8"));
-    const name = relative(here, file);
+    const name = relative(here, file).split(sep).join("/");
     if (/\b(?:Counterpart|Store)\.open\(/.test(text) && !/\b(?:fenceStore|fenceBeside|fenceWith)\(/.test(text)) open.push(name);
     if (/[^\w]openServer\(\{/.test(text) && !/\bscopesFile\b/.test(text)) servers.push(name);
   }
