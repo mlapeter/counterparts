@@ -650,9 +650,11 @@ known("K-14", "two cards of one name, put together by the laptop's night and tak
   await level(laptop, desk);
   assert.deepEqual(await Promise.all(everywhere.map(live)), everywhere.map(() => twins));
 }, true);
+// Decided (CONTRACT 13, known difference 2): where sync was switched off as the 24 hours ended, that computer's own erase
+// emptied what named the memory, and nothing fills it again. Only there; the memory itself is back, and who joins later has all.
 for (const cite of [true, false])
-  (cite ? known : holds)("K-15", `erased on the laptop by its own clock while sync is off there, taken back in time on the phone: the reflection that told it${cite ? " and named it" : ""} is whole again on the laptop, as it is elsewhere`, async (h) => {
-    const { w, laptop, desk, online, everywhere } = h;
+  holds("K-15", `erased on the laptop by its own clock while sync is off there, taken back in time on the phone: the memory is back, and the reflection that told it${cite ? " and named it" : ""} stays emptied on the laptop and is whole elsewhere, on a new computer too`, async (h) => {
+    const { w, ann, laptop, desk, online, everywhere } = h;
     const ids = [await save(laptop, BARREL), await save(desk, PRESS)];
     await level(laptop, desk);
     assert.ok(await nightQuoting(desk, ids, { cite }));
@@ -670,9 +672,16 @@ for (const cite of [true, false])
     await is([laptop], ids[0]!, "erased");
     await laptop.syncOn();
     await daysLater(h);
+    const mini = await ann.computer("mini");
+    await mini.syncOn();
     await daysLater(h);
-    await is(everywhere, ids[0]!, "live");
-    await alike(...everywhere);
+    await level(laptop, desk, mini);
+    await is([...everywhere, mini], ids[0]!, "live");
+    // One that names nothing it was shown has no memory of its own, so there the memories are the same on the laptop too.
+    await alike(desk, online, mini, ...(cite ? [] : [laptop]));
+    const told = (p: Place): Promise<string[]> => p.look((s) => s.reflections({ limit: 9 }).map((r) => String(r.entry)));
+    for (const p of [desk, online, mini]) assert.ok((await told(p)).some((t) => t.includes(BARREL)), p.name);
+    assert.equal((await told(laptop)).some((t) => t.includes(BARREL)), false);
   });
 // The desk had the night and went offline before it was sent. Back, it has things to read first, so the account doesn't
 // give it the night again yet: its dream stays held, but its reflection, which names that dream, goes. Then the laptop,
