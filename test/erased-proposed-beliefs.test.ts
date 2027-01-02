@@ -91,9 +91,8 @@ describe("a belief a dream proposed", () => {
     expect(proposed(n.dream)[2]).toEqual(["", ""]);
   });
 
-  test("is not offered to the reflection that comes after the erase", () => {
-    const offered = (gone: boolean, date: string): boolean => {
-      c.store.advanceClock(date);
+  for (const gone of [false, true]) {
+    test(`is ${gone ? "not offered to a reflection that comes after the erase" : "offered to the reflection that comes after the dream"}`, () => {
       const sources = [put("Zebulon skipped supper again."), put("Zebulon stayed late at the yard.")];
       const begun = c.dreams.begin({ session: "s" });
       if (!begun.ok) throw new Error(begun.reason);
@@ -101,10 +100,11 @@ describe("a belief a dream proposed", () => {
       c.dreams.propose({ dream, session: "s", changes: [{ action: "belief-candidate", subject: "Zebulon", text: `${MARK} hours hide him.`, sources }] });
       c.dreams.journal({ dream, session: "s", title: "A yard", text: "Lamps over a yard." });
       if (gone) erase(sources[0]!);
-      return JSON.stringify(c.reflections.begin({ session: "s", dream })).includes(MARK);
-    };
-    expect([offered(false, "2026-12-02"), offered(true, "2026-12-03")]).toEqual([true, false]);
-  });
+      const r = c.reflections.begin({ session: "s", dream });
+      expect(r.ok).toBe(true);
+      expect(JSON.stringify(r).includes(MARK)).toBe(!gone);
+    });
+  }
 });
 
 describe("what earlier erases passed by", () => {
