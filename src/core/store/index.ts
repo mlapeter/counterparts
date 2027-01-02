@@ -4695,8 +4695,8 @@ export class Store {
    * rows alone. This sees to it that no live row holds the words.
    *
    * EVERY LIVE ROW IS COMPARED WITH ITS ENTRY, word for word, so whatever the index is behind on is put right, an
-   * interrupted save too. Every memory is indexed again when an earlier erase never got here, or the index isn't one
-   * this build wrote throughout.
+   * interrupted save too. Only a vector doesn't show what it was made of: all of them are made again when an earlier erase
+   * never got here, or the index may have some that don't follow their memory's words.
    *
    * IN PIECES, and others save in between. Nothing found in an earlier piece is trusted for a write: each batch is a
    * transaction that asks again who is deleted and reads its rows then. An entry somebody wrote since this began is
@@ -4718,8 +4718,9 @@ export class Store {
       const all = mark.whole || terms !== STEMMER_VERSION || !vectorsFollowWords(this.cache);
       const vectors = all ? embeddingCount(this.cache) : 0;
       const hold = all ? heldEmbedder(this.cache) : null;
-      const ids = all ? yield* this.everyId() : yield* this.behind(mark);
-      const { removed, reindexed } = yield* this.reindexEach(ids, written, all);
+      const { behind, live } = yield* this.behind(mark);
+      const rest = all && (vectors > 0 || this.embed !== undefined) ? live : [];
+      const { removed, reindexed } = yield* this.reindexEach(behind, rest, written, all);
       this.indexPaid(owed);
       this.vectorsDropped(vectors, hold);
       this.emit("cache.erased", undefined, { removed, reindexed });
@@ -4746,8 +4747,9 @@ export class Store {
     return { rebuilt: true, removed: report.skippedDenied, reindexed: report.indexed };
   }
 
-  /** Each of these as its row is by then: out of the index, and in again if it is live. */
-  private *reindexEach(ids: readonly string[], written: ReadonlySet<string>, all: boolean): Steps<{ removed: number; reindexed: number }> {
+  /** Each of these as its row is by then: out of the index, and in again if it is live. Of `rest` only the vector. */
+  private *reindexEach(behind: ReadonlySet<string>, rest: readonly string[], written: ReadonlySet<string>, all: boolean): Steps<{ removed: number; reindexed: number }> {
+    const ids = [...behind, ...rest.filter((id) => !behind.has(id))];
     let removed = 0;
     let reindexed = 0;
     /** As its row is now. Inside the piece's write. */
@@ -4758,13 +4760,21 @@ export class Store {
         return;
       }
       if (written.has(id)) return;
-      forgetDoc(this.cache, id);
+      const words = behind.has(id);
+      if (words) forgetDoc(this.cache, id);
+      else {
+        this.cache.run("DELETE FROM embeddings WHERE memory_id = ?", id);
+        forgetNeighbours(this.cache, id);
+        if (this.embed === undefined) return;
+      }
       const row = this.row(id);
       if (row === undefined || row.archived === 1 || row.superseded_by !== null) return;
       const text = indexTextOf(row.title, row.body);
       const vec = this.embed && !noVector(row.type, parseMeta(row.meta, id)["role"]) ? this.embed(text) : null;
-      indexDoc(this.cache, id, text, vec ?? undefined);
-      reindexed += 1;
+      if (words) {
+        indexDoc(this.cache, id, text, vec ?? undefined);
+        reindexed += 1;
+      } else if (vec !== null) setEmbedding(this.cache, id, vec);
     };
     for (let at = 0; ; ) {
       let next = at;
@@ -4794,14 +4804,6 @@ export class Store {
     }
   }
 
-  /** Every memory, and every id the index has something of. */
-  private *everyId(): Steps<string[]> {
-    const ids = new Set(this.ops.all<{ id: string }>("SELECT id FROM memories").map((r) => r.id));
-    yield;
-    for (const id of yield* this.idsInIndex()) ids.add(id);
-    return [...ids];
-  }
-
   private *idsInIndex(): Steps<Set<string>> {
     const ids = new Set<string>();
     for (const table of ["doc_lens", "embeddings", "ranking"]) {
@@ -4823,9 +4825,9 @@ export class Store {
    * vector too: a language the word index doesn't read shows in nothing else), every entry with no live row, and every
    * live row whose entry doesn't have its words, and only them.
    */
-  private *behind(mark: EraseMark): Steps<string[]> {
+  private *behind(mark: EraseMark): Steps<{ readonly behind: ReadonlySet<string>; readonly live: readonly string[] }> {
     const behind = new Set<string>([...this.deniedIds(), ...this.pendingIndexIds()]);
-    for (const [id, is] of yield* this.rowsAsIndexed()) if (mark.rows.get(id) !== is) behind.add(id);
+    if (!mark.whole) for (const [id, is] of yield* this.rowsAsIndexed()) if (mark.rows.get(id) !== is) behind.add(id);
     const live = new Set<string>();
     const over = pieces(this.pieceMs);
     for (let after = ""; ; ) {
@@ -4835,25 +4837,26 @@ export class Store {
       );
       const last = rows.at(-1)?.id;
       if (last === undefined) break;
-      const has = new Map<string, Map<string, number>>();
-      for (const t of this.cache.all<{ id: string; token: string; tf: number }>("SELECT memory_id AS id, token, tf FROM doc_tokens WHERE memory_id > ? AND memory_id <= ?", after, last)) {
-        const words = has.get(t.id);
-        if (words === undefined) has.set(t.id, new Map([[t.token, t.tf]]));
-        else words.set(t.token, t.tf);
-      }
+      // Each one's words as SQLite reads them off the table's key, in their order; in any other they would count as behind.
+      const has = new Map(
+        this.cache
+          .all<{ id: string; words: string }>("SELECT memory_id AS id, group_concat(token || ' ' || tf) AS words FROM doc_tokens WHERE memory_id > ? AND memory_id <= ? GROUP BY memory_id", after, last)
+          .map((r) => [r.id, r.words]),
+      );
       const lens = new Map(this.cache.all<{ id: string; len: number }>("SELECT memory_id AS id, len FROM doc_lens WHERE memory_id > ? AND memory_id <= ?", after, last).map((l) => [l.id, l.len]));
       for (const row of rows) {
         live.add(row.id);
         const terms = indexTerms(indexTextOf(row.title, row.body));
-        const left = has.get(row.id) ?? new Map<string, number>();
-        for (const term of terms) left.set(term, (left.get(term) ?? 0) - 1);
-        if ((lens.get(row.id) ?? 0) !== terms.length || [...left.values()].some((n) => n !== 0)) behind.add(row.id);
+        const counts = new Map<string, number>();
+        for (const term of terms) counts.set(term, (counts.get(term) ?? 0) + 1);
+        const says = [...counts.keys()].sort().map((term) => `${term} ${String(counts.get(term))}`);
+        if ((lens.get(row.id) ?? 0) !== terms.length || (has.get(row.id) ?? "") !== says.join()) behind.add(row.id);
       }
       after = last;
       if (over()) yield;
     }
     for (const id of yield* this.idsInIndex()) if (!live.has(id)) behind.add(id);
-    return [...behind];
+    return { behind, live: [...live] };
   }
 
   /** The words of the memories the index leaves out and nobody erased: put away, replaced, or on a hold. */

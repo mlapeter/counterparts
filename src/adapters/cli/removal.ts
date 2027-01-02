@@ -220,6 +220,8 @@ export interface PlanOptions {
   asCopy?: boolean;
   /** An erase cut short after `dark`, being finished (`unfinishedErases`): its id is denied already, and its words are still here. */
   finish?: boolean;
+  /** Nobody reads this plan, as in a sweep: what only tells a person where else it is said is left out. Each part of that reads the whole memory. */
+  unread?: boolean;
 }
 
 export interface RemovalOptions extends PlanOptions {
@@ -836,9 +838,9 @@ export function planRemoval(
   const chase = chaseHashes(store, doc, row);
   const copyIds = opts.asCopy === true ? [] : exactCopiesOf(store, targetId, opts.finish === true ? { finish: true } : {});
   const copies = copyIds.map((c) => planRemoval(store, c, { ...opts, asCopy: true, finish: false })).filter((p) => p.valid);
-  const otherWords = opts.asCopy === true ? [] : otherWordsOf(store, targetId, copyIds);
+  const otherWords = opts.asCopy === true || opts.unread === true ? [] : otherWordsOf(store, targetId, copyIds);
   const contamination: string[] = [];
-  if (body.trim().length > 0) {
+  if (body.trim().length > 0 && opts.unread !== true) {
     for (const hit of store.search(body, 20)) {
       if (hit.id !== targetId) contamination.push(hit.id);
     }
@@ -870,7 +872,7 @@ export function planRemoval(
       return [];
     }
   })();
-  const mentions = findMentions(store, targetId, read === null ? null : { title: read.title ?? null, body: read.body }, readSelfPage(store), days);
+  const mentions = opts.unread === true ? NO_MENTIONS : findMentions(store, targetId, read === null ? null : { title: read.title ?? null, body: read.body }, readSelfPage(store), days);
 
   return {
     targetId,
@@ -998,6 +1000,7 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
   const plan = planRemoval(store, request.targetId, {
     ...(opts.crossScopeContent === undefined ? {} : { crossScopeContent: opts.crossScopeContent }),
     ...(opts.finish === true ? { finish: true } : {}),
+    ...(opts.later === undefined ? {} : { unread: true }),
   });
   if (!plan.valid) {
     // Nothing is recorded for a target that was never removable: a record here
@@ -1230,7 +1233,7 @@ function* removalSteps(store: Store, request: OwnerRemovalRequest, opts: Removal
       target: request.targetId,
       chased: chased.length,
       unchased: soFar + left.length,
-      contamination: plan.contamination.length,
+      ...(opts.later === undefined ? { contamination: plan.contamination.length } : {}),
       ...(copyIds.length === 0 ? {} : { copies: copyIds.length }),
     });
     return soFar + left.length;
