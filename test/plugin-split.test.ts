@@ -26,11 +26,13 @@ import {
   sidebarLeftover,
   sidebarText,
   fileLimitApplies,
+  isBundled,
   splitTripwire,
   versionAtLeast,
   writeBundle,
   type Plan,
 } from "../tools/plugin-bundle/build.js";
+import { CHUNK_DIR } from "../tools/plugin-bundle/bundle-js.js";
 import { sidebarBeside } from "../src/adapters/host-wiring.js";
 
 const repoJson = (rel: string): Record<string, unknown> => JSON.parse(readFileSync(join(REPO, rel), "utf8")) as Record<string, unknown>;
@@ -84,9 +86,12 @@ function floorProblem(floor: string, changelog: string): string | null {
 describe("core", () => {
   test("is the full flavor less the sidebar: same name, no module, no contract, nothing of hooks/sidebar/", () => {
     // But for the dashboard's page, which core carries bundled and joined
-    // (WEB_BUNDLE_FLAVORS, JOINED_SHEET_FLAVORS; test/plugin-core-web.test.ts).
+    // (WEB_BUNDLE_FLAVORS, JOINED_SHEET_FLAVORS; test/plugin-core-web.test.ts),
+    // and its server-side sources, bundled (test/plugin-core-js.test.ts).
     const page = (p: string): boolean => p.startsWith(`${DASHBOARD_WEB}/`) && (/\.(js|css)$/.test(p) || p.endsWith("/app.html"));
-    expect(corePaths.filter((p) => !page(p))).toEqual(plans.fullPaths().filter((p) => !p.startsWith(`${SIDEBAR_DIR}/`) && !page(p)));
+    const server = (p: string): boolean => isBundled(p) || p.startsWith(`${CHUNK_DIR}/`);
+    const rest = (p: string): boolean => !page(p) && !server(p);
+    expect(corePaths.filter(rest)).toEqual(plans.fullPaths().filter((p) => !p.startsWith(`${SIDEBAR_DIR}/`) && rest(p)));
     const m = json(core, ".claude-plugin/plugin.json");
     expect(m["name"]).toBe(CORE_PLUGIN);
     expect(m["types"]).toBeUndefined();
