@@ -18,6 +18,7 @@ import { CUT_MARK } from "../src/core/cut-night.js";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../src/adapters/config.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 
 const MARK = "quagga saddle";
@@ -78,6 +79,7 @@ async function read(n: { id: string; dream: string; reflection: string; entry: s
     "last dream": await call("recall", { handle: "last dream" }),
     "recall by id": await call("recall", { ids: [n.dream, n.reflection, n.entry] }),
     "recall, facts": await call("recall", { question: "what about the boats and the harbour?" }),
+    "recall, meaning": await call("recall", { question: "what has the harbour been to me?", mode: "meaning" }),
     "a chat's start": c.wake(CLAUDE_CODE_BUDGET_BYTES, { date: "2026-12-01" }, { scope: dir, session: "fresh", exportsFrom: () => true }).text,
     dream: s.dream(n.dream),
     dreams: s.dreams(),
@@ -156,4 +158,50 @@ describe("in the hours a delete can be undone", () => {
     releaseHold(c.store, id);
     expect(c.store.dream(dream)).toMatchObject({ title: "A yard", journal: "Lamps over a yard. Somebody needed money." });
   });
+
+  const SECOND = "Ottilie hid the brass key under the chapel step.";
+  for (const first of [0, 1]) {
+    test(`two deleted memories in one night: erasing the ${first === 0 ? "first" : "second"} leaves the other's words for its undo`, async () => {
+      const ferry = put("The ferry leaves at seven on Fridays.");
+      const dream = String((await call("dream", { phase: "begin" }))["dream"]);
+      await call("dream", { phase: "journal", dream, title: "A yard", text: `Lamps over a yard. ${SAID} The boats were out. ${SECOND} The kettle sang.` });
+      const reflection = String((await call("reflect", { phase: "begin", dream }))["reflection"]);
+      await call("reflect", { phase: "finish", reflection, title: "A harbour", entry: `I like the harbour early. ${SAID} The gulls slept. ${SECOND} The tide turned.`, cites: [ferry] });
+      const entry = c.store.reflection(reflection)!.entry_id!;
+      const said = [SAID, SECOND];
+      const ids = said.map(put);
+      for (const id of ids) expect(holdForRemoval(c.store, id).ok).toBe(true);
+      const words = (): string => JSON.stringify([c.store.dream(dream), c.store.reflection(reflection), c.store.readProse(entry)]);
+      for (const w of said) expect(words()).not.toContain(w);
+      // Read, then erased by the owner at once, while the other waits.
+      const other = 1 - first;
+      const gone = ids[first] as string;
+      for (const stage of ["requested", "dark"] as const) c.store.appendRemovalRecord({ memoryId: gone, stage, actor: "owner", reason: "test" });
+      chaseRemoved(c.store, gone);
+      for (const w of said) expect(words()).not.toContain(w);
+      expect(raw()).not.toContain(said[first] as string);
+      expect(releaseHold(c.store, ids[other] as string).ok).toBe(true);
+      expect(c.store.dream(dream)!.journal).toContain(said[other] as string);
+      expect(c.store.reflection(reflection)!.entry).toContain(said[other] as string);
+      expect(c.store.readProse(entry).body).toContain(said[other] as string);
+      expect(words()).toContain("The kettle sang.");
+      expect(words()).not.toContain(said[first] as string);
+    });
+  }
+
+  for (const held of [false, true]) {
+    test(`the next night's own reading ${held ? "in those hours says nothing of it" : "says it while nothing is deleted"}`, async () => {
+      const n = await night();
+      if (held) holdForRemoval(c.store, n.id);
+      now += DAY;
+      c.store.advanceClock("2026-12-02");
+      for (const body of ["The cold frame lid sticks.", "Wren wants the trellis taller.", "The rain barrel overflows."]) put(body);
+      const begun = await call("dream", { phase: "begin" });
+      await call("dream", { phase: "journal", dream: begun["dream"], title: "A frame", text: "A cold frame in the rain." });
+      const reflecting = await call("reflect", { phase: "begin", dream: begun["dream"] });
+      // Both are given the night before, with or without it.
+      for (const x of [begun, reflecting]) expect(JSON.stringify(x)).toContain("I like the harbour early.");
+      expect([begun, reflecting].map((x) => JSON.stringify(x).includes(MARK))).toEqual(held ? [false, false] : [true, true]);
+    });
+  }
 });

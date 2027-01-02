@@ -2807,5 +2807,9 @@ undo has, both were still read whole: recall "last night", a chat's start, the d
   entry, would have stored the cut for good. What comes back unchanged is put back as stored (`SeenNights#patchOf`, `revise`).
 - **Not covered in those hours**: a copy of the whole database, which holds the deleted memory too, and the word index: a
   search for the deleted words can still find the night, which then shows without them.
-- **Cost**, 30,000 memories and 400 dreams and reflections: nothing when no delete is waiting. With some, each night is
-  worked out once per process and kept until the removal record changes.
+- **An edit made of the cut text** in those hours (a new wording of the entry, a dream's merge with it) is a new text and
+  keeps the cut after an undo; the earlier wording stays whole.
+- **Cost**, 30,000 memories and 400 dreams and reflections, a fresh process each, 0, 1 and 10 deletes waiting: a facts
+  search (3 to 5 s on a busy machine) and a chat's start are the same within the noise, and recall "last dream" goes from
+  about 10 to about 60 ms. Each night is worked out once per process and kept until the removal record changes. Reading
+  all 800 texts at once is the dear case, 0.5 to 5 s with 1 to 33 waiting; nothing in a chat does that.
