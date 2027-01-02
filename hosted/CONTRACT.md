@@ -1615,6 +1615,27 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **Readers**: the resident, and the two link holders through `POST /resident/<name>/past` (`{k}` lists, `{k, id}`
   opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
 
+53. **Erased words leave the file beside a store too** (2027-01-02; `src/side-file.ts`, `src/clear-file.ts`; the number
+    before is kept for work under way). An erase takes a memory's words out of the rows at once and rebuilds the store's
+    file. Where they still are after that, and for how long:
+    - **The store's own file**, until Litestream next folds the write-ahead file (`-wal`) into it: about a minute.
+    - **The `-wal`.** Backups keep it open, so it can't be emptied. Once it has begun again at its start, and two looks 25 s
+      apart found it so, SQLite writes over the old part. In real time beside Litestream: a minute or two, at most three
+      in the runs in NOTES, with a save every 10 s, every two minutes or none. A look opens no store.
+    - **Litestream's own files on the same disk** (`litestream-meta/`): some minutes more, 5 to 15 by its settings.
+    - **The backups**: by their own rules, not settled here.
+    - **Not done in time:** more than 1 GB at once, more than two seconds, or a fault such as a full disk is counted as an
+      error (`server.tenant.ErasedWordsStayError`, so in the daily digest, §47) and tried again after
+      a minute, then after 5, 15 and 60, then every six hours. Words still
+      there a day after the erase are said there too, once a day.
+    - **What it costs others.** While it writes over, the store's own calls wait behind it, and a save from another process
+      waits: two seconds as a rule and four at the very most, inside the five it waits. The process
+      that does it is started before that, with nobody waiting for it, however long it takes. The erase's own rebuild holds saves
+      longer than that, and has no such limit: on a slow disk it can pass the five seconds, and that save fails.
+    - **Owed after a restart too** (`side_files` in the accounts database: a round and times, no words). With backups on, each
+      store nothing was noted for is looked at once after a start, which also clears what older builds left.
+    - **Only stores.** The accounts, sign-in and host databases have a `-wal` of their own, and nothing clears those.
+
 ## What it drops, for now
 
 - Per-store replication lag in `/readyz` (it sees control's uploads only), alerts beyond Railway's own, and the Fly
