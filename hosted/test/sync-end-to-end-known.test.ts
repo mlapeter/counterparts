@@ -105,7 +105,7 @@ holds("K-1", "the same, and a computer that has the same sentence of its own joi
   assert.deepEqual(new Set(ends).size, 1, ends.join());
 });
 
-known("K-2", "deleted on one computer, corrected on another that hadn't heard: the person is told once that the correction is still there", async (h) => {
+holds("K-2", "deleted on one computer, corrected on another that hadn't heard: the person is told once that the correction is still there", async (h) => {
   const old = await save(h.laptop, ATTIC);
   await level(h.laptop, h.desk);
   h.laptop.offline = h.desk.offline = true;
@@ -118,7 +118,7 @@ known("K-2", "deleted on one computer, corrected on another that hadn't heard: t
   assert.doesNotMatch(await recalled(h.desk, "what is on today?"), /correction of what was deleted/i);
 });
 
-known("K-3", "deleted and taken back before the delete had left: nothing is told as a change that couldn't be sent", async ({ desk, laptop }) => {
+holds("K-3", "deleted and taken back before the delete had left: nothing is told as a change that couldn't be sent", async ({ desk, laptop }) => {
   const id = await save(desk, ATTIC);
   await level(laptop, desk);
   desk.offline = true;
@@ -218,7 +218,7 @@ known("D-F-I", "a handoff from before sync, in a folder with nothing else, goes 
   assert.match(JSON.stringify(await desk.tool("recall", { handle: "handoffs here" }, at)), /sand the gannet mast/);
 }, true);
 
-known("D-M2", "her sign-in joins while his still waits for its yes: his is refused, and nothing of hers is in his account", async ({ w, ann, laptop }) => {
+holds("D-M2", "her sign-in joins while his still waits for its yes: his is refused, and nothing of hers is in his account", async ({ w, ann, laptop }) => {
   const bob = w.person("bob@example.com");
   await save(laptop, "Kittiwake is the word on the cellar door.");
   await bob.online.wake();
@@ -245,7 +245,7 @@ known("C3-G4", "a correction brought by the first move-in, into an empty online 
   await is([laptop, online], old, "live");
 }, true);
 
-known("D-N1", "her store's folder copied to his computer: nothing he says there reaches her account, and nothing new of hers comes to him", async ({ w, ann, laptop, desk, online }) => {
+holds("D-N1", "her store's folder copied to his computer: nothing he says there reaches her account, and nothing new of hers comes to him", async ({ w, ann, laptop, desk, online }) => {
   await save(laptop, "The kittiwake key is under the third pot.");
   await level(laptop, desk);
   const his = await w.person("bob@example.com").computer("his");
@@ -277,7 +277,7 @@ known("D-N1", "one person's laptop cloned to a second one: both go on, and each 
 
 // ── E: deletes ──────────────────────────────────────────────────────────────
 
-known("E-1", "deleted, taken back, and asked for again where the taking back wasn't heard: it is erased", async ({ w, laptop, desk, everywhere }) => {
+holds("E-1", "deleted, taken back, and asked for again where the taking back wasn't heard: it is erased", async ({ w, laptop, desk, everywhere }) => {
   const id = await save(laptop, ATTIC);
   await level(laptop, desk);
   await forget(desk, id);
@@ -312,7 +312,7 @@ for (const unsent of [false, true])
     for (const p of [laptop, desk, online]) assert.ok(await p.look((s) => JSON.stringify(s.feelingsOn([kept]).get(kept) ?? []).includes("it was so funny")), p.name);
   });
 
-known("E-9", "deleted on two computers apart, and taken back before the second delete is heard: that one stands and it is told, and a second undo brings the memory back", async ({ w, laptop, desk, online, everywhere }) => {
+holds("E-9", "deleted on two computers apart, and taken back before the second delete is heard: that one stands and it is told, and a second undo brings the memory back", async ({ w, laptop, desk, online, everywhere }) => {
   const id = await save(laptop, ATTIC);
   await level(laptop, desk);
   desk.offline = true;
