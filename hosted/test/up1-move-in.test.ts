@@ -212,6 +212,29 @@ describe("UP1: a local memory moved in", () => {
     assert.equal(existsSync(join(tenantDir(r.app.tenants.root, me.storeId), "restored.marker")), false, "the index rebuilt at the first open");
   });
 
+  test("a delete made on the computer and still waiting is erased online when its day is over, though nobody comes", async () => {
+    const dir = join(tmp.root, "deleting", "store");
+    const server = openServer({ dir, host: "claude-code", env: {}, scopesFile: join(tmp.root, "deleting", "scopes.json"), lifecycle: { spawner: () => ({ pid: 4242 }) }, manifestVersion: () => null });
+    let id = "";
+    try {
+      await server.call("remember", { session: "s1", title: "The kiln project", text: "The pottery kiln build uses firebrick from the old mill." });
+      id = String(((await server.call("remember", { session: "s1", title: "Gate code", text: "The invented gate code is four herons." })).structuredContent as Record<string, unknown>)["id"]);
+      await server.call("recall", { session: "s1", handle: id });
+      await server.call("remember", { session: "s1", remove: { id } });
+      assert.notEqual(server.counterpart.store.holdState(id), null);
+    } finally {
+      server.counterpart.close();
+    }
+    const store = Store.open({ dir, observer: true });
+    const made = await moveUpExport(store, { file: join(tmp.root, "deleting", "up", "mine"), version: "0.0.1" });
+    const at = store.holdState(id)!.at;
+    store.close();
+    const r = await app();
+    const me = await person(r, "owner@example.com");
+    assert.equal((await upload(r, me.browser, await tokenOf(me), readFileSync(made.file))).status, 200);
+    assert.equal(r.app.accounts.removalDueAt(me.storeId), at + 24 * 60 * 60 * 1000);
+  });
+
   test("a store holding lived memories is refused with one sentence, and is left exactly as it was", async () => {
     const { file } = await movedUpFile();
     const r = await app();
