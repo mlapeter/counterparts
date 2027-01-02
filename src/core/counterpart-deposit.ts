@@ -557,9 +557,8 @@ export async function deposit(
   // What it is about as the door will mark it (the sent mark is written after
   // the deposit, `recordAbout`), so "same about" reads the mark it will have.
   const markedAbout = about !== null ? about.about : sentAbout === undefined || sentAbout === null || (readerOwn && (sentAbout === "me" || sentAbout === "us")) ? null : sentAbout;
-  // Neither for a memory that came back: both read the other as the OLDER of the two, and here it may be the newer.
-  // The neighbours show the pair, for the writer to settle.
-  const retold = back !== null ? null : retellFor(cp, mint.id, proposal, ctx, markedAbout, [
+  // For a memory that came back too: both read only what was written before it.
+  const retold = retellFor(cp, mint.id, proposal, ctx, markedAbout, [
     proposal.updates?.resolved,
     mint.updates,
     revision?.targetId,
@@ -573,7 +572,7 @@ export async function deposit(
     ...(relay !== null && relay.link ? relay.family : []),
   ]);
   const notLater = relay !== null && relay.link ? [...(ctx.siblings ?? []), ...relay.family] : (ctx.siblings ?? []);
-  const slot = back !== null ? null : cp["proposeSlotFor"](mint.id, proposal, ctx.session, retold === null ? notLater : [...notLater, retold.over]);
+  const slot = cp["proposeSlotFor"](mint.id, proposal, ctx.session, retold === null ? notLater : [...notLater, retold.over]);
   // THE WAKE IS BEHIND EVERY ACCEPTED MEMORY (2026-10-10), whatever door it
   // came through. Only `session_end` marked it before, so a `note` — the
   // most common write mid-session — left Still open, Nearby and Arriving as

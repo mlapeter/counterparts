@@ -556,26 +556,25 @@ describe("what came back says so, and keeps what its person set", () => {
 });
 
 describe("what a memory that came back skips or clears", () => {
-  test("the repeat and the manner of its old date go when a new date comes", async () => {
+  test("said with no date now: its old date goes, and how it was to be said", async () => {
     const s = server();
     const on = new Date(clock + 2 * DAY).toISOString().slice(0, 10);
     const id = await saidAndForgotten(s, { eventDate: on, remind: "plain", saidBy: "owner" });
-    const next = new Date(clock + 9 * DAY).toISOString().slice(0, 10);
-    await say(s, { text: NOTE, eventDate: next });
-    expect(row(s, id).event_date).toBe(next);
-    expect(s.counterpart.store.readProse(id).meta["remind"] ?? "quiet").toBe("quiet");
+    expect(s.counterpart.store.readProse(id).meta["remind"]).toBe("plain");
+    await say(s, { text: NOTE, eventDate: "none" });
+    expect(row(s, id).event_date).toBeNull();
+    expect(s.counterpart.store.readProse(id).meta["remind"] ?? null).toBeNull();
   });
 
-  test("it is never settled over a newer near-copy of itself", async () => {
-    const table = openStaticEmbedder({ env: {} });
-    const s = server({ embedder: table });
+  test("said open again, it is open here again: the mark that its thread had moved goes", async () => {
+    const s = server();
     const id = await saidAndForgotten(s);
-    const near = String((await say(s, { text: `${NOTE.slice(0, -1)}, as ever.` }))["id"]);
-    const out = await say(s, { text: NOTE });
-    expect(out).toMatchObject({ reason: "brought-back", id });
-    expect(out["retold"]).toBeUndefined();
-    expect(s.counterpart.store.contradictionBetween(id, near)).toBeUndefined();
-  }, 30_000);
+    s.counterpart.store.revise(id, { meta: { threadMovedTo: "mem_000000000000" }, reason: "test" });
+    await say(s, { text: NOTE, unresolved: true });
+    const meta = s.counterpart.store.readProse(id).meta;
+    expect(meta["unresolved"]).toBe(true);
+    expect(meta["threadMovedTo"] ?? null).toBeNull();
+  });
 
   test("one whose words were revised since is not what these words bring back", async () => {
     const s = server();
