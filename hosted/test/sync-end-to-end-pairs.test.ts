@@ -63,8 +63,13 @@ for (let seed = from; seed <= to; seed += 1) {
         if (!short.has(id)) short.set(id, `${thing}${String(wordings.get(thing)!.length)}`);
         return short.get(id)!;
       };
-      const words = (thing: string): string => `The ${thing} from Odile is ${one(WHERE)!}, as note n${String((n += 1)).padStart(3, "0")} of hers has it.`;
       const fuller = seed >= FULLER;
+      const words = (thing: string): string => {
+        const [where, no] = [one(WHERE)!, `n${String((n += 1)).padStart(3, "0")}`];
+        // In the fuller life no two share six words in a row: that many are a quote to an erase, and it would redact a
+        // night that told of the other one.
+        return seed < FULLER ? `The ${thing} from Odile is ${where}, as note ${no} of hers has it.` : `Odile ${no} put the ${thing} ${no} ${where}, ${no} as she has it.`;
+      };
       const titled = (thing: string, at: number): { title?: string; tags?: string[] } => (!fuller || dice(seed * 2_750_159 + at)() < 0.4 ? {} : { title: `The ${thing} note of entry t${String(at + 10).padStart(3, "0")}`, tags: [`tag${String(at + 10)}`] });
       for (const [i, t] of THINGS.entries()) add(t, await save(places[i % places.length]!, words(t), titled(t, i)));
       for (const m of machines) await m.syncOn();
@@ -186,7 +191,7 @@ for (let seed = from; seed <= to; seed += 1) {
             const o = { cite: luck() < 0.5, gist: luck() < 0.3 };
             if (ids.length > 0 && ids[0] !== undefined && (await nightQuoting(x, ids, o))) done.push(`${String(i)}. ${x.name}: a night tells ${ids.map((id) => short.get(id)!).join(" and ")} word for word ${JSON.stringify(o)}`);
           } else if (what < 0.22) {
-            const entry = await x.look((s) => s.list({ type: "memory", archived: false }).find((id) => s.holdState(id) === null && /What stays with me/.test(s.row(id)?.body ?? "")));
+            const entry = await x.look((s) => s.list({ type: "memory", archived: false }).find((id) => s.holdState(id) === null && s.row(id)?.superseded_by === null && /What stays with me/.test(s.row(id)?.body ?? "")));
             if (entry !== undefined) {
               await correct(x, entry, `I see that night otherwise now, as of step ${String(i)}.`, "changed");
               done.push(`${String(i)}. ${x.name}: tells its reflection ${entry} anew`);

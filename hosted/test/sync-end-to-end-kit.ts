@@ -209,11 +209,24 @@ export class World {
 
   /** Time goes by, and the server's own timer comes round. */
   async pass(ms: number): Promise<void> {
+    for (const p of this.people) if (this.removed.size > 0 && p.online.used) await this.takenOver(p.online);
     time.pass(ms);
     // What the server's own ten-minute timer does.
     await this.r.app.finishDueHolds();
     sweepBefore(this.r.app.tenants.root, now());
     for (const p of this.people) if (p.online.talked) await p.online.worker();
+  }
+
+  /**
+   * A TITLE A NEWER WORDING TOOK OVER, and may keep: a new wording takes the title of the old one when it fits, on a single
+   * computer too, and it stays when the old one is deleted afterwards. Here it may where the newer wording was there as the
+   * delete was made, or had reached the account before the old one was erased there: others have it under that title by then.
+   * One that no one else had heard of by the erase has no such excuse (`deletes.ts#dropTakenOver`).
+   */
+  private readonly titles = new Set<string>();
+  async takenOver(p: Place): Promise<void> {
+    for (const [id, said] of this.removed)
+      for (const t of await p.look((s) => (stands(s, id).is === "erased" ? [] : titlesOfOthers(s, id)))) if (said.includes(JSON.stringify(t).slice(1, -1))) this.titles.add(t);
   }
 
   heard(args: Said, out: Said): Said {
@@ -227,16 +240,20 @@ export class World {
   /**
    * THE END OF A STORY: where a memory is erased, no words of it are left, byte for byte, in that computer's whole home
    * folder or in the account, whichever computer the delete was made on. Words are three in a row that were said of nothing else.
-   * Allowed, and nothing more: `snapshots/`, the copy from before sync that the person is told of and its day; and K-4 while it is open.
+   * Allowed, and nothing more: a title a newer wording took over in time (`takenOver`); `snapshots/`, the copy from before sync that the person is told of and its day; and K-4 while it is open.
    */
   async nothingOfErased(places: readonly Place[] = [...this.machines, ...this.people.map((x) => x.online)]): Promise<void> {
     const wrong: string[] = [];
     for (const p of places) {
       if (p instanceof Online && !p.used) continue;
-      const gone = await p.look((s) => [...this.removed].filter(([id]) => ["erased", "never here"].includes(stands(s, id).is)));
+      // One that never came here is gone once the account has erased it: until then it may be taken back, and a night that quotes it with it.
+      const past = new Set<string>();
+      for (const x of this.people.map((y) => y.online).filter((y) => y.used)) for (const id of await x.look((s) => [...this.removed.keys()].filter((id) => ["erased", "never here"].includes(stands(s, id).is)))) past.add(id);
+      const gone = await p.look((s) => [...this.removed].filter(([id]) => ((is) => is === "erased" || (is === "never here" && past.has(id)))(stands(s, id).is)));
       if (gone.length === 0) continue;
       const ids = new Set(gone.map(([id]) => id));
       const others = new Set(this.told.filter((x) => x.id === null || !ids.has(x.id)).flatMap((x) => inRows(x.words)));
+      for (const t of this.titles) for (const row of inRows(t)) others.add(row);
       const words = [...new Set(gone.flatMap(([, said]) => inRows(said)))].filter((r) => !others.has(r));
       const found = searched(p instanceof Machine ? p.home : join(this.root, "hosted"), words);
       for (const [row, files] of found) {
@@ -770,6 +787,7 @@ export async function drawOn(p: Place, id: string, question: string, at?: string
   }, at) : p.tool("recall", ask).then(() => p.tool("session_end", end)));
   assert.deepEqual((out["drewOn"] as Said | undefined)?.["credited"], [id], JSON.stringify(out).slice(0, 600));
 }
+/** The titles of what is there, but this one's own. */
 function titlesOfOthers(s: Store, id: string): string[] {
   const names = new Set([id, ...(s.syncRead((t) => [t.here(id), ...t.otherNames(t.here(id))]) ?? [])]);
   return s.list({ type: "memory" }).filter((x) => !names.has(x) && !s.isErased(x) && s.holdState(x) === null).flatMap((x) => s.row(x)?.title ?? []);
@@ -777,12 +795,9 @@ function titlesOfOthers(s: Store, id: string): string[] {
 /** A delete, and taking one back: `remember`'s `remove` on a computer, a tool of its own online. */
 async function remove(p: Place, first: Said, what: Said, at: string | undefined): Promise<Said> {
   const id = String(what["id"]);
-  // A newer wording that took the title over before the delete keeps it, as on a single computer: those words are its own then.
-  const kept = new Set<string>();
-  for (const x of [...p.world.machines, ...(p.world.people.map((y) => y.online).filter((y) => y.used))]) for (const t of await x.look((s) => titlesOfOthers(s, id))) kept.add(t);
-  const own = (t: string | null | undefined): string | null => (t === null || t === undefined || kept.has(t) ? null : t);
-  const said = await p.look((s) => (stands(s, id).text === null ? null : JSON.stringify([own(s.readProse(id).title), s.readProse(id).body, s.versions(id).map((v) => [own(v.title), v.body])])));
+  const said = await p.look((s) => (stands(s, id).text === null ? null : JSON.stringify([s.readProse(id).title, s.readProse(id).body, s.versions(id).map((v) => [v.title, v.body])])));
   if (said !== null && what["undo"] !== true) p.world.removed.set(id, said);
+  await p.world.takenOver(p);
   if (p instanceof Machine) return await shown(p, first, { remove: what }, at, (o) => o["remove"] as Said);
   await p.tool("recall", first);
   return await p.tool("delete_memory", what);
@@ -876,8 +891,10 @@ export async function alike(...places: Place[]): Promise<void> {
     for (const [id, o] of has)
       if (o.print === null && o.session.startsWith(`sess_${name}_`)) assert.ok(printed.every((x) => (x.has.get(id)?.print ?? null) === null), `${name} lost the print of ${id}, which was said there`);
   const first = seen[0]!;
-  for (const s of seen.slice(1)) {
-    assert.deepEqual(Object.keys(s.has), Object.keys(first.has), `${s.name} and ${first.name} have other memories: ${difference(first.has, s.has)}`);
+  for (const [i, s] of seen.slice(1).entries()) {
+    const not = [...Object.keys(s.has).filter((id) => !(id in first.has)), ...Object.keys(first.has).filter((id) => !(id in s.has))];
+    const so = await Promise.all([places[0]!, places[i + 1]!].map(async (p) => `${p.name}: ${JSON.stringify(await p.look((x) => not.map((id) => { const w = x.row(x.syncRead((t) => t.here(id)) ?? id); return [id, w === undefined ? "never here" : x.isErased(w.id) ? "erased" : w.archived === 1 ? `archived, ${w.archived_reason ?? ""}, by ${w.superseded_by ?? "nothing"}` : "live", x.syncRead((t) => t.otherNames(id))]; })))}`));
+    assert.deepEqual(Object.keys(s.has), Object.keys(first.has), `${s.name} and ${first.name} have other memories: ${difference(first.has, s.has)}; ${so.join("; ")}`);
     assert.deepEqual(s.has, first.has, `${s.name} isn't as ${first.name}`);
   }
 }
@@ -925,7 +942,7 @@ export async function nightQuoting(m: Machine, ids: readonly string[], o: { read
     if (typeof reflection !== "string") return false;
     for (const text of o.said ?? []) await call("remember", { text });
     const cites = o.cite === true ? sources : [];
-    const done = await call("reflect", { phase: "finish", reflection, entry: `What stays with me: ${quoted} I keep coming back to it.`, cites, share: { text: `I dreamed of a long house. ${quoted}`, cites } });
+    const done = await call("reflect", { phase: "finish", reflection, entry: `What stays with me: ${quoted} I keep coming back to it, in ${dream}.`, cites, share: { text: `I dreamed of a long house. ${quoted}`, cites } });
     assert.equal(done["error"], undefined, JSON.stringify(done).slice(0, 600));
     return true;
   });
