@@ -260,14 +260,19 @@ async function run(): Promise<void> {
   const control = join(DIR, "server", "data", "control", "accounts.sqlite");
 
   // ── saved ──
+  // The second memory is saved, deleted and erased between two snapshots (as rows erased at once are): it is in no snapshot
+  // at all, only in the small files, which is where erased words stayed for good before 2027-01-01.
   const memories: { p: Person; id: string; e: Erase }[] = [];
+  const keep = async (m: (typeof memories)[number]): Promise<void> => {
+    const session = String((await tool(m.p.storeId, "wake", {}))["session"]);
+    m.id = String((await tool(m.p.storeId, "remember", { session, text: `The code for the garden shed is ${m.e.mark}.`, title: "The shed's code" }))["id"]);
+  };
   for (const which of ["first", "second"]) {
     const p = await person(`${which}@example.com`);
     const session = String((await tool(p.storeId, "wake", {}))["session"]);
     for (let i = 0; i < 4; i++) await tool(p.storeId, "remember", { session, text: `An ordinary note ${String(i)}: the walk by the canal took ${String(20 + i)} minutes.` });
-    const mark = newMark();
-    const id = String((await tool(p.storeId, "remember", { session, text: `The code for the garden shed is ${mark}.`, title: "The shed's code" }))["id"]);
-    memories.push({ p, id, e: track(`the ${which} memory`, mark, fileOf(p.storeId)) });
+    memories.push({ p, id: "", e: track(`the ${which} memory`, newMark(), fileOf(p.storeId)) });
+    if (which === "first") await keep(memories[0]!);
   }
   const accounts: { p: Person; e: Erase }[] = [];
   for (const which of ["first", "second"]) {
@@ -277,16 +282,16 @@ async function run(): Promise<void> {
   const busy = await person("busy@example.com");
   const watched = watch();
 
-  // ── past a snapshot, so each is in a full copy too; and shown to be findable both ways ──
-  await sleep(TICK - (Date.now() % TICK) + TICK / 4);
-  for (const e of erases) {
+  // ── past a snapshot, so the others are in a full copy too; and shown to be findable both ways ──
+  const findable = async (e: Erase): Promise<void> => {
     let found = false;
     const ok = await restored(e.db, null, (file) => void (found = readFileSync(file).includes(e.mark)));
     if (!ok || !found || e.objects === 0) problem(`${e.what} should be in the bucket before its erase (restored: ${String(ok)}, in it: ${String(found)}, objects: ${String(e.objects)})`);
-  }
-  say(`before the erases: each is in the bucket (${erases.map((e) => String(e.objects)).join(", ")} objects) and a restore brings it back`);
+  };
+  await sleep(TICK - (Date.now() % TICK) + TICK / 4);
+  for (const e of erases) if (e !== memories[1]!.e) await findable(e);
 
-  // ── erased: the first of each late in an interval, the second early in the next ──
+  // ── erased: the memories and the first account before the next snapshot, the second account just after it ──
   const t0 = Math.ceil(Date.now() / TICK) * TICK;
   const at = (ticks: number): Promise<void> => sleep(t0 + ticks * TICK - Date.now());
   const drop = async (m: (typeof memories)[number]): Promise<void> => {
@@ -300,14 +305,13 @@ async function run(): Promise<void> {
     assert.equal(done.status, 200, "the account's delete is taken");
     a.e.erasedAt = Date.now();
   };
-  void (async () => {
-    for (const m of memories) {
+  for (const m of memories)
+    void (async () => {
       const due = (): number | null => openedDue(m.p.storeId);
-      while (due() === null) await sleep(100);
-      while (due() !== null) await sleep(100);
+      while (due() === null) await sleep(50);
+      while (due() !== null) await sleep(50);
       m.e.erasedAt = Date.now();
-    }
-  })();
+    })();
   // How far back a restore reaches, right after and right before each snapshot from here on: 5 hours, always.
   const reach: { phase: number; ok: boolean }[] = [];
   const reaching = (async () => {
@@ -320,15 +324,19 @@ async function run(): Promise<void> {
       }
     }
   })();
-  await at(0.6);
+  await at(0.2);
   await drop(memories[0]!);
-  await at(0.85);
+  await at(0.3);
+  await keep(memories[1]!);
+  await at(0.5);
+  await findable(memories[1]!.e);
   await drop(memories[1]!);
-  // The clock put forward, so the first is a day old now and the second in an hour and a half.
-  forward += 22.5 * 3_600_000;
-  await at(0.9);
+  say(`before the erases: each is in the bucket (${erases.map((e) => String(e.objects)).join(", ")} objects) and a restore brings it back`);
+  // The clock put forward by the day both are held.
+  forward += 24 * 3_600_000;
+  await at(0.95);
   await leave(accounts[0]!);
-  await at(1.15);
+  await at(1.1);
   await leave(accounts[1]!);
   // By the rule the last is out 18 hours after its erase: three intervals. Looked for until well after.
   const until = t0 + 5.5 * TICK;
@@ -352,12 +360,15 @@ async function run(): Promise<void> {
   // ── Litestream away while a write-ahead file began again ──
   const file = fileOf(busy.storeId);
   const session = String((await tool(busy.storeId, "wake", {}))["session"]);
+  // At the live pace from here: how far Litestream has read when it stops is what this is about.
+  realLitestream({ dir: DIR, replicas: "", real: LITESTREAM });
+  await sidecar.reload();
   const note = async (i: number): Promise<void> => void (await tool(busy.storeId, "remember", { session, text: `Walk ${String(i)} by the canal: ${randomBytes(900).toString("base64")}` }));
-  for (let i = 0; i < 10; i++) await note(i);
+  for (let i = 0; i < 20; i++) await note(i);
   await sleep(5_000);
   await sidecar.stop();
   const before = salts(file);
-  let i = 10;
+  let i = 20;
   while (salts(file) === before && i < 400) await note(i++);
   await note(i++);
   if (salts(file) === before) problem("the write-ahead file never began again: this part shows nothing");
@@ -384,8 +395,8 @@ async function run(): Promise<void> {
     }
     if (verdict === "" && databaseDigest(out) !== databaseDigest(file)) verdict = "the rows differ";
   });
-  if (verdict !== "") problem(`after a restart of Litestream that missed ${String(i - 10)} saves: ${verdict}`);
-  else say(`Litestream stopped, ${String(i - 10)} saves, its place in the write-ahead file gone, started again: a restore equals the store, row for row`);
+  if (verdict !== "") problem(`after a restart of Litestream that missed ${String(i - 20)} saves: ${verdict}`);
+  else say(`Litestream stopped, ${String(i - 20)} saves, its place in the write-ahead file gone, started again: a restore equals the store, row for row`);
 }
 function openedDue(storeId: string): number | null {
   const db = openDb(join(DIR, "server", "data", "control", "accounts.sqlite"));

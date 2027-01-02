@@ -1821,8 +1821,9 @@ code (`LITESTREAM_REAL=<program>`, `test/fixtures/litestream-real.ts`: file repl
 - Owed by use, not by kind of erase. A store that is opened, closed or open at a tick owes three. The night's cuts run in a
   worker that can't reach the control database, and a list of erase paths would miss the next one added. The price is three
   small snapshots after each quiet spell, and about two a day for a store in daily use, which would mostly have had them.
-- A start also owes them to any store with no row (erased before this build), and to one whose file changed after its last
-  write (erased by a command, or by a build rolled back to).
+- A start also owes them to any store with no row (erased before this build), and to one whose database isn't as the last
+  clean stop left it (erased by a command, or by a build rolled back to). As it was left, not when it last changed:
+  Litestream moves the file's time as it stops, so by the time alone every deploy owed every store three more full copies.
 - The write goes through its own connection and never opens the store, so no day is lived, no night falls due, and no
   last-seen moves (a test compares every row).
 
@@ -1830,14 +1831,23 @@ code (`LITESTREAM_REAL=<program>`, `test/fixtures/litestream-real.ts`: file repl
 
 - After a restart it reads on from where it stopped in the `-wal`. If SQLite folded that file and began it again meanwhile,
   and the last piece it had read is still there past the new end, it goes on from the new beginning and misses what came
-  between. The restored database had old rows, or failed its integrity check.
+  between. The restored database had old rows, often with its integrity check still passing, so only a comparison of rows tells.
+  The next snapshot mends it, but an hourly file made across the damage can bring the old rows back until the snapshot
+  after: up to about 12 hours now, 24 before. Stopping and starting the server doesn't mend it.
+- So every database gets one new full copy at the first start of this build, its `-wal` emptied before Litestream starts
+  (`litestream.copied.json` remembers which, each only once it was really emptied). Litestream's own state agrees with a
+  damaged copy, so there is nothing to tell one by. A `litestream.yml` without this build's line says an older build ran
+  last, and every database is due again.
 - `Backups.lookBeforeStart` runs right before every launch, whoever asks for it (a reload, a try after a crash): a folder
   listing and two small reads per database. One whose `-wal` began again is folded and emptied, and Litestream takes a full
   copy. An ordinary restart costs no full copy.
-- One that is held then (a reader, a worker's write) is left out of that start, logged as `backup.waits`, and tried every 15
-  seconds. A backup that stopped for a moment and said so is better than one that went wrong without a word.
+- A `-wal` that hasn't begun again is emptied too when all of it is folded with something in it unread: the next save would
+  begin it again, and one save between the look and Litestream's first read was enough (111 of 161 rows old or missing).
+- One that is held then (a reader, a worker's write) is left out of that start, logged as `backup.waits` (again every hour,
+  `backup.back` when it ends; `/readyz` says `waits` and stays ready), and tried every 15 seconds. A backup that stopped for a moment and said so is better than one that went wrong without a word.
 - Hosted connections fold the `-wal` at 4,000 pages (`wal.ts#STREAMED_WAL_PAGES`), after Litestream does at 1,000. That makes
   a new beginning between the look and Litestream's first read very unlikely. It isn't 0 (never): with backups off, a dead
   Litestream or a paused store, nothing else would fold the file, and it counts toward the person's quota. The local product
   keeps SQLite's own number.
-- Not closed: that short gap itself, for a store that writes more than about 12 MB in it.
+- Not closed: the gap of a second or so between the look and Litestream's first read. In it a `-wal` would have to be folded
+  whole and begun again: over 4,000 pages (16 MB) written, or a store closed while something else reads it, and then a save.
