@@ -553,8 +553,26 @@ export function weave(ours: string, held: readonly string[], arrived: string): s
   };
   const placeOf = (y: Item): number => to.findIndex((z) => y.sentences.some((n) => z.sentences.some((m) => claimKey(m) === claimKey(n))));
   const named = (l: readonly Item[], y: Item): Item[] => l.filter((z) => z.is === "heading" && headingKey(z) === headingKey(y));
+  /** It stood over nothing but what was held, so the page came without it. */
+  const cameOff = (y: Item): boolean => {
+    const part = from.slice(from.indexOf(y) + 1);
+    const end = part.findIndex((z) => z.is === "heading");
+    if (end >= 0 && levelOf(part[end] as Item) > levelOf(y)) return false;
+    const under = (end < 0 ? part : part.slice(0, end)).filter((z) => !isBlank(z));
+    return under.length > 0 && under.every((z) => z.is === "block" && z.sentences.length > 0 && z.sentences.every((n) => back.has(claimKey(n))));
+  };
+  const putBack = new Map<Item, Item>();
   /** Of two headings with one name, the same one of them. */
-  const headingAt = (y: Item): number => to.indexOf((named(to, y)[named(from, y).indexOf(y)] ?? named(to, y).at(-1)) as Item);
+  const headingAt = (y: Item): number => {
+    const again = putBack.get(y);
+    if (again !== undefined) return to.indexOf(again);
+    const old = named(to, y).filter((z) => ![...putBack.values()].includes(z));
+    const off = named(from, y).filter(cameOff);
+    const stayed = named(from, y).filter((z) => !off.includes(z));
+    // One that came off may have been written again since.
+    const at = off.includes(y) ? old[stayed.length + off.indexOf(y)] : (old[stayed.indexOf(y)] ?? old.at(-1));
+    return at === undefined ? -1 : to.indexOf(at);
+  };
   const first = (l: readonly number[]): number | undefined => l.find((p) => p >= 0);
 
   from.forEach((x, i) => {
@@ -582,13 +600,15 @@ export function weave(ours: string, held: readonly string[], arrived: string): s
       if (headingAt(over) < 0) {
         // It came off with everything under it: back before the next heading that is still here.
         const next = first(from.slice(head + 1).filter((y) => y.is === "heading").map(headingAt)) ?? to.length;
-        to.splice(next, 0, ...(next > 0 && !isBlank(to[next - 1] as Item) ? [blank()] : []), { is: "heading", lines: [...over.lines], sentences: [] }, ...(next < to.length ? [blank()] : []));
+        const again: Item = { is: "heading", lines: [...over.lines], sentences: [] };
+        putBack.set(over, again);
+        to.splice(next, 0, ...(next > 0 && !isBlank(to[next - 1] as Item) ? [blank()] : []), again, ...(next < to.length ? [blank()] : []));
       }
       // Nothing that stood beside it is left: as many paragraphs down as it was, so that it doesn't sink to the end night after night.
       const above = from.slice(head + 1, i).filter((y) => y.is === "block").length;
       const h = headingAt(over);
       const here = to.slice(h + 1, endOf(h) + 1).flatMap((y, n) => (y.is === "block" ? [h + 1 + n] : []));
-      put(above === 0 ? h : (here[Math.min(above, here.length) - 1] ?? endOf(h)), x, s);
+      put(above === 0 && here.length > 0 ? h : (here[Math.min(above, here.length) - 1] ?? endOf(h)), x, s);
     });
   });
   return to.flatMap((x) => x.lines).join("\n");
