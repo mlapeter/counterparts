@@ -25,7 +25,7 @@ import { RESTORED_MARKER } from "../src/tenants.js";
 import { freePort, rpc, spawnServe, tempRoot, tool } from "./helpers.js";
 import { Browser, bearer, connect, csrfOf, firstCall, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
-import { HOUR, action, asWritten, call, computer, hold, release, save, signInComputer, switchTo } from "./sync-b-kit.js";
+import { HOUR, LOOPBACK, action, asWritten, call, computer, hold, release, save, signInComputer, switchTo } from "./sync-b-kit.js";
 import type { Answered, Computer, SignedIn } from "./sync-b-kit.js";
 
 interface World {
@@ -417,6 +417,10 @@ describe("signing a computer in", () => {
       await refusal({ scope: "memory" });
       await refusal({ scope: "sync", resource: `${r.origin}/mcp` });
       await refusal({ scope: "sync", resource: `${r.origin}/other` });
+      // Nor one that is known by an address, even when it says it is on this computer: ours registers.
+      const clientId = "https://apps.example/client.json";
+      r.cimd.set(clientId, { client_id: clientId, client_name: "Anns-Laptop", redirect_uris: [LOOPBACK], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
+      assert.equal(await refusal({ clientId }), "access_denied");
       // And nobody is told it is there to ask for.
       for (const doc of ["oauth-authorization-server", "oauth-protected-resource", "oauth-protected-resource/mcp", "openid-configuration"]) {
         assert.ok(!/"sync|\/sync"/.test(await (await fetch(`${r.origin}/.well-known/${doc}`)).text()), doc);

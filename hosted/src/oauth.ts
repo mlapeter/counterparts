@@ -198,6 +198,9 @@ export function isOurResource(value: unknown, publicOrigin: string): boolean {
 /** The hosts RFC 8252 calls loopback, as `URL#hostname` spells them. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** A client known by the address of its own document, which the library fetches. Ours registers, so sync takes none of these. */
+const byAddress = (clientId: string): boolean => /^https:\/\//i.test(clientId);
+
 /** What a computer knows an account by: never changes, and isn't the id we use. */
 export const syncAccountId = (personId: string): string => `acc_${createHash("sha256").update(`counterparts sync account\n${personId}`).digest("hex").slice(0, 32)}`;
 
@@ -1101,7 +1104,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // a sign-in pushed by PAR (POST to authorize is not served: the library's enableHttpPostMethods is off).
     const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
     if (syncAsked) {
-      if (requested.length !== 1 || requested[0] !== SYNC_SCOPE || !isLoopbackOnly(client.redirectUris)) {
+      if (requested.length !== 1 || requested[0] !== SYNC_SCOPE || !isLoopbackOnly(client.redirectUris) || byAddress(client.clientId)) {
         await handBack(req, res, { error: "access_denied", error_description: `${ONLY_SCOPE_DESCRIPTION} ${SYNC_SCOPE} here, to an app on your own computer` });
         return;
       }
@@ -1404,6 +1407,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     if (at === undefined || at.isExpired) return null;
     if (!ours(at.aud)) return null;
     if (!String(at.scope ?? "").split(" ").includes(scope)) return null;
+    if (scope === SYNC_SCOPE && byAddress(at.clientId ?? "")) return null;
     if (at.grantId === undefined || (await provider.Grant.find(at.grantId)) === undefined) return null;
     const personId = at.accountId;
     if (personId === undefined || !accounts.isLive(personId)) return null;
