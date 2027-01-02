@@ -501,11 +501,14 @@ export function nightHeldWords(path: string, error: string): string {
   return `The folder setting ${path} will not read (${error}), so tonight holds: no page, no dream, no reflection, nothing written. Fix or remove the file and it runs again.`;
 }
 
-/** How restrictive a mode is, on the same order the combination rule uses.
- *  `paused` and `off` are one rank: they differ in what `--resume` restores,
- *  not in what a session may do. */
-function restrictionOf(mode: ScopeMode): number {
-  return rankOf(mode);
+/**
+ * Two entries for ONE folder (a hand-edited file, or two spellings of its path
+ * from before they counted as one): which is the more private. Off, paused,
+ * observer, on; of two pauses, the one that goes back to observer.
+ */
+function morePrivate(a: ScopeEntry, b: ScopeEntry): boolean {
+  const rank = (e: ScopeEntry): number => 2 * (["on", "observer", "paused", "off"] as const).indexOf(e.mode) + (resumeTarget(e) === "observer" ? 1 : 0);
+  return rank(a) > rank(b);
 }
 
 /** Is `dir` at or under `key`? Segment-aware: `/a/b` never matches `/a/bc`. */
@@ -543,7 +546,7 @@ export function lookupScope(registry: ScopeRegistry | null, dir: string): ScopeV
     // for one directory resolved by whichever JSON key happened to come first.
     // The safe half of an ambiguity is the more restrictive one.
     if (canonical !== best.canonical) continue;
-    if (restrictionOf(entry.mode) > restrictionOf(best.entry.mode)) best = { key, canonical, entry };
+    if (morePrivate(entry, best.entry)) best = { key, canonical, entry };
   }
   if (best === null) return { mode: "unset", matched: null, entry: null };
   return { mode: best.entry.mode, matched: best.key, entry: best.entry };
@@ -657,10 +660,11 @@ export function foldersOn(file: string): (scope: string) => boolean {
 export function ownEntry(registry: ScopeRegistry | null, dir: string): ScopeEntry | null {
   if (registry === null) return null;
   const key = canonicalScopePath(dir);
+  let own: ScopeEntry | null = null;
   for (const [existing, entry] of Object.entries(registry.scopes)) {
-    if (canonicalScopePath(existing) === key) return entry;
+    if (canonicalScopePath(existing) === key && (own === null || morePrivate(entry, own))) own = entry;
   }
-  return null;
+  return own;
 }
 
 /** Where `--resume` puts this entry. A pause with no memory resumes to `on`. */
