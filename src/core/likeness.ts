@@ -96,7 +96,9 @@ function* runsOf(list: readonly string[], n: number): Generator<readonly string[
 export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: readonly string[], opts: LikenessOptions = {}): (text: string | null | undefined) => boolean {
   const all = texts.map(wordsOf).filter((w) => w.length > 0);
   const title = opts.title ?? "";
-  const common = everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w))));
+  // Counted over the whole store, so only once a sentence is near enough to ask.
+  let counted: ReadonlySet<string> | null = null;
+  const common = (): ReadonlySet<string> => (counted ??= everybodys(store, new Set(all.flat().filter((w) => w.length > 2 && !PLAIN.has(w)))));
   // Two letters are a word in Korean, and a whole number tells at any length.
   const tells = (w: string): boolean => (w.length > 2 || /\p{Script=Hangul}{2}|\p{N}{2}/u.test(w)) && !PLAIN.has(w) && ![...contentWords(w)].some((s) => PLAIN_STEMS.has(s));
   const asked = new Map<string, boolean>();
@@ -166,7 +168,9 @@ export function likenessTo(store: Pick<Store, "list" | "docFrequency">, texts: r
     const has = contentWords(sentence);
     return sentences.some((of) => {
       const shared = [...of].filter((w) => has.has(w));
-      return shared.length >= SHARED && shared.length * 2 >= of.size && shared.filter((w) => !PLAIN_STEMS.has(w) && !common.has(w)).length >= TELLING;
+      if (shared.length < SHARED || shared.length * 2 < of.size) return false;
+      const telling = shared.filter((w) => !PLAIN_STEMS.has(w));
+      return telling.length >= TELLING && telling.filter((w) => !common().has(w)).length >= TELLING;
     });
   };
   return (text) => text !== null && text !== undefined && text !== "" && (quoted(text) || sentencesOf(text).some(near));

@@ -136,7 +136,7 @@ export function untaggedMemories(store: Store, limit: number): { memories: Untag
       LIMIT ?`,
     Math.max(0, Math.floor(limit)),
   );
-  return { memories, total };
+  return { memories: store["nights"]().memories(memories), total };
 }
 
 /** A live named card with no subject kind yet, and a few titles of what names it. */
@@ -172,13 +172,13 @@ export function unkindedCards(store: Store, limit: number, titles = 4, closed?: 
   });
   const cards = named.slice(0, Math.max(0, Math.floor(limit))).map((c) => ({
     ...c,
-    titles: ops(store)
-      .all<{ id: string; title: string | null; body: string }>(
+    titles: store["nights"]()
+      .memories(ops(store).all<{ id: string; title: string | null; body: string }>(
         `SELECT m.id AS id, m.title AS title, m.body AS body FROM memory_subjects s JOIN memories m ON m.id = s.memory_id
           WHERE s.subject_id = ? AND m.archived = 0 AND m.body != '' AND ${NOT_CARD_FACT}
           ORDER BY m.birth_day DESC, m.id${shut ? "" : " LIMIT ?"}`,
         ...(shut ? [c.id] : [c.id, titles]),
-      )
+      ))
       .filter((m) => !shut || !closed.has(m.id))
       .slice(0, titles)
       .map((m) => (m.title ?? m.body).replace(/\s+/g, " ").slice(0, 120)),

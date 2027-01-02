@@ -16,7 +16,7 @@ import { likenessTo } from "../likeness.js";
 import { contentWords } from "../self/content-words.js";
 import { NOT_CARD_FACT } from "./card-fact.js";
 import type { Db } from "./db.js";
-import type { Store } from "./index.js";
+import type { DreamRow, MemoryRow, ReflectionRow, Store } from "./index.js";
 import { REDACTED_REFLECTION, saidInDetail } from "./reflection-words.js";
 
 /** Does a text say what the deleted memory said? */
@@ -147,4 +147,162 @@ export function reflectionWithout(r: ReflectionWords, id: string, quotes: Quotes
     return { title: title !== null && cut.goes(title.replace(/^Reflected: /u, "")) ? REDACTED_ENTRY_TITLE : title, body: left.text };
   };
   return { row, entryMemory };
+}
+
+/** The deleted memories whose words are still in the store: in the hours an undo has, or with an erase not finished. */
+export function deletedStillHere(db: Db, denied: (id: string) => boolean): { id: string; title: string | null; body: string }[] {
+  return db
+    .all<{ id: string; title: string | null; body: string }>("SELECT id, title, body FROM memories WHERE body != '' AND id IN (SELECT memory_id FROM removal_record)")
+    .filter((r) => denied(r.id));
+}
+
+const listOf = (json: string): unknown[] => {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+};
+const objectOf = (json: string): Record<string, unknown> => {
+  try {
+    const v: unknown = JSON.parse(json);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * THE NIGHTS AS THEY ARE SEEN WHILE A DELETE CAN STILL BE UNDONE: what the erase will leave, with nothing stored
+ * changed, so an undo brings back every word by being read again. A reflection still being written is left alone: what
+ * it was handed is in its session already, and its own checks refuse a deleted memory.
+ */
+export class SeenNights {
+  private asOf = -1;
+  private gone: { readonly id: string; readonly quotes: Quotes }[] = [];
+  private readonly kept = new Map<string, { readonly raw: string; readonly seen: unknown }>();
+
+  private readonly store: Store;
+  private readonly db: Db;
+  private readonly denied: (id: string) => boolean;
+
+  constructor(store: Store, db: Db, denied: (id: string) => boolean) {
+    this.store = store;
+    this.db = db;
+    this.denied = denied;
+  }
+
+  /** The deleted memories to read without, asked again only when the removal record has grown. */
+  private without(): readonly { readonly id: string; readonly quotes: Quotes }[] {
+    const asOf = this.store.removalSeq();
+    if (asOf !== this.asOf) {
+      const here = deletedStillHere(this.db, this.denied);
+      const ids = here.map((r) => r.id);
+      this.gone = here.map((r) => ({ id: r.id, quotes: quotesOf(this.store, this.db, r, ids) }));
+      this.kept.clear();
+      this.asOf = asOf;
+    }
+    return this.gone;
+  }
+
+  /** `make` once for each wording of a row. */
+  private once<T>(key: string, raw: string, make: () => T): T {
+    const had = this.kept.get(key);
+    if (had?.raw === raw) return had.seen as T;
+    const seen = make();
+    this.kept.set(key, { raw, seen });
+    return seen;
+  }
+
+  dream(d: DreamRow): DreamRow {
+    const gone = this.without();
+    if (gone.length === 0 || (d.journal === null && d.title === null)) return d;
+    const words = this.once(`dream ${d.id}`, `${d.shown}\n${d.title ?? ""}\n${d.journal ?? ""}`, () => {
+      let now: { title: string | null; journal: string | null } = { title: d.title, journal: d.journal };
+      for (const g of gone) {
+        const changed = this.db.get("SELECT 1 AS n FROM dream_changes WHERE dream_id = ? AND (ref = ? OR ref2 = ?) LIMIT 1", d.id, g.id, g.id) !== undefined;
+        now = dreamWithout({ shown: d.shown, ...now }, g.id, changed, g.quotes) ?? now;
+      }
+      return now;
+    });
+    return { ...d, ...words };
+  }
+
+  private reflectionNow(r: ReflectionRow): { readonly row: ReflectionWords; readonly entryMemory: (title: string | null, body: string) => EntryWords } | null {
+    const gone = this.without();
+    if (gone.length === 0 || r.state !== "reflected") return null;
+    return this.once(`reflection ${r.id}`, [r.shown, r.cites, r.share_cites, r.entry, r.share, r.share_state, r.detail].join("\n"), () => {
+      let row: ReflectionWords = r;
+      const steps: ((title: string | null, body: string) => EntryWords)[] = [];
+      for (const g of gone) {
+        const next = reflectionWithout(row, g.id, g.quotes);
+        if (next === null) continue;
+        row = next.row;
+        steps.push(next.entryMemory);
+      }
+      if (steps.length === 0) return null;
+      return { row, entryMemory: (title: string | null, body: string) => steps.reduce<EntryWords>((w, step) => step(w.title, w.body), { title, body }) };
+    });
+  }
+
+  reflection(r: ReflectionRow): ReflectionRow {
+    const now = this.reflectionNow(r);
+    if (now === null) return r;
+    const { shown, cites, share_cites, entry, share, share_state, detail } = now.row;
+    return { ...r, shown, cites, share_cites, entry, share, share_state: share_state as ReflectionRow["share_state"], detail };
+  }
+
+  /** A reflection entry's memory ("Reflected: ..."), which holds the same words; any other memory as it is. */
+  memory<T extends MemoryRow>(m: T): T {
+    if (m.source !== "reflection" || m.body === "" || this.without().length === 0) return m;
+    const r = this.db.get<ReflectionRow>("SELECT * FROM reflections WHERE entry_id = ?", m.id);
+    const now = r === undefined ? null : this.reflectionNow(r);
+    return now === null ? m : { ...m, ...now.entryMemory(m.title, m.body) };
+  }
+
+  /** The same for a read of many memories at once: each with its title, its whole words, or both. */
+  memories<T extends { readonly id: string; readonly title: string | null; readonly body?: string }>(rows: T[]): T[] {
+    if (rows.length === 0 || this.without().length === 0) return rows;
+    const entries = new Map<string, (title: string | null, body: string) => EntryWords>();
+    for (const r of this.db.all<ReflectionRow>("SELECT * FROM reflections WHERE entry_id IS NOT NULL")) {
+      const now = this.reflectionNow(r);
+      if (now !== null && r.entry_id !== null) entries.set(r.entry_id, now.entryMemory);
+    }
+    if (entries.size === 0) return rows;
+    return rows.map((m) => {
+      const now = entries.get(m.id)?.(m.title, m.body ?? "");
+      return now === undefined ? m : { ...m, title: now.title, ...(m.body === undefined || m.body === "" ? {} : { body: now.body }) };
+    });
+  }
+
+  /**
+   * WHAT A WRITER GIVES BACK OF A REFLECTION IT READ THIS WAY is not news: a field that comes back as it was seen is
+   * kept as it is stored, and an id it was not shown stays in its list. Else a second finish in those hours would
+   * store the cut, and an undo could not bring it back.
+   */
+  patchOf<P extends { entry?: string | null; share?: string | null; cites?: readonly string[]; shareCites?: readonly string[]; detail?: Record<string, unknown> }>(stored: ReflectionRow, patch: P): P {
+    const seen = this.reflection(stored);
+    if (seen === stored) return patch;
+    const out = { ...patch };
+    if (patch.entry === seen.entry) out.entry = stored.entry;
+    if (patch.share === seen.share) out.share = stored.share;
+    const hidden = (was: string, is: string): string[] => {
+      const shown = new Set(listOf(is));
+      return listOf(was).filter((x): x is string => typeof x === "string" && !shown.has(x));
+    };
+    if (patch.cites !== undefined) out.cites = [...new Set([...patch.cites, ...hidden(stored.cites, seen.cites)])];
+    if (patch.shareCites !== undefined && patch.share === seen.share) out.shareCites = [...new Set([...patch.shareCites, ...hidden(stored.share_cites, seen.share_cites)])];
+    if (patch.detail !== undefined) out.detail = unseen(patch.detail, objectOf(seen.detail), objectOf(stored.detail)) as Record<string, unknown>;
+    return out;
+  }
+}
+
+/** `given`, with each part of it that is as it was `seen` put back as it is `stored`. */
+function unseen(given: unknown, seen: unknown, stored: unknown): unknown {
+  if (JSON.stringify(given) === JSON.stringify(seen)) return stored;
+  if (Array.isArray(given) && Array.isArray(seen) && Array.isArray(stored) && seen.length === stored.length) return given.map((x, i) => (i < seen.length ? unseen(x, seen[i], stored[i]) : x));
+  const plain = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+  if (plain(given) && plain(seen) && plain(stored)) return Object.fromEntries(Object.entries(given).map(([k, v]) => [k, k in seen ? unseen(v, seen[k], stored[k]) : v]));
+  return given;
 }

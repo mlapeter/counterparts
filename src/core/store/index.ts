@@ -125,7 +125,8 @@ import type {
   WakeDisplayRow,
 } from "./operational.js";
 import { grantOwnerOps } from "./owner-op-seam.js";
-import { OLD_REFLECTION_WORDS_KEY, clearRedactedDetails } from "./reflection-words.js";
+import { SeenNights } from "./night-words.js";
+import { OLD_REFLECTION_WORDS_KEY, REDACTED_REFLECTION, clearRedactedDetails } from "./reflection-words.js";
 import { rollbackHeld } from "./rollback-hold.js";
 import {
   DATABASE_FILE,
@@ -1141,7 +1142,7 @@ export class Store {
         this.assertWritable(site);
         return this.ops.transaction(() => fn(this.ops));
       },
-      rawRow: (id) => this.row(id),
+      rawRow: (id) => this.rawRow(id),
       isDenied: (id) => this.isDenied(id),
       // The narrowest possible route to box 3, and the LEXICAL half only: it
       // rewrites `doc_tokens` / `doc_lens` for one id from that id's own prose,
@@ -1160,7 +1161,7 @@ export class Store {
       // leaves the index alone: re-indexing an already-indexed row from its own
       // prose is a write of the same rows.
       reindexLexical: (id) => {
-        const row = this.row(id);
+        const row = this.rawRow(id);
         if (row === undefined) return;
         indexDoc(this.cache, id, indexTextOf(row.title, row.body));
       },
@@ -1674,7 +1675,7 @@ export class Store {
    */
   revise(
     id: string,
-    patch: {
+    given: {
       body?: string;
       /** A new title, or `null` to take it off (DEL2: a title that quoted a deleted memory). */
       title?: string | null;
@@ -1710,6 +1711,11 @@ export class Store {
   ): number {
     const out = this.mutate("revise", () => {
       const row = this.requireRow(id);
+      // Words that come back as they were shown, with a deleted memory's sentences out of them, are no change.
+      const seen = this.nights().memory(row);
+      const patch = { ...given };
+      if (seen !== row && patch.body === seen.body) delete patch.body;
+      if (seen !== row && patch.title === seen.title) delete patch.title;
       if (patch.unless?.(row) === true) return null;
       const prior = this.docOf(row);
       const seq = row.revision + 1;
@@ -2386,7 +2392,7 @@ export class Store {
       const at = this.nowFn();
       const keptIds = new Set<string>();
       for (const k of kept) {
-        const row = this.row(k.id);
+        const row = this.rawRow(k.id);
         if (row === undefined) continue;
         keptIds.add(k.id);
         const prior = this.ops.get<WakeDisplayRow>("SELECT * FROM wake_display WHERE memory_id = ?", k.id);
@@ -2523,7 +2529,7 @@ export class Store {
     });
     if (restored) {
       try {
-        this.indexOne(this.readProse(oldId));
+        this.indexOne(this.storedProse(oldId));
       } catch {
         /* a row that will not read stays out of the index; the restore stands */
       }
@@ -2573,7 +2579,7 @@ export class Store {
         .all<{ memory_id: string }>("SELECT DISTINCT memory_id FROM returns WHERE dream_id = ?", dreamId)
         .map((r) => r.memory_id);
       this.ops.run("DELETE FROM returns WHERE dream_id = ?", dreamId);
-      for (const id of ids) if (this.row(id) !== undefined) this.recomputeReturns(id);
+      for (const id of ids) if (this.rawRow(id) !== undefined) this.recomputeReturns(id);
       return ids.length;
     });
     this.emit("store.replay.retracted", undefined, { dream: dreamId, memories: n });
@@ -2723,7 +2729,7 @@ export class Store {
    */
   updateReflection(
     id: string,
-    patch: {
+    given: {
       state?: "begun" | "reflected";
       entry?: string | null;
       entryId?: string | null;
@@ -2740,6 +2746,7 @@ export class Store {
     const landed = this.mutate("updateReflection", () => {
       const row = this.ops.get<ReflectionRow>("SELECT * FROM reflections WHERE id = ?", id);
       if (row === undefined) throw new StoreError("ID_UNKNOWN", { id });
+      const patch = this.nights().patchOf(row, given);
       if (patch.ifShareState !== undefined && row.share_state !== patch.ifShareState) return false;
       const at = this.nowFn();
       this.ops.run(
@@ -2765,18 +2772,19 @@ export class Store {
       );
       return patch.ifShareState === undefined ? true : (this.ops.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0) > 0;
     });
-    if (landed) this.emit("store.reflection", id, { state: patch.state ?? null, share: patch.shareState ?? null });
+    if (landed) this.emit("store.reflection", id, { state: given.state ?? null, share: given.shareState ?? null });
     return landed;
   }
 
   /** One reflection's row. */
   reflection(id: string): ReflectionRow | undefined {
-    return this.ops.get<ReflectionRow>("SELECT * FROM reflections WHERE id = ?", id);
+    const row = this.ops.get<ReflectionRow>("SELECT * FROM reflections WHERE id = ?", id);
+    return row === undefined ? undefined : this.nights().reflection(row);
   }
 
   /** Reflections, newest first; optionally only one dream's. */
   reflections(filter?: { limit?: number; dreamId?: string }): ReflectionRow[] {
-    return historyReads.reflections(this, filter);
+    return historyReads.reflections(this, filter).map((r) => this.nights().reflection(r));
   }
 
   /** How many reflections the store holds, counted in SQL — so a caller that wants every one (`export --markdown`) can ask for exactly that many. */
@@ -3517,12 +3525,13 @@ export class Store {
 
   /** One dream's row. */
   dream(id: string): DreamRow | undefined {
-    return this.ops.get<DreamRow>("SELECT * FROM dreams WHERE id = ?", id);
+    const row = this.ops.get<DreamRow>("SELECT * FROM dreams WHERE id = ?", id);
+    return row === undefined ? undefined : this.nights().dream(row);
   }
 
   /** Dreams, newest first. */
   dreams(filter?: { limit?: number; sinceAt?: number }): DreamRow[] {
-    return historyReads.dreams(this, filter);
+    return historyReads.dreams(this, filter).map((d) => this.nights().dream(d));
   }
 
   /**
@@ -3571,11 +3580,10 @@ export class Store {
    * found — read by state, not through a window.
    */
   reflectionsWithShare(shareState: string, limit = 50): ReflectionRow[] {
-    return this.ops.all<ReflectionRow>(
-      "SELECT * FROM reflections WHERE state = 'reflected' AND share_state = ? ORDER BY started_at DESC, rowid DESC LIMIT ?",
-      shareState,
-      limit,
-    );
+    return this.ops
+      .all<ReflectionRow>("SELECT * FROM reflections WHERE state = 'reflected' AND share_state = ? ORDER BY started_at DESC, rowid DESC LIMIT ?", shareState, limit)
+      .map((r) => this.nights().reflection(r))
+      .filter((r) => r.share_state === shareState);
   }
 
   /** The day's ask row, when one was raised. */
@@ -4538,7 +4546,7 @@ export class Store {
     // prose — the lexical half; a vector the rebuild dropped comes back with
     // the worker's backfill. Only a row that is live and no longer denied.
     if (note.stage === "released") {
-      const row = this.row(note.memoryId);
+      const row = this.rawRow(note.memoryId);
       if (row !== undefined && row.archived === 0 && row.superseded_by === null && !this.isDenied(note.memoryId)) {
         try {
           indexDoc(this.cache, note.memoryId, indexTextOf(row.title, row.body));
@@ -4746,11 +4754,11 @@ export class Store {
   embedOne(id: string): { found: boolean; vector: boolean; refused?: VectorRefusal } {
     this.assertWritable("embedOne");
     if (this.isDenied(id)) return { found: false, vector: false };
-    const row = this.row(id);
+    const row = this.rawRow(id);
     if (row === undefined) return { found: false, vector: false };
     let doc: ProseDoc;
     try {
-      doc = this.readProse(id);
+      doc = this.storedProse(id);
     } catch {
       return { found: false, vector: false };
     }
@@ -4917,7 +4925,7 @@ export class Store {
   // ── reads ──────────────────────────────────────────────────────────────────
 
   has(id: string): boolean {
-    return this.row(id) !== undefined;
+    return this.rawRow(id) !== undefined;
   }
 
   /**
@@ -4928,11 +4936,34 @@ export class Store {
    * indexed, so it is one index probe per row.
    */
   row(id: string): (MemoryRow & FeelingPeak) | undefined {
+    const row = this.rawRow(id);
+    return row === undefined ? undefined : this.nights().memory(row);
+  }
+
+  /** The row as it is stored: for what writes, which must never store what a reader was shown (`night-words.ts`). */
+  private rawRow(id: string): (MemoryRow & FeelingPeak) | undefined {
     return memoryReads.row(this, id);
   }
 
+  /** A reflection's entry that reads without a deleted memory: the erase leaves no earlier wording of it, so none is read. */
+  private withoutWordings(id: string): boolean {
+    const row = this.rawRow(id);
+    return row !== undefined && this.nights().memory(row) !== row;
+  }
+
+  /** What a night says without the memories deleted and not yet erased. */
+  private nights(): SeenNights {
+    return (this.seenNights ??= new SeenNights(this, this.ops, (id) => this.isDenied(id)));
+  }
+  private seenNights: SeenNights | null = null;
+
   read(id: string): StoredMemory {
     return memoryReads.read(this, id);
+  }
+
+  /** A memory's words as they are stored: what the word index and the vectors are made of, so an undo needs neither made again. */
+  private storedProse(id: string): ProseDoc {
+    return this.docOf(this.requireRow(id));
   }
 
   readProse(id: string): ProseDoc {
@@ -5744,7 +5775,7 @@ export class Store {
    * candidate. A read; nothing here crosses the write seam.
    */
   recallRows(): RecallRow[] {
-    return memoryReads.recallRows(this);
+    return this.nights().memories(memoryReads.recallRows(this));
   }
 
   /**
@@ -5755,9 +5786,9 @@ export class Store {
    * is never born of one nor linked to one.
    */
   memoryTexts(): { id: string; title: string | null; body: string }[] {
-    return this.ops.all<{ id: string; title: string | null; body: string }>(
+    return this.nights().memories(this.ops.all<{ id: string; title: string | null; body: string }>(
       "SELECT id, title, body FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id",
-    );
+    ));
   }
 
   /**
@@ -5767,11 +5798,11 @@ export class Store {
    */
   memoryTextsForCards(): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; at: number; about: string | null; archived: number; created_at: number | null; birth_day: number; later: number; origin_session: string | null; origin_scope: string | null; learned_on: string | null }[] {
     const pairs = this.hasTable("contradictions") ? " OR EXISTS (SELECT 1 FROM contradictions c WHERE c.holds = m.id)" : "";
-    return this.ops.all(
+    return this.nights().memories(this.ops.all(
       `SELECT id, title, body, source, origin_ref, about, archived, created_at, birth_day, origin_session, origin_scope, learned_on, MAX(COALESCE(created_at, 0), COALESCE(updated_at, 0)) AS at,
               (meta LIKE '%"updates"%'${pairs}) AS later
          FROM memories m WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id`,
-    );
+    ));
   }
 
   /** The last other session that wrote a memory before `at` (epoch ms), and when, in `scope` when given: the night's own aside. */
@@ -5781,11 +5812,11 @@ export class Store {
 
   /** `memoryTexts`, only the ones written or reworded after `at` (epoch ms): what a person's card has not been checked against (`person-card.ts`). */
   memoryTextsSince(at: number): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }[] {
-    return this.ops.all<{ id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }>(
+    return this.nights().memories(this.ops.all<{ id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }>(
       "SELECT id, title, body, source, origin_ref, created_at, origin_session, origin_scope, learned_on FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') AND (created_at > ? OR updated_at > ?) ORDER BY id",
       at,
       at,
-    );
+    ));
   }
 
   /**
@@ -5796,9 +5827,9 @@ export class Store {
    * memory (S1), as `memoryTexts`, nor a person card's fact, which only says a memory again.
    */
   liveMemoryTexts(): { id: string; title: string | null; body: string; day: number; kind: string }[] {
-    return this.ops.all<{ id: string; title: string | null; body: string; day: number; kind: string }>(
+    return this.nights().memories(this.ops.all<{ id: string; title: string | null; body: string; day: number; kind: string }>(
       `SELECT id, title, body, birth_day AS day, kind FROM memories WHERE type = 'memory' AND archived = 0 AND body != '' AND (source IS NULL OR source != 'told') AND ${NOT_CARD_FACT} ORDER BY id`,
-    );
+    ));
   }
 
   /**
@@ -5889,15 +5920,19 @@ export class Store {
   }
 
   versions(id: string): VersionRow[] {
-    return this.ops.all<VersionRow>(
+    const rows = this.ops.all<VersionRow>(
       "SELECT * FROM versions WHERE memory_id = ? ORDER BY seq",
       id,
     );
+    return this.withoutWordings(id) ? rows.map((v) => ({ ...v, title: null, body: REDACTED_REFLECTION, meta: "{}" })) : rows;
   }
 
   /** Reading a superseded/archived version is an event (§5 G13). */
   readVersion(id: string, seq: number): ProseDoc {
-    return memoryReads.readVersion(this, id, seq);
+    const doc = memoryReads.readVersion(this, id, seq);
+    if (!this.withoutWordings(id)) return doc;
+    const { title: _, ...rest } = doc;
+    return { ...rest, body: REDACTED_REFLECTION, meta: {} };
   }
 
   /**
@@ -6175,7 +6210,7 @@ export class Store {
       const shows = (key: string): boolean => {
         const id = key.slice("person.card.".length);
         if (id === "owner") return true;
-        const row = this.row(id);
+        const row = this.rawRow(id);
         return row !== undefined && row.archived === 0 && row.body !== "" && !denied.has(id);
       };
       this.onCards = { mark, ids: on ? idsOnCards(this.metaWithPrefix("person.card."), shows) : new Set<string>() };
@@ -6304,7 +6339,7 @@ export class Store {
   heldProse(id: string): ProseDoc | null {
     // Claimed too: the sweep's own erase reads through its claim.
     if (this.holdState(id) === null) return null;
-    const row = this.row(id);
+    const row = this.rawRow(id);
     return row === undefined ? null : this.docOf(row);
   }
 
@@ -6314,7 +6349,7 @@ export class Store {
    * is for a held one's: what it says is how its other copies are found.
    */
   unfinishedProse(id: string): ProseDoc | null {
-    const row = this.row(id);
+    const row = this.rawRow(id);
     if (row === undefined || rowTombstoned(row) || !this.removalRecord(id).some((r) => r.stage === "dark")) return null;
     return this.docOf(row);
   }
@@ -6711,7 +6746,7 @@ export class Store {
     // the row away: a removed id must never come back as "no such memory", and
     // never as an ENOENT on the prose file that used to hold it.
     this.refuseIfDenied(id);
-    const row = this.row(id);
+    const row = this.rawRow(id);
     if (row === undefined) throw new StoreError("ID_UNKNOWN", { id });
     return row;
   }
@@ -6720,7 +6755,7 @@ export class Store {
   private isDenied(id: string): boolean {
     if (this.isRecordedDenied(id)) return true;
     // An earlier version of a denied handoff, as `deniedIds()` has it.
-    const row = id.startsWith("sch_") ? this.row(id) : undefined;
+    const row = id.startsWith("sch_") ? this.rawRow(id) : undefined;
     const of = row === undefined ? null : earlierHandoffOf(row);
     return of !== null && this.isRecordedDenied(of);
   }
@@ -6973,7 +7008,7 @@ export class Store {
     if (version.body.length === 0) {
       throw new StoreError("MEMORY_BODY_MISSING", { id, seq: version.seq });
     }
-    const head = this.row(id);
+    const head = this.rawRow(id);
     const doc: ProseDoc = {
       id,
       type: head?.type ?? "memory",
@@ -7018,7 +7053,7 @@ export class Store {
         for (const id of batch) {
           let doc: ProseDoc;
           try {
-            doc = this.readProse(id);
+            doc = this.storedProse(id);
           } catch {
             skipped += 1;
             continue;
@@ -7132,7 +7167,7 @@ export class Store {
     let failed = 0;
     for (const id of pending) {
       try {
-        const row = this.isDenied(id) ? undefined : this.row(id);
+        const row = this.isDenied(id) ? undefined : this.rawRow(id);
         if (row === undefined) {
           done.add(id);
           continue;
@@ -7145,7 +7180,7 @@ export class Store {
         }
         let doc: ProseDoc;
         try {
-          doc = this.readProse(id);
+          doc = this.storedProse(id);
         } catch {
           done.add(id);
           continue;
