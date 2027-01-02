@@ -8,13 +8,14 @@
  * about every 58 s, so 25 s apart two looks in a row always fall into one. (A minute apart they never did.) The
  * round the words were written in is waited out first: all of it is in use.
  *
- * A look runs in the store's own queue and opens no store: a closed one is held shut for that moment.
+ * A look runs in the store's own queue and opens no store: a closed one is held shut for that moment. A process it may need
+ * is started before that (`needsHelper`), so a slow start keeps nobody waiting.
  */
 import { existsSync } from "node:fs";
 
 import type { Accounts } from "./accounts.js";
-import { BOUNDS, emptyBeside, overwrite, roundOf } from "./clear-file.js";
-import type { Bounds } from "./clear-file.js";
+import { BOUNDS, emptyBeside, isLarge, nothingOlder, roundOf, startHelper } from "./clear-file.js";
+import type { Bounds, Helper } from "./clear-file.js";
 
 export const LOOK_APART_MS = 25 * 1000;
 /** Up to this much later, so that looks and rounds don't keep step. */
@@ -40,8 +41,10 @@ export interface SideFilesOptions {
   readonly now: () => number;
   readonly onError: (storeId: string, err: unknown) => void;
   /** The words of every erase before this are gone from the store's files. */
-  readonly onClear?: (storeId: string) => void;
+  readonly onClear?: (storeId: string) => void | Promise<void>;
   readonly bounds?: Bounds;
+  /** For tests: a start that is slow. */
+  readonly startHelper?: () => Promise<Helper>;
 }
 
 interface Seen {
@@ -59,6 +62,7 @@ export class SideFiles {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<number> | null = null;
   private serving = false;
+  private stopped = false;
 
   constructor(opts: SideFilesOptions) {
     this.o = opts;
@@ -75,12 +79,14 @@ export class SideFiles {
    */
   start(storeIds: readonly string[]): void {
     this.serving = true;
+    this.stopped = false;
     for (const id of storeIds) if (this.o.accounts.sideFile(id) === null && existsSync(this.o.databaseOf(id))) this.note(id, "");
     this.arm();
   }
 
   async stop(): Promise<void> {
     this.serving = false;
+    this.stopped = true;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     await this.running?.catch(() => undefined);
@@ -116,6 +122,9 @@ export class SideFiles {
   private async pass(): Promise<number> {
     let cleared = 0;
     for (const row of this.o.accounts.sideFilesDue()) {
+      // Everybody's calls come between two stores, however many are due.
+      await new Promise((r) => setImmediate(r));
+      if (this.stopped) break;
       if (await this.look(row.storeId, row.round)) cleared += 1;
       else this.sayIfLong(row);
     }
@@ -125,10 +134,14 @@ export class SideFiles {
   private async look(storeId: string, was: string): Promise<boolean> {
     let fault: unknown = null;
     let clear: boolean | null = null;
+    let helper: Helper | null = null;
     try {
-      clear = await this.o.aside(storeId, () => this.inQueue(storeId, was));
+      if (this.needsHelper(storeId, was)) helper = await (this.o.startHelper ?? startHelper)();
+      clear = await this.o.aside(storeId, () => this.inQueue(storeId, was, helper));
     } catch (err) {
       fault = err;
+    } finally {
+      helper?.end();
     }
     if (clear === true) {
       this.seen.delete(storeId);
@@ -137,7 +150,7 @@ export class SideFiles {
       // Not if another erase was noted meanwhile.
       this.o.accounts.sideFileClear(storeId, was);
       try {
-        if (this.o.accounts.sideFile(storeId) === null) this.o.onClear?.(storeId);
+        if (this.o.accounts.sideFile(storeId) === null) await this.o.onClear?.(storeId);
       } catch (err) {
         this.o.onError(storeId, err);
       }
@@ -158,23 +171,39 @@ export class SideFiles {
     return false;
   }
 
+  /** Found the same round twice, far enough apart, and not the one the words were written in? */
+  private settled(storeId: string, was: string, round: string): boolean {
+    const before = this.seen.get(storeId);
+    return round !== was && before?.round === round && this.o.now() - before.at >= LOOK_APART_MS;
+  }
+
+  /** Asked before the queue, and again in it: by then the file can be another. */
+  private needsHelper(storeId: string, was: string): boolean {
+    const database = this.o.databaseOf(storeId);
+    const round = existsSync(database) ? roundOf(database) : null;
+    if (round === null) return false;
+    return isLarge(database) || (this.settled(storeId, was, round) && !nothingOlder(database));
+  }
+
   /** Is it clear? Every fault in here has the same rest, a process that was killed too. */
-  private async inQueue(storeId: string, was: string): Promise<boolean> {
+  private async inQueue(storeId: string, was: string, helper: Helper | null): Promise<boolean> {
     const database = this.o.databaseOf(storeId);
     // Gone, or waiting for a restore: no file of it is here.
     if (!existsSync(database)) return true;
     const round = roundOf(database);
+    if (helper === null && this.needsHelper(storeId, was)) return false;
     // EMPTYING COMES BEFORE OVERWRITING, always. With nobody reading it is all there is to do. And it folds the file into
     // the store's own first: on one that was folded and hasn't begun again, the large write would begin the round
     // itself, and spoil a copy Litestream is making just then.
-    if (round === null || (await emptyBeside(database))) return true;
-    const before = this.seen.get(storeId);
-    const at = this.o.now();
-    if (round === was || before?.round !== round || at - before.at < LOOK_APART_MS) {
-      if (before?.round !== round) this.seen.set(storeId, { round, at });
+    if (round === null || (await emptyBeside(database, helper))) return true;
+    // Begun again and grown over by itself, or emptied since: no process is needed to see that.
+    if (round !== was && !isLarge(database) && roundOf(database) === round && nothingOlder(database)) return true;
+    if (!this.settled(storeId, was, round)) {
+      if (this.seen.get(storeId)?.round !== round) this.seen.set(storeId, { round, at: this.o.now() });
       return false;
     }
-    const got = await overwrite(database, round, this.o.bounds ?? BOUNDS);
+    if (helper === null) return false;
+    const got = await helper.overwrite(database, round, this.o.bounds ?? BOUNDS);
     if (got.is === "clear") return true;
     if (got.is === "busy") return false;
     throw new ErasedWordsStay(got.is === "failed" ? got.code : "more than is done at once");

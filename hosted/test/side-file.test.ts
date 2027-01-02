@@ -13,11 +13,13 @@ import { openDb } from "../../src/core/store/db.js";
 import { REMOVAL_HOLD_MS } from "../../src/core/store/index.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { Accounts } from "../src/accounts.js";
-import { BOUNDS, overwrite, roundOf } from "../src/clear-file.js";
-import type { Bounds } from "../src/clear-file.js";
+import { BOUNDS, roundOf, startHelper } from "../src/clear-file.js";
+import type { Bounds, Overwritten } from "../src/clear-file.js";
 import { LOOK_APART_MS, RESTS_MS, SAY_AFTER_MS, SideFiles } from "../src/side-file.js";
 import { tenantDir } from "../src/tenants.js";
+import type { AppOptions } from "../src/app.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
+import type { Rig } from "./oauth-rig.js";
 import { tempRoot, tool } from "./helpers.js";
 
 const WORDS = "The heron stands by the slip. ";
@@ -28,6 +30,16 @@ const cutsIt = "Bun" in globalThis && process.platform === "darwin";
 const whole = cutsIt ? test.skip : test;
 
 const holds = (file: string): boolean => existsSync(file) && readFileSync(file).includes(WORDS);
+
+/** One overwrite, in a process of its own. */
+async function overwrite(file: string, round: string, bounds?: Bounds): Promise<Overwritten> {
+  const helper = await startHelper();
+  try {
+    return await helper.overwrite(file, round, bounds);
+  } finally {
+    helper.end();
+  }
+}
 
 /** Litestream, as SQLite sees it: a read that stays open, and now and then a fold, after which the file begins again at its start. */
 function backupOf(file: string): { begins(): void; close(): void } {
@@ -103,27 +115,40 @@ async function bench(run: (b: Bench) => Promise<void>, much = 400): Promise<void
   }
 }
 
+/** A real server, and a memory of somebody's erased in it a day after they deleted it, while a backup reads. */
+async function served(
+  extra: Partial<AppOptions>,
+  run: (s: { r: Rig; who: Awaited<ReturnType<typeof connect>>; storeId: string; file: string; backup: ReturnType<typeof backupOf>; clock: { at: number } }) => Promise<void>,
+): Promise<void> {
+  const { root, remove } = tempRoot("side-file-app");
+  const clock = { at: Date.now() };
+  const r = await rig(root, { now: () => clock.at, ...extra });
+  try {
+    const who = await connect(r, { email: "ann@example.com" });
+    await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+    const storeId = r.app.accounts.liveStoreIds()[0]!;
+    const file = join(tenantDir(r.app.tenants.root, storeId), "store", DATABASE_FILE);
+    await r.app.tenants.withTenant(storeId, {}, (t, server) =>
+      t.serial(async () => {
+        const store = server.counterpart.store;
+        const id = store.put({ type: "memory", kind: "fact", body: WORDS.repeat(400) });
+        assert.equal(holdForRemoval(store, id).ok, true);
+      }),
+    );
+    const backup = backupOf(file);
+    clock.at += REMOVAL_HOLD_MS + MINUTE;
+    r.app.accounts.noteRemovalDue(storeId, clock.at - 1);
+    assert.equal(await r.app.finishDueHolds(), 1);
+    await run({ r, who, storeId, file, backup, clock });
+  } finally {
+    await r.close();
+    remove();
+  }
+}
+
 describe("erased words in the write-ahead file", () => {
   test("a memory deleted in a chat and erased a day later leaves it, in use or not, without the store being opened for it", { timeout: 30_000 }, async () => {
-    const { root, remove } = tempRoot("side-file-app");
-    const clock = { at: Date.now() };
-    const r = await rig(root, { now: () => clock.at });
-    try {
-      const who = await connect(r, { email: "ann@example.com" });
-      await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
-      const storeId = r.app.accounts.liveStoreIds()[0]!;
-      const file = join(tenantDir(r.app.tenants.root, storeId), "store", DATABASE_FILE);
-      await r.app.tenants.withTenant(storeId, {}, (t, server) =>
-        t.serial(async () => {
-          const store = server.counterpart.store;
-          const id = store.put({ type: "memory", kind: "fact", body: WORDS.repeat(400) });
-          assert.equal(holdForRemoval(store, id).ok, true);
-        }),
-      );
-      const backup = backupOf(file);
-      clock.at += REMOVAL_HOLD_MS + MINUTE;
-      r.app.accounts.noteRemovalDue(storeId, clock.at - 1);
-      assert.equal(await r.app.finishDueHolds(), 1);
+    await served({}, async ({ r, who, storeId, file, backup, clock }) => {
       assert.ok(holds(`${file}-wal`), "the erase itself can't");
       await r.app.tenants.close(storeId);
       let looks = 0;
@@ -138,10 +163,42 @@ describe("erased words in the write-ahead file", () => {
       assert.equal(r.app.tenants.isOpen(storeId), false);
       await tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
       backup.close();
-    } finally {
-      await r.close();
-      remove();
-    }
+    });
+  });
+
+  whole("a call made while its process is slow to start is answered at once; one that never starts is a fault, and nobody waited", { timeout: 60_000 }, async () => {
+    let go: (() => void) | null = null;
+    let never = true;
+    const startClearing = async (): ReturnType<typeof startHelper> => {
+      await new Promise<void>((done) => (go = done));
+      if (never) throw new Error("didn't start");
+      return startHelper();
+    };
+    await served({ startClearing }, async ({ r, who, storeId, file, backup, clock }) => {
+      const call = (): Promise<unknown> => tool(`${r.origin}/mcp`, "wake", {}, bearer(who.access));
+      backup.begins();
+      // First with the store open, in whose queue a call would wait; then with it closed, and held shut for a look.
+      for (const open of [true, false]) {
+        never = open;
+        clock.at += RESTS_MS[0]! + LATER;
+        await r.app.clearSideFiles();
+        // What a call saves isn't what it waits for.
+        if (open) await call();
+        else await r.app.tenants.close(storeId);
+        clock.at += LATER;
+        go = null;
+        let over = false;
+        const clearing = r.app.clearSideFiles().finally(() => (over = true));
+        for (let i = 0; i < 200 && go === null; i += 1) await new Promise((done) => setTimeout(done, 10));
+        assert.ok(go !== null, "it is being started");
+        for (let i = 0; i < 3; i += 1) await call();
+        assert.equal(over, false, "three calls were answered, and it hasn't begun");
+        (go as () => void)();
+        assert.equal(await clearing, open ? 0 : 1);
+      }
+      assert.deepEqual([r.app.accounts.sideFile(storeId), holds(`${file}-wal`)], [null, false]);
+      backup.close();
+    });
   });
 
   whole("written over only in a round after theirs, that two looks found the same; then said to be clear, once", () =>

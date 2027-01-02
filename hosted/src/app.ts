@@ -56,6 +56,7 @@ import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWat
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
 import { LinkCounts } from "./link-counts.js";
 import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
+import type { startHelper } from "./clear-file.js";
 import { SideFiles } from "./side-file.js";
 import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
@@ -127,6 +128,8 @@ export interface AppOptions {
   readonly trustProxy?: number;
   readonly embedder?: SharedEmbedder;
   readonly spawner?: Spawner;
+  /** For tests: how the process that clears a file beside a store is started (`clear-file.ts`). */
+  readonly startClearing?: typeof startHelper;
   /** The OAuth library's cookie keys, newest first; the first also seeds the forms' CSRF key (`keys.ts#csrfKey`). */
   readonly cookieKeys?: readonly string[];
   readonly cimdFetch?: CimdFetch;
@@ -1014,6 +1017,7 @@ export function createApp(opts: AppOptions): App {
     aside: (id, fn) => tenants.aside(id, fn),
     now: opts.now ?? Date.now,
     onError: (id, err) => onError("tenant", storeTag(id), err),
+    ...(opts.startClearing === undefined ? {} : { startHelper: opts.startClearing }),
   });
   const finishDueHolds = async (): Promise<number> => {
     let erased = 0;
