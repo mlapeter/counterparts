@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type HoldSweepReport, ownerRemoval, sweepHeldRemovals, sweepSteps } from "../src/adapters/cli/removal.js";
-import { holdForRemoval } from "../src/core/removal-hold.js";
+import { holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 import { indexDoc } from "../src/core/store/cache.js";
 import { INDEX_PENDING_META_KEY, REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
 
@@ -123,6 +123,25 @@ describe("an erase, read off the raw files", () => {
     expect([has.includes(kept), has.includes(entry), has.includes(doomed)]).toEqual([true, false, false]);
     expect(s.missingVectors(100)).toContain(entry);
   });
+});
+
+test("the sweep takes nobody's word for what to erase: a memory nobody deleted, a hold not yet due and one undone all stay, whatever it is passed", () => {
+  const s = store();
+  const plain = put(s, "The boat is moored at the north pier.");
+  const undone = put(s, "The garden gate sticks in the rain.");
+  const early = put(s, "The glaze kiln needs a new flue.");
+  holdForRemoval(s, undone);
+  releaseHold(s, undone);
+  clock += REMOVAL_HOLD_MS;
+  holdForRemoval(s, early);
+  const ids = [plain, undone, early];
+  for (const more of [{}, { ids, id: plain, targetId: plain, claimed: true, due: ids.map((id) => ({ id, at: 0, claims: 0 })) }]) {
+    const steps = sweepSteps(s, { now: clock + REMOVAL_HOLD_MS / 2, ...more });
+    const end = steps.next();
+    expect(end).toMatchObject({ done: true, value: { due: 0, erased: [], failed: [] } });
+  }
+  expect(ids.map((id) => s.row(id)!.body === "")).toEqual([false, false, false]);
+  expect(ids.flatMap((id) => s.removalRecord(id).map((r) => r.stage)).filter((x) => !["held", "released"].includes(x))).toEqual([]);
 });
 
 describe("what the index held that the rows don't say", () => {
