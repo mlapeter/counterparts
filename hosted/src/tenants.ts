@@ -339,6 +339,11 @@ export class Tenants {
     return h !== undefined && h.closing === null;
   }
 
+  /** The stores open now. */
+  openIds(): string[] {
+    return [...this.open.keys()];
+  }
+
   /**
    * Run `fn` with the store's target (server + its queue). The handle cannot
    * be evicted while `fn` runs; it is opened first if it is not open.

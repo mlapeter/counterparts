@@ -70,6 +70,21 @@ export const CONTROL_REKEY_PENDING =
 export const SNAPSHOT_HOURS = 12;
 
 /**
+ * THE BACKUP LETS GO OF WHAT WAS ERASED, EVEN WHEN NOBODY COMES BACK (2027-01-01). Litestream 0.5.17 removes its small
+ * files only below a snapshot that a newer one replaced (`db.go#EnforceSnapshotRetention`), and takes no new snapshot of a
+ * database that didn't change. So in an account that went quiet after an erase, the files with the erased words in them
+ * could stay for good (timed with `hosted/scripts/backup-let-go.ts`). One write, changing nothing, makes the next snapshot
+ * due; it takes one in the interval AFTER the first snapshot since the erase.
+ *
+ * Every 11 hours: less than the interval, so no interval is missed, whatever the phase or a late tick. Three: the second
+ * covers an erase long after the store was opened, the third a write Litestream was away for.
+ * Owed by every store that is opened (`accounts.ts#oweLetGo`), not per kind of erase: a night's cuts and a worker's are
+ * then covered like a chat's delete, and a kind added later is too. A store opened for nothing costs three small snapshots.
+ */
+export const LET_GO_STEPS = 3;
+export const LET_GO_EVERY_MS = 11 * 60 * 60 * 1000;
+
+/**
  * Litestream's metrics address: LOOPBACK ONLY, never a bare ":9090". Its
  * counters' labels name every database it replicates (each tenant's path), and a
  * bare port would listen on every interface, one platform port mapping away from
@@ -497,15 +512,25 @@ export function databaseDigest(path: string): string {
   }
 }
 
-/** One write transaction on a database, changing no row (the re-key's nudge to a Litestream that ships on change). */
-function touchDatabase(path: string): void {
-  const db = openDb(path, { wal: true });
+/**
+ * One committed write that changes nothing: the header's `user_version`, set to what it is. Litestream sees a change, so it
+ * ships one and its next snapshot is due (the re-key's proof; `Backups.letGo`). No row and no table of the store's moves,
+ * and no other connection has to read its schema again. Throws when the database is locked past the wait.
+ */
+function touchDatabase(path: string, busyTimeoutMs?: number): void {
+  const db = openDb(path, { wal: true, ...(busyTimeoutMs === undefined ? {} : { busyTimeoutMs }) });
   try {
-    db.exec("CREATE TABLE IF NOT EXISTS wb1_rekey_touch (x INTEGER); DROP TABLE wb1_rekey_touch;");
+    db.transaction(() => {
+      const v = db.get<{ user_version: number }>("PRAGMA user_version")?.user_version ?? 0;
+      db.exec(`PRAGMA user_version = ${String(v)}`);
+    });
   } finally {
     db.close();
   }
 }
+
+/** How long a let-go write waits for a store's lock (a worker's, mostly): it blocks the server's one loop, and the next tick tries again. */
+const LET_GO_BUSY_MS = 100;
 
 /** `lstat`, or null when nothing (not even a dangling link) is there. */
 function lstatQuiet(path: string): Stats | null {
@@ -1548,6 +1573,36 @@ export class Backups {
   async resumeStore(storeId: string): Promise<void> {
     this.paused.delete(storeId);
     await this.ensureStore(storeId);
+  }
+
+  /**
+   * ONE WRITE THAT CHANGES NOTHING in a store's database, and in the host's own beside it, so the backup lets go of what
+   * was erased there (`LET_GO_STEPS`). Its own connection, never the store's: nothing opens as a use does, so no day is
+   * lived, no night falls due and no last-seen moves. False, and nothing touched, for a store that isn't streamed now
+   * (waiting for a restore, its key missing, its database being replaced): still owed.
+   */
+  letGo(storeId: string): boolean {
+    const [store, ...host] = this.dbPaths(storeId);
+    // `openDb` makes a missing file, and an empty one would be streamed over the backup.
+    if (!this.inConfig(storeId) || this.paused.has(storeId) || !existsSync(store!)) return false;
+    for (const path of [store!, ...host.filter((p) => existsSync(p) && this.insideTenant(storeId, p))]) touchDatabase(path, LET_GO_BUSY_MS);
+    return true;
+  }
+
+  /**
+   * The same for the server's own databases, always in use: control's OAuth database and the host's (`serverDatabases`).
+   * The accounts database needs none: it has its heartbeat.
+   */
+  letGoControl(): void {
+    const own = CONTROL_DATABASES.filter((db) => db !== "accounts.sqlite").map((db) => join(this.opts.dataRoot, "control", db));
+    for (const path of [...own, ...this.rekeyServer().map((rel) => this.serverPath(rel))]) if (existsSync(path)) touchDatabase(path, LET_GO_BUSY_MS);
+  }
+
+  /** When a store's database last changed on disk (ms; its file's or its write-ahead file's time), or null when it isn't here. */
+  changedAt(storeId: string): number | null {
+    const store = this.dbPaths(storeId)[0]!;
+    const times = [store, `${store}-wal`].map((p) => lstatQuiet(p)?.mtimeMs).filter((t) => t !== undefined);
+    return lstatQuiet(store) === null ? null : Math.max(...times);
   }
 
   /** Is this store in the configuration as last written (`reload`)? (The #653 re-review, N1.) */
