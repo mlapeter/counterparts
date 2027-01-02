@@ -322,7 +322,7 @@ function nothingLeaves(store: Store, tables: SyncTables, id: Ref): void {
 /**
  * A memory that isn't here, erased: its id is barred, so its words can't come later. It has no row, but what hangs on it
  * may have come (an update's copy of its feelings, a reflection that cites it), and sync may have kept words for it. The
- * sweep chases it as it does any other (`removal.ts#chaseAbsent`), folds the files, and says `complete`.
+ * sweep chases it as it does any other (`chaseAbsent`, in the cli), folds the files, and says `complete`.
  */
 function barId(store: Store, tables: SyncTables, id: Ref, reason: string): void {
   store.appendRemovalRecord({ memoryId: id, stage: "dark", actor: "self", reason });
